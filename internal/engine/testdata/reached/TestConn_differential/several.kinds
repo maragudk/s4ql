@@ -1,0 +1,9 @@
+# What the profile several must reach: see stmttest.Reached.
+
+# The engine's differential tests of several statements in one Exec of 2026-11-26: a third of the
+# total that day of each kind that pair.several, pair.reachSeveral, and pair.reachDependent count,
+# of the profile several and of mixed, and of the texts in transactions that txDifferential counts.
+6	reached: several statements: stopped at the first statement: too few arguments
+2	reached: several statements: stopped at a middle statement: too few arguments
+2	reached: several statements: stopped at the last statement: too few arguments
+11	reached: several statements: fewer arguments than parameters

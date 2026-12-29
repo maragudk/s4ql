@@ -6839,19 +6839,30 @@ var simEnvironments = []simEnvironment{
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
+// everyCell gives the names of the cells of [simEnvironments], such as hammer/json, which are those of
+// the runs of [TestSimulation].
+func everyCell() []string {
+	var names []string
+	for _, c := range simEnvironments {
+		for _, cell := range c.cells {
+			names = append(names, c.name+"/"+cell.profile.Name)
+		}
+	}
+	return names
+}
+
 // TestSimulation runs each environment of [simEnvironments] on seeds of the profiles of its
 // cells, repeating the first seed of each to check that its traces agree.
-// What must be reached is in testdata/reached/TestSimulation.tsv, as
-// [stmttest.Reached] says: by the seeds of each cell, and by those of each environment together,
-// every kind of outcome, of fault of the store, and of event of
-// testdata/reached/TestSimulation.kinds, which [tallyOf] counts, at least a third as often as when
-// the file was written, so that the test fails when a kind stops happening; and the integrity checks
-// of the caches exactly, since every seed runs each. S4QL_RECOUNT=1 writes the file again. The
-// environments together must reach each kind at least as often as the number before it in
-// TestSimulation.kinds, which is written by hand, so that a recount cannot lower a floor. And at
-// most the share noLease of the statements of an environment may be refused for want of the lease,
-// so that the test fails when most statements no longer reach a transaction. The seeds are the same
-// in every run, so the counts are too.
+// What must be reached is in testdata/reached/TestSimulation, as [stmttest.Reached] says, where a run
+// is a cell, such as hammer/json: by the seeds of each cell, and by those of each environment
+// together, every kind of outcome, of fault of the store, and of event of the files of kinds there,
+// which [tallyOf] counts, at least a third as often as when the counts were written, so that the test
+// fails when a kind stops happening; and the integrity checks of the caches exactly, since every seed
+// runs each. S4QL_RECOUNT=1 writes the counts of the cells that ran again. The cells of a file of
+// kinds together must reach each kind at least as often as the number before it, which is written by
+// hand, so that a recount cannot lower a floor. And at most the share noLease of the statements of an
+// environment may be refused for want of the lease, so that the test fails when most statements no
+// longer reach a transaction. The seeds are the same in every run, so the counts are too.
 //
 // With S4QL_ENGINE_SIM_SEEDS, each cell takes that sample size in place of its own.
 // The hammer cell of aggregates runs twice the sample in either case. For breadth,
@@ -6861,10 +6872,11 @@ var simEnvironments = []simEnvironment{
 // twice, and the test checks no count. With the flag -replay, it replays that one seed instead: see
 // [replaySeed].
 //
-// With S4QL_TEST_SHARD, each environment runs only its cells of the profiles of that shard, as
-// [profileShare] gives them, on the same seeds, and the test checks the least numbers of those
-// cells, and what is required of a whole environment only where the shard holds all its cells. See
-// [testshard].
+// With S4QL_TEST_SHARD or S4QL_PROFILES, each environment runs only its cells of the profiles of that
+// shard, as [profileShare] gives them, or of those names, on the same seeds. The test then checks
+// what is required of these cells, and what is required of a whole environment, or of all cells,
+// only where they are all there. The same holds for a run with a filter that leaves out some cells
+// or some of their seeds. See [testshard].
 func TestSimulation(t *testing.T) {
 	if *replay != "" {
 		replaySeed(t)
@@ -6877,50 +6889,34 @@ func TestSimulation(t *testing.T) {
 			t.Fatalf("no environment runs the profile %v", p.Name)
 		}
 	}
-	share := profileShare(testshard.Get(t))
-	sharded := len(share) < len(stmttest.Profiles)
+	share := stmttest.Chosen(t, profileShare(testshard.Get(t)))
 	holds := func(c simCell) bool { return slices.Contains(share, c.profile) }
-	runs := map[string]map[string]int{}
-	var names []string
-	// checked are the runs whose least numbers a run in shards checks: an environment whose cells
-	// the shard all holds, with them, or else the cells that it holds.
-	var checked []string
-	// A filtered run checks the environments it ran at their usual sample or more.
-	var ran []string
-	more := true
+	// runs are what the cells reached whose seeds all ran.
+	runs := map[string]tally{}
+	// fewer are the cells of runs that ran fewer seeds than their own.
+	var fewer []string
 	for _, c := range simEnvironments {
-		counts := map[string]int{}
-		runs[c.name], names = counts, append(names, c.name)
-		for _, cell := range c.cells {
-			name := c.name + "/" + cell.profile.Name
-			runs[name], names = map[string]int{}, append(names, name)
-		}
 		if !slices.ContainsFunc(c.cells, holds) {
 			continue
 		}
-		whole := !slices.ContainsFunc(c.cells, func(cell simCell) bool { return !holds(cell) })
 		t.Run(c.name, func(t *testing.T) {
-			ran = append(ran, c.name)
-			if whole {
-				checked = append(checked, c.name)
-			}
 			var seqs []sequenceRun
 			// twice are the seeds that run twice, for the same trace.
 			twice := map[uint64]bool{}
 			of := map[string]tally{}
+			short := map[string]bool{}
 			for i, cell := range c.cells {
 				if !holds(cell) {
 					continue
-				}
-				if !whole {
-					checked = append(checked, c.name+"/"+cell.profile.Name)
 				}
 				of[cell.profile.Name] = tally{}
 				n := simSeeds(t, cell.seeds)
 				if slow() {
 					n = max(n/10, 1)
 				}
-				more = more && n >= uint64(cell.seeds)
+				if n < uint64(cell.seeds) {
+					short[cell.profile.Name] = true
+				}
 				// A tied scan with a pinned prefix and a grouped DELETE
 				// after earlier writes can each be rare in one sample.
 				if cell.profile == stmttest.Aggregates && c.name == "hammer" {
@@ -6948,14 +6944,18 @@ func TestSimulation(t *testing.T) {
 			if t.Failed() {
 				return
 			}
+			counts := map[string]int{}
 			for name, y := range of {
+				runs[c.name+"/"+name] = y
+				if short[name] {
+					fewer = append(fewer, c.name+"/"+name)
+				}
 				for kind, v := range y {
 					counts[kind] += v
-					runs[c.name+"/"+name][kind] += v
 				}
 			}
 			t.Logf("%v seeds: %v", seeds, counts)
-			if slow() || !whole {
+			if slow() || len(of) < len(c.cells) {
 				return
 			}
 			if share := float64(counts["failed: no lease"]) / float64(counts["statements"]); share > c.noLease {
@@ -6963,53 +6963,14 @@ func TestSimulation(t *testing.T) {
 			}
 		})
 	}
-	// A grouped scalar after a write can be rare in both environments.
-	// Require a row for their combined sample too. The slash keeps this
-	// subtotal out of the totals, just like the cells of each environment.
-	grouped := map[string]int{}
-	for _, env := range simEnvironments {
-		for kind, n := range runs[env.name] {
-			if strings.HasPrefix(kind, "groups: ") {
-				grouped[kind] += n
-			}
-		}
-	}
-	names = append(names, "all/aggregates")
-	runs["all/aggregates"] = grouped
-	path := filepath.Join("testdata", "reached", "TestSimulation")
-	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: "What the seeds of each environment of TestSimulation of the engine, and of each of its cells, reach.",
-		Exact: func(kind string) bool { return strings.HasPrefix(kind, "integrity checks ") },
-		// The counts of an environment are the sums of those of its cells.
-		Totaled: func(run string) bool { return !strings.Contains(run, "/") }}
-	check := reached.Check
 	switch {
 	case t.Failed():
 		return
-	case slow() || len(ran) == 0 || !more:
-		t.Logf("NOT CHECKED: what the seeds reach, in a run of a part of the seeds")
+	case slow() || len(fewer) > 0:
+		t.Logf("NOT CHECKED: what the seeds reach, in a run of a part of the seeds of the cells %v", fewer)
 		noRecount(t)
-		return
-	case sharded:
-		checkShare(t, reached, checked, runs)
-		return
-	case len(ran) < len(simEnvironments):
-		noRecount(t)
-		for _, env := range ran {
-			failures, err := reached.LeastFor(env, runs)
-			is.NotError(t, err)
-			for _, failure := range failures {
-				t.Error(failure)
-			}
-		}
-		return
-	case os.Getenv("S4QL_ENGINE_SIM_SEEDS") != "":
-		noRecount(t)
-		check = reached.Least
-	}
-	failures, err := check(names, runs)
-	is.NotError(t, err)
-	for _, failure := range failures {
-		t.Error(failure)
+	default:
+		checkReached(t, everyCell(), runs, os.Getenv("S4QL_ENGINE_SIM_SEEDS") != "")
 	}
 }
 
@@ -7184,42 +7145,6 @@ func nightShares[C comparable](cells []C, most int) [][]int {
 		}
 	}
 	return shares
-}
-
-// bugProfiles are the profiles that names lists, joined by commas, or every profile for "". A name that no profile has
-// is an error, so that a typo cannot leave its bugs out.
-func bugProfiles(names string) ([]*stmttest.Profile, error) {
-	if names == "" {
-		return stmttest.Profiles, nil
-	}
-	var profiles []*stmttest.Profile
-	for name := range strings.SplitSeq(names, ",") {
-		i := slices.IndexFunc(stmttest.Profiles, func(p *stmttest.Profile) bool { return p.Name == name })
-		if i == -1 {
-			return nil, fmt.Errorf("no profile has the name %q", name)
-		}
-		profiles = append(profiles, stmttest.Profiles[i])
-	}
-	return profiles, nil
-}
-
-func TestBugProfiles(t *testing.T) {
-	t.Run("should give the profiles that the text names, and every profile for no text", func(t *testing.T) {
-		profiles, err := bugProfiles("windows,cte")
-		is.NotError(t, err)
-		is.EqualSlice(t, []*stmttest.Profile{stmttest.Windows, stmttest.CTE}, profiles)
-
-		profiles, err = bugProfiles("")
-		is.NotError(t, err)
-		is.EqualSlice(t, stmttest.Profiles, profiles)
-	})
-
-	for _, names := range []string{"window", "windows,", "windows, cte", ","} {
-		t.Run(fmt.Sprintf("should refuse %q", names), func(t *testing.T) {
-			_, err := bugProfiles(names)
-			is.True(t, err != nil)
-		})
-	}
 }
 
 func TestNightShares(t *testing.T) {
@@ -9493,7 +9418,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			return c.Position != 0 || c.Result > 0 && s.Results[c.Result-1].Value.Expression.Window.Function == stmt.WindowRowNumber
 		})
 	}
-	profiles, err := bugProfiles(os.Getenv("S4QL_BUG_PROFILES"))
+	profiles, err := stmttest.ProfilesNamed(os.Getenv("S4QL_BUG_PROFILES"))
 	is.NotError(t, err)
 	kept := bugs[:0]
 	for _, b := range bugs {

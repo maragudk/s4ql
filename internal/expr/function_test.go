@@ -510,7 +510,7 @@ func TestDifferential_function(t *testing.T) {
 	runs := map[string]map[string]int{}
 	var names []string
 	for seed := range uint64(8) {
-		name := fmt.Sprint("seed ", seed+1)
+		name := fmt.Sprint("seed-", seed+1)
 		names = append(names, name)
 		k.tally = map[string]int{}
 		w := &choiceWriter{r: rand.New(rand.NewPCG(seed+1, 0xf17c)), functions: true}
@@ -535,14 +535,11 @@ func TestDifferential_function(t *testing.T) {
 		is.True(t, others < 700, fmt.Sprint(others, " cases that the pass refuses"))
 		runs[name] = k.tally
 	}
-	path := filepath.Join("testdata", "reached", t.Name())
-	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv",
-		Doc: "What each seed of TestDifferential_function of the evaluator reaches."}
-	failures, err := reached.Check(names, runs)
+	reached := stmttest.Reached{Dir: filepath.Join("testdata", "reached", t.Name()), Name: t.Name() + " of the evaluator", Runs: names}
+	reached.Test(t, runs, false)
+	failures, err := reached.Leftover()
 	is.NotError(t, err)
-	for _, failure := range failures {
-		t.Error(failure)
-	}
+	is.Equal(t, "", strings.Join(failures, "\n"))
 }
 
 // wrapsExponent reports whether the text or blob v begins with a number whose exponent SQLite reads as a small

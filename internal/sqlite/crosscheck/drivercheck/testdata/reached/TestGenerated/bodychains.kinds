@@ -1,0 +1,35 @@
+# What the profile bodychains must reach: see stmttest.Reached.
+
+# Chains of bodies, of the profile bodychains: a third of what it reaches.
+24	reached: bodychains: insert of the parents: ran
+24	reached: bodychains: insert of the parents: refused
+5	reached: bodychains: insert of the parents: refused in a read-only transaction
+5	reached: bodychains: insert over 2 bodies: 1/1: integer overflow
+4	reached: bodychains: insert over 2 bodies: 19/1555: UNIQUE constraint failed: d.k
+19	reached: bodychains: insert over 2 bodies: ran
+105	reached: bodychains: insert over 2 bodies: refused
+12	reached: bodychains: insert over 2 bodies: refused in a read-only transaction
+5	reached: bodychains: insert over 3 bodies: 1/1: integer overflow
+16	reached: bodychains: insert over 3 bodies: ran
+30	reached: bodychains: insert over 3 bodies: refused
+4	reached: bodychains: insert over 3 bodies: refused in a read-only transaction
+7	reached: bodychains: insert over 4 bodies: 1/1: integer overflow
+14	reached: bodychains: insert over 4 bodies: ran
+21	reached: bodychains: insert over 4 bodies: refused
+3	reached: bodychains: insert over 4 bodies: refused in a read-only transaction
+7	reached: bodychains: insert over 5 bodies: refused
+300	reached: bodychains: read: ran
+36	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+109	reached: bodychains: select over 2 bodies: ran
+42	reached: bodychains: select over 2 bodies: refused
+16	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+100	reached: bodychains: select over 3 bodies: ran
+201	reached: bodychains: select over 3 bodies: refused
+12	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+106	reached: bodychains: select over 4 bodies: ran
+60	reached: bodychains: select over 4 bodies: refused
+4	reached: bodychains: select over 5 bodies: 1/1: integer overflow
+20	reached: bodychains: select over 5 bodies: ran
+40	reached: bodychains: select over 5 bodies: refused
+6	reached: bodychains: select over more bodies: ran
+29	reached: bodychains: select over more bodies: refused

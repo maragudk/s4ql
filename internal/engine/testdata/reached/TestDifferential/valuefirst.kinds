@@ -1,0 +1,3 @@
+# What the profile valuefirst must reach: see stmttest.Reached.
+
+4	reached: value on the left of >= wrong number of arguments

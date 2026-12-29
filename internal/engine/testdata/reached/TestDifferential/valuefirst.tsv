@@ -1,0 +1,365 @@
+# What valuefirst of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+3124	1041	compared with SQLite
+2	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
+2	=	excused: a literal longer than the length limit, checked against s4ql's rule
+181	=	excused: a value of another type than its column, checked against s4ql's rule
+153	=	excused: an argument that no column holds, checked against s4ql's rule
+7	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+373	=	excused: the wrong number of arguments, checked against s4ql's rule
+3	1	insert  values for 
+18	6	insert NOT NULL constraint failed
+4	1	insert values were supplied
+63	21	insert with a parameter UNIQUE constraint failed
+56	18	insert with a parameter not supported
+239	79	insert with a parameter ok
+70	23	insert with a parameter wrong number of arguments
+29	9	insert wrong number of arguments
+21	7	reached: != on another column ok
+10	3	reached: != on the key a value of another type
+34	11	reached: != on the key ok
+2	-	reached: -0.0 argument into REAL UNIQUE constraint failed
+5	1	reached: -0.0 literal into REAL UNIQUE constraint failed
+31	10	reached: < on another column ok
+21	7	reached: < on the key a value of another type
+90	30	reached: < on the key ok
+36	12	reached: <= on another column ok
+19	6	reached: <= on the key a value of another type
+90	30	reached: <= on the key ok
+187	62	reached: = on another column ok
+18	6	reached: = on the key a value of another type
+113	37	reached: = on the key ok
+39	13	reached: > on another column ok
+19	6	reached: > on the key a value of another type
+94	31	reached: > on the key ok
+35	11	reached: >= on another column ok
+24	8	reached: >= on the key a value of another type
+80	26	reached: >= on the key ok
+18	6	reached: IS NOT NULL on another column ok
+25	8	reached: IS NOT NULL on the key ok
+73	24	reached: IS NULL on another column ok
+30	10	reached: IS NULL on the key ok
+4	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
+4	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+21	7	reached: NULL argument into a column that takes NULL ok
+1	-	reached: NULL argument into the key NOT NULL constraint failed
+5	1	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+8	2	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+1	-	reached: NULL literal into a column that takes NULL a value of another type
+55	18	reached: NULL literal into a column that takes NULL ok
+3	1	reached: NULL literal into the key NOT NULL constraint failed
+28	9	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+29	9	reached: SET of NULL for a column that does not take it ok, no row found
+31	10	reached: SET of a column in double quotes that the table does not have no such column
+52	17	reached: SET of a column that the table does not have no such column
+19	6	reached: SET of every column ok, rows changed
+18	6	reached: SET of the key NOT NULL constraint failed
+18	6	reached: SET of the key UNIQUE constraint failed
+33	11	reached: SET of the key ok, rows changed
+55	18	reached: SET with a value of another type a value of another type
+13	4	reached: SET with argument []uint8 ok, no row found
+10	3	reached: SET with argument float64 ok, rows changed
+20	6	reached: SET with argument int64 ok, rows changed
+4	1	reached: SET with argument nil ok, rows changed
+6	2	reached: SET with argument string ok, rows changed
+12	4	reached: SET with literal blob ok, rows changed
+5	1	reached: SET with literal empty blob ok, rows changed
+1	-	reached: SET with literal empty text ok, rows changed
+47	15	reached: SET with literal integer ok, rows changed
+11	3	reached: SET with literal null ok, rows changed
+2	-	reached: SET with literal real -0.0 ok, rows changed
+18	6	reached: SET with literal real ok, rows changed
+10	3	reached: SET with literal text ok, rows changed
+511	170	reached: WHERE run by a sample of its paths
+1027	342	reached: WHERE run by every path
+589	196	reached: WHERE run by every path on a table with an index
+39	13	reached: WHERE that gives every row of a table with rows
+235	78	reached: WHERE that gives no row of a table with rows
+43	14	reached: WHERE that gives some rows of a table
+103	34	reached: WHERE that reads a get of one key ok
+28	9	reached: WHERE that reads a scan between two bounds ok
+36	12	reached: WHERE that reads a scan between two bounds that hold no key ok
+51	17	reached: WHERE that reads a scan from a lower bound ok
+178	59	reached: WHERE that reads a scan of every row ok
+58	19	reached: WHERE that reads a scan to an upper bound ok
+44	14	reached: WHERE that reads no row ok
+198	66	reached: WHERE that tests a column more than once ok
+42	14	reached: WHERE with a column in double quotes that the table does not have no such column
+21	7	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
+11	3	reached: WHERE with a column that the table does not have in a comparison, alone no such column
+23	7	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
+7	2	reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, after other conditions no such column
+4	1	reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column
+10	3	reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, before other conditions no such column
+5	1	reached: WHERE with a literal longer than the length limit
+65	21	reached: WHERE with a value of another type a value of another type
+596	198	reached: WHERE with a value on the left run by every path
+343	114	reached: WHERE with a value on the left run by every path on a table with an index
+30	10	reached: WHERE with an argument that no column holds not supported
+47	15	reached: WHERE with contradicting conditions ok
+76	25	reached: WHERE with the wrong number of arguments wrong number of arguments
+3	1	reached: argument NaN
+58	19	reached: argument []uint8
+2	-	reached: argument bool
+22	7	reached: argument empty []byte
+21	7	reached: argument empty string
+6	2	reached: argument float32
+2	-	reached: argument float32 that is not finite
+87	29	reached: argument float64
+12	4	reached: argument float64 -0.0
+4	1	reached: argument infinite float64
+4	1	reached: argument int
+7	2	reached: argument int32
+197	65	reached: argument int64
+43	14	reached: argument named
+40	13	reached: argument nil
+6	2	reached: argument nil []byte
+78	26	reached: argument string
+5	1	reached: argument string that is not valid UTF-8
+8	2	reached: argument string with NUL
+2	-	reached: argument time.Time
+4	1	reached: argument uint64
+4	1	reached: argument uint64 above int64
+898	299	reached: changed both ways
+283	94	reached: chosen a get
+155	51	reached: chosen a get by a value on the left
+95	31	reached: chosen a get of a table of several indexes
+25	8	reached: chosen an index with 0 pinned and a range
+10	3	reached: chosen an index with 0 pinned and a range by a value on the left
+44	14	reached: chosen an index with 1 pinned
+35	11	reached: chosen an index with 1 pinned and a range
+26	8	reached: chosen an index with 1 pinned and a range by a value on the left
+19	6	reached: chosen an index with 1 pinned by a value on the left
+30	10	reached: chosen an index with 1 pinned of a table of several indexes
+8	2	reached: chosen an index with 2 pinned
+5	1	reached: chosen an index with 2 pinned and a range
+3	1	reached: chosen an index with 2 pinned and a range by a value on the left
+124	41	reached: chosen every row
+4	1	reached: chosen every row of a table of several indexes
+55	18	reached: chosen no row
+196	65	reached: chosen the primary key with 0 pinned and a range
+119	39	reached: chosen the primary key with 0 pinned and a range by a value on the left
+32	10	reached: comparison with argument []uint8 ok
+9	3	reached: comparison with argument empty []byte ok
+9	3	reached: comparison with argument empty string ok
+5	1	reached: comparison with argument float64 -0.0 ok
+48	16	reached: comparison with argument float64 ok
+97	32	reached: comparison with argument int64 ok
+6	2	reached: comparison with argument nil ok
+35	11	reached: comparison with argument string ok
+93	31	reached: comparison with literal blob ok
+20	6	reached: comparison with literal empty blob ok
+29	9	reached: comparison with literal empty text ok
+246	82	reached: comparison with literal integer ok
+17	5	reached: comparison with literal null ok
+20	6	reached: comparison with literal real -0.0 ok
+100	33	reached: comparison with literal real ok
+84	28	reached: comparison with literal text ok
+85	28	reached: create index already exists
+7	2	reached: create index no such column
+33	11	reached: create index no such table
+127	42	reached: create index of 1 columns ok
+56	18	reached: create index of 2 columns ok
+6	2	reached: create index of 3 columns ok
+37	12	reached: create index of a column of type BLOB ok
+46	15	reached: create index of a column of type INT ok
+54	18	reached: create index of a column of type INTEGER ok
+53	17	reached: create index of a column of type REAL ok
+67	22	reached: create index of a column of type TEXT ok
+112	37	reached: create index of a column that takes NULL ok
+78	26	reached: create index of a descending column ok
+189	63	reached: create index ok
+36	12	reached: create index that holds the primary key ok
+23	7	reached: create index there is already a table named
+2	-	reached: create table of 1 columns ok
+132	44	reached: create table of 2 columns ok
+61	20	reached: create table of 3 columns ok
+82	27	reached: create table of mixed types ok
+99	33	reached: create table of which every column outside the key takes NULL ok
+85	28	reached: create table of which no column takes NULL ok
+9	3	reached: create table of which some columns outside the key take NULL ok
+89	29	reached: create table with the key at 0 ok
+81	27	reached: create table with the key at 1 ok
+25	8	reached: create table with the key at 2 ok
+140	46	reached: create table with two columns of a type ok
+44	14	reached: delete WHERE that reads a get of one key ok, rows changed
+1	-	reached: delete WHERE that reads a scan between two bounds ok, rows changed
+8	2	reached: delete WHERE that reads a scan between two bounds that hold no key ok, no row found
+5	1	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+10	3	reached: delete WHERE that reads a scan of every row ok, rows changed
+7	2	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+11	3	reached: delete WHERE that reads no row ok, no row found
+4	1	reached: delete WHERE that tests a column more than once ok, rows changed
+9	3	reached: delete WHERE with a column in double quotes that the table does not have no such column
+13	4	reached: delete WHERE with a value of another type a value of another type
+6	2	reached: delete WHERE with contradicting conditions ok, no row found
+62	20	reached: delete that changes every row of a table with rows
+86	28	reached: delete that changes no row of a table with rows
+44	14	reached: delete that changes some rows of a table
+11	3	reached: delete with WHERE no such column
+124	41	reached: delete with WHERE ok, no row found
+67	22	reached: delete with WHERE ok, rows changed
+69	23	reached: delete with a value on the left ok, no row found
+35	11	reached: delete with a value on the left ok, rows changed
+16	5	reached: delete with arguments that s4ql refuses not supported
+31	10	reached: delete with arguments that s4ql refuses wrong number of arguments
+18	6	reached: delete without WHERE ok, no row found
+39	13	reached: delete without WHERE ok, rows changed
+59	19	reached: drop index no such index
+55	18	reached: drop index ok
+23	7	reached: insert into BLOB UNIQUE constraint failed
+5	1	reached: insert into BLOB a value of another type
+82	27	reached: insert into BLOB ok
+4	1	reached: insert into BLOB string or blob too big
+21	7	reached: insert into INT UNIQUE constraint failed
+8	2	reached: insert into INT a value of another type
+85	28	reached: insert into INT ok
+32	10	reached: insert into INTEGER UNIQUE constraint failed
+2	-	reached: insert into INTEGER a value of another type
+108	36	reached: insert into INTEGER ok
+26	8	reached: insert into REAL UNIQUE constraint failed
+6	2	reached: insert into REAL a value of another type
+99	33	reached: insert into REAL ok
+12	4	reached: insert into TEXT UNIQUE constraint failed
+11	3	reached: insert into TEXT a value of another type
+71	23	reached: insert into TEXT ok
+3	1	reached: insert into TEXT string or blob too big
+1	-	reached: insert of NULL beside a value of another type a value of another type
+5	1	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
+13	4	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+2	-	reached: insert that leaves out a column that takes NULL a value of another type
+78	26	reached: insert that leaves out a column that takes NULL ok
+9	3	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+4	1	reached: insert with NULL in the key: NOT NULL constraint failed
+4	1	reached: insert with a column that the table does not have: has no column named
+17	5	reached: insert with a column without a value: NOT NULL constraint failed
+3	1	reached: insert with a list in another order NOT NULL constraint failed
+39	13	reached: insert with a list in another order UNIQUE constraint failed
+9	3	reached: insert with a list in another order a value of another type
+113	37	reached: insert with a list in another order ok
+203	67	reached: insert with a list in the order of the table ok
+18	6	reached: insert with a value of another type in another column: a value of another type
+12	4	reached: insert with a value of another type in the key: a value of another type
+5	1	reached: insert with the wrong number of values:  values for 
+8	2	reached: insert with the wrong number of values: values were supplied
+3	1	reached: insert with two faults: NOT NULL constraint failed
+2	-	reached: insert with two faults: a value of another type
+129	43	reached: insert without a list ok
+137	45	reached: literal blob
+33	11	reached: literal empty blob
+44	14	reached: literal empty text
+479	159	reached: literal integer
+91	30	reached: literal null
+209	69	reached: literal real
+28	9	reached: literal real -0.0
+210	70	reached: literal text
+39	13	reached: long value
+1942	647	reached: path backward
+1960	653	reached: path forward
+406	135	reached: path of an index of a descending column
+1097	365	reached: path of an index that holds every column
+679	226	reached: path of an index with 0 pinned
+143	47	reached: path of an index with 0 pinned and a range
+87	29	reached: path of an index with 0 pinned and a range of a WHERE with a value on the left
+267	89	reached: path of an index with 1 pinned
+75	25	reached: path of an index with 1 pinned and a range
+62	20	reached: path of an index with 1 pinned and a range of a WHERE with a value on the left
+62	20	reached: path of an index with 2 pinned
+10	3	reached: path of an index with 2 pinned and a range
+8	2	reached: path of an index with 2 pinned and a range of a WHERE with a value on the left
+2	-	reached: path of an index with 3 pinned
+1526	508	reached: path of every row
+464	154	reached: path of the primary key with 0 pinned and a range
+328	109	reached: path of the primary key with 0 pinned and a range of a WHERE with a value on the left
+540	180	reached: path of the primary key with 1 pinned
+134	44	reached: path that reads no row
+79	26	reached: path with a pin of NULL
+57	19	reached: path with a range on a descending column
+1073	357	reached: plan of the cache checked
+865	288	reached: read both ways
+54	18	reached: replay of indexes into an empty cache
+48	16	reached: restart with indexes in the cache
+202	67	reached: select * of 2 columns ok
+57	19	reached: select * of 3 columns ok
+10	3	reached: select * with NULL ok
+15	5	reached: select of a name in double quotes that the table does not have no such column
+15	5	reached: select of a name that the table does not have no such column
+148	49	reached: select of a name twice ok
+62	20	reached: select of names in another order ok
+239	79	reached: select of names ok
+6	2	reached: select of names with NULL ok
+432	144	reached: select read by the access that the model chooses
+229	76	reached: select with a value on the left ok, no row found
+46	15	reached: select with a value on the left ok, rows found
+10	3	reached: select without ORDER BY whose rows came in the order of the key of its access
+18	6	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+44	14	reached: update WHERE that reads a get of one key ok, rows changed
+1	-	reached: update WHERE that reads a scan between two bounds ok, rows changed
+6	2	reached: update WHERE that reads a scan between two bounds that hold no key ok, no row found
+4	1	reached: update WHERE that reads a scan from a lower bound ok, rows changed
+6	2	reached: update WHERE that reads a scan of every row ok, rows changed
+13	4	reached: update WHERE that reads a scan to an upper bound ok, rows changed
+11	3	reached: update WHERE that reads no row ok, no row found
+2	-	reached: update WHERE that tests a column more than once ok, rows changed
+9	3	reached: update WHERE with a column in double quotes that the table does not have no such column
+32	10	reached: update WHERE with a value of another type a value of another type
+9	3	reached: update WHERE with contradicting conditions ok, no row found
+1	-	reached: update of a row whose record is too long
+74	24	reached: update that changes every row of a table with rows
+115	38	reached: update that changes no row of a table with rows
+47	15	reached: update that changes some rows of a table
+20	6	reached: update with WHERE NOT NULL constraint failed
+6	2	reached: update with WHERE UNIQUE constraint failed
+53	17	reached: update with WHERE no such column
+202	67	reached: update with WHERE ok, no row found
+68	22	reached: update with WHERE ok, rows changed
+9	3	reached: update with a literal longer than the length limit in SET
+113	37	reached: update with a value on the left ok, no row found
+37	12	reached: update with a value on the left ok, rows changed
+58	19	reached: update with arguments that s4ql refuses not supported
+78	26	reached: update with arguments that s4ql refuses wrong number of arguments
+8	2	reached: update without WHERE NOT NULL constraint failed
+12	4	reached: update without WHERE UNIQUE constraint failed
+37	12	reached: update without WHERE ok, no row found
+53	17	reached: update without WHERE ok, rows changed
+12	4	reached: value on the left NOT NULL constraint failed
+3	1	reached: value on the left UNIQUE constraint failed
+13	4	reached: value on the left compared with NULL finds no row
+14	4	reached: value on the left of != a value of another type
+27	9	reached: value on the left of != finds no row
+3	1	reached: value on the left of != finds rows
+19	6	reached: value on the left of != no such column
+7	2	reached: value on the left of != not supported
+11	3	reached: value on the left of != wrong number of arguments
+18	6	reached: value on the left of < a value of another type
+78	26	reached: value on the left of < finds no row
+13	4	reached: value on the left of < finds rows
+32	10	reached: value on the left of < no such column
+7	2	reached: value on the left of < not supported
+29	9	reached: value on the left of < wrong number of arguments
+22	7	reached: value on the left of <= a value of another type
+51	17	reached: value on the left of <= finds no row
+17	5	reached: value on the left of <= finds rows
+31	10	reached: value on the left of <= no such column
+16	5	reached: value on the left of <= not supported
+14	4	reached: value on the left of <= wrong number of arguments
+48	16	reached: value on the left of = a value of another type
+236	78	reached: value on the left of = finds no row
+65	21	reached: value on the left of = finds rows
+33	11	reached: value on the left of = no such column
+24	8	reached: value on the left of = not supported
+45	15	reached: value on the left of = wrong number of arguments
+24	8	reached: value on the left of > a value of another type
+84	28	reached: value on the left of > finds no row
+13	4	reached: value on the left of > finds rows
+27	9	reached: value on the left of > no such column
+9	3	reached: value on the left of > not supported
+23	7	reached: value on the left of > wrong number of arguments
+27	9	reached: value on the left of >= a value of another type
+72	24	reached: value on the left of >= finds no row
+18	6	reached: value on the left of >= finds rows
+35	11	reached: value on the left of >= no such column
+9	3	reached: value on the left of >= not supported
+23	7	reached: value on the left of >= wrong number of arguments
+13	4	reached: value on the left string or blob too big
+48	16	select no such column
+28	9	select wrong number of arguments

@@ -1,0 +1,25 @@
+# What defaults of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+2341	780	compared with SQLite
+1	=	excused: a literal longer than the length limit, checked against s4ql's rule
+57	=	excused: a value of another type than its column, checked against s4ql's rule
+1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+20	6	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
+66	22	reached: changed both ways
+17	5	reached: changed both ways in a read-only transaction
+3	1	reached: commit of a transaction whose update or delete changed rows
+25	8	reached: create table with a default on the key attempt to write a readonly database in a read-only transaction
+42	14	reached: create table with a default on the key ok in a write transaction
+3	1	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed in a write transaction
+4	1	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok in a write transaction
+19	6	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+22	7	reached: insert that leaves out a column with a default of integer ok in a write transaction
+5	1	reached: insert that leaves out the key with a default UNIQUE constraint failed in a write transaction
+6	2	reached: insert that leaves out the key with a default ok in a write transaction
+116	38	reached: read both ways
+25	8	reached: read both ways in a read-only transaction
+3	1	reached: roll back of a transaction whose update or delete changed rows
+359	119	reached: select read by the access that the model chooses
+108	36	reached: select without ORDER BY whose rows came in the order of the key of its access
+83	27	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+8	2	update attempt to write a readonly database
+13	4	update with a parameter attempt to write a readonly database

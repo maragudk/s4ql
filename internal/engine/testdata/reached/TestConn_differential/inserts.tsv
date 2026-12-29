@@ -1,0 +1,120 @@
+# What inserts of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+4069	1356	compared with SQLite
+34	11	delete attempt to write a readonly database
+13	=	excused: a literal longer than the length limit, checked against s4ql's rule
+296	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+181	=	excused: a value of another type than its column, checked against s4ql's rule
+3	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+164	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+6	=	excused: evaluation error that SQLite's result of its operator justifies
+34	=	excused: insert that computes a default, checked against s4ql's rule
+34	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+101	33	reached: WHERE run by every path on a table with an index
+352	117	reached: changed both ways
+100	33	reached: changed both ways in a read-only transaction
+57	19	reached: commit of a transaction whose statement with RETURNING gave rows
+38	12	reached: commit of a transaction whose update or delete changed rows
+39	13	reached: commit of a transaction with a create index or a drop index
+17	5	reached: commit of a transaction with an evaluation error
+24	8	reached: create index attempt to write a readonly database
+17	5	reached: create table with a default on the key attempt to write a readonly database in a read-only transaction
+30	10	reached: create table with a default on the key ok in a write transaction
+14	4	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
+22	7	reached: delete with RETURNING through Query ok in a write transaction
+4	1	reached: delete with RETURNING whose rows came in the order of the key
+1	-	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+4	1	reached: drop index attempt to write a readonly database
+43	14	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
+15	5	reached: insert that computes a default expression in a write transaction: ok
+72	24	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+32	10	reached: insert with RETURNING through Query ok in a write transaction
+131	43	reached: read both ways
+40	13	reached: read both ways in a read-only transaction
+16	5	reached: roll back of a transaction whose statement with RETURNING gave rows
+9	3	reached: roll back of a transaction whose update or delete changed rows
+12	4	reached: roll back of a transaction with a create index or a drop index
+8	2	reached: roll back of a transaction with an evaluation error
+61	20	reached: rows: RETURNING in the order of the text
+56	18	reached: rows: RETURNING in the reverse of the order of the text
+54	18	reached: rows: do nothing that writes some of its rows
+36	12	reached: rows: do nothing whose row meets an earlier one
+33	11	reached: rows: do nothing with RETURNING that writes some of its rows
+21	7	reached: rows: do nothing with RETURNING whose row meets an earlier one
+32	10	reached: rows: do nothing with RETURNING with parameters
+8	2	reached: rows: do nothing with RETURNING: fails on a later row
+38	12	reached: rows: do nothing with RETURNING: ok
+70	23	reached: rows: do nothing with parameters
+17	5	reached: rows: do nothing: fails on a later row
+22	7	reached: rows: do nothing: fails on a later row: NOT NULL constraint failed
+76	25	reached: rows: do nothing: ok
+71	23	reached: rows: do update that changes a row
+24	8	reached: rows: do update that writes some of its rows
+65	21	reached: rows: do update whose row meets an earlier one
+25	8	reached: rows: do update with RETURNING that changes a row
+16	5	reached: rows: do update with RETURNING that writes some of its rows
+30	10	reached: rows: do update with RETURNING whose row meets an earlier one
+61	20	reached: rows: do update with RETURNING with parameters
+21	7	reached: rows: do update with RETURNING: fails on a later row
+65	21	reached: rows: do update with RETURNING: ok
+121	40	reached: rows: do update with parameters
+46	15	reached: rows: do update: fails on a later row
+51	17	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+18	6	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+132	44	reached: rows: do update: ok
+38	12	reached: rows: fails before its rows:  values for 
+12	4	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+220	73	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+461	153	reached: rows: fails before its rows: attempt to write a readonly database
+53	17	reached: rows: fails before its rows: evaluation error
+16	5	reached: rows: fails before its rows: has no column named
+18	6	reached: rows: fails before its rows: no such column
+410	136	reached: rows: fails before its rows: no such table
+321	107	reached: rows: fails before its rows: not supported
+26	8	reached: rows: fails before its rows: values were supplied
+13	4	reached: rows: insert in a read-only transaction:  values for 
+73	24	reached: rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
+461	153	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+179	59	reached: rows: insert in a read-only transaction: no such table
+84	28	reached: rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
+107	35	reached: rows: insert in a write transaction: NOT NULL constraint failed
+154	51	reached: rows: insert in a write transaction: UNIQUE constraint failed
+32	10	reached: rows: insert in a write transaction: evaluation error
+11	3	reached: rows: insert in a write transaction: has no column named
+10	3	reached: rows: insert in a write transaction: no such column
+113	37	reached: rows: insert in a write transaction: no such table
+195	65	reached: rows: insert in a write transaction: not supported
+287	95	reached: rows: insert in a write transaction: ok
+13	4	reached: rows: insert in a write transaction: values were supplied
+48	16	reached: rows: insert with RETURNING with parameters
+109	36	reached: rows: insert with RETURNING: fails on a later row
+18	6	reached: rows: insert with RETURNING: fails on the first row
+57	19	reached: rows: insert with RETURNING: ok
+92	30	reached: rows: insert with parameters
+199	66	reached: rows: insert: fails on a later row
+37	12	reached: rows: insert: fails on a later row: NOT NULL constraint failed
+262	87	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+37	12	reached: rows: insert: fails on the first row
+43	14	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+4	1	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+100	33	reached: rows: insert: ok
+31	10	reached: rows: refused: DEFAULT VALUES
+29	9	reached: rows: refused: INSERT OR ABORT
+28	9	reached: rows: refused: INSERT OR FAIL
+35	11	reached: rows: refused: INSERT OR IGNORE
+28	9	reached: rows: refused: INSERT OR REPLACE
+31	10	reached: rows: refused: INSERT OR ROLLBACK
+27	9	reached: rows: refused: REPLACE
+32	10	reached: rows: refused: VALUES as a statement
+32	10	reached: rows: refused: VALUES in a compound SELECT
+23	7	reached: rows: refused: WITH clause
+65	21	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
+151	50	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
+332	110	reached: select read by the access that the model chooses
+80	26	reached: select without ORDER BY whose rows came in the order of the key of its access
+79	26	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+11	3	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+17	5	reached: update with RETURNING through Query ok in a write transaction
+1	-	reached: update with RETURNING whose rows came in the order of the key
+4	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
+17	5	update attempt to write a readonly database
+20	6	update with a parameter attempt to write a readonly database

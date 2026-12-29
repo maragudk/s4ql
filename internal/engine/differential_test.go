@@ -6010,6 +6010,12 @@ func profileNames(ps []*stmttest.Profile) string {
 	return strings.Join(names, ", ")
 }
 
+// everyProfile gives the names of [stmttest.Profiles], which are those of the runs of
+// [TestDifferential] and [TestConn_differential].
+func everyProfile() []string {
+	return strings.Split(profileNames(stmttest.Profiles), ", ")
+}
+
 func TestProfileShare(t *testing.T) {
 	t.Run("should give each profile to exactly one shard, for any number of shards up to that of the profiles", func(t *testing.T) {
 		for n := 1; n <= len(stmttest.Profiles); n++ {
@@ -6035,56 +6041,61 @@ func TestProfileShare(t *testing.T) {
 	})
 }
 
-// checkShare checks the least numbers of the rows of each run named, and nothing else, for a run of
-// a test in shards: the totals of the kinds need every profile, and the exact counts the sequences
-// of the full run alone.
-func checkShare(t *testing.T, reached stmttest.Reached, names []string, runs map[string]map[string]int) {
-	t.Helper()
-	noRecount(t)
-	for _, name := range names {
-		failures, err := reached.LeastFor(name, runs)
-		is.NotError(t, err)
-		for _, failure := range failures {
-			t.Error(failure)
-		}
-	}
+// reachedOf gives what the runs of the names must reach in the test of the name, in the files of the
+// test in testdata/reached. The kinds whose name begins with "excused: " are pinned exactly, since
+// they tell how much of a test escapes the comparison with SQLite, and so are the integrity checks of
+// the caches of the simulation, which every seed runs.
+func reachedOf(test string, names []string) stmttest.Reached {
+	return stmttest.Reached{Dir: filepath.Join("testdata", "reached", test), Name: test + " of the engine", Runs: names,
+		Exact: func(kind string) bool {
+			return strings.HasPrefix(kind, "excused: ") || strings.HasPrefix(kind, "integrity checks ")
+		}}
 }
 
-// checkReached checks what the runs of the test reached, by the name of each, against the file of
-// the test in testdata/reached, or writes the file with S4QL_RECOUNT=1, as [stmttest.Reached]
-// says, for the kinds of the file of the test with the ending .kinds there. With least, it checks
-// the least numbers alone, as [stmttest.Reached.Least] does, for runs of more sequences than those
-// of the file. The kinds whose name begins with "excused: " are pinned exactly, since they tell how
-// much of a test escapes the comparison with SQLite, but for [excusedRecordSlip] and
-// [excusedRowsSlip], whose counts depend on the allocator of the platform and which are left out.
-func checkReached(t *testing.T, doc string, names []string, runs map[string]tally, least bool) {
+// checkReached checks what the runs of the test reached, by the name of each, against its files, or
+// writes those of the runs with S4QL_RECOUNT=1, as [stmttest.Reached.Check] says. The runs may be a
+// part of those of the names, each with all its sequences. With least, it checks the least numbers
+// alone, as [stmttest.Reached.Least] does, for runs of more sequences than those of the files. The
+// counts of [excusedRecordSlip] and [excusedRowsSlip] depend on the allocator of the platform and are
+// left out.
+func checkReached(t *testing.T, names []string, runs map[string]tally, least bool) {
 	t.Helper()
+	if least || len(runs) == 0 {
+		noRecount(t)
+	}
+	if len(runs) == 0 {
+		t.Logf("NOT CHECKED: what the runs reach, as none ran all its sequences")
+		return
+	}
 	counts := map[string]map[string]int{}
 	for name, y := range runs {
 		counts[name] = maps.Clone(y)
 		delete(counts[name], "excused: "+excusedRecordSlip)
 		delete(counts[name], "excused: "+excusedRowsSlip)
 	}
-	path := filepath.Join("testdata", "reached", t.Name())
-	reached := stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv", Doc: doc, Exact: func(kind string) bool { return strings.HasPrefix(kind, "excused: ") }}
-	check := reached.Check
-	if least {
-		noRecount(t)
-		check = reached.Least
-	}
-	failures, err := check(names, counts)
-	is.NotError(t, err)
-	for _, failure := range failures {
-		t.Error(failure)
+	reachedOf(t.Name(), names).Test(t, counts, least)
+}
+
+func TestReachedFiles(t *testing.T) {
+	for test, names := range map[string][]string{
+		"TestDifferential": everyProfile(), "TestConn_differential": everyProfile(), "TestSimulation": everyCell(), "TestDifferential_defaults": defaultsRuns,
+	} {
+		t.Run("should have a file of counts for each run of "+test+" and for no other, which together satisfy the files of kinds", func(t *testing.T) {
+			failures, err := reachedOf(test, names).Files()
+			is.NotError(t, err)
+			for _, failure := range failures {
+				t.Error(failure)
+			}
+		})
 	}
 }
 
 // noRecount fails the test if S4QL_RECOUNT=1 asks for a count that the run cannot give, since it is
-// not the full run with the default flags that the counts are of.
+// not the run with the default flags that the counts are of.
 func noRecount(t *testing.T) {
 	t.Helper()
 	if stmttest.Recounting() {
-		t.Errorf("%v=1 needs the full run of the test: without -short, the race detector, and the address sanitizer, with the default flags and seeds, and with every subtest", stmttest.RecountVariable)
+		t.Errorf("%v=1 needs a full run of the profiles that it counts: without -short, the race detector, and the address sanitizer, with the default flags and seeds, and with every sequence of a profile", stmttest.RecountVariable)
 	}
 }
 
@@ -6113,18 +6124,24 @@ type sequenceRun struct {
 // A sequence that fails, by the text that sequence gives or by its own t, is reported, and the
 // others go on until ten have failed, so that one failure does not hide another. The sequences that
 // have not started then do not run.
+//
+// The runs of which a sequence did not run, as with a filter of go test on the subtests, are taken out
+// of runs, since what they reached is not that of their sequences.
 func runSequences(t *testing.T, seqs []sequenceRun, runs map[string]tally, sequence func(t *testing.T, seed uint64, y tally) string) {
 	t.Helper()
 	const most = 10
 	var mu sync.Mutex
 	failed := 0
 	var order []string
-	numbers, times := map[string]int{}, map[string]time.Duration{}
+	numbers, ended, times := map[string]int{}, map[string]int{}, map[string]time.Duration{}
+	// Before the subtests, of which a filter may leave out all.
+	for _, s := range seqs {
+		if numbers[s.run]++; numbers[s.run] == 1 {
+			order = append(order, s.run)
+		}
+	}
 	t.Run("sequences", func(t *testing.T) {
 		for _, s := range seqs {
-			if numbers[s.run]++; numbers[s.run] == 1 {
-				order = append(order, s.run)
-			}
 			t.Run(fmt.Sprint(s.run, "-", s.seed), func(t *testing.T) {
 				t.Parallel()
 				mu.Lock()
@@ -6139,6 +6156,7 @@ func runSequences(t *testing.T, seqs []sequenceRun, runs map[string]tally, seque
 				defer func() {
 					mu.Lock()
 					defer mu.Unlock()
+					ended[s.run]++
 					times[s.run] += time.Since(start)
 					if t.Failed() {
 						if failed++; failed == most {
@@ -6156,7 +6174,13 @@ func runSequences(t *testing.T, seqs []sequenceRun, runs map[string]tally, seque
 		}
 	})
 	for _, name := range order {
-		t.Logf("%v: %v sequences in %v of one core", name, numbers[name], times[name].Round(time.Millisecond))
+		if ended[name] < numbers[name] {
+			delete(runs, name)
+			if ended[name] == 0 {
+				continue
+			}
+		}
+		t.Logf("%v: %v of %v sequences in %v of one core", name, ended[name], numbers[name], times[name].Round(time.Millisecond))
 	}
 }
 
@@ -6165,21 +6189,22 @@ func runSequences(t *testing.T, seqs []sequenceRun, runs map[string]tally, seque
 // tables and rows, half of them with restarts of the instance, with an empty cache and with its
 // own, and half of them with the length limit lowered to [stmttest.LengthLimit].
 //
-// What the full run of each profile must reach is in testdata/reached/TestDifferential.tsv: every
-// kind that [pair.reach] and the tally count three times or more in the profile, at least a third as
-// often, and the texts that the run excuses from the comparison with SQLite, by kind, exactly. Of
-// the calls that are excused because s4ql refuses their arguments by its rule, each is checked
-// against the rule instead. After a change of the generator, S4QL_RECOUNT=1 writes the file again.
-// The profiles together must reach each kind at least as often as the number before it in
-// testdata/reached/TestDifferential.kinds, which is written by hand, so that a recount cannot lower
-// a floor.
+// What each profile must reach is in testdata/reached/TestDifferential, as [stmttest.Reached] says:
+// every kind of the files of kinds there that [pair.reach] and the tally count three times or more in
+// the profile, at least a third as often, and the texts that the run excuses from the comparison with
+// SQLite, by kind, exactly. Of the calls that are excused because s4ql refuses their arguments by its
+// rule, each is checked against the rule instead. After a change of the generator, S4QL_RECOUNT=1
+// writes the counts of the profiles that run again. The profiles of a file of kinds together must
+// reach each kind at least as often as the number before it, which is written by hand, so that a
+// recount cannot lower a floor.
 //
 // With the flag -seed, also -seed 0, the test runs -sequences sequences from that seed, each with
 // the profile of its seed, and checks no count. With more -sequences than the default, it runs that
 // many of each profile, those of the full run among them, and checks the least numbers alone.
 //
 // With S4QL_TEST_SHARD, it runs only the profiles of that shard, as [profileShare] gives them, and
-// checks the least numbers of their rows, and not the totals over all profiles. See [testshard].
+// with S4QL_PROFILES only those that it names. It then checks what is required of these, and not what
+// is required of all profiles together. See [testshard] and [stmttest.Chosen].
 //
 // The sequences run in parallel, as [runSequences] says. A run in which a sequence failed checks no
 // count.
@@ -6192,7 +6217,6 @@ func TestDifferential(t *testing.T) {
 	total := tally{}
 	runs := map[string]tally{}
 	var names []string
-	sharded := false
 	var seqs []sequenceRun
 	add := func(p *stmttest.Profile, s uint64) {
 		if runs[p.Name] == nil {
@@ -6206,9 +6230,7 @@ func TestDifferential(t *testing.T) {
 			add(stmttest.ProfileOf(*seed+s), *seed+s)
 		}
 	} else {
-		share := profileShare(testshard.Get(t))
-		sharded = len(share) < len(stmttest.Profiles)
-		for _, p := range share {
+		for _, p := range stmttest.Chosen(t, profileShare(testshard.Get(t))) {
 			for k := range sequencesOf(p, n) {
 				add(p, p.Seed(k))
 			}
@@ -6234,21 +6256,12 @@ func TestDifferential(t *testing.T) {
 		// A sequence that failed counted only some of its statements, so no count is checked or written.
 		return
 	}
-	const doc = "What each profile of TestDifferential of the engine reaches in its full run."
-	switch full := !slow() && !replayed && atDefault("length"); {
-	case full && sharded && n >= flagDefault("sequences"):
-		path := filepath.Join("testdata", "reached", t.Name())
-		counts := map[string]map[string]int{}
-		for name, y := range runs {
-			counts[name] = y
-		}
-		checkShare(t, stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv"}, names, counts)
-	case full && atDefault("sequences"):
-		checkReached(t, doc, names, runs, false)
+	whole := !replayed && len(runs) == len(stmttest.Profiles)
+	if whole && !slow() && atDefault("length", "sequences") {
 		if total["excused: "+excusedLong] == 0 {
 			t.Errorf("no literal is longer than the length limit")
 		}
-		// Kinds that the mixed profile reaches twice, below the three times that a row of the file
+		// Kinds that the mixed profile reaches twice, below the three times that a required kind
 		// needs, since it writes texts of several statements in place of some statements, which the
 		// run must reach once at least.
 		for _, kind := range []string{
@@ -6259,17 +6272,12 @@ func TestDifferential(t *testing.T) {
 				t.Errorf("no profile reaches %q", kind)
 			}
 		}
-	case full && n > flagDefault("sequences"):
-		// More sequences of each profile, those of the full run among them.
-		checkReached(t, doc, names, runs, true)
-	default:
-		noRecount(t)
 	}
 	// The outcomes of a parameter that every run must reach, also the tenth of the sequences of a slow
 	// run: an insert through a parameter that succeeds, that meets a key that exists, and that the
 	// rule for arguments refuses, and an argument for a statement without a parameter; and the errors
-	// of the names of slice 5. A shard need not reach them, since they are of all profiles together.
-	if !replayed && !sharded {
+	// of the names of slice 5. A run of some profiles need not reach them, since they are of all together.
+	if whole {
 		for _, kind := range []string{
 			"insert with a parameter ok", "insert with a parameter UNIQUE constraint failed", "insert with a parameter wrong number of arguments",
 			"insert with a parameter not supported", "insert wrong number of arguments", "select wrong number of arguments",
@@ -6279,6 +6287,12 @@ func TestDifferential(t *testing.T) {
 				t.Errorf("no statement has the outcome %q", kind)
 			}
 		}
+	}
+	if full := !slow() && !replayed && atDefault("length"); full && n >= flagDefault("sequences") {
+		// More sequences of each profile than the default hold those of the default.
+		checkReached(t, everyProfile(), runs, !atDefault("sequences"))
+	} else {
+		noRecount(t)
 	}
 }
 

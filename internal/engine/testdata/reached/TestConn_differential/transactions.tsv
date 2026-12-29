@@ -1,0 +1,21 @@
+# What transactions of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1135	378	compared with SQLite
+15	5	delete attempt to write a readonly database
+64	=	excused: a value of another type than its column, checked against s4ql's rule
+1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+28	9	reached: WHERE run by every path on a table with an index
+229	76	reached: changed both ways
+61	20	reached: changed both ways in a read-only transaction
+13	4	reached: commit of a transaction whose update or delete changed rows
+5	1	reached: commit of a transaction with a create index or a drop index
+11	3	reached: create index attempt to write a readonly database
+1	-	reached: drop index attempt to write a readonly database
+127	42	reached: read both ways
+37	12	reached: read both ways in a read-only transaction
+5	1	reached: roll back of a transaction whose update or delete changed rows
+4	1	reached: roll back of a transaction with a create index or a drop index
+124	41	reached: select read by the access that the model chooses
+16	5	reached: select without ORDER BY whose rows came in the order of the key of its access
+13	4	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+11	3	update attempt to write a readonly database
+19	6	update with a parameter attempt to write a readonly database

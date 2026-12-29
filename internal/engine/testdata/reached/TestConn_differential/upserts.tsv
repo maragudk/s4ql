@@ -1,0 +1,52 @@
+# What upserts of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1144	381	compared with SQLite
+8	2	delete attempt to write a readonly database
+2	=	excused: a literal longer than the length limit, checked against s4ql's rule
+20	=	excused: a value of another type than its column, checked against s4ql's rule
+23	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+11	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+1	-	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
+69	23	reached: WHERE run by every path on a table with an index
+125	41	reached: changed both ways
+40	13	reached: changed both ways in a read-only transaction
+13	4	reached: commit of a transaction whose statement with RETURNING gave rows
+12	4	reached: commit of a transaction whose update or delete changed rows
+9	3	reached: commit of a transaction with a create index or a drop index
+3	1	reached: commit of a transaction with an evaluation error
+9	3	reached: create index attempt to write a readonly database
+6	2	reached: create table with a default on the key attempt to write a readonly database in a read-only transaction
+12	4	reached: create table with a default on the key ok in a write transaction
+1	-	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
+7	2	reached: delete with RETURNING through Query ok in a write transaction
+1	-	reached: delete with RETURNING whose rows came in the order of the key
+2	-	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+5	1	reached: drop index attempt to write a readonly database
+3	1	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed in a write transaction
+4	1	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok in a write transaction
+4	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+13	4	reached: insert that leaves out a column with a default of integer ok in a write transaction
+5	1	reached: insert that leaves out a column with a default that an index holds ok
+1	-	reached: insert that leaves out the key with a default UNIQUE constraint failed in a write transaction
+2	-	reached: insert that leaves out the key with a default ok in a write transaction
+4	1	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
+13	4	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+19	6	reached: insert with RETURNING through Query ok in a write transaction
+100	33	reached: read both ways
+18	6	reached: read both ways in a read-only transaction
+12	4	reached: roll back of a transaction whose statement with RETURNING gave rows
+4	1	reached: roll back of a transaction whose update or delete changed rows
+6	2	reached: roll back of a transaction with a create index or a drop index
+2	-	reached: roll back of a transaction with an evaluation error
+146	48	reached: select read by the access that the model chooses
+23	7	reached: select without ORDER BY whose rows came in the order of the key of its access
+30	10	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+5	1	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+6	2	reached: update with RETURNING through Query ok in a write transaction
+2	-	reached: update with RETURNING whose rows came in the order of the key
+1	-	reached: update with RETURNING whose rows came in the reverse of the order of the key
+18	6	reached: upsert do update on a conflict in a write transaction ok
+38	12	reached: upsert in a read-only transaction attempt to write a readonly database
+43	14	reached: upsert on a conflict ok
+68	22	reached: upsert without a conflict ok
+10	3	update attempt to write a readonly database
+10	3	update with a parameter attempt to write a readonly database

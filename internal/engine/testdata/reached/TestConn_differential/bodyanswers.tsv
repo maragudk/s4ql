@@ -1,0 +1,118 @@
+# What bodyanswers of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+11704	3901	compared with SQLite
+1282	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+760	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+196	65	reached: WHERE run by every path on a table with an index
+219	73	reached: answers: a merged body under GROUP BY
+42	14	reached: answers: a merged body under GROUP BY and LIMIT
+146	48	reached: answers: a merged body under ORDER BY
+1599	533	reached: answers: a merged body under a window function
+1004	334	reached: answers: a merged body under a window function and LIMIT
+1036	345	reached: answers: a merged body under a window function over GROUP BY
+238	79	reached: answers: a merged body under a window function over GROUP BY and LIMIT
+119	39	reached: answers: a merged body under no clause
+5281	1760	reached: answers: body merged
+24	8	reached: answers: compound select in a read-only transaction
+19	6	reached: answers: compound select in a write transaction
+20	6	reached: answers: compound select in a write transaction after a change of rows
+56	18	reached: answers: computed columns under a HAVING: 1/1: integer overflow
+534	178	reached: answers: computed columns under a HAVING: no error
+35	11	reached: answers: computed columns under a HAVING: s4ql: division by zero
+3	1	reached: answers: computed columns under a HAVING: s4ql: integer overflow
+131	43	reached: answers: computed columns under a LIMIT: 1/1: integer overflow
+1014	338	reached: answers: computed columns under a LIMIT: no error
+202	67	reached: answers: computed columns under a LIMIT: not supported
+78	26	reached: answers: computed columns under a LIMIT: s4ql: division by zero
+19	6	reached: answers: computed columns under a LIMIT: s4ql: integer overflow
+5	1	reached: answers: computed columns: no computed column of each group without a window function: 1/1: integer overflow
+45	15	reached: answers: computed columns: no computed column of each group without a window function: no error
+15	5	reached: answers: computed columns: no computed column of each group: 1/1: integer overflow
+226	75	reached: answers: computed columns: no computed column of each group: no error
+6	2	reached: answers: computed columns: no computed column of each group: s4ql: division by zero
+15	5	reached: answers: computed columns: no computed column of each row without a window function: no error
+205	68	reached: answers: computed columns: no computed column of each row: no error
+28	9	reached: answers: computed columns: no computed column of each row: not supported
+13	4	reached: answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
+57	19	reached: answers: computed columns: one alone in the list of each row without a window function: no error
+9	3	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: division by zero
+5	1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: integer overflow
+120	40	reached: answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+591	197	reached: answers: computed columns: one alone in the list of each row: no error
+78	26	reached: answers: computed columns: one alone in the list of each row: not supported
+70	23	reached: answers: computed columns: one alone in the list of each row: s4ql: division by zero
+17	5	reached: answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+12	4	reached: answers: computed columns: one in a window around another of each row: no error
+3	1	reached: answers: computed columns: one in a window around another of each row: s4ql: division by zero
+3	1	reached: answers: computed columns: one in the ORDER BY of each row without a window function: no error
+5	1	reached: answers: computed columns: one in the ORDER BY of each row: 1/1: integer overflow
+45	15	reached: answers: computed columns: one in the ORDER BY of each row: no error
+6	2	reached: answers: computed columns: one in the ORDER BY of each row: not supported
+12	4	reached: answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+194	64	reached: answers: computed columns: one inside an expression of each group without a window function: no error
+5	1	reached: answers: computed columns: one inside an expression of each group without a window function: s4ql: division by zero
+119	39	reached: answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+818	272	reached: answers: computed columns: one inside an expression of each group: no error
+80	26	reached: answers: computed columns: one inside an expression of each group: s4ql: division by zero
+9	3	reached: answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+9	3	reached: answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
+142	47	reached: answers: computed columns: one inside an expression of each row without a window function: no error
+8	2	reached: answers: computed columns: one inside an expression of each row without a window function: s4ql: division by zero
+3	1	reached: answers: computed columns: one inside an expression of each row without a window function: s4ql: integer overflow
+221	73	reached: answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+1147	382	reached: answers: computed columns: one inside an expression of each row: no error
+232	77	reached: answers: computed columns: one inside an expression of each row: not supported
+121	40	reached: answers: computed columns: one inside an expression of each row: s4ql: division by zero
+40	13	reached: answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+514	171	reached: answers: condition over a merged body: full scan
+50	16	reached: answers: condition over a merged body: index
+225	75	reached: answers: condition over a merged body: primary key
+523	174	reached: answers: error over a merged body: 1/1: integer overflow
+305	101	reached: answers: error over a merged body: s4ql: division by zero
+75	25	reached: answers: error over a merged body: s4ql: integer overflow
+102	34	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
+243	81	reached: answers: refused by the rules: row_number over a body whose rows can tie
+296	98	reached: answers: refused: two aggregates of randomblob that SQLite computes once
+1151	383	reached: answers: select over a body in a read-only transaction
+884	294	reached: answers: select over a body in a write transaction
+898	299	reached: answers: select over a body in a write transaction after a change of rows
+3525	1175	reached: answers: selects in a chain: 2
+878	292	reached: answers: selects in a chain: 3
+995	331	reached: answers: two aggregates of randomblob that SQLite computes one by one
+85	28	reached: arithmetic: table read back after an evaluation error in a write transaction
+244	81	reached: changed both ways
+72	24	reached: changed both ways in a read-only transaction
+34	11	reached: commit of a transaction whose update or delete changed rows
+28	9	reached: commit of a transaction with a create index or a drop index
+62	20	reached: commit of a transaction with an evaluation error
+43	14	reached: create index attempt to write a readonly database
+43	14	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+86	28	reached: create index if not exists did its work in a write transaction
+101	33	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+161	53	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+21	7	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+34	11	reached: create table if not exists did its work in a write transaction
+82	27	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+116	38	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+17	5	reached: roll back of a transaction whose update or delete changed rows
+15	5	reached: roll back of a transaction with a create index or a drop index
+34	11	reached: roll back of a transaction with an evaluation error
+30	10	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+1568	522	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+371	123	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+92	30	reached: several statements: a text in a read-only transaction
+126	42	reached: several statements: a text in a write transaction
+52	17	reached: several statements: commit of a read-only transaction in which a text failed
+10	3	reached: several statements: one commit of a text outside a transaction
+29	9	reached: several statements: roll back of a read-only transaction in which a text failed
+82	27	reached: several statements: stopped after a statement ran, in a read-only transaction
+82	27	reached: several statements: stopped at a middle statement: SQLite's error
+10	3	reached: several statements: stopped at the first statement: SQLite's error
+219	73	reached: upsert do update on a conflict in a write transaction ok
+506	168	reached: upsert in a read-only transaction attempt to write a readonly database
+1619	539	reached: upsert on a conflict ok
+1212	404	reached: upsert without a conflict ok
+38	12	reached: values: a read-only transaction
+242	80	reached: values: computed: -
+242	80	reached: values: do nothing of one row: ok
+134	44	reached: values: insert in a write transaction: ok
+13	4	reached: values: names: no such table

@@ -1,0 +1,9 @@
+# What where of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1120	373	compared with SQLite
+1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
+80	=	excused: a value of another type than its column, checked against s4ql's rule
+439	146	reached: read both ways
+136	45	reached: read both ways in a read-only transaction
+346	115	reached: select read by the access that the model chooses
+43	14	reached: select without ORDER BY whose rows came in the order of the key of its access
+37	12	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access

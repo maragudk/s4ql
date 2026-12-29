@@ -1,0 +1,215 @@
+# What json of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+4541	1513	compared with SQLite
+30	10	delete attempt to write a readonly database
+747	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+186	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+164	=	excused: evaluation error that SQLite's result of its operator justifies
+1	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+101	33	reached: LIMIT that cuts
+54	18	reached: ORDER BY that gives rows in a write transaction after a change of rows
+16	5	reached: WHERE run by every path on a table with an index
+2	-	reached: aggregates: count(x) all NULL
+3	1	reached: aggregates: count(x) no rows
+4	1	reached: aggregates: count(x) text
+3	1	reached: aggregates: count(x) with NULL left out
+12	4	reached: aggregates: expression over results
+3	1	reached: aggregates: max(x) no rows
+8	2	reached: aggregates: max(x) text
+2	-	reached: aggregates: max(x) with NULL left out
+1	-	reached: aggregates: min(x) no rows
+3	1	reached: aggregates: min(x) text
+2	-	reached: aggregates: min/max winner first
+6	2	reached: aggregates: min/max winner in the middle
+4	1	reached: aggregates: ok in a write transaction after its own writes
+2	-	reached: aggregates: repeated aggregate
+32	10	reached: aggregates: subquery in SELECT
+7	2	reached: aggregates: subquery in a write transaction after its own writes
+4	1	reached: aggregates: subquery with empty inner result
+1	-	reached: aggregates: sum after own writes
+1	-	reached: aggregates: sum all NULL
+13	4	reached: aggregates: sum by full table scan
+1	-	reached: aggregates: sum by primary key range
+9	3	reached: aggregates: sum integer
+4	1	reached: aggregates: sum no rows
+7	2	reached: aggregates: sum with NULL left out
+370	123	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+427	142	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+155	51	reached: arithmetic: evaluation error in a write transaction
+775	258	reached: arithmetic: expression compared with a plain value, ok
+1	-	reached: arithmetic: s4ql: real result that is not finite in WHERE
+1	-	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
+58	19	reached: arithmetic: select with LIMIT that failed on a row
+55	18	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+8	2	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
+365	121	reached: arithmetic: table read back after an evaluation error in a write transaction
+14	4	reached: arithmetic: update that sets a column from itself that changed rows
+580	193	reached: changed both ways
+146	48	reached: changed both ways in a read-only transaction
+118	39	reached: chosen every row, sorted
+9	3	reached: commit of a transaction whose statement with RETURNING gave rows
+65	21	reached: commit of a transaction whose update or delete changed rows
+33	11	reached: commit of a transaction with a create index or a drop index
+75	25	reached: commit of a transaction with an evaluation error
+26	8	reached: count(*): by full table scan
+2	-	reached: count(*): by primary key range
+7	2	reached: count(*): ok in a read-only transaction
+4	1	reached: count(*): ok in a write transaction after its own writes
+8	2	reached: count(*): ok in a write transaction before writes
+21	7	reached: create index attempt to write a readonly database
+21	7	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+76	25	reached: create index if not exists did its work in a write transaction
+45	15	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+56	18	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+51	17	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+59	19	reached: create table if not exists did its work in a write transaction
+74	24	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+89	29	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+385	128	reached: exact write errors: an update or a delete judged by the rules of order
+33	11	reached: exact write errors: the first failure by the rules of order, due and given
+3	1	reached: groups: NULL aggregate HAVING rejects a group
+24	8	reached: groups: NULL expression key
+3	1	reached: groups: NULL key
+1	-	reached: groups: after own writes
+11	3	reached: groups: aggregate HAVING on expression groups
+2	-	reached: groups: aggregate HAVING on ranked column groups
+13	4	reached: groups: aggregate HAVING rejects a group
+4	1	reached: groups: aggregate and key order
+8	2	reached: groups: aggregate ascending
+1	-	reached: groups: aggregate descending
+9	3	reached: groups: aggregate order without LIMIT
+2	-	reached: groups: composite index backward
+6	2	reached: groups: expression ordered by aggregate
+17	5	reached: groups: expression total order
+10	3	reached: groups: expression unordered
+1	-	reached: groups: no result
+31	10	reached: groups: one expression
+9	3	reached: groups: order by aggregate alias
+15	5	reached: groups: order by expression key
+6	2	reached: groups: result alias
+6	2	reached: groups: several results
+2	-	reached: groups: sort backward
+2	-	reached: groups: sort inside a group
+2379	793	reached: json: ->
+1395	465	reached: json: ->> in a cast as INTEGER
+750	250	reached: json: ->> in a cast as REAL
+1644	548	reached: json: ->> in a cast as TEXT
+430	143	reached: json: ->> tested for NULL
+440	146	reached: json: a document within a string of another
+107	35	reached: json: an operator in DO UPDATE
+80	26	reached: json: an operator in GROUP BY
+18	6	reached: json: an operator in HAVING
+246	82	reached: json: an operator in ON
+383	127	reached: json: an operator in ORDER BY
+328	109	reached: json: an operator in SET
+105	35	reached: json: an operator in VALUES
+1809	603	reached: json: an operator in WHERE
+347	115	reached: json: an operator in an aggregate
+3175	1058	reached: json: an operator in the select list
+218	72	reached: json: error of ->
+69	23	reached: json: error of ->> in a cast as INTEGER
+46	15	reached: json: error of ->> in a cast as REAL
+196	65	reached: json: error of ->> in a cast as TEXT
+357	119	reached: json: error of the document of ->>
+219	73	reached: json: error: JSON value of another type than its CAST
+162	54	reached: json: error: document that is JSON5 and no JSON
+149	49	reached: json: error: document with a name twice in one object
+100	33	reached: json: error: document with an unpaired surrogate
+128	42	reached: json: error: document with the character NUL in a name
+6	2	reached: json: error: real result that is not finite
+15	5	reached: json: follows a refusal: -> after ->
+15	5	reached: json: follows a refusal: -> after ->>
+23	7	reached: json: follows a refusal: -> as a condition
+25	8	reached: json: follows a refusal: -> compared by its order
+19	6	reached: json: follows a refusal: -> compared with a number
+21	7	reached: json: follows a refusal: -> compared with a value that is no JSON
+21	7	reached: json: follows a refusal: -> in arithmetic
+19	6	reached: json: follows a refusal: ->> after ->
+28	9	reached: json: follows a refusal: ->> as a condition
+16	5	reached: json: follows a refusal: ->> without a CAST
+11	3	reached: json: follows a refusal: ->> without a CAST in SET
+25	8	reached: json: follows a refusal: ->> without a CAST in WHERE
+31	10	reached: json: follows a refusal: a CAST of -> to INTEGER
+20	6	reached: json: follows a refusal: a CAST of -> to TEXT
+28	9	reached: json: follows a refusal: a CAST of ->> tested for NULL
+22	7	reached: json: follows a refusal: a CAST of ->> to BLOB
+16	5	reached: json: follows a refusal: a path that is a parameter
+35	11	reached: json: follows a refusal: a path that is an index
+16	5	reached: json: follows a refusal: a path with a name that needs quotes
+20	6	reached: json: follows a refusal: a path without $
+20	6	reached: json: follows a refusal: json
+18	6	reached: json: follows a refusal: json_array_length
+22	7	reached: json: follows a refusal: json_each
+19	6	reached: json: follows a refusal: json_extract
+24	8	reached: json: follows a refusal: json_extract tested for NULL
+16	5	reached: json: follows a refusal: json_set
+18	6	reached: json: follows a refusal: json_type
+20	6	reached: json: refused: -> after ->
+21	7	reached: json: refused: -> after ->>
+28	9	reached: json: refused: -> as a condition
+32	10	reached: json: refused: -> compared by its order
+23	7	reached: json: refused: -> compared with a number
+27	9	reached: json: refused: -> compared with a value that is no JSON
+25	8	reached: json: refused: -> in arithmetic
+24	8	reached: json: refused: ->> after ->
+32	10	reached: json: refused: ->> as a condition
+23	7	reached: json: refused: ->> without a CAST
+22	7	reached: json: refused: ->> without a CAST in SET
+27	9	reached: json: refused: ->> without a CAST in WHERE
+36	12	reached: json: refused: a CAST of -> to INTEGER
+24	8	reached: json: refused: a CAST of -> to TEXT
+31	10	reached: json: refused: a CAST of ->> tested for NULL
+29	9	reached: json: refused: a CAST of ->> to BLOB
+23	7	reached: json: refused: a path that is a parameter
+36	12	reached: json: refused: a path that is an index
+19	6	reached: json: refused: a path with a name that needs quotes
+29	9	reached: json: refused: a path without $
+30	10	reached: json: refused: json
+27	9	reached: json: refused: json_array_length
+22	7	reached: json: refused: json_each
+27	9	reached: json: refused: json_extract
+35	11	reached: json: refused: json_extract tested for NULL
+22	7	reached: json: refused: json_set
+22	7	reached: json: refused: json_type
+761	253	reached: read both ways
+195	65	reached: read both ways in a read-only transaction
+21	7	reached: roll back of a transaction whose update or delete changed rows
+9	3	reached: roll back of a transaction with a create index or a drop index
+45	15	reached: roll back of a transaction with an evaluation error
+20	6	reached: rows: do nothing that writes some of its rows
+390	130	reached: rows: do nothing: ok
+69	23	reached: rows: fails before its rows: attempt to write a readonly database
+40	13	reached: rows: fails before its rows: no such table
+69	23	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+26	8	reached: rows: insert in a read-only transaction: no such table
+4	1	reached: rows: insert in a write transaction: no such table
+194	64	reached: rows: insert in a write transaction: ok
+2330	776	reached: select read by the access that the model chooses
+1738	579	reached: select with arithmetic read by the access that the model chooses
+37	12	reached: select without ORDER BY whose rows came in the order of the key of its access
+33	11	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+22	7	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+230	76	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+46	15	reached: several statements: a text in a read-only transaction
+53	17	reached: several statements: a text in a write transaction
+61	20	reached: several statements: a text of 5 statements that ran to its end
+32	10	reached: several statements: commit of a read-only transaction in which a text failed
+8	2	reached: several statements: one commit of a text outside a transaction
+6	2	reached: several statements: roll back of a read-only transaction in which a text failed
+42	14	reached: several statements: stopped after a statement ran, in a read-only transaction
+42	14	reached: several statements: stopped at a middle statement: SQLite's error
+4	1	reached: several statements: stopped at the first statement: SQLite's error
+81	27	reached: statement that succeeded in a write transaction after an evaluation error in it
+69	23	reached: upsert do update on a conflict in a write transaction ok
+73	24	reached: upsert in a read-only transaction attempt to write a readonly database
+128	42	reached: upsert on a conflict ok
+97	32	reached: upsert without a conflict ok
+31	10	reached: values: NULL of an expression for a column without a default
+29	9	reached: values: a read-only transaction
+66	22	reached: values: computed: a parameter in an expression
+32	10	reached: values: do nothing of one row: evaluation error
+67	22	reached: values: do nothing of one row: ok
+17	5	reached: values: insert in a write transaction: fails
+35	11	reached: values: insert in a write transaction: ok
+25	8	reached: values: names: no such table
+99	33	update attempt to write a readonly database
+10	3	update with a parameter attempt to write a readonly database

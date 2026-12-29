@@ -1,0 +1,147 @@
+# What hammer/bodyanswers of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+179	59	NULL values in the log
+2235	745	SQLite's error
+101	33	answers: a merged body under GROUP BY
+28	9	answers: a merged body under GROUP BY and LIMIT
+56	18	answers: a merged body under ORDER BY
+779	259	answers: a merged body under a window function
+524	174	answers: a merged body under a window function and LIMIT
+581	193	answers: a merged body under a window function over GROUP BY
+123	41	answers: a merged body under a window function over GROUP BY and LIMIT
+82	27	answers: a merged body under no clause
+2720	906	answers: body merged
+43	14	answers: computed columns under a HAVING: 1/1: integer overflow
+319	106	answers: computed columns under a HAVING: no error
+12	4	answers: computed columns under a HAVING: s4ql: division by zero
+81	27	answers: computed columns under a LIMIT: 1/1: integer overflow
+520	173	answers: computed columns under a LIMIT: no error
+138	46	answers: computed columns under a LIMIT: not supported
+37	12	answers: computed columns under a LIMIT: s4ql: division by zero
+9	3	answers: computed columns under a LIMIT: s4ql: integer overflow
+17	5	answers: computed columns: no computed column of each group without a window function: no error
+7	2	answers: computed columns: no computed column of each group: 1/1: integer overflow
+150	50	answers: computed columns: no computed column of each group: no error
+2	-	answers: computed columns: no computed column of each group: s4ql: division by zero
+14	4	answers: computed columns: no computed column of each row without a window function: no error
+103	34	answers: computed columns: no computed column of each row: no error
+20	6	answers: computed columns: no computed column of each row: not supported
+6	2	answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
+27	9	answers: computed columns: one alone in the list of each row without a window function: no error
+59	19	answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+294	98	answers: computed columns: one alone in the list of each row: no error
+52	17	answers: computed columns: one alone in the list of each row: not supported
+29	9	answers: computed columns: one alone in the list of each row: s4ql: division by zero
+7	2	answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+4	1	answers: computed columns: one in a window around another of each row: no error
+4	1	answers: computed columns: one in a window around another of each row: not supported
+17	5	answers: computed columns: one in the ORDER BY of each row: no error
+10	3	answers: computed columns: one in the ORDER BY of each row: not supported
+1	-	answers: computed columns: one in the ORDER BY of each row: s4ql: integer overflow
+5	1	answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+101	33	answers: computed columns: one inside an expression of each group without a window function: no error
+3	1	answers: computed columns: one inside an expression of each group without a window function: s4ql: division by zero
+84	28	answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+433	144	answers: computed columns: one inside an expression of each group: no error
+22	7	answers: computed columns: one inside an expression of each group: s4ql: division by zero
+5	1	answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+5	1	answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
+78	26	answers: computed columns: one inside an expression of each row without a window function: no error
+4	1	answers: computed columns: one inside an expression of each row without a window function: s4ql: division by zero
+102	34	answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+601	200	answers: computed columns: one inside an expression of each row: no error
+124	41	answers: computed columns: one inside an expression of each row: not supported
+65	21	answers: computed columns: one inside an expression of each row: s4ql: division by zero
+16	5	answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+272	90	answers: condition over a merged body: full scan
+11	3	answers: condition over a merged body: index
+110	36	answers: condition over a merged body: primary key
+272	90	answers: error over a merged body: 1/1: integer overflow
+128	42	answers: error over a merged body: s4ql: division by zero
+34	11	answers: error over a merged body: s4ql: integer overflow
+61	20	answers: refused by the rules: LIMIT over a body whose rows can tie
+149	49	answers: refused by the rules: row_number over a body whose rows can tie
+201	67	answers: refused: two aggregates of randomblob that SQLite computes once
+1828	609	answers: selects in a chain: 2
+446	148	answers: selects in a chain: 3
+496	165	answers: two aggregates of randomblob that SQLite computes one by one
+9	3	budget: write after refusal
+553	184	commits
+94	31	commits of more than one statement
+385	128	commits with a parameter
+1418	472	committed writes
+34	11	count(*) selects that failed with an evaluation error
+32	10	create index: 1/1: no such table: …
+15	5	create index: 8/8: attempt to write a readonly database
+376	125	create index: ok
+3	1	drop index: 1/1: no such index: …
+28	9	drop index: ok
+133	44	failed: no lease
+331	110	failed: timeout
+1	-	fault: broken read
+21	7	fault: conflict
+11	3	fault: cut-off
+27	9	fault: lost request
+30	10	fault: lost response
+36	12	fault: no answer
+4	1	fault: outage
+48	16	fault: slow way
+14	4	fault: write applied after its caller gave up
+65	21	fault: write stuck in the network
+25	8	indexes dropped while the rows of a query that read by them were open
+40	=	integrity checks after the replay
+40	=	integrity checks at the end
+879	293	not run
+919	306	query not read to its end
+286	95	read-only transactions
+411	137	refused for the type
+40	13	replays of a log with an index
+567	189	rows of several columns
+723	241	selects over a body in a read-only transaction compared with SQLite
+1674	558	selects over a body in a write transaction compared with SQLite
+1797	599	selects over a body of their own compared with SQLite
+289	96	selects over a body of their own refused or failed, checked by the rules
+207	69	selects read by an index
+752	250	selects with LIMIT that succeeded
+353	117	selects with ORDER BY that gave rows
+581	193	selects with ORDER BY with SQLite's error
+573	191	skipped
+4908	1636	statements in a transaction
+512	170	statements of IF NOT EXISTS or IF EXISTS that did nothing
+134	44	statements of IF NOT EXISTS or IF EXISTS that did their work
+60	20	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+256	85	statements that do nothing in a transaction, compared with SQLite
+256	85	statements that do nothing, compared with SQLite
+5511	1837	succeeded
+147	49	texts of several statements in a transaction
+140	46	texts of several statements of their own
+35	11	texts of several statements that failed after a statement succeeded in a transaction
+90	30	texts of several statements that failed after a statement succeeded of their own
+35	11	texts of several statements that failed after a statement succeeded, as SQLite's error
+83	27	texts of several statements that failed after a statement succeeded, as failed
+7	2	texts of several statements that failed after a statement succeeded, as unknown
+13	4	texts of several statements that failed at their first statement in a transaction
+10	3	texts of several statements that failed at their first statement of their own
+99	33	texts of several statements that ran to their end in a transaction
+40	13	texts of several statements that ran to their end of their own
+26	8	texts of several statements with a commit of each of two statements or more
+30	10	texts of several statements with one commit
+670	223	transactions committed
+16	5	transactions not committed
+238	79	transactions rolled back
+8	2	transactions unknown
+32	10	unknown
+224	74	updates and deletes
+61	20	updates and deletes in a transaction whose count of changes is compared with SQLite
+51	17	updates and deletes of their own whose count of changes is compared with SQLite
+16	5	updates and deletes that change no row, compared with SQLite
+92	30	updates and deletes that succeeded and changed rows
+57	19	updates and deletes with SQLite's error
+3079	1026	upserts
+842	280	upserts in a transaction whose count of changes is compared with SQLite
+230	76	upserts of their own in the log, checked by the rules
+225	75	upserts of their own whose count of changes is compared with SQLite
+301	100	upserts that change no row, compared with SQLite
+337	112	upserts with DO NOTHING that succeeded and changed a row
+760	253	upserts with DO NOTHING that succeeded and changed no row
+357	119	upserts with DO UPDATE that succeeded and changed a row
+541	180	upserts with SQLite's error

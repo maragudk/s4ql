@@ -1,0 +1,224 @@
+# What returningexprs of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+3609	1203	compared with SQLite
+148	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+154	51	insert with a parameter UNIQUE constraint failed
+281	93	insert with a parameter ok
+17	5	reached: = on the key ok
+28	9	reached: > on another column ok
+3	1	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+6	2	reached: NULL literal into a column that takes NULL ok
+13	4	reached: WHERE run by a sample of its paths
+45	15	reached: WHERE run by every path
+28	9	reached: WHERE run by every path on a table with an index
+1	-	reached: WHERE that gives every row of a table with rows
+3	1	reached: WHERE that gives no row of a table with rows
+41	13	reached: WHERE that gives some rows of a table
+17	5	reached: WHERE that reads a get of one key ok
+28	9	reached: WHERE that reads a scan of every row ok
+22	7	reached: aggregates: max(x) integer
+16	5	reached: aggregates: max(x) with NULL left out
+5	1	reached: aggregates: min/max tie at winner
+2	-	reached: aggregates: min/max winner first
+10	3	reached: aggregates: min/max winner in the middle
+7	2	reached: aggregates: min/max winner last
+15	5	reached: argument int64
+3	1	reached: argument string
+17	5	reached: chosen a get
+15	5	reached: chosen an index with 0 pinned and a range
+28	9	reached: comparison with literal integer ok
+17	5	reached: comparison with literal text ok
+38	12	reached: count(*): by full table scan
+38	12	reached: count(*): ok without alias
+16	5	reached: count(*): ok, all rows without WHERE
+115	38	reached: create index if not exists did its work
+51	17	reached: create index if not exists did nothing: an index of the name exists
+74	24	reached: create index of 1 columns ok
+41	13	reached: create index of 2 columns ok
+121	40	reached: create index of a column of type INT ok
+35	11	reached: create index of a column of type TEXT ok
+99	33	reached: create index of a column that takes NULL ok
+84	28	reached: create index of a descending column ok
+115	38	reached: create index ok
+22	7	reached: create index that holds the primary key ok
+160	53	reached: create table if not exists did its work
+138	46	reached: create table if not exists did nothing: a table of the name exists
+160	53	reached: create table of mixed types ok
+160	53	reached: create table of which some columns outside the key take NULL ok
+214	71	reached: create table with a default expression of a concatenation
+54	18	reached: create table with a default expression of arithmetic
+427	142	reached: create table with a default expression on a column that does not take NULL
+278	92	reached: create table with a default expression on a column that takes NULL
+159	53	reached: create table with a default expression that calls hex
+159	53	reached: create table with a default expression that calls lower
+298	99	reached: create table with a default expression that calls randomblob
+159	53	reached: create table with a default expression that calls strftime
+128	42	reached: create table with a default of integer ok
+53	17	reached: create table with a default of text ok
+160	53	reached: create table with the key at 0 ok
+160	53	reached: create table with two columns of a type ok
+4	1	reached: insert into INT UNIQUE constraint failed
+10	3	reached: insert into INT ok
+3	1	reached: insert into TEXT ok
+226	75	reached: insert that computes a default expression that calls randomblob: ok
+136	45	reached: insert that computes a default expression that calls strftime: ok
+13	4	reached: insert that computes a default expression: fails with UNIQUE constraint failed
+179	59	reached: insert that computes a default expression: ok
+3	1	reached: insert that leaves out a column with a default of blob ok
+10	3	reached: insert that leaves out a column with a default of integer ok
+23	7	reached: insert that leaves out a column with a default of text ok
+13	4	reached: insert with a list in the order of the table ok
+76	25	reached: listed: rows
+9	3	reached: literal blob
+2	-	reached: literal empty blob
+4	1	reached: literal empty text
+15	5	reached: literal integer
+9	3	reached: literal null
+9	3	reached: literal real
+2	-	reached: literal real -0.0
+22	7	reached: literal text
+93	31	reached: path backward
+87	29	reached: path forward
+53	17	reached: path of an index of a descending column
+15	5	reached: path of an index with 0 pinned
+49	16	reached: path of an index with 0 pinned and a range
+82	27	reached: path of every row
+34	11	reached: path of the primary key with 1 pinned
+24	8	reached: path with a range on a descending column
+47	15	reached: plan of the cache checked
+45	15	reached: read both ways
+102	34	reached: replay of indexes into an empty cache
+90	30	reached: restart with indexes in the cache
+201	67	reached: returning: * beside other result columns
+48	16	reached: returning: SQLite's error: ESCAPE expression must be a single character
+115	38	reached: returning: SQLite's error: NOT NULL constraint failed
+147	49	reached: returning: SQLite's error: UNIQUE constraint failed
+25	8	reached: returning: SQLite's error: string or blob too big
+862	287	reached: returning: alias
+135	45	reached: returning: call of coalesce
+28	9	reached: returning: call of date
+81	27	reached: returning: call of datetime
+163	54	reached: returning: call of hex
+30	10	reached: returning: call of if
+54	18	reached: returning: call of ifnull
+47	15	reached: returning: call of iif
+28	9	reached: returning: call of julianday
+244	81	reached: returning: call of lower
+67	22	reached: returning: call of nullif
+257	85	reached: returning: call of randomblob
+83	27	reached: returning: call of strftime
+28	9	reached: returning: call of time
+128	42	reached: returning: call of unixepoch
+789	263	reached: returning: column beside an expression
+454	151	reached: returning: column by the name of its table
+48	16	reached: returning: delete that fails
+158	52	reached: returning: delete that returns a row
+153	51	reached: returning: delete that returns no row
+132	44	reached: returning: delete that returns several rows
+21	7	reached: returning: error before the first row: division by zero
+27	9	reached: returning: error before the first row: integer overflow
+76	25	reached: returning: error of a row: division by zero
+79	26	reached: returning: error of a row: integer overflow
+23	7	reached: returning: error of a row: length of randomblob that is NULL or below 1
+14	4	reached: returning: error of a row: real result that is not finite
+167	55	reached: returning: expression over a column that the update sets
+32	10	reached: returning: follows a refusal: add seconds to the time in RETURNING
+56	18	reached: returning: follows a refusal: run a subquery of RETURNING after the statement
+28	9	reached: returning: follows a refusal: run an EXISTS of RETURNING after the statement
+28	9	reached: returning: follows a refusal: write * for * of a table in RETURNING
+44	14	reached: returning: follows a refusal: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
+7	2	reached: returning: insert of several rows or nothing that fails
+25	8	reached: returning: insert of several rows or nothing that returns a row
+16	5	reached: returning: insert of several rows or nothing that returns no row
+48	16	reached: returning: insert of several rows or nothing that returns several rows
+28	9	reached: returning: insert of several rows or update that fails
+16	5	reached: returning: insert of several rows or update that returns a row
+158	52	reached: returning: insert of several rows or update that returns several rows
+19	6	reached: returning: insert of several rows that fails
+80	26	reached: returning: insert of several rows that returns several rows
+10	3	reached: returning: insert or nothing that fails
+57	19	reached: returning: insert or nothing that returns a row
+48	16	reached: returning: insert or nothing that returns no row
+18	6	reached: returning: insert or update that fails
+257	85	reached: returning: insert or update that returns a row
+42	14	reached: returning: insert or update that returns no row
+21	7	reached: returning: insert that fails
+182	60	reached: returning: insert that returns a row
+300	100	reached: returning: operator *
+336	112	reached: returning: operator +
+451	150	reached: returning: operator -
+280	93	reached: returning: operator /
+39	13	reached: returning: operator AND
+203	67	reached: returning: operator CASE
+315	105	reached: returning: operator ||
+33	11	reached: returning: refused: add seconds to the time in RETURNING
+57	19	reached: returning: refused: run a subquery of RETURNING after the statement
+28	9	reached: returning: refused: run an EXISTS of RETURNING after the statement
+30	10	reached: returning: refused: write * for * of a table in RETURNING
+45	15	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
+58	19	reached: returning: result of !=
+50	16	reached: returning: result of <
+50	16	reached: returning: result of <=
+53	17	reached: returning: result of =
+30	10	reached: returning: result of >
+42	14	reached: returning: result of >=
+43	14	reached: returning: result of IN
+25	8	reached: returning: result of IS NOT NULL
+30	10	reached: returning: result of IS NULL
+110	36	reached: returning: result of LIKE
+42	14	reached: returning: result of NOT IN
+62	20	reached: returning: result of NOT LIKE
+89	29	reached: returning: update that fails
+289	96	reached: returning: update that returns a row
+251	83	reached: returning: update that returns no row
+225	75	reached: returning: update that returns several rows
+1370	456	reached: returning: value
+331	110	reached: returning: value alone
+186	62	reached: rows: a default with randomblob for each row
+8	2	reached: rows: do nothing that writes some of its rows
+3	1	reached: rows: do nothing whose row meets an earlier one
+12	4	reached: rows: do nothing with parameters
+2	-	reached: rows: do nothing: fails on a later row
+2	-	reached: rows: do nothing: fails on a later row: NOT NULL constraint failed
+12	4	reached: rows: do nothing: ok
+3	1	reached: rows: do update that changes a row
+3	1	reached: rows: do update that writes some of its rows
+1	-	reached: rows: do update whose row meets an earlier one
+8	2	reached: rows: do update with parameters
+1	-	reached: rows: do update: fails on the first row
+1	-	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+8	2	reached: rows: do update: ok
+6	2	reached: rows: insert with parameters
+5	1	reached: rows: insert: fails on a later row
+5	1	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+4	1	reached: rows: insert: fails on the first row
+4	1	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+166	55	reached: rows: insert: ok
+82	27	reached: select * with NULL ok
+45	15	reached: select of names ok
+222	74	reached: select read by the access that the model chooses
+62	20	reached: select without ORDER BY whose rows came in the order of the key of its access
+59	19	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+64	21	reached: time: date in DEFAULT
+75	25	reached: time: datetime in DEFAULT
+22	7	reached: time: datetime in SET
+1	-	reached: time: evaluation error: s4ql: division by zero
+1	-	reached: time: evaluation error: s4ql: integer overflow
+236	78	reached: time: statement at a year before 0
+241	80	reached: time: statement at the last millisecond of a day
+122	40	reached: time: statement at the last millisecond of a minute
+318	106	reached: time: statement at the last millisecond of a second
+50	16	reached: time: statement at the last millisecond of a year
+119	39	reached: time: statement at the last millisecond of an hour
+5	1	reached: upsert do nothing on a conflict ok
+3	1	reached: upsert do nothing without a conflict ok
+3	1	reached: upsert do update on a conflict ok
+1	-	reached: upsert do update on a conflict whose WHERE is false
+5	1	reached: upsert do update with WHERE on a conflict ok
+7	2	reached: upsert do update with WHERE without a conflict ok
+4	1	reached: upsert do update without a conflict ok
+2	-	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+20	6	reached: upsert with DO NOTHING that computes a default expression: ok
+27	9	reached: upsert with DO UPDATE that computes a default expression: ok
+1	-	reached: upsert with a parameter in DO UPDATE ok
+2	-	reached: upsert with arithmetic in DO UPDATE ok
+5	1	reached: upsert with excluded.c in DO UPDATE ok

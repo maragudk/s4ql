@@ -1,0 +1,1673 @@
+# What the profiles of TestDifferential of the engine must reach together: see stmttest.Reached. A
+# line is the least number of the total of a kind over all profiles, a tab, and the kind. A kind
+# that one profile alone reaches is in the file of the profile, such as json.kinds. The numbers are
+# written by hand, and a recount does not change them. They start from the least numbers of main on
+# 2026-11-21, and for a kind that main did not require from a third of its total then. A total below
+# its number fails the test, and so does a kind that the runs together reach fewer than three times.
+1	createtable duplicate column name
+1	insert  values for 
+1	insert NOT NULL constraint failed
+1	insert values were supplied
+1	insert with a parameter UNIQUE constraint failed
+1	insert with a parameter not supported
+1	insert with a parameter ok
+1	insert with a parameter wrong number of arguments
+1	insert wrong number of arguments
+8	reached: != on another column ok
+2	reached: != on the key a value of another type
+27	reached: != on the key ok
+2	reached: -0.0 argument into REAL UNIQUE constraint failed
+2	reached: -0.0 literal into REAL UNIQUE constraint failed
+9	reached: < on another column ok
+14	reached: < on the key a value of another type
+47	reached: < on the key ok
+6	reached: <= on another column ok
+11	reached: <= on the key a value of another type
+39	reached: <= on the key ok
+10	reached: = on another column ok
+11	reached: = on the key a value of another type
+22	reached: = on the key ok
+11	reached: > on another column ok
+3	reached: > on the key a value of another type
+39	reached: > on the key ok
+7	reached: >= on another column ok
+11	reached: >= on the key a value of another type
+42	reached: >= on the key ok
+2	reached: IS NOT NULL on another column ok
+16	reached: IS NOT NULL on the key ok
+2	reached: IS NULL on another column ok
+19	reached: IS NULL on the key ok
+4	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
+5	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+2	reached: NULL argument into a column that takes NULL a value of another type
+16	reached: NULL argument into a column that takes NULL ok
+14	reached: NULL argument into the key NOT NULL constraint failed
+19	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
+10	reached: NULL given for a column with a default, which takes NULL ok
+10	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+11	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+5	reached: NULL literal into a column that takes NULL a value of another type
+34	reached: NULL literal into a column that takes NULL ok
+35	reached: NULL literal into the key NOT NULL constraint failed
+10	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+13	reached: SET of NULL for a column that does not take it ok, no row found
+12	reached: SET of a column in double quotes that the table does not have no such column
+30	reached: SET of a column that the table does not have no such column
+13	reached: SET of every column ok, rows changed
+9	reached: SET of the key NOT NULL constraint failed
+18	reached: SET of the key UNIQUE constraint failed
+19	reached: SET of the key ok, rows changed
+29	reached: SET with a value of another type a value of another type
+5	reached: SET with argument []uint8 ok, no row found
+2	reached: SET with argument float64 ok, rows changed
+4	reached: SET with argument int64 ok, rows changed
+1	reached: SET with argument nil ok, rows changed
+1	reached: SET with argument string ok, rows changed
+4	reached: SET with literal blob ok, rows changed
+1	reached: SET with literal empty blob ok, rows changed
+1	reached: SET with literal empty text ok, rows changed
+15	reached: SET with literal integer ok, rows changed
+2	reached: SET with literal null ok, rows changed
+1	reached: SET with literal real -0.0 ok, rows changed
+5	reached: SET with literal real ok, rows changed
+5	reached: SET with literal text ok, rows changed
+116	reached: WHERE run by a sample of its paths
+379	reached: WHERE run by every path
+147	reached: WHERE run by every path on a table with an index
+13	reached: WHERE that gives every row of a table with rows
+58	reached: WHERE that gives no row of a table with rows
+20	reached: WHERE that gives some rows of a table
+18	reached: WHERE that reads a get of one key ok
+19	reached: WHERE that reads a scan between two bounds ok
+18	reached: WHERE that reads a scan between two bounds that hold no key ok
+15	reached: WHERE that reads a scan from a lower bound ok
+38	reached: WHERE that reads a scan of every row ok
+16	reached: WHERE that reads a scan to an upper bound ok
+29	reached: WHERE that reads no row ok
+87	reached: WHERE that tests a column more than once ok
+32	reached: WHERE with a column in double quotes that the table does not have no such column
+14	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
+13	reached: WHERE with a column that the table does not have in a comparison, alone no such column
+26	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
+3	reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, after other conditions no such column
+2	reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column
+4	reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, before other conditions no such column
+1	reached: WHERE with a literal longer than the length limit
+37	reached: WHERE with a value of another type a value of another type
+165	reached: WHERE with a value on the left run by every path
+65	reached: WHERE with a value on the left run by every path on a table with an index
+12	reached: WHERE with an argument that no column holds not supported
+21	reached: WHERE with contradicting conditions ok
+19	reached: WHERE with the wrong number of arguments wrong number of arguments
+4	reached: argument NaN
+170	reached: argument []uint8
+3	reached: argument bool
+45	reached: argument empty []byte
+34	reached: argument empty string
+9	reached: argument float32
+5	reached: argument float32 that is not finite
+200	reached: argument float64
+26	reached: argument float64 -0.0
+7	reached: argument infinite float64
+7	reached: argument int
+4	reached: argument int32
+440	reached: argument int64
+40	reached: argument named
+88	reached: argument nil
+18	reached: argument nil []byte
+170	reached: argument string
+12	reached: argument string that is not valid UTF-8
+14	reached: argument string with NUL
+4	reached: argument time.Time
+7	reached: argument uint64
+4	reached: argument uint64 above int64
+576	reached: changed both ways
+155	reached: chosen a get
+56	reached: chosen a get by a value on the left
+9	reached: chosen a get of a table of several indexes
+3	reached: chosen an index with 0 pinned and a range
+1	reached: chosen an index with 0 pinned and a range by a value on the left
+6	reached: chosen an index with 1 pinned
+4	reached: chosen an index with 1 pinned and a range
+3	reached: chosen an index with 1 pinned and a range by a value on the left
+2	reached: chosen an index with 1 pinned by a value on the left
+2	reached: chosen an index with 1 pinned of a table of several indexes
+1	reached: chosen an index with 2 pinned
+1	reached: chosen an index with 2 pinned and a range
+1	reached: chosen an index with 2 pinned and a range by a value on the left
+47	reached: chosen every row
+2	reached: chosen every row of a table of several indexes
+53	reached: chosen no row
+75	reached: chosen the primary key with 0 pinned and a range
+32	reached: chosen the primary key with 0 pinned and a range by a value on the left
+11	reached: comparison with argument []uint8 ok
+6	reached: comparison with argument empty []byte ok
+3	reached: comparison with argument empty string ok
+2	reached: comparison with argument float64 -0.0 ok
+9	reached: comparison with argument float64 ok
+34	reached: comparison with argument int64 ok
+5	reached: comparison with argument nil ok
+11	reached: comparison with argument string ok
+28	reached: comparison with literal blob ok
+6	reached: comparison with literal empty blob ok
+7	reached: comparison with literal empty text ok
+79	reached: comparison with literal integer ok
+7	reached: comparison with literal null ok
+2	reached: comparison with literal real -0.0 ok
+28	reached: comparison with literal real ok
+28	reached: comparison with literal text ok
+123	reached: create index already exists
+32	reached: create index if not exists did its work
+29	reached: create index if not exists did nothing: an index of the name exists
+5	reached: create index if not exists did nothing: an index of the name exists, and the table lacks a column of the statement
+7	reached: create index if not exists no such column
+67	reached: create index if not exists no such table
+31	reached: create index if not exists there is already a table named
+27	reached: create index no such column
+213	reached: create index no such table
+71	reached: create index of 1 columns ok
+33	reached: create index of 2 columns ok
+9	reached: create index of 3 columns ok
+27	reached: create index of a column of type BLOB ok
+34	reached: create index of a column of type INT ok
+36	reached: create index of a column of type INTEGER ok
+34	reached: create index of a column of type REAL ok
+34	reached: create index of a column of type TEXT ok
+43	reached: create index of a column that takes NULL ok
+56	reached: create index of a descending column ok
+114	reached: create index ok
+79	reached: create index that holds the primary key ok
+102	reached: create index there is already a table named
+80	reached: create table if not exists did its work
+93	reached: create table if not exists did nothing: a table of the name exists
+4	reached: create table if not exists duplicate column name
+6	reached: create table if not exists there is already an index named
+70	reached: create table of 1 columns ok
+90	reached: create table of 2 columns ok
+70	reached: create table of 3 columns ok
+76	reached: create table of mixed types ok
+70	reached: create table of which every column outside the key takes NULL ok
+70	reached: create table of which no column takes NULL ok
+16	reached: create table of which some columns outside the key take NULL ok
+20	reached: create table with DEFAULT NULL on a column that does not take NULL ok
+7	reached: create table with DEFAULT NULL on a column that takes NULL ok
+21	reached: create table with a default of 250 bytes or more ok
+24	reached: create table with a default of blob ok
+59	reached: create table with a default of integer ok
+25	reached: create table with a default of real ok
+27	reached: create table with a default of text ok
+104	reached: create table with a default on the key ok
+140	reached: create table with the key at 0 ok
+68	reached: create table with the key at 1 ok
+26	reached: create table with the key at 2 ok
+120	reached: create table with two columns of a type ok
+15	reached: delete WHERE that reads a get of one key ok, rows changed
+4	reached: delete WHERE that reads a scan between two bounds ok, rows changed
+2	reached: delete WHERE that reads a scan between two bounds that hold no key ok, no row found
+3	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+2	reached: delete WHERE that reads a scan of every row ok, rows changed
+2	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+12	reached: delete WHERE that reads no row ok, no row found
+1	reached: delete WHERE that tests a column more than once ok, rows changed
+13	reached: delete WHERE with a column in double quotes that the table does not have no such column
+18	reached: delete WHERE with a value of another type a value of another type
+3	reached: delete WHERE with contradicting conditions ok, no row found
+35	reached: delete that changes every row of a table with rows
+42	reached: delete that changes no row of a table with rows
+20	reached: delete that changes some rows of a table
+18	reached: delete with WHERE no such column
+77	reached: delete with WHERE ok, no row found
+32	reached: delete with WHERE ok, rows changed
+27	reached: delete with a value on the left ok, no row found
+7	reached: delete with a value on the left ok, rows changed
+7	reached: delete with arguments that s4ql refuses not supported
+11	reached: delete with arguments that s4ql refuses wrong number of arguments
+12	reached: delete without WHERE ok, no row found
+23	reached: delete without WHERE ok, rows changed
+9	reached: drop index if exists did its work
+28	reached: drop index if exists did nothing: no index of the name exists
+11	reached: drop index if exists did nothing: no index of the name exists, and a table has it
+117	reached: drop index no such index
+29	reached: drop index ok
+32	reached: drop table if exists did its work
+23	reached: drop table if exists did nothing: no table of the name exists
+2	reached: drop table if exists did nothing: no table of the name exists, and an index has it
+42	reached: insert into BLOB UNIQUE constraint failed
+24	reached: insert into BLOB a value of another type
+100	reached: insert into BLOB ok
+5	reached: insert into BLOB string or blob too big
+14	reached: insert into INT UNIQUE constraint failed
+20	reached: insert into INT a value of another type
+130	reached: insert into INT ok
+26	reached: insert into INTEGER UNIQUE constraint failed
+20	reached: insert into INTEGER a value of another type
+70	reached: insert into INTEGER ok
+34	reached: insert into REAL UNIQUE constraint failed
+7	reached: insert into REAL a value of another type
+100	reached: insert into REAL ok
+26	reached: insert into TEXT UNIQUE constraint failed
+24	reached: insert into TEXT a value of another type
+110	reached: insert into TEXT ok
+7	reached: insert into TEXT string or blob too big
+4	reached: insert of NULL beside a value of another type NOT NULL constraint failed
+6	reached: insert of NULL beside a value of another type a value of another type
+10	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed
+13	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
+16	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+2	reached: insert that leaves out a column that takes NULL a value of another type
+60	reached: insert that leaves out a column that takes NULL ok
+7	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
+7	reached: insert that leaves out a column with a default of blob ok
+32	reached: insert that leaves out a column with a default of integer ok
+9	reached: insert that leaves out a column with a default of real ok
+10	reached: insert that leaves out a column with a default of text ok
+1	reached: insert that leaves out a column with a long default string or blob too big
+4	reached: insert that leaves out the key with DEFAULT NULL NOT NULL constraint failed
+6	reached: insert that leaves out the key with a default UNIQUE constraint failed
+12	reached: insert that leaves out the key with a default ok
+11	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+17	reached: insert with NULL in the key: NOT NULL constraint failed
+29	reached: insert with a column that the table does not have: has no column named
+43	reached: insert with a column without a value: NOT NULL constraint failed
+8	reached: insert with a list in another order NOT NULL constraint failed
+7	reached: insert with a list in another order UNIQUE constraint failed
+17	reached: insert with a list in another order a value of another type
+86	reached: insert with a list in another order ok
+120	reached: insert with a list in the order of the table ok
+33	reached: insert with a value of another type in another column: a value of another type
+31	reached: insert with a value of another type in the key: a value of another type
+44	reached: insert with the wrong number of values:  values for 
+37	reached: insert with the wrong number of values: values were supplied
+8	reached: insert with two faults: NOT NULL constraint failed
+8	reached: insert with two faults: a value of another type
+5	reached: insert with two faults: has no column named
+130	reached: insert without a list ok
+390	reached: literal blob
+100	reached: literal empty blob
+76	reached: literal empty text
+950	reached: literal integer
+220	reached: literal null
+390	reached: literal real
+68	reached: literal real -0.0
+400	reached: literal text
+90	reached: long value
+721	reached: path backward
+717	reached: path forward
+111	reached: path of an index of a descending column
+204	reached: path of an index that holds every column
+135	reached: path of an index with 0 pinned
+26	reached: path of an index with 0 pinned and a range
+12	reached: path of an index with 0 pinned and a range of a WHERE with a value on the left
+69	reached: path of an index with 1 pinned
+6	reached: path of an index with 1 pinned and a range
+6	reached: path of an index with 1 pinned and a range of a WHERE with a value on the left
+7	reached: path of an index with 2 pinned
+1	reached: path of an index with 2 pinned and a range
+2	reached: path of an index with 2 pinned and a range of a WHERE with a value on the left
+1	reached: path of an index with 3 pinned
+652	reached: path of every row
+151	reached: path of the primary key with 0 pinned and a range
+82	reached: path of the primary key with 0 pinned and a range of a WHERE with a value on the left
+275	reached: path of the primary key with 1 pinned
+112	reached: path that reads no row
+3	reached: path with a pin of NULL
+12	reached: path with a range on a descending column
+380	reached: plan of the cache checked
+444	reached: read both ways
+33	reached: replay of indexes into an empty cache
+33	reached: restart with indexes in the cache
+86	reached: select * of 1 columns ok
+100	reached: select * of 2 columns ok
+90	reached: select * of 3 columns ok
+12	reached: select * with NULL ok
+24	reached: select of a name in double quotes that the table does not have no such column
+17	reached: select of a name that the table does not have no such column
+170	reached: select of a name twice ok
+55	reached: select of names in another order ok
+250	reached: select of names ok
+7	reached: select of names with NULL ok
+56	reached: select with a value on the left ok, no row found
+10	reached: select with a value on the left ok, rows found
+10	reached: update WHERE that reads a get of one key ok, rows changed
+1	reached: update WHERE that reads a scan between two bounds ok, rows changed
+5	reached: update WHERE that reads a scan between two bounds that hold no key ok, no row found
+1	reached: update WHERE that reads a scan from a lower bound ok, rows changed
+3	reached: update WHERE that reads a scan of every row ok, rows changed
+3	reached: update WHERE that reads a scan to an upper bound ok, rows changed
+13	reached: update WHERE that reads no row ok, no row found
+3	reached: update WHERE that tests a column more than once ok, rows changed
+11	reached: update WHERE with a column in double quotes that the table does not have no such column
+24	reached: update WHERE with a value of another type a value of another type
+11	reached: update WHERE with contradicting conditions ok, no row found
+6	reached: update of a row whose record is too long
+27	reached: update that changes every row of a table with rows
+42	reached: update that changes no row of a table with rows
+10	reached: update that changes some rows of a table
+4	reached: update with WHERE NOT NULL constraint failed
+6	reached: update with WHERE UNIQUE constraint failed
+34	reached: update with WHERE no such column
+76	reached: update with WHERE ok, no row found
+17	reached: update with WHERE ok, rows changed
+1	reached: update with a literal longer than the length limit in SET
+38	reached: update with a value on the left ok, no row found
+9	reached: update with a value on the left ok, rows changed
+10	reached: update with arguments that s4ql refuses not supported
+22	reached: update with arguments that s4ql refuses wrong number of arguments
+5	reached: update without WHERE NOT NULL constraint failed
+12	reached: update without WHERE UNIQUE constraint failed
+17	reached: update without WHERE ok, no row found
+20	reached: update without WHERE ok, rows changed
+1	reached: value on the left NOT NULL constraint failed
+1	reached: value on the left UNIQUE constraint failed
+6	reached: value on the left compared with NULL finds no row
+3	reached: value on the left of != a value of another type
+8	reached: value on the left of != finds no row
+2	reached: value on the left of != finds rows
+6	reached: value on the left of != no such column
+1	reached: value on the left of != not supported
+1	reached: value on the left of != wrong number of arguments
+5	reached: value on the left of < a value of another type
+16	reached: value on the left of < finds no row
+1	reached: value on the left of < finds rows
+6	reached: value on the left of < no such column
+2	reached: value on the left of < not supported
+3	reached: value on the left of < wrong number of arguments
+6	reached: value on the left of <= a value of another type
+15	reached: value on the left of <= finds no row
+2	reached: value on the left of <= finds rows
+6	reached: value on the left of <= no such column
+2	reached: value on the left of <= not supported
+4	reached: value on the left of <= wrong number of arguments
+22	reached: value on the left of = a value of another type
+65	reached: value on the left of = finds no row
+17	reached: value on the left of = finds rows
+19	reached: value on the left of = no such column
+4	reached: value on the left of = not supported
+12	reached: value on the left of = wrong number of arguments
+6	reached: value on the left of > a value of another type
+20	reached: value on the left of > finds no row
+2	reached: value on the left of > finds rows
+7	reached: value on the left of > no such column
+3	reached: value on the left of > not supported
+5	reached: value on the left of > wrong number of arguments
+4	reached: value on the left of >= a value of another type
+20	reached: value on the left of >= finds no row
+4	reached: value on the left of >= finds rows
+8	reached: value on the left of >= no such column
+1	reached: value on the left of >= not supported
+1	reached: value on the left string or blob too big
+1	select no such column
+1	select wrong number of arguments
+
+# Where two areas meet that only the mixed profile has on together: a default that an index holds,
+# and a value on the left on a table that a create table if not exists found.
+15	reached: insert that leaves out a column with a default that an index holds ok
+48	reached: value on the left on a table that a create table if not exists found
+
+# The kinds of the ORDER BY and LIMIT of slice 13, from a third of their totals on 2026-11-21.
+25	reached: chosen every row, delivered forward
+21	reached: chosen every row, delivered backward
+76	reached: chosen every row, sorted
+15	reached: chosen every row of a table of several indexes, sorted
+13	reached: chosen an index with 0 pinned, delivered forward
+13	reached: chosen an index with 0 pinned, delivered backward
+11	reached: chosen an index with 0 pinned of a table of several indexes, delivered forward
+13	reached: chosen an index with 0 pinned of a table of several indexes, delivered backward
+4	reached: chosen an index with 1 pinned, delivered forward
+6	reached: chosen the primary key with 0 pinned and a range, delivered forward
+6	reached: chosen the primary key with 0 pinned and a range, delivered backward
+10	reached: chosen the primary key with 0 pinned and a range, sorted
+10	reached: chosen a get, delivered forward
+8	reached: chosen no row, delivered forward
+204	reached: path that delivers the order
+881	reached: path that sorts
+308	reached: ORDER BY run by every path
+180	reached: LIMIT run by every path
+150	reached: ORDER BY of 1 columns ok
+103	reached: ORDER BY of 2 columns ok
+55	reached: ORDER BY of 3 columns ok
+120	reached: ORDER BY ascending ok
+110	reached: ORDER BY descending ok
+78	reached: ORDER BY of mixed directions ok
+140	reached: ORDER BY without WHERE ok
+87	reached: ORDER BY of a column of type INT ok
+108	reached: ORDER BY of a column of type INTEGER ok
+120	reached: ORDER BY of a column of type REAL ok
+111	reached: ORDER BY of a column of type TEXT ok
+94	reached: ORDER BY of a column of type BLOB ok
+155	reached: ORDER BY of a column that takes NULL ok
+38	reached: ORDER BY over rows with NULL in its columns
+70	reached: ORDER BY of a column that the WHERE pins ok
+27	reached: ORDER BY of a column that the table does not have no such column
+10	reached: ORDER BY or LIMIT with arguments that s4ql refuses wrong number of arguments
+24	reached: LIMIT 0
+53	reached: LIMIT above the number of rows
+8	reached: LIMIT of the number of rows
+17	reached: LIMIT that cuts
+38	reached: LIMIT by an argument ok
+12	reached: LIMIT with an argument that is a negative integer not supported
+9	reached: LIMIT with an argument that is a real not supported
+11	reached: LIMIT with an argument that is text not supported
+5	reached: LIMIT with an argument that is a blob not supported
+7	reached: LIMIT with an argument that is NULL not supported
+9	reached: ORDER BY with LIMIT read by an index that delivers the order beside one that narrows a range
+180	reached: select without ORDER BY whose rows came in the order of the key of its access
+175	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+2	reached: sorted select whose rows that tie came in the order of the primary key
+4	reached: sorted select whose rows that tie came in the reverse of the order of the primary key
+4	reached: delivered select whose rows that tie came in the order of the key of its access
+1505	reached: select read by the access that the model chooses
+5	reached: ORDER BY of the key of an index with a gap, over rows that the gap orders
+
+# Slice 14, RETURNING on insert, update, and delete: a third of the total of 2026-11-23.
+153	reached: insert with RETURNING through Query ok
+91	reached: update with RETURNING through Query ok
+76	reached: delete with RETURNING through Query ok
+26	reached: insert with RETURNING through Exec ok
+11	reached: update with RETURNING through Exec ok
+7	reached: delete with RETURNING through Exec ok
+62	reached: insert with RETURNING * ok
+33	reached: update with RETURNING * ok
+28	reached: delete with RETURNING * ok
+43	reached: insert with RETURNING of names ok
+24	reached: update with RETURNING of names ok
+19	reached: delete with RETURNING of names ok
+74	reached: insert with RETURNING of a name twice ok
+45	reached: update with RETURNING of a name twice ok
+36	reached: delete with RETURNING of a name twice ok
+14	reached: insert with RETURNING of a name that the table does not have no such column
+8	reached: update with RETURNING of a name that the table does not have no such column
+8	reached: delete with RETURNING of a name that the table does not have no such column
+153	reached: insert with RETURNING that gives one row
+54	reached: update with RETURNING that gives no row
+29	reached: update with RETURNING that gives one row
+6	reached: update with RETURNING that gives several rows
+48	reached: delete with RETURNING that gives no row
+16	reached: delete with RETURNING that gives one row
+12	reached: delete with RETURNING that gives several rows
+
+# The order of the rows by the kind of statement, since the review of the generated checks of slice
+# 14 on 2026-11-23 split "RETURNING whose rows came in the order of the key" and its reverse, so
+# that the rows of an update and those of a delete must each vary: a third of the total then.
+4	reached: update with RETURNING whose rows came in the order of the key
+3	reached: update with RETURNING whose rows came in the reverse of the order of the key
+5	reached: delete with RETURNING whose rows came in the order of the key
+7	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+39	reached: insert with RETURNING that gives a column of INT
+32	reached: insert with RETURNING that gives a column of INTEGER
+28	reached: insert with RETURNING that gives a column of REAL
+50	reached: insert with RETURNING that gives a column of TEXT
+33	reached: insert with RETURNING that gives a column of BLOB
+9	reached: update with RETURNING that gives a column of INT
+8	reached: update with RETURNING that gives a column of INTEGER
+7	reached: update with RETURNING that gives a column of REAL
+9	reached: update with RETURNING that gives a column of TEXT
+9	reached: update with RETURNING that gives a column of BLOB
+7	reached: delete with RETURNING that gives a column of INT
+6	reached: delete with RETURNING that gives a column of INTEGER
+5	reached: delete with RETURNING that gives a column of REAL
+8	reached: delete with RETURNING that gives a column of TEXT
+7	reached: delete with RETURNING that gives a column of BLOB
+21	reached: insert with RETURNING that gives NULL
+2	reached: update with RETURNING that gives NULL
+5	reached: delete with RETURNING that gives NULL
+47	reached: insert with RETURNING that gives a column that its list leaves out, with a default
+8	reached: insert with RETURNING that gives a column that its list leaves out, without a default
+24	reached: update with RETURNING that sets the key ok
+4	reached: update with RETURNING that sets the key UNIQUE constraint failed
+28	reached: update with RETURNING that sets a column of an index ok
+24	reached: insert with RETURNING through Query UNIQUE constraint failed
+16	reached: insert with RETURNING through Query NOT NULL constraint failed
+3	reached: update with RETURNING through Query UNIQUE constraint failed
+5	reached: update with RETURNING through Query NOT NULL constraint failed
+5	reached: update with RETURNING that fails on a constraint where its WHERE finds two rows or more
+105	reached: update with RETURNING read by the access that the model chooses
+67	reached: delete with RETURNING read by the access that the model chooses
+4	reached: goqite's send: an insert that leaves out a key with a default and gives the key by RETURNING
+2	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
+
+# The aims of the review of the generated checks of slice 14, of 2026-11-23: a third of the total.
+9	reached: update with RETURNING of the key that moves a row to another key
+20	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
+7	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
+3	reached: delete with RETURNING * that gives a row of a table with a column without a default after one with a default
+
+# Slice 15, the scalar subquery in a WHERE: a third of the total of 2026-11-24, of every kind of
+# what a subquery reaches that a run reaches three times, but for those of an error of a name, a
+# length, or a constraint, which the kinds of the statements count.
+8	reached: delete whose subquery reads what it changes, of one row
+2	reached: delete whose subquery reads what it changes, of several rows
+5	reached: delete with a subquery and RETURNING through Exec ok
+13	reached: delete with a subquery and RETURNING through Query not supported
+43	reached: delete with a subquery and RETURNING through Query ok
+6	reached: delete with a subquery of * of more than one column: sub-select returns
+15	reached: delete with a subquery refused: compared with the column
+# Lowered from 14 by the review of the generated checks of slice 15 on 2026-11-24, which made an
+# argument of the LIMIT of a subquery that s4ql refuses rarer: a third of the 13 of that day.
+4	reached: delete with a subquery refused: for LIMIT
+17	reached: delete with a subquery through Exec not supported
+64	reached: delete with a subquery through Exec ok
+15	reached: delete with a subquery through Query not supported
+52	reached: delete with a subquery through Query ok
+33	reached: delete with a subquery whose text ran before ok
+9	reached: delete with two subqueries not supported
+11	reached: delete with two subqueries ok
+8	reached: select with a subquery of * of more than one column: row value misused
+13	reached: select with a subquery refused: compared with the column
+27	reached: select with a subquery refused: for LIMIT
+4	reached: select with a subquery through Exec not supported
+26	reached: select with a subquery through Exec ok
+41	reached: select with a subquery through Query not supported
+176	reached: select with a subquery through Query ok
+9	reached: select with two subqueries not supported
+29	reached: select with two subqueries ok
+11	reached: subquery of another table in a delete
+23	reached: subquery of another table in a select
+11	reached: subquery of another table in a update
+116	reached: subquery of the table of the statement in a delete
+208	reached: subquery of the table of the statement in a select
+172	reached: subquery of the table of the statement in a update
+# Lowered from 5 by the generated checks of arithmetic on 2026-11-25, whose WHERE of a select of the
+# mixed profile takes the place of one with a subquery now and then: 4 that day, 3 of them of the
+# profile of the subqueries, which arithmetic does not change.
+1	reached: subquery on the left of != in a update
+6	reached: subquery on the left of < in a delete
+5	reached: subquery on the left of < in a select
+3	reached: subquery on the left of < in a update
+3	reached: subquery on the left of <= in a delete
+8	reached: subquery on the left of <= in a select
+2	reached: subquery on the left of <= in a update
+26	reached: subquery on the left of = in a delete
+46	reached: subquery on the left of = in a select
+15	reached: subquery on the left of = in a update
+4	reached: subquery on the left of > in a delete
+8	reached: subquery on the left of > in a select
+5	reached: subquery on the left of > in a update
+3	reached: subquery on the left of >= in a delete
+9	reached: subquery on the left of >= in a select
+2	reached: subquery on the left of >= in a update
+6	reached: subquery on the right of != in a delete
+11	reached: subquery on the right of != in a select
+4	reached: subquery on the right of != in a update
+9	reached: subquery on the right of < in a delete
+10	reached: subquery on the right of < in a select
+5	reached: subquery on the right of < in a update
+5	reached: subquery on the right of <= in a delete
+15	reached: subquery on the right of <= in a select
+6	reached: subquery on the right of <= in a update
+41	reached: subquery on the right of = in a delete
+86	reached: subquery on the right of = in a select
+130	reached: subquery on the right of = in a update
+10	reached: subquery on the right of > in a delete
+11	reached: subquery on the right of > in a select
+4	reached: subquery on the right of > in a update
+7	reached: subquery on the right of >= in a delete
+12	reached: subquery on the right of >= in a select
+2	reached: subquery on the right of >= in a update
+7	reached: subquery that an index serves
+44	reached: subquery that finds no row in a delete
+75	reached: subquery that finds no row in a select
+103	reached: subquery that finds no row in a update
+22	reached: subquery that finds one row in a delete
+36	reached: subquery that finds one row in a select
+25	reached: subquery that finds one row in a update
+# Lowered from 22 to 9 on 2026-12-03, a third of the total of 29 in the recount then, when every
+# subquery came to be computed whatever the other conditions: only a select of LIMIT 0 still
+# computes none, where before a condition that is never true did too.
+9	reached: subquery that the engine did not compute, of a select that gave no row
+19	reached: subquery whose ORDER BY decides the first of several rows in a delete
+50	reached: subquery whose ORDER BY decides the first of several rows in a select
+27	reached: subquery whose ORDER BY decides the first of several rows in a update
+22	reached: subquery whose ORDER BY puts NULL first of several rows
+77	reached: subquery whose order an index delivers
+307	reached: subquery whose value was NULL
+153	reached: subquery whose value was that of its one row
+36	reached: subquery whose value was the NULL of a row
+51	reached: subquery with LIMIT 0
+103	reached: subquery with LIMIT ?
+18	reached: subquery with a LIMIT above 1
+11	reached: subquery with a parameter after it
+143	reached: subquery with a parameter before it
+231	reached: subquery with a parameter in it
+17	reached: update whose subquery reads what it changes, of one row
+8	reached: update with a subquery and RETURNING through Exec ok
+16	reached: update with a subquery and RETURNING through Query not supported
+81	reached: update with a subquery and RETURNING through Query ok
+7	reached: update with a subquery of * of more than one column: sub-select returns
+13	reached: update with a subquery refused: compared with the column
+27	reached: update with a subquery refused: for LIMIT
+27	reached: update with a subquery through Exec not supported
+82	reached: update with a subquery through Exec ok
+19	reached: update with a subquery through Query not supported
+91	reached: update with a subquery through Query ok
+6	reached: update with two subqueries not supported
+9	reached: update with two subqueries ok
+
+# The aims of the review of the generated checks of slice 15, of 2026-11-24: a third of what the
+# profile of the subqueries reached that day.
+9	reached: select with a subquery and a LIMIT by a literal of more than 1 that gave rows
+3	reached: select with a subquery and a LIMIT by an argument of more than 1 that gave rows
+
+# The generated checks of arithmetic, of 2026-11-25: a third of the total that day of every kind of
+# arithmetic that a run reaches three times, by where an expression is, whether it has a column,
+# and the outcome, and of the cases of pair.reachOfArithmetic.
+35	reached: arithmetic of a select whose due errors the model's access decides
+6	reached: arithmetic with a column in SET of a update, NOT NULL constraint failed
+3	reached: arithmetic with a column in SET of a update, UNIQUE constraint failed
+1	reached: arithmetic with a column in SET of a update, an evaluation error: s4ql: division by zero
+9	reached: arithmetic with a column in SET of a update, an evaluation error: s4ql: integer overflow
+1	reached: arithmetic with a column in SET of a update, an evaluation error: s4ql: real result that is not finite
+6	reached: arithmetic with a column in SET of a update, no such column
+12	reached: arithmetic with a column in SET of a update, no such table
+32	reached: arithmetic with a column in SET of a update, not supported
+73	reached: arithmetic with a column in SET of a update, ok
+1	reached: arithmetic with a column in SET of a update, string or blob too big
+2	reached: arithmetic with a column in SET of a update, wrong number of arguments
+1	reached: arithmetic with a column in WHERE of a delete, an evaluation error: s4ql: division by zero
+2	reached: arithmetic with a column in WHERE of a delete, an evaluation error: s4ql: integer overflow
+12	reached: arithmetic with a column in WHERE of a delete, no such table
+18	reached: arithmetic with a column in WHERE of a delete, not supported
+19	reached: arithmetic with a column in WHERE of a delete, ok
+2	reached: arithmetic with a column in WHERE of a select, 1/1: row value misused
+14	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
+6	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
+4	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: real result that is not finite
+9	reached: arithmetic with a column in WHERE of a select, no such column
+25	reached: arithmetic with a column in WHERE of a select, no such table
+47	reached: arithmetic with a column in WHERE of a select, not supported
+77	reached: arithmetic with a column in WHERE of a select, ok
+2	reached: arithmetic with a column in WHERE of a select, string or blob too big
+5	reached: arithmetic with a column in WHERE of a select, wrong number of arguments
+1	reached: arithmetic with a column in WHERE of a update, UNIQUE constraint failed
+4	reached: arithmetic with a column in WHERE of a update, an evaluation error: s4ql: integer overflow
+9	reached: arithmetic with a column in WHERE of a update, no such column
+8	reached: arithmetic with a column in WHERE of a update, no such table
+35	reached: arithmetic with a column in WHERE of a update, not supported
+30	reached: arithmetic with a column in WHERE of a update, ok
+1	reached: arithmetic with a column in WHERE of a update, string or blob too big
+1	reached: arithmetic with a column in WHERE of a update, wrong number of arguments
+1	reached: arithmetic with a column in a subquery of a delete, an evaluation error: s4ql: real result that is not finite
+4	reached: arithmetic with a column in a subquery of a delete, not supported
+# Removed on 2026-11-30 by the generators of subquery-rows: Sequence.rows gives three in eight
+# subqueries whose WHERE has conditions one of the key equal to a value that an insert gave it, so
+# that more subqueries find one row; that WHERE has one comparison, where the drawn one had several,
+# so fewer subqueries get arithmetic, and the recount reached it 2 times in the profile arithmetic
+# ("not supported" of a subquery of a delete fell from 13 to 7 with a column and 11 to 8 without):
+#   1	reached: arithmetic with a column in a subquery of a delete, ok
+4	reached: arithmetic with a column in a subquery of a select, not supported
+3	reached: arithmetic with a column in a subquery of a select, ok
+4	reached: arithmetic with a column in a subquery of a update, not supported
+3	reached: arithmetic with a column in a subquery of a update, ok
+1	reached: arithmetic without a column in SET of a update, NOT NULL constraint failed
+3	reached: arithmetic without a column in SET of a update, an evaluation error: s4ql: division by zero
+4	reached: arithmetic without a column in SET of a update, an evaluation error: s4ql: integer overflow
+1	reached: arithmetic without a column in SET of a update, an evaluation error: s4ql: real result that is not finite
+2	reached: arithmetic without a column in SET of a update, no such column
+2	reached: arithmetic without a column in SET of a update, no such table
+12	reached: arithmetic without a column in SET of a update, not supported
+7	reached: arithmetic without a column in SET of a update, ok
+1	reached: arithmetic without a column in SET of a update, string or blob too big
+4	reached: arithmetic without a column in WHERE of a delete, an evaluation error: s4ql: integer overflow
+6	reached: arithmetic without a column in WHERE of a delete, no such table
+7	reached: arithmetic without a column in WHERE of a delete, not supported
+14	reached: arithmetic without a column in WHERE of a delete, ok
+5	reached: arithmetic without a column in WHERE of a select, an evaluation error: s4ql: integer overflow
+2	reached: arithmetic without a column in WHERE of a select, an evaluation error: s4ql: real result that is not finite
+2	reached: arithmetic without a column in WHERE of a select, no such column
+13	reached: arithmetic without a column in WHERE of a select, no such table
+22	reached: arithmetic without a column in WHERE of a select, not supported
+60	reached: arithmetic without a column in WHERE of a select, ok
+1	reached: arithmetic without a column in WHERE of a select, wrong number of arguments
+2	reached: arithmetic without a column in WHERE of a update, an evaluation error: s4ql: division by zero
+4	reached: arithmetic without a column in WHERE of a update, an evaluation error: s4ql: integer overflow
+1	reached: arithmetic without a column in WHERE of a update, an evaluation error: s4ql: real result that is not finite
+5	reached: arithmetic without a column in WHERE of a update, no such column
+5	reached: arithmetic without a column in WHERE of a update, no such table
+13	reached: arithmetic without a column in WHERE of a update, not supported
+14	reached: arithmetic without a column in WHERE of a update, ok
+# Removed on 2026-11-30 by the generators of subquery-rows: Sequence.rows gives three in eight
+# subqueries whose WHERE has conditions one of the key equal to a value that an insert gave it, so
+# that more subqueries find one row; that WHERE has one comparison, where the drawn one had several,
+# so fewer subqueries get arithmetic, and the recount reached it 2 times in the profile arithmetic
+# ("not supported" of a subquery of a delete fell from 13 to 7 with a column and 11 to 8 without):
+#   1	reached: arithmetic without a column in a subquery of a delete, ok
+1	reached: arithmetic without a column in a subquery of a select, no such table
+4	reached: arithmetic without a column in a subquery of a select, not supported
+3	reached: arithmetic without a column in a subquery of a select, ok
+# Removed on 2026-11-30 by the generators of subquery-rows: Sequence.rows gives three in eight
+# subqueries whose WHERE has conditions one of the key equal to a value that an insert gave it, so
+# that more subqueries find one row; that WHERE has one comparison, where the drawn one had several,
+# so fewer subqueries get arithmetic, and the recount reached it 1 time in the profile arithmetic
+# ("not supported" of a subquery of a delete fell from 13 to 7 with a column and 11 to 8 without):
+#   1	reached: arithmetic without a column in a subquery of a update, no such column
+5	reached: arithmetic without a column in a subquery of a update, not supported
+4	reached: arithmetic without a column in a subquery of a update, ok
+18	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+5	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+14	reached: arithmetic: constant expression that serves a bound of the key
+12	reached: arithmetic: constant expression that serves a get of one key
+2	reached: arithmetic: constant expression that serves the pins of an index
+9	reached: arithmetic: expression compared with a plain value, ok
+30	reached: arithmetic: expression compared with a subquery, ok
+12	reached: arithmetic: refused a plain value compared with an expression
+21	reached: arithmetic: refused a subquery compared with an expression
+4	reached: arithmetic: refused an expression of type integer for a REAL column
+15	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
+3	reached: arithmetic: refused an expression of type null for a TEXT or BLOB column
+3	reached: arithmetic: s4ql: division by zero in SET
+3	reached: arithmetic: s4ql: division by zero in SET of an expression without a column
+18	reached: arithmetic: s4ql: division by zero in WHERE
+15	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+2	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
+7	reached: arithmetic: s4ql: integer overflow in SET
+2	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
+4	reached: arithmetic: s4ql: integer overflow in SET of an expression without a column
+15	reached: arithmetic: s4ql: integer overflow in WHERE
+6	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+9	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
+1	reached: arithmetic: s4ql: real result that is not finite in SET
+1	reached: arithmetic: s4ql: real result that is not finite in SET of an expression without a column
+7	reached: arithmetic: s4ql: real result that is not finite in WHERE
+4	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
+3	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
+18	reached: arithmetic: select with LIMIT that failed on a row
+4	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
+2	reached: arithmetic: update that computes its key from its row that changed rows
+3	reached: arithmetic: update that copies another column alone that changed rows
+15	reached: arithmetic: update that sets a column from itself that changed rows
+9	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
+90	reached: select with arithmetic read by the access that the model chooses
+
+# The fixes after the review of the engine's checks of arithmetic of 2026-11-25: a third of the
+# total that day. Removed on 2026-12-01, when the rules of order began to judge every update and
+# delete without a subquery that pair.justify judged by the model's access, which none reaches since:
+#   18	reached: arithmetic of a write whose evaluation error the model's access judges
+# Left out by the fixes after the review of the workload of 2026-11-25, which no run reaches three
+# times since, so that none can be required: "arithmetic with a column in a subquery of a delete, no
+# such table"; "arithmetic with a column in a subquery of a select, no such table"; "arithmetic
+# without a column in SET of a update, UNIQUE constraint failed"; "arithmetic without a column in
+# WHERE of a select, an evaluation error: s4ql: division by zero"; "arithmetic without a column in
+# WHERE of a select, string or blob too big"; "arithmetic without a column in a subquery of a
+# select, no such column". "evaluation error by one path and not by another" is required by
+# TestConn_differential since.
+# Left out on 2026-11-26, when the mixed profile began to write texts of several statements in
+# place of some statements, and reached each twice where it had reached it three times: "arithmetic
+# with a column in WHERE of a delete, no such column" and "arithmetic without a column in WHERE of a
+# delete, wrong number of arguments". TestDifferential requires each once at least.
+38	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+
+# The engine's differential tests of several statements in one Exec of 2026-11-26: a third of the
+# total that day of each kind that pair.several, pair.reachSeveral, and pair.reachDependent count,
+# of the profile several and of mixed.
+43	reached: several statements: a text of 2 statements that ran to its end
+44	reached: several statements: a text of 3 statements that ran to its end
+31	reached: several statements: a text of 4 statements that ran to its end
+18	reached: several statements: a text of 5 statements that ran to its end
+45	reached: several statements: stopped at the first statement: a constraint
+4	reached: several statements: stopped at the first statement: an evaluation error
+79	reached: several statements: stopped at the first statement: not supported
+113	reached: several statements: stopped at the first statement: SQLite's error
+5	reached: several statements: stopped at the first statement: too few arguments
+29	reached: several statements: stopped at a middle statement: a constraint
+28	reached: several statements: stopped at a middle statement: not supported
+41	reached: several statements: stopped at a middle statement: SQLite's error
+12	reached: several statements: stopped at the last statement: a constraint
+15	reached: several statements: stopped at the last statement: not supported
+21	reached: several statements: stopped at the last statement: SQLite's error
+10	reached: several statements: fewer arguments than parameters
+43	reached: several statements: more arguments than parameters
+22	reached: several statements: refused for a space that mattn trims
+105	reached: several statements: one commit of a text outside a transaction
+130	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+158	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+109	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+68	reached: several statements: a last statement with RETURNING that ran
+45	reached: several statements: a last statement with RETURNING that ran, after another count of changes
+
+# The workload of text, of 2026-11-26: a third of the total that day of every kind of text that a run
+# reaches three times, by where a text is, whether it has a column, and the outcome; each refusal of
+# the types of text; each operator at the edge of the length limit, one byte short of it, and one byte
+# over it, by the outcome; and the constants of text that serve the access, and the cases of
+# pair.reachOfText. An edge counts only a length that the generator wrote a text for
+# (stmttest.Call.TextEdges), and goqite's id only its own form, of a blob of 16 bytes; their numbers
+# are a third of their totals after that change, of the same day.
+1	reached: text with a column in SET of a update, NOT NULL constraint failed
+5	reached: text with a column in SET of a update, no such column
+8	reached: text with a column in SET of a update, no such table
+19	reached: text with a column in SET of a update, not supported
+48	reached: text with a column in SET of a update, ok
+4	reached: text with a column in SET of a update, string or blob too big
+2	reached: text with a column in WHERE of a delete, no such column
+11	reached: text with a column in WHERE of a delete, no such table
+21	reached: text with a column in WHERE of a delete, not supported
+28	reached: text with a column in WHERE of a delete, ok
+1	reached: text with a column in WHERE of a delete, string or blob too big
+2	reached: text with a column in WHERE of a delete, wrong number of arguments
+15	reached: text with a column in WHERE of a select, no such column
+32	reached: text with a column in WHERE of a select, no such table
+66	reached: text with a column in WHERE of a select, not supported
+86	reached: text with a column in WHERE of a select, ok
+16	reached: text with a column in WHERE of a select, string or blob too big
+5	reached: text with a column in WHERE of a select, wrong number of arguments
+8	reached: text with a column in WHERE of a update, no such column
+17	reached: text with a column in WHERE of a update, no such table
+43	reached: text with a column in WHERE of a update, not supported
+53	reached: text with a column in WHERE of a update, ok
+8	reached: text with a column in WHERE of a update, string or blob too big
+2	reached: text with a column in WHERE of a update, wrong number of arguments
+2	reached: text with a column in a subquery of a delete, not supported
+# Removed on 2026-11-30 by Sequence.matching of subquery-rows, which gives one subquery in two of a
+# select or a delete the WHERE of one comparison, the key equal to a stored value, so that it finds
+# the one row; text functions with a column have fewer places in such a WHERE, and the recount
+# reached it 2 times in the profile textfunctions, where it reached it 3 times before:
+#   1	reached: text with a column in a subquery of a delete, ok
+3	reached: text with a column in a subquery of a select, no such column
+2	reached: text with a column in a subquery of a select, no such table
+5	reached: text with a column in a subquery of a select, not supported
+2	reached: text with a column in a subquery of a update, no such column
+4	reached: text with a column in a subquery of a update, no such table
+11	reached: text with a column in a subquery of a update, not supported
+3	reached: text with a column in a subquery of a update, ok
+1	reached: text without a column in SET of a update, UNIQUE constraint failed
+3	reached: text without a column in SET of a update, no such column
+8	reached: text without a column in SET of a update, no such table
+44	reached: text without a column in SET of a update, not supported
+12	reached: text without a column in SET of a update, ok
+4	reached: text without a column in SET of a update, string or blob too big
+1	reached: text without a column in WHERE of a delete, no such column
+5	reached: text without a column in WHERE of a delete, no such table
+5	reached: text without a column in WHERE of a delete, not supported
+23	reached: text without a column in WHERE of a delete, ok
+9	reached: text without a column in WHERE of a select, no such column
+19	reached: text without a column in WHERE of a select, no such table
+20	reached: text without a column in WHERE of a select, not supported
+98	reached: text without a column in WHERE of a select, ok
+9	reached: text without a column in WHERE of a select, string or blob too big
+3	reached: text without a column in WHERE of a select, wrong number of arguments
+1	reached: text without a column in WHERE of a update, UNIQUE constraint failed
+3	reached: text without a column in WHERE of a update, no such column
+4	reached: text without a column in WHERE of a update, no such table
+14	reached: text without a column in WHERE of a update, not supported
+25	reached: text without a column in WHERE of a update, ok
+6	reached: text without a column in WHERE of a update, string or blob too big
+1	reached: text without a column in a subquery of a delete, ok
+4	reached: text without a column in a subquery of a select, ok
+2	reached: text without a column in a subquery of a update, no such table
+5	reached: text without a column in a subquery of a update, ok
+19	reached: text: NULL as an argument in a text, ok
+37	reached: text: a blob in hex, ok
+61	reached: text: a text that is not ASCII in a text, ok
+57	reached: text: a text that runs again, ok
+5	reached: text: constant text that makes the access read no row
+3	reached: text: constant text that serves a bound of an index
+12	reached: text: constant text that serves a bound of the key
+21	reached: text: constant text that serves a get of one key
+2	reached: text: hex at the length limit, ok
+2	reached: text: hex one byte over the length limit, string or blob too big
+2	reached: text: lower at the length limit, ok
+1	reached: text: lower at the length limit, string or blob too big
+3	reached: text: lower one byte over the length limit, string or blob too big
+2	reached: text: lower one byte short of the length limit, ok
+10	reached: text: refused a BLOB column in a concatenation
+4	reached: text: refused a BLOB column in lower
+23	reached: text: refused a column of a number in a concatenation
+31	reached: text: refused a column of a number in hex
+6	reached: text: refused a subquery of another type compared with text
+3	reached: text: refused an argument that is a blob in lower
+2	reached: text: refused an argument that is a number in a concatenation
+1	reached: text: refused an argument that is a number in hex
+3	reached: text: refused an argument that is a number in lower
+17	reached: text: refused text compared with a column of a number or a blob
+29	reached: text: refused text set for a column of a number or a blob
+11	reached: text: text beside arithmetic in one statement, ok
+92	reached: text: the empty text in a text, ok
+82	reached: text: the key compared with a text, ok
+1	reached: text: || at the length limit, string or blob too big
+3	reached: text: || one byte over the length limit, string or blob too big
+3	reached: text: || one byte short of the length limit, ok
+
+# The refusals of a LIMIT whose ORDER BY does not hold the primary key, of a select and of a subquery,
+# and the LIMIT under an ORDER BY that holds it, which runs, of 2026-11-30: a third of their totals then.
+# Since 2026-11-30 the engine refuses a LIMIT whose ORDER BY does not hold the primary key, and the
+# generator ends the ORDER BY of most LIMITs, of a select and of a subquery, with the key
+# (Sequence.keyed). So no LIMIT cuts a group of rows that tie, goqite's receive meets no messages that
+# tie, and a subquery's rows tie only where it has no LIMIT, which is rarer; and a select with
+# subqueries is refused a little more often. The kinds of ties under a LIMIT are removed: a LIMIT whose
+# rows can tie is refused now, which TestTotalOrder and TestEngine_orderBy pin, and the draw among the
+# rows that tie of a subquery without a LIMIT stays pinned by TestEngine_subquery ("draw among the rows
+# that tie"), and every operator on either side of a subquery by its calls. Each other floor that the
+# change made rarer is lowered to the total of the recount of that day.
+# Removed:
+#   1	reached: LIMIT that cuts a group of rows that tie
+#   4	reached: subquery on the left of != in a select
+#   2	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a delete
+#   3	reached: subquery that finds several rows that tie for the first, of which it gave another, in a delete
+#   8	reached: subquery that finds several rows that tie for the first, of which it gave another, in a select
+#   3	reached: subquery that finds several rows that tie for the first, of which it gave another, in a update
+#   1	reached: subquery with ORDER BY with rows that tie for the first, whose value was that of SQLite's first
+#   2	reached: subquery with ORDER BY with rows that tie for the first, whose value was that of another
+#   4	reached: subquery with WHERE and without ORDER BY with rows that tie for the first, whose value was that of another
+#   14	reached: subquery with rows that tie for the first, whose value was that of another
+#   8	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of another
+#   2	reached: goqite's receive: an update with RETURNING of the row whose key a subquery gives among rows that tie, of which it gave SQLite's first
+#   1	reached: goqite's receive: an update with RETURNING of the row whose key a subquery gives among rows that tie, of which it gave another
+# Lowered:
+#   9 to 8	reached: subquery on the left of > in a select
+#   7 to 6	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of SQLite's first
+35	reached: LIMIT without ORDER BY not supported
+7	reached: LIMIT under an ORDER BY that can tie not supported
+398	reached: LIMIT under an ORDER BY that holds the key ok
+20	reached: select with a subquery refused: LIMIT without ORDER BY
+5	reached: select with a subquery refused: LIMIT under an ORDER BY that can tie
+6	reached: update with a subquery refused: LIMIT under an ORDER BY that can tie
+3	reached: delete with a subquery refused: LIMIT under an ORDER BY that can tie
+# Since 2026-11-30 a subquery that finds a second row fails with ErrSubqueryRows, and reads forward
+# without a drawn direction (docs/todo/subquery-rows.md); the pair predicts each subquery from
+# SQLite's rows: NULL for none, the value of its one row, or the error at the first subquery that
+# finds two. No rows tie for a subquery's value any more, so its kinds of ties are removed. The
+# floors of what a subquery gives are a third of the totals of the recount of that day: 84 errors,
+# 1,128 NULLs, and 752 values of one row, where the floors of the last two, 307 and 153, stay.
+# Removed:
+#   7	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a select
+#   1	reached: subquery that finds several rows that tie for the first, of which it gave SQLite's first, in a update
+#   2	reached: subquery with WHERE and without ORDER BY with rows that tie for the first, whose value was that of SQLite's first
+#   11	reached: subquery with rows that tie for the first, whose value was that of SQLite's first
+#   6	reached: subquery without WHERE and ORDER BY with rows that tie for the first, whose value was that of SQLite's first
+# Renamed, as it counts a subquery of one row now, not one first row among several:
+#   153	reached: subquery whose value was that of its one first row
+28	reached: subquery that gave ErrSubqueryRows
+
+# The rules of order of a write of 2026-12-01: a third of the total of the recount that day of a
+# write that pair.writeOrder judged, and of one whose first failure was due and came.
+302	reached: exact write errors: an update or a delete judged by the rules of order
+32	reached: exact write errors: the first failure by the rules of order, due and given
+
+# The text of a write that is too long, after the review of 2026-12-01: a third of the total of the
+# recount that day of a text with a column too long that the walk judged, 10, and of the two cases
+# left loose, a text without a column, 15, and a record that may be too long, 12. They replace the
+# tally of every write that gave a text or a record too long, 38 at the first recount.
+3	reached: exact write errors: a text with a column too long, due and given
+4	reached: exact write errors: loose, a record that may be too long
+# Renamed on 2026-12-01, when stmttest.FirstFailure made a text without a column a step of the
+# expressions without a column, before any row, so that the writes that it left loose are judged:
+#   5	reached: exact write errors: loose, a text without a column too long
+5	reached: exact write errors: a text without a column too long, due and given
+
+# The constants of a select and of a statement with a subquery by the rules of order, of
+# 2026-12-01, when pair.constantOrder began to require the error of an expression without a column
+# that fails, of the statement or of its first subquery that the rules compute: a third of the
+# total that day, 50.
+16	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+
+# The upserts of the generated workload, of 2026-12-02, which pair.reachUpsert counts by the
+# action, whether the row of the upsert meets a row of the table, and the outcome: a third of
+# the totals that day.
+33	reached: upsert do nothing on a conflict ok
+59	reached: upsert do nothing without a conflict ok
+23	reached: upsert do update on a conflict ok
+42	reached: upsert do update without a conflict ok
+23	reached: upsert do update with WHERE on a conflict ok
+36	reached: upsert do update with WHERE without a conflict ok
+14	reached: upsert do update on a conflict whose WHERE is false
+5	reached: upsert on a conflict refused for DO UPDATE
+8	reached: upsert without a conflict refused for DO UPDATE
+14	reached: upsert whose row SQLite refuses refused for the proposed row
+3	reached: upsert on a conflict evaluation error: integer overflow
+2	reached: upsert on a conflict evaluation error: division by zero
+3	reached: upsert without a conflict evaluation error: integer overflow
+1	reached: upsert on a conflict NOT NULL constraint failed
+19	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+5	reached: upsert whose row SQLite refuses string or blob too big
+12	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+24	reached: upsert with RETURNING on a conflict ok
+48	reached: upsert with RETURNING without a conflict ok
+12	reached: upsert with RETURNING that gives no row
+11	reached: upsert with a parameter in DO UPDATE ok
+37	reached: upsert with excluded.c in DO UPDATE ok
+10	reached: upsert with arithmetic in DO UPDATE ok
+3	reached: upsert with arithmetic in DO UPDATE evaluation error: integer overflow
+5	reached: upsert with text in DO UPDATE ok
+3	reached: upsert with text in DO UPDATE refused for DO UPDATE
+51	reached: upsert with RETURNING that gives a row
+5	reached: upsert with excluded.c in DO UPDATE refused for DO UPDATE
+
+# The select list and EXISTS of the generated workload, of 2026-12-03, which pair.listedOutcome
+# counts by the outcome that the rules give, on the instance and on the other instance: a third of
+# the totals that day, after the generator drew more failures at a later row and of a key of a sort.
+26	reached: listed: EXISTS failed before any row
+280	reached: listed: EXISTS gave 0
+209	reached: listed: EXISTS gave 1
+10	reached: listed: a failure at a later row
+37	reached: listed: a failure at the first row
+6	reached: listed: a key of the sort failed
+7	reached: listed: a literal or an argument too long
+4	reached: listed: a scalar subquery failed before any row
+14	reached: listed: a select of LIMIT 0
+30	reached: listed: a select sorted by an alias of an expression
+52	reached: listed: a select without FROM
+171	reached: listed: no row
+# Lowered from 98 to 58 on 2026-12-04, a third of the total of 176 in the recount then, when
+# selects without FROM stopped counting under "listed: rows" (they still count under "listed: a
+# select without FROM").
+58	reached: listed: rows
+
+# The values that a statement computes as it runs: a default that is an expression, which an
+# insert that leaves its column out computes, and randomblob in SET and in WHERE, each a third of
+# its total on 2026-12-08.
+55	reached: create table with a default expression on the key
+37	reached: create table with a default expression on a column that does not take NULL
+30	reached: create table with a default expression on a column that takes NULL
+74	reached: create table with a default expression of arithmetic
+5	reached: create table with a default expression of a concatenation
+6	reached: create table with a default expression that calls lower
+12	reached: create table with a default expression that calls hex
+11	reached: create table with a default expression that calls strftime
+30	reached: create table with a default expression that calls randomblob
+50	reached: insert that computes a default expression: ok
+3	reached: insert that computes a default expression: evaluation error: integer overflow
+1	reached: insert that computes a default expression: evaluation error: real result that is not finite
+6	reached: insert that computes a default expression that calls randomblob: evaluation error: length of randomblob that is NULL or below 1
+9	reached: insert that computes a default expression: a value of another type
+20	reached: insert that computes a default expression: fails with UNIQUE constraint failed
+2	reached: insert that computes a default expression: fails with string or blob too big
+2	reached: insert whose default expression gives NULL to a column that does not take NULL
+4	reached: insert that computes a default expression that calls strftime: ok
+23	reached: insert that computes a default expression that calls randomblob: ok
+16	reached: insert that computes the default expression of the key: ok
+5	reached: insert that computes the default expression of the key: fails with UNIQUE constraint failed
+20	reached: insert through Query that computes a default expression: ok
+7	reached: upsert with DO NOTHING that computes a default expression: ok
+8	reached: upsert with DO UPDATE that computes a default expression: ok
+1	reached: upsert with DO NOTHING that computes a default expression: evaluation error: real result that is not finite
+9	reached: update with randomblob in SET that changes several rows
+18	reached: update with randomblob in SET: ok, with rows
+16	reached: update with randomblob in SET: ok, without a row
+6	reached: update with randomblob in SET: evaluation error: length of randomblob that is NULL or below 1
+17	reached: update with randomblob in SET: a value of another type
+1	reached: update with randomblob in SET: fails with string or blob too big
+6	reached: select with randomblob in WHERE: ok, with rows
+26	reached: select with randomblob in WHERE: ok, without a row
+1	reached: select with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
+12	reached: select with randomblob in WHERE: a value of another type
+1	reached: update with randomblob in WHERE: evaluation error: length of randomblob that is NULL or below 1
+2	reached: delete with randomblob in WHERE: ok, with rows
+101	reached: text with random that s4ql does not support
+
+# count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
+# 2026-12-16; count(*) bucket and primary-key-get floors lowered on 2026-12-17 when the aggregates
+# profile expanded from count(*) alone to also generate count(x), min(x), max(x), expressions over
+# aggregates, and aggregate scalar subqueries.
+11	reached: count(*): ok, 0 rows on an empty table
+14	reached: count(*): ok, 0 rows with WHERE filtering all rows
+2	reached: count(*): ok, some rows
+17	reached: count(*): ok, all rows without WHERE
+1	reached: count(*): ok, all rows with WHERE
+56	reached: count(*): by full table scan
+5	reached: count(*): by primary key get
+25	reached: count(*): by primary key range
+8	reached: count(*): by index equality
+5	reached: count(*): by index range
+26	reached: count(*): by no-row access
+77	reached: count(*): ok with multiple count(*) columns
+102	reached: count(*): ok with alias
+109	reached: count(*): ok without alias
+22	reached: count(*): ok with EXISTS in WHERE
+20	reached: count(*): ok with scalar subquery in WHERE
+16	reached: count(*): evaluation error
+9	reached: count(*): evaluation error: division by zero
+2	reached: count(*): evaluation error: integer overflow
+49	reached: text with aggregate that s4ql does not support
+
+# count(x), min(x), max(x), expressions over aggregates, values beside them, aggregate scalar
+# subqueries, and their refusals and misuse, each a third of its total on 2026-12-17.
+4	reached: aggregates: count(x) integer
+2	reached: aggregates: count(x) real
+5	reached: aggregates: count(x) text
+2	reached: aggregates: count(x) blob
+5	reached: aggregates: min(x) integer
+4	reached: aggregates: min(x) real
+6	reached: aggregates: min(x) text
+2	reached: aggregates: min(x) blob
+3	reached: aggregates: max(x) integer
+1	reached: aggregates: max(x) real
+4	reached: aggregates: max(x) text
+3	reached: aggregates: max(x) blob
+3	reached: aggregates: count(x) with NULL left out
+3	reached: aggregates: count(x) all NULL
+21	reached: aggregates: count(x) no rows
+3	reached: aggregates: min(x) with NULL left out
+2	reached: aggregates: min(x) all NULL
+24	reached: aggregates: min(x) no rows
+1	reached: aggregates: max(x) with NULL left out
+1	reached: aggregates: max(x) all NULL
+21	reached: aggregates: max(x) no rows
+3	reached: aggregates: min/max winner first
+3	reached: aggregates: min/max winner in the middle
+3	reached: aggregates: min/max winner last
+9	reached: aggregates: min/max tie at winner
+55	reached: aggregates: expression over results
+30	reached: aggregates: repeated aggregate
+4	reached: aggregates: evaluation error in argument
+25	reached: aggregates: subquery in SELECT
+11	reached: aggregates: subquery in UPDATE
+7	reached: aggregates: subquery in DELETE
+23	reached: aggregates: subquery with empty inner result
+6	reached: aggregates: subquery with index used by outer access
+
+# Sums, averages, and real expressions in extrema, after comparison.
+50	reached: aggregates: sum integer
+67	reached: aggregates: sum real
+23	reached: aggregates: sum with NULL left out
+25	reached: aggregates: sum all NULL
+76	reached: aggregates: sum no rows
+48	reached: aggregates: sum by full table scan
+24	reached: aggregates: sum by primary key get
+48	reached: aggregates: sum by primary key range
+23	reached: aggregates: sum by index equality
+21	reached: aggregates: sum by index range
+32	reached: aggregates: sum by no-row access
+25	reached: aggregates: sum subquery in SELECT
+71	reached: aggregates: avg integer
+90	reached: aggregates: avg real
+63	reached: aggregates: avg with NULL left out
+76	reached: aggregates: avg no rows
+53	reached: aggregates: avg by full table scan
+23	reached: aggregates: avg by primary key get
+44	reached: aggregates: avg by primary key range
+23	reached: aggregates: avg by index equality
+21	reached: aggregates: avg by index range
+31	reached: aggregates: avg by no-row access
+23	reached: aggregates: avg subquery in SELECT
+42	reached: aggregates: sum integer overflow
+# Left out on 2026-12-28, when a sum of integers without an order began to overflow where any order does: no path decides it any more.
+#   reached: aggregates: sum fits but reverse overflows
+#   reached: aggregates: avg continues after integer overflow
+105	reached: aggregates: sum real bits differ in reverse
+41	reached: aggregates: min tied signed zeros
+41	reached: aggregates: max tied signed zeros
+50	reached: aggregates: expression over sum
+
+# On 2026-12-20 the spooled filters, order terms, and limits were recounted at one third
+# of the cases where SQLite confirms the condition, including ties on preceding terms.
+189	reached: groups: HAVING keeps all
+47	reached: groups: HAVING keeps none
+49	reached: groups: HAVING keeps some
+46	reached: groups: LIMIT cuts groups
+26	reached: groups: NULL HAVING comparison
+24	reached: groups: NULL aggregate HAVING rejects a group
+156	reached: groups: NULL expression key
+298	reached: groups: NULL key
+13	reached: groups: ORDER BY key alias
+157	reached: groups: WHERE rejects an input
+35	reached: groups: aggregate HAVING before aggregate LIMIT
+80	reached: groups: aggregate HAVING on expression groups
+23	reached: groups: aggregate HAVING on ranked column groups
+103	reached: groups: aggregate HAVING rejects a group
+43	reached: groups: aggregate LIMIT cuts groups
+58	reached: groups: later group enters top N
+28	reached: groups: aggregate and key order
+91	reached: groups: aggregate ascending
+80	reached: groups: aggregate descending
+133	reached: groups: aggregate order without LIMIT
+26	reached: groups: aggregate tie backward
+25	reached: groups: aggregate tie forward
+11	reached: groups: ascending index backward
+13	reached: groups: ascending index forward
+15	reached: groups: composite index backward
+20	reached: groups: composite index forward
+13	reached: groups: descending index backward
+11	reached: groups: descending index forward
+58	reached: groups: error after earlier rows
+23	reached: groups: error in first group
+53	reached: groups: expression HAVING
+74	reached: groups: expression beside column
+120	reached: groups: expression ordered by aggregate
+14	reached: groups: expression partial order
+72	reached: groups: expression total order
+37	reached: groups: expression unordered
+31	reached: groups: key IN
+34	reached: groups: key NULL test
+166	reached: groups: key arithmetic
+33	reached: groups: key comparison
+36	reached: groups: key hex
+33	reached: groups: key lower
+13	reached: groups: key only
+25	reached: groups: later input key error
+71	reached: groups: no result
+187	reached: groups: one expression
+95	reached: groups: one result
+68	reached: groups: order by aggregate
+78	reached: groups: order by aggregate alias
+23	reached: groups: order by expression alias
+50	reached: groups: order by expression key
+47	reached: groups: partial ORDER BY
+16	reached: groups: partial ORDER BY sort forward
+14	reached: groups: point miss
+26	reached: groups: result alias
+69	reached: groups: several expressions
+273	reached: groups: several results
+210	reached: groups: shared NULL key
+23	reached: groups: sort backward
+24	reached: groups: sort forward
+76	reached: groups: sort inside a group
+13	reached: groups: text keys differing only in case
+
+# Joins of two tables, of the profile joins: a third of what it reaches.
+13	reached: joins: LIMIT 0
+14	reached: joins: follows a refusal: create an index
+13	reached: joins: follows a refusal: pin the first column of a key
+12	reached: joins: follows a refusal: write the tables in the other order
+15	reached: joins: condition between values in ON that is false
+39	reached: joins: condition of ON on the left table alone that decides a match
+54	reached: joins: delivered order
+19	reached: joins: delivered order with LIMIT
+10	reached: joins: error before any row: s4ql: division by zero
+8	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
+322	reached: joins: inner join
+2	reached: joins: inner join that fails: s4ql: division by zero
+5	reached: joins: inner join that fails: s4ql: integer overflow
+39	reached: joins: inner join with GROUP BY
+20	reached: joins: inner join with an aggregate
+66	reached: joins: inner join: a NULL that supplies the lookup
+131	reached: joins: inner join: lookup by an index
+191	reached: joins: inner join: lookup by the primary key
+57	reached: joins: inner join: several matches of one row
+379	reached: joins: left join
+29	reached: joins: left join emptied by a condition
+4	reached: joins: left join that fails: s4ql: division by zero
+8	reached: joins: left join that fails: s4ql: integer overflow
+50	reached: joins: left join with GROUP BY
+21	reached: joins: left join with an aggregate
+117	reached: joins: left join: a NULL that supplies the lookup
+160	reached: joins: left join: lookup by an index
+219	reached: joins: left join: lookup by the primary key
+68	reached: joins: left join: several matches of one row
+206	reached: joins: left row with a match
+239	reached: joins: left row without a match
+85	reached: joins: lookup by a constant
+10	reached: joins: lookup by two columns
+7	reached: joins: lookup with a bound from the outer row
+31	reached: joins: loops backward and backward
+31	reached: joins: loops backward and forward
+32	reached: joins: loops forward and backward
+33	reached: joins: loops forward and forward
+13	reached: joins: refused by the rules: LIMIT
+50	reached: joins: refused by the rules: join without a lookup
+63	reached: joins: refused by the rules: left join without a lookup
+13	reached: joins: refused: pin the first column of a key
+12	reached: joins: refused: write the tables in the other order
+10	reached: joins: row of NULLs that WHERE keeps
+65	reached: joins: row of NULLs that WHERE rejects
+10	reached: joins: rows before the error of a join
+95	reached: joins: sorted order
+24	reached: joins: sorted order with LIMIT
+
+# SELECT DISTINCT, of the profile distinct: a third of what it reaches.
+71	reached: distinct: DISTINCT over a left join
+52	reached: distinct: DISTINCT over a left join: duplicates dropped
+412	reached: distinct: DISTINCT over a table
+226	reached: distinct: DISTINCT over a table: duplicates dropped
+48	reached: distinct: DISTINCT over an inner join
+34	reached: distinct: DISTINCT over an inner join: duplicates dropped
+32	reached: distinct: DISTINCT that fails: s4ql: division by zero
+6	reached: distinct: DISTINCT that fails: s4ql: integer overflow
+23	reached: distinct: LIMIT 0
+13	reached: distinct: delivered backward
+11	reached: distinct: delivered forward
+78	reached: distinct: delivered order
+14	reached: distinct: delivered order with LIMIT
+150	reached: distinct: duplicate apart from its first row
+38	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
+300	reached: distinct: duplicate next to its first row
+93	reached: distinct: duplicate with a NULL
+54	reached: distinct: duplicate with a NULL beside a value
+43	reached: distinct: duplicate with a zero of the other sign
+12	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+5	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+115	reached: distinct: rows that differ in the last column alone
+147	reached: distinct: sorted order
+52	reached: distinct: sorted order with LIMIT
+
+# The kinds of the profile of the time of a statement, of 2026-12-23, at a third of their totals
+# that day.
+70	reached: time: date in DEFAULT
+79	reached: time: datetime in DEFAULT
+46	reached: time: datetime in SET
+4	reached: time: evaluation error: s4ql: division by zero
+3	reached: time: evaluation error: s4ql: integer overflow
+174	reached: time: statement at a year before 0
+160	reached: time: statement at the last millisecond of a day
+58	reached: time: statement at the last millisecond of a minute
+230	reached: time: statement at the last millisecond of a second
+31	reached: time: statement at the last millisecond of a year
+77	reached: time: statement at the last millisecond of an hour
+
+# count(distinct x), of the profile countdistinct: a third of what it reaches.
+130	reached: countdistinct: NULL that does not count
+148	reached: countdistinct: count(distinct x) over a table
+107	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+157	reached: countdistinct: duplicate apart from its like
+
+# Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
+# third of what it reaches.
+29	reached: rows: RETURNING in the order of the text
+24	reached: rows: RETURNING in the reverse of the order of the text
+5	reached: rows: a default with randomblob for each row
+19	reached: rows: do nothing that writes some of its rows
+15	reached: rows: do nothing whose row meets an earlier one
+11	reached: rows: do nothing with RETURNING that writes some of its rows
+8	reached: rows: do nothing with RETURNING whose row meets an earlier one
+15	reached: rows: do nothing with RETURNING with parameters
+2	reached: rows: do nothing with RETURNING: fails on a later row
+17	reached: rows: do nothing with RETURNING: ok
+27	reached: rows: do nothing with parameters
+6	reached: rows: do nothing: fails on a later row
+8	reached: rows: do nothing: fails on a later row: NOT NULL constraint failed
+3	reached: rows: do nothing: fails on the first row
+2	reached: rows: do nothing: fails on the first row: NOT NULL constraint failed
+31	reached: rows: do nothing: ok
+25	reached: rows: do update that changes a row
+13	reached: rows: do update that writes some of its rows
+28	reached: rows: do update whose row meets an earlier one
+15	reached: rows: do update with RETURNING that changes a row
+9	reached: rows: do update with RETURNING that writes some of its rows
+15	reached: rows: do update with RETURNING whose row meets an earlier one
+31	reached: rows: do update with RETURNING with parameters
+4	reached: rows: do update with RETURNING: fails on a later row
+2	reached: rows: do update with RETURNING: fails on the first row
+32	reached: rows: do update with RETURNING: ok
+54	reached: rows: do update with parameters
+10	reached: rows: do update: fails on a later row
+10	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+7	reached: rows: do update: fails on the first row
+8	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+58	reached: rows: do update: ok
+7	reached: rows: fails before its rows:  values for 
+1	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+62	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+17	reached: rows: fails before its rows: has no column named
+8	reached: rows: fails before its rows: no such column
+33	reached: rows: fails before its rows: no such table
+142	reached: rows: fails before its rows: not supported
+11	reached: rows: fails before its rows: values were supplied
+19	reached: rows: insert with RETURNING with parameters
+45	reached: rows: insert with RETURNING: fails on a later row
+6	reached: rows: insert with RETURNING: fails on the first row
+22	reached: rows: insert with RETURNING: ok
+43	reached: rows: insert with parameters
+76	reached: rows: insert: fails on a later row
+15	reached: rows: insert: fails on a later row: NOT NULL constraint failed
+105	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+11	reached: rows: insert: fails on the first row
+11	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+2	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+49	reached: rows: insert: ok
+
+# Conditions with OR, of the profile or: a third of what it reaches.
+539	reached: or: and in an or
+17	reached: or: error before any row: s4ql: division by zero
+38	reached: or: error of a later side that a true one hides
+107	reached: or: or below an aggregate or GROUP BY
+19	reached: or: or beside an error: s4ql: division by zero
+5	reached: or: or beside an error: s4ql: integer overflow
+251	reached: or: or beside the access full_scan
+181	reached: or: or beside the access index
+32	reached: or: or beside the access none
+100	reached: or: or beside the access primary_key
+49	reached: or: or between values that is not true
+53	reached: or: or between values that is true
+90	reached: or: or in ON of a left join
+61	reached: or: or in ON of an inner join
+617	reached: or: or in WHERE
+113	reached: or: or in a select of a left join
+82	reached: or: or in a select of an inner join
+440	reached: or: or in a select of one table
+129	reached: or: or in a subquery
+42	reached: or: or in delivered order
+55	reached: or: or in sorted order
+151	reached: or: or over both tables
+49	reached: or: or read backward
+44	reached: or: or read forward
+25	reached: or: or with a LIMIT that ends it
+167	reached: or: row that a later side alone lets through
+40	reached: or: row that a later side lets through beside a NULL of the first
+27	reached: or: row that no side lets through, in ON of a left join
+225	reached: or: row that no side lets through, in WHERE
+186	reached: or: row that the first side lets through
+10	reached: or: rows before the error of a select with or
+351	reached: or: side between values
+436	reached: or: side that computes a value
+200	reached: or: side with EXISTS
+249	reached: or: side with IN
+56	reached: or: side with IS NOT NULL
+107	reached: or: side with IS NULL
+255	reached: or: side with a scalar subquery
+
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+87	reached: names: GROUP BY a position
+69	reached: names: GROUP BY a position of an expression
+104	reached: names: GROUP BY an alias
+131	reached: names: ORDER BY a position
+71	reached: names: ORDER BY a position of an expression
+125	reached: names: ORDER BY an alias before a column
+
+# Expressions in RETURNING, of the profile returningexprs: a third of what it reaches.
+39	reached: returning: SQLite's error: NOT NULL constraint failed
+48	reached: returning: SQLite's error: UNIQUE constraint failed
+31	reached: returning: call of datetime
+69	reached: returning: call of lower
+85	reached: returning: call of randomblob
+45	reached: returning: call of unixepoch
+254	reached: returning: column beside an expression
+54	reached: returning: delete that returns a row
+51	reached: returning: delete that returns no row
+42	reached: returning: delete that returns several rows
+29	reached: returning: error of a row: division by zero
+26	reached: returning: error of a row: integer overflow
+59	reached: returning: expression over a column that the update sets
+6	reached: returning: insert of several rows or nothing that returns a row
+19	reached: returning: insert of several rows or nothing that returns several rows
+52	reached: returning: insert of several rows or update that returns several rows
+25	reached: returning: insert of several rows that returns several rows
+21	reached: returning: insert or nothing that returns a row
+17	reached: returning: insert or nothing that returns no row
+82	reached: returning: insert or update that returns a row
+15	reached: returning: insert or update that returns no row
+64	reached: returning: insert that returns a row
+111	reached: returning: operator +
+162	reached: returning: operator -
+30	reached: returning: update that fails
+96	reached: returning: update that returns a row
+88	reached: returning: update that returns no row
+75	reached: returning: update that returns several rows
+454	reached: returning: value
+115	reached: returning: value alone
+
+# Inserts with expressions in VALUES, of the profile valuesexprs: a third of what it reaches.
+22	reached: values: NULL of an expression for a column with a default
+11	reached: values: NULL of an expression for a column without a default
+31	reached: values: a later row fails: NOT NULL constraint failed
+35	reached: values: a later row fails: UNIQUE constraint failed
+14	reached: values: a row that meets an earlier row of its statement
+13	reached: values: a row without an expression beside one with one
+482	reached: values: computed key
+365	reached: values: computed: +
+348	reached: values: computed: -
+1808	reached: values: computed: a parameter in an expression
+109	reached: values: computed: lower
+427	reached: values: computed: ||
+4	reached: values: do nothing of one row: NOT NULL constraint failed
+4	reached: values: do nothing of one row: evaluation error
+185	reached: values: do nothing of one row: ok
+1	reached: values: do nothing of one row: refused
+9	reached: values: do nothing of several rows: NOT NULL constraint failed
+27	reached: values: do nothing of several rows: ok
+1	reached: values: do nothing with RETURNING of one row: NOT NULL constraint failed
+19	reached: values: do nothing with RETURNING of one row: ok
+2	reached: values: do nothing with RETURNING of one row: refused
+1	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+15	reached: values: do nothing with RETURNING of several rows: ok
+7	reached: values: do update of one row: NOT NULL constraint failed
+58	reached: values: do update of one row: ok
+18	reached: values: do update of several rows: NOT NULL constraint failed
+55	reached: values: do update of several rows: ok
+4	reached: values: do update with RETURNING of one row: NOT NULL constraint failed
+37	reached: values: do update with RETURNING of one row: ok
+2	reached: values: do update with RETURNING of one row: refused
+14	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
+38	reached: values: do update with RETURNING of several rows: ok
+131	reached: values: excluded.c of a computed value
+6	reached: values: insert of one row: NOT NULL constraint failed
+20	reached: values: insert of one row: UNIQUE constraint failed
+40	reached: values: insert of one row: ok
+11	reached: values: insert of several rows: NOT NULL constraint failed
+50	reached: values: insert of several rows: UNIQUE constraint failed
+16	reached: values: insert of several rows: ok
+4	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
+14	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+22	reached: values: insert with RETURNING of one row: ok
+12	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
+33	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+16	reached: values: insert with RETURNING of several rows: ok
+8	reached: values: names:  values for 
+13	reached: values: names: 1/1: all VALUES must have the same number of terms
+6	reached: values: names: has no column named
+26	reached: values: names: no such column
+2	reached: values: names: no such table
+36	reached: values: the first row fails: NOT NULL constraint failed
+48	reached: values: the first row fails: UNIQUE constraint failed
+
+# Primary keys of several columns, of the profile keys: a third of what it reaches.
+16	reached: keys: delete that changes no row
+19	reached: keys: delete that changes rows
+17	reached: keys: insert that changes rows
+14	reached: keys: insert that fails: UNIQUE constraint failed
+10	reached: keys: update of other columns than those of the key that changes no row
+26	reached: keys: update of other columns than those of the key that changes rows
+456	reached: keys: upsert that changes no row
+759	reached: keys: upsert that changes rows
+
+# IN of a subquery, of the profile insubquery: a third of what it reaches.
+189	reached: in: IN in WHERE
+97	reached: in: IN in an OR of WHERE
+117	reached: in: NOT IN in WHERE
+34	reached: in: NOT IN in an OR of WHERE
+549	reached: in: a plain subquery
+9	reached: in: a subquery of a left join
+28	reached: in: a subquery of an inner join
+75	reached: in: a subquery with ORDER BY and LIMIT
+9	reached: in: in beside an error: s4ql: division by zero
+5	reached: in: in beside an error: s4ql: integer overflow
+195	reached: in: in beside or
+76	reached: in: in in a select of a left join
+60	reached: in: in in a select of an inner join
+440	reached: in: in in a select of one table
+22	reached: in: in in delivered order
+11	reached: in: in under LIMIT 0
+20	reached: in: in with a LIMIT that ends it
+116	reached: in: in with an aggregate or GROUP BY
+35	reached: in: row that IN beside a NULL leaves out
+27	reached: in: row that IN beside a NULL lets through
+14	reached: in: row that IN beside no value leaves out
+70	reached: in: row that IN beside values leaves out
+55	reached: in: row that IN beside values lets through
+33	reached: in: row that NOT IN beside values leaves out
+38	reached: in: row that NOT IN beside values lets through
+3	reached: in: rows before the error of a select with in
+44	reached: in: subquery of NULL alone
+522	reached: in: subquery of the table of the statement
+211	reached: in: subquery with a NULL
+350	reached: in: subquery with a value twice
+126	reached: in: subquery without a row
+
+# Conditions with LIKE, of the profile like: a third of what it reaches.
+90	reached: like: NULL that like leaves out, in WHERE
+36	reached: like: NULL that not like leaves out, in WHERE
+25	reached: like: escape as an argument: text
+183	reached: like: like below an aggregate or GROUP BY
+308	reached: like: like beside the access full_scan
+186	reached: like: like beside the access index
+48	reached: like: like beside the access none
+98	reached: like: like beside the access primary_key
+464	reached: like: like in WHERE
+99	reached: like: like in a select of a left join
+87	reached: like: like in a select of an inner join
+467	reached: like: like in a select of one table
+155	reached: like: like in an or
+39	reached: like: like in delivered order
+54	reached: like: like in sorted order
+34	reached: like: like read backward
+36	reached: like: like read forward
+40	reached: like: like with a LIMIT that ends it
+299	reached: like: not like
+428	reached: like: pattern as a literal: text
+148	reached: like: pattern as an argument: text
+52	reached: like: pattern that is computed
+145	reached: like: row that like alone leaves out, in WHERE
+63	reached: like: row that like lets through, in WHERE
+45	reached: like: row that not like alone leaves out, in WHERE
+50	reached: like: row that not like lets through, in WHERE
+4	reached: like: rows before the error of a select with like
+633	reached: like: tested value of a column of text
+
+# One grouping column with its table and without, of the profiles aggregates, selectlist, joins, and
+# joins3, and LIKE and a REAL column in a CASE or a function in RETURNING, of the profile
+# returningexprs, of 2026-12-24: a third of what they reach.
+118	reached: names: the select list a grouping term in another writing for one table
+35	reached: names: HAVING a grouping term in another writing for one table
+72	reached: names: ORDER BY a grouping term in another writing for one table
+9	reached: joins: refused: a column of the other table
+21	reached: joins: refused: a term of GROUP BY twice
+8	reached: joins: follows a refusal: group by the column of each table
+
+# ALTER TABLE ADD COLUMN, of the profile addcolumn: a third of what it reaches.
+28	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+70	addcolumn duplicate column name
+299	addcolumn ok
+
+# Foreign keys, of the profile foreignkeys: a third of what it reaches.
+29	reached: foreign keys: delete from a child that changes no row
+49	reached: foreign keys: delete from a child that changes rows
+15	reached: foreign keys: delete from a parent, with cascade and set null that changes no row
+24	reached: foreign keys: delete from a parent, with cascade and set null that changes rows
+10	reached: foreign keys: delete from a parent, with cascade and set null whose actions delete rows
+24	reached: foreign keys: delete from a parent, with cascade that changes no row
+43	reached: foreign keys: delete from a parent, with cascade that changes rows
+8	reached: foreign keys: delete from a parent, with no action that changes no row
+58	reached: foreign keys: delete from a parent, with no action that changes rows
+59	reached: foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+13	reached: foreign keys: delete from a parent, with set null that changes no row
+33	reached: foreign keys: delete from a parent, with set null that changes rows
+13	reached: foreign keys: do nothing into a child and parent that changes no row
+81	reached: foreign keys: do nothing into a child and parent that changes rows
+2	reached: foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+2	reached: foreign keys: do nothing into a child that changes rows
+40	reached: foreign keys: do nothing into a parent of several rows that changes no row
+29	reached: foreign keys: do nothing into a parent of several rows that changes rows
+15	reached: foreign keys: update of no column of a key that changes no row
+33	reached: foreign keys: update of no column of a key that changes rows
+
+# ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+21	dropcolumn no such column
+73	dropcolumn not supported
+227	dropcolumn ok
+82	reached: alterdrop: dropped: a column in the middle, on a table with rows
+12	reached: alterdrop: dropped: a column in the middle, on a table without rows
+39	reached: alterdrop: dropped: the last column, on a table with rows
+7	reached: alterdrop: dropped: the last column, on a table without rows
+2	reached: alterdrop: dropped: the only column besides the key, on a table with rows
+21	reached: alterdrop: fails: no such column
+51	reached: alterdrop: refused: column that one index holds
+
+# Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
+6	reached: distinct: an order of a DISTINCT that needs a unique index
+2	reached: in: an order of a select that needs a unique index
+
+# Statements of two features, of the profile crossed: a third of what it reaches.
+70000	compared with SQLite
+
+# The order of a sum, of the profile orderedsums, and of the sums of every profile: a third of what they reach.
+165	reached: adding: fits in the order of the call, and overflows in another
+173	reached: adding: overflows in another order than SQLite's
+299	reached: adding: refused

@@ -1,0 +1,150 @@
+# What orderedsums of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+439	146	begin ok
+18	6	beside a write transaction: select ok with rows
+345	115	call begin
+14	4	call begin in a transaction
+12	4	call begin read-only in a transaction
+2086	695	call exec
+870	290	call prepare, exec
+422	140	call prepare, exec several times
+539	179	call prepare, query
+1013	337	call query
+544	181	call query row
+7798	2599	compared with SQLite
+14	4	createindex attempt to write a readonly database
+22	7	createindex no such table
+207	69	createindex ok
+481	160	createtable ok
+156	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+20	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+15	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+163	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+461	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+3	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+71	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+2	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+16	5	insert UNIQUE constraint failed
+374	124	insert no such table
+2165	721	insert ok
+62	20	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+431	143	reached: NULL literal into a column that takes NULL ok
+52	17	reached: ORDER BY that gives two rows or more
+8	2	reached: SET with literal null ok, rows changed
+44	14	reached: adding: avg of a REAL under an ORDER BY in the call that can tie
+34	11	reached: adding: avg of a REAL without ORDER BY in the call
+146	48	reached: adding: sum of a REAL under an ORDER BY in the call that can tie
+64	21	reached: adding: sum of a REAL without ORDER BY in the call
+47	15	reached: adding: total of a REAL under an ORDER BY in the call that can tie
+36	12	reached: adding: total of a REAL without ORDER BY in the call
+11	3	reached: create index if not exists attempt to write a readonly database
+166	55	reached: create index if not exists did its work
+17	5	reached: create index if not exists no such table
+6	2	reached: create table if not exists attempt to write a readonly database
+390	130	reached: create table if not exists did its work
+29	9	reached: delete WHERE that reads a get of one key ok, rows changed
+9	3	reached: delete with WHERE attempt to write a readonly database
+22	7	reached: delete with WHERE ok, no row found
+46	15	reached: delete with WHERE ok, rows changed
+88	29	reached: delete without WHERE ok, no row found
+90	30	reached: delete without WHERE ok, rows changed
+266	88	reached: insert into INT attempt to write a readonly database
+2014	671	reached: insert into INT ok
+266	88	reached: insert without a list attempt to write a readonly database
+2014	671	reached: insert without a list ok
+316	105	reached: listed: SQLite's error when it prepares the text
+57	19	reached: listed: a prepared statement run again
+255	85	reached: listed: in a read-only transaction
+441	147	reached: listed: in a write transaction
+6942	2314	reached: literal integer
+467	155	reached: literal null
+1972	657	reached: literal real
+44	14	reached: literal real -0.0
+233	77	reached: orderedsums: HAVING: ran
+38	12	reached: orderedsums: HAVING: refused
+9	3	reached: orderedsums: ORDER BY: 1/1: integer overflow
+224	74	reached: orderedsums: ORDER BY: ran
+28	9	reached: orderedsums: ORDER BY: refused
+8	2	reached: orderedsums: all rows of a body: 1/1: integer overflow
+208	69	reached: orderedsums: all rows of a body: ran
+143	47	reached: orderedsums: all rows of a join: ran
+8	2	reached: orderedsums: all rows: 1/1: integer overflow
+207	69	reached: orderedsums: all rows: ran
+7	2	reached: orderedsums: beside a window function: 1/1: integer overflow
+255	85	reached: orderedsums: beside a window function: ran
+99	33	reached: orderedsums: groups of a body: ran
+82	27	reached: orderedsums: groups of a join: ran
+203	67	reached: orderedsums: groups: ran
+9	3	reached: orderedsums: groups: refused
+39	13	reached: orderedsums: insert, all rows: ran
+13	4	reached: orderedsums: insert, groups: 19/1555: UNIQUE constraint failed: sums.k
+112	37	reached: orderedsums: insert, groups: ran
+13	4	reached: orderedsums: insert, groups: refused in a read-only transaction
+6	2	reached: orderedsums: subquery: 1/1: integer overflow
+186	62	reached: orderedsums: subquery: ran
+15	5	reached: orderedsums: subquery: refused
+182	60	reached: select * of 2 columns ok
+2	-	reached: select * with NULL ok
+11	3	reached: several statements through prepare, exec not supported
+6	2	reached: several statements through prepare, exec several times not supported
+8	2	reached: several statements: 5 statements failed
+103	34	reached: several statements: 5 statements ok
+159	53	reached: several statements: createindex that ran
+327	109	reached: several statements: createtable that ran
+8	2	reached: several statements: failed
+7	2	reached: several statements: failed after a statement ran: attempt to write a readonly database
+1545	515	reached: several statements: insert that ran
+103	34	reached: several statements: ok
+111	37	reached: several statements: statements that depend on each other first
+482	160	reached: table read back after an update or a delete
+165	55	reached: update WHERE that reads a get of one key ok, rows changed
+25	8	reached: update with WHERE attempt to write a readonly database
+52	17	reached: update with WHERE ok, no row found
+165	55	reached: update with WHERE ok, rows changed
+1542	514	reached: upsert do nothing without a conflict ok
+17	5	reached: upsert do update on a conflict in a write transaction ok
+51	17	reached: upsert do update on a conflict ok
+14	4	reached: upsert do update without a conflict ok
+221	73	reached: upsert in a read-only transaction attempt to write a readonly database
+407	135	reached: upsert prepared and run again ok
+137	45	read-only transaction begin ok
+45	15	read-only transaction commit ok on a pinned connection
+50	16	read-only transaction commit ok through the pool
+21	7	read-only transaction rollback ok on a pinned connection
+21	7	read-only transaction rollback ok through the pool
+44	14	read-only transaction: call prepare outside, exec in the transaction
+30	10	read-only transaction: call prepare outside, query in the transaction
+8	2	read-only transaction: createtable attempt to write a readonly database
+282	94	read-only transaction: insert attempt to write a readonly database
+50	16	read-only transaction: insert no such table
+4	1	read-only transaction: insert while rows are open
+8	2	read-only transaction: reached: several statements: failed
+72	24	read-only transaction: rows left open
+114	38	read-only transaction: select ok with rows
+45	15	select no rows
+290	96	select no such table
+1832	610	select ok
+1299	433	select ok with rows
+302	100	write transaction begin ok
+26	8	write transaction commit ok after a create table
+74	24	write transaction commit ok after a failed call
+88	29	write transaction commit ok after an insert
+89	29	write transaction commit ok on a pinned connection
+103	34	write transaction commit ok through the pool
+30	10	write transaction commit ok while rows are open
+13	4	write transaction rollback ok after a create table
+38	12	write transaction rollback ok after a failed call
+51	17	write transaction rollback ok after an insert
+49	16	write transaction rollback ok on a pinned connection
+61	20	write transaction rollback ok through the pool
+21	7	write transaction rollback ok while rows are open
+37	12	write transaction: call query beside the transaction
+298	99	write transaction: call query, rows left open
+26	8	write transaction: createtable ok
+1	-	write transaction: insert UNIQUE constraint failed
+112	37	write transaction: insert no such table
+566	188	write transaction: insert ok
+9	3	write transaction: insert while rows are open
+30	10	write transaction: reached: several statements: ok
+178	59	write transaction: rows left open
+131	43	write transaction: select ok with rows after a write of the transaction
+85	28	write transaction: select while rows are open

@@ -1,0 +1,120 @@
+# What hammer/computed of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+37	12	NULL values in the log
+1139	379	SQLite's error
+288	96	commits
+41	13	commits of an insert that computed a default expression
+76	25	commits of more than one statement
+133	44	commits with a parameter
+460	153	committed writes
+11	3	create index: 1/1: index … already exists
+1	-	create index: 1/1: no such column: …
+33	11	create index: 1/1: no such table: …
+33	11	create index: 1/1: there is already a table named …
+8	2	create index: 8/8: attempt to write a readonly database
+25	8	create index: ok
+17	5	create tables with a default expression in the log
+26	8	create tables with a default in the log
+3	1	deletes with arithmetic that changed rows in a transaction
+1	-	deletes with arithmetic that changed rows of their own
+8	2	deletes with arithmetic that succeeded in a transaction
+6	2	deletes with arithmetic that succeeded of their own
+40	13	drop index: 1/1: no such index: …
+1	-	drop index: 8/8: attempt to write a readonly database
+8	2	drop index: ok
+10	3	evaluation errors that SQLite's result of their operator justifies
+56	18	failed: no lease
+189	63	failed: timeout
+1	-	fault: broken read
+17	5	fault: conflict
+4	1	fault: cut-off
+13	4	fault: lost request
+17	5	fault: lost response
+16	5	fault: no answer
+1	-	fault: outage
+38	12	fault: slow way
+10	3	fault: write applied after its caller gave up
+40	13	fault: write stuck in the network
+3	1	indexes dropped while the rows of a query that read by them were open
+7	2	inserts that compute a default judged by the rules
+4	1	inserts with an evaluation error of a default: s4ql: real result that is not finite
+12	=	integrity checks after the replay
+12	=	integrity checks at the end
+84	28	query not read to its end
+121	40	read-only transactions
+100	33	refused for the type
+5	1	replays of a log with an index
+23	7	returning: call of randomblob
+5	1	returning: delete that returns no row
+23	7	returning: delete that returns several rows
+23	7	returning: value
+3	1	returning: write in a write transaction
+4	1	returning: write of the log
+21	7	returning: write of the log before a transaction
+403	134	rows of several columns
+4	1	selects read by an index
+149	49	selects with WHERE in a transaction compared with SQLite
+3	1	selects with WHERE in a transaction compared with SQLite, read by an index
+24	8	selects with WHERE in a transaction that give rows, compared with SQLite
+76	25	selects with WHERE of their own compared with SQLite
+1	-	selects with WHERE of their own compared with SQLite, read by an index
+13	4	selects with WHERE of their own that give rows, compared with SQLite
+38	12	selects with arithmetic that succeeded in a transaction
+18	6	selects with arithmetic that succeeded of their own
+269	89	skipped
+1530	510	statements in a transaction
+365	121	statements with RETURNING
+50	16	statements with RETURNING in a transaction whose rows are compared with SQLite
+25	8	statements with RETURNING of their own that gave rows
+6	2	statements with RETURNING of their own through Query that failed in their write transaction
+1	-	statements with RETURNING of their own through Query whose outcome is unknown
+25	8	statements with RETURNING of their own whose rows are compared with the log
+36	12	statements with RETURNING that gave rows in a transaction
+5	1	statements with RETURNING that gave rows in a transaction that was rolled back
+176	58	statements with RETURNING with SQLite's error
+320	106	statements with arithmetic
+60	20	statements with arithmetic refused by the rules of its types
+34	11	statements with arithmetic refused for its types in a transaction
+26	8	statements with arithmetic refused for its types of their own
+41	13	statements with arithmetic refused or failed in a transaction, checked by the rules
+100	33	statements with arithmetic with SQLite's error
+19	6	statements with randomblob in SET refused for the type
+7	2	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
+23	7	statements with randomblob in SET that found no row
+24	8	statements with randomblob in SET that found rows
+41	13	statements with randomblob in WHERE refused for the type
+3	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
+64	21	statements with randomblob in WHERE that found no row
+11	3	statements with randomblob in WHERE that found rows
+809	269	succeeded
+277	92	transactions committed
+14	4	transactions not committed
+90	30	transactions rolled back
+7	2	transactions unknown
+8	2	unknown
+585	195	updates and deletes
+126	42	updates and deletes in a transaction whose count of changes is compared with SQLite
+43	14	updates and deletes of their own whose count of changes is compared with SQLite
+38	12	updates and deletes that change no row, compared with SQLite
+123	41	updates and deletes that succeeded and changed rows
+238	79	updates and deletes with SQLite's error
+1	-	updates read by an index
+20	6	updates with arithmetic that changed rows in a transaction
+4	1	updates with arithmetic that changed rows of their own
+37	12	updates with arithmetic that succeeded in a transaction
+19	6	updates with arithmetic that succeeded of their own
+211	70	upserts
+46	15	upserts in a transaction whose count of changes is compared with SQLite
+6	2	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
+3	1	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+27	9	upserts of their own in the log, checked by the rules
+27	9	upserts of their own whose count of changes is compared with SQLite
+7	2	upserts refused by s4ql's rules
+5	1	upserts that change no row, compared with SQLite
+12	4	upserts with DO NOTHING that succeeded and changed a row
+10	3	upserts with DO NOTHING that succeeded and changed no row
+54	18	upserts with DO UPDATE that succeeded and changed a row
+5	1	upserts with DO UPDATE that succeeded and changed no row
+94	31	upserts with SQLite's error
+5	1	upserts with an evaluation error
+83	27	values of a default in the log
+33	11	writes with arithmetic in the log

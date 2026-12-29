@@ -1,0 +1,259 @@
+# What default/nested of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+487	162	NULL values in the log
+1872	624	SQLite's error
+43	14	close and open
+615	205	commits
+87	29	commits of more than one statement
+52	17	commits with a parameter
+1555	518	committed writes
+29	9	crash, then a copy of the cache
+11	3	crash, then an empty cache
+9	3	crash, then an empty cache, of a log with an index
+69	23	create index: 1/1: no such table: …
+12	4	create index: 8/8: attempt to write a readonly database
+374	124	create index: ok
+9	3	deletes read by an index
+2	-	deletes with arithmetic that changed rows in a transaction
+3	1	deletes with arithmetic that changed rows of their own
+16	5	deletes with arithmetic that succeeded in a transaction
+6	2	deletes with arithmetic that succeeded of their own
+1	-	deletes with subqueries and RETURNING that gave rows
+4	1	deletes with subqueries that changed rows in a transaction
+1	-	deletes with subqueries that changed rows of their own
+28	9	deletes with subqueries that succeeded
+20	6	deletes with subqueries that succeeded in a transaction
+8	2	deletes with subqueries that succeeded of their own
+138	46	deletes with subqueries with SQLite's error
+11	3	drop index: ok
+161	53	failed: no lease
+9	3	failed: stopped
+66	22	failed: timeout
+35	11	fault: broken read
+14	4	fault: conflict
+23	7	fault: cut-off
+77	25	fault: lost request
+70	23	fault: lost response
+78	26	fault: no answer
+7	2	fault: outage
+162	54	fault: slow way
+9	3	fault: write applied after a crash
+16	5	fault: write applied after its caller gave up
+59	19	fault: write stuck in the network
+11	3	indexes dropped while the rows of a query that read by them were open
+40	=	integrity checks after a crash
+40	=	integrity checks after the replay
+80	=	integrity checks at the end
+21	7	nested: DISTINCT of an expression with a column outside the subquery: no rows
+26	8	nested: DISTINCT of an expression with a column outside the subquery: no such table
+12	4	nested: DISTINCT of an expression with a column outside the subquery: rows
+7	2	nested: DISTINCT of one expression in two spellings: no rows
+24	8	nested: DISTINCT of one expression in two spellings: no such table
+67	22	nested: DISTINCT of one expression in two spellings: rows
+3	1	nested: DISTINCT over two tables with one alias: no rows
+49	16	nested: DISTINCT over two tables with one alias: no such table
+37	12	nested: DISTINCT over two tables with one alias: rows
+5	1	nested: IN of a list with a branch that is not taken in RETURNING of a delete: attempt to write a readonly database
+12	4	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no rows
+9	3	nested: IN of a list with a branch that is not taken in RETURNING of a delete: no such table
+16	5	nested: IN of a list with a branch that is not taken in RETURNING of a delete: rows
+11	3	nested: IN of a list with a branch that is not taken in RETURNING of an insert: attempt to write a readonly database
+7	2	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no rows
+15	5	nested: IN of a list with a branch that is not taken in RETURNING of an insert: no such table
+24	8	nested: IN of a list with a branch that is not taken in RETURNING of an insert: rows
+18	6	nested: IN of a list with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+14	4	nested: IN of a list with a branch that is not taken in RETURNING of an update: no rows
+28	9	nested: IN of a list with a branch that is not taken in RETURNING of an update: no such table
+48	16	nested: IN of a list with a branch that is not taken in RETURNING of an update: rows
+3	1	nested: a group as a value in SET: attempt to write a readonly database
+8	2	nested: a group as a value in SET: no rows
+24	8	nested: a group as a value in SET: no such table
+21	7	nested: a group as a value in SET: rows
+16	5	nested: a group as a value in WHERE: no rows
+8	2	nested: a group as a value in WHERE: no such table
+14	4	nested: a group as a value in a compound: no such table
+21	7	nested: a group as a value in a compound: rows
+10	3	nested: a group as a value in the list: no such table
+17	5	nested: a group as a value in the list: rows
+21	7	nested: a group as a value without FROM: no such table
+50	16	nested: a group as a value without FROM: rows
+61	20	nested: a missing name in a test for NULL before EXISTS: no such column
+23	7	nested: a missing name in a test for NULL before EXISTS: no such table
+2	-	nested: a missing name in a test for NULL before IN: ambiguous column name
+45	15	nested: a missing name in a test for NULL before IN: no such column
+26	8	nested: a missing name in a test for NULL before IN: no such table
+46	15	nested: a missing name in a test for NULL before NOT EXISTS: no such column
+27	9	nested: a missing name in a test for NULL before NOT EXISTS: no such table
+58	19	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such column
+29	9	nested: a missing name in a test for NULL before a subquery that names a column outside it: no such table
+59	19	nested: a missing name in a test for NULL before a value: no such column
+29	9	nested: a missing name in a test for NULL before a value: no such table
+11	3	nested: a name in one table in GROUP BY of a subquery: no rows
+8	2	nested: a name in one table in GROUP BY of a subquery: no such table
+4	1	nested: a name in one table in GROUP BY of a subquery: rows
+7	2	nested: a name in one table in HAVING of a subquery: no rows
+8	2	nested: a name in one table in HAVING of a subquery: no such table
+6	2	nested: a name in one table in HAVING of a subquery: rows
+14	4	nested: a name in one table in ON of a subquery: no rows
+10	3	nested: a name in one table in ON of a subquery: no such table
+2	-	nested: a name in one table in ON of a subquery: rows
+2	-	nested: a name in one table in ORDER BY of a subquery: no rows
+10	3	nested: a name in one table in ORDER BY of a subquery: no such table
+11	3	nested: a name in one table in ORDER BY of a subquery: rows
+16	5	nested: a name in one table in WHERE of a subquery: no rows
+23	7	nested: a name in one table in WHERE of a subquery: no such table
+6	2	nested: a name in one table in WHERE of a subquery: rows
+7	2	nested: a name in one table in an expression of the list of a subquery: no rows
+11	3	nested: a name in one table in an expression of the list of a subquery: no such table
+7	2	nested: a name in one table in an expression of the list of a subquery: rows
+4	1	nested: a name in one table in the list of a subquery: no rows
+9	3	nested: a name in one table in the list of a subquery: no such table
+9	3	nested: a name in one table in the list of a subquery: rows
+21	7	nested: a name in two tables in GROUP BY of a subquery: ambiguous column name
+10	3	nested: a name in two tables in GROUP BY of a subquery: no such table
+21	7	nested: a name in two tables in HAVING of a subquery: ambiguous column name
+14	4	nested: a name in two tables in HAVING of a subquery: no such table
+22	7	nested: a name in two tables in ON of a subquery: ambiguous column name
+11	3	nested: a name in two tables in ON of a subquery: no such table
+27	9	nested: a name in two tables in ORDER BY of a subquery: ambiguous column name
+12	4	nested: a name in two tables in ORDER BY of a subquery: no such table
+49	16	nested: a name in two tables in WHERE of a subquery: ambiguous column name
+29	9	nested: a name in two tables in WHERE of a subquery: no such table
+21	7	nested: a name in two tables in an expression of the list of a subquery: ambiguous column name
+12	4	nested: a name in two tables in an expression of the list of a subquery: no such table
+28	9	nested: a name in two tables in the list of a subquery: ambiguous column name
+19	6	nested: a name in two tables in the list of a subquery: no such table
+15	5	nested: a name missing in GROUP BY of a subquery: no such column
+4	1	nested: a name missing in GROUP BY of a subquery: no such table
+8	2	nested: a name missing in HAVING of a subquery: no such column
+3	1	nested: a name missing in HAVING of a subquery: no such table
+8	2	nested: a name missing in ON of a subquery: no such column
+5	1	nested: a name missing in ON of a subquery: no such table
+6	2	nested: a name missing in ORDER BY of a subquery: no such column
+6	2	nested: a name missing in ORDER BY of a subquery: no such table
+14	4	nested: a name missing in WHERE of a subquery: no such column
+9	3	nested: a name missing in WHERE of a subquery: no such table
+8	2	nested: a name missing in an expression of the list of a subquery: no such column
+5	1	nested: a name missing in an expression of the list of a subquery: no such table
+8	2	nested: a name missing in the list of a subquery: no such column
+9	3	nested: a name missing in the list of a subquery: no such table
+1	-	nested: a name outside in ON of a subquery: no rows
+5	1	nested: a name outside in ON of a subquery: no such table
+4	1	nested: a name outside in ON of a subquery: rows
+2	-	nested: a name outside in WHERE of a subquery: no rows
+5	1	nested: a name outside in WHERE of a subquery: no such table
+1	-	nested: a name outside in WHERE of a subquery: rows
+3	1	nested: a name outside in an expression of the list of a subquery: no rows
+5	1	nested: a name outside in an expression of the list of a subquery: no such table
+3	1	nested: a name outside in an expression of the list of a subquery: rows
+7	2	nested: a name outside in the list of a subquery: no rows
+3	1	nested: a name outside in the list of a subquery: no such table
+5	1	nested: a name outside in the list of a subquery: rows
+4	1	nested: a value with a branch that is not taken in RETURNING of a delete: rows
+3	1	nested: a value with a branch that is not taken in RETURNING of an insert: rows
+4	1	nested: a value with a branch that is not taken in RETURNING of an update: attempt to write a readonly database
+6	2	nested: a value with a branch that is not taken in RETURNING of an update: no rows
+7	2	nested: a value with a branch that is not taken in RETURNING of an update: no such table
+10	3	nested: a value with a branch that is not taken in RETURNING of an update: rows
+11	3	nested: follows a refusal: group by a condition for a column of the statement
+14	4	nested: follows a refusal: leave out a column of the statement in ORDER BY of a join in IN
+12	4	nested: follows a refusal: leave out the ORDER BY of DISTINCT in IN
+7	2	nested: follows a refusal: leave out the ORDER BY of DISTINCT of a join in IN
+31	10	nested: follows a refusal: no rows
+48	16	nested: follows a refusal: no such table
+48	16	nested: follows a refusal: rows
+12	4	nested: follows a refusal: select an aggregate of the statement in a statement of its own
+9	3	nested: follows a refusal: write 1 = 0 for a test for NULL of a literal
+8	2	nested: follows a refusal: write 1 = 1 for a test for NULL of a literal
+6	2	nested: follows a refusal: write the table of a column outside the subquery in both terms
+16	5	nested: refused: group by a condition for a column of the statement
+15	5	nested: refused: leave out a column of the statement in ORDER BY of a join in IN
+15	5	nested: refused: leave out the ORDER BY of DISTINCT in IN
+10	3	nested: refused: leave out the ORDER BY of DISTINCT of a join in IN
+12	4	nested: refused: select an aggregate of the statement in a statement of its own
+14	4	nested: refused: two terms that differ in the table of a column
+19	6	nested: refused: write 1 = 0 for a test for NULL of a literal
+13	4	nested: refused: write 1 = 1 for a test for NULL of a literal
+24	8	nested: refused: write the table of a column outside the subquery in both terms
+4668	1556	nested: statements compared with SQLite
+68	22	nested: statements refused
+112	37	nested: write: attempt to write a readonly database
+1339	446	nested: write: no rows
+514	171	nested: write: no such table
+819	273	nested: write: rows
+868	289	not run
+82	27	pending
+195	65	query not read to its end
+150	50	read-only transactions
+68	22	refused for the type
+40	13	replays of a log with an index
+763	254	rows of several columns
+33	11	selects read by an index
+111	37	selects with LIMIT that succeeded
+81	27	selects with ORDER BY that gave rows
+177	59	selects with ORDER BY with SQLite's error
+42	14	selects with arithmetic that succeeded in a transaction
+26	8	selects with arithmetic that succeeded of their own
+75	25	selects with subqueries that gave rows
+170	56	selects with subqueries that succeeded
+101	33	selects with subqueries that succeeded in a transaction
+69	23	selects with subqueries that succeeded of their own
+411	137	selects with subqueries with SQLite's error
+138	46	skipped
+3347	1115	statements in a transaction
+354	118	statements of IF NOT EXISTS or IF EXISTS that did nothing
+298	99	statements of IF NOT EXISTS or IF EXISTS that did their work
+97	32	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+648	216	statements on an engine that forces an index path
+41	13	statements read by the index that their engine forces
+478	159	statements with RETURNING
+46	15	statements with RETURNING of their own that gave rows
+5	1	statements with RETURNING of their own through Query that failed in their write transaction
+3	1	statements with RETURNING of their own through Query whose outcome is unknown
+49	16	statements with RETURNING that gave rows in a transaction
+14	4	statements with RETURNING that gave rows in a transaction that was rolled back
+234	78	statements with RETURNING with SQLite's error
+795	265	statements with arithmetic
+465	155	statements with arithmetic with SQLite's error
+959	319	statements with subqueries
+24	8	statements with subqueries that failed: no lease
+2	-	statements with subqueries that failed: timeout
+219	73	statements with subqueries that succeeded, whose subqueries the engine did not compute
+2991	997	succeeded
+51	17	texts of several statements in a transaction
+43	14	texts of several statements of their own
+9	3	texts of several statements that failed after a statement succeeded in a transaction
+31	10	texts of several statements that failed after a statement succeeded of their own
+9	3	texts of several statements that failed after a statement succeeded, as SQLite's error
+18	6	texts of several statements that failed after a statement succeeded, as failed
+13	4	texts of several statements that failed after a statement succeeded, as unknown
+3	1	texts of several statements that failed at their first statement in a transaction
+5	1	texts of several statements that failed at their first statement of their own
+39	13	texts of several statements that ran to their end in a transaction
+5	1	texts of several statements that ran to their end of their own
+1	-	texts of several statements whose call did not return after a statement succeeded
+32	10	texts of several statements with a commit of each of two statements or more
+2	-	texts of several statements with one commit
+358	119	transactions committed
+11	3	transactions not committed
+123	41	transactions rolled back
+12	4	transactions unknown
+36	12	unknown
+1102	367	updates and deletes
+252	84	updates and deletes that succeeded and changed rows
+567	189	updates and deletes with SQLite's error
+17	5	updates read by an index
+88	29	updates with arithmetic that changed rows in a transaction
+27	9	updates with arithmetic that changed rows of their own
+102	34	updates with arithmetic that succeeded in a transaction
+45	15	updates with arithmetic that succeeded of their own
+1	-	updates with subqueries and RETURNING that gave rows
+3	1	updates with subqueries that changed rows in a transaction
+21	7	updates with subqueries that succeeded
+8	2	updates with subqueries that succeeded in a transaction
+13	4	updates with subqueries that succeeded of their own
+117	39	updates with subqueries with SQLite's error
+2647	882	upserts
+722	240	upserts with DO NOTHING that succeeded and changed a row
+640	213	upserts with DO NOTHING that succeeded and changed no row
+21	7	upserts with DO UPDATE that succeeded and changed a row
+454	151	upserts with SQLite's error

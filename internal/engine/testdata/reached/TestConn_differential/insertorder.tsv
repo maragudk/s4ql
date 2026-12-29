@@ -1,0 +1,54 @@
+# What insertorder of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+7183	2394	compared with SQLite
+277	92	delete attempt to write a readonly database
+138	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+245	81	reached: ORDER BY that gives rows in a write transaction after a change of rows
+133	44	reached: WHERE run by every path on a table with an index
+17	5	reached: adding: overflows in another order than SQLite's
+15	5	reached: adding: refused
+2	-	reached: adding: refused, where no model says whether the order can tie
+53	17	reached: arithmetic: update that sets a column from itself that changed rows
+783	261	reached: changed both ways
+186	62	reached: changed both ways in a read-only transaction
+56	18	reached: commit of a transaction whose statement with RETURNING gave rows
+108	36	reached: commit of a transaction whose update or delete changed rows
+8	2	reached: commit of a transaction with a create index or a drop index
+4	1	reached: create index attempt to write a readonly database
+4	1	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+11	3	reached: create index if not exists did its work in a write transaction
+3	1	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+5	1	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+133	44	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+159	53	reached: create table if not exists did its work in a write transaction
+92	30	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+103	34	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+88	29	reached: exact write errors: an update or a delete judged by the rules of order
+64	21	reached: insertorder: body of a compound: rows
+24	8	reached: insertorder: body with DISTINCT: ran
+93	31	reached: insertorder: body with DISTINCT: rows
+40	13	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+8	2	reached: insertorder: body with GROUP BY: ran
+223	74	reached: insertorder: body with GROUP BY: rows
+8	2	reached: insertorder: body with a row_number: 1/1: integer overflow
+41	13	reached: insertorder: body with a row_number: ran
+122	40	reached: insertorder: body with a row_number: rows
+357	119	reached: insertorder: read: ran
+629	209	reached: insertorder: read: rows
+917	305	reached: path that delivers the order
+2391	797	reached: path that sorts
+31	10	reached: roll back of a transaction whose statement with RETURNING gave rows
+53	17	reached: roll back of a transaction whose update or delete changed rows
+8	2	reached: roll back of a transaction with a create index or a drop index
+35	11	reached: rows: do nothing that writes some of its rows
+266	88	reached: rows: do nothing: ok
+90	30	reached: rows: fails before its rows: attempt to write a readonly database
+61	20	reached: rows: fails before its rows: no such table
+90	30	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+35	11	reached: rows: insert in a read-only transaction: no such table
+9	3	reached: rows: insert in a write transaction: no such table
+157	52	reached: rows: insert in a write transaction: ok
+986	328	reached: select read by the access that the model chooses
+66	22	reached: upsert in a read-only transaction attempt to write a readonly database
+31	10	reached: upsert on a conflict ok
+221	73	reached: upsert without a conflict ok
+51	17	update attempt to write a readonly database

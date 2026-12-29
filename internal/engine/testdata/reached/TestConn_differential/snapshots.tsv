@@ -1,0 +1,83 @@
+# What snapshots of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+129	43	addcolumn attempt to write a readonly database
+22	7	addcolumn duplicate column name
+83	27	addcolumn no such table
+308	102	addcolumn ok
+9347	3115	compared with SQLite
+63	21	delete attempt to write a readonly database
+19	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
+64	21	reached: LIMIT that cuts
+147	49	reached: ORDER BY that gives rows in a write transaction after a change of rows
+232	77	reached: WHERE run by every path on a table with an index
+46	15	reached: aggregates: ok in a write transaction after its own writes
+3	1	reached: chosen every row, sorted
+85	28	reached: commit of a transaction whose update or delete changed rows
+115	38	reached: commit of a transaction with a create index or a drop index
+143	47	reached: count(*): by full table scan
+34	11	reached: count(*): ok in a read-only transaction
+46	15	reached: count(*): ok in a write transaction after its own writes
+21	7	reached: count(*): ok in a write transaction before writes
+56	18	reached: count(*): ok, 0 rows on an empty table
+87	29	reached: count(*): ok, all rows without WHERE
+16	5	reached: foreign keys: delete from a child that changes no row
+2	-	reached: foreign keys: delete from a child that changes rows
+6	2	reached: foreign keys: delete from a parent, with cascade and set null that changes no row
+3	1	reached: foreign keys: delete from a parent, with cascade and set null that changes rows
+36	12	reached: foreign keys: delete from a parent, with cascade that changes no row
+15	5	reached: foreign keys: delete from a parent, with cascade that changes rows
+29	9	reached: foreign keys: delete from a parent, with no action that changes no row
+8	2	reached: foreign keys: delete from a parent, with no action that changes rows
+1	-	reached: foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+26	8	reached: foreign keys: delete from a parent, with set null that changes no row
+10	3	reached: foreign keys: delete from a parent, with set null that changes rows
+3	1	reached: foreign keys: do nothing into a child and parent that changes no row
+120	40	reached: foreign keys: do nothing into a child and parent that changes rows
+204	68	reached: foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+2	-	reached: foreign keys: do nothing into a child that changes no row
+51	17	reached: foreign keys: do nothing into a child that changes rows
+23	7	reached: foreign keys: do nothing into a parent of several rows that changes no row
+238	79	reached: foreign keys: do nothing into a parent of several rows that changes rows
+43	14	reached: foreign keys: update of no column of a key that changes no row
+20	6	reached: foreign keys: update of no column of a key that changes rows
+469	156	reached: path that delivers the order
+1500	500	reached: path that sorts
+288	96	reached: read both ways
+82	27	reached: read both ways in a read-only transaction
+44	14	reached: roll back of a transaction whose update or delete changed rows
+50	16	reached: roll back of a transaction with a create index or a drop index
+937	312	reached: select read by the access that the model chooses
+22	7	reached: select without ORDER BY whose rows came in the order of the key of its access
+28	9	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+98	32	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+116	38	reached: several statements: a text in a read-only transaction
+157	52	reached: several statements: a text in a write transaction
+30	10	reached: several statements: commit of a read-only transaction in which a text failed
+14	4	reached: several statements: one commit of a text outside a transaction
+12	4	reached: several statements: roll back of a read-only transaction in which a text failed
+12	4	reached: several statements: stopped after a statement ran, in a read-only transaction
+10	3	reached: several statements: stopped at a middle statement: SQLite's error
+45	15	reached: several statements: stopped at the first statement: SQLite's error
+2	-	reached: several statements: stopped at the last statement: SQLite's error
+854	284	reached: snapshots: UNIQUE after the key
+446	148	reached: snapshots: UNIQUE before the key
+840	280	reached: snapshots: a default that is a constant
+715	238	reached: snapshots: a default that is computed
+622	207	reached: snapshots: a foreign key after the columns
+576	192	reached: snapshots: a foreign key on its column
+613	204	reached: snapshots: a foreign key to its own table
+476	158	reached: snapshots: a foreign key with cascade
+472	157	reached: snapshots: a foreign key with no_action
+471	157	reached: snapshots: a foreign key with set_null
+794	264	reached: snapshots: a key in another order than its columns
+800	266	reached: snapshots: a key of several columns
+757	252	reached: snapshots: a row with NULL
+854	284	reached: snapshots: a table
+332	110	reached: snapshots: a table in several parts
+813	271	reached: snapshots: a table without rows
+167	55	reached: snapshots: a unique index
+443	147	reached: snapshots: an added column of a table with rows
+830	276	reached: snapshots: an index that is not unique
+798	266	reached: snapshots: an index with DESC
+729	243	reached: snapshots: indexes in another order than their names
+27	9	update attempt to write a readonly database
+81	27	update with a parameter attempt to write a readonly database

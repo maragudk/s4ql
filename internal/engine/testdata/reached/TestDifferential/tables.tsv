@@ -1,0 +1,103 @@
+# What tables of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1749	583	compared with SQLite
+7	2	createtable duplicate column name
+171	=	excused: a value of another type than its column, checked against s4ql's rule
+26	8	insert  values for 
+51	17	insert NOT NULL constraint failed
+15	5	insert values were supplied
+82	27	insert with a parameter UNIQUE constraint failed
+80	26	insert with a parameter not supported
+177	59	insert with a parameter ok
+4	1	reached: -0.0 literal into REAL UNIQUE constraint failed
+5	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
+3	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+2	-	reached: NULL argument into a column that takes NULL a value of another type
+2	-	reached: NULL argument into a column that takes NULL ok
+20	6	reached: NULL argument into the key NOT NULL constraint failed
+12	4	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+2	-	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+8	2	reached: NULL literal into a column that takes NULL a value of another type
+12	4	reached: NULL literal into a column that takes NULL ok
+39	13	reached: NULL literal into the key NOT NULL constraint failed
+67	22	reached: argument []uint8
+17	5	reached: argument empty []byte
+7	2	reached: argument empty string
+127	42	reached: argument float64
+10	3	reached: argument float64 -0.0
+317	105	reached: argument int64
+48	16	reached: argument nil
+68	22	reached: argument string
+59	19	reached: create table of 1 columns ok
+43	14	reached: create table of 2 columns ok
+35	11	reached: create table of 3 columns ok
+37	12	reached: create table of mixed types ok
+31	10	reached: create table of which every column outside the key takes NULL ok
+45	15	reached: create table of which no column takes NULL ok
+2	-	reached: create table of which some columns outside the key take NULL ok
+86	28	reached: create table with the key at 0 ok
+35	11	reached: create table with the key at 1 ok
+16	5	reached: create table with the key at 2 ok
+57	19	reached: create table with two columns of a type ok
+34	11	reached: insert into BLOB UNIQUE constraint failed
+24	8	reached: insert into BLOB a value of another type
+57	19	reached: insert into BLOB ok
+5	1	reached: insert into BLOB string or blob too big
+45	15	reached: insert into INT UNIQUE constraint failed
+45	15	reached: insert into INT a value of another type
+73	24	reached: insert into INT ok
+68	22	reached: insert into INTEGER UNIQUE constraint failed
+65	21	reached: insert into INTEGER a value of another type
+135	45	reached: insert into INTEGER ok
+15	5	reached: insert into REAL UNIQUE constraint failed
+10	3	reached: insert into REAL a value of another type
+61	20	reached: insert into REAL ok
+22	7	reached: insert into TEXT UNIQUE constraint failed
+27	9	reached: insert into TEXT a value of another type
+44	14	reached: insert into TEXT ok
+2	-	reached: insert into TEXT string or blob too big
+3	1	reached: insert of NULL beside a value of another type NOT NULL constraint failed
+9	3	reached: insert of NULL beside a value of another type a value of another type
+3	1	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
+6	2	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+9	3	reached: insert that leaves out a column that takes NULL a value of another type
+26	8	reached: insert that leaves out a column that takes NULL ok
+13	4	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+27	9	reached: insert with NULL in the key: NOT NULL constraint failed
+33	11	reached: insert with a column that the table does not have: has no column named
+32	10	reached: insert with a column without a value: NOT NULL constraint failed
+9	3	reached: insert with a list in another order NOT NULL constraint failed
+17	5	reached: insert with a list in another order UNIQUE constraint failed
+25	8	reached: insert with a list in another order a value of another type
+50	16	reached: insert with a list in another order ok
+78	26	reached: insert with a list in the order of the table ok
+40	13	reached: insert with a value of another type in another column: a value of another type
+54	18	reached: insert with a value of another type in the key: a value of another type
+37	12	reached: insert with the wrong number of values:  values for 
+27	9	reached: insert with the wrong number of values: values were supplied
+12	4	reached: insert with two faults: NOT NULL constraint failed
+7	2	reached: insert with two faults: a value of another type
+10	3	reached: insert with two faults: has no column named
+76	25	reached: insert without a list ok
+128	42	reached: literal blob
+37	12	reached: literal empty blob
+28	9	reached: literal empty text
+587	195	reached: literal integer
+96	32	reached: literal null
+274	91	reached: literal real
+11	3	reached: literal real -0.0
+115	38	reached: literal text
+28	9	reached: long value
+86	28	reached: select * of 1 columns ok
+73	24	reached: select * of 2 columns ok
+56	18	reached: select * of 3 columns ok
+9	3	reached: select * with NULL ok
+15	5	reached: select of a name in double quotes that the table does not have no such column
+10	3	reached: select of a name that the table does not have no such column
+118	39	reached: select of a name twice ok
+37	12	reached: select of names in another order ok
+183	61	reached: select of names ok
+6	2	reached: select of names with NULL ok
+357	119	reached: select read by the access that the model chooses
+105	35	reached: select without ORDER BY whose rows came in the order of the key of its access
+92	30	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+25	8	select no such column

@@ -1,0 +1,62 @@
+# What the profile returningexprs must reach: see stmttest.Reached.
+
+# Expressions in RETURNING, of the profile returningexprs: a third of what it reaches.
+70	reached: returning: * beside other result columns
+8	reached: returning: SQLite's error: string or blob too big
+12	reached: returning: follows a refusal: add seconds to the time in RETURNING
+24	reached: returning: follows a refusal: run a subquery of RETURNING after the statement
+10	reached: returning: follows a refusal: run an EXISTS of RETURNING after the statement
+13	reached: returning: follows a refusal: write * for * of a table in RETURNING
+290	reached: returning: alias
+42	reached: returning: call of coalesce
+11	reached: returning: call of date
+52	reached: returning: call of hex
+12	reached: returning: call of if
+21	reached: returning: call of ifnull
+17	reached: returning: call of iif
+9	reached: returning: call of julianday
+20	reached: returning: call of nullif
+27	reached: returning: call of strftime
+11	reached: returning: call of time
+156	reached: returning: column by the name of its table
+18	reached: returning: delete that fails
+7	reached: returning: error before the first row: division by zero
+5	reached: returning: error before the first row: integer overflow
+8	reached: returning: error of a row: length of randomblob that is NULL or below 1
+4	reached: returning: error of a row: real result that is not finite
+1	reached: returning: insert of several rows or nothing that fails
+4	reached: returning: insert of several rows or nothing that returns no row
+10	reached: returning: insert of several rows or update that fails
+5	reached: returning: insert of several rows or update that returns a row
+8	reached: returning: insert of several rows that fails
+1	reached: returning: insert or nothing that fails
+5	reached: returning: insert or update that fails
+5	reached: returning: insert that fails
+104	reached: returning: operator *
+105	reached: returning: operator /
+16	reached: returning: operator AND
+84	reached: returning: operator CASE
+93	reached: returning: operator ||
+12	reached: returning: refused: add seconds to the time in RETURNING
+24	reached: returning: refused: run a subquery of RETURNING after the statement
+10	reached: returning: refused: run an EXISTS of RETURNING after the statement
+13	reached: returning: refused: write * for * of a table in RETURNING
+23	reached: returning: result of !=
+22	reached: returning: result of <
+22	reached: returning: result of <=
+23	reached: returning: result of =
+18	reached: returning: result of >
+13	reached: returning: result of >=
+16	reached: returning: result of IN
+9	reached: returning: result of IS NOT NULL
+11	reached: returning: result of IS NULL
+20	reached: returning: result of NOT IN
+
+# One grouping column with its table and without, of the profiles aggregates, selectlist, joins, and
+# joins3, and LIKE and a REAL column in a CASE or a function in RETURNING, of the profile
+# returningexprs, of 2026-12-24: a third of what they reach.
+36	reached: returning: result of LIKE
+20	reached: returning: result of NOT LIKE
+16	reached: returning: SQLite's error: ESCAPE expression must be a single character
+15	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
+14	reached: returning: follows a refusal: write r * 1.0 for a REAL column in a CASE or a function of RETURNING

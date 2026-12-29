@@ -1,0 +1,68 @@
+# What the profile joins must reach, in its environments together: see stmttest.Reached.
+
+# Joins of two tables, of the profile joins: a third of what it reaches.
+6	budget: input spool of a grouped join
+6	budget: input spool of a grouped left join
+6	budget: sort of a join
+6	budget: sort of a join with two texts
+6	budget: sort of a left join
+6	budget: sort of a left join with two texts
+6	budget: two spools of a grouped join
+6	budget: two spools of a grouped left join
+6	budget: winners of a join
+6	budget: winners of a left join
+22	joins: LIMIT 0
+22	joins: follows a refusal: compare the key with a column alone
+23	joins: follows a refusal: move the equality into ON
+20	joins: follows a refusal: order by both keys
+18	joins: follows a refusal: pin the first column of a key
+15	joins: follows a refusal: swap the tables and write LEFT JOIN
+19	joins: follows a refusal: write JOIN for the same rows
+19	joins: follows a refusal: write the tables in the other order
+56	joins: delivered order
+28	joins: delivered order with LIMIT
+136	joins: inner join of a table with itself
+2	joins: inner join that fails: 1/1: integer overflow
+184	joins: left join of a table with itself
+5	joins: left join that fails: 1/1: integer overflow
+29	joins: lookup by IS NULL
+107	joins: lookup by a constant
+81	joins: lookup by a scalar subquery
+13	joins: lookup by two columns
+10	joins: lookup with a bound from the outer row
+33	joins: refused: FULL join
+27	joins: refused: compare the key with a column alone
+25	joins: refused: create an index
+30	joins: refused: move the equality into ON, or write JOIN
+26	joins: refused: order by both keys
+26	joins: refused: pin the first column of a key
+31	joins: refused: swap the tables and write LEFT JOIN
+26	joins: refused: write the tables in the other order
+
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+3	joins: names: GROUP BY a column before an alias
+9	joins: names: GROUP BY a position
+2	joins: names: GROUP BY a position of an expression
+12	joins: names: GROUP BY an alias
+16	joins: names: ORDER BY a column of * before an alias
+80	joins: names: ORDER BY a position
+10	joins: names: ORDER BY a position after *
+67	joins: names: ORDER BY a position of a column of *
+9	joins: names: ORDER BY a position of an expression
+3	joins: names: ORDER BY an alias after *
+13	joins: names: ORDER BY an alias before a column
+6	joins: names: error: a missing name in ON
+27	joins: names: error: a missing name in WHERE
+12	joins: names: error: a missing name in the select list
+5	joins: names: error: an ambiguous name in ON
+25	joins: names: error: an ambiguous name in WHERE
+16	joins: names: error: an ambiguous name in the select list
+13	joins: names: error: a position out of range in ORDER BY
+
+# One grouping column with its table and without, of the profiles aggregates, selectlist, joins, and
+# joins3, and LIKE and a REAL column in a CASE or a function in RETURNING, of the profile
+# returningexprs, of 2026-12-24: a third of what they reach.
+43	joins: names: the select list a grouping term in another writing for a join
+20	joins: names: HAVING a grouping term in another writing for a join
+21	joins: names: ORDER BY a grouping term in another writing for a join

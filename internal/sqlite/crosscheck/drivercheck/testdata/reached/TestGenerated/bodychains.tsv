@@ -1,0 +1,128 @@
+# What bodychains of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+463	154	begin ok
+14	4	beside a write transaction: select ok with rows
+341	113	call begin
+21	7	call begin in a transaction
+4	1	call begin read-only in a transaction
+1576	525	call exec
+572	190	call prepare, exec
+260	86	call prepare, exec several times
+753	251	call prepare, query
+1386	462	call query
+713	237	call query row
+9083	3027	compared with SQLite
+76	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+21	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+6	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+139	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+1755	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+56	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+3	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+23	7	insert UNIQUE constraint failed
+151	50	insert no such table
+226	75	insert ok
+14	4	reached: adding: avg of a REAL under an ORDER BY in the call that can tie
+6	2	reached: adding: avg of a REAL without ORDER BY in the call
+87	29	reached: adding: sum of a REAL under an ORDER BY in the call that can tie
+8	2	reached: adding: sum of a REAL without ORDER BY in the call
+72	24	reached: bodychains: insert of the parents: ran
+72	24	reached: bodychains: insert of the parents: refused
+15	5	reached: bodychains: insert of the parents: refused in a read-only transaction
+18	6	reached: bodychains: insert over 2 bodies: 1/1: integer overflow
+12	4	reached: bodychains: insert over 2 bodies: 19/1555: UNIQUE constraint failed: d.k
+54	18	reached: bodychains: insert over 2 bodies: ran
+313	104	reached: bodychains: insert over 2 bodies: refused
+40	13	reached: bodychains: insert over 2 bodies: refused in a read-only transaction
+19	6	reached: bodychains: insert over 3 bodies: 1/1: integer overflow
+46	15	reached: bodychains: insert over 3 bodies: ran
+90	30	reached: bodychains: insert over 3 bodies: refused
+14	4	reached: bodychains: insert over 3 bodies: refused in a read-only transaction
+24	8	reached: bodychains: insert over 4 bodies: 1/1: integer overflow
+41	13	reached: bodychains: insert over 4 bodies: ran
+62	20	reached: bodychains: insert over 4 bodies: refused
+11	3	reached: bodychains: insert over 4 bodies: refused in a read-only transaction
+22	7	reached: bodychains: insert over 5 bodies: refused
+902	300	reached: bodychains: read: ran
+85	28	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+307	102	reached: bodychains: select over 2 bodies: ran
+146	48	reached: bodychains: select over 2 bodies: refused
+66	22	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+278	92	reached: bodychains: select over 3 bodies: ran
+560	186	reached: bodychains: select over 3 bodies: refused
+48	16	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+293	97	reached: bodychains: select over 4 bodies: ran
+162	54	reached: bodychains: select over 4 bodies: refused
+15	5	reached: bodychains: select over 5 bodies: 1/1: integer overflow
+55	18	reached: bodychains: select over 5 bodies: ran
+117	39	reached: bodychains: select over 5 bodies: refused
+18	6	reached: bodychains: select over more bodies: ran
+90	30	reached: bodychains: select over more bodies: refused
+93	31	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+12	4	reached: delete with WHERE attempt to write a readonly database
+34	11	reached: delete with WHERE ok, no row found
+93	31	reached: delete with WHERE ok, rows changed
+438	146	reached: delete without WHERE ok, no row found
+242	80	reached: delete without WHERE ok, rows changed
+20	6	reached: foreign keys: upsert of no column of a key
+679	226	reached: listed: SQLite's error when it prepares the text
+210	70	reached: listed: a prepared statement run again
+471	157	reached: listed: in a read-only transaction
+976	325	reached: listed: in a write transaction
+38	12	reached: several statements through prepare, exec not supported
+9	3	reached: several statements through prepare, exec several times not supported
+105	35	reached: several statements: 4 statements ok
+18	6	reached: several statements: 5 statements failed
+214	71	reached: several statements: 5 statements ok
+1145	381	reached: several statements: createtable that ran
+638	212	reached: several statements: delete that ran
+41	13	reached: several statements: failed
+15	5	reached: several statements: failed after a statement ran: attempt to write a readonly database
+1280	426	reached: several statements: insert that ran
+319	106	reached: several statements: ok
+232	77	reached: several statements: statements that depend on each other first
+1139	379	reached: table read back after an update or a delete
+153	51	reached: update WHERE that reads a get of one key ok, rows changed
+24	8	reached: update with WHERE attempt to write a readonly database
+71	23	reached: update with WHERE ok, no row found
+221	73	reached: update with WHERE ok, rows changed
+159	53	read-only transaction begin ok
+43	14	read-only transaction commit ok on a pinned connection
+59	19	read-only transaction commit ok through the pool
+30	10	read-only transaction rollback ok on a pinned connection
+27	9	read-only transaction rollback ok through the pool
+36	12	read-only transaction: call prepare outside, exec in the transaction
+42	14	read-only transaction: call prepare outside, query in the transaction
+89	29	read-only transaction: insert attempt to write a readonly database
+17	5	read-only transaction: insert no such table
+9	3	read-only transaction: insert while rows are open
+27	9	read-only transaction: reached: several statements: failed
+68	22	read-only transaction: rows left open
+117	39	read-only transaction: select ok with rows
+72	24	select no rows
+528	176	select no such table
+1682	560	select ok
+1140	380	select ok with rows
+304	101	write transaction begin ok
+15	5	write transaction commit ok after a create table
+142	47	write transaction commit ok after a failed call
+50	16	write transaction commit ok after an insert
+98	32	write transaction commit ok on a pinned connection
+115	38	write transaction commit ok through the pool
+15	5	write transaction commit ok while rows are open
+7	2	write transaction rollback ok after a create table
+57	19	write transaction rollback ok after a failed call
+20	6	write transaction rollback ok after an insert
+40	13	write transaction rollback ok on a pinned connection
+51	17	write transaction rollback ok through the pool
+18	6	write transaction rollback ok while rows are open
+64	21	write transaction: call query beside the transaction
+430	143	write transaction: call query, rows left open
+12	4	write transaction: insert UNIQUE constraint failed
+63	21	write transaction: insert no such table
+42	14	write transaction: insert ok
+19	6	write transaction: insert while rows are open
+7	2	write transaction: reached: several statements: failed
+55	18	write transaction: reached: several statements: ok
+137	45	write transaction: rows left open
+88	29	write transaction: select ok with rows after a write of the transaction
+47	15	write transaction: select while rows are open
