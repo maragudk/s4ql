@@ -602,6 +602,9 @@ func (m tieModel) body(b *stmt.Body) (tieRows, error) {
 			}
 		}
 	}
+	if b.Columns != nil && len(b.Columns) != len(rows.columns) {
+		return tieRows{}, errors.New("a body with other columns than its select has")
+	}
 	for i, n := range b.Columns {
 		rows.columns[i].name = n.Value
 	}
@@ -728,7 +731,7 @@ func (m tieModel) kindOfSubquery(l *tieLevel, n int) tieKind {
 	if kind := in.list[0].kind; kind&tieReal == 0 {
 		return kind
 	}
-	// s4ql does not look into it for the sign.
+	// The rule is of the columns that it reads, and takes every real for one that can be -0.0.
 	return in.list[0].kind | tieMinus
 }
 
@@ -775,10 +778,11 @@ func (m tieModel) kind(l *tieLevel, e stmt.Expression) tieKind {
 		}
 		return 0
 	case stmt.ExprParameter:
-		if e.Parameter <= len(m.args) {
-			return kindOfArgument(m.args[e.Parameter-1])
+		if e.Parameter > len(m.args) || m.args[e.Parameter-1] == nil {
+			return 0
 		}
-		return 0
+		// The text does not say which value it has, so a sum with it counts as one that can be -0.0.
+		return kindOfArgument(m.args[e.Parameter-1]) | tieMinus
 	case stmt.ExprColumn:
 		at, err := l.place(e.Column)
 		if err != nil {
@@ -788,6 +792,10 @@ func (m tieModel) kind(l *tieLevel, e stmt.Expression) tieKind {
 	case stmt.ExprSubquery:
 		return m.kindOfSubquery(l, e.Subquery)
 	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
+		if slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return m.kind(l, o) == 0 }) {
+			// NULL in every row.
+			return 0
+		}
 		all := of(e.Operands...) &^ tieMinus
 		if all&tieReal == 0 {
 			return tieInteger

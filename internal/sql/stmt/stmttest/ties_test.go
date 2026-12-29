@@ -84,6 +84,18 @@ func TestNumberedZeros(t *testing.T) {
 	}
 }
 
+func TestNumberedZeros_columns(t *testing.T) {
+	t.Run("should give an error for a CTE with other columns than its select has", func(t *testing.T) {
+		for _, src := range []string{
+			"with x(p, q) as (select g from a) select p, row_number() over (order by p) as n from x order by n",
+			"with x(p) as (select g, r from a) select p, row_number() over (order by p) as n from x order by n",
+		} {
+			_, err := stmttest.NumberedZeros(selected(t, src), tiesTable, nil)
+			is.True(t, err != nil && err.Error() == "a body with other columns than its select has", src)
+		}
+	})
+}
+
 func TestTiedBySigns(t *testing.T) {
 	t.Run("should tell rows that tie as two zeros alone from those that tie else", func(t *testing.T) {
 		for src, want := range map[string]bool{

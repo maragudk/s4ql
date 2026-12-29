@@ -253,8 +253,8 @@ func (l *level) union() *stmt.Arm {
 // not write the join so where one of them reads it, but does in a body that it runs before them. Every item beside
 // that body then comes in its order too.
 //
-// A sum or an average depends on no order but that of its call: see callorder.go. Every order that a row_number, a LIMIT, or a select
-// that returns its rows needs tells apart the equal rows too: see [build.numbersZeros] and [build.sequence].
+// A sum or an average depends on no order but that of its call: see callorder.go. A LIMIT and a select that returns its rows need an
+// order that tells apart the equal rows too ([build.sequence]), and [build.numbersZeros] refuses a row_number that shows them.
 func (l *level) oneOrder() error {
 	if !l.armed || l.bugs.unionsJoined {
 		return nil
@@ -269,10 +269,10 @@ func (l *level) oneOrder() error {
 	if !within {
 		return nil
 	}
-	if arm := l.union(); arm != nil && l.shows(nil) {
+	if arm := l.union(); arm != nil && l.shows() {
 		return refuse(arm.Offset, "UNION")
 	}
-	if s.Distinct && l.shows(nil) {
+	if s.Distinct && l.shows() {
 		return refuse(l.query.Root.(*Project).DistinctAt, "DISTINCT")
 	}
 	if a == nil {
@@ -295,20 +295,18 @@ func (l *level) oneOrder() error {
 	return nil
 }
 
-// shows reports whether a result column of the level can show either zero, by the columns of among alone, or by any if
-// among is nil.
-func (l *level) shows(among []int) bool {
-	column := func(at int) bool { return l.signedAt(at) && (among == nil || slices.Contains(among, at)) }
+// shows reports whether a result column of the level can show either zero.
+func (l *level) shows() bool {
 	of := columnPositions(l.table)
 	named := func(n stmt.Name) bool {
 		at, ok := of[n.Fold()]
-		return ok && column(at)
+		return ok && l.signedAt(at)
 	}
 	s := l.query.Select
 	all := l.list == nil || s.Results == nil && s.Columns == nil
 	for at, c := range l.table.GetColumns() {
 		table, _, _ := strings.Cut(c.GetName(), "\x00")
-		if column(at) && (all || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
+		if l.signedAt(at) && (all || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
 			return r.Star && (r.StarTable.Raw == "" || fold(table) == r.StarTable.Fold())
 		})) {
 			return true
@@ -316,13 +314,13 @@ func (l *level) shows(among []int) bool {
 	}
 	return slices.ContainsFunc(s.Columns, named) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
 		if e := r.Value.Expression; e.Present() {
-			return e.Kind != stmt.ExprWindow && l.showsZero(e, among)
+			return e.Kind != stmt.ExprWindow && l.showsZero(e, nil)
 		}
 		return named(r.Column)
 	})
 }
 
-// showsZero reports whether the value of e can be either zero, as shows does for a result column.
+// showsZero reports whether the value of e can be either zero, by the columns of among alone, or by any if among is nil.
 func (l *level) showsZero(e stmt.Expression, among []int) bool {
 	of := columnPositions(l.table)
 	var names func(e stmt.Expression) bool

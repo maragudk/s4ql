@@ -33,7 +33,8 @@ import (
 //
 // A row_number whose window can tie would give numbers that depend on the plan. So its PARTITION BY
 // and ORDER BY must hold a key of each table as plain columns, by the rule of a LIMIT, which
-// [build.totalOrder] has. The numbers are then the same on every run.
+// [build.totalOrder] has. Only the rows that a UNION ALL gives twice are then left to tie, and [build.numbersZeros]
+// refuses the select where it shows which of them has which number.
 
 // window is one of the window functions of a [resultList].
 type window struct {
@@ -274,16 +275,20 @@ func (b build) numbersZeros(s *scan) bool {
 			add(&b.level.items[i], b.level.items[i].width())
 		}
 	}
+	// The level has the types of the columns once its checks are through, and the scan has them now.
+	typed := *b.level
+	typed.table = s.table
 	return ties != nil && slices.ContainsFunc(b.list.items, func(it resultItem) bool {
 		switch {
 		case it.window != nil, it.plain != nil, b.spelled(s.table, it):
 			return false
 		case it.subquery != nil:
-			return it.lateral() != nil && slices.ContainsFunc(it.lateral().columns, func(position int) bool { return slices.Contains(ties, position) })
+			// An EXISTS is an integer.
+			return it.scalar && it.lateral() != nil && slices.ContainsFunc(it.lateral().columns, func(position int) bool { return slices.Contains(ties, position) })
 		case it.position >= 0:
 			return slices.Contains(ties, it.position)
 		}
-		return b.level.showsZero(it.arithmetic.Expression, ties)
+		return typed.showsZero(it.arithmetic.Expression, ties)
 	})
 }
 

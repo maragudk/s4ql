@@ -267,7 +267,7 @@ func (d *rowOrderDraw) body() string {
 func (d *rowOrderDraw) numberedZeros() string {
 	both := "select h, r from cards union all select h, " + d.pick("r", "r * -1.0") + " from marks"
 	number := "row_number() over (" + d.pick("order by h, r", "partition by h order by r", "order by r desc, h") + ") as n"
-	shown := d.pick("r", "r", "r * 2 as r", "r + 0.0 as r", "abs(r) as r", "h > 1 as r")
+	shown := d.pick("r", "cast(r as real) as r", "r * 2 as r", "r + 0.0 as r", "abs(r) as r", "h > 1 as r")
 	total, tied := []string{"n, h", "h, n"}, []string{"h", "r"}
 	switch d.r.IntN(4) {
 	case 0:

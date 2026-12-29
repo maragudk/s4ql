@@ -393,6 +393,9 @@ func (l *level) signed(e stmt.Expression) bool {
 		case stmt.FuncAbs, stmt.FuncRound:
 			// SQLite gives 0.0 for either zero, and for what it rounds to one.
 			return false
+		case stmt.FuncCastInteger:
+			// An integer has one zero.
+			return false
 		case stmt.FuncCastReal:
 			// That of the text -0.0 is.
 			x := e.Operands[0]

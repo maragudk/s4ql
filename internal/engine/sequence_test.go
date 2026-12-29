@@ -3,6 +3,7 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -405,6 +406,11 @@ func TestEngine_numberedZeros(t *testing.T) {
 				{"select b, row_number() over (order by b, z) as n, (select u.z from p where p.k = 1) as y from " + u + " as u order by n", body},
 				{"select b, row_number() over (order by b, z) as n, case when b > 0 then z else 1.0 end as y from " + u + " as u order by n", body},
 				{"select b, z from (select b, z, row_number() over (order by b, z) as n from " + u + " as u order by n limit 2) as v order by b, n", body},
+				// A cast is judged by the type of the column in the body, which a statement of its own has before its rows.
+				{"select row_number() over (order by b, z) as n, cast(u.z as real) as y from " + u + " as u order by n", body},
+				{"select row_number() over (order by b, z) as n, y from (select b, z, cast(z as real) as y from " + u + " as u) as v order by n", body},
+				{"select row_number() over (order by u.b, u.z, p.k) as n, cast(u.z as real) as y from " + u + " as u join p on p.k = u.b order by n", joined},
+				{"insert into kept select row_number() over (order by b, z), cast(z as real) from " + u + " as u", body},
 				{"select z, row_number() over (order by b, z) as n from (select b, z from " + u + " as u where b < 3) as v order by n", body},
 				{"insert into kept select row_number() over (order by b, z), z from " + u + " as u", body},
 				{"select u.z, p.k, row_number() over (order by u.b, u.z, p.k) as n from " + u + " as u join p on p.k = u.b order by n", joined},
@@ -433,17 +439,40 @@ func TestEngine_numberedZeros(t *testing.T) {
 			"select b, row_number() over (order by b, z) as n, z + 0.0 as y, z > 0.0 as x, abs(z) as w, cast(z as text) as v from " + stored + " as u order by n",
 			"select b, n from (select b, row_number() over (order by b, z desc) as n from " + computed + " as u) as v order by n desc",
 			"select b, row_number() over (order by b, z) as n, (select max(r) from p) as y, (select p.r from p where p.k = u.b) as x from " + stored + " as u order by n",
+			"select b, row_number() over (order by b, z) as n, exists (select 1 from p where p.r = u.z) as y, exists (select r from p where p.r > u.z) as x from " + stored + " as u order by n",
 			"select z, row_number() over (order by b, z) as n from " + sound + " as u order by n",
+			"select row_number() over (order by b, z) as n, z + cast(z as integer) as y, cast(b as real) as x from " + stored + " as u order by n",
 			"select z, row_number() over (order by b, z) as n from (select b, z from " + stored + " as u where z > 0.0 union select 9, 1.5) as v order by n",
 			"select u.b, p.r, row_number() over (order by u.b, u.z, p.k) as n from " + stored + " as u join p on p.k = u.b order by n",
 			"select r, row_number() over (order by b, k) as n from p order by n",
 		} {
 			want := o.run(t, src)
 			open, ok := o.opened(t, src, nil)
-			is.True(t, ok && open.unknown == nil, src)
+			is.True(t, ok && open.unknown == nil, src, fmt.Sprint(open.unknown))
 			is.Equal(t, 0, len(open.numbered), src)
 			is.Equal(t, want.String(), plain.query(src).String(), src)
 			is.Equal(t, want.String(), indexed.query(src).String(), src)
+		}
+	})
+
+	t.Run("should judge a value with an argument as the model does, whatever the index", func(t *testing.T) {
+		for _, test := range []struct {
+			of      string
+			arg     any
+			refused bool
+		}{{"z * ?", nil, false}, {"z + ?", nil, false}, {"z * ?", 2.0, true}, {"z + ?", 0.0, true}, {"z + ?", int64(0), true}, {"b + ?", 0.0, false}, {"?", math.Copysign(0, -1), false}} {
+			src, args := "select row_number() over (order by b, z) as n, "+test.of+" as y from "+stored+" as u order by n", []any{test.arg}
+			open, ok := o.opened(t, src, args)
+			is.True(t, ok && open.unknown == nil, src)
+			is.Equal(t, test.refused, len(open.numbered) > 0, src, fmt.Sprint(test.arg))
+			for _, i := range []*instance{plain, indexed} {
+				got := i.queryValues(src, values(args))
+				if test.refused {
+					is.True(t, slices.Contains(open.numbered, got.message), src, got.message)
+					continue
+				}
+				is.Equal(t, o.run(t, src, args...).String(), got.String(), src, fmt.Sprint(test.arg))
+			}
 		}
 	})
 }

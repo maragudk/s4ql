@@ -3581,7 +3581,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `sequenceZeros` | 597 of 1,000, 523 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceTwice` | 301 of 1,000, 231 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `numberAlone` | 414 of 1,000, 341 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
-| `numbersZeros` | 393 of 1,000, each by its own violation, ", and the rules number two zeros" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
+| `numbersZeros` | 397 of 1,000, each by its own violation, ", and the rules number two zeros" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceTurned` | 820 of 1,000, each by its own violation, ", and in SQLite columns" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `randomSettled` | 538 of 1,000, each by its own violation, "runs give one order in place of a random one" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `randomRepeats` | 395 of 1,000, each by its own violation, "in a random order, and SQLite" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
