@@ -153,12 +153,12 @@ func isTooBig(err error) bool {
 	return ok && e.Code == 18 && e.Message == "string or blob too big"
 }
 
-// isStepError reports the stepping error of an integer sum, which abs of the smallest integer has too, or
-// of LIKE. The checks
-// still require the same error and rows from the text and the parsed tree.
+// isStepError reports the stepping error of an integer sum, which abs of the smallest integer has too, of
+// LIKE, or of -> and ->> on a text that is no JSON. The checks still require the same error and rows from
+// the text and the parsed tree.
 func isStepError(err error) bool {
 	e, ok := errors.AsType[*sqlite.Error](err)
-	return ok && e.Code == 1 && slices.Contains([]string{"integer overflow", "ESCAPE expression must be a single character", "LIKE or GLOB pattern too complex"}, e.Message)
+	return ok && e.Code == 1 && slices.Contains([]string{"integer overflow", "ESCAPE expression must be a single character", "LIKE or GLOB pattern too complex", "malformed JSON"}, e.Message)
 }
 
 // withLimit sets SQLITE_LIMIT_LENGTH to limit for stepping, returning a function that restores
@@ -839,13 +839,50 @@ func subqueryNames(q stmt.Select) []stmt.Name {
 	return named
 }
 
+// columnNames of the columns that the select q reads: those of [subqueryNames] but a term of ORDER BY that
+// is a result column.
+func columnNames(q stmt.Select) []stmt.Name {
+	return slices.DeleteFunc(subqueryNames(q), func(n stmt.Name) bool {
+		return slices.ContainsFunc(q.OrderBy, func(c stmt.OrderColumn) bool { return c.Result > 0 && c.Name == n })
+	})
+}
+
+// changeNames of the columns that an update or a delete s names outside its subqueries.
+func changeNames(s stmt.Statement) []stmt.Name {
+	var names []stmt.Name
+	var set []stmt.Assignment
+	switch c := s.(type) {
+	case *stmt.Update:
+		set = c.Set
+	case *stmt.Delete:
+	default:
+		return nil
+	}
+	var expressions []stmt.Expression
+	for _, a := range set {
+		names = append(names, a.Column)
+		expressions = append(expressions, a.Value.Expression)
+	}
+	_, where, _ := statementParts(s)
+	for _, c := range leaves(where) {
+		if c.Column.Raw != "" {
+			names = append(names, c.Column)
+		}
+		expressions = append(expressions, conditionExpressions(c)...)
+	}
+	for _, e := range expressions {
+		names = append(names, expressionColumns(e)...)
+	}
+	return append(names, returningOf(s).Columns...)
+}
+
 // canonicalExpression of e, with every name in double quotes, and parentheses only around an operand
 // that SQLite would otherwise group with another operator: a left operand that binds less tightly than
 // its operator, a right operand that binds less tightly or as tightly, and an operator after a
 // negation. So the text has no more parentheses open at once than any text of e.
 func canonicalExpression(e stmt.Expression) string {
 	group := func(x stmt.Expression, tighter bool) string {
-		if x.Operands != nil && (precedence(x.Kind) < precedence(e.Kind) || !tighter && precedence(x.Kind) == precedence(e.Kind)) {
+		if x.Operands != nil && (precedence(x) < precedence(e) || !tighter && precedence(x) == precedence(e)) {
 			return "(" + canonicalExpression(x) + ")"
 		}
 		return canonicalExpression(x)
@@ -864,6 +901,9 @@ func canonicalExpression(e stmt.Expression) string {
 	case stmt.ExprCall, stmt.ExprCase, stmt.ExprMatch:
 		if e.Function.Current() {
 			return e.Function.String() + "()"
+		}
+		if e.Function.ReadsJSON() {
+			return group(e.Operands[0], false) + " " + e.Function.String() + " " + canonicalExpression(e.Operands[1])
 		}
 		return choiceText(e, canonicalExpression)
 	case stmt.ExprAggregate:
@@ -965,11 +1005,14 @@ func likeText(e stmt.Expression, operand func(stmt.Expression) string) string {
 	return text
 }
 
-// precedence of the operator of the kind k, higher for one that binds more tightly: a negation more
-// tightly than ||, that more tightly than * and /, and those more tightly than + and -. A leaf and a
-// call bind most tightly.
-func precedence(k stmt.ExpressionKind) int {
-	switch k {
+// precedence of the operator of e, higher for one that binds more tightly: a negation more tightly than
+// ||, -> and ->>, those more tightly than * and /, and those more tightly than + and -. A leaf and a call
+// bind most tightly.
+func precedence(e stmt.Expression) int {
+	if e.Function.ReadsJSON() {
+		return 3
+	}
+	switch e.Kind {
 	case stmt.ExprNegate:
 		return 4
 	case stmt.ExprConcat:
@@ -1514,6 +1557,9 @@ func withGroups(s stmt.Statement) (stmt.Statement, bool) {
 		}
 	}
 	named := map[string]bool{}
+	for _, n := range changeNames(s) {
+		named[n.Fold()] = true
+	}
 	for _, q := range selects {
 		rest := *q
 		if q.AliasedGroups() {
@@ -1521,10 +1567,8 @@ func withGroups(s stmt.Statement) (stmt.Statement, bool) {
 				return e.Kind == stmt.ExprColumn && slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Alias.Fold() == e.Column.Fold() })
 			})
 		}
-		for _, n := range subqueryNames(rest) {
-			if !slices.ContainsFunc(q.OrderBy, func(c stmt.OrderColumn) bool { return c.Result > 0 && c.Name == n }) {
-				named[n.Fold()] = true
-			}
+		for _, n := range columnNames(rest) {
+			named[n.Fold()] = true
 		}
 	}
 	for _, q := range selects {
@@ -1622,6 +1666,25 @@ func checkValues(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 	case *stmt.Insert:
 		tables, key = append(tables, s.Table.Value), conflictKey(s).Value
 	}
+	// An alias is no column of the table, which a term of GROUP BY would be in its place.
+	aliases := map[string]bool{}
+	_, _, selects := statementParts(s)
+	if s, ok := s.(*stmt.Select); ok {
+		selects = append(slices.Clone(selects), *s)
+	}
+	for _, q := range selects {
+		for _, r := range q.Results {
+			aliases[r.Alias.Fold()] = true
+		}
+	}
+	for _, n := range changeNames(s) {
+		delete(aliases, n.Fold())
+	}
+	for _, q := range selects {
+		for _, n := range columnNames(q) {
+			delete(aliases, n.Fold())
+		}
+	}
 	tableNames := map[string]int{}
 	for _, table := range tables {
 		tableNames[(stmt.Name{Value: table}).Fold()]++
@@ -1638,7 +1701,7 @@ func checkValues(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 			tableNames[n.Fold()]--
 			continue
 		}
-		if quoted[0] == '"' && n.Value != "" && !slices.ContainsFunc(columns, func(c stmt.Column) bool { return c.Name.Fold() == n.Fold() }) {
+		if quoted[0] == '"' && n.Value != "" && !aliases[n.Fold()] && !slices.ContainsFunc(columns, func(c stmt.Column) bool { return c.Name.Fold() == n.Fold() }) {
 			columns = append(columns, stmt.Column{Name: n, Type: stmt.TypeInt, PrimaryKey: columns == nil})
 		}
 	}
@@ -1654,7 +1717,7 @@ func checkValues(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 	for i := range args {
 		args[i] = stmt.Integer(i % 3)
 	}
-	answer := func(sql string) string {
+	filled := func() *db {
 		d := open(t)
 		made := map[string]bool{}
 		for _, table := range tables {
@@ -1666,6 +1729,17 @@ func checkValues(t testing.TB, open func(testing.TB) *db, src string, s stmt.Sta
 				}
 			}
 		}
+		return d
+	}
+	if s, ok := s.(*stmt.Insert); ok && s.RowsError() == nil {
+		if want := firstValueColumn(s); want != "" {
+			// The canonical text has the name in double quotes, which SQLite's message then asks about.
+			failsWithOne(t, filled(), src, args, want)
+			return
+		}
+	}
+	answer := func(sql string) string {
+		d := filled()
 		if st, _, err := d.c.PrepareFirst(sql); err == nil {
 			_ = st.Finalize()
 			is.Equal(t, len(args), d.parameters(sql), sql)
@@ -3533,8 +3607,7 @@ func missingError(where []stmt.Condition, missing map[string]bool) string {
 type nameWalk struct {
 	// missing reports whether the table lacks a column, or is nil if it has every one.
 	missing func(stmt.Name) bool
-	// subquery gives the error of the subquery of a condition of EXISTS or of a comparison, or "", or is nil
-	// if no subquery has one.
+	// subquery gives the error of the subquery of a condition, or "", or is nil if no subquery has one.
 	subquery func(stmt.Condition) string
 	// aggregates reports whether an aggregate can stand in the expression.
 	aggregates bool
@@ -3583,6 +3656,12 @@ func (w *nameWalk) condition(c stmt.Condition) bool {
 	case stmt.OpLike, stmt.OpNotLike:
 		return w.expression(stmt.Expression{Kind: stmt.ExprLike, Operator: c.Operator, Operands: append([]stmt.Expression{tested}, list...)})
 	case stmt.OpIn, stmt.OpNotIn:
+		if c.Value.Subquery > 0 && w.subquery != nil && w.failed == "" {
+			// SQLite looks at the subquery before the tested side.
+			if w.failed = w.subquery(c); w.failed != "" {
+				return false
+			}
+		}
 		return w.expression(stmt.Expression{Kind: stmt.ExprIn, Operands: append([]stmt.Expression{tested}, list...)})
 	}
 	if w.failed != "" && c.Operator == stmt.OpExists {
@@ -3940,7 +4019,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 			d.must(f.a.create(f.a.names))
 			d.insert(f.a.name, f.rows)
 		}
-		if !starScalar && (s.Having == nil || s.GroupBy != nil || s.HasAggregate()) {
+		if !starScalar && !havesNoAggregate(append(slices.Clone(s.Subqueries), *s)) {
 			is.Equal(t, d.parameters(sql), len(args), sql)
 		}
 		d.stepLimit = limit
@@ -3949,7 +4028,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 	}
 
 	gotNames, got, err := readWith(src, args)
-	if s.Having != nil && s.GroupBy == nil && !s.HasAggregate() {
+	if !starScalar && havesNoAggregate(append(slices.Clone(s.Subqueries), *s)) {
 		sqliteError(t, src, err, 1, "HAVING clause on a non-aggregate query")
 		return
 	}
@@ -4073,7 +4152,8 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		table, where, subqueries = s.Table, s.Where, s.Subqueries
 		extra = append(extra, s.Returning.Columns...)
 	case *stmt.Insert:
-		if !s.Conflict.Present() {
+		if !s.Conflict.Present() || s.RowsError() != nil || firstValueColumn(s) != "" {
+			// The error of the values comes before that of the ON CONFLICT clause.
 			return false
 		}
 		table, set, where = s.Table, s.Conflict.Set, s.Conflict.Where
@@ -4302,6 +4382,9 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 				}
 			} else if isSelect && q.Columns == nil && q.Results == nil && colCount[q.Table.Fold()] > 1 {
 				return "row value misused"
+			}
+			if havesNoAggregate([]stmt.Select{*q}) {
+				return "HAVING clause on a non-aggregate query"
 			}
 			return ""
 		}}
@@ -5123,6 +5206,12 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		}
 	}
 
+	if havesNoAggregate(subqueries) {
+		_, _, err := build("").run(src, args)
+		sqliteError(t, src, err, 1, "HAVING clause on a non-aggregate query")
+		return true
+	}
+
 	// The parameters of the statement, by the offsets of their ?, to find those before a subquery.
 	var offsets []int
 	for _, tk := range token.Tokens(src) {
@@ -5157,6 +5246,17 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		sub := build("")
 		sub.resultBudget = resultBudget
 		_, rows, err := sub.run(src[q.Span.Start:q.Span.End], args[before:before+own])
+		if isStepError(err) {
+			// The statement fails too if it reads the subquery, whose values are not known.
+			answer := func(sql string) string {
+				d := build("")
+				d.resultBudget = resultBudget
+				names, rows, err := d.run(sql, args)
+				return fmt.Sprint(names, "\n", showRows(rows), err)
+			}
+			is.Equal(t, answer(canonical(s)), answer(src), src)
+			return true
+		}
 		if err != nil && (!errors.Is(err, errBudgetExceeded) || len(rows) == 0) {
 			t.Fatalf("%q: the subquery %q: %v", src, src[q.Span.Start:q.Span.End], err)
 		}
@@ -5194,7 +5294,7 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		d.resultBudget = resultBudget
 		names, rows, err := d.run(sql, args)
 		d.resultBudget = 0
-		if errors.Is(err, errBudgetExceeded) {
+		if errors.Is(err, errBudgetExceeded) || isStepError(err) {
 			return fmt.Sprint(names, "\n", showRows(rows), err.Error())
 		}
 		if err != nil {
@@ -5228,6 +5328,12 @@ func checkSubqueries(t testing.TB, open func(testing.TB) *db, src string, s stmt
 		}
 	}
 	return true
+}
+
+// havesNoAggregate reports whether one of the selects has a HAVING without a GROUP BY and an aggregate,
+// which SQLite refuses.
+func havesNoAggregate(selects []stmt.Select) bool {
+	return slices.ContainsFunc(selects, func(q stmt.Select) bool { return q.Having != nil && q.GroupBy == nil && !q.HasAggregate() })
 }
 
 // sortedRows of a result, as [showRows] shows them, in the order of their text.
@@ -5742,8 +5848,8 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 // a value, or *, and its alias after it. A value has its ? numbered before those of the conditions,
 // and an unaliased value has the text of its span, without the spaces at its end, as its Text, and no
 // other result column has one. EXISTS takes the next subquery of subs, and a subquery, which has a nil
-// subs, has an alias only for an aggregate. It moves parameters past those of the select list, and gives the names of the
-// columns, of the aliases, and of the subqueries of EXISTS.
+// subs, has an alias only for an aggregate, but for that of IN. It moves parameters past those of the
+// select list, and gives the names of the columns, of the aliases, and of the subqueries of EXISTS.
 func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select, parameters *int, subs *subqueryState) []stmt.Name {
 	t.Helper()
 	if s.Results == nil {
@@ -5751,7 +5857,7 @@ func checkResultPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 	}
 	end := b.Start
 	names := checkResultList(t, src, b, &end, parameters, s.Columns, s.Results, subs, s.GroupBy == nil && s.Having == nil)
-	if subs == nil && !s.HasAggregate() && s.GroupBy == nil {
+	if subs == nil && !s.Set && !s.HasAggregate() && s.GroupBy == nil {
 		for _, r := range s.Results {
 			if r.Alias.Raw != "" {
 				t.Fatalf("%q: the alias %q at %v", src, r.Alias.Raw, r.Alias.Offset)
@@ -6176,18 +6282,18 @@ func checkConditions(t testing.TB, src string, b stmt.Span, end int, parameters 
 	var names []stmt.Name
 	column := func(c stmt.Condition) {
 		if c.TestsValue() {
-			// A test for NULL tests no literal and no expression.
+			// A test for NULL tests no literal and no expression but -> and ->>.
 			isNull := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
-			if e := c.Tested.Expression; e.HasColumn() || e.HasAggregate() || isNull && (e.Present() || c.Tested.Value != nil) {
+			if e := c.Tested.Expression; e.HasColumn() || e.HasAggregate() || isNull && (e.Present() && !e.Function.ReadsJSON() || c.Tested.Value != nil) {
 				t.Fatalf("%q: the condition on the value %+v, %v", src, c.Tested, c.Operator)
 			}
 			names = append(names, checkTerm(t, src, b, &end, parameters, c.Tested, subs)...)
 			return
 		}
 		if c.Expression.Present() {
-			// A test for NULL tests a column, excluded.c in DO UPDATE, or a misused aggregate.
+			// A test for NULL tests a column, excluded.c in DO UPDATE, a misused aggregate, or -> or ->>.
 			isNull := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
-			if c.Column != (stmt.Name{}) || isNull && c.Expression.Kind != stmt.ExprExcluded && c.Expression.Kind != stmt.ExprAggregate ||
+			if c.Column != (stmt.Name{}) || isNull && c.Expression.Kind != stmt.ExprExcluded && c.Expression.Kind != stmt.ExprAggregate && !c.Expression.Function.ReadsJSON() ||
 				!c.Expression.HasColumn() && !c.Expression.HasAggregate() {
 				t.Fatalf("%q: the condition on %q and the expression at %v, %v", src, c.Column.Raw, c.Expression.Span, c.Operator)
 			}
@@ -6454,7 +6560,7 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	if e.Kind != stmt.ExprExcluded && e.Table != (stmt.Name{}) {
 		t.Fatalf("%q: the expression %v with the table %+v", src, e.Kind, e.Table)
 	}
-	if e.Kind != stmt.ExprAggregate && (e.Aggregate != 0 || e.Name != (stmt.Name{})) {
+	if e.Kind != stmt.ExprAggregate && (e.Aggregate != 0 || !e.Function.ReadsJSON() && e.Name != (stmt.Name{})) {
 		t.Fatalf("%q: the expression %v with the aggregate %v %+v", src, e.Kind, e.Aggregate, e.Name)
 	}
 	if e.Kind != stmt.ExprWindow && e.Window != (stmt.Window{}) {
@@ -6528,7 +6634,7 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		x := e.Operands[0]
 		var words []string
 		for _, tk := range token.Tokens(src[x.Span.End:sp.End]) {
-			if tk.Kind != token.Space && tk.Kind != token.Comment {
+			if tk.Kind != token.Space && tk.Kind != token.Comment && tk.Kind != token.LP && tk.Kind != token.RP {
 				words = append(words, strings.ToLower(tk.Text(src[x.Span.End:sp.End])))
 			}
 		}
@@ -6657,6 +6763,20 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 		names = checkExpression(t, src, sp, end, parameters, x)
 		checkPlace(t, src, e.Kind, 0, x)
 	case stmt.ExprCall:
+		if e.Function.ReadsJSON() {
+			if len(e.Operands) != 2 || e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) {
+				t.Fatalf("%q: the operator %+v", src, e)
+			}
+			x, y, op := e.Operands[0], e.Operands[1], e.Function.String()
+			if e.Name != (stmt.Name{Raw: op, Value: op, Offset: e.Name.Offset}) || e.Name.Offset < x.Span.End || e.Name.Offset >= y.Span.Start ||
+				!strings.HasPrefix(src[e.Name.Offset:], op) || !operatorsOnly(src[sp.Start:x.Span.Start], "") ||
+				!operatorsOnly(src[x.Span.End:y.Span.Start], op) || !operatorsOnly(src[y.Span.End:sp.End], "") {
+				t.Fatalf("%q: the operator %+v at %v of the operands at %v and %v", src, e.Name, sp, x.Span, y.Span)
+			}
+			*end = sp.Start
+			names = append(checkExpression(t, src, sp, end, parameters, x), checkExpression(t, src, sp, end, parameters, y)...)
+			break
+		}
 		if e.Function.Computes() {
 			names = checkComputed(t, src, e, end, func(x stmt.Expression) []stmt.Name { return operand(x) })
 			break
@@ -7371,6 +7491,11 @@ func checkExpressions(t testing.TB, open func(testing.TB) *db, src string, s stm
 		if s.Returning.Present() && s.Returning.Columns != nil {
 			stmtCols = len(s.Returning.Columns)
 		}
+	}
+	if havesNoAggregate(subqueries) {
+		_, _, err := build().run(src, args)
+		sqliteError(t, src, err, 1, "HAVING clause on a non-aggregate query")
+		return true
 	}
 	stmtLimit := exprStepLimit(hasRandomblob(s), stmtCols, len(byFold[table.Fold()].rows), ordered)
 	run := func(sql string) string {
@@ -8109,6 +8234,45 @@ func TestCheckMeaning_randomblobLimit(t *testing.T) {
 		is.Error(t, errBudgetExceeded, err)
 		is.True(t, len(rows) > 0 && len(rows) < 100)
 	})
+}
+
+func TestCheckMeaning_names(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		sqls []string
+	}{
+		{"should take a parameter in a term that stands for a result column", []string{
+			"select a * ?, count(0) from t group by 1",
+			"select ? as n from t group by 2, n",
+			"select a like ?, a * ? from t order by 1 limit 1",
+		}},
+		{"should take an alias for no column of the table, but for one that the statement names", []string{
+			"select a + 1 as n from t where '1' = nullif('1', '2') group by n order by n",
+			"select 1 from t where a in (select lower(b) as n from u order by n)",
+			"delete from t where b is null or m = (select max(n) as m from u group by 1 order by m)",
+		}},
+		{"should take the error of a name in the values of an insert before one of its ON CONFLICT", []string{
+			"insert into t (a) values (a) returning ''",
+			"insert into t (a, b) values (b + 1, a) on conflict (a) do update set b = ? where 'x' like 'x%'",
+			"insert into t (a, b) values (1, b) on conflict (a) do update set b = max(excluded.a) where b = 1",
+		}},
+		{"should take the error of a HAVING without an aggregate in a subquery", []string{
+			"update t set b = 1 where a in (select ? as n from t having a in (1, 2))",
+			"select a + ? as n from t where a in (select ? from u having b in (1, 2)) group by n",
+			"select 1 as n from t where count(*) = ? or b in (select a from u having a is null) group by n",
+		}},
+		{"should take a text that is no JSON in a subquery", []string{
+			"delete from t where a in (select b from t where b -> '$' is null) returning a",
+			"delete from t where a in (1, 2) and n in (select ? as n from t group by n -> '$' limit 1) returning n",
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, sql := range test.sqls {
+				o, _ := verify(t, sql)
+				is.Equal(t, supported, o, sql)
+			}
+		})
+	}
 }
 
 func TestCheckMeaning_misusedAggregate(t *testing.T) {
