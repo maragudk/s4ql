@@ -50,11 +50,12 @@ func TestEngine_addColumn(t *testing.T) {
 			t.Helper()
 			d.same()
 			for _, query := range []string{
-				"select * from %v", "select k, s, n from %v where a = 10", "select * from %v where i = -7 and z = 0.0 and w is null", "select * from %v order by s, k desc",
-				"select count(n), count(g), sum(i) from %v", "select k from %v where s <> 'it''s'", "select a, max(g) from %v group by a",
-				"select x.k, x.m, y.k, y.s from %[1]v x left join %[1]v y on y.k = x.i + 9 order by x.k", "select k from %[1]v where i = (select min(i) from %[1]v) order by k desc limit 2",
+				"select * from %v order by k", "select k, s, n from %v where a = 10 order by k", "select * from %v where i = -7 and z = 0.0 and w is null order by k", "select * from %v order by s, k desc",
+				"select count(n), count(g), sum(i) from %v", "select k from %v where s <> 'it''s' order by k", "select a, max(g) from %v group by a order by a",
+				"select x.k, x.m, y.k, y.s from %[1]v x left join %[1]v y on y.k = x.i order by x.k", "select k from %[1]v where i = (select min(i) from %[1]v) order by k desc limit 2",
 			} {
 				added, created := d.run(fmt.Sprintf(query, "t")).got, d.run(fmt.Sprintf(query, "twin")).got
+				is.Equal(t, "", added.err, query)
 				is.Equal(t, created.String(), added.String(), query)
 			}
 		}
@@ -648,16 +649,10 @@ func judgeAdd(t testing.TB, o *oracle, src string, s *stmt.AddColumn, known bool
 	if rule.Refusal != "" {
 		return nil, ""
 	}
-	var before, keys []string
+	var before []string
 	read := ""
 	if st.Table != "" {
-		_, columns := o.columns(t, st.Table)
-		for _, c := range columns {
-			if c.PrimaryKey {
-				keys = append(keys, stmttest.Quote(c.Name))
-			}
-		}
-		read = "select * from " + stmttest.Quote(st.Table) + " order by " + strings.Join(keys, ", ")
+		read = o.tableRows(t, st.Table)
 		held := o.unlimited(t, read)
 		is.Equal(t, "", held.err, read)
 		before = held.rows

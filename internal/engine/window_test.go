@@ -1082,7 +1082,7 @@ func TestEngine_windowCarried(t *testing.T) {
 			"select a, b, min(s || s), count(*) over () from (select k as a, k as b, s from u) group by a, b",
 			"select k, lower(a), count(*) over () from (select k, s || s as a from u) order by k",
 			"select s || s, count(*) over () from (select k as a, k as b, s from u) order by a, b, s",
-			"select k, b, count(*) over () from (select k, '" + strings.Repeat("q", 1000) + "' as b from u)",
+			"select k, b, count(*) over () from (select k, '" + strings.Repeat("q", 1000) + "' as b from u) order by k",
 		} {
 			bothAnswer(t, d, "", src)
 		}

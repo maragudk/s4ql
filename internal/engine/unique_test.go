@@ -733,7 +733,7 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{"select k from u order by b limit 3", tied, "3"},
 			// The index u_c is not unique.
 			{"select k from u order by c limit 3", tied, "3"},
-			{"select k from u where n > 5 order by n limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select k from u where n > 5 or n is null order by n limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			{"select k from u limit 3", "LIMIT without ORDER BY", "3"},
 			// The alias of an expression is no column, also one with the name of a column.
 			{"select k from v order by u, w limit 3", "LIMIT under an ORDER BY that can tie", "3"},

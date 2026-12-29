@@ -665,7 +665,7 @@ func (b build) checkLevels(ctx context.Context, root *level) error {
 		if err := b.check(ctx, l, stageChecks); err != nil {
 			return err
 		}
-		if err := l.oneOrder(b); err != nil {
+		if err := l.oneOrder(); err != nil {
 			return err
 		}
 		if l.around == nil {

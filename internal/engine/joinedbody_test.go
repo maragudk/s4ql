@@ -831,12 +831,12 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		}
 		two := " from " + u + " as p cross join " + u + " as x on x.a = p.a"
 		for _, tc := range []struct{ what, at, src string }{
-			{"LIMIT", "3", "select p.z, x.z" + two + " order by p.a, p.z, x.a, x.z limit 3"},
-			{"SELECT", "select p.z, x.z", "select p.z, x.z" + two + " order by p.a, p.z, x.a, x.z"},
+			{"LIMIT on a join without ORDER BY on all primary keys", "3", "select p.z, x.z" + two + " order by p.a, p.z, x.a, x.z limit 3"},
+			{"SELECT with an ORDER BY that can tie", "p.a, p.z, x.a, x.z", "select p.z, x.z" + two + " order by p.a, p.z, x.a, x.z"},
 			{"row_number", "row_number", "select p.z, row_number() over (order by p.a, p.z, x.a, x.z) as n" + two + " order by n"},
 			{"row_number", "row_number", "with u as " + u + " select p.z, row_number() over (order by p.a, p.z, x.a, x.z) as n from u as p join u as x on x.a = p.a"},
 			{"row_number", "row_number", "select z, row_number() over (order by a, z, b, y) as m from (select p.a, p.z, x.a as b, x.z as y" + two + ") as q"},
-			{"LIMIT", "3", "select p.z, x.z, y.k from " + u + " as p join " + u + " as x on x.a = p.a join zeros as y on y.k = x.a order by p.a, p.z, x.a, x.z, y.k limit 3"},
+			{"LIMIT on a join without ORDER BY on all primary keys", "3", "select p.z, x.z, y.k from " + u + " as p join " + u + " as x on x.a = p.a join zeros as y on y.k = x.a order by p.a, p.z, x.a, x.z, y.k limit 3"},
 			// One UNION ALL after the first item is enough where a body with the join runs first.
 			{"DISTINCT", "distinct", "select distinct y" + body("zeros", u)},
 			{"GROUP BY", "a, y", "select a, y, count(*)" + body("zeros", u) + " group by a, y"},
@@ -847,8 +847,11 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			if tc.what == "GROUP BY" {
 				at = "y"
 			}
+			if !strings.HasPrefix(tc.what, "LIMIT") && !strings.HasPrefix(tc.what, "SELECT") {
+				tc.what += name
+			}
 			d := alikeTables(t)
-			d.refused(tc.what+name, at, tc.src)
+			d.refused(tc.what, at, tc.src)
 			is.Equal(t, "", d.o.run(t, tc.src).err)
 		}
 	})
@@ -864,7 +867,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		for _, tc := range []struct{ what, at, src string }{
 			// A compound and a body leave out the key of the first item.
 			{"LIMIT on a compound SELECT whose rows can tie in the ORDER BY", "2", join + " order by 1 limit 2"},
-			{"LIMIT", "2", "select b.z from (" + join + ") as b order by b.z limit 2"},
+			{"LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2", "select b.z from (" + join + ") as b order by b.z limit 2"},
 			{"row_number", "row_number", "select b.z, row_number() over (order by b.z) as n from (" + join + ") as b order by n limit 2"},
 			{"LIMIT on a compound SELECT whose rows can tie in the ORDER BY", "1", "select k * 0.0 as a from " + q + " as q union all select 2.0 order by 1 limit 1"},
 			// An expression over integers gives either zero.
@@ -873,7 +876,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			{"DISTINCT", "distinct", "select distinct k * 0.0 from " + q + " as q"},
 			{"GROUP BY", "k * 0.0", "select max(k) from " + q + " as q group by k * 0.0"},
 			// A subquery gives the zero, and a function without a column a real.
-			{"LIMIT", "1", "select (select b.z from o where k = 1) as a from (select k * 0.0 as z from " + q + " as q union all select 2.0) as b order by b.z limit 1"},
+			{"LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "1", "select (select b.z from o where k = 1) as a from (select k * 0.0 as z from " + q + " as q union all select 2.0) as b order by b.z limit 1"},
 			{"aggregate", "max", "select max(v * julianday()) from " + q + " as q"},
 			// The rows of the next item come in the order of the body.
 			{"aggregate", "min", "select min(b.a) from " + q + " as q cross join (select k, a from s union select k, a from s) as b on b.k = q.k"},
@@ -885,7 +888,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 				"create table o (k int primary key, v int not null, x real not null) strict, without rowid",
 				"insert into o values (-2, 1, -1e100), (-1, 1, 1e16), (1, -9223372036854775807 - 1, -1e16), (2, 1, 2.0), (3, 1, 1e100)",
 				"create table s (k int primary key, a real not null) strict, without rowid", "insert into s values (-1, -0.0), (1, 0.0)")
-			if tc.what != "LIMIT on a compound SELECT whose rows can tie in the ORDER BY" {
+			if !strings.HasPrefix(tc.what, "LIMIT") {
 				tc.what += name
 			}
 			d.refused(tc.what, tc.at, tc.src)
@@ -899,7 +902,7 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 			"select p.z, x.z from " + sound + " as p cross join " + sound + " as x on x.a = p.a order by p.a, p.z, x.a, x.z limit 9",
 			"select p.z, x.z, row_number() over (order by p.a, p.z, x.a, x.z) as n from " + whole + " as p join " + whole + " as x on x.a = p.a order by n limit 9",
 			// One of the two alone is alike.
-			"select p.k, x.z from zeros as p cross join " + u + " as x on x.a = p.a order by p.k, x.a, x.z limit 9",
+			"select p.k, x.a from zeros as p cross join " + u + " as x on x.a = p.a order by p.k, x.a limit 9",
 			"select p.z, x.k, row_number() over (order by p.a, p.z, x.k) as n from " + u + " as p cross join zeros as x on x.k = p.a order by n",
 		} {
 			d.paths(src)

@@ -435,11 +435,8 @@ func judgeDrop(t testing.TB, o *oracle, src string, s *stmt.DropColumn, known bo
 			if i != rule.Position {
 				left = append(left, stmttest.Quote(c.Name))
 			}
-			if c.PrimaryKey {
-				order += ", " + stmttest.Quote(c.Name)
-			}
 		}
-		order = " from " + stmttest.Quote(s.Table.Value) + " order by " + order[2:]
+		order = strings.TrimPrefix(o.tableRows(t, s.Table.Value), "select *")
 		read := o.unlimited(t, "select "+strings.Join(left, ", ")+order)
 		is.Equal(t, "", read.err)
 		before = read.rows

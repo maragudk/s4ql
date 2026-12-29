@@ -1712,7 +1712,6 @@ func TestEngine_forward(t *testing.T) {
 		{"should keep the first of two equal zeros within the arms of a UNION in a body", "select z, count(*) from (select r * 0.0 as z from t union select h * -0.0 from t where h > 0) group by z order by z", nil},
 		{"should keep the first of two equal zeros in a DISTINCT of a table", "select distinct r * 0.0 as z from t order by 1", nil},
 		{"should keep the first of two equal zeros in a GROUP BY of a table", "select r * 0.0 as z, count(*), min(r * 0.0), max(r * 0.0) from t group by r * 0.0 order by r * 0.0", nil},
-		{"should keep the first of two equal zeros under a LIMIT over a UNION ALL", "select z from (" + zeros + " union all select 5.0) order by z limit 1", nil},
 		{"should number the rows of a UNION ALL that are equal in the order of its arms", "select z, row_number() over (order by z) as n from (" + zeros + " union all select 5.0) order by n", nil},
 		{"should stop a DISTINCT of a constant under a LIMIT at the same row", "select distinct 1 as x from z where 10 / h > 0 limit 1", nil},
 		{"should leave out the same rows of a sorted join of a table to itself under a LIMIT", "select u.k as uk, w.k as wk, u.v + 0 as a, 10 / w.h as q from z u join z w on w.k = u.k order by a, uk, wk limit 1", nil},
