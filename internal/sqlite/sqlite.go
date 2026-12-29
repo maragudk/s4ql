@@ -69,6 +69,24 @@ static int s4ql_no_checkpoint_on_close(sqlite3 *db) {
 	return sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, (int *)0);
 }
 
+// s4ql_keep_plans on the connection: SQLITE_DBCONFIG_ENABLE_QPSG.
+static int s4ql_keep_plans(sqlite3 *db) {
+	return sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_QPSG, 1, (int *)0);
+}
+
+// s4ql_checkpointed is what s4ql_checkpoint gives: the result code, and the two numbers of
+// sqlite3_wal_checkpoint_v2.
+typedef struct s4ql_checkpointed {
+	int rc, log, copied;
+} s4ql_checkpointed;
+
+// s4ql_checkpoint the schema main in the mode.
+static s4ql_checkpointed s4ql_checkpoint(sqlite3 *db, int mode) {
+	s4ql_checkpointed c;
+	c.rc = sqlite3_wal_checkpoint_v2(db, "main", mode, &c.log, &c.copied);
+	return c;
+}
+
 // s4ql_order of the texts of two values, byte by byte with a prefix first: -1, 0, or 1. It sets
 // *nomem if a text cannot be made.
 static int s4ql_order(sqlite3_value *a, sqlite3_value *b, int *nomem) {
@@ -325,6 +343,8 @@ const (
 	_ = uint(TypeText-C.SQLITE_TEXT) + uint(C.SQLITE_TEXT-TypeText)
 	_ = uint(TypeBlob-C.SQLITE_BLOB) + uint(C.SQLITE_BLOB-TypeBlob)
 	_ = uint(TypeNull-C.SQLITE_NULL) + uint(C.SQLITE_NULL-TypeNull)
+	_ = uint(CheckpointNoop-C.SQLITE_CHECKPOINT_NOOP) + uint(C.SQLITE_CHECKPOINT_NOOP-CheckpointNoop)
+	_ = uint(CheckpointPassive-C.SQLITE_CHECKPOINT_PASSIVE) + uint(C.SQLITE_CHECKPOINT_PASSIVE-CheckpointPassive)
 	_ = uint(codeMisuse-C.SQLITE_MISUSE) + uint(C.SQLITE_MISUSE-codeMisuse)
 	_ = uint(codeRange-C.SQLITE_RANGE) + uint(C.SQLITE_RANGE-codeRange)
 )
@@ -538,6 +558,43 @@ func (c *Conn) NoCheckpointOnClose() error {
 		return errorFromConn(c.db, rc)
 	}
 	return nil
+}
+
+// KeepPlans of the statements of the connection from now on, SQLITE_DBCONFIG_ENABLE_QPSG, SQLite's query
+// planner stability guarantee: SQLite plans a statement by its text alone, and not by the values of its
+// parameters too. Without it, SQLite prepares a statement again inside [Stmt.Step] when a parameter whose value
+// it looked at has changed, such as one that `=` compares with a column, where the value was or is 0 or 1, the
+// pattern of a LIKE, or a LIMIT. It fails with SQLITE_MISUSE on a closed connection.
+func (c *Conn) KeepPlans() error {
+	if c.db == nil {
+		return errorFromConn(nil, C.SQLITE_MISUSE)
+	}
+	if rc := C.s4ql_keep_plans(c.db); rc != C.SQLITE_OK {
+		return errorFromConn(c.db, rc)
+	}
+	return nil
+}
+
+// Checkpoint the write-ahead log of the database main in the mode, by sqlite3_wal_checkpoint_v2: what
+// `pragma main.wal_checkpoint` does and gives, without a statement, which SQLite would prepare again for each
+// run. The connection must have read the database before: until then, SQLite does not know that it has a
+// write-ahead log, and gives -1 for both numbers. It fails with SQLITE_LOCKED while the connection reads or writes
+// the database, in a transaction or in a statement that has not ended, as [Stmt.Step] does for a failure of the
+// disk that SQLite did not report, and with SQLITE_MISUSE on a closed connection.
+func (c *Conn) Checkpoint(mode CheckpointMode) (Checkpoint, error) {
+	if c.db == nil {
+		return Checkpoint{}, errorFromConn(nil, C.SQLITE_MISUSE)
+	}
+	r := C.s4ql_checkpoint(c.db, C.int(mode))
+	if err := unreported(c.temp, r.rc); err != nil {
+		return Checkpoint{}, err
+	}
+	// The pragma makes its row of these too: SQLITE_BUSY alone is an answer, and any other failure, such as
+	// the extended code SQLITE_BUSY_RECOVERY, an error.
+	if r.rc != C.SQLITE_OK && r.rc != C.SQLITE_BUSY {
+		return Checkpoint{}, errorFromConn(c.db, r.rc)
+	}
+	return Checkpoint{Busy: r.rc == C.SQLITE_BUSY, Log: int(r.log), Copied: int(r.copied)}, nil
 }
 
 // AddTestFunctions to the connection: stubs of the functions regexp and match, with two or three
@@ -880,6 +937,13 @@ func (s *Stmt) result(rc C.int) (bool, error) {
 func (s *Stmt) vmSteps() int {
 	s.mustNotBeFinalized()
 	return int(C.sqlite3_stmt_status(s.stmt, C.SQLITE_STMTSTATUS_VM_STEP, 0))
+}
+
+// Reprepared is how often SQLite has prepared the statement again by itself, inside [Stmt.Step], since it was
+// prepared: after a change of the schema, or as [Conn.KeepPlans] says. It panics on a finalized statement.
+func (s *Stmt) Reprepared() int {
+	s.mustNotBeFinalized()
+	return int(C.sqlite3_stmt_status(s.stmt, C.SQLITE_STMTSTATUS_REPREPARE, 0))
 }
 
 // ColumnCount of the statement's results, which is 0 for a statement without results. It panics on a

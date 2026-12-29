@@ -195,6 +195,26 @@ type Value struct {
 	Blob    []byte
 }
 
+// CheckpointMode of [Conn.Checkpoint], with the number that SQLite gives it.
+type CheckpointMode int
+
+const (
+	// CheckpointNoop copies nothing, does not take the lock of a checkpoint, and says how long the write-ahead
+	// log is.
+	CheckpointNoop CheckpointMode = -1
+	// CheckpointPassive copies every frame that no reader may still need, and waits for nobody.
+	CheckpointPassive CheckpointMode = 0
+)
+
+// Checkpoint is the answer of [Conn.Checkpoint]: whether the checkpoint could not start, because another
+// connection checkpoints, the number of frames in the write-ahead log, and how many of them are in the file
+// of the database. SQLite gives -1 for both numbers when the checkpoint could not start, and for a database
+// without a write-ahead log.
+type Checkpoint struct {
+	Busy        bool
+	Log, Copied int
+}
+
 // checkBind refuses a bind to the parameter at index i: on a finalized statement first, with
 // SQLITE_MISUSE, and then for an index out of range, with SQLITE_RANGE. It returns nil otherwise.
 func (s *Stmt) checkBind(i int) error {

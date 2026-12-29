@@ -91,7 +91,7 @@ type library struct {
 	free, openV2, closeV2, nextStmt, dbFilename, exec, prepareV3, extendedErrcode, errstr, errmsg, errorOffset,
 	dbHandle, limit, bindText, bindBlob, bindNull, clearBindings, step, columnCount, columnName, columnType, columnText,
 	columnBlob, columnBytes, reset, finalize, libversion, sourceid, complete, keywordCount, keywordName,
-	compileoptionGet, status64, dbConfigIP, getAutocommit, dbStatus, budgetStep, connCall js.Value
+	compileoptionGet, status64, dbConfigIP, getAutocommit, dbStatus, stmtStatus, budgetStep, connCall js.Value
 
 	// transfer is a Uint8Array of transferLen bytes. A method uses it only between two calls into
 	// JavaScript that cannot call back into Go, so no other goroutine can use it meanwhile.
@@ -155,6 +155,7 @@ var lib = sync.OnceValue(func() *library {
 		dbConfigIP:    x.Get("sqlite3__wasm_db_config_ip"),
 		getAutocommit: x.Get("sqlite3_get_autocommit"),
 		dbStatus:      x.Get("sqlite3_db_status"),
+		stmtStatus:    x.Get("sqlite3_stmt_status"),
 	}
 })
 
@@ -393,6 +394,36 @@ func (c *Conn) NoCheckpointOnClose() error {
 		return errorFromConn(c.db, rc)
 	}
 	return nil
+}
+
+// KeepPlans is that of the cgo binding: SQLITE_DBCONFIG_ENABLE_QPSG.
+func (c *Conn) KeepPlans() error {
+	if c.db == 0 {
+		return errorFromConn(0, codeMisuse)
+	}
+	// 1007 is SQLITE_DBCONFIG_ENABLE_QPSG.
+	if rc := call(lib().dbConfigIP, c.db, 1007, 1, 0); rc != codeOK {
+		return errorFromConn(c.db, rc)
+	}
+	return nil
+}
+
+// Checkpoint is that of the cgo binding, by the pragma: the official build does not export
+// sqlite3_wal_checkpoint_v2.
+func (c *Conn) Checkpoint(mode CheckpointMode) (Checkpoint, error) {
+	if c.db == 0 {
+		return Checkpoint{}, errorFromConn(0, codeMisuse)
+	}
+	s, err := c.Prepare("pragma main.wal_checkpoint(" + map[CheckpointMode]string{CheckpointNoop: "noop", CheckpointPassive: "passive"}[mode] + ")")
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	if _, err := s.Step(); err != nil {
+		_ = s.Finalize()
+		return Checkpoint{}, err
+	}
+	answer := Checkpoint{Busy: s.ColumnInt64(0) != 0, Log: int(s.ColumnInt64(1)), Copied: int(s.ColumnInt64(2))}
+	return answer, s.Finalize()
 }
 
 // SetLengthLimit of the connection, SQLITE_LIMIT_LENGTH: the largest string or blob, in bytes, that
@@ -745,6 +776,13 @@ func (s *Stmt) Row(first int, values []Value) {
 		}
 		values[i] = v
 	}
+}
+
+// Reprepared is that of the cgo binding, by sqlite3_stmt_status.
+func (s *Stmt) Reprepared() int {
+	s.mustNotBeFinalized()
+	const reprepare = 5 // SQLITE_STMTSTATUS_REPREPARE
+	return call(lib().stmtStatus, s.stmt, reprepare, 0)
 }
 
 // Reset the statement, so that it can be stepped again from its beginning. Its parameters keep the

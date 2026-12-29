@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -111,6 +112,9 @@ type bugs struct {
 	// schemaKept makes a connection keep the tables that it looked up when another connection has changed
 	// the schema since its last transaction, but for a table that is gone or has another number of columns.
 	schemaKept bool
+	// scansAlike makes a connection take a statement at rest for one that differs from it only in whether a bound
+	// of the scan is open, or in the direction of a column of its order.
+	scansAlike bool
 	// keysLeft makes a connection keep the keys in a temporary table that it keeps for a later statement.
 	keysLeft bool
 	// forgetDelete makes a commit object leave out the rows that the transaction deleted.
@@ -495,6 +499,19 @@ func staleIndex(ci *s4qlpb.CreateIndex, changes []schemaChange, table, n int) {
 			}
 		}
 	}
+}
+
+// restingAlike is the text of a statement at rest that differs from sql only as the planted bug
+// scansAlike says: the first in the order of the texts, so that a run can be repeated. It is sql if there
+// is none.
+func (c *conn) restingAlike(sql string) string {
+	alike := strings.NewReplacer(">=", ">", "<=", "<", " desc", "")
+	for _, other := range slices.Sorted(maps.Keys(c.stmts)) {
+		if alike.Replace(other) == alike.Replace(sql) {
+			return other
+		}
+	}
+	return sql
 }
 
 // keepStale tables that were looked up before the schema changed, for the planted bug schemaKept. A table

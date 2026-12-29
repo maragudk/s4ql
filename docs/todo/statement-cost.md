@@ -19,6 +19,33 @@ No cut changes an answer, an error, the order of evaluation, a format, or the pu
 - **The other bounds are internal constants too:** 128 statements at rest and 32 sets of keys for a connection, and 64 KiB for a spool.
 - **The suite counts two more things:** the statements that the cache's SQLite prepared, and the calls of Go into C. `TestRun` of `bench/` pins both.
 
+## The second round (built 2026-12-29)
+
+Four cuts in the core and the binding, from the [profiles](../research/profiles-2026-12-29.md). No cut changes an answer, an error, a format, or the public API.
+
+- **SQLite plans the statements of the cache by their text alone,** `sqlite.Conn.KeepPlans`. It prepared a kept statement again when a parameter that `=` compares was 0 or 1, and also when that value went away. No plan changes: on 2026-12-29, `explain query plan` and `explain` of each statement that the core prepares in its hand tests and simulation, in the engine's hand tests, and in the suite gave the same rows with the setting and without it, for parameters of NULL, 0, 1, 7, -1, 2^40, 0.5, 1.0, a text, and a blob. Of these 7.2 million comparisons, SQLite had prepared 62,700 again without the setting, so they did see the plans that a value makes.
+- **The values of a statement at rest are still cleared.** A value can take 1 GB, and a connection keeps 128 statements. To leave them bound would not save the work either: SQLite prepares again where a 0 becomes a 7, and at the first 0.
+- **The checkpoint is a call of C,** `sqlite.Conn.Checkpoint`, with the modes and the answer of the pragma. The build for browsers has no such function, and runs the pragma.
+- **The text of a kept statement is built in a buffer of the connection, and looked up from there without a copy,** `sqlText`. The key is still the text itself, so it tells apart all that the text told apart, and nothing has to list what a statement depends on. The texts are those of before, byte for byte: of the 82,900 that the tests above prepared before the change, all but those of tests with random seeds were prepared after it too. The buffer is kept up to 8 KiB. The planted bug `scansAlike` finds a scan by its text without its directions and the openness of its bounds, and 109 of 1,000 seeds of the simulation find it.
+- **A kept statement after a change of the schema** has the checks of the first round, `schemaKept` and `TestEngine_keptState`.
+- **`fromCore` returns at once for no error.**
+
+What they gave at the scale medium, from `make bench-profile` before (8c911cee) and after (38b3fb43). The shares are of the CPU time without the store, and the objects are those that Go allocates for one operation. Preparing a statement again went from 15.0 % of `heaviest` to nothing, and `fromCore` from 7.8 % of `dusk-and-dawn` and 7.5 % of `totals` to 0.3 and less.
+
+| Operation | SQL text | Checkpoint | Objects |
+| --- | --- | --- | --- |
+| `cloakroom/find` | 1.3 to 0.6 % | | 156 to 140 |
+| `cloakroom/move` | 5.5 to 2.7 % | 5.3 to 1.5 % | 478 to 311 |
+| `cloakroom/hang` | 3.9 to 3.5 % | 7.7 to 3.6 % | 324 to 245 |
+| `trails/inspect` | 6.0 to 1.3 % | 8.1 to 6.6 % | 439 to 294 |
+| `trails/repaint` | 7.5 to 3.6 % | 7.3 to 7.5 % | 1,484 to 776 |
+| `rabbits/birth` | 4.7 to 2.7 % | 2.1 to 1.5 % | 3,761 to 3,324 |
+| `rabbits/heaviest` | 9.3 to 5.3 % | | 267 to 235 |
+| `rabbits/rehouse` | 9.4 to 2.7 % | 6.4 to 5.6 % | 5,161 to 2,924 |
+| `ranges/by-song` | 10.0 to 9.0 % | | 232 to 210 |
+
+What stays of the text in short reads is mostly the stack of the query's goroutine, which grows under it. What stays of the checkpoint is the checkpoint itself, once the log holds 1,000 frames. In the exact counts of the suite, each small write makes fewer calls into C, such as 8,413 where the 150 operations of the cloakroom made 8,989.
+
 ## Open
 
 - **Design question: a query that can give one row at most could be read to its end at the first `Next`.** The driver runs the loop over the rows in a task of its own, and each row is two handovers between goroutines, about 2.5 µs for a read by key. Reading the one row and the end at once removes them, but then the read transaction ends, and the event of the statement is logged, before the application has read the row, and an application that closes after one row no longer stops the statement early. The same holds for handing over several rows at a time.
@@ -35,11 +62,7 @@ No cut changes an answer, an error, the order of evaluation, a format, or the pu
 
 - **An index that holds every column that a statement uses could answer it alone.** A scan by an index reads `select *`, so SQLite looks up the row of each entry by its key: nearly all of the 59 % of `ranges/last-night` that goes to searching trees, with 93 pages read where SQLite reads one. This is more than the cost of a column that the item above names.
 - **The goroutine of each query also grows its stack,** 6 to 12 % of short reads, on top of the hand-over. The growth shows up under whatever function happens to call deep first. It belongs to the design question above: a query without a goroutine of its own has neither.
-- **SQLite prepares a kept statement again when a parameter compared with `=` held 0 or 1,** by its rule for guessing how many rows a term leaves: 15 % of `rabbits/heaviest`, which binds a boolean, and 3 % of `rabbits/birth`. `SQLITE_DBCONFIG_ENABLE_QPSG` turns that off, and the core names the index of its scans itself. The suite's count of prepared statements does not see it.
-- **The pragma that asks for the size of the write-ahead log is prepared again at each commit,** since SQLite lets a `wal_checkpoint` pragma run only once: 2 to 3 % of a small write, of the 5 to 8 % that the checkpoint takes. `sqlite3_wal_checkpoint_v2` does the same without a statement.
 - **A read reads pages again after each commit.** The probable cause is that the read connection has a page cache of its own, which a commit by the write connection empties: `cloakroom/find` reads 4.3 pages where SQLite on one connection reads 1.0, 14 % of its time, and `ladders/around` 15.3 against 5.7, 21 %. The position of the cache, read from its table at each begin, is 11 %.
-- **The core builds the SQL text of a kept statement anew at each call, to find it:** 1 % of `cloakroom/find`, 6 % of a small write, 8 to 10 % of some statements that read a few rows by an index, such as `rabbits/heaviest`, little where many rows are read, and up to 27 % of the allocations.
-- **`fromCore` compares also no error with each known one, for each row:** 8 % of a full scan, and 4 to 8 % of the aggregates.
 - **The commit object is checked for unknown fields in messages that s4ql has just built,** `format.checkKnownAt`: 3 to 7 % of a write and up to 18 % of its allocations. Whether it can go is a question of trust in the format.
 - **The keys that a write touches go through temporary tables and are read back for the commit object:** 13 % of a small write, 29 % of `rabbits/rehouse`.
 - **`isSchema` lowercases the name of the table at each read by key,** under 2 % of `cloakroom/find` without the stack that grows there, and `stmt.asciiLower` allocates 4 to 13 % of the objects of a short read.

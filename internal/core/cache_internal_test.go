@@ -41,6 +41,17 @@ func TestOpenConn(t *testing.T) {
 		is.Equal(t, int64(0), pragmaInt(t, cn.c, "pragma wal_autocheckpoint"))
 	})
 
+	t.Run("should keep SQLite from preparing a statement at rest again for a parameter of 0 or 1", func(t *testing.T) {
+		cn := openText(t)
+		is.NotError(t, cn.exec("create table t (a int primary key, b int not null) strict, without rowid"))
+		is.NotError(t, cn.exec("create index i on t (b)"))
+		const sql = "select * from t indexed by i where b = ?1 order by a"
+		for _, b := range []int64{0, 1, 7, 0, 1, 1} {
+			is.NotError(t, cn.exec(sql, b))
+		}
+		is.Equal(t, 0, cn.stmts[sql].Reprepared())
+	})
+
 	t.Run("should leave no unfinalized statements so the underlying connection closes without forget", func(t *testing.T) {
 		cn, err := openConn(sqlite.OpenVFS, filepath.Join(t.TempDir(), "cache.db"), Options{
 			BusyTimeout: time.Second,
@@ -145,6 +156,19 @@ func TestConn_settle(t *testing.T) {
 		is.True(t, c.stmts[sql(10)] == nil)
 		is.True(t, c.stmts[sql(11)] != nil)
 		is.True(t, c.stmts[long] == nil)
+	})
+
+	t.Run("should keep the memory of the texts that it builds, but not that of a long one", func(t *testing.T) {
+		c := open(t)
+		is.NotError(t, c.execText(c.text().add("select 1")))
+		kept := cap(c.built.b)
+		c.settle()
+		is.Equal(t, kept, cap(c.built.b))
+		is.NotError(t, c.execText(c.text().add("select 1 where 1 in (").parameters(maxScanValues).add(")")))
+		is.True(t, cap(c.built.b) > maxRestingLength)
+		c.settle()
+		is.Equal(t, 0, cap(c.built.b))
+		is.Equal(t, 1, len(c.stmts))
 	})
 
 	t.Run("should let go of the values that were bound to a statement at rest", func(t *testing.T) {

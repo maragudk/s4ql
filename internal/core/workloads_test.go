@@ -1493,6 +1493,14 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"a read saw at commit", "sqlite: no such column: ", "sqlite: no such index: ", " has no column named ", "upsert: invalid: "},
 	},
 	{
+		// A scan then gives the row at a bound that it leaves out, leaves out the one at a bound that it takes, or
+		// gives its rows in another order, and so does the read of a new table for its commit object.
+		bug:      "scansAlike",
+		name:     "a connection that takes a statement at rest for one that differs from it in a bound or in the order",
+		workload: plant(calm(singleWorkload), "scansAlike"),
+		symptoms: []string{"a transaction scanned ", "and the caller made changes with the net effect"},
+	},
+	{
 		bug:      "forgetDelete",
 		name:     "a commit object that forgets a delete",
 		workload: plant(calm(singleWorkload), "forgetDelete"),

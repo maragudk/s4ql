@@ -813,11 +813,11 @@ func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
 		}
 		e.touched, e.existed, e.shape = touched, existed, shape
 	}
-	first, err := tx.c.count(fmt.Sprint("insert or ignore into temp.", quote(e.touched), " values (", placeholders(len(t.key)), ") returning 1"), values(key)...)
+	first, err := tx.c.countText(tx.c.text().add("insert or ignore into temp.").name(e.touched).add(" values (").parameters(len(t.key)).add(") returning 1"), values(key)...)
 	if err != nil || first == 0 || !existed {
 		return err
 	}
-	return tx.c.exec(fmt.Sprint("insert into temp.", quote(e.existed), " values (", placeholders(len(t.key)), ")"), values(key)...)
+	return tx.c.execText(tx.c.text().add("insert into temp.").name(e.existed).add(" values (").parameters(len(t.key)).add(")"), values(key)...)
 }
 
 // maxFreeKeys is the most temporary tables of keys that a connection keeps for later statements, where the two of a
@@ -830,17 +830,18 @@ const maxFreeKeys = 32
 // SQLite longer than the keys of a small statement, and has SQLite prepare every statement of the
 // connection again.
 func (c *conn) takeKeys(t *table, by []KeyColumn) (name, shape string, err error) {
-	first, sorted, err := keyTableSQL(t, by)
-	if err != nil {
+	q := c.text()
+	if err := keyTableSQL(q, t, by); err != nil {
 		return "", "", err
 	}
-	shape = first + "\x00" + sorted
 	for i, k := range slices.Backward(c.free) {
-		if k.shape == shape {
+		if k.shape == string(q.b) {
 			c.free = slices.Delete(c.free, i, i+1)
-			return k.name, shape, nil
+			return k.name, k.shape, nil
 		}
 	}
+	shape = string(q.b)
+	first, sorted, _ := strings.Cut(shape, "\x00")
 	c.keyTables++
 	name = fmt.Sprint("s4ql_keys_", c.keyTables)
 	if err := c.c.Exec("create table temp." + quote(name) + first); err != nil {
@@ -877,7 +878,7 @@ func (c *conn) giveKeys(name, shape string) error {
 			// The planted bug.
 			break
 		}
-		if err := c.exec("delete from temp." + quote(name)); err != nil {
+		if err := c.execText(c.text().add("delete from temp.").name(name)); err != nil {
 			return err
 		}
 	}
@@ -907,56 +908,54 @@ const sortedSuffix = "_sorted"
 // createKeyTable makes the temporary table of the given name that holds primary keys of the table t, as
 // [keyTableSQL] says.
 func (c *conn) createKeyTable(t *table, name string) error {
-	sql, _, err := keyTableSQL(t, nil)
-	if err != nil {
+	q := c.text().add("create table temp.").name(name)
+	if err := keyTableSQL(q, t, nil); err != nil {
 		return err
 	}
-	return c.c.Exec("create table temp." + quote(name) + sql)
+	return c.c.Exec(strings.TrimSuffix(string(q.b), "\x00"))
 }
 
-// keyTableSQL is what follows the name in the CREATE TABLE of a temporary table that holds primary keys of
-// the table t, and nothing else: for a nil by, a column k0, k1, and so on, of the type of each column of the
-// key, in key order, which are its primary key. For a set of [Tx.KeysBy] in the order by, it has a
-// column c0, c1, and so on, of the type of each column of by, whose columns of the primary key are
-// unique, and sorted is the same for the table beside it, whose column n numbers the
+// keyTableSQL writes to q what follows the name in the CREATE TABLE of a temporary table that holds primary keys
+// of the table t, and nothing else, and then a NUL: for a nil by, a column k0, k1, and so on, of the type of
+// each column of the key, in key order, which are its primary key. For a set of [Tx.KeysBy] in the order by, it
+// has a column c0, c1, and so on, of the type of each column of by, whose columns of the primary key are
+// unique, and after the NUL is the same for the table beside it, whose column n numbers the
 // keys k0, k1, and so on in their order.
-func keyTableSQL(t *table, by []KeyColumn) (first, sorted string, err error) {
-	typed := func(b *strings.Builder, prefix string, positions []int) error {
-		for i, position := range positions {
-			typ, err := typeSQL(t.columns[position].typ)
-			if err != nil {
-				return err
-			}
-			fmt.Fprint(b, prefix, i, " ", typ, ", ")
+func keyTableSQL(q *sqlText, t *table, by []KeyColumn) error {
+	typed := func(prefix string, i, position int) error {
+		typ, err := typeSQL(t.columns[position].typ)
+		if err != nil {
+			return err
 		}
+		q.add(prefix).number(i).add(" ", typ)
 		return nil
 	}
-	var b strings.Builder
-	b.WriteString(" (")
+	q.add(" (")
 	if by == nil {
-		if err := typed(&b, "k", t.key); err != nil {
-			return "", "", err
+		for i, position := range t.key {
+			if err := typed("k", i, position); err != nil {
+				return err
+			}
+			q.add(", ")
 		}
-		b.WriteString("primary key (")
-		b.WriteString(keyColumns("", len(t.key)))
-		b.WriteString(")) strict, without rowid")
-		return b.String(), "", nil
+		q.add("primary key (").numbered("k", len(t.key)).add(")) strict, without rowid\x00")
+		return nil
 	}
-	positions := make([]int, len(by))
 	for i, column := range by {
-		positions[i] = column.Position
+		if err := typed("c", i, column.Position); err != nil {
+			return err
+		}
+		q.add(", ")
 	}
-	if err := typed(&b, "c", positions); err != nil {
-		return "", "", err
+	q.add("unique (").orderedKey(t, by).add(")) strict\x00 (n integer primary key")
+	for i, position := range t.key {
+		q.add(", ")
+		if err := typed("k", i, position); err != nil {
+			return err
+		}
 	}
-	_, keyed := orderColumns(t, by)
-	fmt.Fprint(&b, "unique (", keyed, ")) strict")
-	var s strings.Builder
-	s.WriteString(" (n integer primary key, ")
-	if err := typed(&s, "k", t.key); err != nil {
-		return "", "", err
-	}
-	return b.String(), strings.TrimSuffix(s.String(), ", ") + ") strict", nil
+	q.add(") strict")
+	return nil
 }
 
 // dropTouched gives back the temporary tables of the keys that the transaction touched in the table of
@@ -1137,16 +1136,11 @@ type KeySet struct {
 	// by is the order of a set of [Tx.KeysBy], the columns of the table whose values [KeySet.Add]
 	// takes, and nil for a set of [Tx.Keys], which is in the order of the primary key.
 	by []KeyColumn
-	// add, first, and next are the statements of [KeySet.Add] and [KeySet.All], each on the
-	// temporary table of the set, add without its source, which [conn.rowSQL] gives. For a set with by,
-	// first is unused and next reads the sorted table.
-	add, first, next string
-	// has is the statement of [KeySet.Has].
-	has string
-	// sorted is the temporary table of a set with by, in which the first read of [KeySet.All]
-	// numbers its keys in their order with the statement sort, and in which next reads them.
-	sorted, sort string
-	// isSorted is whether sort has run, after which the set takes no key.
+	// temp is the temporary table of the set. A set with by has another one beside it, whose name ends with
+	// [sortedSuffix], in which the first read of [KeySet.All] numbers its keys in their order, and in which
+	// it then reads them.
+	temp string
+	// isSorted is whether the keys are numbered, after which the set takes no key.
 	isSorted bool
 	// gone is set when the call of [Tx.Keys] ends, which drops the set.
 	gone bool
@@ -1211,21 +1205,7 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 	}
 	tx.leave(ctx)
 
-	k := &KeySet{tx: tx, t: t, by: by}
-	if by == nil {
-		columns := keyColumns("", len(t.key))
-		from := fmt.Sprint(" from temp.", quote(temp))
-		k.add = fmt.Sprint("insert or ignore into temp.", quote(temp), " ")
-		k.has = fmt.Sprint("select 1", from, " where (", columns, ") = (", placeholders(len(t.key)), ")")
-		k.first = fmt.Sprint("select ", columns, from, " order by ", columns, " limit 1")
-		k.next = fmt.Sprint("select ", columns, from, " where (", columns, ") > (", placeholders(len(t.key)), ") order by ", columns, " limit 1")
-	} else {
-		k.sorted = temp + sortedSuffix
-		terms, keyed := orderColumns(t, by)
-		k.add = fmt.Sprint("insert or ignore into temp.", quote(temp), " ")
-		k.sort = fmt.Sprint("insert into temp.", quote(k.sorted), " select row_number() over (order by ", terms, "), ", keyed, " from temp.", quote(temp))
-		k.next = fmt.Sprint("select n, ", keyColumns("", len(t.key)), " from temp.", quote(k.sorted), " where n > ? order by n limit 1")
-	}
+	k := &KeySet{tx: tx, t: t, by: slices.Clone(by), temp: temp}
 	err = f(k)
 	k.gone = true
 	return cmp.Or(err, tx.dropKeys(ctx, temp, shape))
@@ -1249,23 +1229,16 @@ func (t *table) checkOrder(by []KeyColumn) error {
 	return nil
 }
 
-// orderColumns of a set of the table t in the order by, which [table.checkOrder] took, whose
-// temporary table has the columns c0, c1, and so on, one for each column of by: the terms of the
-// ORDER BY of its order, and its columns of the primary key, in key order.
-func orderColumns(t *table, by []KeyColumn) (terms, keyed string) {
-	names, order := make([]string, len(by)), make([]string, len(by))
-	for i, c := range by {
-		names[i] = fmt.Sprint("c", i)
-		order[i] = names[i]
-		if c.Descending {
-			order[i] += " desc"
-		}
-	}
-	key := make([]string, len(t.key))
+// orderedKey writes the columns of the primary key of the table t, in key order, of a set in the order by, which
+// [table.checkOrder] took, whose temporary table has the columns c0, c1, and so on, one for each column of by.
+func (q *sqlText) orderedKey(t *table, by []KeyColumn) *sqlText {
 	for i, position := range t.key {
-		key[i] = names[slices.IndexFunc(by, func(c KeyColumn) bool { return c.Position == position })]
+		if i > 0 {
+			q.add(", ")
+		}
+		q.add("c").number(slices.IndexFunc(by, func(c KeyColumn) bool { return c.Position == position }))
 	}
-	return strings.Join(order, ", "), strings.Join(key, ", ")
+	return q
 }
 
 // dropKeys gives back the temporary table of a set, unless the transaction can only be rolled back, which
@@ -1301,13 +1274,19 @@ func (k *KeySet) Add(ctx context.Context, key []*s4qlpb.Value) error {
 	if err := k.checkKey(key, tx.c.limit); err != nil {
 		return err
 	}
-	if err := tx.c.exec(k.add+tx.c.rowSQL(key), values(key)...); err != nil {
+	if err := k.insert(key); err != nil {
 		if refused := tx.c.refusedRow(err); refused != nil {
 			return refused
 		}
 		return tx.fail(ctx, operation, err)
 	}
 	return nil
+}
+
+// insert the key, which [KeySet.checkKey] took, into the temporary table, unless it has it.
+func (k *KeySet) insert(key []*s4qlpb.Value) error {
+	c := k.tx.c
+	return c.execText(c.text().add("insert or ignore into temp.").name(k.temp).add(" ").source(len(key), c.mayBeTooBig(key)), values(key)...)
 }
 
 // Has reports whether the set, which is one of [Tx.Keys], has the key. It fails as [KeySet.Add] does.
@@ -1324,7 +1303,8 @@ func (k *KeySet) Has(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
 	if err := k.checkKey(key, tx.c.limit); err != nil {
 		return false, err
 	}
-	n, err := tx.c.count(k.has, values(key)...)
+	q := tx.c.text().add("select 1 from temp.").name(k.temp).add(" where (").numbered("k", len(key)).add(") = (").parameters(len(key)).add(")")
+	n, err := tx.c.countText(q, values(key)...)
 	return n > 0, tx.fail(ctx, operation, err)
 }
 
@@ -1414,7 +1394,18 @@ func (k *KeySet) numbered(ctx context.Context) error {
 	// SQLite builds a record of what it sorts for each key, which can be longer than the length limit
 	// where the key is not: see conn.unlimited. The keys that it writes are no longer than the rows
 	// that they are of.
-	if err := tx.c.unlimited(func() error { return tx.c.exec(k.sort) }); err != nil {
+	q := tx.c.text().add("insert into temp.").name(k.temp + sortedSuffix).add(" select row_number() over (order by ")
+	for i, c := range k.by {
+		if i > 0 {
+			q.add(", ")
+		}
+		q.add("c").number(i)
+		if c.Descending {
+			q.add(" desc")
+		}
+	}
+	q.add("), ").orderedKey(k.t, k.by).add(" from temp.").name(k.temp)
+	if err := tx.c.unlimited(func() error { return tx.c.execText(q) }); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
 	k.isSorted = true
@@ -1434,7 +1425,8 @@ func (k *KeySet) numberedAfter(ctx context.Context, n *int64) ([]*s4qlpb.Value, 
 	}
 	defer tx.leave(ctx)
 	var key []*s4qlpb.Value
-	err := tx.c.query(k.next, func(s *sqlite.Stmt) error {
+	q := tx.c.text().add("select n, ").numbered("k", len(k.t.key)).add(" from temp.").name(k.temp + sortedSuffix).add(" where n > ? order by n limit 1")
+	err := tx.c.queryText(q, func(s *sqlite.Stmt) error {
 		*n = s.ColumnInt64(0)
 		var err error
 		key, err = readRow(s, 1, len(k.t.key))
@@ -1455,21 +1447,18 @@ func (k *KeySet) after(ctx context.Context, last []*s4qlpb.Value) ([]*s4qlpb.Val
 		return nil, err
 	}
 	defer tx.leave(ctx)
-	sql, args := k.first, []any(nil)
+	n := len(k.t.key)
+	q := tx.c.text().add("select ").numbered("k", n).add(" from temp.").name(k.temp)
 	if last != nil {
-		sql, args = k.next, values(last)
+		q.add(" where (").numbered("k", n).add(") > (").parameters(n).add(")")
 	}
-	// SQLite sorts the set by a key of more than maxOrderedTerms columns, as conn.unlimited says.
-	query := tx.c.query
-	if len(k.t.key) > maxOrderedTerms {
-		query = tx.c.queryUnlimited
-	}
+	q.add(" order by ").numbered("k", n).add(" limit 1")
 	var key []*s4qlpb.Value
-	err := query(sql, func(s *sqlite.Stmt) error {
+	err := tx.c.querySorted(n, q, func(s *sqlite.Stmt) error {
 		var err error
-		key, err = readRow(s, 0, len(k.t.key))
+		key, err = readRow(s, 0, n)
 		return err
-	}, args...)
+	}, values(last)...)
 	return key, tx.fail(ctx, operation, err)
 }
 
@@ -1851,31 +1840,31 @@ func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 		return 0, fmt.Errorf("%w: a table that the transaction changed is gone", ErrCacheVersion)
 	}
 
-	on := make([]string, len(t.key))
-	for i, position := range t.key {
-		on[i] = fmt.Sprint("t.", quote(t.columns[position].name), " = k.k", i)
+	// match compares the key of t with that of k.
+	match := func(q *sqlText) *sqlText {
+		for i, position := range t.key {
+			if i > 0 {
+				q.add(" and ")
+			}
+			q.add("t.").name(t.columns[position].name).add(" = k.k").number(i)
+		}
+		return q
 	}
-	match := strings.Join(on, " and ")
-	order := keyColumns("k.", len(t.key))
 	columns := positions(len(t.columns))
 
 	// The cross join makes the temporary table the outer loop, read in the order of its primary key,
 	// so that SQLite sorts nothing for a key of up to maxOrderedTerms columns. SQLite sorts by a key
 	// of more, in one record of the key and the row for each row, which runs under the largest length
 	// limit, as conn.unlimited says.
-	query := tx.c.query
-	if len(t.key) > maxOrderedTerms {
-		query = tx.c.queryUnlimited
-	}
 	var changes int
 	writeDeletes := func() error {
 		if d.bugs.forgetDelete {
 			// The planted bug.
 			return nil
 		}
-		deletes := fmt.Sprint("select ", order, " from temp.", quote(e.existed), " as k where not exists (select 1 from main.",
-			quote(t.name), " as t where ", match, ") order by ", order)
-		return query(deletes, func(s *sqlite.Stmt) error {
+		q := tx.c.text().add("select ").numbered("k.k", len(t.key)).add(" from temp.").name(e.existed).add(" as k where not exists (select 1 from main.").name(t.name).add(" as t where ")
+		match(q).add(") order by ").numbered("k.k", len(t.key))
+		return tx.c.querySorted(len(t.key), q, func(s *sqlite.Stmt) error {
 			key, err := readRow(s, 0, len(t.key))
 			if err != nil {
 				return err
@@ -1889,8 +1878,9 @@ func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 			return 0, err
 		}
 	}
-	upserts := fmt.Sprint("select t.* from temp.", quote(e.touched), " as k cross join main.", quote(t.name), " as t where ", match, " order by ", order)
-	if err := query(upserts, func(s *sqlite.Stmt) error {
+	q := tx.c.text().add("select t.* from temp.").name(e.touched).add(" as k cross join main.").name(t.name).add(" as t where ")
+	match(q).add(" order by ").numbered("k.k", len(t.key))
+	if err := tx.c.querySorted(len(t.key), q, func(s *sqlite.Stmt) error {
 		row, err := readRow(s, 0, len(t.columns))
 		if err != nil {
 			return err

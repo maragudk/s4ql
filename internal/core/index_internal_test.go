@@ -40,7 +40,7 @@ func TestTable_checkIndexed(t *testing.T) {
 				return (&Tx{}).forgetIndexes(tb)
 			},
 			"scan statement": func() error {
-				_, _, _, err := tb.scanSQL(nil, IndexScan{}, bugs{})
+				_, _, err := tb.scanSQL(&sqlText{}, nil, IndexScan{}, bugs{})
 				return err
 			},
 			"scan": func() error {
@@ -74,9 +74,10 @@ func TestTable_checkIndexed(t *testing.T) {
 		cis, err := tb.createIndexes()
 		is.NotError(t, err)
 		is.Equal(t, 0, len(cis))
-		sql, _, _, err := tb.scanSQL(nil, IndexScan{}, bugs{})
+		var q sqlText
+		_, _, err = tb.scanSQL(&q, nil, IndexScan{}, bugs{})
 		is.NotError(t, err)
-		is.Equal(t, `select * from main."t1" indexed by "sqlite_autoindex_t1_1" order by "k"`, sql)
+		is.Equal(t, `select * from main."t1" indexed by "sqlite_autoindex_t1_1" order by "k"`, string(q.b))
 	})
 }
 
@@ -163,14 +164,16 @@ func TestTable_scanSQL(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			sql, args, sorts, err := tb.scanSQL(test.ix, test.scan, test.bugs)
+			var q sqlText
+			args, sorts, err := tb.scanSQL(&q, test.ix, test.scan, test.bugs)
 			is.NotError(t, err)
-			is.Equal(t, test.scanSQL, sql)
+			is.Equal(t, test.scanSQL, string(q.b))
 			is.Equal(t, test.wantSorts, sorts)
 			is.EqualSlice(t, test.args, args)
 
-			csql, cargs := tb.countSQL(test.ix, test.scan, test.bugs)
-			is.Equal(t, test.countSQL, csql)
+			var count sqlText
+			cargs := tb.countSQL(&count, test.ix, test.scan, test.bugs)
+			is.Equal(t, test.countSQL, string(count.b))
 			is.EqualSlice(t, test.args, cargs)
 		})
 	}
@@ -182,7 +185,7 @@ func TestTable_scanSQL(t *testing.T) {
 				scan.In = append(scan.In, s4qlpb.Value_builder{Integer: new(int64(i + 1))}.Build())
 			}
 			scan.In = append(scan.In, v9)
-			_, args, _, err := tb.scanSQL(nil, scan, bugs{})
+			args, _, err := tb.scanSQL(&sqlText{}, nil, scan, bugs{})
 			is.NotError(t, err)
 			var got []string
 			for _, a := range args {
@@ -225,7 +228,7 @@ func stepSort(t *testing.T) func(ctx context.Context, fault faultvfs.Fault) erro
 		s, err := c.prepare("select k, +v, b from t order by +v")
 		is.NotError(t, err)
 		vfs.Fail(fault)
-		_, err = c.step(ctx, s, true)
+		_, err = c.step(ctx, s.Stmt, true)
 		vfs.Fail(faultvfs.Fault{})
 		_ = s.Finalize()
 		is.True(t, isTooBig(tooLong()), "the limit of the connection is back")
