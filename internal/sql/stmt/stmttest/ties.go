@@ -792,11 +792,17 @@ func (m tieModel) kind(l *tieLevel, e stmt.Expression) tieKind {
 	case stmt.ExprSubquery:
 		return m.kindOfSubquery(l, e.Subquery)
 	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
-		if slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return m.kind(l, o) == 0 }) {
-			// NULL in every row.
-			return 0
+		// Each operand is looked at once, since they nest deep.
+		var all tieKind
+		var kinds []tieKind
+		for _, o := range e.Operands {
+			kind := m.kind(l, o)
+			if kind == 0 {
+				// NULL in every row.
+				return 0
+			}
+			all, kinds = all|kind&^tieMinus, append(kinds, kind)
 		}
-		all := of(e.Operands...) &^ tieMinus
 		if all&tieReal == 0 {
 			return tieInteger
 		}
@@ -804,11 +810,11 @@ func (m tieModel) kind(l *tieLevel, e stmt.Expression) tieKind {
 		minus := false
 		switch e.Kind {
 		case stmt.ExprAdd:
-			minus = !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return m.kind(l, o)&tieMinus == 0 })
+			minus = !slices.ContainsFunc(kinds, func(kind tieKind) bool { return kind&tieMinus == 0 })
 		case stmt.ExprSubtract:
 			v, integer := e.Operands[1].Value.(stmt.Integer)
 			r, real := e.Operands[1].Value.(stmt.Real)
-			minus = m.kind(l, e.Operands[0])&tieMinus != 0 && (!integer || v == 0) && (!real || r == 0)
+			minus = kinds[0]&tieMinus != 0 && (!integer || v == 0) && (!real || r == 0)
 		case stmt.ExprMultiply, stmt.ExprDivide:
 			minus = true
 		}
