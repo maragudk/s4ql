@@ -30,6 +30,8 @@ type tying struct {
 	// present are the columns that hold no NULL in a row that comes from their table.
 	present map[int]bool
 	items   []tyingItem
+	// random is whether an expression of the select over bodies, or of a subquery that runs for each of its rows, calls randomblob.
+	random bool
 }
 
 // tyingItem is a table or a body that a select reads, whose columns are those at the positions from up to to.
@@ -81,6 +83,10 @@ func (b build) tying(ctx context.Context, s *scan, conditions []condition, order
 	for i, l := range s.join.loops() {
 		t.items[i+1].left = l.leftJoin
 	}
+	if b.level != nil && b.level.query != nil {
+		t.random = b.subs.draws()
+		expressionsOf(b.level.query, func(e stmt.Expression, _ clause) { t.random = t.random || e.Random() })
+	}
 	for position := range s.table.GetColumns() {
 		t.equal[position] = orders(position) || b.pins.has(position)
 		t.present[position] = b.pins.has(position)
@@ -129,7 +135,7 @@ func (t *tying) grow(conditions []condition) bool {
 		t.equal[position], t.present[position] = true, true
 	}
 	for _, c := range conditions {
-		if c.position < 0 || c.op != stmt.OpEqual && (!t.b.how.bugs.sequenceCompared || !c.paired || c.match) || c.paired && !t.comparable(c.position, c.pair) {
+		if c.position < 0 || c.op != stmt.OpEqual && (!t.b.how.bugs.sequenceCompared || !c.paired || c.match) {
 			continue
 		}
 		if !c.match {
@@ -139,7 +145,8 @@ func (t *tying) grow(conditions []condition) bool {
 			}
 			continue
 		}
-		if !t.before(c.on) && !t.b.how.bugs.sequenceLeftFree {
+		if (!t.before(c.on) || t.random && t.alike()) && !t.b.how.bugs.sequenceLeftFree {
+			// A row that comes twice can have a match once, where the ON is random.
 			continue
 		}
 		right := t.items[c.on]
@@ -152,6 +159,11 @@ func (t *tying) grow(conditions []condition) bool {
 		}
 	}
 	return grown
+}
+
+// alike reports whether an item gives a row more than once.
+func (t *tying) alike() bool {
+	return slices.ContainsFunc(t.items, func(it tyingItem) bool { return it.body != nil && it.body.alike })
 }
 
 // before reports whether two rows that tie come from one row of each item before the one at i.
@@ -168,13 +180,6 @@ func (t *tying) apart() bool {
 		return slices.ContainsFunc(t.items, func(it tyingItem) bool { return it.told })
 	}
 	return t.before(len(t.items))
-}
-
-// comparable reports whether two columns that = finds equal have one value for everything else that is compared with either.
-func (t *tying) comparable(a, b int) bool {
-	number := func(c class) bool { return c == classInteger || c == classReal || c == classNumbers }
-	x, y := columnClass(t.table.GetColumns()[a].GetType()), columnClass(t.table.GetColumns()[b].GetType())
-	return number(x) && number(y) || x == y && (x == classText || x == classBlob)
 }
 
 // tells reports whether two rows that tie have one row of the item, and gives the unique indexes that it needs for that.
@@ -258,7 +263,8 @@ func (t *tying) signed() bool {
 //   - They are those of a DISTINCT, and two that tie are equal in every result column, by the same step from a row of each.
 //   - The ORDER BY has a row_number and every term of its PARTITION BY.
 //
-// Two rows that a UNION ALL gives twice are equal, but have two numbers of a row_number, and one can have 0.0 where the other has -0.0.
+// Two rows that a UNION ALL gives twice are equal, but have two numbers of a row_number, and two random values, and one can have 0.0 where
+// the other has -0.0.
 func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d *distinct, o *Order, total []core.KeyColumn) (indexes []string, ok bool, err error) {
 	if b.level.compound() {
 		for position := range s.table.GetColumns() {
@@ -335,15 +341,19 @@ func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d 
 	return indexes, ok || b.shows(s, o, t.same, computed), nil
 }
 
-// stated refuses the select over the scan s, of a LIMIT l or whose rows the caller gets, unless its ORDER BY o, or none, puts its rows
+// stated refuses the select over the scan s, of a LIMIT l or whose rows are those of the statement, unless its ORDER BY o, or none, puts its rows
 // in one sequence, as [build.sequence] says, which has the other arguments.
 //
 // The rows of a statement come in one sequence, since s4ql is deterministic. So one that returns more than one row needs an
-// ORDER BY that leaves no two of them tied. That is about the rows that the caller gets: those of a subquery, or of a body, which another
+// ORDER BY that leaves no two of them tied, but for rows that show the same. That is about the rows of the statement alone: those of a subquery, or of a body, which another
 // select reads, need an order for their LIMIT alone.
 func (b build) stated(ctx context.Context, s *scan, conditions []condition, d *distinct, o *Order, total []core.KeyColumn, l *Limit) error {
 	returns := b.how.returns && b.outermost()
 	if l == nil && !returns || b.shuffled() || b.level != nil && b.how.bugs.bodyTiesTaken {
+		return nil
+	}
+	if b.level != nil && b.level.stage != stageChecks {
+		// It is decided on the columns that the text of the bodies names. A level that is merged into this one has other expressions.
 		return nil
 	}
 	indexes, ok, err := b.sequence(ctx, s, conditions, d, o, total)
@@ -414,10 +424,10 @@ func (c OrderColumn) offset() int {
 	return c.Column.Offset
 }
 
-// twice reports whether a body gives two rows for one of t that have different numbers of a row_number.
+// twice reports whether a body gives two rows for one of t that have different numbers of a row_number, or whose random values differ.
 func (b build) twice(t *tying) bool {
-	return !b.how.bugs.sequenceTwice && slices.ContainsFunc(t.items, func(it tyingItem) bool { return it.body != nil && it.body.alike }) &&
-		b.list.windowed() && slices.ContainsFunc(b.list.windows, func(w *window) bool { return w.expression.Window.Function == stmt.WindowRowNumber })
+	return !b.how.bugs.sequenceTwice && t.alike() &&
+		(t.random || b.list.windowed() && slices.ContainsFunc(b.list.windows, func(w *window) bool { return w.expression.Window.Function == stmt.WindowRowNumber }))
 }
 
 // shows reports whether every result column of the select is a term of the ORDER BY o of which equal values are the same bytes, or has

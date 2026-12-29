@@ -4,7 +4,6 @@ import (
 	"context"
 	"iter"
 	"slices"
-	"strings"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -81,13 +80,6 @@ func newDistinct(offset int, s *scan, list *resultList, planted bugs) *distinct 
 	d := &distinct{offset: offset, table: t, items: list.items, resolved: map[int]stmt.Expression{}, spelled: planted.nestedSpellings, ascending: planted.nestedAscending}
 	for _, j := range s.join.loops() {
 		d.firsts = append(d.firsts, j.width())
-	}
-	if planted.nestedKeysMerged {
-		name := func(position int) string {
-			name, _, _ := strings.Cut(t.GetColumns()[position].GetName(), "\x00")
-			return name
-		}
-		d.firsts = slices.DeleteFunc(d.firsts, func(first int) bool { return name(first) == name(first-1) })
 	}
 	of := columnPositions(t)
 	for i, it := range list.items {
@@ -285,10 +277,6 @@ func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit
 		var err error
 		if d.tables, err = b.keysOf(ctx, s); err != nil {
 			return err
-		}
-		if b.how.bugs.nestedKeysMerged && len(d.firsts) < len(s.join.loops()) {
-			// The planted bug: the keys are those of one table, whose columns are those of both.
-			d.tables = nil
 		}
 	}
 	return d.total(b, l, !s.streams && !b.joinsBodies(s))

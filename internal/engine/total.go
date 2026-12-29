@@ -12,7 +12,7 @@ import (
 
 // Two orders have to be total. That of a LIMIT, of a select or of a scalar subquery, is refused unless its
 // ORDER BY leaves no two rows tied, agreed on 2026-11-30, so that the rows that it gives are the same on every run
-// and on every instance. That of the rows that a select returns to its caller is refused by the same test, agreed
+// and on every instance. That of the rows that a statement returns is refused by the same test, agreed
 // on 2026-12-28: s4ql is deterministic unless randomness is explicitly desired. No ORDER BY is an order that ties
 // every row. The conditions can complete an order, and rows can tie that show the same: see pins.go, and [tying]
 // for what follows from them.
@@ -21,15 +21,16 @@ import (
 // columns hold, for each table, every column of the primary key, or every column of one constraint of
 // uniqueness or of one unique index of which no column takes NULL, in any place and in either direction.
 // Rows with NULL in a unique column are distinct, so a unique column that takes NULL can tie, and the
-// columns of the key must follow it. The indexes are those of the transaction of the statement, so the
+// columns of the key must follow it, unless a condition of the select lets no NULL pass, as [tying] says. The indexes are those of the transaction of the statement, so the
 // statement is refused once a unique index that it needs is dropped.
 // LIMIT 0 needs an order as any other.
 // A term of an ORDER BY is a column or the alias of a result column: the alias of a plain column counts as
-// that column, and the alias of an expression counts as no column, so an expression never makes an order total,
-// but for the number of a row_number over the rows of the statement; see [resultList.numbersRows].
+// that column, and the alias of an expression counts as no column, so an expression tells no rows apart,
+// but for the number of a row_number over the rows of the statement; see [resultList.numbersRows]. It can still be all that a
+// select shows, as [build.shows] says.
 //
 // [build.keysOf] finds the keys, and [rowKeys.apart] is the rule, which every order that has to be total asks.
-// [build.sequence] applies it for the rows of a select, whether for a LIMIT or for the caller, and [build.tells] for
+// [build.sequence] applies it for the rows of a select, whether for a LIMIT or as those of the statement, and [build.tells] for
 // a scalar subquery, the window of a row_number, a sum of reals, and an INSERT that meets rows. The build checks it once
 // SQLite would have given every error of the statement that comes before its rows, and after s4ql's other
 // refusals of the statement: the types of its values and the argument of its LIMIT; see [build.ordered] and

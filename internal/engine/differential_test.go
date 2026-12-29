@@ -2164,6 +2164,10 @@ func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
 		count("ordered: " + form + ": refused without its index")
 		return ""
 	}
+	if opens(a) {
+		// [openOrder.judge] says whether the order of the rows is open.
+		return ""
+	}
 	if a.err == "not supported" && c.Refusal == "" {
 		return fmt.Sprintf("%q with %#v: the engine refuses it: %v", c.Src, c.Args, a.message)
 	}

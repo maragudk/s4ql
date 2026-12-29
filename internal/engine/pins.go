@@ -33,8 +33,11 @@ import (
 // that lists a REAL, unless the rows of the table that has it are told apart, nor the rows of a body that are told apart
 // by a REAL among the values that it gives.
 //
-// Which of the tied rows a statement reads can still decide whether it fails. Every query with a LIMIT reads forward,
-// as [Query.settles] says, so that it fails on every run or on none.
+// The two rules are all that [build.tells] has, for a scalar subquery, a window, a sum of reals, and an INSERT that meets rows. For
+// the rows of a select, [build.sequence] takes more: the rows of bodies, those with a window function, and what [tying] adds.
+//
+// Which of the tied rows a statement reads can still decide whether it fails. Every query reads in one direction, that of its text and
+// its access, so that it fails on every run or on none.
 
 // pins are the columns that conditions pin, by rule 1. The zero value has none.
 type pins struct {

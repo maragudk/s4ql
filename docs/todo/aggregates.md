@@ -212,7 +212,7 @@ Each form is refused by the name that [`stmt.Refusals`](../../internal/sql/stmt/
 
 ### Known differences of window functions from SQLite
 
-- **The order without `order by`.** For `select k, row_number() over (order by n, k) from p`, SQLite happens to give the rows in the order of the window. s4ql gives them in the order that it drew. The numbers are the same.
+- **The order without `order by`.** For `select k, row_number() over (order by n, k) from p`, SQLite happens to give the rows in the order of the window. s4ql refuses the statement, whose rows [have no order](row-order.md).
 - **A length that random bytes decide.** A row is refused as over the length limit where the bytes of a `randomblob` choose a value, and everything that it is computed from, its conditions too, could be too long. For `nullif(hex(randomblob(k)), '')` with a window function, whose `randomblob` has no literal length, that is every row. Under a `limit`, so is a row where the length of such a `randomblob` is null or less than 1.
 - **A window function outside the select list.** For `select k from p where row_number() over (order by k) = 1`, SQLite gives `misuse of window function row_number()`, and for `count(*) over ()` in a `returning`, `misuse of window function count()`. s4ql refuses both.
 - **The alias of a window function in a subquery.** For `select k, row_number() over (order by k) as rn from p where exists (select rn, bogus from c)`, SQLite gives `misuse of aliased window function rn`. s4ql takes `rn` as a name of the statement around the subquery, which it refuses, and gives `no such column: bogus` before that.

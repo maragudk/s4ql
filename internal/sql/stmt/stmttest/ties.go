@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -246,6 +247,45 @@ type tieLevel struct {
 	where []stmt.Condition
 	list  []tieResult
 	terms []tieTerm
+	// redrawn is whether two of its rows can be equal in every column of what it reads and have other random values.
+	redrawn bool
+}
+
+// callsRandom reports whether a call of randomblob is in v, a part of a select, beside its bodies and its subqueries.
+func callsRandom(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Struct:
+		if e, ok := reflect.TypeAssert[stmt.Expression](v); ok {
+			return e.Random()
+		}
+		for i := range v.NumField() {
+			switch v.Type().Field(i).Name {
+			case "Body", "Subqueries", "Arms":
+				continue
+			}
+			if v.Type().Field(i).IsExported() && callsRandom(v.Field(i)) {
+				return true
+			}
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			if callsRandom(v.Index(i)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// redraws reports whether two equal rows of the items of the select s can have other random values: those of its expressions, or of a
+// subquery that runs for each row.
+func (m tieModel) redraws(s *stmt.Select, items []*tieItem) bool {
+	if !slices.ContainsFunc(items, func(it *tieItem) bool { return it.twice }) {
+		return false
+	}
+	return callsRandom(reflect.ValueOf(*s)) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool {
+		return outside(&q, m.tables) && callsRandom(reflect.ValueOf(q))
+	})
 }
 
 // tieTerm is a term of the ORDER BY: the result column at a place of the list, the column at one of the FROM, or a term of GROUP BY, from 0, each
@@ -887,7 +927,7 @@ func (f *tieFacts) tells(it *tieItem) bool {
 // conditions adds what those of WHERE and of the inner joins say with a side of -1, or those of the ON of the left join of the item at
 // side. There a row without a match has NULL in the columns of the item, so they say nothing but for one row of what is before it.
 func (f *tieFacts) conditions(cs []stmt.Condition, side int) error {
-	if side >= 0 && !f.toldBefore(side) {
+	if side >= 0 && (!f.toldBefore(side) || f.l.redrawn) {
 		return nil
 	}
 	inside := func(at int) bool {
@@ -1030,6 +1070,7 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 			}
 		}
 	}
+	l.redrawn = m.redraws(s, l.items)
 	f, err := m.facts(l, places)
 	if err != nil {
 		return false, err
@@ -1096,7 +1137,7 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 	minus := !m.keys && !m.signless && slices.ContainsFunc(l.items, func(it *tieItem) bool {
 		return it.twice && slices.ContainsFunc(it.columns, func(c tieColumn) bool { return c.kind&tieMinus != 0 })
 	})
-	if f.toldBefore(len(l.items)) && (!numbers || !twice) && !minus {
+	if f.toldBefore(len(l.items)) && (!numbers || !twice) && !l.redrawn && !minus {
 		return false, nil
 	}
 	if m.keys {

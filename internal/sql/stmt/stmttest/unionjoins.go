@@ -62,7 +62,7 @@ func unionJoinsOf(s stmt.Statement, columnsOf func(name string) (string, []Table
 
 type unionJoins struct {
 	columnsOf func(name string) (string, []TableColumn)
-	refusals []string
+	refusals  []string
 	// keys are the messages of [ZeroKeyRefusals].
 	keys []string
 }

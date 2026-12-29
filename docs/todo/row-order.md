@@ -6,7 +6,7 @@ A `select` that can give more than one row is refused unless its rows have one o
 
 The rule is about the rows that the caller gets. So it covers a `select` alone and the outermost one of a compound or of common table expressions, and not a subquery, a common table expression, or a subquery in `from`. These need an order for [a `limit`](limit-order.md) alone, and an `order by` in one of them earns the statement nothing.
 
-`build.sequence` in `internal/engine/sequence.go` decides, for this rule and for a `limit`, by the text and the schema. It takes any two rows that tie in the `order by`, where none counts as an empty one, and asks what must be the same in both. It starts with the columns that the `order by` names and those that `=` or `is null` pins, and goes on until nothing more follows:
+`build.sequence` in `internal/engine/sequence.go` decides, for this rule and for a `limit`, by the text and the schema. It takes any two rows that tie in the `order by`, where none counts as an empty one, and asks what must be the same in both. It starts with the columns that the `order by` names and those that `=` pins to one value, and goes on until nothing more follows:
 
 - **A key tells the row.** Two rows with equal values in the primary key, in a `unique` set, or in what tells the rows of a body apart are one row, and equal in all its columns.
 - **`=` carries equality.** If the two are equal in `x`, and `x = y` stands alone or under `and` in `where` or in the `on` of an inner join, they are equal in `y`.
@@ -85,9 +85,9 @@ The holes that this search and the generated checks found in the test of the rul
 
 ## What the draw left behind
 
-- **Gone:** the direction of a plain read and of tied rows, the scan that reversed a part of a key (`IndexScan.ReverseFrom` and `ReverseTo`), and the models, planted bugs, and floors that existed for them.
-- **`returning` still draws its direction,** and the checks compare its rows as before. Its rows are the only ones with `order by random()` that the checks sort before they compare.
+- **Gone:** the direction of a plain read and of tied rows, the scan that reversed a part of a key (`IndexScan.ReverseFrom` and `ReverseTo`), and the models, planted bugs, and floors that existed for them. `unionReadAhead`, `joinedTurned`, and `nestedKeysMerged` went too: with every order total, a `select` no longer shows them.
+- **`returning` still draws its direction,** and the checks compare its rows as before. Its rows and those of `order by random()` are the only ones that the checks sort before they compare.
 - **The rules that follow SQLite's order stay:** through ordered bodies, for the zero that a group shows, and for `insert ... select`.
 - **A forced direction of the tests stays** (`engine.Path`). Every generated `select` runs again with each scan turned, and must give the same rows in the same order: an answer that depends on the direction is a hole in the rule.
 - **The models still hold a list of possible outcomes,** which has one entry now.
-- **A `row_number()` over a `union all`** can count `0.0` before `-0.0` or after it, as SQLite's plan reads them. Its own test, which this step did not change, takes the two as equal. The search below found it, and it goes with the pair of zeros.
+- **A `row_number()` over a `union all`** can count `0.0` before `-0.0` or after it, as SQLite's plan reads them. Its own test, which this step did not change, takes the two as equal. The search above found it, and it goes with the pair of zeros.

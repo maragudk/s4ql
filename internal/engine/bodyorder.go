@@ -44,13 +44,13 @@ func (l *level) arrives(d *distinct) bool {
 }
 
 // settled reports whether the order of the rows of the level can decide more than the order of the rows of the statement: for a LIMIT
-// of its own, for a level around it, as [Query.settles] says, or for another place of the text that reads a shared body.
+// of its own, for a level around it, as [Query.settles] says, or for another place of the text that reads a shared body, this one or one around it.
 func (l *level) settled() bool {
 	if _, _, limited := l.query.settles(); limited || l.held() {
 		return true
 	}
 	for in := l.around; in != nil; in = in.around {
-		if settles, numbers, limited := in.query.settles(); settles || limited || numbers && in.query.repeats() {
+		if settles, numbers, limited := in.query.settles(); settles || limited || in.held() || numbers && in.query.repeats() {
 			return true
 		}
 	}

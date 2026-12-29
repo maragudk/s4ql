@@ -715,7 +715,6 @@ var plantable = map[string]func(b *bugs){
 	"nestedScalarOrder":     func(b *bugs) { b.nestedScalarOrder = true },
 	"nestedBranchEarly":     func(b *bugs) { b.nestedBranchEarly = true },
 	"nestedNotGoesOn":       func(b *bugs) { b.nestedNotGoesOn = true },
-	"nestedKeysMerged":      func(b *bugs) { b.nestedKeysMerged = true },
 	"nestedSpellings":       func(b *bugs) { b.nestedSpellings = true },
 	"nestedOrderDropped":    func(b *bugs) { b.nestedOrderDropped = true },
 	"nestedAscending":       func(b *bugs) { b.nestedAscending = true },

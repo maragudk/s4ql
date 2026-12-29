@@ -1055,8 +1055,6 @@ type nestedBugs struct {
 	nestedBranchEarly bool
 	// nestedNotGoesOn goes on past a NOT EXISTS after a name that is missing.
 	nestedNotGoesOn bool
-	// nestedKeysMerged takes two tables of one alias for one table, so that a DISTINCT needs the keys of both.
-	nestedKeysMerged bool
 	// nestedSpellings takes one expression of a DISTINCT in two spellings of its columns for two.
 	nestedSpellings bool
 	// nestedOrderDropped drops the ORDER BY of a DISTINCT in a subquery of IN also where it names a column

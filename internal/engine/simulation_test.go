@@ -3063,7 +3063,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		// The cache sorts g while the rank spool keeps one copy
 		// of g as a tie-breaker. An index removes only the sort.
 		const group = "select min(k) from spool_probe group by g order by count(*), g"
-		check("select k from spool_probe order by g", "sorter alone", false)
+		check("select k from spool_probe order by g, k", "sorter alone", false)
 		check(group, "sorter and spool", true)
 		if !exec("create index spool_probe_g on spool_probe(g)") {
 			return !ended
@@ -5734,9 +5734,12 @@ func (r *run) sums(o *oracle, a *attempt) (failure string, done bool) {
 	if a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
 		return "", false
 	}
-	if open, ok := o.opened(r.t, a.src, a.call.Args); ok && (!a.partial || opens(a.answer)) {
-		c := a.call
-		c.Src, c.Query = a.src, a.query
+	c := a.call
+	if c.Src, c.Query = a.src, a.query; c.Args == nil {
+		// The attempt has no call where another generator than that of the profile gave its statement.
+		c.Args = oracleValues(a.args)
+	}
+	if open, ok := o.opened(r.t, a.src, c.Args); ok && (!a.partial || opens(a.answer)) {
 		if failure, done := open.judge(r.t, o, c, a.answer, r.event); done {
 			return failure, true
 		}
@@ -8980,9 +8983,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"pinPaired", defaultWorkload, "default", stmttest.LimitText, tied},
 		// A window function whose order one pinned column makes total draws no direction.
 		{"pinPart", defaultWorkload, "default", stmttest.LimitText, tied},
-		{"pinNullable", defaultWorkload, "default", stmttest.LimitText, tied},
-		{"tiedReal", defaultWorkload, "default", stmttest.LimitText, tied},
-		{"tiedExpression", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinNullable", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
+		{"tiedReal", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
+		{"tiedExpression", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		// The next one refuses a statement whose rows show the same.
 		{"tiedStandIn", defaultWorkload, "default", stmttest.LimitText, []string{`)", and the rules with ""`, `has statement.order.unique "`}},
 		// The bugs of an insert of the rows of a select.
@@ -9111,10 +9114,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"nestedBranchEarly", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives evaluation error (s4ql: division by zero in /", "the engine counts 0 changes, and SQLite "}},
 		// The subquery of the NOT EXISTS can be of a table that is dropped.
 		{"nestedNotGoesOn", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n1/1: no such column: nada", ": the engine gives\n1/1: no such table: "}},
-		{"nestedKeysMerged", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie"}},
 		{"nestedSpellings", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie", "the engine refuses it: s4ql: not supported: ORDER BY "}},
 		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"`}},
-		{"nestedAscending", defaultWorkload, "default", stmttest.Nested, []string{" in order, and SQLite "}},
+		{"nestedAscending", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n", " in order, and SQLite "}},
 		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
 		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost, `: SQLite does not have the row "`}},
 		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
@@ -9387,7 +9389,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"nestedScalarOrder":         " group by q.",
 		"nestedBranchEarly":         " returning k, ",
 		"nestedNotGoesOn":           " not exists (",
-		"nestedKeysMerged":          " as x on x.",
 		"nestedSpellings":           " distinct ",
 		"nestedOrderDropped":        "(select distinct ",
 		"nestedAscending":           " desc",

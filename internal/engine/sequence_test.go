@@ -21,8 +21,8 @@ type openOrder struct {
 	refusal string
 	// random is whether the select asks for a random order.
 	random bool
-	// limited is whether it has a LIMIT, whose refusal has another text, and bodies whether it reads a CTE or a subquery in FROM.
-	limited, bodies bool
+	// limited is whether it has a LIMIT, whose refusal has another text.
+	limited bool
 	// unknown is an error for a select that the model does not hold, all of which s4ql refuses for something else.
 	unknown error
 }
@@ -36,8 +36,7 @@ func (o *oracle) opened(t testing.TB, src string, args []any) (openOrder, bool) 
 	if err != nil || !isSelect || len(args) != s.Parameters() || o.prepare(t, src) != nil {
 		return openOrder{}, false
 	}
-	bodies := sel.Body != nil || slices.ContainsFunc(sel.Joins, func(j stmt.Join) bool { return j.Body != nil })
-	open := openOrder{sel: sel, random: sel.Random, limited: sel.Limited(), bodies: bodies}
+	open := openOrder{sel: sel, random: sel.Random, limited: sel.Limited()}
 	if open.random {
 		return open, true
 	}
@@ -115,8 +114,7 @@ func rowFails(err string) bool {
 // judge the answer got to the select of c, whose order is o. It gives what is wrong, and whether there is nothing else to check: s4ql
 // refuses the select for its order, or it asks for a random one, whose rows are compared with SQLite's as a multiset.
 //
-// The rule of the engine and the model decide alike, but for a select over a body, where the engine can refuse what the model tells
-// apart. There a refusal is counted.
+// The rule of the engine and the model decide alike.
 func (open openOrder) judge(t testing.TB, o *oracle, c stmttest.Call, got answer, count func(kind string)) (failure string, done bool) {
 	t.Helper()
 	fail := func(format string, args ...any) (string, bool) {
@@ -163,9 +161,6 @@ func (open openOrder) judge(t testing.TB, o *oracle, c stmttest.Call, got answer
 			return fail("the engine gives %v in a random order, and SQLite %v", got, want)
 		}
 		count("order: random: " + map[bool]string{true: "ok", false: "fails"}[got.err == ""])
-		return "", true
-	case open.refusal == "" && opens(got) && open.bodies:
-		count("order: open: refused over a body whose rows the model tells apart")
 		return "", true
 	case open.refusal == "" && opens(got):
 		return fail("the engine refuses it (%q), and by the model its rows have one order", got.message)
@@ -289,7 +284,16 @@ func TestEngine_rowOrder(t *testing.T) {
 				"select q.k, u.x from (select k from t) as q join (select a as x from t union all select x from j) as u on u.x = q.k order by q.k, u.x"},
 			refused: [][3]string{{"with q as (select k, a from t) select a, k from q", unordered, "with"}, {"with q as (select k, a from t) select a, k from q order by a", tied, "a"}, {"select k from (select k, a from t order by k limit 4)", unordered, "select"},
 				{"with q as (select k, a, row_number() over (partition by a order by k) as n from t) select k, n from q order by n", tied, "n"}, {"select a, n from (select a, b, count(*) as n from t group by a, b) order by a", tied, "a"},
+				{"select k, hex(randomblob(1)) as r from (select k from t union all select k from t) order by k", tied, "k"}, {"select k, hex(randomblob(1)) as r from (select k from (select k from t union all select k from t) as v where k > 0) as u order by k", tied, "k"},
+				{"select u.k, exists (select 1 from j where j.t = u.k and j.x > length(randomblob(1))) as e from (select k from t union all select k from t) as u order by u.k", tied, "u.k"},
+				{"select distinct u.k, t.k as m from (select k from t union all select k from t) as u left join t on t.k = u.k and t.b > length(randomblob(1)) order by u.k", tied, "u.k"},
 				{"select r from (select r from t union all select z from j) order by r", tied, "r"}, {"select r, 1 as n from (select r from t union all select z from j) order by r limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2"}},
+		},
+		{
+			name: "the columns of a body by their names, whatever they compute",
+			runs: []string{"select x, x * 2 as y from (select a + 1 as x from t) order by x", "select distinct x, x * 2 as y from (select a + 1 as x from t) order by x", "with p as (select k, lower(s) as l, b from t) select l, b from p where l = 'x' order by b",
+				"select s from (select k, s, r * 1.2 as total from t) order by total, s", "select x, x * 2 as y from (select a + 1 as x from t) order by x limit 3", "select q.x, j.z from (select k + 1 as x from t) as q join j on j.y = q.x and j.x = 1 where q.x > 0 order by j.y"},
+			refused: [][3]string{{"select x, y from (select a + 1 as x, r * 2 as y from t) order by x", tied, "x"}, {"select r from (select r, k + 1 as x from t) order by x", tied, "x"}},
 		},
 		{
 			name: "the number of a row in its partition",
@@ -326,6 +330,11 @@ func TestEngine_rowOrder(t *testing.T) {
 		}
 		is.Equal(t, "", i.exec("create table copy (k int primary key, a int) strict, without rowid").err)
 		is.Equal(t, "", i.exec("insert into copy select k, a from t").err)
+	})
+
+	t.Run("should give a body that two places read, one of them for a min, the order of its rows also where it reads another body", func(t *testing.T) {
+		src := "with q as (select x, b, 1 as one from (select distinct b, r as x from t)), g as (select one, min(x) as m from q group by one) select j.x, g.m from q join j on j.x = q.b join g on g.one = j.y order by j.x, j.y, q.x"
+		is.Equal(t, o.run(t, src).String(), i.query(src).String())
 	})
 
 	t.Run("should not take an ORDER BY in a body for that of the statement", func(t *testing.T) {

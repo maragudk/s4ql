@@ -26,7 +26,6 @@ func (p *pair) rowOrder(src string, c call, runs [][]any, got outcome, o runner)
 	if sel.Random {
 		return p.randomOrder(src, c, sel, runs, got, o)
 	}
-	bodies := sel.Body != nil || slices.ContainsFunc(sel.Joins, func(j stmt.Join) bool { return j.Body != nil })
 	for i, r := range got.runs() {
 		if i >= len(runs) {
 			break
@@ -41,8 +40,6 @@ func (p *pair) rowOrder(src string, c call, runs [][]any, got outcome, o runner)
 			return fail("the model of its order fails: %v", err)
 		case err != nil:
 			return "", false
-		case r.opens() && refusal == "" && bodies:
-			p.y.reached("order: open: refused over a body whose rows the model tells apart")
 		case r.opens() && r.err != "s4ql: not supported: "+refusal:
 			return fail("the rule %q", refusal)
 		case !r.opens() && refusal != "" && !sel.Limited() && r.failed == "":
