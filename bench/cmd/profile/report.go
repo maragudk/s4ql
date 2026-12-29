@@ -489,17 +489,18 @@ func writeWaits(w io.Writer, f *facts) error {
 }
 
 func (m *measured) writeAllocs(w io.Writer, workload string, f *facts, ops []string) error {
-	_, _ = fmt.Fprintf(w, "Allocations in Go for one operation, each counted, over %v runs of the operation alone. The suite's own and those of the store and its client are left out of the totals. What SQLite allocates in C is not in here. Go puts objects without pointers of less than 16 bytes together, and a block of them counts once.\n\n", f.Alone)
+	_, _ = fmt.Fprint(w, "Allocations in Go for one operation, each counted, over the runs of the operation alone. The suite's own and those of the store and its client are left out of the totals. What SQLite allocates in C is not in here. Go puts objects without pointers of less than 16 bytes together, and a block of them counts once.\n\n")
 	return table(w, func(w io.Writer) {
-		_, _ = fmt.Fprint(w, "operation\ts4ql objects\tbytes\tSQLite objects\tbytes\t")
+		_, _ = fmt.Fprint(w, "operation\truns\ts4ql objects\tbytes\tSQLite objects\tbytes\t")
 		shown := []string{groupEngine, groupStmt, groupCore, groupBinding, groupOtherS4QL, groupDriver, groupOther, groupHarness, groupStore}
 		for _, g := range shown {
 			_, _ = fmt.Fprintf(w, "%v\t", g)
 		}
 		_, _ = fmt.Fprintln(w, "(objects on s4ql by who asked)\t")
-		n := float64(f.Alone)
 		for _, op := range ops {
-			_, _ = fmt.Fprintf(w, "%v\t", op)
+			runs := f.Alone[workload+"/"+op]
+			n := float64(runs)
+			_, _ = fmt.Fprintf(w, "%v\t%v\t", op, runs)
 			for _, engine := range engines {
 				u := m.allocs[opKey{engine, workload + "/" + op}]
 				if u == nil {
@@ -554,7 +555,7 @@ func (m *measured) writeOperation(w io.Writer, k opKey, count int) error {
 	}
 	_, _ = fmt.Fprintf(w, "%v on s4ql, allocations by site:\n\n", k.Operation)
 	return table(w, func(w io.Writer) {
-		n := float64(m.facts[kindAllocs].Alone)
+		n := float64(m.facts[kindAllocs].Alone[k.Operation])
 		sites := map[string]int64{}
 		for site := range u.own {
 			sites[site] = u.ownObjects[site]

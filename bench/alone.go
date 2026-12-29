@@ -13,12 +13,16 @@ import (
 	"maragu.dev/s4ql/internal/store/s3test"
 )
 
-// Alone runs each operation of the workloads that has a weight by itself, first warm times and then count
-// times, on one engine and then on the other, and compares their answers. It calls around with a function
-// that runs the count operations on one engine and nothing else, for what cannot be told apart in the
-// mixed stream of [Run]: around must call it once. It measures nothing, and reads neither the repetitions
-// nor the labels of o.
-func Alone(ctx context.Context, o Options, warm, count int, around func(engine, operation string, run func() error) error) error {
+// Around a run of one operation by itself on one engine, for [Alone]. It must call run once, which runs
+// the operation up to the number of times that Alone was given, until enough is true after one, and gives
+// how often it ran. On the second engine, run does not ask enough, and runs as often as on the first.
+type Around func(engine, operation string, run func(enough func() bool) (int, error)) error
+
+// Alone runs each operation of the workloads that has a weight by itself, first warm times and then up to
+// count times, on one engine and then on the other, and compares their answers. It leaves the second part
+// to around, for what cannot be told apart in the mixed stream of [Run]. It measures nothing, and reads
+// neither the repetitions nor the labels of o.
+func Alone(ctx context.Context, o Options, warm, count int, around Around) error {
 	o.Clock = func() time.Duration { return 0 }
 	if o.Progress == nil {
 		o.Progress = io.Discard
@@ -35,7 +39,7 @@ func Alone(ctx context.Context, o Options, warm, count int, around func(engine, 
 	return nil
 }
 
-func (o Options) alone(ctx context.Context, p plan, warm, count int, around func(engine, operation string, run func() error) error) (err error) {
+func (o Options) alone(ctx context.Context, p plan, warm, count int, around Around) (err error) {
 	dir, err := os.MkdirTemp(o.Dir, "s4ql-bench-")
 	if err != nil {
 		return err
@@ -61,25 +65,37 @@ func (o Options) alone(ctx context.Context, p plan, warm, count int, around func
 					continue
 				}
 				name := p.workload.name + "/" + op.name
-				_, _ = fmt.Fprintf(o.Progress, "%v: %v times alone\n", name, count)
+				_, _ = fmt.Fprintf(o.Progress, "%v: up to %v times alone\n", name, count)
 				tasks, err := stream(r, g, []operation{op}, warm+count)
 				if err != nil {
 					return err
 				}
 				for _, s := range []*session{a, b} {
-					run := func(tasks []drawn) error {
+					run := func(tasks []drawn, enough func() bool) (int, error) {
 						for i, t := range tasks {
 							var cost spent
 							if err := errors.Join(ctx.Err(), t.task(withSpent(context.WithoutCancel(ctx), &cost), s)); err != nil {
-								return fmt.Errorf("%v, number %v: %w", name, i+1, err)
+								return i, fmt.Errorf("%v, number %v: %w", name, i+1, err)
+							}
+							if enough() {
+								return i + 1, nil
 							}
 						}
-						return nil
+						return len(tasks), nil
 					}
-					if err := run(tasks[:warm]); err != nil {
+					never := func() bool { return false }
+					if _, err := run(tasks[:warm], never); err != nil {
 						return err
 					}
-					if err := around(s.name, name, func() error { return run(tasks[warm:]) }); err != nil {
+					err := around(s.name, name, func(enough func() bool) (int, error) {
+						if s == b {
+							enough = never
+						}
+						n, err := run(tasks[warm:], enough)
+						tasks = tasks[:warm+n]
+						return n, err
+					})
+					if err != nil {
 						return err
 					}
 				}

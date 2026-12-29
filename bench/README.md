@@ -120,7 +120,7 @@ For each workload, three kinds of profile are taken, each in a process of its ow
 
 - **`cpu`** is Go's CPU profile of the repetitions, at 500 samples for each second of CPU time, with the labels `engine` and `operation`, and both in `run`. The frames of SQLite's C are in it, between those of Go: `cmd/profile` gives Go a function that walks the frame pointers of C ([native_linux.go](cmd/profile/native_linux.go)), and SQLite is built with them, with the optimisation of a usual build. A sample that was taken in a call of the system has the frame `[kernel]` below it. What the kernel does there it does not say; `perf` does, but it has neither the labels nor the frames of Go above those of C.
 - **`wait`** is an execution trace of 2,000 operations. From it comes how much of the wall time of an operation some goroutine of it ran Go, was in C, could have run, or waited. The calls of C to the file system are counted and timed on the way.
-- **`allocs`** counts every allocation in Go of 200 runs of each operation by itself.
+- **`allocs`** counts every allocation in Go of up to 200 runs of each operation by itself.
 
 The results are a `.pprof` for `cpu` and for `allocs`, a `.trace`, a `.json` with the facts of each run, and one summary for each workload, whose name has the date, the commit, and the scale. A summary kept for a note goes into `bench/results`; the other files stay out of the repository. To look further, such as at one operation:
 
@@ -131,10 +131,12 @@ go tool trace cloakroom-wait.trace
 
 What to know when reading one:
 
-- **The databases are on the disk of Docker's virtual machine,** on a volume with the file system ext4, and not in a directory of macOS, whose files are many times slower from a container. A write of 4 KiB with an `fsync` takes about SYNCLINUX there and about SYNCMAC on the disk of the Mac, so the wall time of a write is not that of the suite on macOS. Each summary has the time that it measured.
+- **The databases are on the disk of Docker's virtual machine,** on a volume with the file system ext4, and not in a directory of macOS, whose files are many times slower from a container. A write of 4 KiB with an `fsync` took 60 to 310 µs there and 18 µs on the disk of the Mac, both under load, so the wall time of a write is not that of the suite on macOS. Each summary has the time that it measured.
 - **The store is a group of its own,** `store CPU`, and is in no share, as the suite leaves its requests out of its times.
-- **The collector in the background belongs to no operation,** since Go gives its goroutines no labels. A summary has its sum. What an operation pays itself, the assists and the sweeping, is in the group `collector`.
-- **The execution trace adds to every call of C,** about as much again as the call costs, so an operation takes longer in its table than under the suite.
+- **What Go does in the background belongs to no operation.** The collector's marking, and a thread that looks for work after a goroutine has parked, carry no labels. The column `process` has the CPU time that the system counted for the whole process during the operation, and the table "Outside the operations" has the rest by what ran. What an operation pays itself, the assists and the sweeping, is in the group `collector`.
+- **Neither the warm-up nor the copies of the databases are in an operation's figures,** but they are in the raw `.pprof`, without labels.
+- **The execution trace adds to every call of C and to every hand-over,** so an operation takes longer in its table than under the suite, and the shares there are rough.
+- **An allocation of less than 16 bytes without a pointer can go uncounted,** since Go puts several into one block. The objects are therefore a lower bound.
 - **`go run ./cmd/profile run -out <directory>` in `bench` works on macOS too,** without the frames of C and the counts of the file calls.
 
 ## Comparing two results

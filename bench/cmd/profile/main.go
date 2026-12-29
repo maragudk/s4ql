@@ -22,6 +22,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/metrics"
 	"runtime/pprof"
 	rtrace "runtime/trace"
 	"strings"
@@ -88,8 +89,8 @@ type facts struct {
 	Whole ns           `json:"whole_cpu_ns,omitzero"`
 	// Waits by operation, and the calls of C to the file system, of the wait run.
 	Waits []waits `json:"waits,omitempty"`
-	// Alone is how often each operation ran for the profile of the allocations.
-	Alone int `json:"alone,omitzero"`
+	// Alone is how often each operation ran for the profile of the allocations, by its name.
+	Alone map[string]int `json:"alone,omitempty"`
 }
 
 // processCPU is the CPU time of the process in all runs of an operation on an engine. It has what a
@@ -126,7 +127,7 @@ func run(ctx context.Context, args []string, w io.Writer) error {
 	flags.StringVar(&o.Dir, "dir", "", "the directory for the databases, on the disk to measure")
 	kindList := flags.String("kinds", strings.Join(kinds, ","), "the kinds of profile to take")
 	rate := flags.Int("rate", 500, "the samples of the CPU profile for each second of CPU time")
-	alone := flags.Int("alone", 200, "how often each operation runs for the profile of the allocations")
+	alone := flags.Int("alone", 200, "how often each operation runs, at most, for the profile of the allocations")
 	waitOperations := flags.Int("wait-operations", 2000, "the number of operations of each workload in the execution trace")
 	out := flags.String("out", "", "the directory for the profiles, which must exist")
 	commit := flags.String("commit", "unknown", "the commit to name")
@@ -372,7 +373,12 @@ func takeWait(ctx context.Context, o bench.Options, path string, f *facts) error
 func takeAllocs(ctx context.Context, o bench.Options, count int, path string, f *facts) error {
 	// A profile of every allocation makes one take many times as long, so the load goes without.
 	runtime.MemProfileRate = 0
-	f.Alone = count
+	f.Alone = map[string]int{}
+	objects := []metrics.Sample{{Name: "/gc/heap/allocs:objects"}}
+	allocated := func() uint64 {
+		metrics.Read(objects)
+		return objects[0].Value.Uint64()
+	}
 	snapshot := func() (*profile.Profile, error) {
 		// The profile holds what was allocated before the last collection but one.
 		runtime.GC()
@@ -384,13 +390,15 @@ func takeAllocs(ctx context.Context, o bench.Options, count int, path string, f 
 		return profile.Parse(&raw)
 	}
 	var all []*profile.Profile
-	err := bench.Alone(ctx, o, 100, count, func(engine, operation string, run func() error) error {
+	err := bench.Alone(ctx, o, 100, count, func(engine, operation string, run func(func() bool) (int, error)) error {
 		before, err := snapshot()
 		if err != nil {
 			return err
 		}
+		// The few runs of an operation that allocates for each row of a large table are alike.
+		limit := allocated() + 20_000_000
 		runtime.MemProfileRate = 1
-		err = run()
+		f.Alone[operation], err = run(func() bool { return allocated() > limit })
 		runtime.MemProfileRate = 0
 		if err != nil {
 			return err
