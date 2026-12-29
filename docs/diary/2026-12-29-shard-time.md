@@ -36,4 +36,53 @@ The shards of the engine ran into the limits of `go test` as profiles and plante
 
 **Inferred intent:** A failing check should mean a fault in s4ql, and not a slow runner or one feature more.
 
-@@REST@@
+### What I did
+
+I read the logs of the last six runs of CI on pull requests (52348341305, 52381692941, 52406882426, 52410944192, 52438042673, and 52445428526) into a table of each job and each `go test`. `test-engine` had reached its limit of 1,200 s, `crosscheck-drivercheck` came to 1,167, `asan-engine` to 1,141, `asan-drivercheck` to 998, `test-core` to 863, `sql-engine` to 778, and `browser-test` to 436 of its 480. The runners differ by about 1.45 times on the same work.
+
+Each package with long tests now has its costs in `/internal/<package>/testdata/costs.tsv`: the seconds of each planted bug, profile, and test, in a column per kind of run. `/internal/testshard` gives the subtests out by them, the heaviest first, and `/internal/testshard/shardtest` is the command that a job of CI runs, with the list of the jobs, the estimate of their longest `go test`, and the reading of the times from the logs of a run. The groups in the Makefile that were written by hand are gone.
+
+The planted bugs of a shard run in parallel in CI. For the nights and for `Premerge`, the seeds of one bug run in parallel too (`testshard.Seeds`), and a share is weighed by what its bugs took. A shard that sees a part of the profiles saves what it reached, and the job `reached` checks the sums over all shards (`stmttest.SaveRuns` and `stmttest.MergedRuns`).
+
+During the work, the lead added the nightly to the task, since its shard 26 had run out of time. I read the times of that night into the column `night`, took those of the shard that was cut from the lead's triage, and added a check that no shard of the nightly takes more than half of its limit on a slow runner. The engine has 40 shards there and the core 5.
+
+Then I merged #454, which gave each profile a file of counts of its own. No draw changed on this branch, so I took its files as they are, and only my reading of the shards' sums had to follow its new form.
+
+### Why
+
+The shards were made by the number of bugs and by lists written by hand, and neither knows that one bug takes 200 times as long as another. A limit was reached each time a few profiles were added, and each time someone moved a test by hand.
+
+### What worked
+
+Running the bugs of a shard on all four cores gave the most: the run takes fewer runner-minutes although only one test left it. Comparing what each shard took with what the costs said, after each run, found the first two faults below, which no test had shown.
+
+### What didn't work
+
+- The first measured run with costs, 52455631876, had `asan-engine (10)` at 633 s where 78 were expected. The time that `go test` gives for a test leaves out the time in which it waits for its parallel subtests, so `TestDifferential`, which ran whole there, had a cost of almost nothing. `wholes` in `/internal/testshard/shardtest/job.go` adds the subtests up now.
+- Run 52463876188 had `asan-engine (5)` at 919 s where 353 were expected. `forwardOneLevel` took 559 of them on one core, and started late. It had taken 33 s before #453 changed the draws of its profile, and 70 seeds since, and I had averaged runs from both sides of that change. A bug runs its later seeds in parallel now (`testshard.Ahead`), and the costs come from runs after the change.
+- Run 52476482851 had `asan-engine (1)` at 655 s, over half of the limit, with the same bug in it: run in parallel beside others, it took 1,197 s of the cores where the costs still said 641. The costs now come from the three runs since then, and the job has a shard more.
+- In the first split, `TestConn` ran in two shards, because the packages `engine` and `engine_test` each have a test of the name.
+- `go test ./internal/sql/stmt/stmttest -run 'TestMergedRuns/should_give_what'` failed with `S4QL_REACHED_SAVE: -test.run TestMergedRuns/should_give_what may leave a sequence out`: my check of a filter counted the slash of the test's own name.
+- A loop in a scratch test had its bound move with the loop and never ended. I stopped it after two minutes.
+
+### What I learned
+
+- An average over runs is only as good as the draws are the same. After a change of a profile, the costs have to come from later runs.
+- A bug's time says nothing about how long a shard takes if the bug starts last. What bounds a shard is that no single piece of work is long.
+- What a pull request's run takes depends on what else runs: the wall time of a run that shares the 60 runners says little.
+
+### What was tricky
+
+The nightly wrote 2,000 s for bugs of `bodychains` for which `Premerge` had written 680. In the nightly, a bug's time includes the clean runs of the seeds that it finds first, and four heavy bugs shared the cores. I took the higher numbers, and later those of `Premerge` run 52470827965 for the bugs that it ran.
+
+The review ran in two rounds. In the first, Claude (Opus) found eleven minor points, and OpenAI (gpt-6.3-astra, xhigh, through codex) eleven, of which the serious ones were that a filter could save a sum that lacks sequences, and that `MergedRuns` took the way of a shard if `S4QL_TEST_SHARD` was set. In the second, over the changes since, both found that the check of a filter broke the tests of its own package, and Claude found that `browser-test` cannot have more than seven shards, as `TestSimulation` of the core has seven workloads. `TestJobs` checks that now. OpenAI also found that sharding `TestDifferential` under the race detector and the sanitizer drops the check of eleven outcomes over all profiles. I left that, since the full run requires them of ten times the sequences. I also left its point that a `-skip` in `GOFLAGS` could hide sequences, since no job sets that.
+
+### What warrants review
+
+- `/internal/testshard/shardtest/job.go`: `jobs`, `parts`, and `estimate`. `TestJobs` checks that each test is in one shard, that the matrix in `/.github/workflows/ci.yml` has as many shards, and that each shard has a subtest of each test that it shares out.
+- `/internal/engine/simulation_test.go`, `TestSimulation_plantedBugs`: the seeds are judged in their order, whether they ran alone, in parallel in CI, or at night.
+- The table in `/docs/todo/ci.md`, from the logs of the runs that it names.
+
+### Future work
+
+The first night should say whether the shards of the nightly take what the estimate says. `make test-costs RUNS=<that night>` then replaces the numbers that came from the last night of the old split.
