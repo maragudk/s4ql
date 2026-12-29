@@ -3469,23 +3469,23 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `nestedSpellings` | 489 of 1,000, 397 of them by its own violation, "the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie" (on 2026-12-29) | none, a bug of names in subqueries | 0 |
 | `nestedOrderDropped` | 370 of 1,000, each by its own violation, "the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"" | none, a bug of names in subqueries | 0 |
 | `nestedAscending` | 205 of 1,000, each by its own violation, "in order, and SQLite" | none, a bug of names in subqueries | 0 |
-| `conditionsTurned` | 389 of 1,000, 274 of them by its own violation, ", which no operator of the text has for a row that SQLite reaches;" | none, a bug of two features in one statement | 0 |
-| `conditionsAll` | 259 of 1,000, each by its own violation, ", which no operator of the text has for a row that SQLite reaches;" | none, a bug of two features in one statement | 0 |
-| `tooLongIsFalse` | 337 of 1,000, 155 of them by its own violation, ", and a value of the text has the error" | none, a bug of two features in one statement | 0 |
-| `failedRowGiven` | 386 of 1,000, 354 of them by its own violation, "before its error, and SQLite no row like that" | none, a bug of two features in one statement | 0 |
-| `longDropsLast` | 347 of 1,000, 328 of them by its own violation, ", and SQLite" | none, a bug of two features in one statement | 0 |
-| `divisionOverflows` | 501 of 1,000, each by its own violation, ", which no operator of the text has for a row that SQLite reaches;" | none, a bug of two features in one statement | 0 |
-| `failureEnds` | 639 of 1,000, 564 of them by its own violation, ", and SQLite" | none, a bug of two features in one statement | 0 |
+| `conditionsTurned` | 382 of 1,000, 281 of them by its own violation, ", which no operator of the text has for a row that SQLite reaches;" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
+| `conditionsAll` | 261 of 1,000, 260 of them by its own violation, ", which no operator of the text has for a row that SQLite reaches;" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
+| `tooLongIsFalse` | 316 of 1,000, 140 of them by its own violation, ", and a value of the text has the error" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
+| `failedRowGiven` | 343 of 1,000, 309 of them by its own violation, "before its error, and SQLite no row like that" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
+| `longDropsLast` | 332 of 1,000, 310 of them by its own violation, ", and SQLite" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
+| `divisionOverflows` | 465 of 1,000, each by its own violation, ", which no operator of the text has for a row that SQLite reaches;" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
+| `failureEnds` | 612 of 1,000, 537 of them by its own violation, ", and SQLite" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
 | `refusalShifted` | 897 of 1,000, 831 of them by its own violation, ": the engine refuses it with" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
-| `groupRepeatedOnce` | 153 of 1,000, each by its own violation, ", and SQLite's record of a row has the value of two names twice:" | none, a bug of two features in one statement | 0 |
+| `groupRepeatedOnce` | 136 of 1,000, each by its own violation, ", and SQLite's record of a row has the value of two names twice:" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
 | `carriedItemsLost` | 215 of 1,000, 64 of them by its own violation, ", and a value of the text has the error" | none, a bug of two features in one statement | 0 |
 | `differenceUnsigned` | 28 of 1,000, each by its own violation, ", and SQLite" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
-| `differenceSigned` | 320 of 1,000, each by its own violation, ": the engine refuses it with" | none, a bug of two features in one statement | 0 |
-| `callsTaken` | 84 of 1,000, 71 of them by its own violation, ", and SQLite fails on every path:" | none, a bug of two features in one statement | 0 |
-| `callsRefused` | 283 of 1,000, each by its own violation, ": the engine refuses it with" | none, a bug of two features in one statement | 0 |
+| `differenceSigned` | 170 of 1,000, each by its own violation, ": the engine refuses it with" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
+| `callsTaken` | 83 of 1,000, 69 of them by its own violation, ", and SQLite fails on every path:" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
+| `callsRefused` | 254 of 1,000, each by its own violation, ": the engine refuses it with" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
 | `unionsJoined` | 240 of 1,000, each by its own violation, ", and SQLite" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
 | `unionsJoinedUnsigned` | 179 of 1,000, each by its own violation, ": the engine refuses it with" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
-| `keepTooBig` | 47 of 1,000, 46 of them by its own violation, "the replay of the log holds" | none, a bug of two features in one statement | 0 |
+| `keepTooBig` | 48 of 1,000, 46 of them by its own violation, "the replay of the log holds" (on 2026-12-29) | none, a bug of two features in one statement | 0 |
 | `keysForgotten` | 981 of 1,000, 978 of them by its own violation, "the replay of the log holds" | none, a bug of foreign keys | 0 |
 | `dropKept` | 126 of 1,000, 87 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
 | `dropForgotten` | 893 of 1,000, 606 of them by its own violation, "the log is broken: it adds the column" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
