@@ -37,18 +37,18 @@ Percent of the same CPU time on s4ql, by the stage of the statement that it was 
 
                   find  move  hang  hand-back
        new stack   0.1     .     .        0.1
-       hand-over  53.6  59.9  61.6       60.4
+       hand-over  53.6  59.8  61.6       60.3
            begin  15.6   2.6   2.9        2.1
    end of a read   5.9     .     .          .
    names, access   0.6   0.1   0.1        0.1
        rows read  23.9   8.6     .        8.1
-    rows written     .   0.5   0.4        0.2
+    rows written     .   0.5   0.4        0.3
    commit object     .   0.3   0.3        0.7
     cache commit     .  25.4  28.8       23.4
       checkpoint     .   1.7   4.8        4.3
-  rest of commit     .   0.3   0.5        0.3
+  rest of commit     .   0.4   0.6        0.3
        telemetry     .     .   0.1        0.1
-          engine     .   0.1   0.1        0.1
+          engine     .   0.0   0.1        0.1
           driver     .   0.0     .          .
     database/sql   0.1   0.0     .          .
             rest   0.1   0.6   0.4        0.3

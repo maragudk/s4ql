@@ -20,7 +20,8 @@ import (
 
 // shareOf each operation on an engine that some functions are, with all that they called. Each column is a
 // name and an expression for the functions, such as read=^core.readRow$, against their names without the
-// directories of the package. A sample counts once for a column, however many of the functions are on its
+// directories of the package. After a "<", a second expression names a caller that one of them must have, at
+// any distance: ^fmt.Sprint$<^core\. is what the core has printed. A sample counts once for a column, however many of the functions are on its
 // stack, so that the columns overlap where one function calls another. The store is left out.
 func shareOf(args []string, w io.Writer) error {
 	flags := flag.NewFlagSet("share", flag.ContinueOnError)
@@ -36,14 +37,22 @@ func shareOf(args []string, w io.Writer) error {
 		return errors.New("usage: profile share -out <directory> [-kind cpu|allocs] [-engine s4ql|SQLite] <name>=<functions> and more")
 	}
 	var names []string
-	var functions []*regexp.Regexp
+	var functions, callers []*regexp.Regexp
 	for _, arg := range flags.Args() {
 		name, expression, _ := strings.Cut(arg, "=")
-		re, err := regexp.Compile(cmp.Or(expression, name))
+		function, caller, _ := strings.Cut(cmp.Or(expression, name), "<")
+		re, err := regexp.Compile(function)
 		if err != nil {
 			return err
 		}
-		names, functions = append(names, name), append(functions, re)
+		by, err := regexp.Compile(caller)
+		if err != nil {
+			return err
+		}
+		if caller == "" {
+			by = nil
+		}
+		names, functions, callers = append(names, name), append(functions, re), append(callers, by)
 	}
 
 	rows := [][]string{append([]string{""}, names...)}
@@ -70,7 +79,8 @@ func shareOf(args []string, w io.Writer) error {
 				parts[operation] = make([]int64, len(functions))
 			}
 			for j, re := range functions {
-				if slices.ContainsFunc(frames, func(f frame) bool { return re.MatchString(short(f.function)) }) {
+				at := slices.IndexFunc(frames, func(f frame) bool { return re.MatchString(short(f.function)) })
+				if at >= 0 && (callers[j] == nil || slices.ContainsFunc(frames[at+1:], func(f frame) bool { return callers[j].MatchString(short(f.function)) })) {
 					parts[operation][j] += s.Value[i]
 				}
 			}

@@ -50,6 +50,11 @@ func TestShareOf(t *testing.T) {
 		is.Equal(t, "names allocate cloakroom/find 30.0 30.0 cloakroom/move . .", run("names=^engine.build", "allocate=mallocgc$"))
 	})
 
+	t.Run("should count a function only below a caller where one is given", func(t *testing.T) {
+		is.Equal(t, "names all cloakroom/find 30.0 100.0 cloakroom/move . 100.0", run("names=mallocgc$|rows$<^engine.buildQuery$", "all=."))
+		is.Equal(t, "names all cloakroom/find . 100.0 cloakroom/move . 100.0", run("names=buildQuery$<^engine.buildQuery$", "all=."))
+	})
+
 	t.Run("should leave out the operations below the least share", func(t *testing.T) {
 		is.Equal(t, "names cloakroom/find 30.0", run("-least", "5", "names=^engine.build"))
 	})
@@ -64,6 +69,7 @@ func TestShareOf(t *testing.T) {
 			{"-out", dir, "-kind", "wait", "a"},
 			{"-out", dir, "-engine", "a", "a"},
 			{"-out", dir, "a=("},
+			{"-out", dir, "a=b<("},
 			{"-out", t.TempDir(), "a"},
 		} {
 			is.True(t, start(t.Context(), append([]string{"share"}, args...), io.Discard) != nil, strings.Join(args, " "))

@@ -125,10 +125,12 @@ For each workload, three kinds of profile are taken, each in a process of its ow
 The results are a `.pprof` for `cpu` and for `allocs`, a `.trace`, a `.json` with the facts of each run, and one summary for each workload, whose name has the date, the commit, and the scale. A summary kept for a note goes into `bench/results`; the other files stay out of the repository. To look further, such as at one operation, or at the share of some functions in every operation:
 
 ```sh
-(cd bench && go run ./cmd/profile share -out <directory> 'names=^engine.buildQuery$' 'pages=^pread64$')
+(cd bench && go run ./cmd/profile share -out <directory> 'names=^engine.buildQuery$' 'pages=^pread64$' 'text=^fmt.Sprint<^core\.')
 go tool pprof -top -cum -tagfocus 'run=s4ql cloakroom/find' cloakroom-cpu.pprof
 go tool trace cloakroom-wait.trace
 ```
+
+In `share`, a second expression after a `<` names a caller that the function must have.
 
 What to know when reading one:
 

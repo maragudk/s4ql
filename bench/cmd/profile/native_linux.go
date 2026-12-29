@@ -53,7 +53,8 @@ static uintptr_t s4ql_profile_unsigned(uintptr_t pc) {
 // It runs in the handler of the signal, so it calls nothing but the system. It reads the stack through
 // the system too: a function of libc without a frame pointer can leave anything in the register, and a
 // bad address then is an error and no fault. libc is built without frame pointers, so a leaf of libc
-// lacks its caller in the walk, and the link register of arm64 gives it. A return address of arm64 can be
+// lacks its caller in the walk, and the link register of arm64 gives it, or the top of the stack of amd64.
+// A return address of arm64 can be
 // signed, in the bits above those of an address.
 static void s4ql_profile_traceback(void *p) {
 	struct s4ql_profile_arg *arg = p;
@@ -70,6 +71,10 @@ static void s4ql_profile_traceback(void *p) {
 	uintptr_t pc = uc->uc_mcontext.pc, fp = uc->uc_mcontext.regs[29], lr = s4ql_profile_unsigned(uc->uc_mcontext.regs[30]);
 #else
 	uintptr_t pc = uc->uc_mcontext.gregs[REG_RIP], fp = uc->uc_mcontext.gregs[REG_RBP], lr = 0;
+	struct iovec top = {&lr, sizeof(lr)}, stack = {(void *)uc->uc_mcontext.gregs[REG_RSP], sizeof(lr)};
+	if (syscall(SYS_process_vm_readv, syscall(SYS_getpid), &top, 1, &stack, 1, 0) != sizeof(lr)) {
+		lr = 0;
+	}
 #endif
 	if (s4ql_profile_is_go(pc)) {
 		return;
