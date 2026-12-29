@@ -4,7 +4,7 @@ A `select` that can give more than one row is refused unless its rows have one o
 
 ## What it takes
 
-The rule is about the rows that the caller gets. So it covers a `select` alone and the outermost one of a compound or of common table expressions, and not a subquery, a common table expression, or a subquery in `from`. These need an order for [a `limit`](limit-order.md) alone, and an `order by` in one of them earns the statement nothing.
+The rule is about the rows that the statement returns. So it covers a `select` alone and the outermost one of a compound or of common table expressions, and not a subquery, a common table expression, or a subquery in `from`. These need an order for [a `limit`](limit-order.md) alone, and an `order by` in one of them earns the statement nothing.
 
 `build.sequence` in `internal/engine/sequence.go` decides, for this rule and for a `limit`, by the text and the schema. It takes any two rows that tie in the `order by`, where none counts as an empty one, and asks what must be the same in both. It starts with the columns that the `order by` names and those that `=` pins to one value, and goes on until nothing more follows:
 
@@ -13,6 +13,8 @@ The rule is about the rows that the caller gets. So it covers a `select` alone a
 - **`on` of a left join carries it too,** from tables before the right one to a column of it, once the rows before it are told.
 
 The rows are in one order if the two are then one row of every table, or show the same. That holds as well for the groups of a `group by`, for the rows of a `distinct`, and for a `row_number()` with the terms of its `partition by`.
+
+The rows of a body are judged by the columns that the text of the body names, whatever computes them and however the engine reads it: `select x, x * 2 as y from (select a + 1 as x from t) order by x` runs.
 
 **`order by random()`** is the one way to ask for no order. It is the only term, on a statement that is no compound. The engine gives each row a random integer of the host and sorts by it, so in the simulation the order follows from the seed. A `limit` takes the first of the rows so sorted, and every row is computed before it.
 
@@ -77,11 +79,13 @@ The commonest forms that stay refused although they may have one order:
 
 These have no order that s4ql takes, but for a random one: a compound, a `distinct`, or a `group by` over values of several types, and `union all` with a `real` that can be `-0.0` as a returned column. The last is new for a `limit` too: `0.0` and `-0.0` tie and are two values, and two plans of SQLite's gave them in two orders. `select z from (select r as z from t union all select 0.0) order by z limit 1` ran before. This goes when [a computed pair of zeros](oracle.md) fails by the data.
 
+A row that a `union all` gives twice is one row for this rule, but two draws of `randomblob`. So a `select` over such a body that calls `randomblob`, in its list, in a condition, or in a subquery that runs for each row, is refused unless its columns show the same: `select k, hex(randomblob(1)) from (select k from t union all select k from t) order by k`.
+
 ## The search against SQLite
 
 500,000 random statements over 500 databases of three tables, whose rows repeat values, NULL, and both zeros, not committed: joins of up to three, bodies, groups, `distinct`, windows, and compounds, each with an `order by` that names a key most of the time. 322,545 ran, and gave SQLite's rows in SQLite's order, to the bit. SQLite then ran each that gave more than one row under seven other plans, 1,158,731 runs in all: `indexed by` and `not indexed` for each table, `cross join`, `reverse_unordered_selects`, other indexes, and `analyze`. All gave the same sequence, but for 2,899 where another of two equal zeros stands for a group, a `distinct`, a `union`, or a `row_number()`. That is the [open piece on zeros](oracle.md), and no row moves by it.
 
-The holes that this search and the generated checks found in the test of the rule, which the `limit` had too: a compound that ends in `union all`, ordered by every column, and a `select` over such a body, whose two zeros tie; and a `row_number()` over a `union all`, which gives two equal rows two numbers. All are closed.
+The holes that this search and the generated checks found in the test of the rule, which the `limit` had too: a compound that ends in `union all`, ordered by every column, and a `select` over such a body, whose two zeros tie; and a `row_number()` over a `union all`, which gives two equal rows two numbers. All are closed. The review of the change found two more, a random value and a left join on a random condition over a `union all`, closed in the same way, and a `select` over a body that was refused although its order is total. After that, 300,000 more statements over 300 other databases ran under the same plans with no difference but the zeros.
 
 ## What the draw left behind
 
