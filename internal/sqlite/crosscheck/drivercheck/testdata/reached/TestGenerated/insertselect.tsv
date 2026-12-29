@@ -29,10 +29,10 @@
 144	48	insert UNIQUE constraint failed
 48	16	insert no rows
 336	112	insert no such table
-2291	763	insert ok
+2295	765	insert ok
 192	64	insert with a parameter UNIQUE constraint failed
 236	78	insert with a parameter no such table
-1164	388	insert with a parameter ok
+1165	388	insert with a parameter ok
 58	19	other not supported
 2	-	other syntax error
 19	6	reached: LIMIT without ORDER BY not supported
@@ -79,8 +79,8 @@
 62	20	reached: insertselect: DO UPDATE of some rows beside inserted ones
 308	102	reached: insertselect: a column left out with a default
 278	92	reached: insertselect: a column left out with a default that is an expression
-10	3	reached: insertselect: a later row fails: NOT NULL constraint failed
-147	49	reached: insertselect: a later row fails: UNIQUE constraint failed
+8	2	reached: insertselect: a later row fails: NOT NULL constraint failed
+138	46	reached: insertselect: a later row fails: UNIQUE constraint failed
 288	96	reached: insertselect: a read-only transaction
 135	45	reached: insertselect: a result column with the name of another column
 431	143	reached: insertselect: columns in another order
@@ -117,9 +117,8 @@
 170	56	reached: insertselect: insert with RETURNING: ok
 166	55	reached: insertselect: insert: UNIQUE constraint failed
 16	5	reached: insertselect: insert: an evaluation error of the select
-276	92	reached: insertselect: insert: no row
+281	93	reached: insertselect: insert: no row
 149	49	reached: insertselect: insert: ok
-6	2	reached: insertselect: insert: refused
 49	16	reached: insertselect: not held by a model
 261	87	reached: insertselect: order: ORDER BY
 132	44	reached: insertselect: order: ORDER BY and LIMIT
@@ -147,7 +146,7 @@
 31	10	reached: insertselect: select: a join: fails
 176	58	reached: insertselect: select: a join: ok
 15	5	reached: insertselect: select: a subquery in FROM: fails
-104	34	reached: insertselect: select: a subquery in FROM: ok
+109	36	reached: insertselect: select: a subquery in FROM: ok
 34	11	reached: insertselect: select: a subquery in WHERE: fails
 220	73	reached: insertselect: select: a subquery in WHERE: ok
 99	33	reached: insertselect: select: a table: fails
@@ -156,7 +155,7 @@
 103	34	reached: insertselect: select: a window function: ok
 15	5	reached: insertselect: select: no table: fails
 97	32	reached: insertselect: select: no table: ok
-18	6	reached: insertselect: the select fails after a row
+16	5	reached: insertselect: the select fails after a row
 651	217	reached: listed: SQLite's error when it prepares the text
 896	298	reached: listed: a prepared statement run again
 563	187	reached: listed: in a read-only transaction
@@ -230,6 +229,6 @@
 54	18	write transaction: insert UNIQUE constraint failed
 102	34	write transaction: insert no such table
 513	171	write transaction: insert ok
-312	104	write transaction: insert with a parameter ok
+313	104	write transaction: insert with a parameter ok
 24	8	write transaction: reached: several statements: ok
 49	16	write transaction: rows of RETURNING left open

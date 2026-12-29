@@ -1,285 +1,286 @@
 # What hammer/uniqueorder of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-1294	431	NULL values in the log
-6602	2200	SQLite's error
-796	265	commits
-105	35	commits of more than one statement
-11	3	commits with a parameter
-2004	668	committed writes
-243	81	create index: 1/1: no such table: …
-19	6	create index: 8/8: attempt to write a readonly database
-451	150	create index: ok
-15	5	deletes read by an index
-9	3	deletes with subqueries that changed rows in a transaction
-6	2	deletes with subqueries that changed rows of their own
-52	17	deletes with subqueries that succeeded
-25	8	deletes with subqueries that succeeded in a transaction
-27	9	deletes with subqueries that succeeded of their own
-7	2	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-13	4	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-90	30	deletes with subqueries with SQLite's error
-16	5	drop index: 1/1: no such index: …
-17	5	drop index: 8/8: attempt to write a readonly database
-364	121	drop index: ok
-227	75	failed: no lease
-584	194	failed: timeout
-21	7	fault: conflict
-13	4	fault: cut-off
-41	13	fault: lost request
-34	11	fault: lost response
-42	14	fault: no answer
-92	30	fault: slow way
-13	4	fault: write applied after its caller gave up
-79	26	fault: write stuck in the network
-38	12	indexes dropped while the rows of a query that read by them were open
+1235	411	NULL values in the log
+6637	2212	SQLite's error
+712	237	commits
+112	37	commits of more than one statement
+7	2	commits with a parameter
+2055	685	committed writes
+239	79	create index: 1/1: no such table: …
+22	7	create index: 8/8: attempt to write a readonly database
+464	154	create index: ok
+13	4	deletes read by an index
+3	1	deletes with subqueries that changed rows in a transaction
+3	1	deletes with subqueries that changed rows of their own
+39	13	deletes with subqueries that succeeded
+23	7	deletes with subqueries that succeeded in a transaction
+16	5	deletes with subqueries that succeeded of their own
+10	3	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+8	2	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+93	31	deletes with subqueries with SQLite's error
+19	6	drop index: 1/1: no such index: …
+18	6	drop index: 8/8: attempt to write a readonly database
+368	122	drop index: ok
+211	70	failed: no lease
+609	203	failed: timeout
+1	-	fault: broken read
+16	5	fault: conflict
+14	4	fault: cut-off
+42	14	fault: lost request
+28	9	fault: lost response
+43	14	fault: no answer
+2	-	fault: outage
+77	25	fault: slow way
+11	3	fault: write applied after its caller gave up
+112	37	fault: write stuck in the network
+44	14	indexes dropped while the rows of a query that read by them were open
 70	=	integrity checks after the replay
 70	=	integrity checks at the end
-3146	1048	not run
-770	256	query not read to its end
-511	170	read-only transactions
-1218	406	refused for the type
-54	18	replays of a log with an index
-968	322	rows of several columns
-341	113	selects over a body in a read-only transaction compared with SQLite
-764	254	selects over a body in a write transaction compared with SQLite
-870	290	selects over a body of their own compared with SQLite
-148	49	selects over a body of their own refused or failed, checked by the rules
-661	220	selects read by an index
-381	127	selects refused for a LIMIT whose ORDER BY can tie
-9	3	selects with LIMIT and without ORDER BY with SQLite's error
-2382	794	selects with LIMIT that succeeded
-861	287	selects with ORDER BY that gave rows
-3560	1186	selects with ORDER BY with SQLite's error
-42	14	selects with subqueries that gave rows
-197	65	selects with subqueries that succeeded
-103	34	selects with subqueries that succeeded in a transaction
-94	31	selects with subqueries that succeeded of their own
-36	12	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-27	9	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-1	-	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-322	107	selects with subqueries with SQLite's error
-1218	406	skipped
-8941	2980	statements in a transaction
-682	227	statements of IF NOT EXISTS or IF EXISTS that did nothing
-436	145	statements of IF NOT EXISTS or IF EXISTS that did their work
-314	104	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-342	114	statements that do nothing in a transaction, compared with SQLite
-340	113	statements that do nothing, compared with SQLite
-933	311	statements with subqueries
-12	4	statements with subqueries in a transaction whose values are checked against SQLite's
-7	2	statements with subqueries of the log whose values are checked against SQLite's
-14	4	statements with subqueries of their own whose values are checked against SQLite's
-12	4	statements with subqueries that failed: no lease
-37	12	statements with subqueries that failed: timeout
-193	64	statements with subqueries that succeeded, whose subqueries the engine did not compute
-3	1	subqueries in a transaction: subquery whose value was NULL
-9	3	subqueries in a transaction: subquery whose value was that of its one row
+3183	1061	not run
+68	22	order: open: SELECT of more than one row without ORDER BY
+12	4	order: open: SELECT with an ORDER BY that can tie
+12	4	order: random: ok
+822	274	query not read to its end
+514	171	read-only transactions
+1230	410	refused for the type
+56	18	replays of a log with an index
+960	320	rows of several columns
+350	116	selects over a body in a read-only transaction compared with SQLite
+777	259	selects over a body in a write transaction compared with SQLite
+888	296	selects over a body of their own compared with SQLite
+125	41	selects over a body of their own refused or failed, checked by the rules
+701	233	selects read by an index
+401	133	selects refused for a LIMIT whose ORDER BY can tie
+8	2	selects with LIMIT and without ORDER BY with SQLite's error
+2526	842	selects with LIMIT that succeeded
+1156	385	selects with ORDER BY that gave rows
+4290	1430	selects with ORDER BY with SQLite's error
+51	17	selects with subqueries that gave rows
+208	69	selects with subqueries that succeeded
+111	37	selects with subqueries that succeeded in a transaction
+97	32	selects with subqueries that succeeded of their own
+26	8	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+34	11	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+2	-	selects with subqueries that the engine computed in a read-only transaction after a write was committed
+326	108	selects with subqueries with SQLite's error
+1230	410	skipped
+9265	3088	statements in a transaction
+684	228	statements of IF NOT EXISTS or IF EXISTS that did nothing
+451	150	statements of IF NOT EXISTS or IF EXISTS that did their work
+310	103	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+364	121	statements that do nothing in a transaction, compared with SQLite
+320	106	statements that do nothing, compared with SQLite
+954	318	statements with subqueries
+24	8	statements with subqueries in a transaction whose values are checked against SQLite's
+8	2	statements with subqueries of the log whose values are checked against SQLite's
+9	3	statements with subqueries of their own whose values are checked against SQLite's
+8	2	statements with subqueries that failed: no lease
+51	17	statements with subqueries that failed: timeout
+195	65	statements with subqueries that succeeded, whose subqueries the engine did not compute
+2	-	subqueries in a transaction: subquery whose value was NULL
+22	7	subqueries in a transaction: subquery whose value was that of its one row
 1	-	subqueries of the log: subquery whose value was NULL
-6	2	subqueries of the log: subquery whose value was that of its one row
-3	1	subqueries of their own: subquery whose value was NULL
-11	3	subqueries of their own: subquery whose value was that of its one row
-6634	2211	succeeded
-91	30	texts of several statements in a transaction
-111	37	texts of several statements of their own
-23	7	texts of several statements that failed after a statement succeeded in a transaction
-79	26	texts of several statements that failed after a statement succeeded of their own
+7	2	subqueries of the log: subquery whose value was that of its one row
+4	1	subqueries of their own: subquery whose value was NULL
+5	1	subqueries of their own: subquery whose value was that of its one row
+6758	2252	succeeded
+97	32	texts of several statements in a transaction
+108	36	texts of several statements of their own
+24	8	texts of several statements that failed after a statement succeeded in a transaction
+74	24	texts of several statements that failed after a statement succeeded of their own
 28	9	texts of several statements that failed after a statement succeeded, as SQLite's error
-67	22	texts of several statements that failed after a statement succeeded, as failed
-7	2	texts of several statements that failed after a statement succeeded, as unknown
-13	4	texts of several statements that failed at their first statement in a transaction
+65	21	texts of several statements that failed after a statement succeeded, as failed
+5	1	texts of several statements that failed after a statement succeeded, as unknown
+14	4	texts of several statements that failed at their first statement in a transaction
 24	8	texts of several statements that failed at their first statement of their own
-55	18	texts of several statements that ran to their end in a transaction
-8	2	texts of several statements that ran to their end of their own
-30	10	texts of several statements with a commit of each of two statements or more
-24	8	texts of several statements with one commit
-1197	399	transactions committed
-20	6	transactions not committed
-403	134	transactions rolled back
-18	6	transactions unknown
+59	19	texts of several statements that ran to their end in a transaction
+10	3	texts of several statements that ran to their end of their own
+22	7	texts of several statements with a commit of each of two statements or more
+22	7	texts of several statements with one commit
+1253	417	transactions committed
+22	7	transactions not committed
+389	129	transactions rolled back
+20	6	transactions unknown
 44	14	uniqueorder: DISTINCT over a left join
-120	40	uniqueorder: DISTINCT over a table
-13	4	uniqueorder: DISTINCT over a table: duplicates dropped
-43	14	uniqueorder: DISTINCT over an inner join
-70	23	uniqueorder: IN in WHERE
-50	16	uniqueorder: LIMIT 0
-12	4	uniqueorder: LIMIT that cuts a compound
-81	27	uniqueorder: NULL in the ORDER BY of a window
-200	66	uniqueorder: SQLite's error of a compound: no such
-53	17	uniqueorder: UNION ALL as a statement
+129	43	uniqueorder: DISTINCT over a table
+12	4	uniqueorder: DISTINCT over a table: duplicates dropped
+53	17	uniqueorder: DISTINCT over an inner join
+71	23	uniqueorder: IN in WHERE
+60	20	uniqueorder: LIMIT 0
+16	5	uniqueorder: LIMIT that cuts a compound
+64	21	uniqueorder: NULL in the ORDER BY of a window
+198	66	uniqueorder: SQLite's error of a compound: no such
+55	18	uniqueorder: UNION ALL as a statement
 61	20	uniqueorder: UNION as a statement
-150	50	uniqueorder: a merged body under ORDER BY and LIMIT
+153	51	uniqueorder: a merged body under ORDER BY and LIMIT
 23	7	uniqueorder: a merged body under a window function
-40	13	uniqueorder: a streamed body under DISTINCT and LIMIT
-279	93	uniqueorder: a streamed body under ORDER BY and LIMIT
-43	14	uniqueorder: a streamed body under a window function
-22	7	uniqueorder: a subquery of a left join
-29	9	uniqueorder: a subquery of an inner join
+43	14	uniqueorder: a streamed body under DISTINCT and LIMIT
+310	103	uniqueorder: a streamed body under ORDER BY and LIMIT
+42	14	uniqueorder: a streamed body under a window function
+20	6	uniqueorder: a subquery of a left join
+35	11	uniqueorder: a subquery of an inner join
 245	81	uniqueorder: a subquery with ORDER BY and LIMIT
-31	10	uniqueorder: an order of a DISTINCT that needs a unique index
-178	59	uniqueorder: an order of a join that needs a unique index
-46	15	uniqueorder: an order of a join that needs several unique indexes
-198	66	uniqueorder: an order of a select over a body that needs a unique index
-6	2	uniqueorder: an order of a select over a body that needs several unique indexes
-301	100	uniqueorder: an order of a select that needs a unique index
-180	60	uniqueorder: an order of a window function that needs a unique index
-8	2	uniqueorder: an order of a window function that needs several unique indexes
-228	76	uniqueorder: arm with a body
-183	61	uniqueorder: body merged
-362	120	uniqueorder: body streamed
-114	38	uniqueorder: compound of 2 arms
-13	4	uniqueorder: compound whose rows can come in several orders
-45	15	uniqueorder: compound with ORDER BY
-32	10	uniqueorder: compound with ORDER BY and LIMIT
-37	12	uniqueorder: compound with no ORDER BY
-77	25	uniqueorder: delete with in
-45	15	uniqueorder: delete with in that changes no row
+39	13	uniqueorder: an order of a DISTINCT that needs a unique index
+196	65	uniqueorder: an order of a join that needs a unique index
+28	9	uniqueorder: an order of a join that needs several unique indexes
+192	64	uniqueorder: an order of a select over a body that needs a unique index
+4	1	uniqueorder: an order of a select over a body that needs several unique indexes
+315	105	uniqueorder: an order of a select that needs a unique index
+147	49	uniqueorder: an order of a window function that needs a unique index
+10	3	uniqueorder: an order of a window function that needs several unique indexes
+232	77	uniqueorder: arm with a body
+186	62	uniqueorder: body merged
+395	131	uniqueorder: body streamed
+116	38	uniqueorder: compound of 2 arms
+89	29	uniqueorder: compound with ORDER BY
+27	9	uniqueorder: compound with ORDER BY and LIMIT
+42	14	uniqueorder: delete with in
+52	17	uniqueorder: delete with in that changes no row
 11	3	uniqueorder: delete with in that the rules refuse
-13	4	uniqueorder: duplicate apart from its first row
-12	4	uniqueorder: duplicate in sorted order after as many rows as the LIMIT
-18	6	uniqueorder: duplicate with a NULL
-17	5	uniqueorder: duplicate with a NULL beside a value
-3	1	uniqueorder: duplicates that a UNION drops: across arms
-32	10	uniqueorder: duplicates that a UNION drops: none
-14	4	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
-27	9	uniqueorder: follows a refusal: body: add the columns of a unique set without NULL to the order
-11	3	uniqueorder: follows a refusal: body: add the other columns of a SELECT DISTINCT to the order
-41	13	uniqueorder: follows a refusal: body: add the primary key after a unique column that takes NULL
-58	19	uniqueorder: follows a refusal: body: add the primary key to the order
-4	1	uniqueorder: follows a refusal: distinct: add the columns of a unique set without NULL to the order
-65	21	uniqueorder: follows a refusal: distinct: add the other columns of a SELECT DISTINCT to the order
-17	5	uniqueorder: follows a refusal: distinct: add the primary key to the order
-25	8	uniqueorder: follows a refusal: join: add the columns of a unique set without NULL to the order
-58	19	uniqueorder: follows a refusal: join: add the primary key after a unique column that takes NULL
-44	14	uniqueorder: follows a refusal: join: add the primary key to the order
+11	3	uniqueorder: duplicate apart from its first row
+10	3	uniqueorder: duplicate in sorted order after as many rows as the LIMIT
+13	4	uniqueorder: duplicate with a NULL
+13	4	uniqueorder: duplicate with a NULL beside a value
+5	1	uniqueorder: duplicates that a UNION drops: across arms
+34	11	uniqueorder: duplicates that a UNION drops: none
+7	2	uniqueorder: duplicates that a UNION drops: within an arm, with NULL
+26	8	uniqueorder: follows a refusal: body: add the columns of a unique set without NULL to the order
+14	4	uniqueorder: follows a refusal: body: add the other columns of a SELECT DISTINCT to the order
+48	16	uniqueorder: follows a refusal: body: add the primary key after a unique column that takes NULL
+63	21	uniqueorder: follows a refusal: body: add the primary key to the order
+6	2	uniqueorder: follows a refusal: distinct: add the columns of a unique set without NULL to the order
+64	21	uniqueorder: follows a refusal: distinct: add the other columns of a SELECT DISTINCT to the order
+20	6	uniqueorder: follows a refusal: distinct: add the primary key to the order
+27	9	uniqueorder: follows a refusal: join: add the columns of a unique set without NULL to the order
+60	20	uniqueorder: follows a refusal: join: add the primary key after a unique column that takes NULL
+42	14	uniqueorder: follows a refusal: join: add the primary key to the order
 86	28	uniqueorder: follows a refusal: name the primary key once a unique index is dropped
-19	6	uniqueorder: follows a refusal: select: add the columns of a unique set without NULL to the order
-47	15	uniqueorder: follows a refusal: select: add the primary key after a unique column that takes NULL
-47	15	uniqueorder: follows a refusal: select: add the primary key to the order
-7	2	uniqueorder: follows a refusal: subquery: add the columns of a unique set without NULL to the order
-21	7	uniqueorder: follows a refusal: subquery: add the primary key after a unique column that takes NULL
-7	2	uniqueorder: follows a refusal: subquery: add the primary key to the order
+17	5	uniqueorder: follows a refusal: select: add the columns of a unique set without NULL to the order
+45	15	uniqueorder: follows a refusal: select: add the primary key after a unique column that takes NULL
+45	15	uniqueorder: follows a refusal: select: add the primary key to the order
+6	2	uniqueorder: follows a refusal: subquery: add the columns of a unique set without NULL to the order
+18	6	uniqueorder: follows a refusal: subquery: add the primary key after a unique column that takes NULL
+10	3	uniqueorder: follows a refusal: subquery: add the primary key to the order
 19	6	uniqueorder: follows a refusal: window: add the columns of a unique set without NULL to the order
-37	12	uniqueorder: follows a refusal: window: add the primary key after a unique column that takes NULL
-19	6	uniqueorder: follows a refusal: window: add the primary key to the order
-100	33	uniqueorder: in in a select of one table
-13	4	uniqueorder: in in delivered order
-9	3	uniqueorder: in with a LIMIT that ends it
-121	40	uniqueorder: inner join
-18	6	uniqueorder: inner join in sorted order with LIMIT
-21	7	uniqueorder: inner join of a table with itself
-7	2	uniqueorder: inner join that is empty before it reads
-22	7	uniqueorder: inner join that looks up by 1 of 2 columns of the key
-30	10	uniqueorder: inner join that looks up by an index
-31	10	uniqueorder: inner join without a row
-11	3	uniqueorder: inner join: a NULL that supplies the lookup
-74	24	uniqueorder: inner join: lookup by an index
-47	15	uniqueorder: inner join: lookup by the primary key
-30	10	uniqueorder: inner join: several matches of one row
-134	44	uniqueorder: left join
-31	10	uniqueorder: left join in sorted order with LIMIT
+31	10	uniqueorder: follows a refusal: window: add the primary key after a unique column that takes NULL
+20	6	uniqueorder: follows a refusal: window: add the primary key to the order
+104	34	uniqueorder: in in a select of one table
+20	6	uniqueorder: in in delivered order
+10	3	uniqueorder: in with a LIMIT that ends it
+150	50	uniqueorder: inner join
+10	3	uniqueorder: inner join in sorted order with LIMIT
+26	8	uniqueorder: inner join of a table with itself
+8	2	uniqueorder: inner join that is empty before it reads
+24	8	uniqueorder: inner join that looks up by 1 of 2 columns of the key
+23	7	uniqueorder: inner join that looks up by an index
+30	10	uniqueorder: inner join without a row
+14	4	uniqueorder: inner join: a NULL that supplies the lookup
+96	32	uniqueorder: inner join: lookup by an index
+54	18	uniqueorder: inner join: lookup by the primary key
+37	12	uniqueorder: inner join: several matches of one row
+144	48	uniqueorder: left join
+28	9	uniqueorder: left join in sorted order with LIMIT
 32	10	uniqueorder: left join of a table with itself
-19	6	uniqueorder: left join that looks up by 1 of 2 columns of the key
-25	8	uniqueorder: left join that looks up by an index
-9	3	uniqueorder: left join with rows
+23	7	uniqueorder: left join that looks up by 1 of 2 columns of the key
+23	7	uniqueorder: left join that looks up by an index
+8	2	uniqueorder: left join with rows
 19	6	uniqueorder: left join: a NULL that supplies the lookup
-77	25	uniqueorder: left join: lookup by an index
-57	19	uniqueorder: left join: lookup by the primary key
+79	26	uniqueorder: left join: lookup by an index
+65	21	uniqueorder: left join: lookup by the primary key
 26	8	uniqueorder: left join: several matches of one row
-67	22	uniqueorder: left row with a match
-93	31	uniqueorder: left row without a match
-34	11	uniqueorder: partition of NULL with several rows
-64	21	uniqueorder: partitions of several rows
-234	78	uniqueorder: refused by the rules: LIMIT
-109	36	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
-5	1	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
-248	82	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
-338	112	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
-11	3	uniqueorder: refused by the rules: LIMIT without ORDER BY
-36	12	uniqueorder: refused by the rules: row_number over a body whose rows can tie
-173	57	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
-40	13	uniqueorder: refused: body: add the columns of a unique set without NULL to the order
-13	4	uniqueorder: refused: body: add the other columns of a SELECT DISTINCT to the order
-58	19	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
-80	26	uniqueorder: refused: body: add the primary key to the order
+79	26	uniqueorder: left row with a match
+102	34	uniqueorder: left row without a match
+36	12	uniqueorder: partition of NULL with several rows
+59	19	uniqueorder: partitions of several rows
+189	63	uniqueorder: refused by the rules: LIMIT
+103	34	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+6	2	uniqueorder: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+224	74	uniqueorder: refused by the rules: LIMIT over a body whose rows can tie
+345	115	uniqueorder: refused by the rules: LIMIT under an ORDER BY that can tie
+10	3	uniqueorder: refused by the rules: LIMIT without ORDER BY
+35	11	uniqueorder: refused by the rules: row_number over a body whose rows can tie
+166	55	uniqueorder: refused by the rules: row_number under an ORDER BY that can tie
+37	12	uniqueorder: refused: body: add the columns of a unique set without NULL to the order
+14	4	uniqueorder: refused: body: add the other columns of a SELECT DISTINCT to the order
+50	16	uniqueorder: refused: body: add the primary key after a unique column that takes NULL
+68	22	uniqueorder: refused: body: add the primary key to the order
 7	2	uniqueorder: refused: distinct: add the columns of a unique set without NULL to the order
-86	28	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
+82	27	uniqueorder: refused: distinct: add the other columns of a SELECT DISTINCT to the order
 8	2	uniqueorder: refused: distinct: add the primary key after a unique column that takes NULL
-24	8	uniqueorder: refused: distinct: add the primary key to the order
-35	11	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
-79	26	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
-57	19	uniqueorder: refused: join: add the primary key to the order
-75	25	uniqueorder: refused: name the primary key once a unique index is dropped
-25	8	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
+27	9	uniqueorder: refused: distinct: add the primary key to the order
+21	7	uniqueorder: refused: join: add the columns of a unique set without NULL to the order
+62	20	uniqueorder: refused: join: add the primary key after a unique column that takes NULL
+52	17	uniqueorder: refused: join: add the primary key to the order
+80	26	uniqueorder: refused: name the primary key once a unique index is dropped
+22	7	uniqueorder: refused: select: add the columns of a unique set without NULL to the order
 70	23	uniqueorder: refused: select: add the primary key after a unique column that takes NULL
-53	17	uniqueorder: refused: select: add the primary key to the order
-8	2	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
-26	8	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
-12	4	uniqueorder: refused: subquery: add the primary key to the order
-23	7	uniqueorder: refused: window: add the columns of a unique set without NULL to the order
-45	15	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
-29	9	uniqueorder: refused: window: add the primary key to the order
-25	8	uniqueorder: row that IN beside no value leaves out
-33	11	uniqueorder: row that IN beside values leaves out
-19	6	uniqueorder: row that IN beside values lets through
-36	12	uniqueorder: row_number over a left join
-304	101	uniqueorder: row_number over a table
-29	9	uniqueorder: row_number over an inner join
-35	11	uniqueorder: rows that differ in the last column alone
-319	106	uniqueorder: rows without an ORDER BY
-272	90	uniqueorder: select by a key of one column
-213	71	uniqueorder: select by an index
-24	8	uniqueorder: select by an index and a range
-81	27	uniqueorder: select by every row
-8	2	uniqueorder: select by no row
-49	16	uniqueorder: select in delivered order backward with LIMIT
-80	26	uniqueorder: select in delivered order with LIMIT
-177	59	uniqueorder: select in sorted order with LIMIT
-55	18	uniqueorder: select that is empty before it reads
-129	43	uniqueorder: select with rows
-161	53	uniqueorder: select without a row
-545	181	uniqueorder: selects in a chain: 2
-131	43	uniqueorder: sorted order with LIMIT
-19	6	uniqueorder: streamed body in a drawn direction
-44	14	uniqueorder: streamed body that is not run
-119	39	uniqueorder: streamed body with DISTINCT
-121	40	uniqueorder: streamed body with ORDER BY and LIMIT
-112	37	uniqueorder: streamed body with a window function
+58	19	uniqueorder: refused: select: add the primary key to the order
+4	1	uniqueorder: refused: subquery: add the columns of a unique set without NULL to the order
+19	6	uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
+5	1	uniqueorder: refused: subquery: add the primary key to the order
+20	6	uniqueorder: refused: window: add the columns of a unique set without NULL to the order
+40	13	uniqueorder: refused: window: add the primary key after a unique column that takes NULL
+25	8	uniqueorder: refused: window: add the primary key to the order
+28	9	uniqueorder: row that IN beside no value leaves out
+35	11	uniqueorder: row that IN beside values leaves out
+25	8	uniqueorder: row that IN beside values lets through
+27	9	uniqueorder: row_number over a left join
+254	84	uniqueorder: row_number over a table
+21	7	uniqueorder: row_number over an inner join
+32	10	uniqueorder: rows that differ in the last column alone
+284	94	uniqueorder: select by a key of one column
+202	67	uniqueorder: select by an index
+22	7	uniqueorder: select by an index and a range
+90	30	uniqueorder: select by every row
+9	3	uniqueorder: select by no row
+55	18	uniqueorder: select in delivered order backward with LIMIT
+87	29	uniqueorder: select in delivered order with LIMIT
+188	62	uniqueorder: select in sorted order with LIMIT
+59	19	uniqueorder: select that is empty before it reads
+135	45	uniqueorder: select with rows
+140	46	uniqueorder: select without a row
+581	193	uniqueorder: selects in a chain: 2
+145	48	uniqueorder: sorted order with LIMIT
+46	15	uniqueorder: streamed body that is not run
+135	45	uniqueorder: streamed body with DISTINCT
+136	45	uniqueorder: streamed body with ORDER BY and LIMIT
+114	38	uniqueorder: streamed body with a window function
 10	3	uniqueorder: streamed body with no clause
-8	2	uniqueorder: subquery of the table of the statement
-72	24	uniqueorder: subquery without a row
+10	3	uniqueorder: subquery of the table of the statement
+78	26	uniqueorder: subquery without a row
 38	12	uniqueorder: total of a body whose rows a LIMIT leaves out
-44	14	uniqueorder: update with in
-30	10	uniqueorder: update with in that changes no row
-5	1	uniqueorder: update with in that the rules refuse
-97	32	uniqueorder: window function over no row
-50	16	uniqueorder: window function with LIMIT
-204	68	uniqueorder: window in another order than that of the scan
-132	44	uniqueorder: window whose first term ties
-98	32	uniqueorder: window with a descending term
-38	12	uniqueorder: write in a write transaction
-19	6	uniqueorder: write of its own that changes nothing
-24	8	uniqueorder: write of the log
-120	40	uniqueorder: write of the log before a transaction
-38	12	unknown
-721	240	updates and deletes
-99	33	updates and deletes in a transaction whose count of changes is compared with SQLite
-60	20	updates and deletes of their own whose count of changes is compared with SQLite
-43	14	updates and deletes that change no row, compared with SQLite
-144	48	updates and deletes that succeeded and changed rows
-333	111	updates and deletes with SQLite's error
-10	3	updates read by an index
-4	1	updates with subqueries that changed rows in a transaction
-6	2	updates with subqueries that changed rows of their own
-38	12	updates with subqueries that succeeded
-20	6	updates with subqueries that succeeded in a transaction
-18	6	updates with subqueries that succeeded of their own
-5	1	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-6	2	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-98	32	updates with subqueries with SQLite's error
-6423	2141	upserts
-1486	495	upserts in a transaction whose count of changes is compared with SQLite
-251	83	upserts of their own in the log, checked by the rules
-243	81	upserts of their own whose count of changes is compared with SQLite
-307	102	upserts that change no row, compared with SQLite
-1038	346	upserts with DO NOTHING that succeeded and changed a row
-998	332	upserts with DO NOTHING that succeeded and changed no row
-1257	419	upserts with SQLite's error
+74	24	uniqueorder: update with in
+28	9	uniqueorder: update with in that changes no row
+7	2	uniqueorder: update with in that the rules refuse
+74	24	uniqueorder: window function over no row
+45	15	uniqueorder: window function with LIMIT
+177	59	uniqueorder: window in another order than that of the scan
+114	38	uniqueorder: window whose first term ties
+82	27	uniqueorder: window with a descending term
+41	13	uniqueorder: write in a write transaction
+11	3	uniqueorder: write of its own that changes nothing
+19	6	uniqueorder: write of the log
+135	45	uniqueorder: write of the log before a transaction
+29	9	unknown
+736	245	updates and deletes
+107	35	updates and deletes in a transaction whose count of changes is compared with SQLite
+56	18	updates and deletes of their own whose count of changes is compared with SQLite
+34	11	updates and deletes that change no row, compared with SQLite
+132	44	updates and deletes that succeeded and changed rows
+345	115	updates and deletes with SQLite's error
+15	5	updates read by an index
+10	3	updates with subqueries that changed rows in a transaction
+3	1	updates with subqueries that changed rows of their own
+42	14	updates with subqueries that succeeded
+32	10	updates with subqueries that succeeded in a transaction
+10	3	updates with subqueries that succeeded of their own
+14	4	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+2	-	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+100	33	updates with subqueries with SQLite's error
+6474	2158	upserts
+1554	518	upserts in a transaction whose count of changes is compared with SQLite
+193	64	upserts of their own in the log, checked by the rules
+186	62	upserts of their own whose count of changes is compared with SQLite
+309	103	upserts that change no row, compared with SQLite
+999	333	upserts with DO NOTHING that succeeded and changed a row
+1050	350	upserts with DO NOTHING that succeeded and changed no row
+1268	422	upserts with SQLite's error

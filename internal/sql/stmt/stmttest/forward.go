@@ -139,9 +139,9 @@ func (d *forwardDraw) statement() string {
 	case n < 12:
 		return d.zeros() + " union " + d.zeros() + d.pick("", "", " order by 1", " order by z desc")
 	case n < 13:
-		return d.zeros() + " union all " + d.zeros() + " order by 1" + d.pick("", " desc") + " limit " + d.pick("1", "2", "3")
+		return d.zeros() + d.pick(" union ", " union ", " union ", " union all ") + d.zeros() + " order by 1" + d.pick("", " desc") + " limit " + d.pick("1", "2", "3")
 	case n < 14:
-		return "select z, row_number() over (order by z" + d.pick("", " desc") + ") as n from (" + d.zeros() + " union all " + d.zeros() + ")" + d.pick("", " order by n", " order by z")
+		return "select z, row_number() over (order by z" + d.pick("", " desc") + ") as n from (" + d.zeros() + d.pick(" union ", " union ", " union ", " union all ") + d.zeros() + ")" + d.pick("", " order by n", " order by z")
 	case n < 16:
 		return d.limited()
 	case n < 18:

@@ -130,8 +130,8 @@ func compareSchema(a, b []*s4qlpb.Value, key []int, s core.IndexScan) int {
 	if len(s.Order) > 0 {
 		return compare(1, s.Backward)
 	}
-	for i, position := range key {
-		if c := compare(position, s.Backward != (s.ReverseFrom <= i && i < s.ReverseTo)); c != 0 {
+	for _, position := range key {
+		if c := compare(position, s.Backward); c != 0 {
 			return c
 		}
 	}

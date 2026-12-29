@@ -143,9 +143,9 @@ func TestEngine_defaults(t *testing.T) {
 		d.run("insert into t (k, r, w, m, x) values (?, ?, 4, 5, ?)", int64(3), 1.5, []byte{}).ok()
 		d.run("insert into t values (4, 1, 2, 3.5, 4.5, 'a', x'01', 'b', x'02', 'c', 5, 6)").ok()
 		d.run("insert into t (k, m, b, e) values (5, 1, null, 'v')").ok()
-		d.run("select * from t").ok()
-		d.run("select z, k from t where z = 0.0 and r = 0.5").ok()
-		d.run("select k from t where s = 'it''s' and b = x'abcd' and i = -7").ok()
+		d.run("select * from t order by k").ok()
+		d.run("select z, k from t where z = 0.0 and r = 0.5 order by k").ok()
+		d.run("select k from t where s = 'it''s' and b = x'abcd' and i = -7 order by k").ok()
 		is.Equal(t, `t (k INT, i INT NULL DEFAULT -7, g INTEGER DEFAULT 9223372036854775807, r REAL NULL DEFAULT real 0.5, `+
 			`z REAL DEFAULT real -0, s TEXT NULL DEFAULT "it's", b BLOB NULL DEFAULT x'abcd', e TEXT DEFAULT "", x BLOB NULL DEFAULT x'', `+
 			"u TEXT NULL DEFAULT null, w INT NULL, m INT DEFAULT null): "+
@@ -293,10 +293,10 @@ func TestEngine_defaults(t *testing.T) {
 		d.run("update t set g = null").is("19/1299: NOT NULL constraint failed: t.g")
 		d.run("update t set m = null where k = 1").is("19/1299: NOT NULL constraint failed: t.m")
 		d.run("update t set e = 'f' where k = 1").ok()
-		d.run("select * from t where i is null").ok()
+		d.run("select * from t where i is null order by k").ok()
 		d.run("insert into t (k, m) values (2, 0)").ok()
 		d.run("delete from t where k = 2").ok()
-		d.run("select * from t").ok()
+		d.run("select * from t order by k").ok()
 		d.same()
 	})
 
@@ -326,7 +326,7 @@ func TestEngine_defaults(t *testing.T) {
 		d.run("drop table t").ok()
 		d.run("create table t (k int primary key, v int default 2, w text not null default 'w') strict, without rowid").ok()
 		d.run("insert into t (k) values (4)").ok()
-		d.run("select * from t").ok()
+		d.run("select * from t order by k").ok()
 		end(false)
 		d.run("insert into t (k) values (5)").ok()
 		begin()
@@ -419,7 +419,7 @@ func TestEngine_defaults(t *testing.T) {
 		d.run(send, "m_1", now, now, "jobs", []byte("a"), now, int64(0)).ok()
 		d.run(send, "m_2", now, now, "jobs", []byte("b"), now, int64(5)).ok()
 		d.run("insert into goqite (id, created, updated, queue, body, timeout) values (?, ?, ?, ?, ?, ?)", "m_3", now, now, "other", []byte("c"), now).ok()
-		d.run("select id, received, priority from goqite where queue = ? and timeout <= ? and received < ?", "jobs", now, int64(3)).ok()
+		d.run("select id, received, priority from goqite where queue = ? and timeout <= ? and received < ? order by id", "jobs", now, int64(3)).ok()
 		d.run("update goqite set timeout = ?, received = ? where queue = ? and id = ?", "2026-11-21T12:00:30.000Z", int64(1), "jobs", "m_1").ok()
 		d.run("delete from goqite where queue = ? and id = ?", "jobs", "m_2").ok()
 		d.run("insert into goqite (id, created, updated, queue, body, timeout) values ('m_4', ?, ?, 'jobs', x'', ?)", now, now, now).ok()
@@ -428,7 +428,7 @@ func TestEngine_defaults(t *testing.T) {
 		d.i.restart(true, engine.Options{})
 		is.Equal(t, want, d.i.state(), "after a replay of the log")
 		d.run(send, "m_5", now, now, "jobs", []byte("e"), now, int64(1)).ok()
-		d.run("select id, received, priority from goqite").ok()
+		d.run("select id, received, priority from goqite order by id").ok()
 		d.same()
 	})
 
@@ -440,7 +440,7 @@ func TestEngine_defaults(t *testing.T) {
 		d.run(send, "m_1", now, now, "jobs", []byte("a"), now, int64(2)).ok()
 		d.run(ifNotExists).ok()
 		d.run("insert into goqite (id, created, updated, queue, body, timeout) values (?, ?, ?, ?, ?, ?)", "m_2", now, now, "jobs", []byte("b"), now).ok()
-		d.run("select id, received, priority from goqite").ok()
+		d.run("select id, received, priority from goqite order by id").ok()
 		want := d.same()
 		d.i.restart(true, engine.Options{})
 		is.Equal(t, want, d.i.state(), "after a replay of the log")
@@ -539,9 +539,9 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		d.run("insert into t (m, k, i, x, q) values ('given', 3, 7, ?, ?)", "X", 1.5).ok()
 		d.run("insert into t values (4, 1, 2, 3, 4, 5.5, 6.5, 7.5, 's', 'l', 'x', 'm', 'p', 'n', x'01', 8, 9, 10)").ok()
 		d.run("insert into t (k, w, j, h, z, l, p, n, b, c, u) values (5, null, null, null, 2.5, null, null, null, null, null, null)").ok()
-		d.run("select * from t").ok()
-		d.run("select k from t where i = 3 and g = -12 and j = 3 and h = -2 and r = 3.0 and z = 0.5 and q = 0.5").ok()
-		d.run("select k from t where s = 'ab' and l = 'abc' and x = '00FF' and m = 'm_00ff' and p = 'abc'").ok()
+		d.run("select * from t order by k").ok()
+		d.run("select k from t where i = 3 and g = -12 and j = 3 and h = -2 and r = 3.0 and z = 0.5 and q = 0.5 order by k").ok()
+		d.run("select k from t where s = 'ab' and l = 'abc' and x = '00FF' and m = 'm_00ff' and p = 'abc' order by k").ok()
 		is.Equal(t, everyExpressionColumns+
 			"1,"+everyExpressionRow+" "+
 			`2,null,-12,3,-2,null,real 0.5,real 0.5,null,"abc","00FF",null,"abc","x",x'ab',-1,null,null `+
@@ -565,7 +565,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		is.Equal(t, "real -0,real 0", strings.Join(computed.rows, " "))
 		given := both(t, d, "insert into z (k, r, q) values (2, -0.0, ?) returning r, q", math.Copysign(0, -1))
 		is.Equal(t, "real -0,real -0", strings.Join(given.rows, " "))
-		d.run("select k from z where r = 0.0 and q = -0.0").ok()
+		d.run("select k from z where r = 0.0 and q = -0.0 order by k").ok()
 		is.Equal(t, "z (k INT, r REAL NULL DEFAULT (real 0 * real -1), q REAL DEFAULT -((real 0 * 1))): 1,real -0,real 0 2,real -0,real -0\n", d.same())
 	})
 
@@ -790,7 +790,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		is.Equal(t, "19/3091: cannot store REAL value in INT column t.o", o.run(t, "insert into t (k) values (1)").err)
 		is.Equal(t, "19/3091: cannot store REAL value in INT column t.n", o.run(t, "insert into t (k, o) values (1, 2)").err)
 		is.Equal(t, "", o.run(t, "insert into t (k, o, n) values (1, 2, 3)").err)
-		is.Equal(t, "1,2,3,null,null,real +Inf,null", strings.Join(o.run(t, "select * from t").rows, " "))
+		is.Equal(t, "1,2,3,null,null,real +Inf,null", strings.Join(o.run(t, "select * from t order by k").rows, " "))
 	})
 
 	t.Run("should give the errors of an insert that computes a default in their order: its refusals, the default, NOT NULL, the record, and UNIQUE", func(t *testing.T) {
@@ -900,7 +900,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		d.run("drop table t").ok()
 		d.run("create table t (k int primary key, v int default (2 * 3), w text not null default (lower('W'))) strict, without rowid").ok()
 		d.run("insert into t (k) values (4)").ok()
-		d.run("select * from t").ok()
+		d.run("select * from t order by k").ok()
 		end(false)
 		d.run("insert into t (k) values (5)").ok()
 		begin()
@@ -999,7 +999,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			both(t, d, "insert into v (k) values (?) on conflict (k) do update set h = excluded.h || excluded.y, b = excluded.b returning *", int64(n))
 			d.run("insert into v (k) values (?) on conflict (k) do nothing", int64(n)).ok()
 		}
-		d.run("select * from q where updated = timeout").ok()
+		d.run("select * from q where updated = timeout order by id").ok()
 		want := d.same()
 		for _, empty := range []bool{true, false} {
 			// The rows of the log hold the values that the inserts computed, so that a replay computes
@@ -1028,7 +1028,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 		d.run("insert into n (k) values (1) on conflict (k) do update set a = 'x'").is("19/1299: NOT NULL constraint failed: n.b")
 		d.run("insert into n (k, b) values (1, 'x')").is("19/1555: UNIQUE constraint failed: n.k")
 		d.run("insert into n (k, b) values (1, 'x') on conflict (k) do update set a = 'was null' where excluded.a is null").ok()
-		d.run("select k from n where a is null").ok()
+		d.run("select k from n where a is null order by k").ok()
 		is.Equal(t, `n (k INT, a TEXT NULL DEFAULT strftime("%Q"), b TEXT DEFAULT ("<" || strftime("%Y %")), c TEXT DEFAULT hex(strftime("%Q")), `+
 			`e TEXT NULL DEFAULT lower(strftime("%E"))): 1,"was null","given","",null`+"\n", d.same())
 	})
@@ -1105,7 +1105,7 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			is.Equal(t, `["\"56.789|56.789\""]`, fmt.Sprintf("%q", a.rows))
 			is.Equal(t, 3, i.clock.count()-reads, "one read for each statement")
 			// The rows hold the time of their inserts, and not that of create table, whose %f is 00.000.
-			a = i.query("select f, g from s")
+			a = i.query("select f, g from s order by k")
 			is.Equal(t, `["\"56.789|56.789\",\"56.78956.789\""]`, fmt.Sprintf("%q", a.rows))
 			// A statement that computes no default with strftime reads no clock.
 			a = i.exec("insert into q (id, created, updated, timeout, queue, body) values ('x', 'a', 'b', 'c', 'jobs', x'02')")
@@ -1156,11 +1156,11 @@ func TestEngine_defaultExpressions(t *testing.T) {
 			}
 			is.NotError(t, i.c.Commit(t.Context()))
 			is.Equal(t, start+8, drawn())
-			a = i.query("select k, a, b from r")
+			a = i.query("select k, a, b from r order by k")
 			is.Equal(t, "", a.err, a.message)
 			is.Equal(t, fmt.Sprintf(`[%q %q %q %q %q]`,
 				`1,`+blob(1, 4)+`,"`+bytes(2, 2)+`"`, `2,`+blob(3, 4)+`,"`+bytes(4, 2)+`"`, `3,`+blob(5, 4)+`,"`+bytes(6, 2)+`"`,
-				`4,`+blob(7, 4)+`,"given"`, `5,`+blob(8, 4)+`,"given"`), fmt.Sprintf("%q", slices.Sorted(slices.Values(a.rows))))
+				`4,`+blob(7, 4)+`,"given"`, `5,`+blob(8, 4)+`,"given"`), fmt.Sprintf("%q", a.rows))
 			// An upsert draws for the row that it proposes, whether or not a row has the key, and DO
 			// UPDATE reads those bytes in excluded.
 			a = i.query("insert into r (k) values (1) on conflict (k) do update set a = excluded.a, b = excluded.b returning a, b")

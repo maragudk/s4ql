@@ -492,12 +492,6 @@ func TestEngine_insertSelect(t *testing.T) {
 			is.Equal(t, c.from, e["statement.insert.select"], c.src)
 			is.Equal(t, c.failed, e["statement.insert.failed_row"], c.src)
 			is.Equal(t, "", e["statement.direction"], c.src)
-			// The insert names the direction of its select wherever the select alone names one.
-			_, query, _ := strings.Cut(c.src, "insert into t ")
-			query, _, _ = strings.Cut(query, " where true on conflict")
-			is.Equal(t, "", i.query(query).err, query)
-			alone, _ := h.last(t)
-			is.Equal(t, alone["statement.direction"] != "", e["statement.insert.direction"] != "", c.src)
 		}
 	})
 
@@ -520,7 +514,7 @@ func TestEngine_insertSelect(t *testing.T) {
 		is.NotError(t, d.i.c.Rollback(t.Context()))
 	})
 
-	t.Run("should log the direction of RETURNING beside that of the select", func(t *testing.T) {
+	t.Run("should log the direction of RETURNING", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		is.Equal(t, "", i.exec("create table s (k int primary key) strict, without rowid").err)
@@ -532,7 +526,6 @@ func TestEngine_insertSelect(t *testing.T) {
 			e, _ := h.last(t)
 			want := map[bool]string{true: "backward", false: "forward"}[got.rows[0] > got.rows[2]]
 			is.Equal(t, want, e["statement.direction"])
-			is.Equal(t, "", e["statement.insert.direction"], "the key delivers the order of the select")
 			drawn[want] = true
 		}
 		is.Equal(t, 2, len(drawn))
@@ -558,9 +551,8 @@ func insertsSelect(s stmt.Statement) bool {
 }
 
 // selectedPlan is the plan of [stmttest.PlanSelected] of the insert s of the text src, with the arguments args, on the database
-// of o, under the length limit of limit bytes, or none, for an engine that is forced to an access, or nil, and logged the
-// event, or nil.
-func selectedPlan(t testing.TB, o *oracle, src string, s *stmt.Insert, args []any, limit int, forced *stmttest.Access, event map[string]string) (*stmttest.SelectedPlan, error) {
+// of o, under the length limit of limit bytes, or none, for an engine that is forced to an access, or nil.
+func selectedPlan(t testing.TB, o *oracle, src string, s *stmt.Insert, args []any, limit int, forced *stmttest.Access) (*stmttest.SelectedPlan, error) {
 	t.Helper()
 	before, _ := o.changes(t)
 	defer o.setChanges(t, before)
@@ -591,7 +583,7 @@ func selectedPlan(t testing.TB, o *oracle, src string, s *stmt.Insert, args []an
 		changes, _ := o.changes(t)
 		return a.rows, changes, a.err
 	}
-	return stmttest.PlanSelected(src, s, args, table, name, limit, forced, event, o.joinRows(t), query, run)
+	return stmttest.PlanSelected(src, s, args, table, name, limit, forced, o.joinRows(t), query, run)
 }
 
 // meetRefusal is [stmttest.MeetRefusal] of the insert s with the arguments args on the database of o.
@@ -626,9 +618,8 @@ func (i *instance) setRows(name string, rows []string) {
 }
 
 // checkInsertSelect runs the call c of the insert s of the rows of a select on both instances of the pair, of which the other
-// one's select reads every row of its table, and compares each with [stmttest.SelectedPlan] in the directions that it drew,
-// and its table with that of the plan. SQLite's run of the text must give the same, unless the directions decide on the rows
-// or their order, or s4ql's rules differ: an evaluation error, and the error of the select before that of a
+// one's select reads every row of its table, and compares each with [stmttest.SelectedPlan],
+// and its table with that of the plan. SQLite's run of the text must give the same, unless s4ql's rules differ: an evaluation error, and the error of the select before that of a
 // row. The other instance and SQLite then get the rows of the instance. An insert that SQLite does not prepare, that a read-only
 // transaction refuses, or whose select no model holds is compared with SQLite alone.
 func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
@@ -726,7 +717,7 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 			}
 			continue
 		}
-		plan, err := selectedPlan(t, o, c.Src, s, args, p.i.limit, forced, event)
+		plan, err := selectedPlan(t, o, c.Src, s, args, p.i.limit, forced)
 		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) {
 			unheld = "not held by a model"
 			if p.inserting && !strings.Contains(c.Src, "cast(") {
@@ -928,7 +919,7 @@ func (r *run) insertSelect(o *oracle, a *attempt, s *stmt.Insert, src string, ar
 			return judgeForm(of.call, got, count)
 		}
 	}
-	plan, err := selectedPlan(r.t, o, src, s, args, 0, r.forced(of), event)
+	plan, err := selectedPlan(r.t, o, src, s, args, 0, r.forced(of))
 	if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) {
 		count("not held by a model")
 		want := o.run(r.t, src, args...)
@@ -1090,15 +1081,12 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 			"insert into d (k, v) select 1, 8 union all select 1, 7 union all select 1, 9 on conflict (k) do nothing",
 			"insert into d (k, v) select k, v from s union all select k, v + 1 from s where k < 4 union all select a, max(v) from j group by a" + update,
 		} {
-			for seed := range uint64(12) {
-				d.begin()
-				d.i.e.SetSeed(seed)
-				got := d.run(src).got
-				is.Equal(t, "", got.err, src+": "+got.message)
-				is.Equal(t, d.o.run(t, "select k, v, z from d order by k").String(), d.i.query("select k, v, z from d order by k").String(), src)
-				is.Equal(t, d.o.run(t, "select * from u order by k").String(), d.i.query("select * from u order by k").String(), src)
-				d.end(false)
-			}
+			d.begin()
+			got := d.run(src).got
+			is.Equal(t, "", got.err, src+": "+got.message)
+			is.Equal(t, d.o.run(t, "select k, v, z from d order by k").String(), d.i.query("select k, v, z from d order by k").String(), src)
+			is.Equal(t, d.o.run(t, "select * from u order by k").String(), d.i.query("select * from u order by k").String(), src)
+			d.end(false)
 		}
 	})
 

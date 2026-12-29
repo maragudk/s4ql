@@ -93,7 +93,7 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{src: "select t, row_number() over (partition by h order by u) from p where g = 1 order by u"},
 			{src: "select t, row_number() over (order by k) from (select g, d, k, t from p) where g = 1 and d = 'a' order by k"},
 		} {
-			d.draws(true, c.src, c.args...)
+			d.paths(c.src, c.args...)
 		}
 		// The rows of an update or a delete that a subquery with a LIMIT finds.
 		d.run("update q set w = 9 where k in (select k from q where g = 1 and d = 'a' order by k limit 1)").ok()
@@ -142,7 +142,7 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{src: "select h from p where d = 'a' order by h limit 3"},
 			{src: "select k, t from q left join (select 1 as one) on one = 1 left join p on p.k = q.k and p.g = 1 and p.d = 'a' where q.g = (select h from p order by h limit 1) order by q.k, p.g"},
 		} {
-			d.draws(true, c.src, c.args...)
+			d.paths(c.src, c.args...)
 		}
 	})
 
@@ -169,7 +169,6 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{"select n from p where n is null limit 2", none, "2"},
 			{"select t from p where g in (1) and d = 'a' order by k limit 2", tied, "2"},
 			{"select t from p where g >= 1 and g <= 1 and d = 'a' order by k limit 2", tied, "2"},
-			{"select t from p where g = k and d = 'a' order by k limit 2", tied, "2"},
 			{"select t from p where g + 0 = 1 and d = 'a' order by k limit 2", tied, "2"},
 			{"select t from p where g = h and d = 'a' order by k limit 2", tied, "2"},
 			{"select b from z where b = randomblob(1) limit 2", none, "2"},
@@ -189,10 +188,7 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{"select h, randomblob(1) from p order by h limit 2", tied, "2"},
 			{"select h, (select count(*) from q where q.g = p.h) from p order by h limit 2", tied, "2"},
 			// The alias of an expression is no column.
-			{"select lower(t) as x from p order by x limit 2", tied, "2"},
-			{"select h, count(*) over () from p order by h limit 2", tied, "2"},
 			// Joins: the ON of a left join leaves out no row, and each table that shows needs what tells its rows apart.
-			{"select p.t, q.k from q left join p on p.g = q.g and p.d = q.d and p.k = 1 where q.g = 1 order by q.k, p.g, p.d limit 4", join, "4"},
 			{"select p.k from q left join p on p.g = q.g and p.k = 1 limit 4", join, "4"},
 			{"select q.w from q left join p on p.g = q.g and q.k = 1 order by p.g, p.d, p.k limit 4", join, "4"},
 			{"select p.t from p join q on q.g = p.g where q.k = 1 order by p.d limit 2", join, "2"},
@@ -207,24 +203,15 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			// DISTINCT, GROUP BY, a compound, and a body.
 			{"select distinct g, h from p where g = 1 limit 2", "LIMIT on SELECT DISTINCT without ORDER BY", "2"},
 			{"select distinct r + 1.0, r from z order by r limit 2", distinct, "2"},
-			{"select distinct g from (select g, d, k from p) where g = 1 limit 2", "LIMIT on SELECT DISTINCT without ORDER BY", "2"},
-			{"select distinct r from z where r = 0.0 limit 2", "LIMIT on SELECT DISTINCT without ORDER BY", "2"},
 			{"select distinct g, h from p where g = 1 or h = 1 order by h limit 2", distinct, "2"},
 			// Rows that are equal and show another zero, one of which a DISTINCT, a group, or a UNION gives, or all of them.
-			{"select distinct r, h from z where h = 1 order by r limit 1", distinct, "1"},
-			{"select distinct r, h + 1 from z where h = 1 order by r limit 1", distinct, "1"},
-			{"select distinct p.r, q.k from p join q on q.g = p.g where q.k = 1 order by p.r limit 1", distinct, "1"},
 			{"select r from (select distinct r from z where h = 1) where r = 0.0 limit 1", body, "1"},
 			{"select r, c from (select r, h, count(*) as c from z group by r, h) where h = 1 order by r limit 1", body, "1"},
 			{"select r from (select r from z union all select 2.0) where r = 0.0 limit 1", body, "1"},
 			{"select r from (select r, h from z union all select r, k from z) where h = 1 order by r limit 1", body, "1"},
 			{"select r from (select r from z union select 2.0) where r = 0.0 limit 1", body, "1"},
 			{"select x.r from q join (select r from z union all select 2.0) as x on x.r = 0.0 where q.k = 1 limit 1", join, "1"},
-			{"select g, d, count(*) from p where g = 1 group by g, d order by d limit 2", "LIMIT without ORDER BY on every GROUP BY column", "2"},
 			{"select g, d from p where g = 1 union all select g, d from q where g = 1 order by d limit 2", "LIMIT on a compound SELECT whose rows can tie in the ORDER BY", "2"},
-			{"select h from (select h, count(*) over () as c from p) order by h limit 2", body, "2"},
-			{"select h from (select h from p) order by h limit 2", body, "2"},
-			{"select 1 from (select h from p) limit 2", body, "2"},
 			{"select t from (select g, d, k, t from p) where g = 1 order by d limit 2", body, "2"},
 			{"select t from (select g, d, k, t from p) where g = 1 or d = 'a' order by d, k limit 2", body, "2"},
 			{"select t from (select d, k, t from p where g = 1) order by d, k limit 2", body, "2"},
@@ -240,6 +227,29 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 				d.t = t
 				d.refused(c.what, c.at, c.src)
 			})
+		}
+	})
+
+	t.Run("should give SQLite's rows where the rows that tie are equal", func(t *testing.T) {
+		d := newDuo(t, 0, pinTables...)
+		for _, src := range []string{
+			"select t from p where g = k and d = 'a' order by k limit 2",
+			"select lower(t) as x from p order by x limit 2",
+			"select h, count(*) over () from p order by h limit 2",
+			"select p.t, q.k from q left join p on p.g = q.g and p.d = q.d and p.k = 1 where q.g = 1 order by q.k, p.g, p.d limit 4",
+			"select distinct g from (select g, d, k from p) where g = 1 limit 2",
+			"select distinct r from z where r = 0.0 limit 2",
+			"select distinct r, h from z where h = 1 order by r limit 1",
+			"select distinct r, h + 1 from z where h = 1 order by r limit 1",
+			"select distinct p.r, q.k from p join q on q.g = p.g where q.k = 1 order by p.r limit 1",
+			"select g, d, count(*) from p where g = 1 group by g, d order by d limit 2",
+			"select h from (select h, count(*) over () as c from p) order by h limit 2",
+			"select h from (select h from p) order by h limit 2",
+			"select 1 from (select h from p) limit 2",
+		} {
+			r := d.run(src)
+			r.ok()
+			is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
 		}
 	})
 

@@ -189,7 +189,7 @@ func otherOrder(o Observed) bool {
 
 // otherZero reports whether both give the same rows but for the sign of a zero.
 func otherZero(o Observed) bool {
-	return o.Ours.Err == "" && o.Theirs.Err == "" && !sameRows(o.Ours.Rows, o.Theirs.Rows) && sameRows(unsigned(o.Ours.Rows), unsigned(o.Theirs.Rows))
+	return o.Ours.Err == "" && o.Theirs.Err == "" && !slices.Equal(o.Ours.Rows, o.Theirs.Rows) && slices.Equal(unsigned(o.Ours.Rows), unsigned(o.Theirs.Rows))
 }
 
 // textOrZero matches a TEXT of a row, which has quotes, and a REAL that is a zero with a sign.
@@ -299,7 +299,7 @@ func Differences() []Difference {
 				Src:    "select s + 1 from t",
 				Ours:   "s4ql: not supported: column of type TEXT in arithmetic (at offset 7)",
 				Theirs: "[1; 1; null]",
-				Near:   "select a + 1 from t",
+				Near:   "select a + 1 from t order by k",
 			},
 			Planted: "refusalShifted",
 		},
@@ -340,7 +340,7 @@ func Differences() []Difference {
 				Args:   []any{"a\x00"},
 				Ours:   "s4ql: not supported: argument 1, which is text that holds the character NUL",
 				Theirs: "[]",
-				Near:   "select k from t where s = 'b'",
+				Near:   "select k from t where s = 'b' order by k",
 			},
 		},
 		{
@@ -400,7 +400,7 @@ func Differences() []Difference {
 				Src:    "select k from t natural join u",
 				Ours:   "s4ql: not supported: NATURAL join (at offset 16)",
 				Theirs: "[1]",
-				Near:   "select k from t",
+				Near:   "select k from t order by k",
 			},
 		},
 		{
@@ -417,10 +417,10 @@ func Differences() []Difference {
 			Holds: failsWith("more than one row"),
 			Shown: Shown{
 				Setup:  shownTables,
-				Src:    "select k from t where a = (select k from u)",
+				Src:    "select k from t where a = (select k from u) order by k",
 				Ours:   "s4ql: subquery used as a value gave more than one row (at offset 26)",
 				Theirs: "[1]",
-				Near:   "select k from t where a = (select k from u where k = 1)",
+				Near:   "select k from t where a = (select k from u where k = 1) order by k",
 			},
 			Planted: "lastRow",
 		},
@@ -571,7 +571,7 @@ func Differences() []Difference {
 				Src:    "select row_number() over (order by a) from t",
 				Ours:   "s4ql: not supported: row_number under an ORDER BY that can tie (at offset 7)",
 				Theirs: "[1; 2; 3]",
-				Near:   "select row_number() over (order by a, k) from t",
+				Near:   "select row_number() over (order by a, k) from t order by k",
 			},
 		},
 		{
@@ -590,10 +590,10 @@ func Differences() []Difference {
 			Holds: failsWith("integer overflow"),
 			Shown: Shown{
 				Setup:  shownTables,
-				Src:    "select k + 9223372036854775807 from t",
+				Src:    "select k + 9223372036854775807 from t order by k",
 				Ours:   "s4ql: integer overflow in + (at offset 7)",
 				Theirs: "[real 9.223372036854776e+18; real 9.223372036854776e+18; real 9.223372036854776e+18]",
-				Near:   "select k + 1 from t",
+				Near:   "select k + 1 from t order by k",
 			},
 			Planted: "failedRowGiven",
 		},
@@ -631,10 +631,10 @@ func Differences() []Difference {
 			Holds: failsWith("division by zero"),
 			Shown: Shown{
 				Setup:  shownTables,
-				Src:    "select 6 / a from t",
+				Src:    "select 6 / a from t order by k",
 				Ours:   "s4ql: division by zero in / (at offset 7)",
 				Theirs: "[3; 6; null]",
-				Near:   "select 6 / k from t",
+				Near:   "select 6 / k from t order by k",
 			},
 			Planted: "divisionOverflows failureEnds",
 		},
@@ -682,10 +682,10 @@ func Differences() []Difference {
 			Holds: computesFirst(" in ("),
 			Shown: Shown{
 				Setup:  shownTables,
-				Src:    "select k from t where k in (k, 6 / a)",
+				Src:    "select k from t where k in (k, 6 / a) order by k",
 				Ours:   "s4ql: division by zero in / (at offset 31)",
 				Theirs: "[1; 2; 3]",
-				Near:   "select k from t where k in (k, 6 / k)",
+				Near:   "select k from t where k in (k, 6 / k) order by k",
 			},
 		},
 		{
@@ -698,10 +698,10 @@ func Differences() []Difference {
 			Holds: computesFirst(" join "),
 			Shown: Shown{
 				Setup:  shownTables,
-				Src:    "select t.k from t left join t as y on y.k = t.k and 6 / y.a > 0",
+				Src:    "select t.k from t left join t as y on y.k = t.k and 6 / y.a > 0 order by t.k",
 				Ours:   "s4ql: division by zero in / (at offset 52)",
 				Theirs: "[1; 2; 3]",
-				Near:   "select t.k from t left join t as y on y.k = t.k and 6 / y.k > 0",
+				Near:   "select t.k from t left join t as y on y.k = t.k and 6 / y.k > 0 order by t.k",
 			},
 		},
 		{
@@ -719,7 +719,7 @@ func Differences() []Difference {
 				Src:    "select t.k from t left join t as y on y.k = t.k and y.k not in (select k, a from u)",
 				Ours:   "1/1: sub-select returns 2 columns - expected 1",
 				Theirs: "[1; 2; 3]",
-				Near:   "select t.k from t left join t as y on y.k = t.k and y.k not in (select k from u)",
+				Near:   "select t.k from t left join t as y on y.k = t.k and y.k not in (select k from u) order by t.k",
 			},
 		},
 		{
@@ -859,10 +859,10 @@ func Differences() []Difference {
 			},
 			Shown: Shown{
 				Setup:  shownTables,
-				Src:    "select k from t where k > 100 and s like 'a' escape 'ab'",
+				Src:    "select k from t where k > 100 and s like 'a' escape 'ab' order by k",
 				Ours:   "1/1: ESCAPE expression must be a single character",
 				Theirs: "[]",
-				Near:   "select k from t where k > 100 and s like 'a' escape 'b'",
+				Near:   "select k from t where k > 100 and s like 'a' escape 'b' order by k",
 			},
 		},
 		{
@@ -896,10 +896,10 @@ func Differences() []Difference {
 			Holds: computesFirst(" in (select "),
 			Shown: Shown{
 				Setup:  shownTables,
-				Src:    "select k from t where k > 99 and k in (select 6 / (k - 1) from u)",
+				Src:    "select k from t where k > 99 and k in (select 6 / (k - 1) from u) order by k",
 				Ours:   "s4ql: division by zero in / (at offset 46)",
 				Theirs: "[]",
-				Near:   "select k from t where k > 99 and k in (select 6 / k from u)",
+				Near:   "select k from t where k > 99 and k in (select 6 / k from u) order by k",
 			},
 			Planted: "conditionsAll",
 		},
@@ -1067,10 +1067,10 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  []string{"create table l (k int primary key, s text, v int) strict, without rowid", "insert into l values (1, '" + longText(600) + "', 1)"},
-				Src:    "select max(n) from (select s || '' as x, length(s) as n, 1 as c from l) group by x",
+				Src:    "select max(n) from (select s || '' as x, length(s) as n, 1 as c from l) group by x order by x",
 				Ours:   "[600]",
 				Theirs: "18/18: string or blob too big",
-				Near:   "select max(n) from (select s || '' as x, k + 1 as n, 1 as c from l) group by x",
+				Near:   "select max(n) from (select s || '' as x, k + 1 as n, 1 as c from l) group by x order by random()",
 			},
 			Open: "s4ql would have to keep the columns beside each value of the body",
 		},
@@ -1101,10 +1101,10 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  []string{"create table l (k int primary key, s text, v int) strict, without rowid", "insert into l values (1, '" + longText(600) + "', 1)", "insert into l values (2, 'a', 1)", "alter table l add c text default '" + longText(410) + "'"},
-				Src:    "select k from l order by c, s",
+				Src:    "select k from l order by c, s, k",
 				Ours:   "[1; 2]",
 				Theirs: "18/18: string or blob too big",
-				Near:   "select k from l order by s",
+				Near:   "select k from l order by s, k",
 			},
 			Open: "nobody has decided whether s4ql measures a row with an added default as SQLite does",
 		},
@@ -1177,11 +1177,11 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  shownTables,
-				Src:    "select k from t where (select count(*) from u) > 0 or s || ? || ? = 'x'",
+				Src:    "select k from t where (select count(*) from u) > 0 or s || ? || ? = 'x' order by k",
 				Args:   []any{longText(600), longText(600)},
 				Ours:   "[1; 2; 3]",
 				Theirs: "18/18: string or blob too big",
-				Near:   "select k from t where (select count(*) from u) > 0 or s || ? = 'x' or s || ? = 'x'",
+				Near:   "select k from t where (select count(*) from u) > 0 or s || ? = 'x' or s || ? = 'x' order by k",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
 			Planted: "conditionsTurned longDropsLast",
@@ -1218,11 +1218,11 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  shownTables,
-				Src:    "select k from t where k >= 0 or s || (? || ?) = 'x'",
+				Src:    "select k from t where k >= 0 or s || (? || ?) = 'x' order by k",
 				Args:   []any{longText(600), longText(600)},
 				Ours:   "[1; 2; 3]",
 				Theirs: "18/18: string or blob too big",
-				Near:   "select k from t where k >= 0 or s || ? = 'x' or s || ? = 'x'",
+				Near:   "select k from t where k >= 0 or s || ? = 'x' or s || ? = 'x' order by k",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
 			Planted: "tooLongIsFalse longDropsLast",
@@ -1238,11 +1238,11 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  shownTables,
-				Src:    "select t.k, u.k from t left join u on u.k = t.k and (t.k > 0 or u.s = ? || ?) where u.k > 0",
+				Src:    "select t.k, u.k from t left join u on u.k = t.k and (t.k > 0 or u.s = ? || ?) where u.k > 0 order by t.k",
 				Args:   []any{longText(600), longText(600)},
 				Ours:   "[1,1; 2,2]",
 				Theirs: "18/18: string or blob too big",
-				Near:   "select t.k, u.k from t left join u on u.k = t.k and (t.k > 0 or u.s = ? or u.s = ?) where u.k > 0",
+				Near:   "select t.k, u.k from t left join u on u.k = t.k and (t.k > 0 or u.s = ? or u.s = ?) where u.k > 0 order by t.k",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
 		},
@@ -1259,10 +1259,10 @@ func Differences() []Difference {
 			Holds: func(o Observed) bool { return o.Ours.Err == "" && strings.HasPrefix(o.Theirs.Err, "1/1: ESCAPE ") },
 			Shown: Shown{
 				Setup:  shownTables,
-				Src:    "select k from t where s = 'kiwi' and s like 'a' escape s",
+				Src:    "select k from t where s = 'kiwi' and s like 'a' escape s order by k",
 				Ours:   "[]",
 				Theirs: "1/1: ESCAPE expression must be a single character",
-				Near:   "select k from t where s = 'k' and s like 'a' escape s",
+				Near:   "select k from t where s = 'k' and s like 'a' escape s order by k",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
 		},
@@ -1277,10 +1277,10 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  []string{"create table e (k text primary key) strict, without rowid"},
-				Src:    "select k from e where k > hex(randomblob(1000))",
+				Src:    "select k from e where k > hex(randomblob(1000)) order by k",
 				Ours:   "[]",
 				Theirs: "18/18: string or blob too big",
-				Near:   "select k from e where k > hex(randomblob(10))",
+				Near:   "select k from e where k > hex(randomblob(10)) order by k",
 			},
 			Decided: "the lead, from the spec",
 		},
@@ -1318,6 +1318,23 @@ func Differences() []Difference {
 				Near:   "select g, a, min(h) from g group by g, a order by a, g limit 1",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
+		},
+		{
+			ID: "group-by-access", Class: AnswerForError,
+			When:   "a column of a body that a select with a window function names has an error for the first row of a group as SQLite reads the table, by an index, and none for the first by the access of s4ql",
+			Record: "roadmap.md", Words: "the first that s4ql reads, which can be another one than SQLite's when an index gives another order",
+			Excuses: []string{
+				"a group whose first row has an error by the access of SQLite, and none by that of s4ql",
+			},
+			Holds: func(o Observed) bool { return o.Ours.Err == "" && o.Theirs.Err == GivenOverflow },
+			Shown: Shown{
+				Setup:  []string{"create table m (k int primary key, g int, v int) strict, without rowid", "create index mg on m (g desc, k desc)", "insert into m values (1, 1, 5), (2, 1, -9223372036854775808), (3, 2, 6)"},
+				Src:    "select g, count(*) over () from (select k, g, abs(v) as a from m) as x group by g, coalesce(g, a) order by coalesce(g, a), g",
+				Ours:   "[1,2; 2,2]",
+				Theirs: "1/1: integer overflow",
+				Near:   "select g, count(*) over () from (select k, g, abs(v) as a from m) as x group by g order by g",
+			},
+			Decided: "Markus, 2026-12-27: an answer that SQLite gives under one of its plans is SQLite's answer",
 		},
 		{
 			ID: "sum-any-order", Class: ErrorForAnswer,
@@ -1365,10 +1382,10 @@ func Differences() []Difference {
 			Holds: otherZero,
 			Shown: Shown{
 				Setup:  []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x desc)", "insert into z values (1, -1.0), (2, 1.0)"},
-				Src:    "select distinct x * 0.0 from z",
+				Src:    "select distinct x * 0.0 from z order by 1",
 				Ours:   "[real -0]",
 				Theirs: "[real 0]",
-				Near:   "select distinct x * 1.0 from z",
+				Near:   "select distinct x * 1.0 from z order by 1",
 			},
 			Decided: "Markus, 2026-12-25: SQLite's rule for the order in which s4ql reads",
 		},
@@ -1394,29 +1411,19 @@ func Differences() []Difference {
 			Decided: "the spec",
 		},
 		{
-			ID: "order-without-order-by", Class: OtherOrder,
-			When:   "the statement has no ORDER BY",
-			Record: "roadmap.md", Words: "reads its access forward or backward, drawn for each query",
-			Holds: otherOrder,
+			ID: "order-left-open", Class: ErrorForAnswer,
+			When:   "a SELECT can give more than one row, and its ORDER BY can leave two of them tied, or it has none",
+			Record: "todo/row-order.md", Words: "refused unless its rows have one order",
+			Driver: []string{
+				"a select whose rows can come in more than one order, checked against s4ql's rule",
+			},
+			Holds: refusedFor("SELECT of more than one row without ORDER BY", "SELECT with an ORDER BY that can tie"),
 			Shown: Shown{
 				Setup:  []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x)", "insert into z values (1, 2.0), (2, 1.0)"},
 				Src:    "select k, x from z where x > -9.0",
-				Ours:   "[1,real 2; 2,real 1]",
-				Theirs: "[2,real 1; 1,real 2]",
+				Ours:   "s4ql: not supported: SELECT of more than one row without ORDER BY (at offset 0)",
+				Theirs: "[1,real 2; 2,real 1]",
 				Near:   "select k, x from z where x > -9.0 order by k",
-			},
-		},
-		{
-			ID: "order-of-ties", Class: OtherOrder,
-			When:   "rows tie in the ORDER BY",
-			Record: "roadmap.md", Words: "it draws one direction for the rows that tie",
-			Holds: otherOrder,
-			Shown: Shown{
-				Setup:  []string{"create table z (k int primary key, x real, v int) strict, without rowid", "insert into z values (1, 2.0, 1), (2, 1.0, 1)"},
-				Src:    "select k from z order by v",
-				Ours:   "[2; 1]",
-				Theirs: "[1; 2]",
-				Near:   "select k from z order by v, k",
 			},
 		},
 		{
@@ -1430,19 +1437,6 @@ func Differences() []Difference {
 				Ours:   "[2; 1]",
 				Theirs: "[1; 2]",
 				Near:   "delete from z where k = 1 returning k",
-			},
-		},
-		{
-			ID: "order-of-distinct", Class: OtherOrder,
-			When:   "a DISTINCT, a GROUP BY, or a window has no ORDER BY",
-			Record: "todo/distinct.md", Words: "The order without `order by`",
-			Holds: otherOrder,
-			Shown: Shown{
-				Setup:  []string{"create table o (k int primary key, a int) strict, without rowid", "insert into o values (1, 2), (2, 1), (3, 2)"},
-				Src:    "select distinct a from o",
-				Ours:   "[1; 2]",
-				Theirs: "[2; 1]",
-				Near:   "select distinct a from o order by a",
 			},
 		},
 		{
@@ -1562,7 +1556,7 @@ func Differences() []Difference {
 				Src:    "select k from t where a = 1" + strings.Repeat(" + 1", 1200),
 				Ours:   "s4ql: not supported: WHERE deeper than SQLite's limit (at offset 4024)",
 				Theirs: "1/1: Expression tree is too large (maximum depth 1000)",
-				Near:   "select k from t where a = 1 + 1",
+				Near:   "select k from t where a = 1 + 1 order by k",
 			},
 		},
 		{
@@ -1575,11 +1569,11 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  []string{"create table l (k int primary key, s text) strict, without rowid", "insert into l values (1, 'a'), (2, 'b')", "insert into l values (3, '" + longText(600) + "')"},
-				Src:    "select distinct hex(s) from l",
+				Src:    "select a.k, hex(b.s) from l as a join l as b on a.k = b.k order by b.k",
 				Before: true,
 				Ours:   "18/18: string or blob too big",
-				Theirs: `18/18: string or blob too big ["61"; "62"]`,
-				Near:   "select distinct s from l",
+				Theirs: `18/18: string or blob too big [1,"61"; 2,"62"]`,
+				Near:   "select a.k, b.s from l as a join l as b on a.k = b.k order by b.k",
 			},
 		},
 		{
@@ -1593,11 +1587,11 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  shownTables,
-				Src:    "select k from t where a = 9 / ? and s = ? || ?",
+				Src:    "select k from t where a = 9 / ? and s = ? || ? order by k",
 				Args:   []any{int64(0), longText(600), longText(600)},
 				Ours:   "s4ql: division by zero in / (at offset 26)",
 				Theirs: "18/18: string or blob too big",
-				Near:   "select k from t where a = 9",
+				Near:   "select k from t where a = 9 order by k",
 			},
 		},
 		{
@@ -1622,11 +1616,11 @@ func Differences() []Difference {
 			Shown: Shown{
 				Limit:  1000,
 				Setup:  shownTables,
-				Src:    "select k from t where s = 'q' and s || ? = 'x'",
+				Src:    "select k from t where s = 'q' and s || ? = 'x' order by k",
 				Args:   []any{longText(1000)},
 				Ours:   "[]",
 				Theirs: "18/18: string or blob too big",
-				Near:   "select k from t where s = 'q'",
+				Near:   "select k from t where s = 'q' order by k",
 			},
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
 		},

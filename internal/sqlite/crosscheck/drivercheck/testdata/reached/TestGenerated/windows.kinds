@@ -1,4 +1,5 @@
 # What the profile windows must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Window functions, of the profile windows: a third of what it reaches.
 7	reached: windows: LIMIT 0
@@ -15,7 +16,7 @@
 1	reached: windows: a streamed body under a window function over GROUP BY
 1	reached: windows: a streamed body under a window function over GROUP BY and LIMIT
 3	reached: windows: a streamed body under an aggregate
-21	reached: windows: a streamed body under no clause
+3	reached: windows: a streamed body under no clause
 2	reached: windows: follows a refusal: compute with the number around it
 1	reached: windows: follows a refusal: drop the duplicates around a count
 2	reached: windows: follows a refusal: end the ORDER BY of a LIMIT with the key
@@ -85,16 +86,11 @@
 25	reached: windows: row_number over a left join
 160	reached: windows: row_number over a table
 16	reached: windows: row_number over an inner join
-1	reached: windows: rows before the error of a window function
 26	reached: windows: rows in the order of a number
 5	reached: windows: rows in the order of the position of a number
-17	reached: windows: rows that tie in the ORDER BY
-6	reached: windows: rows that tie in the order of a streamed body
-44	reached: windows: rows without an ORDER BY
 138	reached: windows: selects in a chain: 2
 10	reached: windows: selects in a chain: 3
 55	reached: windows: several windows
-117	reached: windows: streamed body in a drawn direction
 5	reached: windows: streamed body that is not run
 24	reached: windows: streamed body with GROUP BY
 9	reached: windows: streamed body with ORDER BY and LIMIT

@@ -1,69 +1,71 @@
 # What idle/transactions of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-8	2	NULL values in the log
-506	168	SQLite's error
-17	5	close and open
-42	14	commits
-21	7	commits of more than one statement
-18	6	commits with a parameter
-86	28	committed writes
-7	2	crash, then a copy of the cache
-5	1	crash, then an empty cache
-4	1	create index: 1/1: index … already exists
-18	6	create index: 1/1: no such table: …
-2	-	create index: 1/1: there is already a table named …
-3	1	create index: 8/8: attempt to write a readonly database
-5	1	create index: ok
+4	1	NULL values in the log
+513	171	SQLite's error
+16	5	close and open
+41	13	commits
+19	6	commits of more than one statement
+19	6	commits with a parameter
+81	27	committed writes
+8	2	crash, then a copy of the cache
+4	1	crash, then an empty cache
+5	1	create index: 1/1: index … already exists
+17	5	create index: 1/1: no such table: …
+1	-	create index: 1/1: there is already a table named …
+5	1	create index: 8/8: attempt to write a readonly database
+10	3	create index: ok
 4	1	deletes read by an index
-16	5	drop index: 1/1: no such index: …
-6	2	drop index: ok
-42	14	failed: no lease
-7	2	failed: stopped
+19	6	drop index: 1/1: no such index: …
+2	-	drop index: 8/8: attempt to write a readonly database
+4	1	drop index: ok
+43	14	failed: no lease
+8	2	failed: stopped
 162	54	failed: timeout
-17	5	fault: broken read
-3	1	fault: conflict
-7	2	fault: cut-off
-26	8	fault: lost request
-22	7	fault: lost response
-110	36	fault: no answer
-2	-	fault: outage
-39	13	fault: slow way
+11	3	fault: broken read
+8	2	fault: conflict
+9	3	fault: cut-off
+21	7	fault: lost request
+20	6	fault: lost response
+108	36	fault: no answer
+41	13	fault: slow way
 2	-	fault: write applied after its caller gave up
-202	67	fault: write stuck in the network
-1	-	indexes dropped while the rows of a query that read by them were open
+189	63	fault: write stuck in the network
 12	=	integrity checks after a crash
 12	=	integrity checks after the replay
 24	=	integrity checks at the end
 15	5	kept transactions ended for the lease
-9	3	pending
-26	8	query not read to its end
-72	24	read-only transactions
-4	1	refused for the type
-1	-	replays of a log with an index
-23	7	rows of several columns
-6	2	selects read by an index
-63	21	selects with WHERE in a transaction compared with SQLite
-18	6	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-7	2	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-3	1	selects with WHERE in a transaction compared with SQLite, read by an index
-2	-	selects with WHERE in a transaction that give rows, compared with SQLite
-31	10	selects with WHERE of their own compared with SQLite
-7	2	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+14	4	order: open: SELECT of more than one row without ORDER BY
+2	-	order: random: ok
+8	2	pending
+30	10	query not read to its end
+81	27	read-only transactions
+19	6	refused for the type
+2	-	replays of a log with an index
+28	9	rows of several columns
+9	3	selects read by an index
+18	6	selects with ORDER BY that gave rows
+92	30	selects with ORDER BY with SQLite's error
+60	20	selects with WHERE in a transaction compared with SQLite
+17	5	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+5	1	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+1	-	selects with WHERE in a transaction compared with SQLite, read by an index
+9	3	selects with WHERE in a transaction that give rows, compared with SQLite
+32	10	selects with WHERE of their own compared with SQLite
+5	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 10	3	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-1	-	selects with WHERE of their own compared with SQLite, read by an index
-3	1	selects with WHERE of their own that give rows, compared with SQLite
-4	1	skipped
-643	214	statements in a transaction
-253	84	statements on an engine that forces an index path
-15	5	statements read by the index that their engine forces
-239	79	succeeded
-88	29	transactions committed
+19	6	skipped
+669	223	statements in a transaction
+260	86	statements on an engine that forces an index path
+23	7	statements read by the index that their engine forces
+246	82	succeeded
+93	31	transactions committed
 15	5	transactions ended for the lease
-6	2	transactions not committed
-51	17	transactions rolled back
+4	1	transactions not committed
+52	17	transactions rolled back
+3	1	transactions unknown
 2	-	unknown
-233	77	updates and deletes
-46	15	updates and deletes in a transaction whose count of changes is compared with SQLite
-2	-	updates and deletes that change no row, compared with SQLite
-21	7	updates and deletes that succeeded and changed rows
-118	39	updates and deletes with SQLite's error
-7	2	updates read by an index
+239	79	updates and deletes
+47	15	updates and deletes in a transaction whose count of changes is compared with SQLite
+5	1	updates and deletes that change no row, compared with SQLite
+19	6	updates and deletes that succeeded and changed rows
+117	39	updates and deletes with SQLite's error
+10	3	updates read by an index

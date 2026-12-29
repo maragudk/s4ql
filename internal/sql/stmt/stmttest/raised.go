@@ -735,6 +735,43 @@ func (r *Raised) LikeDues() []string {
 	return append(append(r.Queries(), r.LikeLookups()...), r.Text(RaisedForm{Hard: []int{}, Likes: true}))
 }
 
+// SortedWhole gives the select src with a unary plus before each column that its ORDER BY names, or gives the number
+// of, so that SQLite sorts all of its rows, whatever order it reads them in. It is src if there is none. In an expression, SQLite
+// takes a column of the table before an alias of the list, so an alias gives way to the column that it stands for.
+func SortedWhole(src string) string {
+	root, _, err := parser.Parse(src)
+	if err != nil || root == nil {
+		return src
+	}
+	s := (&Raised{root: root}).outer()
+	if s == nil || s.OrderBy == nil {
+		return src
+	}
+	for _, term := range slices.Backward(s.OrderBy.Terms) {
+		x := term.X
+		if l, ok := x.(*ast.Literal); ok && l.Value.Kind == token.Integer {
+			// The number of a column of a *, or after one, says nothing here.
+			i, err := strconv.Atoi(l.Value.Text)
+			if err != nil || i < 1 || i > len(s.Columns) || slices.ContainsFunc(s.Columns[:i], func(c *ast.ResultColumn) bool { return c.Expr == nil }) {
+				continue
+			}
+			x = s.Columns[i-1].Expr
+		} else if name, ok := x.(*ast.ColumnRef); ok && !name.Table.Present() {
+			if i := slices.IndexFunc(s.Columns, func(c *ast.ResultColumn) bool {
+				return c.Alias.Present() && unquoted(c.Alias.Text) == unquoted(name.Column.Text)
+			}); i >= 0 {
+				x = s.Columns[i].Expr
+			}
+		}
+		if _, ok := x.(*ast.ColumnRef); !ok {
+			continue
+		}
+		at, of := term.X.Bounds(), x.Bounds()
+		src = src[:at.Start] + "+" + src[of.Start:of.End] + src[at.End:]
+	}
+	return src
+}
+
 // Used gives those of the arguments args that the text src has a parameter for.
 func Used(src string, args []any) []any {
 	root, _, err := parser.Parse(src)
@@ -934,13 +971,22 @@ func (r *Raised) lookups(f RaisedForm, fails func(ast.Expr, RaisedForm) bool) []
 		for _, item := range items[:upTo+1] {
 			text += r.text(item, f) + " "
 		}
-		var tests []string
-		for _, x := range conditions {
+		var tests, ofWhere []string
+		for n, x := range conditions {
 			if last(x) <= upTo {
-				tests = append(tests, "("+r.text(x, f)+")")
+				if tests = append(tests, "("+r.text(x, f)+")"); n >= len(innerOn(sel)) {
+					ofWhere = append(ofWhere, tests[len(tests)-1])
+				}
 			}
 		}
-		texts = append(texts, text+"where (case when "+strings.Join(tests, " then case when ")+" then 1"+strings.Repeat(" end", len(tests))+")")
+		orders := [][]string{tests}
+		if on := tests[:len(tests)-len(ofWhere)]; len(on) > 0 && len(ofWhere) > 0 {
+			// Those of the WHERE can come first.
+			orders = append(orders, slices.Concat(ofWhere, on))
+		}
+		for _, tests := range orders {
+			texts = append(texts, text+"where (case when "+strings.Join(tests, " then case when ")+" then 1"+strings.Repeat(" end", len(tests))+")")
+		}
 		return true
 	})
 	return texts

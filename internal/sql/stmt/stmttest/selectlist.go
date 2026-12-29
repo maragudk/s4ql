@@ -65,7 +65,12 @@ func selectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			if o.Result > 0 {
 				e = sel.Results[o.Result-1].Value.Expression
 			}
-			refusals = append(refusals, severalIn("ORDER BY", e, columns, args)...)
+			if !readsJoined(sel, e) {
+				refusals = append(refusals, severalIn("ORDER BY", e, columns, args)...)
+			}
+			if e.Kind == stmt.ExprSubquery && several(termSide(stmt.Term{Subquery: e.Subquery}, columns, subs, args, columnsOf).class) {
+				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: values of several types in ORDER BY (at offset %v)", e.Span.Start))
+			}
 		}
 		refusals = append(refusals, clauseRefusals(sel, columns, args)...)
 		for _, c := range where {
@@ -138,6 +143,53 @@ func existsOf(s stmt.Statement) []int {
 	}
 	for _, c := range Leaves(where) {
 		if c.Operator == stmt.OpExists {
+			numbers = append(numbers, c.Value.Subquery)
+		}
+	}
+	return numbers
+}
+
+// readsJoined reports whether the expression e of the select s names a column of another item of its FROM than the first, whose columns
+// alone the rules of one table know.
+func readsJoined(s *stmt.Select, e stmt.Expression) bool {
+	first := s.Table
+	if s.Alias.Raw != "" {
+		first = s.Alias
+	}
+	return len(s.Joins) > 0 && slices.ContainsFunc(expressionNames(e), func(n stmt.Name) bool {
+		return n.Qualifier != "" && (stmt.Name{Value: n.Qualifier}).Fold() != first.Fold()
+	})
+}
+
+// setsOf gives the numbers of the subqueries of IN of the statement s.
+func setsOf(s stmt.Statement) []int {
+	var numbers []int
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprIn && e.Subquery > 0 {
+			numbers = append(numbers, e.Subquery)
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	where, _ := whereOf(s)
+	if sel, ok := s.(*stmt.Select); ok {
+		where = slices.Concat(sel.On(), where)
+		for _, r := range sel.Results {
+			walk(r.Value.Expression)
+		}
+		for _, e := range slices.Concat(sel.Having, sel.GroupBy) {
+			walk(e)
+		}
+		for _, o := range sel.OrderBy {
+			walk(o.Expression)
+		}
+	}
+	for _, c := range Leaves(where) {
+		walk(c.Expression)
+		walk(c.Value.Expression)
+		if c.Operator == stmt.OpIn || c.Operator == stmt.OpNotIn {
 			numbers = append(numbers, c.Value.Subquery)
 		}
 	}

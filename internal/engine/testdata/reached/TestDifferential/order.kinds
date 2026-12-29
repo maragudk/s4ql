@@ -1,6 +1,5 @@
 # What the profile order must reach: see stmttest.Reached.
 
 # The kinds of the ORDER BY and LIMIT of slice 13, from a third of their totals on 2026-11-21.
-4	reached: chosen an index with 1 pinned and a range, delivered forward
 30	reached: ORDER BY delivered around a pinned column
 6	reached: ORDER BY with LIMIT read by an index that delivers the order with a pin beside an index that narrows a range

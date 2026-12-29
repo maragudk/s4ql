@@ -50,11 +50,12 @@ func TestEngine_addColumn(t *testing.T) {
 			t.Helper()
 			d.same()
 			for _, query := range []string{
-				"select * from %v", "select k, s, n from %v where a = 10", "select * from %v where i = -7 and z = 0.0 and w is null", "select * from %v order by s, k desc",
-				"select count(n), count(g), sum(i) from %v", "select k from %v where s <> 'it''s'", "select a, max(g) from %v group by a",
-				"select x.k, x.m, y.k, y.s from %[1]v x left join %[1]v y on y.k = x.i + 9 order by x.k", "select k from %[1]v where i = (select min(i) from %[1]v) order by k desc limit 2",
+				"select * from %v order by k", "select k, s, n from %v where a = 10 order by k", "select * from %v where i = -7 and z = 0.0 and w is null order by k", "select * from %v order by s, k desc",
+				"select count(n), count(g), sum(i) from %v", "select k from %v where s <> 'it''s' order by k", "select a, max(g) from %v group by a order by a",
+				"select x.k, x.m, y.k, y.s from %[1]v x left join %[1]v y on y.k = x.i order by x.k", "select k from %[1]v where i = (select min(i) from %[1]v) order by k desc limit 2",
 			} {
 				added, created := d.run(fmt.Sprintf(query, "t")).got, d.run(fmt.Sprintf(query, "twin")).got
+				is.Equal(t, "", added.err, query)
 				is.Equal(t, created.String(), added.String(), query)
 			}
 		}
@@ -183,7 +184,7 @@ func TestEngine_addColumn(t *testing.T) {
 		d.run("insert into e (k) values (1)").is("19/1299: NOT NULL constraint failed: e.c")
 		d.run("insert into e (k, c) values (1, 2), (2, 3)").ok()
 		d.run("insert into e values (3, 4)").is("1/1: table e has 4 columns but 2 values were supplied")
-		d.run("select * from e").ok()
+		d.run("select * from e order by k").ok()
 		d.same()
 		d.i.restart(true, engine.Options{})
 		d.same()
@@ -198,7 +199,7 @@ func TestEngine_addColumn(t *testing.T) {
 		d.i.random.count()
 		is.Equal(t, "", d.i.exec("insert into e (k) values (1), (2)").err)
 		before := d.i.state()
-		rows := d.i.query("select at, id from e")
+		rows := d.i.query("select at, id from e order by k")
 		is.Equal(t, 2, len(rows.rows))
 		is.True(t, rows.rows[0] != rows.rows[1])
 
@@ -216,13 +217,13 @@ func TestEngine_addColumn(t *testing.T) {
 				{"alter table t add c text not null default 'c'", ""},
 				{"alter table t add c int", "1/1: duplicate column name: c"},
 				{"alter table t add d int not null", "1/1: Cannot add a NOT NULL column with default value NULL"},
-				{"select * from t", ""},
+				{"select * from t order by k", ""},
 				{"update t set c = c || 'd' where k > 3", ""},
 				{"delete from t where k = 2", ""},
 				{"insert into t (k, a) values (2, 2)", ""},
 				{"alter table t add d real default 1.5", ""},
 				{"create index j on t (d, c desc)", ""},
-				{"select * from t where d = 1.5 and c > 'c'", ""},
+				{"select * from t where d = 1.5 and c > 'c' order by k", ""},
 				{"insert into t values (5, 50, 'r', 'e', null)", ""},
 				// On a table of the transaction, also one that was filled and emptied.
 				{"create table n (k int primary key) strict, without rowid", ""},
@@ -248,7 +249,7 @@ func TestEngine_addColumn(t *testing.T) {
 				p.i.restart(empty, engine.Options{})
 				p.same("a restart")
 			}
-			p.run("select * from t where a = 10")
+			p.run("select * from t where a = 10 order by k")
 		}
 	})
 
@@ -397,13 +398,13 @@ func TestEngine_addColumn(t *testing.T) {
 			is.Equal(t, 3, n)
 			return len(rows.Columns())
 		}
-		rows, err := other.Query(t.Context(), "select * from t")
+		rows, err := other.Query(t.Context(), "select * from t order by k")
 		is.NotError(t, err)
 
 		d.run("alter table t add c text not null default 'c'").ok()
 
 		is.Equal(t, 3, width(rows))
-		rows, err = other.Query(t.Context(), "select * from t")
+		rows, err = other.Query(t.Context(), "select * from t order by k")
 		is.NotError(t, err)
 		is.Equal(t, 4, width(rows))
 	})
@@ -648,16 +649,10 @@ func judgeAdd(t testing.TB, o *oracle, src string, s *stmt.AddColumn, known bool
 	if rule.Refusal != "" {
 		return nil, ""
 	}
-	var before, keys []string
+	var before []string
 	read := ""
 	if st.Table != "" {
-		_, columns := o.columns(t, st.Table)
-		for _, c := range columns {
-			if c.PrimaryKey {
-				keys = append(keys, stmttest.Quote(c.Name))
-			}
-		}
-		read = "select * from " + stmttest.Quote(st.Table) + " order by " + strings.Join(keys, ", ")
+		read = o.tableRows(t, st.Table)
 		held := o.unlimited(t, read)
 		is.Equal(t, "", held.err, read)
 		before = held.rows
@@ -778,11 +773,11 @@ func (p *pair) afterSchema(c stmttest.Call, table string, got answer, rows []str
 	}
 	// A statement of a text of several runs beside no other, whose event and count the text would not have.
 	if rows != nil && !p.walking {
-		read := "select * from " + stmttest.Quote(table)
+		read := p.o.tableRows(p.t, table)
 		columns := p.o.runAsWritten(p.t, read+" limit 0").columns
 		for _, i := range instances {
 			held := i.queryValues(read, nil)
-			if held.err != "" || held.columns != columns || !slices.Equal(slices.Sorted(slices.Values(held.rows)), slices.Sorted(slices.Values(rows))) {
+			if held.err != "" || held.columns != columns || !slices.Equal(held.rows, rows) {
 				return fmt.Sprintf("%q: the engine holds the rows %v after it, and by the rules it holds %v", c.Src, held, rows)
 			}
 		}
@@ -797,7 +792,7 @@ func (p *pair) afterSchema(c stmttest.Call, table string, got answer, rows []str
 func (r *run) newOracle() *oracle {
 	r.t.Helper()
 	o := newOracle(r.t)
-	o.reals = r.q.Profile() == stmttest.Forward || r.q.Profile() == stmttest.LimitText
+	o.reals = r.q.Profile() == stmttest.Forward || r.q.Profile() == stmttest.Ordered || r.q.Profile() == stmttest.Like || r.q.Profile() == stmttest.LimitText
 	if r.q.Profile() == stmttest.AddColumns {
 		o.twin = newOracle(r.t)
 	}

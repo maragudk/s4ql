@@ -30,6 +30,9 @@ type AddingCall struct {
 	// pins, or has no column but such ones and those in a part of it that is such a term, none of them a real, so that rows that tie add the same. So is a call over one table
 	// whose primary key is in the terms.
 	Settled bool
+	// Keyed is whether its argument has columns alone of tables whose primary keys are in the terms, so that rows that tie add the
+	// same, also in a join.
+	Keyed bool
 	// Open is whether it can add a real over a whole table without a term, so that nothing settles the order of its rows.
 	Open bool
 	// Signed is whether its argument has a column of a term that can be a real, whose two zeros tie.
@@ -38,6 +41,8 @@ type AddingCall struct {
 	// call and the GROUP BY have. s4ql refuses it for its order if that of the call can tie. Its parameters are numbered as those
 	// of the statement.
 	Limit string
+	// Rows is Limit with every column of the rows in place of the argument, so that two rows that tie and add the same tie in it.
+	Rows string
 }
 
 // callOrder draws the ORDER BY in the call of a sum, an avg, or a total of x, with a space before it, by the columns that the rows
@@ -143,7 +148,7 @@ func AddingCalls(src string, s stmt.Statement, args []any, columnsOf func(name s
 		done := e.done
 		e.done = slices.Clone(done)
 		e.constant(core, a.calls[i].from)
-		text := with + "select " + e.text(n.Args[0].Bounds()) + " " + e.text(from)
+		text, rows := with+"select "+e.text(n.Args[0].Bounds())+" "+e.text(from), with+"select * "+e.text(from)
 		// A part that is a term is as good as a constant, of the class that the text takes there.
 		constants := slices.Clone(e.done)
 		for _, constant := range []string{"abs(0)", "abs(0) + 0", "lower('')"} {
@@ -160,8 +165,9 @@ func AddingCalls(src string, s stmt.Statement, args []any, columnsOf func(name s
 		e.done = done
 		if by := a.calls[i].by; by != nil {
 			text += " order by " + strings.Join(by, ", ")
+			rows += " order by " + strings.Join(by, ", ")
 		}
-		a.calls[i].Limit = text + " limit 1"
+		a.calls[i].Limit, a.calls[i].Rows = text+" limit 1", rows+" limit 1"
 	})
 	calls := make([]AddingCall, 0, len(a.calls))
 	for _, c := range a.calls {
@@ -248,17 +254,31 @@ func (f *addedFrom) holdsOwn(e stmt.Expression) bool {
 	return found
 }
 
-// keyIn reports whether every column of the primary key of the first item, a table, is one of the names of [addedFrom.find].
-func (f *addedFrom) keyIn(names []string) bool {
+// keyIn reports whether every column of the primary key of the item i, a table, is one of the names of [addedFrom.find].
+func (f *addedFrom) keyIn(i int, names []string) bool {
 	keyed := false
-	for j, c := range f.items[0].columns {
+	for j, c := range f.items[i].columns {
 		if !c.key {
 			continue
 		}
-		if !slices.Contains(names, fmt.Sprintf("%v0.%d", ownColumn, j)) {
+		if !slices.Contains(names, fmt.Sprintf("%v%d.%d", ownColumn, i, j)) {
 			return false
 		}
 		keyed = true
+	}
+	return keyed
+}
+
+// keyedColumns gives the names of the columns of the tables whose primary keys are in names.
+func (f *addedFrom) keyedColumns(names []string) []string {
+	var keyed []string
+	for i, item := range f.items {
+		if !f.keyIn(i, names) {
+			continue
+		}
+		for j := range item.columns {
+			keyed = append(keyed, fmt.Sprintf("%v%d.%d", ownColumn, i, j))
+		}
 	}
 	return keyed
 }
@@ -361,12 +381,13 @@ func (a *adding) read(q *stmt.Select, outer *addedFrom) []addedColumn {
 			c.Signed = c.Signed || real(term) && holdsColumn(argument, keyed.Column.Value)
 			c.by = append(c.by, quotedName(term.Column))
 		}
+		c.Keyed = !holdsOther(argument, from.keyedColumns(ordered))
 		c.parts = from.partsOf(e.Operands[0], parts)
 		// A pinned real can still be either zero.
 		same := slices.DeleteFunc(slices.Concat(ordered, pinned), func(key string) bool { return from.real(key) })
 		c.Settled = c.Settled || !argument.Random() && !holdsOther(withoutParts(argument, parts), same)
 		if len(from.items) == 1 && q.Body == nil {
-			c.Settled = c.Settled || from.keyIn(ordered)
+			c.Settled = c.Settled || from.keyIn(0, ordered)
 			c.Open = c.Real && !c.Settled && len(q.Where) == 0 && !c.Ordered && len(groups) == 0
 		}
 		a.calls = append(a.calls, c)

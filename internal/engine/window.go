@@ -22,7 +22,7 @@ import (
 //     Once it is full, the number of the rows is known, which is the value of count(*) over ().
 //   - So nothing comes out before every row is read, and an error of WHERE or of a term of a window comes
 //     before the first row. The select list is computed as the rows come out, with its errors.
-//     Every spool is charged to the one budget of the statement, in either direction of its draw.
+//     Every spool is charged to the one budget of the statement.
 //   - The spools have NULL for a column that neither the select list nor an order reads, but for one of
 //     the primary key.
 //   - A computed column of a merged body that the select list or the ORDER BY names is computed for every row,
@@ -33,8 +33,8 @@ import (
 //
 // A row_number whose window can tie would give numbers that depend on the plan. So its PARTITION BY
 // and ORDER BY must hold a key of each table as plain columns, by the rule of a LIMIT, which
-// [build.totalOrder] has. The numbers are then the same on every run, and the draw of the direction decides
-// only the order in which the rows come.
+// [build.totalOrder] has. Only the rows that a UNION ALL gives twice are then left to tie, and [build.numbersZeros]
+// refuses the select where it shows which of them has which number.
 
 // window is one of the window functions of a [resultList].
 type window struct {
@@ -48,8 +48,6 @@ type window struct {
 // windowCounts counts the rows that the window functions of a select see.
 type windowCounts struct {
 	rows int64
-	// drawn is whether the drawn direction decides the order of the rows.
-	drawn bool
 	// carried is the number of the values of [stmt.Select.Carried].
 	carried int
 }
@@ -226,22 +224,72 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 			if err := b.level.orderWindow(b.how, w.expression.Span.Start, holds, b.pins); err != nil {
 				return err
 			}
+			if b.numbersZeros(s) {
+				return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
+			}
 			continue
 		}
+		joined := &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
 		if s.join != nil && b.level != nil && b.level.unkeyed {
-			return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
+			return joined
 		}
 		indexes, ok, err := b.tells(ctx, s, holds)
 		if err != nil {
 			return err
 		}
-		if ok {
-			b.how.needs(indexes)
-			continue
+		switch {
+		case !ok:
+			return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number under an ORDER BY that can tie"}
+		case b.numbersZeros(s):
+			return joined
 		}
-		return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number under an ORDER BY that can tie"}
+		b.how.needs(indexes)
 	}
 	return nil
+}
+
+// numbersZeros reports whether the select over the scan s shows, beside the numbers of a row_number, in which two rows can differ that every
+// window ties: those that a UNION ALL gives twice, of which one has 0.0 where the other has -0.0. They are equal in all that a window can
+// name, so which of them has the lower number would be open, and with it the zero beside each number, whatever reads the two.
+//
+// Equal values are the same bytes but for these zeros, also those that an expression computes from them, so nothing but a
+// real can show which row it is. It is decided on the columns that the text of the bodies names, as in [build.stated].
+func (b build) numbersZeros(s *scan) bool {
+	if b.level == nil || b.level.stage != stageChecks || b.how.bugs.numbersZeros {
+		return false
+	}
+	var ties []int
+	at := 0
+	add := func(of *bodyRead, width int) {
+		for position := at; position < at+width; position++ {
+			if of.alike && b.level.signedAt(position) {
+				ties = append(ties, position)
+			}
+		}
+		at += width
+	}
+	if s.streams {
+		add(&b.level.bodyRead, len(s.table.GetColumns()))
+	} else {
+		for i := range b.level.items {
+			add(&b.level.items[i], b.level.items[i].width())
+		}
+	}
+	// The level has the types of the columns once its checks are through, and the scan has them now.
+	typed := *b.level
+	typed.table = s.table
+	return ties != nil && slices.ContainsFunc(b.list.items, func(it resultItem) bool {
+		switch {
+		case it.window != nil, it.plain != nil, b.spelled(s.table, it):
+			return false
+		case it.subquery != nil:
+			// An EXISTS is an integer.
+			return it.scalar && it.lateral() != nil && slices.ContainsFunc(it.lateral().columns, func(position int) bool { return slices.Contains(ties, position) })
+		case it.position >= 0:
+			return slices.Contains(ties, it.position)
+		}
+		return typed.showsZero(it.arithmetic.Expression, ties)
+	})
 }
 
 // numbersRows reports whether the ORDER BY o leaves no two rows of the table t tied because it has the
@@ -275,11 +323,10 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 
 // windowRows gives the rows of src, those of the scan s that pass the conditions, with the value of
 // each window function: in the order of keys, those of the ORDER BY of the statement, and, limited, at
-// most the first n. Without a total order, the rows that tie turn with backward, and so do all of them
-// without keys. Those of a body turn from its order, or from that of its arms, where the select draws for them:
-// see [Engine.queryReading]. The rows of a select that is itself a body or an arm come in the order of the window of its first
-// row_number, as in SQLite, or in the reverse of it with backward.
-func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, backward bool) source {
+// most the first n. Without a total order, those of a table that tie come in the order of its key, and those of a body in its
+// order. The rows of a select that is itself a body or an arm come in the order of the window of its first
+// row_number, as in SQLite.
+func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64) source {
 	r := b.list
 	width := len(s.table.GetColumns())
 	at := src.scanned()
@@ -353,29 +400,25 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		at.access.order = sorted
 	}
 	last := slices.Clip(keys)
-	at.windows.drawn = !total
 	// within is whether the rows are those of a body or an arm, which come in the order of the first of its numbers in the list,
 	// the window that SQLite computes last.
 	within := len(keys) == 0 && len(numbered) > 0 && b.level != nil && !b.level.last && !how.bugs.windowBodyScanned
 	if within {
-		for _, k := range numbered[0].keys {
-			k.descending = k.descending != backward
-			last = append(last, k)
-		}
+		last = append(last, numbered[0].keys...)
 	}
 	switch {
 	case within:
 		// Equal rows of a UNION ALL tie.
-		last = append(last, sortKey{position: width + len(r.windows), descending: backward})
+		last = append(last, sortKey{position: width + len(r.windows)})
 	case s.streams:
-		// The rows of a body keep its order where they tie, or turn where [Engine.queryReading] says so.
-		last = append(last, sortKey{position: width + len(r.windows), descending: backward && !total})
-	case !at.windows.drawn:
+		// The rows of a body keep its order where they tie.
+		last = append(last, sortKey{position: width + len(r.windows)})
+	case total:
 	case len(keys) == 0:
-		last = []sortKey{{position: width + len(r.windows), descending: backward}}
+		last = []sortKey{{position: width + len(r.windows)}}
 	default:
 		for _, position := range s.table.GetPrimaryKey() {
-			last = append(last, sortKey{position: int(position), descending: backward})
+			last = append(last, sortKey{position: int(position)})
 		}
 	}
 	dirs := make([]bool, len(last))
@@ -978,7 +1021,7 @@ func (b build) countGroups(src source, limited bool) source {
 		return src
 	}
 	at := src.scanned()
-	at.windows = &windowCounts{drawn: true, carried: b.list.computed()}
+	at.windows = &windowCounts{carried: b.list.computed()}
 	w := &windowGroups{source: src, list: b.list, counts: at.windows, length: b.windowLength(limited), how: b.how}
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {

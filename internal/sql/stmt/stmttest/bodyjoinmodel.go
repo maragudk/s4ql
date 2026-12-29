@@ -16,8 +16,7 @@ import (
 //
 // It writes the join again over the tables of the bodies that are merged, with their conditions where s4ql has them, and
 // over the rows of the others, which [CompoundModel] gives for each as a statement of its own. What is left is a join of tables,
-// which [JoinModel] judges. A body whose directions the engine draws gives its rows in one of several orders, and the
-// answer must be that for one of them. The model shares nothing with [stmt.Select.MergeItem].
+// which [JoinModel] judges. The model shares nothing with [stmt.Select.MergeItem].
 type BodyJoinModel struct {
 	statement *stmt.Select
 	args      []any
@@ -659,10 +658,8 @@ func (b *BodyJoinModel) written(s *stmt.Select) (*stmt.Select, error) {
 // plan the join over the outcomes of the bodies.
 func (b *BodyJoinModel) plan(outcomes map[*joinedRows]compoundRows) (*JoinModel, error) {
 	var tables []JoinTable
-	hidden := false
 	for i, it := range b.items {
 		if it.rows == nil {
-			hidden = hidden || it.hidden
 			t := it.table
 			t.Pinned = b.pinned(i)
 			tables = append(tables, t)
@@ -681,8 +678,8 @@ func (b *BodyJoinModel) plan(outcomes map[*joinedRows]compoundRows) (*JoinModel,
 	}
 	tables[0].Others = b.table
 	m, err := PlanJoin(b.join, b.args, tables, b.forced, b.query)
-	if err == nil && hidden && m.limit >= 0 && !m.aggregated() {
-		m.Keyed = false
+	if err == nil && m.limit >= 0 {
+		_, m.Keyed = InOrder(b.statement, b.table, b.args)
 	}
 	return m, err
 }
@@ -712,8 +709,8 @@ func (b *BodyJoinModel) pinned(i int) columnSet {
 	return func(position int) bool { return pinned[position] }
 }
 
-// choices gives each combination of the outcomes of the bodies.
-func (b *BodyJoinModel) choices() ([]map[*joinedRows]compoundRows, error) {
+// choices gives the outcomes of the bodies together, as a list of one, or none if a body is refused.
+func (b *BodyJoinModel) choices() []map[*joinedRows]compoundRows {
 	all := []map[*joinedRows]compoundRows{{}}
 	for _, r := range b.bodies {
 		var more []map[*joinedRows]compoundRows
@@ -726,15 +723,13 @@ func (b *BodyJoinModel) choices() ([]map[*joinedRows]compoundRows, error) {
 				more = append(more, with)
 			}
 		}
-		if all = more; len(all) > 64 {
-			return nil, errors.New("bodies with more than 64 outcomes together")
-		}
+		all = more
 	}
-	return all, nil
+	return all
 }
 
-// outcome of the join m over the outcomes of the bodies, in the directions of drawn.
-func (b *BodyJoinModel) outcome(m *JoinModel, outcomes map[*joinedRows]compoundRows, drawn []bool) (JoinOutcome, error) {
+// outcome of the join m over the outcomes of the bodies.
+func (b *BodyJoinModel) outcome(m *JoinModel, outcomes map[*joinedRows]compoundRows) (JoinOutcome, error) {
 	if m.Failed != "" {
 		return JoinOutcome{Err: m.Failed}, nil
 	}
@@ -743,11 +738,7 @@ func (b *BodyJoinModel) outcome(m *JoinModel, outcomes map[*joinedRows]compoundR
 			return JoinOutcome{Err: o.err}, nil
 		}
 	}
-	if b.items[0].rows != nil && !m.aggregated() {
-		// The rows of the body come in its own order. The direction of groups is that of their terms.
-		drawn = append([]bool{false}, drawn[1:]...)
-	}
-	out, err := m.Outcome(drawn)
+	out, err := m.Outcome(nil)
 	if err != nil || out.Err != "" || m.Empty || b.items[0].rows == nil || b.items[0].rows.held {
 		return out, err
 	}
@@ -796,17 +787,19 @@ func (b *BodyJoinModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("refused: " + GroupsUnsure)
 		return "", nil
 	}
-	choices, err := b.choices()
-	if err != nil {
-		return "", err
-	}
+	choices := b.choices()
 	var first *JoinModel
+	var err error
 	if len(choices) > 0 {
 		if first, err = b.plan(choices[0]); err != nil {
 			return "", err
 		}
 	}
-	if refusals := b.refused(first); refusals != nil || got.Refused != "" {
+	refusals := b.refused(first)
+	if refusals == nil && got.narrower(count) {
+		return "", nil
+	}
+	if refusals != nil || got.Refused != "" {
 		at := slices.IndexFunc(refusals, func(r string) bool { return got.Refused != "" && strings.HasPrefix(got.Refused, r) })
 		switch {
 		case at < 0:
@@ -819,12 +812,6 @@ func (b *BodyJoinModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("refused by the rules: " + kind)
 		return "", nil
 	}
-	drawn := make([]bool, len(b.items))
-	for i, d := range append([]string{got.Event["statement.direction"]}, strings.Split(got.Event["statement.join.direction"], ",")...) {
-		if i < len(drawn) {
-			drawn[i] = d == "backward"
-		}
-	}
 	failure := ""
 	for i, c := range choices {
 		m := first
@@ -833,7 +820,7 @@ func (b *BodyJoinModel) Judge(got JoinOutcome, count func(kind string)) (string,
 				return "", err
 			}
 		}
-		want, err := b.outcome(m, c, drawn)
+		want, err := b.outcome(m, c)
 		if err != nil {
 			return "", err
 		}
@@ -1120,8 +1107,8 @@ func (b *BodyJoinModel) kinds(m *JoinModel, o JoinOutcome, outcomes map[*joinedR
 
 // Early reports whether the join fails as soon as it runs, before a row of a table or a body is read.
 func (b *BodyJoinModel) Early() bool {
-	choices, err := b.choices()
-	if err != nil || len(choices) == 0 {
+	choices := b.choices()
+	if len(choices) == 0 {
 		return false
 	}
 	m, err := b.plan(choices[0])

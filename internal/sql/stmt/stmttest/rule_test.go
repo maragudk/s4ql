@@ -232,6 +232,18 @@ func TestConditionRule(t *testing.T) {
 		{src: "select * from t where x is null and k = 'x' and y = 1", missing: "x"},
 		{src: "select a, y from t where x = 1", missing: "y"},
 		{src: "select * from t where k = ?", args: []any{"x", "y"}},
+		// The terms of the ORDER BY come last: a number is one of a result column, and a name can be an alias.
+		{src: "select * from t where k = 'x' order by 2, a", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
+		{src: "select a, * from t where k = 'x' order by 5", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
+		{src: "select k as x from t where k = 'x' order by x", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
+		{src: "select a, count(*) from t where k = 'x' group by a order by count(*) + 1, a", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
+		{src: "select a, count(*) from t where k = 'x' group by a order by a, count(y) + 1", missing: "y"},
+		{src: "select * from t where k = 'x' order by 5", missing: "5"},
+		{src: "select a, * from t where k = 'x' order by 6", missing: "6"},
+		{src: "select a, b from t where k = 'x' order by 3", missing: "3"},
+		{src: "select a, b from t where k = 'x' order by 2", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
+		{src: "select * from t where k = 'x' order by k, y", missing: "y"},
+		{src: "select * from t where k = 'x' order by 5, y", missing: "y"},
 	}
 	for _, c := range cases {
 		t.Run(c.src, func(t *testing.T) {
@@ -1023,7 +1035,9 @@ func TestOrderRule(t *testing.T) {
 		{"select a, row_number() over (partition by a order by k) as n from t order by n, a limit 2", ""},
 		{"select a, row_number() over (partition by a order by k) as n from t order by n limit 2", fmt.Sprintf(ties, 85)},
 		{"select a + 1 as m, row_number() over (partition by a + 1 order by k) as n from t order by m, n limit 2", ""},
-		{"select a, row_number() over (partition by a + 1 order by k) as n from t order by a, n limit 2", fmt.Sprintf(ties, 92)},
+		{"select a, row_number() over (partition by a + 1 order by k) as n from t order by a, n limit 2", ""},
+		{"select a, row_number() over (partition by k + 1 order by k) as n from t order by a, n limit 2", ""},
+		{"select k, row_number() over (partition by a + 1 order by k) as n from t order by n limit 2", fmt.Sprintf(ties, 89)},
 		// A DISTINCT compares its one column, whatever the key.
 		{"delete from t where k = (select distinct w from u limit 1)", "s4ql: not supported: LIMIT on SELECT DISTINCT without ORDER BY (at offset 56)"},
 		{"delete from t where k = (select distinct w from u order by w limit 1)", ""},
@@ -1035,9 +1049,17 @@ func TestOrderRule(t *testing.T) {
 	} {
 		s, err := stmt.Check(c.src)
 		is.NotError(t, err, c.src)
-		is.Equal(t, c.want, stmttest.OrderRule(s, columnsOf, uniqueOf), c.src)
+		is.Equal(t, c.want, stmttest.OrderRule(s, make([]any, s.Parameters()), columnsOf, uniqueOf), c.src)
 		is.Equal(t, c.want != "", stmttest.OrderRefusal(c.want), c.src)
 	}
+
+	t.Run("should take the type of an argument for whether an expression of the ORDER BY can be a zero of either sign", func(t *testing.T) {
+		const src = "select 1 / (r - ?) as x from r order by x limit 2"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		is.Equal(t, fmt.Sprintf(ties, 48), stmttest.OrderRule(s, []any{int64(3)}, columnsOf, uniqueOf))
+		is.Equal(t, "", stmttest.OrderRule(s, []any{nil}, columnsOf, uniqueOf))
+	})
 }
 
 func TestComputedTypeRule(t *testing.T) {

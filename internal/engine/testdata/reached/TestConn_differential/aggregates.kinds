@@ -1,4 +1,5 @@
 # What the profile aggregates must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # count(*) selects, aggregate misuse, and refused aggregate texts in transactions, each a third of
 # its total on 2026-12-16 (raised where the aggregates profile grew on 2026-12-17).
@@ -32,37 +33,18 @@
 23	reached: groups: HAVING NOT IN
 24	reached: groups: HAVING prevents overflow
 22	reached: groups: LIMIT 0 skips failing HAVING
-20	reached: groups: ORDER BY key alias
 40	reached: groups: aggregate HAVING before aggregate LIMIT
 30	reached: groups: aggregate LIMIT 0
 42	reached: groups: later term displaces a group
 33	reached: groups: both signs of zero
-10	reached: groups: covering index backward
-15	reached: groups: covering index forward
-27	reached: groups: enumerate prefixes
 61	reached: groups: error after earlier rows
 25	reached: groups: expression HAVING prevents overflow
 33	reached: groups: extremum chooses representative
-12	reached: groups: index with primary key backward
-14	reached: groups: index with primary key forward
 20	reached: groups: key and aggregate expression
 42	reached: groups: key concatenation
 41	reached: groups: key strftime
 33	reached: groups: order by aggregate expression
 28	reached: groups: order-sensitive sum
-54	reached: groups: partial ORDER BY
-70	reached: groups: partial ORDER BY index backward
-66	reached: groups: partial ORDER BY index forward
-14	reached: groups: partial ORDER BY pin and range backward
-14	reached: groups: partial ORDER BY pin and range forward
-11	reached: groups: partial ORDER BY pin backward
-12	reached: groups: partial ORDER BY pin forward
-15	reached: groups: partial ORDER BY range backward
-16	reached: groups: partial ORDER BY range forward
-28	reached: groups: partial ORDER BY sort backward
-27	reached: groups: partial ORDER BY sort forward
-13	reached: groups: primary key backward
-15	reached: groups: primary key forward
 14	reached: groups: ranked expression scalar in DELETE
 21	reached: groups: ranked expression scalar in SELECT
 14	reached: groups: ranked expression scalar in UPDATE

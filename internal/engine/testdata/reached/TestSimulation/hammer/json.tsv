@@ -1,235 +1,234 @@
 # What hammer/json of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-799	266	NULL values in the log
-2236	745	SQLite's error
+854	284	NULL values in the log
+2193	731	SQLite's error
 1	-	aggregates: count(x) all NULL
 1	-	aggregates: count(x) integer
 4	1	aggregates: count(x) no rows
-5	1	aggregates: count(x) text
-5	1	aggregates: count(x) with NULL left out
-10	3	aggregates: expression over results
+2	-	aggregates: count(x) text
+2	-	aggregates: count(x) with NULL left out
+8	2	aggregates: expression over results
 1	-	aggregates: max(x) all NULL
-1	-	aggregates: max(x) no rows
+2	-	aggregates: max(x) no rows
 2	-	aggregates: max(x) real
-4	1	aggregates: max(x) text
+2	-	aggregates: max(x) text
 2	-	aggregates: max(x) with NULL left out
-2	-	aggregates: min(x) all NULL
 3	1	aggregates: min(x) no rows
 5	1	aggregates: min(x) text
-2	-	aggregates: min(x) with NULL left out
-1	-	aggregates: min/max tie at winner
-1	-	aggregates: min/max winner first
-4	1	aggregates: min/max winner in the middle
+1	-	aggregates: min(x) with NULL left out
+2	-	aggregates: min/max tie at winner
+2	-	aggregates: min/max winner in the middle
 1	-	aggregates: min/max winner last
-3	1	aggregates: ok in a write transaction after its own writes
-15	5	aggregates: subquery in SELECT
-1	-	aggregates: subquery in a write transaction after its own writes
-4	1	aggregates: subquery with empty inner result
+2	-	aggregates: ok in a write transaction after its own writes
+1	-	aggregates: repeated aggregate
+17	5	aggregates: subquery in SELECT
+2	-	aggregates: subquery in a write transaction after its own writes
+3	1	aggregates: subquery with empty inner result
 1	-	aggregates: sum after own writes
-1	-	aggregates: sum all NULL
 8	2	aggregates: sum by full table scan
 1	-	aggregates: sum by primary key range
-4	1	aggregates: sum integer
+5	1	aggregates: sum integer
 4	1	aggregates: sum no rows
 3	1	aggregates: sum with NULL left out
-364	121	commits
-66	22	commits of more than one statement
-122	40	commits with a parameter
-708	236	committed writes
-24	8	correlated subqueries of the generators of other profiles, in a select compared with SQLite
-18	6	count(*) selects by full table scan
-2	-	count(*) selects by primary key range
+395	131	commits
+62	20	commits of more than one statement
+141	47	commits with a parameter
+771	257	committed writes
+17	5	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+17	5	count(*) selects by full table scan
+1	-	count(*) selects by primary key range
 3	1	count(*) selects in a read-only transaction
-3	1	count(*) selects in a write transaction after its own writes
+2	-	count(*) selects in a write transaction after its own writes
 35	11	create index: 1/1: no such table: …
-7	2	create index: 8/8: attempt to write a readonly database
-193	64	create index: ok
-4	1	deletes with arithmetic that changed rows in a transaction
+9	3	create index: 8/8: attempt to write a readonly database
+188	62	create index: ok
+6	2	deletes with arithmetic that changed rows in a transaction
 9	3	deletes with arithmetic that changed rows of their own
-26	8	deletes with arithmetic that succeeded in a transaction
-25	8	deletes with arithmetic that succeeded of their own
-1	-	drop index: 1/1: no such index: …
+25	8	deletes with arithmetic that succeeded in a transaction
+31	10	deletes with arithmetic that succeeded of their own
+2	-	drop index: 1/1: no such index: …
 12	4	drop index: ok
-101	33	evaluation errors that SQLite's result of their operator justifies
-112	37	failed: no lease
-260	86	failed: timeout
-3	1	fault: broken read
-7	2	fault: conflict
-5	1	fault: cut-off
-22	7	fault: lost request
-26	8	fault: lost response
-20	6	fault: no answer
+103	34	evaluation errors that SQLite's result of their operator justifies
+114	38	failed: no lease
+245	81	failed: timeout
+13	4	fault: conflict
+6	2	fault: cut-off
+21	7	fault: lost request
+22	7	fault: lost response
+26	8	fault: no answer
 1	-	fault: outage
 44	14	fault: slow way
-8	2	fault: write applied after its caller gave up
-22	7	fault: write stuck in the network
-9	3	indexes dropped while the rows of a query that read by them were open
+6	2	fault: write applied after its caller gave up
+34	11	fault: write stuck in the network
+10	3	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after the replay
 40	=	integrity checks at the end
-218	72	joins in a read-only transaction compared with SQLite
-490	163	joins in a write transaction compared with SQLite
-550	183	joins of their own compared with SQLite
-71	23	joins of their own refused or failed, checked by the rules
-2106	702	json: ->
-1262	420	json: ->> in a cast as INTEGER
-650	216	json: ->> in a cast as REAL
-1547	515	json: ->> in a cast as TEXT
-415	138	json: ->> tested for NULL
-415	138	json: a document within a string of another
-69	23	json: an operator in DO UPDATE
-81	27	json: an operator in GROUP BY
+184	61	joins in a read-only transaction compared with SQLite
+476	158	joins in a write transaction compared with SQLite
+542	180	joins of their own compared with SQLite
+65	21	joins of their own refused or failed, checked by the rules
+2091	697	json: ->
+1241	413	json: ->> in a cast as INTEGER
+612	204	json: ->> in a cast as REAL
+1514	504	json: ->> in a cast as TEXT
+368	122	json: ->> tested for NULL
+417	139	json: a document within a string of another
+77	25	json: an operator in DO UPDATE
+78	26	json: an operator in GROUP BY
 16	5	json: an operator in HAVING
-170	56	json: an operator in ON
-359	119	json: an operator in ORDER BY
-272	90	json: an operator in SET
-101	33	json: an operator in VALUES
-1576	525	json: an operator in WHERE
-291	97	json: an operator in an aggregate
-3045	1015	json: an operator in the select list
-167	55	json: error of ->
-35	11	json: error of ->> in a cast as INTEGER
-24	8	json: error of ->> in a cast as REAL
-57	19	json: error of ->> in a cast as TEXT
-249	83	json: error of the document of ->>
+145	48	json: an operator in ON
+496	165	json: an operator in ORDER BY
+283	94	json: an operator in SET
+102	34	json: an operator in VALUES
+1515	505	json: an operator in WHERE
+261	87	json: an operator in an aggregate
+2853	951	json: an operator in the select list
+152	50	json: error of ->
+28	9	json: error of ->> in a cast as INTEGER
+29	9	json: error of ->> in a cast as REAL
+63	21	json: error of ->> in a cast as TEXT
+259	86	json: error of the document of ->>
 93	31	json: error: JSON value of another type than its CAST
-125	41	json: error: document that is JSON5 and no JSON
-121	40	json: error: document with a name twice in one object
-55	18	json: error: document with an unpaired surrogate
-88	29	json: error: document with the character NUL in a name
-5	1	json: error: text that is not valid UTF-8 or has the character NUL
-30	10	json: refused: -> after ->
-26	8	json: refused: -> after ->>
-36	12	json: refused: -> as a condition
-26	8	json: refused: -> compared by its order
-19	6	json: refused: -> compared with a number
-26	8	json: refused: -> compared with a value that is no JSON
-32	10	json: refused: -> in arithmetic
+105	35	json: error: document that is JSON5 and no JSON
+151	50	json: error: document with a name twice in one object
+58	19	json: error: document with an unpaired surrogate
+64	21	json: error: document with the character NUL in a name
+3	1	json: error: text that is not valid UTF-8 or has the character NUL
+28	9	json: refused: -> after ->
+25	8	json: refused: -> after ->>
+35	11	json: refused: -> as a condition
+25	8	json: refused: -> compared by its order
+17	5	json: refused: -> compared with a number
+28	9	json: refused: -> compared with a value that is no JSON
+31	10	json: refused: -> in arithmetic
 26	8	json: refused: ->> after ->
 23	7	json: refused: ->> as a condition
 22	7	json: refused: ->> without a CAST
-24	8	json: refused: ->> without a CAST in SET
-33	11	json: refused: ->> without a CAST in WHERE
+25	8	json: refused: ->> without a CAST in SET
+34	11	json: refused: ->> without a CAST in WHERE
 28	9	json: refused: a CAST of -> to INTEGER
 37	12	json: refused: a CAST of -> to TEXT
-24	8	json: refused: a CAST of ->> tested for NULL
-32	10	json: refused: a CAST of ->> to BLOB
-31	10	json: refused: a path that is a parameter
-24	8	json: refused: a path that is an index
-34	11	json: refused: a path with a name that needs quotes
-28	9	json: refused: a path without $
-30	10	json: refused: json
-29	9	json: refused: json_array_length
+22	7	json: refused: a CAST of ->> tested for NULL
+30	10	json: refused: a CAST of ->> to BLOB
+30	10	json: refused: a path that is a parameter
+27	9	json: refused: a path that is an index
+32	10	json: refused: a path with a name that needs quotes
+29	9	json: refused: a path without $
+31	10	json: refused: json
+28	9	json: refused: json_array_length
 24	8	json: refused: json_each
-20	6	json: refused: json_extract
-22	7	json: refused: json_extract tested for NULL
-31	10	json: refused: json_set
-30	10	json: refused: json_type
+21	7	json: refused: json_extract
+23	7	json: refused: json_extract tested for NULL
+32	10	json: refused: json_set
+28	9	json: refused: json_type
 174	58	not run
-829	276	query not read to its end
-339	113	read-only transactions
-41	13	refused for the type
-32	10	replays of a log with an index
-706	235	rows of several columns
-21	7	rows: do nothing that writes some of its rows
-189	63	rows: do nothing: ok
-8	2	rows: fails before its rows: attempt to write a readonly database
+163	54	order: open: SELECT of more than one row without ORDER BY
+6	2	order: open: SELECT with an ORDER BY that can tie
+18	6	order: random: ok
+760	253	query not read to its end
+285	95	read-only transactions
+208	69	refused for the type
+33	11	replays of a log with an index
+748	249	rows of several columns
+23	7	rows: do nothing that writes some of its rows
+183	61	rows: do nothing: ok
+7	2	rows: fails before its rows: attempt to write a readonly database
 59	19	rows: fails before its rows: no such table
-8	2	rows: insert in a read-only transaction: attempt to write a readonly database
+7	2	rows: insert in a read-only transaction: attempt to write a readonly database
 2	-	rows: insert in a read-only transaction: no such table
 13	4	rows: insert in a write transaction: no such table
-144	48	rows: insert in a write transaction: ok
-55	18	selects read by an index
-351	117	selects with LIMIT that succeeded
-219	73	selects with ORDER BY that gave rows
-586	195	selects with ORDER BY with SQLite's error
-655	218	selects with WHERE in a transaction compared with SQLite
-9	3	selects with WHERE in a transaction compared with SQLite, read by an index
-132	44	selects with WHERE in a transaction that give rows, compared with SQLite
-609	203	selects with WHERE of their own compared with SQLite
-6	2	selects with WHERE of their own compared with SQLite, read by an index
-129	43	selects with WHERE of their own that give rows, compared with SQLite
-638	212	selects with arithmetic that succeeded in a transaction
-538	179	selects with arithmetic that succeeded of their own
-20	6	selects with subqueries that gave rows
-57	19	selects with subqueries that succeeded
-31	10	selects with subqueries that succeeded in a transaction
-26	8	selects with subqueries that succeeded of their own
-36	12	selects with subqueries with SQLite's error
-1278	426	skipped
-4222	1407	statements in a transaction
-304	101	statements of IF NOT EXISTS or IF EXISTS that did nothing
-180	60	statements of IF NOT EXISTS or IF EXISTS that did their work
-51	17	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-136	45	statements of the select list judged by the rules, listed: a failure at a later row
-165	55	statements of the select list judged by the rules, listed: a failure at the first row
-23	7	statements of the select list judged by the rules, listed: a key of the sort failed
-94	31	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
-252	84	statements of the select list judged by the rules, listed: a select without FROM
-326	108	statements of the select list judged by the rules, listed: no row
-517	172	statements of the select list judged by the rules, listed: rows
-729	243	statements of the select list judged by the rules, select read by the access that the model chooses
-131	43	statements of the select list of their own refused or failed, checked by the rules
-149	49	statements of the select list refused or failed in a transaction, checked by the rules
-189	63	statements that do nothing in a transaction, compared with SQLite
-115	38	statements that do nothing, compared with SQLite
+142	47	rows: insert in a write transaction: ok
+43	14	selects read by an index
+356	118	selects with LIMIT that succeeded
+532	177	selects with ORDER BY that gave rows
+1251	417	selects with ORDER BY with SQLite's error
+636	212	selects with WHERE in a transaction compared with SQLite
+7	2	selects with WHERE in a transaction compared with SQLite, read by an index
+142	47	selects with WHERE in a transaction that give rows, compared with SQLite
+587	195	selects with WHERE of their own compared with SQLite
+7	2	selects with WHERE of their own compared with SQLite, read by an index
+118	39	selects with WHERE of their own that give rows, compared with SQLite
+570	190	selects with arithmetic that succeeded in a transaction
+524	174	selects with arithmetic that succeeded of their own
+21	7	selects with subqueries that gave rows
+52	17	selects with subqueries that succeeded
+25	8	selects with subqueries that succeeded in a transaction
+27	9	selects with subqueries that succeeded of their own
+44	14	selects with subqueries with SQLite's error
+1428	476	skipped
+4143	1381	statements in a transaction
+305	101	statements of IF NOT EXISTS or IF EXISTS that did nothing
+178	59	statements of IF NOT EXISTS or IF EXISTS that did their work
+52	17	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+126	42	statements of the select list judged by the rules, listed: a failure at a later row
+160	53	statements of the select list judged by the rules, listed: a failure at the first row
+32	10	statements of the select list judged by the rules, listed: a key of the sort failed
+138	46	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
+253	84	statements of the select list judged by the rules, listed: a select without FROM
+296	98	statements of the select list judged by the rules, listed: no row
+502	167	statements of the select list judged by the rules, listed: rows
+689	229	statements of the select list judged by the rules, select read by the access that the model chooses
+140	46	statements of the select list of their own refused or failed, checked by the rules
+136	45	statements of the select list refused or failed in a transaction, checked by the rules
+195	65	statements that do nothing in a transaction, compared with SQLite
+110	36	statements that do nothing, compared with SQLite
 50	16	statements with RETURNING
-7	2	statements with RETURNING in a transaction whose rows are compared with SQLite
-4	1	statements with RETURNING of their own that gave rows
-4	1	statements with RETURNING of their own whose rows are compared with the log
+10	3	statements with RETURNING in a transaction whose rows are compared with SQLite
+3	1	statements with RETURNING of their own that gave rows
+1	-	statements with RETURNING of their own through Query whose outcome is unknown
+3	1	statements with RETURNING of their own whose rows are compared with the log
 3	1	statements with RETURNING that gave rows in a transaction
-2	-	statements with RETURNING that gave rows in a transaction that was rolled back
-21	7	statements with RETURNING with SQLite's error
-210	70	statements with a value on the left
-29	9	statements with a value on the left read by a key or an index
-21	7	statements with a value on the left that found rows
-74	24	statements with a value on the left with SQLite's error
-2814	938	statements with arithmetic
-5	1	statements with arithmetic refused for its types in a transaction
-8	2	statements with arithmetic refused for its types of their own
-62	20	statements with arithmetic refused or failed in a transaction, checked by the rules
+22	7	statements with RETURNING with SQLite's error
+205	68	statements with a value on the left
+27	9	statements with a value on the left read by a key or an index
+14	4	statements with a value on the left that found rows
+72	24	statements with a value on the left with SQLite's error
+2792	930	statements with arithmetic
+41	13	statements with arithmetic refused for its types in a transaction
+53	17	statements with arithmetic refused for its types of their own
+59	19	statements with arithmetic refused or failed in a transaction, checked by the rules
 1	-	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-939	313	statements with arithmetic with SQLite's error
-94	31	statements with subqueries
-1	-	statements with subqueries that failed: timeout
-57	19	statements with subqueries that succeeded, whose subqueries the engine did not compute
-4012	1337	succeeded
-94	31	texts of several statements in a transaction
+924	308	statements with arithmetic with SQLite's error
+98	32	statements with subqueries
+52	17	statements with subqueries that succeeded, whose subqueries the engine did not compute
+3860	1286	succeeded
+93	31	texts of several statements in a transaction
 61	20	texts of several statements of their own
 17	5	texts of several statements that failed after a statement succeeded in a transaction
-38	12	texts of several statements that failed after a statement succeeded of their own
+43	14	texts of several statements that failed after a statement succeeded of their own
 17	5	texts of several statements that failed after a statement succeeded, as SQLite's error
-31	10	texts of several statements that failed after a statement succeeded, as failed
-7	2	texts of several statements that failed after a statement succeeded, as unknown
+37	12	texts of several statements that failed after a statement succeeded, as failed
+6	2	texts of several statements that failed after a statement succeeded, as unknown
 6	2	texts of several statements that failed at their first statement in a transaction
-7	2	texts of several statements that failed at their first statement of their own
-71	23	texts of several statements that ran to their end in a transaction
-16	5	texts of several statements that ran to their end of their own
-10	3	texts of several statements with a commit of each of two statements or more
-17	5	texts of several statements with one commit
-711	237	transactions committed
-19	6	transactions not committed
-230	76	transactions rolled back
-5	1	transactions unknown
-24	8	unknown
-742	247	updates and deletes
-162	54	updates and deletes in a transaction whose count of changes is compared with SQLite
-64	21	updates and deletes of their own whose count of changes is compared with SQLite
-85	28	updates and deletes that change no row, compared with SQLite
-125	41	updates and deletes that succeeded and changed rows
-280	93	updates and deletes with SQLite's error
+5	1	texts of several statements that failed at their first statement of their own
+70	23	texts of several statements that ran to their end in a transaction
+13	4	texts of several statements that ran to their end of their own
+11	3	texts of several statements with a commit of each of two statements or more
+19	6	texts of several statements with one commit
+695	231	transactions committed
+6	2	transactions not committed
+237	79	transactions rolled back
+10	3	transactions unknown
+23	7	unknown
+738	246	updates and deletes
+171	57	updates and deletes in a transaction whose count of changes is compared with SQLite
+68	22	updates and deletes of their own whose count of changes is compared with SQLite
+99	33	updates and deletes that change no row, compared with SQLite
+138	46	updates and deletes that succeeded and changed rows
+257	85	updates and deletes with SQLite's error
 2	-	updates read by an index
-53	17	updates with arithmetic that changed rows in a transaction
-51	17	updates with arithmetic that changed rows of their own
-131	43	updates with arithmetic that succeeded in a transaction
-118	39	updates with arithmetic that succeeded of their own
-964	321	upserts
-230	76	upserts in a transaction whose count of changes is compared with SQLite
-87	29	upserts of their own in the log, checked by the rules
-83	27	upserts of their own whose count of changes is compared with SQLite
-34	11	upserts that change no row, compared with SQLite
+55	18	updates with arithmetic that changed rows in a transaction
+53	17	updates with arithmetic that changed rows of their own
+137	45	updates with arithmetic that succeeded in a transaction
+124	41	updates with arithmetic that succeeded of their own
+962	320	upserts
+246	82	upserts in a transaction whose count of changes is compared with SQLite
+97	32	upserts of their own in the log, checked by the rules
+92	30	upserts of their own whose count of changes is compared with SQLite
+27	9	upserts that change no row, compared with SQLite
 128	42	upserts with DO NOTHING that succeeded and changed a row
-126	42	upserts with DO NOTHING that succeeded and changed no row
-152	50	upserts with DO UPDATE that succeeded and changed a row
-6	2	upserts with DO UPDATE that succeeded and changed no row
-318	106	upserts with SQLite's error
-6	2	upserts with an evaluation error
-122	40	writes with arithmetic in the log
+120	40	upserts with DO NOTHING that succeeded and changed no row
+175	58	upserts with DO UPDATE that succeeded and changed a row
+7	2	upserts with DO UPDATE that succeeded and changed no row
+292	97	upserts with SQLite's error
+5	1	upserts with an evaluation error
+118	39	writes with arithmetic in the log

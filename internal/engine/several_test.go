@@ -157,7 +157,7 @@ func (h *recorder) stop() []string {
 func TestConn_ExecAll(t *testing.T) {
 	t.Run("should run the statements one after another, each as a transaction of its own, with the arguments in order", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
-		res, err := i.execAll(t1+"; insert into t1 (v1) values (?); update t1 set v1 = ? where v1 = ?;\n-- c\ninsert into t1 (v1) values (?); select * from t1 where v1 = ?; ;", 1, 2, 1, 3, 3)
+		res, err := i.execAll(t1+"; insert into t1 (v1) values (?); update t1 set v1 = ? where v1 = ?;\n-- c\ninsert into t1 (v1) values (?); select * from t1 where v1 = ? order by v1; ;", 1, 2, 1, 3, 3)
 		is.NotError(t, err)
 		is.Equal(t, engine.Result{Changes: 1, SetsChanges: true}, res)
 		is.Equal(t, "t1 (v1 INT): 2 3\n", i.state())
@@ -172,11 +172,11 @@ func TestConn_ExecAll(t *testing.T) {
 	t.Run("should give the count of changes of the last statement that sets it, and none if none does", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		res, err := i.execAll(t1 + "; insert into t1 (v1) values (1); insert into t1 (v1) values (2); update t1 set v1 = v1; " +
-			"create table t2 (v1 int primary key) strict, without rowid; select * from t1")
+			"create table t2 (v1 int primary key) strict, without rowid; select * from t1 order by v1")
 		is.NotError(t, err)
 		is.Equal(t, engine.Result{Changes: 2, SetsChanges: true}, res)
 
-		res, err = i.execAll("drop table t2; select * from t1")
+		res, err = i.execAll("drop table t2; select * from t1 order by v1")
 		is.NotError(t, err)
 		is.Equal(t, engine.Result{}, res)
 
@@ -392,8 +392,7 @@ func TestConn_ExecAll(t *testing.T) {
 				seed := p.Seed(k)
 				q, err := stmttest.NewSequence(seed)
 				is.NotError(t, err)
-				// Both draw the directions of their scans from the same seed, so that a statement whose
-				// outcome depends on the rows that a scan meets first meets them alike.
+				// Both draw the orders of the rows of RETURNING from the same seed, so that they give them alike.
 				one, all := sameDirections(t, seed), sameDirections(t, seed)
 				r := q.Stream("transactions")
 				inTx := false
@@ -445,7 +444,7 @@ func TestConn_ExecAll(t *testing.T) {
 }
 
 // sameDirections is an instance of the engine on a database in memory, whose engine draws the
-// directions of its scans from seed.
+// orders of the rows of RETURNING from seed.
 func sameDirections(t *testing.T, seed uint64) *instance {
 	t.Helper()
 	i := &instance{t: t, seed: seed}
@@ -1078,7 +1077,7 @@ func (p *pair) tablesAfter(src string, parts []sqlitePart) string {
 		}
 	}
 	for _, name := range names {
-		read := "select * from " + stmttest.Quote(name)
+		read := o.tableRows(t, name)
 		if got, want := other.queryValues(read, nil), o.run(t, read); got.String() != want.String() || got.columns != want.columns {
 			return fmt.Sprintf("after it, in the transaction, %v gives\n%v (%v)\nand in SQLite\n%v (%v)", read, got, got.columns, want, want.columns)
 		}

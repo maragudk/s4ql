@@ -53,7 +53,6 @@ import (
 	"errors"
 	"iter"
 	"log/slog"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -86,11 +85,10 @@ type Options struct {
 	// time, or nil: for each statement, and also for a text of several and for a refused statement,
 	// which read no time. It is a pointer, so that options stay comparable.
 	started *func()
-	// Directions, if not nil, is the seed of the directions in which the queries of the engine read
-	// their rows, forward or backward: see [Engine.reading]. With it the engine draws nothing from its
-	// host for a query, and two engines with one seed read their n-th queries in the same direction,
-	// so a run that must be had again from a seed, such as a simulation or a test, sets it. The
-	// default draws each direction from the host.
+	// Directions, if not nil, is the seed of the directions in which the engine gives the rows of RETURNING,
+	// forward or backward: see [Engine.draw]. With it the engine draws nothing from its host for them, and
+	// the n-th RETURNING of two engines with one seed has the same direction, so a run that must be had
+	// again from a seed, such as a simulation or a test, sets it. The default draws each from the host.
 	Directions *uint64
 }
 
@@ -123,7 +121,7 @@ type Engine struct {
 	bugs   bugs
 	// path that the tests force, as [Options.path] says.
 	path path
-	// seeded makes the engine draw the directions of its scans from draws, a sequence that its seed
+	// seeded makes the engine draw the directions of the rows of RETURNING from draws, a sequence that its seed
 	// fixes, and not from the host.
 	seeded bool
 	draws  atomic.Uint64
@@ -168,239 +166,35 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 	return e
 }
 
-// reading of the next statement of the engine: by the path that the tests force, if any, and, for a
-// query, forward or backward as the engine draws it, one draw for each query. The draw comes from the
-// host, or, for an engine with a seed of its own, [Options.Directions], from the sequence of that
-// seed, which is splitmix64, so that the n-th query of two engines with one seed reads in the same
-// direction. A path with a direction draws nothing.
-func (e *Engine) reading(query bool) reading {
-	how := reading{path: e.path, bugs: e.bugs, e: e, observe: e.observe}
+// reading of the next statement of the engine: by the path that the tests force, if any. A scan reads in the order of its
+// key, but for one whose key delivers the order of the statement backward.
+func (e *Engine) reading() reading {
+	return reading{path: e.path, bugs: e.bugs, e: e, observe: e.observe}
+}
+
+// returnedOrder is the order in which the rows of a RETURNING come: in that in which the statement found or wrote them, or
+// backward.
+type returnedOrder struct {
+	backward bool
+	// drawn is whether the engine drew backward, which it does unless the path of the tests has a direction.
+	drawn bool
+	// dropLast is a planted bug, which leaves out the last row.
+	dropLast bool
+}
+
+// draw the order of the rows of a RETURNING. The draw comes from the host, or, for an engine with a seed of its own,
+// [Options.Directions], from the sequence of that seed, which is splitmix64. A path with a direction draws nothing.
+func (e *Engine) draw() returnedOrder {
 	switch {
-	case how.path.direction != directionDrawn:
-		how.backward = how.path.direction == directionBackward
-	case !query:
+	case e.path.direction != directionDrawn:
+		return returnedOrder{backward: e.path.direction == directionBackward}
 	case e.seeded:
-		how.drawn = true
 		z := e.draws.Add(0x9e3779b97f4a7c15)
 		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
 		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
-		how.backward = (z^(z>>31))&1 == 1
-	default:
-		how.drawn = true
-		how.backward = e.host.Uint64()&1 == 1
+		return returnedOrder{backward: (z^(z>>31))&1 == 1, drawn: true}
 	}
-	return how
-}
-
-// queryReading draws for an aggregate only if ORDER BY omits grouping
-// terms. Only distinct grouping terms count, including their aliases.
-// An ungrouped aggregate also reads forward without a draw. A query that streams a body takes its
-// rows as they come, and draws only for the order of the groups or of the distinct rows that it
-// leaves open; the body draws after it, as the same select does as a statement, and each arm of a compound
-// after the one before it.
-//
-// A draw decides the order of rows and nothing else. Where the order of what a query reads decides more
-// than the order of what it gives, as [Query.settles] says, the draws of what it reads are made and
-// not used, so that the sequence of draws is that of the text alone.
-//
-// The places of the text that share the rows of a common table expression read them by one reading, that of the first
-// place that asks for them. So where one of them settles it, it runs forward for all.
-func (e *Engine) queryReading(q *Query) reading {
-	how := e.bodyReading(q)
-	for how.share(how.settledBodies(map[*stmt.Body]bool{})) {
-	}
-	return how
-}
-
-// settledBodies adds the shared bodies that the query reads by a settled reading, at any depth, to of.
-func (r *reading) settledBodies(of map[*stmt.Body]bool) map[*stmt.Body]bool {
-	r.each(func(in *reading) {
-		if in.settled && in.of != nil {
-			of[in.of] = true
-		}
-		in.settledBodies(of)
-	})
-	return of
-}
-
-// share settles every reading of the bodies of that the query has, and reports whether one was not.
-func (r *reading) share(of map[*stmt.Body]bool) bool {
-	changed := false
-	r.each(func(in *reading) {
-		if !in.settled && of[in.of] {
-			in.settle()
-			changed = true
-		}
-		changed = in.share(of) || changed
-	})
-	return changed
-}
-
-// each calls f with the reading of each body that the query reads.
-func (r *reading) each(f func(in *reading)) {
-	if r.body != nil {
-		f(r.body)
-	}
-	for i := range r.arms {
-		f(&r.arms[i])
-	}
-	for i := range r.items {
-		f(&r.items[i])
-	}
-}
-
-// bodyReading is [Engine.queryReading] with a reading of its own for each place that reads a body.
-func (e *Engine) bodyReading(q *Query) reading {
-	base := q
-	for base.Body != nil && base.Body.Merged {
-		base = base.Body.Query
-	}
-	how := e.levelReading(q, base.Joins, base.Body != nil)
-	settles, numbers, limited := q.settles(e.bugs)
-	if limited {
-		how.settle()
-	}
-	for _, b := range base.Items {
-		if b != nil && !b.Merged {
-			in := e.bodyReading(b.Query)
-			in.of = b.shared()
-			how.items = append(how.items, in)
-		}
-	}
-	if base.Body == nil {
-		if settles || numbers || limited {
-			how.settleBodies()
-		}
-		return how
-	}
-	how.body = new(e.bodyReading(base.Body.Query))
-	how.body.of = base.Body.shared()
-	if in := how.body; mixed(base.Body.Query.Select) && !in.settled {
-		// The sort of [level.sortsArms] turns with the UNION in it.
-		in.backward, in.drawn = in.body.backward, in.body.drawn
-	}
-	for _, a := range base.Body.Arms {
-		in := e.bodyReading(a.Query)
-		in.of = base.Body.shared()
-		how.arms = append(how.arms, in)
-	}
-	numbers = numbers && q.repeats()
-	if numbers {
-		// The rows that tie in the ORDER BY of the query, or all of them without one, turn in place of what the
-		// query reads.
-		if how.backward, how.drawn = how.below(); !how.backward && !how.drawn {
-			turn := e.reading(true)
-			how.backward, how.drawn = turn.backward, turn.drawn
-		}
-	}
-	if (settles || numbers || limited) && (!e.bugs.unionArmDrawn || how.arms == nil) {
-		how.settleBodies()
-	}
-	return how
-}
-
-// below gives the first direction by which something that the query reads turns, at any depth, or no draw.
-func (r *reading) below() (backward, drawn bool) {
-	bodies := slices.Concat(r.arms, r.items)
-	if r.body != nil {
-		bodies = slices.Insert(bodies, 0, *r.body)
-	}
-	for _, in := range bodies {
-		if in.backward || in.drawn {
-			return in.backward, in.drawn
-		}
-		if backward, drawn = in.below(); backward || drawn {
-			return backward, drawn
-		}
-	}
-	return false, false
-}
-
-// repeats reports whether the query reads rows that can be equal in every column, and so tie in the window of
-// a row_number(): those of a UNION ALL in a body at any depth, also in one that a join reads.
-func (q *Query) repeats() bool {
-	return slices.ContainsFunc(append(slices.Clone(q.Items), q.Body), func(b *Body) bool {
-		if b == nil || b.Arms != nil {
-			return b != nil
-		}
-		p, ok := b.Query.Root.(*Project)
-		return (!ok || !p.Distinct) && b.Query.repeats()
-	})
-}
-
-// settles reports what of the query makes the order of the rows that it reads decide more than the order of
-// those that it gives:
-//
-//   - settles: an aggregate, whose min or max gives one of the values that are equal by the order of the
-//     rows, 0.0 or -0.0, as GROUP BY does; and a DISTINCT, which a UNION is too;
-//   - numbers: a row_number(), which rows that are equal in every column get in the order in which they come;
-//   - limited: a LIMIT, which leaves out rows before their values are computed, or before they are read, and
-//     with them their errors. Its ORDER BY can tie rows that show the same and do not all fail.
-func (q *Query) settles(bugs bugs) (settles, numbers, limited bool) {
-	p, ok := q.Root.(*Project)
-	if !ok {
-		return false, false, false
-	}
-	a, _ := q.aggregate()
-	aggregates := a != nil && !bugs.forwardAggregate && (!bugs.forwardGroup || a.GroupBy == nil)
-	_, limited = p.Source.(*Limit)
-	limited = limited && !bugs.forwardLimit
-	numbers = !bugs.forwardNumber && slices.ContainsFunc(p.Results, func(c ResultColumn) bool {
-		v, ok := c.Value.(*Arithmetic)
-		return ok && v.Expression.Kind == stmt.ExprWindow && v.Expression.Window.Function == stmt.WindowRowNumber
-	})
-	return aggregates || p.Distinct && !bugs.forwardDistinct, numbers, limited
-}
-
-// settle makes the query and all that it reads run forward, whatever was drawn.
-func (r *reading) settle() {
-	inner := r.innerBackward
-	r.settled = true
-	r.backward, r.drawn, r.innerBackward = r.bugs.forwardBackward, false, nil
-	if r.bugs.forwardInner {
-		r.innerBackward = inner
-	}
-	if !r.bugs.forwardOneLevel {
-		r.settleBodies()
-	}
-}
-
-// settleBodies is [reading.settle] for what the query reads and not for the query.
-func (r *reading) settleBodies() {
-	if r.body != nil {
-		r.body.settle()
-	}
-	for i := range r.arms {
-		if !r.bugs.forwardFirstArm {
-			r.arms[i].settle()
-		}
-	}
-	for i := range r.items {
-		r.items[i].settle()
-	}
-}
-
-// levelReading is that of the query q alone, whose FROM joins that many tables to the first, and is a
-// streamed body if streams.
-func (e *Engine) levelReading(q *Query, joins int, streams bool) reading {
-	a, ordered := q.aggregate()
-	if p, ok := q.Root.(*Project); streams && a == nil && ok && !p.Distinct {
-		how := e.reading(false)
-		how.backward = false
-		return how
-	}
-	if a != nil && len(a.GroupBy) == ordered && !e.bugs.countBackward {
-		how := e.reading(false)
-		how.backward = false
-		return how
-	}
-	how := e.reading(true)
-	if p, ok := q.Root.(*Project); a == nil && (!ok || !p.Distinct && !p.windowed()) {
-		for range joins {
-			how.innerBackward = append(how.innerBackward, e.reading(true).backward)
-		}
-	}
-	return how
+	return returnedOrder{backward: e.host.Uint64()&1 == 1, drawn: true}
 }
 
 // Result of a statement, for SQLite's count of changes, which sqlite3_changes gives after the
@@ -534,8 +328,8 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 // an expression and with "not supported" for a value that is not NULL and is of another type than its
 // column. It gives the rows of the table for which every condition is true, with SQLite's
 // comparisons; a comparison with NULL is never true. The rows come in the order of the key of the
-// access that the engine chooses for the conditions, the primary key or an index, or in its reverse,
-// as the engine draws it for each query: SQLite leaves the order unspecified.
+// access that the engine chooses for the conditions, the primary key or an index. A select whose
+// rows are those of the statement has an ORDER BY that puts them in one sequence, or is refused.
 //
 // An update and a delete change the rows that a select with their WHERE would give, each once, in
 // the order of the key, and count each, also a row whose values an update does not change. They
@@ -823,8 +617,7 @@ func planOf(s stmt.Statement, src string) (Plan, string) {
 // An insert, an update, or a delete with RETURNING also gives the rows of its RETURNING, which the
 // engine holds, once its commit has succeeded, and none if the statement or its commit fails: a row
 // that it gives belongs to a change that is committed. The rows come in the order in which the
-// statement changed them, or in its reverse, as the engine draws it for the statement, as it draws
-// the direction of a query; see [returned]. If returns is false, the statement gives no rows and
+// statement changed them, or in its reverse, as the engine draws it for the statement; see [returned]. If returns is false, the statement gives no rows and
 // holds none, as [dropReturns] says, and fails and counts its changes as with them.
 func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []*s4qlpb.Value, returns bool) (_ Result, _ *returned, err error) {
 	if b := &c.e.bugs; b.tableKept || b.accessKept || b.indexesKept || b.columnsKept || b.schemaStale || b.schemaRolledBack {
@@ -874,7 +667,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		// The planted bug: the statement runs with each integer argument plus one.
 		args = nextArgs(args)
 	}
-	how := e.reading(false)
+	how := e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
@@ -1003,10 +796,9 @@ func runSink(ctx context.Context, r *report, w writeTx, s sink) (int64, error) {
 	return n, err
 }
 
-// order of the rows of the RETURNING of the plan p, as [Engine.reading] draws it for a query: the
-// engine draws it for an insert, an update, and a delete with RETURNING, one draw for each, and for
-// no other plan.
-func (e *Engine) order(p Plan) reading {
+// order of the rows of the RETURNING of the plan p, as [Engine.draw] draws it: one draw for each insert, update, and delete
+// with RETURNING, and none for any other plan.
+func (e *Engine) order(p Plan) returnedOrder {
 	var r *Returning
 	switch p := p.(type) {
 	case *Insert:
@@ -1017,14 +809,16 @@ func (e *Engine) order(p Plan) reading {
 		r = p.Returning
 	}
 	if r == nil {
-		return reading{}
+		return returnedOrder{}
 	}
-	return e.reading(true)
+	order := e.draw()
+	order.dropLast = e.bugs.dropLast
+	return order
 }
 
 // returnedOf the sink s, which has run, with the order of its rows: the rows of its RETURNING, or nil
 // for a statement without one.
-func returnedOf(s sink, order reading) *returned {
+func returnedOf(s sink, order returnedOrder) *returned {
 	ret := returnsOf(s)
 	if ret == nil || ret.dropped {
 		return nil
@@ -1084,7 +878,7 @@ func (c *Conn) nothingToWrite(ctx context.Context, r *report, p Plan, args []*s4
 		}
 	}()
 	// The planted bug replaceExisting must reach the write transaction, where it replaces the table.
-	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{replaceExisting: c.e.bugs.replaceExisting}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
+	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{replaceExisting: c.e.bugs.replaceExisting}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading())
 	if _, ok := s.(nothing); err != nil || !ok {
 		return false, nil
 	}
@@ -1126,7 +920,7 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 	}
 	defer func() { _ = rt.end(ctx) }()
 	r.at(rt.position(), true)
-	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
+	s, err := buildSink(ctx, readOnly{rt}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading())
 	if err != nil {
 		return err
 	}
@@ -1219,7 +1013,8 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 	if err != nil {
 		return nil, err
 	}
-	how := c.e.queryReading(q)
+	how := c.e.reading()
+	how.returns = true
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	src, err := buildQuery(ctx, c.e.bugs.schemaReader(c.e, c.e.bugs.reader(tx), false), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
@@ -1227,7 +1022,6 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 		return nil, ofNames(err, r.names)
 	}
 	r.reads(tx, src)
-	r.drew(how)
 	rows := &Rows{ctx: ctx, tx: tx, src: src, columns: src.columns(), report: r, unsigned: c.e.bugs.zeroSignLost}
 	if c.e.bugs.columnsKept {
 		if p, ok := q.Root.(*Project); ok && p.Star && src.scanned() != nil {

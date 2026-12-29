@@ -1,244 +1,249 @@
 # What hammer/valuesexprs of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-2744	914	NULL values in the log
-3372	1124	SQLite's error
+2698	899	NULL values in the log
+3275	1091	SQLite's error
 2	-	aggregates: max(x) all NULL
-107	35	aggregates: max(x) integer
+104	34	aggregates: max(x) integer
 2	-	aggregates: max(x) no rows
-27	9	aggregates: max(x) with NULL left out
-1	-	aggregates: min(x) all NULL
+29	9	aggregates: max(x) with NULL left out
+3	1	aggregates: min(x) all NULL
 2	-	aggregates: min(x) no rows
-82	27	aggregates: min(x) text
-44	14	aggregates: min(x) with NULL left out
-28	9	aggregates: min/max tie at winner
-14	4	aggregates: min/max winner first
-60	20	aggregates: min/max winner in the middle
-39	13	aggregates: min/max winner last
-14	4	aggregates: ok in a write transaction after its own writes
-1649	549	commits
-1103	367	commits of an insert that computed a default expression
-290	96	commits of more than one statement
-1391	463	commits with a parameter
-2317	772	committed writes
-111	37	count(*) selects by full table scan
-15	5	count(*) selects in a read-only transaction
-14	4	count(*) selects in a write transaction after its own writes
+75	25	aggregates: min(x) text
+39	13	aggregates: min(x) with NULL left out
+25	8	aggregates: min/max tie at winner
+13	4	aggregates: min/max winner first
+57	19	aggregates: min/max winner in the middle
+41	13	aggregates: min/max winner last
+15	5	aggregates: ok in a write transaction after its own writes
+1660	553	commits
+1104	368	commits of an insert that computed a default expression
+305	101	commits of more than one statement
+1409	469	commits with a parameter
+2369	789	committed writes
+108	36	count(*) selects by full table scan
+11	3	count(*) selects in a read-only transaction
+15	5	count(*) selects in a write transaction after its own writes
 2	-	count(*) selects: 0 rows on an empty table
-83	27	count(*) selects: all rows without WHERE
+78	26	count(*) selects: all rows without WHERE
 67	22	create index: 1/1: no such table: …
-24	8	create index: 8/8: attempt to write a readonly database
-182	60	create index: ok
-116	38	create tables with a default expression in the log
-116	38	create tables with a default in the log
-2	-	drop index: 1/1: no such index: …
-30	10	drop index: ok
-7	2	evaluation errors that SQLite's result of their operator justifies
-435	145	failed: no lease
-978	326	failed: timeout
+19	6	create index: 8/8: attempt to write a readonly database
+183	61	create index: ok
+117	39	create tables with a default expression in the log
+117	39	create tables with a default in the log
+3	1	drop index: 1/1: no such index: …
+32	10	drop index: ok
+5	1	evaluation errors that SQLite's result of their operator justifies
+412	137	failed: no lease
+997	332	failed: timeout
 6	2	fault: broken read
-72	24	fault: conflict
-26	8	fault: cut-off
-85	28	fault: lost request
-99	33	fault: lost response
-124	41	fault: no answer
-8	2	fault: outage
-183	61	fault: slow way
-37	12	fault: write applied after its caller gave up
-183	61	fault: write stuck in the network
-31	10	indexes dropped while the rows of a query that read by them were open
-3	1	inserts that compute a default judged by the rules
-145	48	inserts with an evaluation error of a default: s4ql: integer overflow
+69	23	fault: conflict
+21	7	fault: cut-off
+75	25	fault: lost request
+98	32	fault: lost response
+126	42	fault: no answer
+11	3	fault: outage
+174	58	fault: slow way
+29	9	fault: write applied after its caller gave up
+169	56	fault: write stuck in the network
+34	11	indexes dropped while the rows of a query that read by them were open
+2	-	inserts that compute a default judged by the rules
+137	45	inserts with an evaluation error of a default: s4ql: integer overflow
 60	=	integrity checks after the replay
 60	=	integrity checks at the end
-445	148	query not read to its end
-454	151	read-only transactions
-372	124	refused for the type
-47	15	replays of a log with an index
-2817	939	rows of several columns
+134	44	order: open: SELECT of more than one row without ORDER BY
+24	8	order: random: ok
+418	139	query not read to its end
+445	148	read-only transactions
+506	168	refused for the type
+46	15	replays of a log with an index
+2890	963	rows of several columns
 1	-	rows: do nothing that writes some of its rows
 1	-	rows: do nothing with parameters
 1	-	rows: do nothing: ok
 1	-	rows: fails before its rows: no such table
-1	-	rows: insert with RETURNING: fails on the first row
-85	28	selects read by an index
-140	46	selects with WHERE in a transaction compared with SQLite
-25	8	selects with WHERE in a transaction compared with SQLite, read by an index
-74	24	selects with WHERE in a transaction that give rows, compared with SQLite
-161	53	selects with WHERE of their own compared with SQLite
+1	-	rows: insert with RETURNING: fails on a later row
+1	-	rows: insert: fails on a later row: UNIQUE constraint failed
+86	28	selects read by an index
+394	131	selects with ORDER BY that gave rows
+54	18	selects with ORDER BY with SQLite's error
+122	40	selects with WHERE in a transaction compared with SQLite
+30	10	selects with WHERE in a transaction compared with SQLite, read by an index
+64	21	selects with WHERE in a transaction that give rows, compared with SQLite
+139	46	selects with WHERE of their own compared with SQLite
 32	10	selects with WHERE of their own compared with SQLite, read by an index
-89	29	selects with WHERE of their own that give rows, compared with SQLite
-1329	443	skipped
-5541	1847	statements in a transaction
-742	247	statements of IF NOT EXISTS or IF EXISTS that did nothing
-241	80	statements of IF NOT EXISTS or IF EXISTS that did their work
-130	43	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-111	37	statements of the select list judged by the rules, listed: rows
-111	37	statements of the select list judged by the rules, select read by the access that the model chooses
-384	128	statements that do nothing in a transaction, compared with SQLite
-358	119	statements that do nothing, compared with SQLite
-2353	784	statements with RETURNING
-1	-	statements with RETURNING in a transaction whose rows are compared with SQLite
-195	65	statements with RETURNING of their own that gave rows
-33	11	statements with RETURNING of their own through Query that failed in their write transaction
-13	4	statements with RETURNING of their own through Query whose outcome is unknown
+68	22	selects with WHERE of their own that give rows, compared with SQLite
+1441	480	skipped
+5465	1821	statements in a transaction
+759	253	statements of IF NOT EXISTS or IF EXISTS that did nothing
+236	78	statements of IF NOT EXISTS or IF EXISTS that did their work
+125	41	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+108	36	statements of the select list judged by the rules, listed: rows
+108	36	statements of the select list judged by the rules, select read by the access that the model chooses
+382	127	statements that do nothing in a transaction, compared with SQLite
+377	125	statements that do nothing, compared with SQLite
+2331	777	statements with RETURNING
+4	1	statements with RETURNING in a transaction whose rows are compared with SQLite
+175	58	statements with RETURNING of their own that gave rows
+28	9	statements with RETURNING of their own through Query that failed in their write transaction
+16	5	statements with RETURNING of their own through Query whose outcome is unknown
 3	1	statements with RETURNING of their own whose rows are compared with the log
-174	58	statements with RETURNING that gave rows in a transaction
-59	19	statements with RETURNING that gave rows in a transaction that was rolled back
-969	323	statements with RETURNING with SQLite's error
+177	59	statements with RETURNING that gave rows in a transaction
+76	25	statements with RETURNING that gave rows in a transaction that was rolled back
+938	312	statements with RETURNING with SQLite's error
 397	132	statements with arithmetic
-3	1	statements with arithmetic refused by the rules of its types
+4	1	statements with arithmetic refused by the rules of its types
 3	1	statements with arithmetic refused for its types in a transaction
-6	2	statements with arithmetic refused or failed in a transaction, checked by the rules
+1	-	statements with arithmetic refused for its types of their own
+5	1	statements with arithmetic refused or failed in a transaction, checked by the rules
 1	-	statements with arithmetic that failed: s4ql: division by zero of their own
-3	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-3	1	statements with arithmetic that failed: s4ql: integer overflow of their own
-82	27	statements with arithmetic with SQLite's error
-4756	1585	succeeded
-307	102	time: date in DEFAULT
-489	163	time: datetime in DEFAULT
-52	17	time: datetime in the WHERE of DO UPDATE
-10	3	time: evaluation error: s4ql: integer overflow
-117	39	time: julianday in DEFAULT
-522	174	time: statement at a year before 0
-517	172	time: statement at the last millisecond of a day
-213	71	time: statement at the last millisecond of a minute
-646	215	time: statement at the last millisecond of a second
-99	33	time: statement at the last millisecond of a year
-222	74	time: statement at the last millisecond of an hour
-347	115	time: statement that reads the time more than once
-312	104	time: unixepoch in DEFAULT
-7	2	time: unixepoch in SET
-939	313	transactions committed
-71	23	transactions not committed
-350	116	transactions rolled back
-33	11	transactions unknown
-100	33	unknown
-1220	406	updates and deletes
-391	130	updates and deletes in a transaction whose count of changes is compared with SQLite
-186	62	updates and deletes of their own whose count of changes is compared with SQLite
-142	47	updates and deletes that change no row, compared with SQLite
-447	149	updates and deletes that succeeded and changed rows
-276	92	updates and deletes with SQLite's error
-107	35	updates with arithmetic that changed rows in a transaction
-91	30	updates with arithmetic that changed rows of their own
-119	39	updates with arithmetic that succeeded in a transaction
-109	36	updates with arithmetic that succeeded of their own
-4137	1379	upserts
-114	38	upserts in a transaction whose count of changes is compared with SQLite
-1	-	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
-89	29	upserts of their own in the log, checked by the rules
-86	28	upserts of their own whose count of changes is compared with SQLite
-222	74	upserts refused by s4ql's rules
+2	-	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+2	-	statements with arithmetic that failed: s4ql: integer overflow of their own
+91	30	statements with arithmetic with SQLite's error
+4711	1570	succeeded
+310	103	time: date in DEFAULT
+495	165	time: datetime in DEFAULT
+55	18	time: datetime in the WHERE of DO UPDATE
+8	2	time: evaluation error: s4ql: integer overflow
+116	38	time: julianday in DEFAULT
+547	182	time: statement at a year before 0
+505	168	time: statement at the last millisecond of a day
+216	72	time: statement at the last millisecond of a minute
+671	223	time: statement at the last millisecond of a second
+95	31	time: statement at the last millisecond of a year
+237	79	time: statement at the last millisecond of an hour
+350	116	time: statement that reads the time more than once
+317	105	time: unixepoch in DEFAULT
+9	3	time: unixepoch in SET
+910	303	transactions committed
+61	20	transactions not committed
+352	117	transactions rolled back
+31	10	transactions unknown
+94	31	unknown
+1221	407	updates and deletes
+398	132	updates and deletes in a transaction whose count of changes is compared with SQLite
+209	69	updates and deletes of their own whose count of changes is compared with SQLite
+156	52	updates and deletes that change no row, compared with SQLite
+467	155	updates and deletes that succeeded and changed rows
+260	86	updates and deletes with SQLite's error
+110	36	updates with arithmetic that changed rows in a transaction
+99	33	updates with arithmetic that changed rows of their own
+118	39	updates with arithmetic that succeeded in a transaction
+118	39	updates with arithmetic that succeeded of their own
+4114	1371	upserts
+107	35	upserts in a transaction whose count of changes is compared with SQLite
+88	29	upserts of their own in the log, checked by the rules
+83	27	upserts of their own whose count of changes is compared with SQLite
+218	72	upserts refused by s4ql's rules
 11	3	upserts that change no row, compared with SQLite
-563	187	upserts with DO NOTHING that succeeded and changed a row
-187	62	upserts with DO NOTHING that succeeded and changed no row
-803	267	upserts with DO UPDATE that succeeded and changed a row
-33	11	upserts with DO UPDATE that succeeded and changed no row
-1267	422	upserts with SQLite's error
-368	122	upserts with an evaluation error
-876	292	values of a default in the log
-1186	395	values: NULL of an expression for a column with a default
-489	163	values: NULL of an expression for a column without a default
-147	49	values: a later row fails: NOT NULL constraint failed
-126	42	values: a later row fails: UNIQUE constraint failed
-157	52	values: a later row fails: evaluation error
-829	276	values: a row that meets an earlier row of its statement
-748	249	values: a row without an expression beside one with one
-21242	7080	values: computed key
-11303	3767	values: computed: *
-16483	5494	values: computed: +
-14856	4952	values: computed: -
-1726	575	values: computed: /
-69738	23246	values: computed: a parameter in an expression
-2637	879	values: computed: hex
-4777	1592	values: computed: lower
-6255	2085	values: computed: randomblob
-397	132	values: computed: strftime
-6625	2208	values: computed: the current time
-13548	4516	values: computed: ||
-25	8	values: do nothing of one row: NOT NULL constraint failed
-20	6	values: do nothing of one row: evaluation error
+554	184	upserts with DO NOTHING that succeeded and changed a row
+178	59	upserts with DO NOTHING that succeeded and changed no row
+824	274	upserts with DO UPDATE that succeeded and changed a row
+34	11	upserts with DO UPDATE that succeeded and changed no row
+1234	411	upserts with SQLite's error
+359	119	upserts with an evaluation error
+963	321	values of a default in the log
+1068	356	values: NULL of an expression for a column with a default
+360	120	values: NULL of an expression for a column without a default
+154	51	values: a later row fails: NOT NULL constraint failed
+114	38	values: a later row fails: UNIQUE constraint failed
+155	51	values: a later row fails: evaluation error
+708	236	values: a row that meets an earlier row of its statement
+757	252	values: a row without an expression beside one with one
+20710	6903	values: computed key
+11399	3799	values: computed: *
+16129	5376	values: computed: +
+14365	4788	values: computed: -
+1799	599	values: computed: /
+68126	22708	values: computed: a parameter in an expression
+2568	856	values: computed: hex
+4436	1478	values: computed: lower
+6343	2114	values: computed: randomblob
+369	123	values: computed: strftime
+6716	2238	values: computed: the current time
+13047	4349	values: computed: ||
+22	7	values: do nothing of one row: NOT NULL constraint failed
+22	7	values: do nothing of one row: evaluation error
 6	2	values: do nothing of one row: evaluation error of a default
-3474	1158	values: do nothing of one row: ok
-5	1	values: do nothing of one row: refused
-44	14	values: do nothing of several rows: NOT NULL constraint failed
-37	12	values: do nothing of several rows: evaluation error
-13	4	values: do nothing of several rows: evaluation error of a default
-1249	416	values: do nothing of several rows: ok
-29	9	values: do nothing of several rows: refused
-13	4	values: do nothing with RETURNING of one row: NOT NULL constraint failed
-6	2	values: do nothing with RETURNING of one row: evaluation error
-5	1	values: do nothing with RETURNING of one row: evaluation error of a default
-783	261	values: do nothing with RETURNING of one row: ok
-9	3	values: do nothing with RETURNING of one row: refused
-28	9	values: do nothing with RETURNING of several rows: NOT NULL constraint failed
-34	11	values: do nothing with RETURNING of several rows: evaluation error
+3341	1113	values: do nothing of one row: ok
+1	-	values: do nothing of one row: refused
+42	14	values: do nothing of several rows: NOT NULL constraint failed
+36	12	values: do nothing of several rows: evaluation error
+12	4	values: do nothing of several rows: evaluation error of a default
+1182	394	values: do nothing of several rows: ok
+25	8	values: do nothing of several rows: refused
+15	5	values: do nothing with RETURNING of one row: NOT NULL constraint failed
+7	2	values: do nothing with RETURNING of one row: evaluation error
+3	1	values: do nothing with RETURNING of one row: evaluation error of a default
+701	233	values: do nothing with RETURNING of one row: ok
+7	2	values: do nothing with RETURNING of one row: refused
+32	10	values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+31	10	values: do nothing with RETURNING of several rows: evaluation error
 7	2	values: do nothing with RETURNING of several rows: evaluation error of a default
-871	290	values: do nothing with RETURNING of several rows: ok
-26	8	values: do nothing with RETURNING of several rows: refused
-41	13	values: do update of one row: NOT NULL constraint failed
-24	8	values: do update of one row: evaluation error
+715	238	values: do nothing with RETURNING of several rows: ok
+25	8	values: do nothing with RETURNING of several rows: refused
+38	12	values: do update of one row: NOT NULL constraint failed
+26	8	values: do update of one row: evaluation error
 16	5	values: do update of one row: evaluation error of a default
-2489	829	values: do update of one row: ok
-23	7	values: do update of one row: refused
-105	35	values: do update of several rows: NOT NULL constraint failed
-75	25	values: do update of several rows: evaluation error
-19	6	values: do update of several rows: evaluation error of a default
-2375	791	values: do update of several rows: ok
-66	22	values: do update of several rows: refused
-22	7	values: do update with RETURNING of one row: NOT NULL constraint failed
-25	8	values: do update with RETURNING of one row: evaluation error
-10	3	values: do update with RETURNING of one row: evaluation error of a default
-1463	487	values: do update with RETURNING of one row: ok
+2435	811	values: do update of one row: ok
+25	8	values: do update of one row: refused
+98	32	values: do update of several rows: NOT NULL constraint failed
+77	25	values: do update of several rows: evaluation error
+20	6	values: do update of several rows: evaluation error of a default
+2312	770	values: do update of several rows: ok
+74	24	values: do update of several rows: refused
+21	7	values: do update with RETURNING of one row: NOT NULL constraint failed
+19	6	values: do update with RETURNING of one row: evaluation error
+11	3	values: do update with RETURNING of one row: evaluation error of a default
+1422	474	values: do update with RETURNING of one row: ok
 15	5	values: do update with RETURNING of one row: refused
-51	17	values: do update with RETURNING of several rows: NOT NULL constraint failed
-57	19	values: do update with RETURNING of several rows: evaluation error
+58	19	values: do update with RETURNING of several rows: NOT NULL constraint failed
+53	17	values: do update with RETURNING of several rows: evaluation error
 13	4	values: do update with RETURNING of several rows: evaluation error of a default
-1846	615	values: do update with RETURNING of several rows: ok
-48	16	values: do update with RETURNING of several rows: refused
-83	27	values: evaluation error: division by zero
-220	73	values: evaluation error: integer overflow
-27	9	values: evaluation error: length of randomblob that is NULL or below 1
-56	18	values: evaluation error: real result that is not finite
-5720	1906	values: excluded.c of a computed value
-1940	646	values: insert in a write transaction
-655	218	values: insert of its own that changes nothing
-431	143	values: insert of its own that fails
-37	12	values: insert of one row: NOT NULL constraint failed
-156	52	values: insert of one row: UNIQUE constraint failed
-20	6	values: insert of one row: evaluation error
-9	3	values: insert of one row: evaluation error of a default
-1409	469	values: insert of one row: ok
-24	8	values: insert of one row: refused
-66	22	values: insert of several rows: NOT NULL constraint failed
-259	86	values: insert of several rows: UNIQUE constraint failed
-36	12	values: insert of several rows: evaluation error
-17	5	values: insert of several rows: evaluation error of a default
-763	254	values: insert of several rows: ok
+1876	625	values: do update with RETURNING of several rows: ok
+46	15	values: do update with RETURNING of several rows: refused
+72	24	values: evaluation error: division by zero
+217	72	values: evaluation error: integer overflow
+33	11	values: evaluation error: length of randomblob that is NULL or below 1
+57	19	values: evaluation error: real result that is not finite
+5741	1913	values: excluded.c of a computed value
+1922	640	values: insert in a write transaction
+646	215	values: insert of its own that changes nothing
+432	144	values: insert of its own that fails
+39	13	values: insert of one row: NOT NULL constraint failed
+132	44	values: insert of one row: UNIQUE constraint failed
+19	6	values: insert of one row: evaluation error
+10	3	values: insert of one row: evaluation error of a default
+1397	465	values: insert of one row: ok
+21	7	values: insert of one row: refused
+65	21	values: insert of several rows: NOT NULL constraint failed
+253	84	values: insert of several rows: UNIQUE constraint failed
+37	12	values: insert of several rows: evaluation error
+15	5	values: insert of several rows: evaluation error of a default
+770	256	values: insert of several rows: ok
 62	20	values: insert of several rows: refused
-1284	428	values: insert of the log
-15811	5270	values: insert of the log before a transaction
+1292	430	values: insert of the log
+15139	5046	values: insert of the log before a transaction
 26	8	values: insert with RETURNING of one row: NOT NULL constraint failed
-95	31	values: insert with RETURNING of one row: UNIQUE constraint failed
-11	3	values: insert with RETURNING of one row: evaluation error
-16	5	values: insert with RETURNING of one row: evaluation error of a default
-908	302	values: insert with RETURNING of one row: ok
-17	5	values: insert with RETURNING of one row: refused
-38	12	values: insert with RETURNING of several rows: NOT NULL constraint failed
-143	47	values: insert with RETURNING of several rows: UNIQUE constraint failed
-41	13	values: insert with RETURNING of several rows: evaluation error
-11	3	values: insert with RETURNING of several rows: evaluation error of a default
-446	148	values: insert with RETURNING of several rows: ok
-44	14	values: insert with RETURNING of several rows: refused
+89	29	values: insert with RETURNING of one row: UNIQUE constraint failed
+12	4	values: insert with RETURNING of one row: evaluation error
+12	4	values: insert with RETURNING of one row: evaluation error of a default
+927	309	values: insert with RETURNING of one row: ok
+13	4	values: insert with RETURNING of one row: refused
+45	15	values: insert with RETURNING of several rows: NOT NULL constraint failed
+131	43	values: insert with RETURNING of several rows: UNIQUE constraint failed
+40	13	values: insert with RETURNING of several rows: evaluation error
+10	3	values: insert with RETURNING of several rows: evaluation error of a default
+365	121	values: insert with RETURNING of several rows: ok
+54	18	values: insert with RETURNING of several rows: refused
 40	13	values: refused: compute a function in the application
-42	14	values: refused: compute an operator in the application
+40	13	values: refused: compute an operator in the application
 53	17	values: refused: compute an or in the application
 55	18	values: refused: leave the parentheses out
-36	12	values: refused: leave the sign out
-49	16	values: refused: name a column in place of DEFAULT VALUES
-42	14	values: refused: run the subquery of a value on its own
+37	12	values: refused: leave the sign out
+48	16	values: refused: name a column in place of DEFAULT VALUES
+40	13	values: refused: run the subquery of a value on its own
 52	17	values: refused: write 1 for true
-50	16	values: refused: write a hex literal as a decimal
-185	61	values: the first row fails: NOT NULL constraint failed
-276	92	values: the first row fails: UNIQUE constraint failed
-65	21	values: the first row fails: evaluation error
-164	54	writes with arithmetic in the log
+49	16	values: refused: write a hex literal as a decimal
+186	62	values: the first row fails: NOT NULL constraint failed
+270	90	values: the first row fails: UNIQUE constraint failed
+64	21	values: the first row fails: evaluation error
+172	57	writes with arithmetic in the log

@@ -1,4 +1,5 @@
 # What the profile joins3 must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Joins of three tables or more, of the profile joins3: a third of what it reaches.
 5	budget: input spool of a grouped chain of joins
@@ -49,15 +50,11 @@
 19	joins: chain: delivered order of every key
 11	joins: chain: delivered order of every key with LIMIT
 14	joins: chain: delivered order of some keys
-32	joins: chain: first table backward
-35	joins: chain: first table forward
 253	joins: chain: inner join after inner join
 228	joins: chain: inner join after left join
 186	joins: chain: inner join after the first with a match
 346	joins: chain: inner join with a lookup by an index
 467	joins: chain: inner join with a lookup by the primary key
-30	joins: chain: later tables in one direction
-36	joins: chain: later tables in two directions
 220	joins: chain: left join after inner join
 216	joins: chain: left join after left join
 176	joins: chain: left join after the first with a match
@@ -68,14 +65,10 @@
 40	joins: chain: lookup by a condition outside its own ON
 148	joins: chain: lookup by a constant after the first join
 15	joins: chain: lookup by columns of two tables
-6	joins: chain: rows before its error
-36	joins: chain: second table backward
-30	joins: chain: second table forward
+2	joins: chain: rows before its error
 61	joins: chain: several matches of one row of a table in the middle
 58	joins: chain: sorted order
 13	joins: chain: sorted order with LIMIT
-29	joins: chain: third table backward
-37	joins: chain: third table forward
 14	joins: refused by the rules: ON
 6	joins: refused by the rules: ON of a left join
 24	joins: refused: chain: RIGHT join
@@ -87,7 +80,7 @@
 9	joins: refused: chain: move the condition into WHERE
 11	joins: refused: chain: move the equality of WHERE into ON, or write JOIN
 11	joins: refused: chain: move the equality of a later ON into its own, or write JOIN
-15	joins: refused: chain: order by every key
+7	joins: refused: chain: order by every key
 9	joins: refused: chain: pin the first column of a key
 12	joins: refused: chain: write the first two tables in the other order
 22	joins: refused: chain: write the tables without parentheses

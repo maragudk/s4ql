@@ -1,4 +1,5 @@
 # What the profile bodyanswers must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # The computed columns of a body, and the aggregates of randomblob over one, of the profile bodyanswers: a third of what it reaches.
 23	reached: answers: a length of randomblob that fails
@@ -9,7 +10,6 @@
 185	reached: answers: a merged body under a window function and LIMIT
 202	reached: answers: a merged body under a window function over GROUP BY
 39	reached: answers: a merged body under a window function over GROUP BY and LIMIT
-27	reached: answers: a merged body under no clause
 969	reached: answers: body merged
 14	reached: answers: computed columns under a HAVING: 1/1: integer overflow
 108	reached: answers: computed columns under a HAVING: no error
@@ -25,7 +25,6 @@
 1	reached: answers: computed columns: no computed column of each group: s4ql: division by zero
 4	reached: answers: computed columns: no computed column of each row without a window function: no error
 39	reached: answers: computed columns: no computed column of each row: no error
-1	reached: answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
 12	reached: answers: computed columns: one alone in the list of each row without a window function: no error
 1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: division by zero
 1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: integer overflow
@@ -55,7 +54,7 @@
 46	reached: answers: error over a merged body: s4ql: division by zero
 16	reached: answers: error over a merged body: s4ql: integer overflow
 180	reached: answers: first row over a body
-20	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
+7	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
 44	reached: answers: refused by the rules: row_number over a body whose rows can tie
 52	reached: answers: refused: two aggregates of randomblob that SQLite computes once
 637	reached: answers: selects in a chain: 2

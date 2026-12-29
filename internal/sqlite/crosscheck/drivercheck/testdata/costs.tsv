@@ -52,6 +52,7 @@ TestGenerated/orderedsums	125.0	153.0	-	-	-
 TestGenerated/params	71.5	94.5	-	-	-
 TestGenerated/returning	18.2	24.3	-	-	-
 TestGenerated/returningexprs	85.4	124.5	-	-	-
+TestGenerated/roworder	87.0	107.6	-	-	-
 TestGenerated/schema	82.6	113.4	-	-	-
 TestGenerated/selectlist	87.0	105.3	-	-	-
 TestGenerated/several	32.1	38.7	-	-	-

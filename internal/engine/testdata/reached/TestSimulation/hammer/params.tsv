@@ -76,7 +76,7 @@
 307	102	params: select, numbered: SQLite's error
 7	2	params: select, numbered: not supported
 119	39	params: select, numbered: ok
-10	3	params: several statements, named by name: ok
+7	2	params: several statements, named by name: ok
 139	46	params: terms that are the same by their parameter
 12	4	params: update with a number that no parameter has
 34	11	params: update with a parameter in two places
@@ -152,8 +152,8 @@
 1	-	rows: insert: fails on the first row
 41	13	selects read by an index
 79	26	selects with LIMIT that succeeded
-116	38	selects with ORDER BY that gave rows
-1042	347	selects with ORDER BY with SQLite's error
+120	40	selects with ORDER BY that gave rows
+1117	372	selects with ORDER BY with SQLite's error
 80	26	selects with arithmetic that succeeded in a transaction
 53	17	selects with arithmetic that succeeded of their own
 1	-	selects with subqueries that gave rows

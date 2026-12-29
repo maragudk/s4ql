@@ -20,7 +20,7 @@
 53	17	call query row
 9	3	call query row with arguments
 14	4	call query with arguments
-3445	1148	compared with SQLite
+3439	1146	compared with SQLite
 18	6	createindex already exists
 20	6	createindex attempt to write a readonly database
 20	6	createindex no such column
@@ -31,8 +31,10 @@
 76	25	droptable ok
 201	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 13	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+6	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
+1	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 10	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-28	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+27	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 27	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 61	20	insert no such table
 190	63	insert ok
@@ -40,10 +42,10 @@
 228	76	insert with a parameter no such table
 691	230	insert with a parameter ok
 11	3	reached: <= on another column ok
-6	2	reached: <= on the key ok
-45	15	reached: = on another column ok
-4	1	reached: = on the key ok
-11	3	reached: > on another column ok
+5	1	reached: <= on the key ok
+44	14	reached: = on another column ok
+3	1	reached: = on the key ok
+10	3	reached: > on another column ok
 3	1	reached: > on the key ok
 12	4	reached: LIMIT that cuts
 11	3	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
@@ -52,11 +54,11 @@
 13	4	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 46	15	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 127	42	reached: NULL literal into a column that takes NULL ok
-51	17	reached: ORDER BY that gives two rows or more
+61	20	reached: ORDER BY that gives two rows or more
 5	1	reached: SET of a column that the table does not have no such column
 2	-	reached: WHERE that gives every row of a table with rows
 13	4	reached: WHERE that gives no row of a table with rows
-26	8	reached: WHERE that gives some rows of a table
+24	8	reached: WHERE that gives some rows of a table
 10	3	reached: WHERE that reads a scan of every row ok
 10	3	reached: aggregates: ok in a write transaction after its own writes
 32	10	reached: argument NULL as *[]uint8
@@ -82,10 +84,10 @@
 5	1	reached: comparison with argument float64 ok
 26	8	reached: comparison with argument int64 ok
 5	1	reached: comparison with argument string ok
-3	1	reached: comparison with literal blob ok
-28	9	reached: comparison with literal integer ok
+2	-	reached: comparison with literal blob ok
+26	8	reached: comparison with literal integer ok
 1	-	reached: comparison with literal real ok
-8	2	reached: comparison with literal text ok
+7	2	reached: comparison with literal text ok
 39	13	reached: count(*): by full table scan
 1	-	reached: count(*): ok in a read-only transaction
 10	3	reached: count(*): ok in a write transaction after its own writes
@@ -165,23 +167,25 @@
 256	85	reached: literal null
 61	20	reached: literal real
 229	76	reached: literal text
+1	-	reached: order: open: SELECT of more than one row without ORDER BY
+5	1	reached: order: open: SELECT with an ORDER BY that can tie
 71	23	reached: rows: do nothing whose row meets an earlier one
-270	90	reached: rows: do nothing: fails
+271	90	reached: rows: do nothing: fails
 653	217	reached: rows: do nothing: ok
-96	32	reached: rows: insert: attempt to write a readonly database
+97	32	reached: rows: insert: attempt to write a readonly database
 174	58	reached: rows: insert: no such table
 653	217	reached: rows: insert: ok
 113	37	reached: rows: through exec: fails
 277	92	reached: rows: through exec: ok
-14	4	reached: rows: through prepare outside, exec in the transaction: fails
+15	5	reached: rows: through prepare outside, exec in the transaction: fails
 81	27	reached: rows: through prepare, exec several times: fails
 224	74	reached: rows: through prepare, exec several times: ok
 62	20	reached: rows: through prepare, exec: fails
 135	45	reached: rows: through prepare, exec: ok
 8	2	reached: select * of 2 columns ok
 14	4	reached: select * of 3 columns ok
-63	21	reached: select * with NULL ok
-131	43	reached: select of names ok
+60	20	reached: select * with NULL ok
+128	42	reached: select of names ok
 27	9	reached: select of names with NULL ok
 14	4	reached: several statements through prepare, exec not supported
 2	-	reached: several statements through prepare, exec several times not supported
@@ -217,15 +221,15 @@
 10	3	read-only transaction: droptable attempt to write a readonly database
 50	16	read-only transaction: insert attempt to write a readonly database
 3	1	read-only transaction: insert no such table
-110	36	read-only transaction: insert with a parameter attempt to write a readonly database
-3	1	read-only transaction: insert with a parameter while rows are open
+111	37	read-only transaction: insert with a parameter attempt to write a readonly database
+2	-	read-only transaction: insert with a parameter while rows are open
 3	1	read-only transaction: reached: several statements: failed
-5	1	read-only transaction: rows left open
-7	2	read-only transaction: select ok with rows
+4	1	read-only transaction: rows left open
+6	2	read-only transaction: select ok with rows
 2	-	select no rows
 54	18	select no such table
-208	69	select ok
-126	42	select ok with rows
+201	67	select ok
+123	41	select ok with rows
 141	47	write transaction begin ok
 20	6	write transaction commit ok after a create table
 8	2	write transaction commit ok after a drop table
@@ -257,5 +261,5 @@
 206	68	write transaction: insert with a parameter ok
 38	12	write transaction: reached: several statements: ok
 29	9	write transaction: rows left open
-34	11	write transaction: select ok with rows after a write of the transaction
+33	11	write transaction: select ok with rows after a write of the transaction
 3	1	write transaction: select while rows are open

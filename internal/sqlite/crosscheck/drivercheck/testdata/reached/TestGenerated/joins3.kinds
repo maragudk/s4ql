@@ -1,4 +1,5 @@
 # What the profile joins3 must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Joins of three tables or more, of the profile joins3: a third of what it reaches.
 6	reached: joins: follows a refusal: chain: compare the key with a column alone
@@ -39,15 +40,11 @@
 9	reached: joins: chain: delivered order of every key
 5	reached: joins: chain: delivered order of every key with LIMIT
 3	reached: joins: chain: delivered order of some keys
-15	reached: joins: chain: first table backward
-17	reached: joins: chain: first table forward
 96	reached: joins: chain: inner join after inner join
 102	reached: joins: chain: inner join after left join
 66	reached: joins: chain: inner join after the first with a match
 137	reached: joins: chain: inner join with a lookup by an index
 218	reached: joins: chain: inner join with a lookup by the primary key
-16	reached: joins: chain: later tables in one direction
-16	reached: joins: chain: later tables in two directions
 121	reached: joins: chain: left join after inner join
 87	reached: joins: chain: left join after left join
 75	reached: joins: chain: left join after the first with a match
@@ -58,14 +55,9 @@
 15	reached: joins: chain: lookup by a condition outside its own ON
 64	reached: joins: chain: lookup by a constant after the first join
 6	reached: joins: chain: lookup by columns of two tables
-2	reached: joins: chain: rows before its error
-17	reached: joins: chain: second table backward
-15	reached: joins: chain: second table forward
 18	reached: joins: chain: several matches of one row of a table in the middle
 21	reached: joins: chain: sorted order
 6	reached: joins: chain: sorted order with LIMIT
-18	reached: joins: chain: third table backward
-14	reached: joins: chain: third table forward
 6	reached: joins: refused by the rules: ON
 2	reached: joins: refused by the rules: ON of a left join
 8	reached: joins: refused: chain: RIGHT join
@@ -77,7 +69,6 @@
 4	reached: joins: refused: chain: move the condition into WHERE
 10	reached: joins: refused: chain: move the equality of WHERE into ON, or write JOIN
 5	reached: joins: refused: chain: move the equality of a later ON into its own, or write JOIN
-3	reached: joins: refused: chain: order by every key
 3	reached: joins: refused: chain: pin the first column of a key
 8	reached: joins: refused: chain: write the first two tables in the other order
 7	reached: joins: refused: chain: write the tables without parentheses

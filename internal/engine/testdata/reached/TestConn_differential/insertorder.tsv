@@ -1,5 +1,5 @@
 # What insertorder of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-7183	2394	compared with SQLite
+7157	2385	compared with SQLite
 277	92	delete attempt to write a readonly database
 138	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 245	81	reached: ORDER BY that gives rows in a write transaction after a change of rows
@@ -23,19 +23,21 @@
 92	30	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 103	34	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 88	29	reached: exact write errors: an update or a delete judged by the rules of order
-64	21	reached: insertorder: body of a compound: rows
-24	8	reached: insertorder: body with DISTINCT: ran
-93	31	reached: insertorder: body with DISTINCT: rows
+62	20	reached: insertorder: body of a compound: rows
+20	6	reached: insertorder: body with DISTINCT: ran
+89	29	reached: insertorder: body with DISTINCT: rows
 40	13	reached: insertorder: body with GROUP BY: 1/1: integer overflow
-8	2	reached: insertorder: body with GROUP BY: ran
-223	74	reached: insertorder: body with GROUP BY: rows
+6	2	reached: insertorder: body with GROUP BY: ran
+220	73	reached: insertorder: body with GROUP BY: rows
 8	2	reached: insertorder: body with a row_number: 1/1: integer overflow
-41	13	reached: insertorder: body with a row_number: ran
-122	40	reached: insertorder: body with a row_number: rows
+36	12	reached: insertorder: body with a row_number: ran
+116	38	reached: insertorder: body with a row_number: rows
 357	119	reached: insertorder: read: ran
 629	209	reached: insertorder: read: rows
-917	305	reached: path that delivers the order
-2391	797	reached: path that sorts
+24	8	reached: order: open: SELECT of more than one row without ORDER BY
+2	-	reached: order: random: ok
+1593	531	reached: path that delivers the order
+3695	1231	reached: path that sorts
 31	10	reached: roll back of a transaction whose statement with RETURNING gave rows
 53	17	reached: roll back of a transaction whose update or delete changed rows
 8	2	reached: roll back of a transaction with a create index or a drop index

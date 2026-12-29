@@ -1,4 +1,5 @@
 # What the profile windows must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Window functions, of the profile windows: a third of what it reaches.
 7	budget: keys beside a count over a window
@@ -22,7 +23,7 @@
 1	windows: a streamed body under a window function over GROUP BY
 4	windows: a streamed body under a window function over GROUP BY and LIMIT
 11	windows: a streamed body under an aggregate
-59	windows: a streamed body under no clause
+13	windows: a streamed body under no clause
 5	windows: follows a refusal: compute with the number around it
 6	windows: follows a refusal: drop the duplicates around a count
 5	windows: follows a refusal: end the ORDER BY of a LIMIT with the key
@@ -99,13 +100,9 @@
 3	windows: rows before the error of a window function
 72	windows: rows in the order of a number
 13	windows: rows in the order of the position of a number
-47	windows: rows that tie in the ORDER BY
-21	windows: rows that tie in the order of a streamed body
-111	windows: rows without an ORDER BY
 379	windows: selects in a chain: 2
 31	windows: selects in a chain: 3
 143	windows: several windows
-283	windows: streamed body in a drawn direction
 15	windows: streamed body that is not run
 59	windows: streamed body with GROUP BY
 33	windows: streamed body with ORDER BY and LIMIT

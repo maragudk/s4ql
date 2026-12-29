@@ -1,12 +1,14 @@
 # What orderedsums of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-7697	2565	compared with SQLite
+7630	2543	compared with SQLite
 90	30	delete attempt to write a readonly database
+7	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 103	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-76	25	reached: ORDER BY that gives rows in a write transaction after a change of rows
+86	28	reached: ORDER BY that gives rows in a write transaction after a change of rows
 177	59	reached: WHERE run by every path on a table with an index
-85	28	reached: adding: fits in the order of the call, and overflows in another
-21	7	reached: adding: overflows in another order than SQLite's
-518	172	reached: adding: refused
+81	27	reached: adding: fits in the order of the call, and overflows in another
+20	6	reached: adding: overflows in another order than SQLite's
+508	169	reached: adding: refused
+7	2	reached: adding: refused, where no model says whether the order can tie
 18	6	reached: aggregates: avg after own writes
 1	-	reached: aggregates: avg all NULL
 43	14	reached: aggregates: avg by full table scan
@@ -16,8 +18,8 @@
 24	8	reached: aggregates: avg integer
 4	1	reached: aggregates: avg no rows
 59	19	reached: aggregates: avg real
-4	1	reached: aggregates: avg subquery after own writes
-16	5	reached: aggregates: avg subquery in SELECT
+3	1	reached: aggregates: avg subquery after own writes
+12	4	reached: aggregates: avg subquery in SELECT
 10	3	reached: aggregates: avg with NULL left out
 77	25	reached: aggregates: min(x) integer
 8	2	reached: aggregates: min(x) no rows
@@ -26,8 +28,8 @@
 4	1	reached: aggregates: min/max winner last
 56	18	reached: aggregates: ok in a write transaction after its own writes
 3	1	reached: aggregates: repeated aggregate
-58	19	reached: aggregates: subquery in SELECT
-17	5	reached: aggregates: subquery in a write transaction after its own writes
+45	15	reached: aggregates: subquery in SELECT
+14	4	reached: aggregates: subquery in a write transaction after its own writes
 3	1	reached: aggregates: subquery with empty inner result
 37	12	reached: aggregates: sum after own writes
 1	-	reached: aggregates: sum all NULL
@@ -40,8 +42,8 @@
 17	5	reached: aggregates: sum no rows
 149	49	reached: aggregates: sum real
 8	2	reached: aggregates: sum real bits differ in reverse
-8	2	reached: aggregates: sum subquery after own writes
-33	11	reached: aggregates: sum subquery in SELECT
+7	2	reached: aggregates: sum subquery after own writes
+26	8	reached: aggregates: sum subquery in SELECT
 19	6	reached: aggregates: sum with NULL left out
 58	19	reached: arithmetic: update that sets a column from itself that changed rows
 365	121	reached: changed both ways
@@ -70,47 +72,40 @@
 114	38	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 183	61	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 82	27	reached: exact write errors: an update or a delete judged by the rules of order
-114	38	reached: groups: HAVING keeps all
-62	20	reached: groups: HAVING keeps none
-62	20	reached: groups: HAVING keeps some
+108	36	reached: groups: HAVING keeps all
+60	20	reached: groups: HAVING keeps none
+60	20	reached: groups: HAVING keeps some
 36	12	reached: groups: LIMIT cuts groups
-149	49	reached: groups: NULL key
-195	65	reached: groups: WHERE rejects an input
-124	41	reached: groups: after own writes
+138	46	reached: groups: NULL key
+41	13	reached: groups: ORDER BY key alias
+196	65	reached: groups: WHERE rejects an input
+115	38	reached: groups: after own writes
 7	2	reached: groups: aggregate and key order
-65	21	reached: groups: aggregate ascending
+68	22	reached: groups: aggregate ascending
 112	37	reached: groups: aggregate descending
-177	59	reached: groups: aggregate order without LIMIT
-12	4	reached: groups: ascending index backward
-12	4	reached: groups: ascending index forward
-9	3	reached: groups: composite index backward
-9	3	reached: groups: composite index forward
-7	2	reached: groups: descending index backward
-18	6	reached: groups: descending index forward
+180	60	reached: groups: aggregate order without LIMIT
 4	1	reached: groups: error in first group
-176	58	reached: groups: key only
-90	30	reached: groups: no result
-223	74	reached: groups: one result
+168	56	reached: groups: key only
+87	29	reached: groups: no result
+218	72	reached: groups: one result
 140	46	reached: groups: order by aggregate
-37	12	reached: groups: order by aggregate alias
+40	13	reached: groups: order by aggregate alias
 11	3	reached: groups: point miss
-225	75	reached: groups: result alias
-178	59	reached: groups: several results
-45	15	reached: groups: shared NULL key
-14	4	reached: groups: sort backward
-7	2	reached: groups: sort forward
-28	9	reached: groups: sort inside a group
-5	1	reached: joins: inner join with GROUP BY
+207	69	reached: groups: result alias
+157	52	reached: groups: several results
+41	13	reached: groups: shared NULL key
+2	-	reached: joins: inner join with GROUP BY
 8	2	reached: joins: inner join with an aggregate
-7	2	reached: joins: join in a read-only transaction
+6	2	reached: joins: join in a read-only transaction
 4	1	reached: joins: join in a write transaction
-7	2	reached: joins: join in a write transaction after a change of rows
-2	-	reached: joins: left join with GROUP BY
-1	-	reached: joins: left row without a match
+6	2	reached: joins: join in a write transaction after a change of rows
+1	-	reached: joins: left join with GROUP BY
+81	27	reached: order: open: SELECT of more than one row without ORDER BY
+13	4	reached: order: random: ok
 32	10	reached: orderedsums: HAVING: 1/1: no such table: prices
-75	25	reached: orderedsums: HAVING: ran
+73	24	reached: orderedsums: HAVING: ran
 39	13	reached: orderedsums: HAVING: refused
-176	58	reached: orderedsums: HAVING: rows
+168	56	reached: orderedsums: HAVING: rows
 8	2	reached: orderedsums: ORDER BY: 1/1: integer overflow
 39	13	reached: orderedsums: ORDER BY: 1/1: no such table: prices
 11	3	reached: orderedsums: ORDER BY: ran
@@ -127,35 +122,35 @@
 19	6	reached: orderedsums: all rows: 1/1: integer overflow
 38	12	reached: orderedsums: all rows: 1/1: no such table: prices
 271	90	reached: orderedsums: all rows: rows
-10	3	reached: orderedsums: beside a window function: 1/1: integer overflow
+7	2	reached: orderedsums: beside a window function: 1/1: integer overflow
 35	11	reached: orderedsums: beside a window function: 1/1: no such table: prices
-20	6	reached: orderedsums: beside a window function: ran
-276	92	reached: orderedsums: beside a window function: rows
-5	1	reached: orderedsums: groups of a body: 1/1: integer overflow
+19	6	reached: orderedsums: beside a window function: ran
+246	82	reached: orderedsums: beside a window function: rows
+4	1	reached: orderedsums: groups of a body: 1/1: integer overflow
 15	5	reached: orderedsums: groups of a body: 1/1: no such table: prices
-8	2	reached: orderedsums: groups of a body: ran
-111	37	reached: orderedsums: groups of a body: rows
+7	2	reached: orderedsums: groups of a body: ran
+106	35	reached: orderedsums: groups of a body: rows
 6	2	reached: orderedsums: groups of a join: 1/1: integer overflow
 5	1	reached: orderedsums: groups of a join: 1/1: no such table: parts
 10	3	reached: orderedsums: groups of a join: 1/1: no such table: prices
-12	4	reached: orderedsums: groups of a join: ran
-85	28	reached: orderedsums: groups of a join: rows
+11	3	reached: orderedsums: groups of a join: ran
+68	22	reached: orderedsums: groups of a join: rows
 7	2	reached: orderedsums: groups: 1/1: integer overflow
 29	9	reached: orderedsums: groups: 1/1: no such table: prices
-20	6	reached: orderedsums: groups: ran
+19	6	reached: orderedsums: groups: ran
 14	4	reached: orderedsums: groups: refused
-287	95	reached: orderedsums: groups: rows
+279	93	reached: orderedsums: groups: rows
 6	2	reached: orderedsums: subquery: 1/1: integer overflow
 35	11	reached: orderedsums: subquery: 1/1: no such table: parts
 19	6	reached: orderedsums: subquery: 1/1: no such table: prices
-26	8	reached: orderedsums: subquery: ran
-16	5	reached: orderedsums: subquery: refused
-254	84	reached: orderedsums: subquery: rows
-265	88	reached: path that delivers the order
-530	176	reached: path that sorts
+24	8	reached: orderedsums: subquery: ran
+17	5	reached: orderedsums: subquery: refused
+232	77	reached: orderedsums: subquery: rows
+623	207	reached: path that delivers the order
+1046	348	reached: path that sorts
 45	15	reached: roll back of a transaction whose update or delete changed rows
 11	3	reached: roll back of a transaction with a create index or a drop index
-961	320	reached: select read by the access that the model chooses
+935	311	reached: select read by the access that the model chooses
 31	10	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 1830	610	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 663	221	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed

@@ -172,10 +172,9 @@ type Path struct {
 	// the conditions pin no more than that.
 	Limited bool
 	Pins    int
-	// Forward and Backward fix the direction of the scan, which is otherwise drawn for a query, and
-	// forward for an update and a delete. For a query whose rows are sorted, it is the direction of
-	// the rows that tie, and a query whose access delivers the order of its ORDER BY reads in the
-	// direction that delivers it, whatever these say.
+	// Forward and Backward fix the direction of the rows of RETURNING, which is otherwise drawn. Backward also turns the scan of
+	// a statement whose answer does not depend on it, as [build.turned] says, but for an access that delivers the order of
+	// the ORDER BY. For one whose rows are sorted, that is the direction of the rows that tie.
 	Forward, Backward bool
 	// Sort makes the storage sort the rows of every query with ORDER BY, also where the key of its
 	// access delivers the order. Without it, the access that Full, Primary, or Index forces delivers
@@ -307,7 +306,7 @@ func (e *Engine) Directed() bool {
 	return e.path.direction != directionDrawn
 }
 
-// Seed makes an engine of the options o draw the directions of the scans of its queries from the
+// Seed makes an engine of the options o draw the orders of the rows of RETURNING from the
 // sequence of the seed, and not from its host.
 func (o *Options) Seed(seed uint64) {
 	o.Directions = &seed
@@ -316,13 +315,6 @@ func (o *Options) Seed(seed uint64) {
 // Seeded reports whether the options o have a seed, as [Options.Seed] gives them one.
 func (o Options) Seeded() bool {
 	return o.Directions != nil
-}
-
-// SetSeed makes the engine e draw the directions of the scans of its queries from the start of the
-// sequence of the seed from now on, as [Options.Seed] does.
-func (e *Engine) SetSeed(seed uint64) {
-	e.seeded = true
-	e.draws.Store(seed)
 }
 
 // ScanAll makes every query of an engine of the options o read every row of its table, and not the
@@ -369,8 +361,6 @@ type Access struct {
 	// Backward reports whether the scan gives its rows in the reverse of the order of its key, and,
 	// for an access that is Sorted, its rows that tie in the reverse of the order of the primary key.
 	Backward bool
-	// ReverseFrom and ReverseTo turn part of the key, as in [core.IndexScan].
-	ReverseFrom, ReverseTo int
 	// Delivered reports whether the key gives the requested order of
 	// rows or groups. Sorted means the storage sorts by the columns By.
 	Delivered, Sorted bool
@@ -443,7 +433,7 @@ func exported(a access) Access {
 	}
 	return Access{Scans: scans, Points: a.points, After: a.after, None: a.none, Point: a.point, Full: a.full(), Index: a.index, Equal: a.equal,
 		Lower: a.lower.value, Upper: a.upper.value, LowerOpen: a.lower.open, UpperOpen: a.upper.open, Backward: a.backward,
-		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by, ReverseFrom: a.reverseFrom, ReverseTo: a.reverseTo}
+		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by}
 }
 
 // ChooseAccess is [chooseAccess] for conditions on the columns at the positions, each with its
@@ -490,7 +480,6 @@ func PathAccessOfSelect(s *stmt.Select, ct *s4qlpb.CreateTable, indexes []*s4qlp
 // pathAccess is [PathAccessOf] for the parsed statement s.
 func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, args []*s4qlpb.Value, p Path) (Access, bool) {
 	how := reading{path: p.path()}
-	how.backward = how.path.direction == directionBackward
 	// The access does not depend on the time, which strftime alone reads, nor on random bytes.
 	now := expr.Env{Now: func() time.Time { return time.Unix(0, 0) }, Random: func([]byte) {}}
 	var built any
@@ -502,7 +491,10 @@ func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.Crea
 		if s.Where == nil && s.OrderBy == nil {
 			return Access{}, false
 		}
-		built, err = buildQuery(context.Background(), tableOf{ct, indexes}, NewPlan(s).(*Query), args, math.MaxInt, now, how)
+		q := NewPlan(s).(*Query)
+		// The rows are read alike whatever puts them in a random order, which needs the host of an engine.
+		q.Random = false
+		built, err = buildQuery(context.Background(), tableOf{ct, indexes}, q, args, math.MaxInt, now, how)
 	case *stmt.Update:
 		if s.Where == nil {
 			return Access{}, false
@@ -689,7 +681,6 @@ var plantable = map[string]func(b *bugs){
 	"anyTarget":             func(b *bugs) { b.anyTarget = true },
 	"unsortedAlias":         func(b *bugs) { b.unsortedAlias = true },
 	"descAscends":           func(b *bugs) { b.descAscends = true },
-	"tiesForward":           func(b *bugs) { b.tiesForward = true },
 	"listBeforeLimit":       func(b *bugs) { b.listBeforeLimit = true },
 	"keyFailsLate":          func(b *bugs) { b.keyFailsLate = true },
 	"nullComparesZero":      func(b *bugs) { b.nullComparesZero = true },
@@ -724,7 +715,6 @@ var plantable = map[string]func(b *bugs){
 	"nestedScalarOrder":     func(b *bugs) { b.nestedScalarOrder = true },
 	"nestedBranchEarly":     func(b *bugs) { b.nestedBranchEarly = true },
 	"nestedNotGoesOn":       func(b *bugs) { b.nestedNotGoesOn = true },
-	"nestedKeysMerged":      func(b *bugs) { b.nestedKeysMerged = true },
 	"nestedSpellings":       func(b *bugs) { b.nestedSpellings = true },
 	"nestedOrderDropped":    func(b *bugs) { b.nestedOrderDropped = true },
 	"nestedAscending":       func(b *bugs) { b.nestedAscending = true },
@@ -811,7 +801,6 @@ var plantable = map[string]func(b *bugs){
 	"countDropLast":         func(b *bugs) { b.countDropLast = true },
 	"countNoEmptyRow":       func(b *bugs) { b.countNoEmptyRow = true },
 	"countOutsideTx":        func(b *bugs) { b.countOutsideTx = true },
-	"countBackward":         func(b *bugs) { b.countBackward = true },
 	"countArgCountsNull":    func(b *bugs) { b.countArgCountsNull = true },
 	"minTakesNull":          func(b *bugs) { b.minTakesNull = true },
 	"maxByLength":           func(b *bugs) { b.maxByLength = true },
@@ -836,26 +825,17 @@ var plantable = map[string]func(b *bugs){
 	"groupCarry":            func(b *bugs) { b.groupCarry = true },
 	"groupDropFirst":        func(b *bugs) { b.groupDropFirst = true },
 	"groupDropLast":         func(b *bugs) { b.groupDropLast = true },
-	"groupReverseRows":      func(b *bugs) { b.groupReverseRows = true },
-	"groupIgnoreDraw":       func(b *bugs) { b.groupIgnoreDraw = true },
-	"groupReverseExplicit":  func(b *bugs) { b.groupReverseExplicit = true },
-	"groupSortForward":      func(b *bugs) { b.groupSortForward = true },
-	"groupPrefixForward":    func(b *bugs) { b.groupPrefixForward = true },
-	"groupPinForward":       func(b *bugs) { b.groupPinForward = true },
 	"groupHavingLate":       func(b *bugs) { b.groupHavingLate = true },
 	"groupHavingNull":       func(b *bugs) { b.groupHavingNull = true },
 	"groupHavingZero":       func(b *bugs) { b.groupHavingZero = true },
 	"groupLimitRejected":    func(b *bugs) { b.groupLimitRejected = true },
 	"groupErrorFirst":       func(b *bugs) { b.groupErrorFirst = true },
-	"groupScalarDraw":       func(b *bugs) { b.groupScalarDraw = true },
 	"groupScalarFirst":      func(b *bugs) { b.groupScalarFirst = true },
 	"groupScalarOutside":    func(b *bugs) { b.groupScalarOutside = true },
 	"groupRankReverse":      func(b *bugs) { b.groupRankReverse = true },
 	"groupRankNull":         func(b *bugs) { b.groupRankNull = true },
 	"groupRankSecond":       func(b *bugs) { b.groupRankSecond = true },
 	"groupRankAlias":        func(b *bugs) { b.groupRankAlias = true },
-	"groupRankTies":         func(b *bugs) { b.groupRankTies = true },
-	"groupRankDraw":         func(b *bugs) { b.groupRankDraw = true },
 	"groupRankLimitFirst":   func(b *bugs) { b.groupRankLimitFirst = true },
 	"groupRankShort":        func(b *bugs) { b.groupRankShort = true },
 	"groupRankZero":         func(b *bugs) { b.groupRankZero = true },
@@ -868,7 +848,6 @@ var plantable = map[string]func(b *bugs){
 	"groupUnstable":         func(b *bugs) { b.groupUnstable = true },
 	"groupHavingIgnored":    func(b *bugs) { b.groupHavingIgnored = true },
 	"groupKeyLate":          func(b *bugs) { b.groupKeyLate = true },
-	"groupInputForward":     func(b *bugs) { b.groupInputForward = true },
 	"groupRankLast":         func(b *bugs) { b.groupRankLast = true },
 	"joinUnmatchedLost":     func(b *bugs) { b.joinUnmatchedLost = true },
 	"joinNullsAlways":       func(b *bugs) { b.joinNullsAlways = true },
@@ -896,7 +875,6 @@ var plantable = map[string]func(b *bugs){
 	"distinctSubquery":      func(b *bugs) { b.distinctSubquery = true },
 	"distinctOutsideTaken":  func(b *bugs) { b.distinctOutsideTaken = true },
 	"distinctNulls":         func(b *bugs) { b.distinctNulls = true },
-	"distinctTiesForward":   func(b *bugs) { b.distinctTiesForward = true },
 	"windowCountAfterLimit": func(b *bugs) { b.windowCountAfterLimit = true },
 	"windowCountUnfiltered": func(b *bugs) { b.windowCountUnfiltered = true },
 	"windowCountRunning":    func(b *bugs) { b.windowCountRunning = true },
@@ -922,7 +900,6 @@ var plantable = map[string]func(b *bugs){
 	"meetsInKey":            func(b *bugs) { b.meetsInKey = true },
 	"meetsUnmoved":          func(b *bugs) { b.meetsUnmoved = true },
 	"meetsZeroSame":         func(b *bugs) { b.meetsZeroSame = true },
-	"meetsArmsSame":         func(b *bugs) { b.meetsArmsSame = true },
 	"mergedDrawn":           func(b *bugs) { b.mergedDrawn = true },
 	"mergedDescends":        func(b *bugs) { b.mergedDescends = true },
 	"windowNullsLast":       func(b *bugs) { b.windowNullsLast = true },
@@ -1042,7 +1019,6 @@ var plantable = map[string]func(b *bugs){
 	"unionAllDrops":             func(b *bugs) { b.unionAllDrops = true },
 	"unionLastNames":            func(b *bugs) { b.unionLastNames = true },
 	"unionTurned":               func(b *bugs) { b.unionTurned = true },
-	"unionReadAhead":            func(b *bugs) { b.unionReadAhead = true },
 	"unionErrorLost":            func(b *bugs) { b.unionErrorLost = true },
 	"unionLimitPerArm":          func(b *bugs) { b.unionLimitPerArm = true },
 	"unionOrderFirst":           func(b *bugs) { b.unionOrderFirst = true },
@@ -1058,19 +1034,25 @@ var plantable = map[string]func(b *bugs){
 	"paramMixed":                func(b *bugs) { b.paramMixed = true },
 	"paramPrefixes":             func(b *bugs) { b.paramPrefixes = true },
 	"paramOuterCollides":        func(b *bugs) { b.paramOuterCollides = true },
-	"forwardAggregate":          func(b *bugs) { b.forwardAggregate = true },
-	"forwardGroup":              func(b *bugs) { b.forwardGroup = true },
-	"forwardDistinct":           func(b *bugs) { b.forwardDistinct = true },
-	"forwardNumber":             func(b *bugs) { b.forwardNumber = true },
-	"forwardLimit":              func(b *bugs) { b.forwardLimit = true },
-	"forwardOneLevel":           func(b *bugs) { b.forwardOneLevel = true },
-	"forwardFirstArm":           func(b *bugs) { b.forwardFirstArm = true },
-	"forwardInner":              func(b *bugs) { b.forwardInner = true },
 	"forwardBackward":           func(b *bugs) { b.forwardBackward = true },
-	"forwardSubquery":           func(b *bugs) { b.forwardSubquery = true },
-	"unionArmDrawn":             func(b *bugs) { b.unionArmDrawn = true },
 	"unionFirstArm":             func(b *bugs) { b.unionFirstArm = true },
 	"zeroSignLost":              func(b *bugs) { b.zeroSignLost = true },
+	"randomSettled":             func(b *bugs) { b.randomSettled = true },
+	"randomRepeats":             func(b *bugs) { b.randomRepeats = true },
+	"numberAlone":               func(b *bugs) { b.numberAlone = true },
+	"openTable":                 func(b *bugs) { b.openTable = true },
+	"openBody":                  func(b *bugs) { b.openBody = true },
+	"openJoin":                  func(b *bugs) { b.openJoin = true },
+	"openGroup":                 func(b *bugs) { b.openGroup = true },
+	"openDistinct":              func(b *bugs) { b.openDistinct = true },
+	"openCompound":              func(b *bugs) { b.openCompound = true },
+	"sequenceCompared":          func(b *bugs) { b.sequenceCompared = true },
+	"sequenceLeftFree":          func(b *bugs) { b.sequenceLeftFree = true },
+	"sequenceGroupPart":         func(b *bugs) { b.sequenceGroupPart = true },
+	"sequenceZeros":             func(b *bugs) { b.sequenceZeros = true },
+	"sequenceTwice":             func(b *bugs) { b.sequenceTwice = true },
+	"numbersZeros":              func(b *bugs) { b.numbersZeros = true },
+	"sequenceTurned":            func(b *bugs) { b.sequenceTurned = true },
 	"joinedPerRow":              func(b *bugs) { b.joinedPerRow = true },
 	"joinedTwice":               func(b *bugs) { b.joinedTwice = true },
 	"joinedTwoStates":           func(b *bugs) { b.joinedTwoStates = true },
@@ -1082,7 +1064,6 @@ var plantable = map[string]func(b *bugs){
 	"joinedGroupsSplit":         func(b *bugs) { b.joinedGroupsSplit = true },
 	"joinedNullsMatch":          func(b *bugs) { b.joinedNullsMatch = true },
 	"joinedLazy":                func(b *bugs) { b.joinedLazy = true },
-	"joinedTurned":              func(b *bugs) { b.joinedTurned = true },
 	"joinedUncharged":           func(b *bugs) { b.joinedUncharged = true },
 	"bodyWindowMerged":          func(b *bugs) { b.bodyWindowMerged = true },
 	"bodyNumberOnce":            func(b *bugs) { b.bodyNumberOnce = true },

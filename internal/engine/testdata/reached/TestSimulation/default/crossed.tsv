@@ -1,194 +1,199 @@
 # What default/crossed of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-246	82	NULL values in the log
-1369	456	SQLite's error
-58	19	close and open
-418	139	commits
-69	23	commits of more than one statement
-5	1	commits with a parameter
-700	233	committed writes
-17	5	count(*) selects that failed with an evaluation error
-15	5	crash, then a copy of the cache
-25	8	crash, then an empty cache
-11	3	crash, then an empty cache, of a log with an index
-27	9	create index: 1/1: no such table: …
-2	-	create index: 8/8: attempt to write a readonly database
-87	29	create index: ok
-2	-	crossed: aggregate: 1/1: ESCAPE expression must be a single character
-49	16	crossed: aggregate: 1/1: no such table: goods
+251	83	NULL values in the log
+1334	444	SQLite's error
+57	19	close and open
+420	140	commits
+59	19	commits of more than one statement
+6	2	commits with a parameter
+687	229	committed writes
+14	4	count(*) selects that failed with an evaluation error
+18	6	crash, then a copy of the cache
+22	7	crash, then an empty cache
+9	3	crash, then an empty cache, of a log with an index
+29	9	create index: 1/1: no such table: …
+4	1	create index: 8/8: attempt to write a readonly database
+89	29	create index: ok
+1	-	crossed: aggregate: 1/1: ESCAPE expression must be a single character
+43	14	crossed: aggregate: 1/1: no such table: goods
 4	1	crossed: aggregate: 1/1: no such table: parts
-5	1	crossed: aggregate: ran
-2	-	crossed: aggregate: refused
-22	7	crossed: aggregate: rows
-4	1	crossed: aggregate: s4ql: division by zero
+8	2	crossed: aggregate: ran
+5	1	crossed: aggregate: refused
+26	8	crossed: aggregate: rows
+2	-	crossed: aggregate: s4ql: division by zero
 3	1	crossed: aggregate: s4ql: integer overflow
 5	1	crossed: aggregate: too big
-62	20	crossed: body: 1/1: no such table: goods
-31	10	crossed: body: 1/1: no such table: parts
-31	10	crossed: body: ran
-25	8	crossed: body: refused
-37	12	crossed: body: rows
-5	1	crossed: body: s4ql: division by zero
-4	1	crossed: body: s4ql: integer overflow
-13	4	crossed: body: too big
+61	20	crossed: body: 1/1: no such table: goods
+26	8	crossed: body: 1/1: no such table: parts
+28	9	crossed: body: ran
+6	2	crossed: body: refused
+21	7	crossed: body: rows
+4	1	crossed: body: s4ql: division by zero
+6	2	crossed: body: s4ql: integer overflow
+7	2	crossed: body: too big
 30	10	crossed: delete: 1/1: no such table: goods
 5	1	crossed: delete: 8/8: attempt to write a readonly database
-30	10	crossed: delete: ran
-41	13	crossed: distinct: 1/1: no such table: goods
-2	-	crossed: distinct: 1/1: no such table: parts
-30	10	crossed: distinct: ran
+34	11	crossed: delete: ran
+44	14	crossed: distinct: 1/1: no such table: goods
+3	1	crossed: distinct: 1/1: no such table: parts
+22	7	crossed: distinct: ran
 1	-	crossed: distinct: refused
-11	3	crossed: distinct: rows
+4	1	crossed: distinct: rows
 2	-	crossed: distinct: s4ql: division by zero
-1	-	crossed: distinct: s4ql: integer overflow
+3	1	crossed: distinct: s4ql: integer overflow
 8	2	crossed: distinct: too big
 40	13	crossed: groups: 1/1: no such table: goods
-16	5	crossed: groups: ran
-3	1	crossed: groups: refused
-10	3	crossed: groups: rows
+12	4	crossed: groups: ran
+4	1	crossed: groups: refused
+7	2	crossed: groups: rows
 7	2	crossed: groups: s4ql: division by zero
-7	2	crossed: groups: too big
-68	22	crossed: join of a union all: 1/1: no such table: zeros
-17	5	crossed: join of a union all: ran
-109	36	crossed: join of a union all: refused
-55	18	crossed: join of a union all: rows
-16	5	crossed: join of bodies: 1/1: integer overflow
-99	33	crossed: join of bodies: 1/1: no such table: goods
-44	14	crossed: join of bodies: 1/1: no such table: parts
-34	11	crossed: join of bodies: ran
-23	7	crossed: join of bodies: refused
-24	8	crossed: join of bodies: rows
-4	1	crossed: join of bodies: s4ql: division by zero
+6	2	crossed: groups: too big
+74	24	crossed: join of a union all: 1/1: no such table: zeros
+5	1	crossed: join of a union all: ran
+90	30	crossed: join of a union all: refused
+25	8	crossed: join of a union all: rows
+11	3	crossed: join of bodies: 1/1: integer overflow
+92	30	crossed: join of bodies: 1/1: no such table: goods
+40	13	crossed: join of bodies: 1/1: no such table: parts
+27	9	crossed: join of bodies: ran
+22	7	crossed: join of bodies: refused
+27	9	crossed: join of bodies: rows
+6	2	crossed: join of bodies: s4ql: division by zero
 4	1	crossed: join of bodies: s4ql: integer overflow
+4	1	crossed: join of bodies: too big
 18	6	crossed: join: 1/1: no such table: goods
-8	2	crossed: join: 1/1: no such table: parts
-14	4	crossed: join: ran
-2	-	crossed: join: rows
-1	-	crossed: join: s4ql: division by zero
-4	1	crossed: join: too big
-17	5	crossed: left join: 1/1: no such table: goods
-6	2	crossed: left join: 1/1: no such table: parts
-6	2	crossed: left join: ran
+4	1	crossed: join: 1/1: no such table: parts
+8	2	crossed: join: ran
+3	1	crossed: join: rows
+3	1	crossed: join: s4ql: division by zero
+2	-	crossed: join: too big
+18	6	crossed: left join: 1/1: no such table: goods
+4	1	crossed: left join: 1/1: no such table: parts
+4	1	crossed: left join: ran
 2	-	crossed: left join: refused
-5	1	crossed: left join: rows
+6	2	crossed: left join: rows
 2	-	crossed: left join: s4ql: division by zero
-13	4	crossed: select: 1/1: ESCAPE expression must be a single character
-61	20	crossed: select: 1/1: no such table: goods
-33	11	crossed: select: ran
+11	3	crossed: select: 1/1: ESCAPE expression must be a single character
+64	21	crossed: select: 1/1: no such table: goods
+31	10	crossed: select: ran
 2	-	crossed: select: refused
-13	4	crossed: select: rows
+12	4	crossed: select: rows
 11	3	crossed: select: s4ql: division by zero
-3	1	crossed: select: s4ql: integer overflow
-7	2	crossed: select: too big
-3	1	crossed: subquery: 1/1: ESCAPE expression must be a single character
-69	23	crossed: subquery: 1/1: no such table: goods
-16	5	crossed: subquery: 1/1: no such table: parts
-29	9	crossed: subquery: ran
-5	1	crossed: subquery: refused
-8	2	crossed: subquery: rows
-7	2	crossed: subquery: s4ql: division by zero
-2	-	crossed: subquery: s4ql: integer overflow
+1	-	crossed: select: s4ql: integer overflow
+5	1	crossed: select: too big
+2	-	crossed: subquery: 1/1: ESCAPE expression must be a single character
+62	20	crossed: subquery: 1/1: no such table: goods
+9	3	crossed: subquery: 1/1: no such table: parts
+31	10	crossed: subquery: ran
+7	2	crossed: subquery: refused
+12	4	crossed: subquery: rows
+5	1	crossed: subquery: s4ql: division by zero
+1	-	crossed: subquery: s4ql: integer overflow
 3	1	crossed: subquery: too big
-76	25	crossed: update: 1/1: no such table: goods
-12	4	crossed: update: 8/8: attempt to write a readonly database
-77	25	crossed: update: ran
-10	3	crossed: update: too big
-57	19	crossed: window: 1/1: no such table: goods
-3	1	crossed: window: 1/1: no such table: parts
-10	3	crossed: window: ran
-8	2	crossed: window: refused
-10	3	crossed: window: rows
-10	3	crossed: window: s4ql: division by zero
-2	-	crossed: window: s4ql: real result that is not finite
+72	24	crossed: update: 1/1: no such table: goods
+19	6	crossed: update: 8/8: attempt to write a readonly database
+62	20	crossed: update: ran
+6	2	crossed: update: too big
+51	17	crossed: window: 1/1: no such table: goods
+4	1	crossed: window: 1/1: no such table: parts
+14	4	crossed: window: ran
+7	2	crossed: window: refused
+8	2	crossed: window: rows
+7	2	crossed: window: s4ql: division by zero
 6	2	crossed: window: too big
+1	-	deletes read by an index
+2	-	deletes with arithmetic that changed rows in a transaction
+2	-	deletes with arithmetic that succeeded in a transaction
 1	-	drop index: 1/1: no such index: …
-8	2	drop index: ok
-133	44	failed: no lease
+4	1	drop index: ok
+141	47	failed: no lease
 1	-	failed: stopped
-46	15	failed: timeout
-43	14	fault: broken read
-10	3	fault: conflict
-16	5	fault: cut-off
-56	18	fault: lost request
-64	21	fault: lost response
-67	22	fault: no answer
-7	2	fault: outage
-131	43	fault: slow way
-6	2	fault: write applied after a crash
-9	3	fault: write applied after its caller gave up
-38	12	fault: write stuck in the network
-6	2	indexes dropped while the rows of a query that read by them were open
+48	16	failed: timeout
+46	15	fault: broken read
+9	3	fault: conflict
+19	6	fault: cut-off
+61	20	fault: lost request
+60	20	fault: lost response
+74	24	fault: no answer
+11	3	fault: outage
+147	49	fault: slow way
+5	1	fault: write applied after a crash
+12	4	fault: write applied after its caller gave up
+46	15	fault: write stuck in the network
+3	1	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
-35	11	pending
-166	55	query not read to its end
-131	43	read-only transactions
-181	60	refused for the type
-27	9	replays of a log with an index
-450	150	rows of several columns
-69	23	rows: do nothing: ok
-7	2	rows: fails before its rows: attempt to write a readonly database
-14	4	rows: fails before its rows: no such table
-7	2	rows: insert in a read-only transaction: attempt to write a readonly database
-6	2	rows: insert in a read-only transaction: no such table
-2	-	rows: insert in a write transaction: no such table
-35	11	rows: insert in a write transaction: ok
-21	7	selects read by an index
-88	29	selects with LIMIT that succeeded
-45	15	selects with ORDER BY that gave rows
-220	73	selects with ORDER BY with SQLite's error
-104	34	selects with arithmetic that succeeded in a transaction
-72	24	selects with arithmetic that succeeded of their own
-2	-	selects with subqueries that gave rows
-19	6	selects with subqueries that succeeded
-13	4	selects with subqueries that succeeded in a transaction
+63	21	order: open: SELECT of more than one row without ORDER BY
+5	1	order: open: SELECT with an ORDER BY that can tie
+16	5	order: random: ok
+30	10	pending
+131	43	query not read to its end
+143	47	read-only transactions
+282	94	refused for the type
+30	10	replays of a log with an index
+451	150	rows of several columns
+67	22	rows: do nothing: ok
+8	2	rows: fails before its rows: attempt to write a readonly database
+15	5	rows: fails before its rows: no such table
+8	2	rows: insert in a read-only transaction: attempt to write a readonly database
+5	1	rows: insert in a read-only transaction: no such table
+3	1	rows: insert in a write transaction: no such table
+33	11	rows: insert in a write transaction: ok
+20	6	selects read by an index
+66	22	selects with LIMIT that succeeded
+69	23	selects with ORDER BY that gave rows
+578	192	selects with ORDER BY with SQLite's error
+113	37	selects with arithmetic that succeeded in a transaction
+62	20	selects with arithmetic that succeeded of their own
+5	1	selects with subqueries that gave rows
+21	7	selects with subqueries that succeeded
+15	5	selects with subqueries that succeeded in a transaction
 6	2	selects with subqueries that succeeded of their own
-48	16	selects with subqueries with SQLite's error
-756	252	skipped
-2082	694	statements in a transaction
-161	53	statements of IF NOT EXISTS or IF EXISTS that did nothing
-163	54	statements of IF NOT EXISTS or IF EXISTS that did their work
-50	16	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-733	244	statements on an engine that forces an index path
-14	4	statements read by the index that their engine forces
-93	31	statements that do nothing in a transaction, compared with SQLite
-68	22	statements that do nothing, compared with SQLite
-56	18	statements with a value on the left
-1	-	statements with a value on the left read by a key or an index
-3	1	statements with a value on the left that found rows
+45	15	selects with subqueries with SQLite's error
+836	278	skipped
+2035	678	statements in a transaction
+164	54	statements of IF NOT EXISTS or IF EXISTS that did nothing
+166	55	statements of IF NOT EXISTS or IF EXISTS that did their work
+53	17	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+484	161	statements on an engine that forces an index path
+22	7	statements read by the index that their engine forces
+90	30	statements that do nothing in a transaction, compared with SQLite
+74	24	statements that do nothing, compared with SQLite
+55	18	statements with a value on the left
+2	-	statements with a value on the left that found rows
 33	11	statements with a value on the left with SQLite's error
-675	225	statements with arithmetic
-14	4	statements with arithmetic refused for its types in a transaction
-7	2	statements with arithmetic refused for its types of their own
-17	5	statements with arithmetic that failed: s4ql: division by zero in a transaction
-11	3	statements with arithmetic that failed: s4ql: division by zero of their own
-7	2	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-5	1	statements with arithmetic that failed: s4ql: integer overflow of their own
-4	1	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-2	-	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-400	133	statements with arithmetic with SQLite's error
+667	222	statements with arithmetic
+34	11	statements with arithmetic refused for its types in a transaction
+13	4	statements with arithmetic refused for its types of their own
+21	7	statements with arithmetic that failed: s4ql: division by zero in a transaction
+7	2	statements with arithmetic that failed: s4ql: division by zero of their own
+4	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+7	2	statements with arithmetic that failed: s4ql: integer overflow of their own
+2	-	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+4	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+360	120	statements with arithmetic with SQLite's error
 76	25	statements with subqueries
-1	-	statements with subqueries that failed: no lease
-19	6	statements with subqueries that succeeded, whose subqueries the engine did not compute
-1457	485	succeeded
-378	126	transactions committed
-12	4	transactions not committed
+21	7	statements with subqueries that succeeded, whose subqueries the engine did not compute
+1	-	statements with two subqueries or more that succeeded
+1382	460	succeeded
+370	123	transactions committed
+11	3	transactions not committed
 115	38	transactions rolled back
-3	1	transactions unknown
-13	4	unknown
-259	86	updates and deletes
-60	20	updates and deletes that succeeded and changed rows
-134	44	updates and deletes with SQLite's error
-2	-	updates read by an index
+4	1	transactions unknown
+16	5	unknown
+246	82	updates and deletes
+57	19	updates and deletes that succeeded and changed rows
+133	44	updates and deletes with SQLite's error
+4	1	updates read by an index
 3	1	updates with arithmetic that changed rows in a transaction
-3	1	updates with arithmetic that changed rows of their own
+2	-	updates with arithmetic that changed rows of their own
 3	1	updates with arithmetic that succeeded in a transaction
-4	1	updates with arithmetic that succeeded of their own
-983	327	upserts
-262	87	upserts in a transaction whose count of changes is compared with SQLite
-196	65	upserts of their own in the log, checked by the rules
-193	64	upserts of their own whose count of changes is compared with SQLite
-83	27	upserts that change no row, compared with SQLite
-366	122	upserts with DO NOTHING that succeeded and changed a row
-172	57	upserts with DO NOTHING that succeeded and changed no row
-366	122	upserts with SQLite's error
+3	1	updates with arithmetic that succeeded of their own
+1011	337	upserts
+268	89	upserts in a transaction whose count of changes is compared with SQLite
+200	66	upserts of their own in the log, checked by the rules
+197	65	upserts of their own whose count of changes is compared with SQLite
+81	27	upserts that change no row, compared with SQLite
+376	125	upserts with DO NOTHING that succeeded and changed a row
+170	56	upserts with DO NOTHING that succeeded and changed no row
+378	126	upserts with SQLite's error

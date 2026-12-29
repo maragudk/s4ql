@@ -257,6 +257,18 @@ func TestRaised_Lookups(t *testing.T) {
 	}
 }
 
+func TestRaised_Lookups_where(t *testing.T) {
+	t.Run("should test a condition of the WHERE before and after those of the ON on the first table", func(t *testing.T) {
+		r, err := stmttest.Raise("select 1 from t join u on u.k = t.k and t.a = 9 where 1 / t.k = 1", 0)
+		is.NotError(t, err)
+		at := slices.IndexFunc(r.Operators, func(o stmttest.RaisedOperator) bool { return o.Kind == stmt.ExprDivide })
+		texts := r.Lookups(at)
+		is.Equal(t, 2, len(texts))
+		is.True(t, strings.Index(texts[0], "t.a = 9") < strings.Index(texts[0], "1 / t.k"), texts[0])
+		is.True(t, strings.Index(texts[1], "t.a = 9") > strings.Index(texts[1], "1 / t.k"), texts[1])
+	})
+}
+
 func TestRaised_LikeLookups(t *testing.T) {
 	t.Run("should test each LIKE with an ESCAPE on the first table without a row of the second", func(t *testing.T) {
 		c, err := sqlite.Open(":memory:")
@@ -469,6 +481,22 @@ func TestRaisedForm_chain(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSortedWhole(t *testing.T) {
+	for _, test := range []struct{ name, src, expected string }{
+		{"should write a plus before each column of the ORDER BY", `select g, h from t order by g desc, t."h", h * 2`, `select g, h from t order by +g desc, +t."h", h * 2`},
+		{"should write the column for its number", "select g as n, h + 1 from t order by 2, 1 asc", "select g as n, h + 1 from t order by 2, +g asc"},
+		{"should write the column of an alias, and leave an alias of an expression", "select g as h, -g as g from t order by h desc, g", "select g as h, -g as g from t order by +g desc, g"},
+		{"should leave the number of a column of a *", "select *, g from t order by 2, 1", "select *, g from t order by 2, 1"},
+		{"should leave the ORDER BY of a body and of a subquery", "select g, (select h from t order by h limit 1) from (select g from t order by g limit 1) order by g", "select g, (select h from t order by h limit 1) from (select g from t order by g limit 1) order by +g"},
+		{"should leave a compound, whose ORDER BY names its columns alone", "select g from t union select h from t order by g", "select g from t union select h from t order by g"},
+		{"should leave a select without ORDER BY", "select g from t", "select g from t"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.expected, stmttest.SortedWhole(test.src))
+		})
+	}
 }
 
 func TestStrays(t *testing.T) {

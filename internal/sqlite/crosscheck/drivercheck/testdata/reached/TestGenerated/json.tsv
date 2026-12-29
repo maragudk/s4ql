@@ -1,22 +1,22 @@
 # What json of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-299	99	begin ok
+300	100	begin ok
 15	5	beside a write transaction: select ok with rows
-224	74	call begin
+225	75	call begin
 15	5	call begin in a transaction
 5	1	call begin read-only in a transaction
-763	254	call exec
-146	48	call exec with arguments
-290	96	call prepare, exec
-146	48	call prepare, exec several times
+765	255	call exec
+147	49	call exec with arguments
+288	96	call prepare, exec
+147	49	call prepare, exec several times
 33	11	call prepare, exec several times with arguments
-63	21	call prepare, exec with arguments
-579	193	call prepare, query
+64	21	call prepare, exec with arguments
+582	194	call prepare, query
 81	27	call prepare, query with arguments
-1107	369	call query
+1103	367	call query
 541	180	call query row
-74	24	call query row with arguments
-168	56	call query with arguments
-4081	1360	compared with SQLite
+75	25	call query row with arguments
+165	55	call query with arguments
+3944	1314	compared with SQLite
 6	2	createindex attempt to write a readonly database
 20	6	createindex no such table
 146	48	createindex ok
@@ -24,31 +24,32 @@
 38	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 17	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 2	=	excused: a select that fails for a text that is no JSON, in a row that SQLite's plan leaves out
+110	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 2	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-105	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-440	146	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
-46	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+101	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+404	134	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 30	10	insert no such table
-242	80	insert ok
+241	80	insert ok
 22	7	insert with a parameter no such table
-190	63	insert with a parameter ok
-387	129	other not supported
-1224	408	reached: json: ->
-724	241	reached: json: ->> in a cast as INTEGER
-359	119	reached: json: ->> in a cast as REAL
-849	283	reached: json: ->> in a cast as TEXT
-229	76	reached: json: ->> tested for NULL
-240	80	reached: json: a document within a string of another
-72	24	reached: json: an operator in DO UPDATE
-37	12	reached: json: an operator in GROUP BY
+191	63	insert with a parameter ok
+385	128	other not supported
+1218	406	reached: json: ->
+723	241	reached: json: ->> in a cast as INTEGER
+360	120	reached: json: ->> in a cast as REAL
+832	277	reached: json: ->> in a cast as TEXT
+219	73	reached: json: ->> tested for NULL
+231	77	reached: json: a document within a string of another
+71	23	reached: json: an operator in DO UPDATE
+35	11	reached: json: an operator in GROUP BY
 6	2	reached: json: an operator in HAVING
-122	40	reached: json: an operator in ON
-195	65	reached: json: an operator in ORDER BY
+114	38	reached: json: an operator in ON
+271	90	reached: json: an operator in ORDER BY
 190	63	reached: json: an operator in SET
-85	28	reached: json: an operator in VALUES
-836	278	reached: json: an operator in WHERE
-171	57	reached: json: an operator in an aggregate
-1671	557	reached: json: an operator in the select list
+88	29	reached: json: an operator in VALUES
+802	267	reached: json: an operator in WHERE
+173	57	reached: json: an operator in an aggregate
+1602	534	reached: json: an operator in the select list
 10	3	reached: json: follows a refusal: -> after ->
 7	2	reached: json: follows a refusal: -> after ->>
 12	4	reached: json: follows a refusal: -> as a condition
@@ -61,21 +62,21 @@
 12	4	reached: json: follows a refusal: ->> without a CAST
 9	3	reached: json: follows a refusal: ->> without a CAST in SET
 12	4	reached: json: follows a refusal: ->> without a CAST in WHERE
-13	4	reached: json: follows a refusal: a CAST of -> to INTEGER
+12	4	reached: json: follows a refusal: a CAST of -> to INTEGER
 10	3	reached: json: follows a refusal: a CAST of -> to TEXT
 8	2	reached: json: follows a refusal: a CAST of ->> tested for NULL
-15	5	reached: json: follows a refusal: a CAST of ->> to BLOB
+16	5	reached: json: follows a refusal: a CAST of ->> to BLOB
 8	2	reached: json: follows a refusal: a path that is a parameter
 15	5	reached: json: follows a refusal: a path that is an index
-11	3	reached: json: follows a refusal: a path with a name that needs quotes
-12	4	reached: json: follows a refusal: a path without $
+10	3	reached: json: follows a refusal: a path with a name that needs quotes
+11	3	reached: json: follows a refusal: a path without $
 12	4	reached: json: follows a refusal: json
 13	4	reached: json: follows a refusal: json_array_length
 12	4	reached: json: follows a refusal: json_each
-12	4	reached: json: follows a refusal: json_extract
+11	3	reached: json: follows a refusal: json_extract
 8	2	reached: json: follows a refusal: json_extract tested for NULL
 12	4	reached: json: follows a refusal: json_set
-11	3	reached: json: follows a refusal: json_type
+12	4	reached: json: follows a refusal: json_type
 17	5	reached: json: refused: -> after ->
 9	3	reached: json: refused: -> after ->>
 12	4	reached: json: refused: -> as a condition
@@ -87,7 +88,7 @@
 11	3	reached: json: refused: ->> as a condition
 14	4	reached: json: refused: ->> without a CAST
 17	5	reached: json: refused: ->> without a CAST in SET
-13	4	reached: json: refused: ->> without a CAST in WHERE
+12	4	reached: json: refused: ->> without a CAST in WHERE
 19	6	reached: json: refused: a CAST of -> to INTEGER
 10	3	reached: json: refused: a CAST of -> to TEXT
 9	3	reached: json: refused: a CAST of ->> tested for NULL
@@ -103,80 +104,83 @@
 14	4	reached: json: refused: json_extract tested for NULL
 14	4	reached: json: refused: json_set
 16	5	reached: json: refused: json_type
-254	84	reached: listed: SQLite's error when it prepares the text
+256	85	reached: listed: SQLite's error when it prepares the text
 38	12	reached: listed: a failure at the first row
-20	6	reached: listed: a prepared statement run again
-202	67	reached: listed: a select without FROM
-264	88	reached: listed: in a read-only transaction
-564	188	reached: listed: in a write transaction
+22	7	reached: listed: a prepared statement run again
+199	66	reached: listed: a select without FROM
+233	77	reached: listed: in a read-only transaction
+553	184	reached: listed: in a write transaction
+101	33	reached: order: open: SELECT of more than one row without ORDER BY
+9	3	reached: order: open: SELECT with an ORDER BY that can tie
+23	7	reached: order: random: ok
 14	4	reached: several statements: 5 statements failed
-65	21	reached: several statements: 5 statements ok
-119	39	reached: several statements: createindex that ran
-153	51	reached: several statements: createtable that ran
+64	21	reached: several statements: 5 statements ok
+117	39	reached: several statements: createindex that ran
+151	50	reached: several statements: createtable that ran
 14	4	reached: several statements: failed
 12	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
-130	43	reached: several statements: insert that ran
-65	21	reached: several statements: ok
-79	26	reached: several statements: statements that depend on each other first
-9	3	reached: table read back after an evaluation error of an update or a delete, in a transaction
-19	6	reached: table read back after an evaluation error of an update or a delete, outside a transaction
-338	112	reached: table read back after an update or a delete
-29	9	reached: values: NULL of an expression for a column without a default
-11	3	reached: values: a read-only transaction
-65	21	reached: values: computed: a parameter in an expression
-39	13	reached: values: do nothing of one row: evaluation error
-66	22	reached: values: do nothing of one row: ok
-102	34	read-only transaction begin ok
-23	7	read-only transaction commit ok on a pinned connection
+128	42	reached: several statements: insert that ran
+64	21	reached: several statements: ok
+78	26	reached: several statements: statements that depend on each other first
+10	3	reached: table read back after an evaluation error of an update or a delete, in a transaction
+18	6	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+339	113	reached: table read back after an update or a delete
+30	10	reached: values: NULL of an expression for a column without a default
+9	3	reached: values: a read-only transaction
+68	22	reached: values: computed: a parameter in an expression
+42	14	reached: values: do nothing of one row: evaluation error
+68	22	reached: values: do nothing of one row: ok
+101	33	read-only transaction begin ok
+24	8	read-only transaction commit ok on a pinned connection
 42	14	read-only transaction commit ok through the pool
-20	6	read-only transaction rollback ok on a pinned connection
-17	5	read-only transaction rollback ok through the pool
-17	5	read-only transaction: call prepare outside, exec in the transaction
-40	13	read-only transaction: call prepare outside, query in the transaction
+19	6	read-only transaction rollback ok on a pinned connection
+16	5	read-only transaction rollback ok through the pool
+15	5	read-only transaction: call prepare outside, exec in the transaction
+38	12	read-only transaction: call prepare outside, query in the transaction
 3	1	read-only transaction: call prepare, exec several times with arguments
 4	1	read-only transaction: createtable attempt to write a readonly database
 17	5	read-only transaction: insert attempt to write a readonly database
 9	3	read-only transaction: insert no such table
-33	11	read-only transaction: insert with a parameter attempt to write a readonly database
+30	10	read-only transaction: insert with a parameter attempt to write a readonly database
 14	4	read-only transaction: reached: several statements: failed
-56	18	read-only transaction: rows left open
-75	25	read-only transaction: select ok with rows
-84	28	select no rows
-223	74	select no such table
-1289	429	select ok
-709	236	select ok with rows
-197	65	write transaction begin ok
-13	4	write transaction commit ok after a create table
-84	28	write transaction commit ok after a failed call
+52	17	read-only transaction: rows left open
+68	22	read-only transaction: select ok with rows
+79	26	select no rows
+225	75	select no such table
+1240	413	select ok
+679	226	select ok with rows
+199	66	write transaction begin ok
+12	4	write transaction commit ok after a create table
+88	29	write transaction commit ok after a failed call
 6	2	write transaction commit ok after a statement with RETURNING
-45	15	write transaction commit ok after an insert
+46	15	write transaction commit ok after an insert
 59	19	write transaction commit ok on a pinned connection
-77	25	write transaction commit ok through the pool
+80	26	write transaction commit ok through the pool
 12	4	write transaction commit ok while rows are open
-6	2	write transaction rollback ok after a create table
-33	11	write transaction rollback ok after a failed call
+7	2	write transaction rollback ok after a create table
+37	12	write transaction rollback ok after a failed call
 2	-	write transaction rollback ok after a statement with RETURNING
-16	5	write transaction rollback ok after an insert
-25	8	write transaction rollback ok on a pinned connection
-36	12	write transaction rollback ok through the pool
-10	3	write transaction rollback ok while rows are open
+18	6	write transaction rollback ok after an insert
+26	8	write transaction rollback ok on a pinned connection
+34	11	write transaction rollback ok through the pool
+9	3	write transaction rollback ok while rows are open
 36	12	write transaction: call exec with arguments
 7	2	write transaction: call prepare outside, exec in the transaction with arguments
 8	2	write transaction: call prepare outside, query in the transaction with arguments
 12	4	write transaction: call prepare, exec several times with arguments
 14	4	write transaction: call prepare, exec with arguments
-11	3	write transaction: call prepare, query with arguments
-32	10	write transaction: call query beside the transaction
+10	3	write transaction: call prepare, query with arguments
+35	11	write transaction: call query beside the transaction
 10	3	write transaction: call query row with arguments
 15	5	write transaction: call query with arguments
-361	120	write transaction: call query, rows left open
+369	123	write transaction: call query, rows left open
 6	2	write transaction: createtable ok
 11	3	write transaction: insert no such table
 38	12	write transaction: insert ok
 3	1	write transaction: insert while rows are open
-61	20	write transaction: insert with a parameter ok
+62	20	write transaction: insert with a parameter ok
 14	4	write transaction: reached: several statements: ok
-114	38	write transaction: rows left open
+112	37	write transaction: rows left open
 3	1	write transaction: rows of RETURNING left open
-61	20	write transaction: select ok with rows after a write of the transaction
-40	13	write transaction: select while rows are open
+63	21	write transaction: select ok with rows after a write of the transaction
+39	13	write transaction: select while rows are open

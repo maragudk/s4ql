@@ -1,6 +1,6 @@
 # What idle/changes of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 1	-	NULL values in the log
-168	56	SQLite's error
+157	52	SQLite's error
 12	4	close and open
 19	6	commits
 8	2	commits of more than one statement
@@ -10,11 +10,11 @@
 6	2	crash, then an empty cache
 54	18	failed: no lease
 40	13	failed: stopped
-118	39	failed: timeout
+114	38	failed: timeout
 7	2	fault: broken read
-5	1	fault: conflict
+4	1	fault: conflict
 2	-	fault: cut-off
-11	3	fault: lost request
+12	4	fault: lost request
 8	2	fault: lost response
 103	34	fault: no answer
 1	-	fault: outage
@@ -26,27 +26,30 @@
 8	=	integrity checks after the replay
 16	=	integrity checks at the end
 9	3	kept transactions ended for the lease
+2	-	order: open: SELECT of more than one row without ORDER BY
 3	1	pending
-8	2	query not read to its end
-17	5	read-only transactions
-8	2	refused for the type
+9	3	query not read to its end
+15	5	read-only transactions
+10	3	refused for the type
 22	7	rows of several columns
-10	3	selects with WHERE in a transaction compared with SQLite
-4	1	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+2	-	selects with ORDER BY that gave rows
+20	6	selects with ORDER BY with SQLite's error
+9	3	selects with WHERE in a transaction compared with SQLite
+3	1	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 10	3	selects with WHERE of their own compared with SQLite
 3	1	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-8	2	skipped
-228	76	statements in a transaction
-97	32	succeeded
-19	6	transactions committed
+10	3	skipped
+217	72	statements in a transaction
+95	31	succeeded
+18	6	transactions committed
 9	3	transactions ended for the lease
 2	-	transactions not committed
-28	9	transactions rolled back
+27	9	transactions rolled back
 1	-	transactions unknown
 1	-	unknown
-188	62	updates and deletes
+178	59	updates and deletes
 29	9	updates and deletes in a transaction whose count of changes is compared with SQLite
 1	-	updates and deletes of their own whose count of changes is compared with SQLite
 4	1	updates and deletes that change no row, compared with SQLite
 10	3	updates and deletes that succeeded and changed rows
-60	20	updates and deletes with SQLite's error
+56	18	updates and deletes with SQLite's error

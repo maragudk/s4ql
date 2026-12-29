@@ -1,276 +1,271 @@
 # What turns/schema of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-949	316	NULL values in the log
-197	65	SQLite's error
+890	296	NULL values in the log
+191	63	SQLite's error
 1	-	addcolumn: column without a default, on a table with rows: added
-28	9	addcolumn: column without a default, on a table without rows: added
-2	-	addcolumn: column without a default, on a table without rows: duplicate column name
-1265	421	commits
-500	166	commits of an insert that computed a default expression
-22	7	commits with a parameter
-1271	423	committed writes
-21	7	create index: 1/1: index … already exists
+29	9	addcolumn: column without a default, on a table without rows: added
+1	-	addcolumn: column without a default, on a table without rows: duplicate column name
+1251	417	commits
+494	164	commits of an insert that computed a default expression
+20	6	commits with a parameter
+1257	419	committed writes
+19	6	create index: 1/1: index … already exists
 2	-	create index: 1/1: no such table: …
 8	2	create index: 1/1: there is already a table named …
 147	49	create index: ok
-110	36	create tables with a default expression in the log
-110	36	create tables with a default in the log
-5	1	deletes with subqueries that changed rows of their own
-10	3	deletes with subqueries that succeeded
-10	3	deletes with subqueries that succeeded of their own
-19	6	drop index: 1/1: no such index: …
-63	21	drop index: ok
-556	185	failed: no lease
+113	37	create tables with a default expression in the log
+113	37	create tables with a default in the log
+4	1	deletes with subqueries that changed rows of their own
+9	3	deletes with subqueries that succeeded
+9	3	deletes with subqueries that succeeded of their own
+18	6	drop index: 1/1: no such index: …
+58	19	drop index: ok
+548	182	failed: no lease
 20	=	integrity checks after the replay
 40	=	integrity checks at the end
-16	5	replays of a log with an index
-785	261	rows of several columns
+45	15	order: open: SELECT of more than one row without ORDER BY
+2	-	order: open: SELECT with an ORDER BY that can tie
+11	3	order: random: ok
+47	15	refused for the type
+18	6	replays of a log with an index
+774	258	rows of several columns
 20	6	rows: do nothing: ok
-34	11	schema: DISTINCT over a table
-12	4	schema: DISTINCT over a table: duplicates dropped
-23	7	schema: EXISTS in WHERE
-16	5	schema: IN in WHERE
-24	8	schema: NOT EXISTS in WHERE
-4	1	schema: NOT IN in WHERE
+33	11	schema: DISTINCT over a table
+11	3	schema: DISTINCT over a table: duplicates dropped
+22	7	schema: EXISTS in WHERE
+15	5	schema: IN in WHERE
+21	7	schema: NOT EXISTS in WHERE
+3	1	schema: NOT IN in WHERE
 12	4	schema: UNION ALL as a statement
-18	6	schema: UNION as a statement
-15	5	schema: a merged body under ORDER BY
-71	23	schema: a merged body under no clause
-42	14	schema: a plain subquery
-60	20	schema: arm with no clause
-280	93	schema: automatic indexes of a table: 1
-401	133	schema: automatic indexes of a table: 1, 2
-207	69	schema: automatic indexes of a table: 1, 2, 3
-146	48	schema: automatic indexes of a table: 1, 2, 3, 4
-71	23	schema: automatic indexes of a table: 1, 2, 3, 5
-100	33	schema: automatic indexes of a table: 1, 2, 4
-113	37	schema: automatic indexes of a table: 1, 3
-129	43	schema: automatic indexes of a table: 1, 3, 4
-46	15	schema: automatic indexes of a table: 1, 3, 4, 5
-91	30	schema: automatic indexes of a table: 2
-268	89	schema: automatic indexes of a table: 2, 3
-53	17	schema: automatic indexes of a table: 2, 3, 4
-29	9	schema: automatic indexes of a table: 2, 3, 4, 5
-86	28	schema: body merged
-30	10	schema: compound of 2 arms
-16	5	schema: compound whose rows can come in several orders
-14	4	schema: compound with ORDER BY
-16	5	schema: compound with no ORDER BY
-14	4	schema: condition over a merged body: full scan
-3	1	schema: condition over a merged body: index
+22	7	schema: UNION as a statement
+60	20	schema: a merged body under ORDER BY
+19	6	schema: a merged body under no clause
+37	12	schema: a plain subquery
+68	22	schema: arm with no clause
+259	86	schema: automatic indexes of a table: 1
+363	121	schema: automatic indexes of a table: 1, 2
+193	64	schema: automatic indexes of a table: 1, 2, 3
+126	42	schema: automatic indexes of a table: 1, 2, 3, 4
+66	22	schema: automatic indexes of a table: 1, 2, 3, 5
+92	30	schema: automatic indexes of a table: 1, 2, 4
+97	32	schema: automatic indexes of a table: 1, 3
+111	37	schema: automatic indexes of a table: 1, 3, 4
+39	13	schema: automatic indexes of a table: 1, 3, 4, 5
+88	29	schema: automatic indexes of a table: 2
+237	79	schema: automatic indexes of a table: 2, 3
+50	16	schema: automatic indexes of a table: 2, 3, 4
+26	8	schema: automatic indexes of a table: 2, 3, 4, 5
+79	26	schema: body merged
+34	11	schema: compound of 2 arms
+34	11	schema: compound with ORDER BY
+13	4	schema: condition over a merged body: full scan
+2	-	schema: condition over a merged body: index
 18	6	schema: condition over a merged body: primary key
-17	5	schema: delete with in
+14	4	schema: delete with in
 5	1	schema: delete with in that changes no row
-1	-	schema: delivered backward
-21	7	schema: delivered order
-12	4	schema: duplicate next to its first row
-7	2	schema: duplicates that a UNION drops: across arms
+29	9	schema: delivered order
+11	3	schema: duplicate next to its first row
+11	3	schema: duplicates that a UNION drops: across arms
 11	3	schema: duplicates that a UNION drops: none
 55	18	schema: error of a name
-6	2	schema: escape as a literal: text
+5	1	schema: escape as a literal: text
 4	1	schema: follows a refusal: another alias in a subquery
 1	-	schema: follows a refusal: the columns that are kept
-9	3	schema: follows a refusal: the columns that are kept, with their table
-6	2	schema: follows a refusal: the indexes of a table
+6	2	schema: follows a refusal: the columns that are kept, with their table
+4	1	schema: follows a refusal: the indexes of a table
 3	1	schema: follows a refusal: the name alone
 2	-	schema: follows a refusal: the one name of the table
-6	2	schema: follows a refusal: the position in a compound
+5	1	schema: follows a refusal: the position in a compound
 1	-	schema: follows a refusal: the table of a column
 2	-	schema: follows a refusal: the tables
 4	1	schema: follows a refusal: whether a table exists
 5	1	schema: follows a refusal: whether an index exists
-4	1	schema: in beside or
-20	6	schema: in in a select of one table
-36	12	schema: inner join
+5	1	schema: in beside or
+18	6	schema: in in a select of one table
+31	10	schema: inner join
 5	1	schema: inner join of a table with itself
 5	1	schema: inner join: lookup by an index
-31	10	schema: inner join: lookup by the primary key
+26	8	schema: inner join: lookup by the primary key
 3	1	schema: inner join: several matches of one row
-37	12	schema: left join
-12	4	schema: left join of a table with itself
-12	4	schema: left join: lookup by an index
-25	8	schema: left join: lookup by the primary key
-11	3	schema: left join: several matches of one row
-30	10	schema: left row with a match
-28	9	schema: left row without a match
+32	10	schema: left join
+9	3	schema: left join of a table with itself
+9	3	schema: left join: lookup by an index
+23	7	schema: left join: lookup by the primary key
+8	2	schema: left join: several matches of one row
+25	8	schema: left row with a match
+23	7	schema: left row without a match
 4	1	schema: like below an aggregate or GROUP BY
-15	5	schema: like beside the access full_scan
-6	2	schema: like beside the access index
-2	-	schema: like beside the access primary_key
-16	5	schema: like in WHERE
-2	-	schema: like in a select of a left join
+10	3	schema: like beside the access full_scan
+5	1	schema: like beside the access index
+4	1	schema: like beside the access primary_key
+13	4	schema: like in WHERE
 1	-	schema: like in a select of an inner join
-20	6	schema: like in a select of one table
-8	2	schema: like in a subquery
-1	-	schema: like in delivered order
-2	-	schema: like read backward
-2	-	schema: like read forward
-17	5	schema: lookup by a constant
-11	3	schema: loops backward and backward
-7	2	schema: loops backward and forward
-14	4	schema: loops forward and backward
-6	2	schema: loops forward and forward
-8	2	schema: not like
+18	6	schema: like in a select of one table
+7	2	schema: like in a subquery
+3	1	schema: like in delivered order
+14	4	schema: lookup by a constant
+6	2	schema: not like
 5	1	schema: or below an aggregate or GROUP BY
-12	4	schema: or beside the access full_scan
-4	1	schema: or beside the access index
-7	2	schema: or beside the access primary_key
-24	8	schema: or in WHERE
+8	2	schema: or beside the access full_scan
+6	2	schema: or beside the access index
+5	1	schema: or beside the access primary_key
+19	6	schema: or in WHERE
 4	1	schema: or in a select of a left join
 2	-	schema: or in a select of an inner join
-21	7	schema: or in a select of one table
-4	1	schema: or in a subquery
-1	-	schema: or in delivered order
-5	1	schema: or read backward
-16	5	schema: pattern as a literal: text
-45	15	schema: read: CTE
+15	5	schema: or in a select of one table
+2	-	schema: or in a subquery
+3	1	schema: or in delivered order
+13	4	schema: pattern as a literal: text
+42	14	schema: read: CTE
 15	5	schema: read: CTE, without a row
-20	6	schema: read: DISTINCT
+19	6	schema: read: DISTINCT
 14	4	schema: read: DISTINCT, without a row
-53	17	schema: read: EXISTS for each row
+50	16	schema: read: EXISTS for each row
 1	-	schema: read: EXISTS for each row, without a row
-18	6	schema: read: EXISTS of a table with the alias of the table
+16	5	schema: read: EXISTS of a table with the alias of the table
 7	2	schema: read: EXISTS of a table with the alias of the table, without a row
 7	2	schema: read: GROUP BY
-12	4	schema: read: GROUP BY, without a row
-9	3	schema: read: IN of a subquery
-11	3	schema: read: IN of a subquery, without a row
-39	13	schema: read: ORDER BY
-26	8	schema: read: ORDER BY of an alias that is the name of a column that is not kept
-16	5	schema: read: ORDER BY, without a row
+11	3	schema: read: GROUP BY, without a row
+8	2	schema: read: IN of a subquery
+10	3	schema: read: IN of a subquery, without a row
+82	27	schema: read: ORDER BY
+25	8	schema: read: ORDER BY of an alias that is the name of a column that is not kept
+27	9	schema: read: ORDER BY, without a row
 22	7	schema: read: aggregate
-19	6	schema: read: join with another table
-13	4	schema: read: join with another table, without a row
+15	5	schema: read: join with another table
+12	4	schema: read: join with another table, without a row
 3	1	schema: read: join with itself
 4	1	schema: read: join with itself, without a row
-23	7	schema: read: left join with another table
+20	6	schema: read: left join with another table
 7	2	schema: read: left join with another table, without a row
-11	3	schema: read: left join with itself
-2	-	schema: read: left join with itself, without a row
-37	12	schema: read: scalar subquery
-25	8	schema: read: scalar subquery, without a row
-74	24	schema: read: select
-42	14	schema: read: select, without a row
-10	3	schema: read: subquery in FROM
-16	5	schema: read: subquery in FROM, without a row
-36	12	schema: read: union
+8	2	schema: read: left join with itself
+1	-	schema: read: left join with itself, without a row
+29	9	schema: read: scalar subquery
+22	7	schema: read: scalar subquery, without a row
+15	5	schema: read: select
+26	8	schema: read: select, without a row
+9	3	schema: read: subquery in FROM
+13	4	schema: read: subquery in FROM, without a row
+34	11	schema: read: union
 4	1	schema: refused: another alias in a subquery
 7	2	schema: refused: no number of a row
 6	2	schema: refused: no temporary table
 2	-	schema: refused: no text of a statement
 1	-	schema: refused: the columns that are kept
-9	3	schema: refused: the columns that are kept, with their table
-7	2	schema: refused: the indexes of a table
+8	2	schema: refused: the columns that are kept, with their table
+6	2	schema: refused: the indexes of a table
 3	1	schema: refused: the name alone
 2	-	schema: refused: the one name of the table
-6	2	schema: refused: the position in a compound
+5	1	schema: refused: the position in a compound
 1	-	schema: refused: the table of a column
 2	-	schema: refused: the tables
 4	1	schema: refused: whether a table exists
 5	1	schema: refused: whether an index exists
-8	2	schema: row that IN beside no value leaves out
+7	2	schema: row that IN beside no value leaves out
 8	2	schema: row that IN beside values leaves out
 5	1	schema: row that IN beside values lets through
-4	1	schema: row that NOT IN beside values leaves out
-4	1	schema: row that NOT IN beside values lets through
-41	13	schema: row that a correlated subquery leaves out
-3	1	schema: row that a later side alone lets through
-4	1	schema: row that like alone leaves out, in WHERE
+3	1	schema: row that NOT IN beside values leaves out
+3	1	schema: row that NOT IN beside values lets through
+39	13	schema: row that a correlated subquery leaves out
+1	-	schema: row that a later side alone lets through
+3	1	schema: row that like alone leaves out, in WHERE
 2	-	schema: row that like lets through, in WHERE
-10	3	schema: row that no side lets through, in WHERE
-5	1	schema: row that not like alone leaves out, in WHERE
-6	2	schema: row that not like lets through, in WHERE
-9	3	schema: row that the first side lets through
-22	7	schema: scalar subquery in the select list
-39	13	schema: select beyond the models
-805	268	schema: select by a key of one column
-109	36	schema: select by an index
-90	30	schema: select by an index and a range
-20	6	schema: select in delivered order
-10	3	schema: select in delivered order backward
+8	2	schema: row that no side lets through, in WHERE
+3	1	schema: row that not like alone leaves out, in WHERE
+4	1	schema: row that not like lets through, in WHERE
+8	2	schema: row that the first side lets through
+15	5	schema: scalar subquery in the select list
+31	10	schema: select beyond the models
+792	264	schema: select by a key of one column
+104	34	schema: select by an index
+88	29	schema: select by an index and a range
+184	61	schema: select in delivered order
+29	9	schema: select in delivered order backward
 1	-	schema: select in delivered order backward with LIMIT
 2	-	schema: select in delivered order with LIMIT
-22	7	schema: select in sorted order
+217	72	schema: select in sorted order
 3	1	schema: select in sorted order with LIMIT
-69	23	schema: select of one table
+58	19	schema: select of one table
 11	3	schema: select with GROUP BY
-19	6	schema: select with an aggregate
-852	284	schema: select with rows
-62	20	schema: select without a row
-86	28	schema: selects in a chain: 2
-2	-	schema: sorted order
-10	3	schema: subquery for a NULL of the statement
-22	7	schema: subquery of the table of the statement
-47	15	schema: subquery plain
-55	18	schema: subquery that differs from row to row
-10	3	schema: subquery that names two columns
+18	6	schema: select with an aggregate
+458	152	schema: select with rows
+59	19	schema: select without a row
+79	26	schema: selects in a chain: 2
+22	7	schema: sorted order
+9	3	schema: subquery for a NULL of the statement
+15	5	schema: subquery of the table of the statement
+43	14	schema: subquery plain
+46	15	schema: subquery that differs from row to row
+9	3	schema: subquery that names two columns
 2	-	schema: subquery with a value twice
-22	7	schema: subquery with an aggregate
-8	2	schema: subquery without a row
-42	14	schema: subquery without a row for a row
-16	5	schema: tested value of a column of text
-9	3	schema: update with a subquery
-9	3	schema: update with a subquery in SET
-9	3	schema: update with a subquery that computes a value
-8	2	schema: update with or
-8	2	schema: update with or in SET
-8	2	schema: update with or that computes a value
+15	5	schema: subquery with an aggregate
+7	2	schema: subquery without a row
+39	13	schema: subquery without a row for a row
+13	4	schema: tested value of a column of text
+10	3	schema: update with a subquery
+10	3	schema: update with a subquery in SET
+10	3	schema: update with a subquery that computes a value
+7	2	schema: update with or
+7	2	schema: update with or in SET
+7	2	schema: update with or that computes a value
 5	1	schema: write of its own that changes nothing
-12	4	schema: write of the log
-22	7	schema: write of the log before a transaction
-264	88	selects read by an index
+11	3	schema: write of the log
+20	6	schema: write of the log before a transaction
+252	84	selects read by an index
 17	5	selects with LIMIT that succeeded
-101	33	selects with ORDER BY that gave rows
-84	28	selects with arithmetic that succeeded of their own
-9	3	selects with subqueries that gave rows
-20	6	selects with subqueries that succeeded
-20	6	selects with subqueries that succeeded of their own
-59	19	skipped
-129	43	statements in a transaction
-76	25	statements of IF NOT EXISTS or IF EXISTS that did nothing
-111	37	statements of IF NOT EXISTS or IF EXISTS that did their work
+602	200	selects with ORDER BY that gave rows
+27	9	selects with ORDER BY with SQLite's error
+73	24	selects with arithmetic that succeeded of their own
+8	2	selects with subqueries that gave rows
+18	6	selects with subqueries that succeeded
+18	6	selects with subqueries that succeeded of their own
+103	34	skipped
+115	38	statements in a transaction
+77	25	statements of IF NOT EXISTS or IF EXISTS that did nothing
+110	36	statements of IF NOT EXISTS or IF EXISTS that did their work
 4	1	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-525	175	statements on an engine that forces an index path
-43	14	statements read by the index that their engine forces
-76	25	statements that do nothing, compared with SQLite
-151	50	statements with arithmetic
-30	10	statements with subqueries
-30	10	statements with subqueries that succeeded, whose subqueries the engine did not compute
-2794	931	succeeded
-28	9	transactions committed
-42	14	transactions not committed
+497	165	statements on an engine that forces an index path
+53	17	statements read by the index that their engine forces
+77	25	statements that do nothing, compared with SQLite
+148	49	statements with arithmetic
+10	3	statements with arithmetic refused for its types of their own
+31	10	statements with subqueries
+27	9	statements with subqueries that succeeded, whose subqueries the engine did not compute
+2723	907	succeeded
+25	8	transactions committed
+38	12	transactions not committed
 208	69	turns: commit following the other live instance
 11	3	turns: commit swap refused after takeover
-73	24	turns: incoming holder refused a read and a write during catch-up
-65	21	turns: insert after the other instance recreated the table
+66	22	turns: incoming holder refused a read and a write during catch-up
+71	23	turns: insert after the other instance recreated the table
 208	69	turns: lease taken from a live holder
-74	24	turns: old holder renewed after a short cut
-28	9	turns: open write committed after renewal
-31	10	turns: open write lost across takeover
+64	21	turns: old holder renewed after a short cut
+25	8	turns: open write committed after renewal
+27	9	turns: open write lost across takeover
 10	3	turns: partition healed during catch-up
-30	10	turns: read after the other instance created an index
-26	8	turns: read after the other instance dropped an index
-22	7	turns: read after the other instance removed the table
-46	15	turns: read and write after renewal
-250	83	turns: spare refused a read
-151	50	turns: spare refused a read after healing
+33	11	turns: read after the other instance created an index
+24	8	turns: read after the other instance dropped an index
+21	7	turns: read after the other instance removed the table
+39	13	turns: read and write after renewal
+253	84	turns: spare refused a read
+154	51	turns: spare refused a read after healing
 88	29	turns: spare refused a read: lease_expired_monotonic
-162	54	turns: spare refused a read: not_holder
-129	43	turns: spare refused a write
-46	15	turns: spare refused a write: lease_expired_monotonic
-83	27	turns: spare refused a write: not_holder
-73	24	turns: store fault fetching a commit during catch-up
-34	11	turns: takeover after a cut near expiry
-317	105	updates and deletes
-67	22	updates and deletes of their own whose count of changes is compared with SQLite
-79	26	updates and deletes that succeeded and changed rows
-1	-	updates read by an index
-67	22	updates with arithmetic that changed rows of their own
-67	22	updates with arithmetic that succeeded of their own
-53	17	upserts
-52	17	upserts of their own in the log, checked by the rules
-52	17	upserts of their own whose count of changes is compared with SQLite
+165	55	turns: spare refused a read: not_holder
+136	45	turns: spare refused a write
+47	15	turns: spare refused a write: lease_expired_monotonic
+89	29	turns: spare refused a write: not_holder
+66	22	turns: store fault fetching a commit during catch-up
+30	10	turns: takeover after a cut near expiry
+310	103	updates and deletes
+65	21	updates and deletes of their own whose count of changes is compared with SQLite
+76	25	updates and deletes that succeeded and changed rows
+4	1	updates read by an index
+65	21	updates with arithmetic that changed rows of their own
+65	21	updates with arithmetic that succeeded of their own
+50	16	upserts
+49	16	upserts of their own in the log, checked by the rules
+49	16	upserts of their own whose count of changes is compared with SQLite
 1	-	upserts that change no row, compared with SQLite
-39	13	upserts with DO NOTHING that succeeded and changed a row
+37	12	upserts with DO NOTHING that succeeded and changed a row
 1	-	upserts with DO NOTHING that succeeded and changed no row
-13	4	upserts with DO UPDATE that succeeded and changed a row
-67	22	writes with arithmetic in the log
+12	4	upserts with DO UPDATE that succeeded and changed a row
+65	21	writes with arithmetic in the log

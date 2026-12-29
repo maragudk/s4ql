@@ -1,4 +1,5 @@
 # What the profile schema must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 25	reached: schema: EXISTS in WHERE
 10	reached: schema: IN in WHERE
@@ -46,15 +47,9 @@
 30	reached: schema: like in a select of one table
 3	reached: schema: like in a subquery
 1	reached: schema: like in delivered order
-3	reached: schema: like read backward
-2	reached: schema: like read forward
 1	reached: schema: like with a LIMIT that ends it
 1005	reached: schema: listed after a statement that can change it
 27	reached: schema: lookup by a constant
-10	reached: schema: loops backward and backward
-9	reached: schema: loops backward and forward
-13	reached: schema: loops forward and backward
-15	reached: schema: loops forward and forward
 17	reached: schema: not like
 8	reached: schema: or below an aggregate or GROUP BY
 5	reached: schema: or beside the access full_scan
@@ -65,8 +60,6 @@
 1	reached: schema: or in a select of an inner join
 23	reached: schema: or in a select of one table
 3	reached: schema: or in a subquery
-1	reached: schema: or read backward
-1	reached: schema: or read forward
 36	reached: schema: pattern as a literal: text
 32	reached: schema: read: CTE
 38	reached: schema: read: CTE of the name of the table

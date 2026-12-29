@@ -1,8 +1,9 @@
 # What returningexprs of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-4547	1515	compared with SQLite
+4524	1508	compared with SQLite
 40	13	delete attempt to write a readonly database
 162	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-19	6	reached: WHERE run by every path on a table with an index
+39	13	reached: ORDER BY that gives rows in a write transaction after a change of rows
+16	5	reached: WHERE run by every path on a table with an index
 21	7	reached: aggregates: max(x) integer
 15	5	reached: aggregates: max(x) with NULL left out
 2	-	reached: aggregates: min/max tie at winner
@@ -11,6 +12,7 @@
 7	2	reached: aggregates: min/max winner last
 15	5	reached: aggregates: ok in a write transaction after its own writes
 46	15	reached: arithmetic: table read back after an evaluation error in a write transaction
+3	1	reached: chosen every row, sorted
 137	45	reached: commit of a transaction whose statement with RETURNING gave rows
 103	34	reached: commit of a transaction whose update or delete changed rows
 42	14	reached: commit of a transaction with a create index or a drop index
@@ -34,7 +36,11 @@
 87	29	reached: insert that computes a default expression in a write transaction: ok
 4	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
 4	1	reached: insert that leaves out a column with a default of integer ok in a write transaction
-49	16	reached: read both ways
+16	5	reached: order: open: SELECT of more than one row without ORDER BY
+7	2	reached: order: random: ok
+130	43	reached: path that delivers the order
+392	130	reached: path that sorts
+44	14	reached: read both ways
 11	3	reached: read both ways in a read-only transaction
 177	59	reached: returning: * beside other result columns
 26	8	reached: returning: SQLite's error: ESCAPE expression must be a single character
@@ -148,9 +154,7 @@
 112	37	reached: rows: insert: ok
 1	-	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
 3	1	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
-253	84	reached: select read by the access that the model chooses
-65	21	reached: select without ORDER BY whose rows came in the order of the key of its access
-57	19	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+230	76	reached: select read by the access that the model chooses
 83	27	reached: time: date in DEFAULT
 61	20	reached: time: datetime in DEFAULT
 23	7	reached: time: datetime in SET

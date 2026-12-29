@@ -128,7 +128,7 @@ func TestDistinctModel_Judge_setRefusals(t *testing.T) {
 func TestJoinModel_Judge_sets(t *testing.T) {
 	const src = "select k from a where g in (select g from b)"
 	event := func(more ...string) map[string]string {
-		e := map[string]string{"statement.access": "full_scan", "statement.direction": "forward", "statement.spool_rows": "2", "statement.in.values": "2", "statement.in.null": "true"}
+		e := map[string]string{"statement.access": "full_scan", "statement.spool_rows": "2", "statement.in.values": "2", "statement.in.null": "true"}
 		for i := 0; i < len(more); i += 2 {
 			e[more[i]] = more[i+1]
 		}

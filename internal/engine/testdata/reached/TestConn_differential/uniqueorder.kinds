@@ -1,4 +1,5 @@
 # What the profile uniqueorder must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
 # "reached: in: an order of a select that needs several unique indexes" and "uniqueorder: an order of a select that needs several unique
@@ -11,8 +12,6 @@
 4	reached: distinct: refused: distinct: add the primary key to the order
 2	reached: in: follows a refusal: subquery: add the primary key after a unique column that takes NULL
 2	reached: in: follows a refusal: subquery: add the primary key to the order
-2	reached: in: refused: subquery: add the primary key after a unique column that takes NULL
-2	reached: in: refused: subquery: add the primary key to the order
 8	reached: uniqueorder: LIMIT 0
 2	reached: uniqueorder: LIMIT that cuts a compound
 17	reached: uniqueorder: NULL in the ORDER BY of a window
@@ -53,10 +52,8 @@
 5	reached: uniqueorder: compound select in a read-only transaction
 5	reached: uniqueorder: compound select in a write transaction
 4	reached: uniqueorder: compound select in a write transaction after a change of rows
-4	reached: uniqueorder: compound whose rows can come in several orders
 6	reached: uniqueorder: compound with ORDER BY
 5	reached: uniqueorder: compound with ORDER BY and LIMIT
-10	reached: uniqueorder: compound with no ORDER BY
 4	reached: uniqueorder: duplicates that a UNION drops: none
 2	reached: uniqueorder: duplicates that a UNION drops: within an arm, with NULL
 23	reached: uniqueorder: inner join
@@ -107,7 +104,6 @@
 6	reached: uniqueorder: row_number over a left join
 44	reached: uniqueorder: row_number over a table
 4	reached: uniqueorder: row_number over an inner join
-48	reached: uniqueorder: rows without an ORDER BY
 36	reached: uniqueorder: select by a key of one column
 49	reached: uniqueorder: select by an index
 4	reached: uniqueorder: select by an index and a range
@@ -127,7 +123,6 @@
 101	reached: uniqueorder: selects in a chain: 2
 19	reached: uniqueorder: sorted order with LIMIT
 # Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 13.
-4	reached: uniqueorder: streamed body in a drawn direction
 8	reached: uniqueorder: streamed body that is not run
 26	reached: uniqueorder: streamed body with DISTINCT
 20	reached: uniqueorder: streamed body with ORDER BY and LIMIT

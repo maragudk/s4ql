@@ -91,12 +91,12 @@ func runIn(t *testing.T, i *instance, s txStep) (string, answer) {
 // pinTx runs the statements of setup, each a transaction of its own, and then the steps in one
 // transaction, read-only if readOnly, which ends with a commit if commit and with a roll back
 // otherwise, on the engine and in SQLite. Each step must give its answer, with the rows of a query in
-// the order of the key, and the same answer, with the rows as a multiset, and the same count of
+// the order of the key, and the same answer, with the rows of RETURNING as a multiset, and the same count of
 // changes in both, and after the end, both must hold the state want, also after a replay of the log
 // into an empty cache. It gives the instance.
 func pinTx(t *testing.T, setup []string, readOnly bool, steps []txStep, commit bool, want string) *instance {
 	t.Helper()
-	// The rows of the steps are written out in the order of the key, which is forward.
+	// The rows of RETURNING are written out in the order of the key, which is forward.
 	i := newInstance(t, forward())
 	o := newOracle(t)
 	for _, s := range setup {
@@ -117,7 +117,6 @@ func pinTx(t *testing.T, setup []string, readOnly bool, steps []txStep, commit b
 		if s.own() {
 			continue
 		}
-		// SQLite leaves the order of the rows unspecified, so they are compared as a multiset.
 		is.Equal(t, o.run(t, s.src, oracleArgs(s.args)...).String(), got.String(), "SQLite and the engine: "+s.src)
 		changes, _ := o.changes(t)
 		is.Equal(t, changes, i.changes, "the count of changes after "+s.src)
@@ -141,7 +140,7 @@ const (
 	insert1 = "insert into t1 (v1) values (1)"
 	insert2 = "insert into t1 (v1) values (2)"
 	insertP = "insert into t1 (v1) values (?)"
-	selectT = "select * from t1"
+	selectT = "select * from t1 order by v1"
 	textT   = "create table tt (v text primary key) strict, without rowid"
 	realT   = "create table rt (v real primary key) strict, without rowid"
 	blobT   = "create table bt (v blob primary key) strict, without rowid"
@@ -184,7 +183,7 @@ func TestConn_Begin(t *testing.T) {
 			steps: []txStep{
 				{src: t1}, {src: insert1}, {src: selectT, want: "rows 1"},
 				{src: "drop table T1"}, {src: selectT, want: "1/1: no such table: t1"}, {src: insert1, want: "1/1: no such table: t1"},
-				{src: "create table T1 (x int primary key) strict, without rowid"}, {src: "insert into t1 (x) values (7)"}, {src: selectT, want: "rows 7"},
+				{src: "create table T1 (x int primary key) strict, without rowid"}, {src: "insert into t1 (x) values (7)"}, {src: "select * from t1 order by x", want: "rows 7"},
 				{src: "create table t2 (v1 int primary key) strict, without rowid"},
 			},
 			want: "T1 (x INT): 7\nt2 (v1 INT): \n"},
@@ -239,7 +238,7 @@ func TestConn_Begin(t *testing.T) {
 			setup: []string{tn, "insert into n values (1, 1.5, 'a')", "insert into n values (2, null, 'b')"}, commit: true,
 			steps: []txStep{
 				{src: "update n set r = ? where k = ?", args: []any{2.5, 2}},
-				{src: "select * from n", want: `rows 1,real 1.5,"a" 2,real 2.5,"b"`},
+				{src: "select * from n order by k", want: `rows 1,real 1.5,"a" 2,real 2.5,"b"`},
 				{src: "update n set k = 1 where k = 2", want: "19/1555: UNIQUE constraint failed: n.k"},
 				{src: "update n set s = null", want: "19/1299: NOT NULL constraint failed: n.s"},
 				{src: "update n set s = 1", want: "not supported"},
@@ -248,11 +247,11 @@ func TestConn_Begin(t *testing.T) {
 				{src: "delete from n where k = 1"},
 				{src: "delete from n where k = 1"},
 				{src: "insert into n values (1, null, 'd')"},
-				{src: "select * from n", want: `rows 1,null,"d" 3,real 2.5,"c"`},
+				{src: "select * from n order by k", want: `rows 1,null,"d" 3,real 2.5,"c"`},
 			},
 			want: "n (k INT, r REAL NULL, s TEXT): 1,null,\"d\" 3,real 2.5,\"c\"\n"},
 		{name: "should undo updates and deletes at a roll back", setup: []string{tn, "insert into n values (1, 1.5, 'a')", "insert into n values (2, null, 'b')"},
-			steps: []txStep{{src: "update n set k = 5 where k = 1"}, {src: "delete from n"}, {src: "select * from n", want: "rows"}},
+			steps: []txStep{{src: "update n set k = 5 where k = 1"}, {src: "delete from n"}, {src: "select * from n order by k", want: "rows"}},
 			want:  "n (k INT, r REAL NULL, s TEXT): 1,real 1.5,\"a\" 2,null,\"b\"\n"},
 		{name: "should refuse an update and a delete in a read-only transaction with SQLite's error, after the errors of the names, whether they find a row or not",
 			setup: []string{tn, "insert into n values (1, 1.5, 'a')"}, readOnly: true, commit: true,
@@ -273,7 +272,7 @@ func TestConn_Begin(t *testing.T) {
 				{src: "delete from m", want: "1/1: no such table: m"},
 				{src: "delete from n where z is null", want: "1/1: no such column: z"},
 				{src: "update n set r = 1.5 where k = 'a'", want: "not supported"},
-				{src: "select * from n", want: `rows 1,real 1.5,"a"`},
+				{src: "select * from n order by k", want: `rows 1,real 1.5,"a"`},
 			},
 			want: "n (k INT, r REAL NULL, s TEXT): 1,real 1.5,\"a\"\n"},
 		{name: "should write nothing at the roll back of a read-only transaction", setup: []string{t1, insert1}, readOnly: true,
@@ -293,15 +292,15 @@ func TestConn_Begin(t *testing.T) {
 				{src: "insert into bt (v) values (x'')"},
 				{src: "insert into bt (v) values (?)", args: []any{[]byte{0}}},
 				{src: "insert into bt (v) values ('')", want: "not supported"},
-				{src: "select * from tt", want: `rows "a" "b"`},
-				{src: "select * from rt", want: `rows real -1.5e-310 real -0`},
-				{src: "select * from bt", want: `rows x'' x'00'`},
+				{src: "select * from tt order by v", want: `rows "a" "b"`},
+				{src: "select * from rt order by v", want: `rows real -1.5e-310 real -0`},
+				{src: "select * from bt order by v", want: `rows x'' x'00'`},
 			},
 			want: "bt (v BLOB): x'' x'00'\nrt (v REAL): real -1.5e-310 real -0\ntt (v TEXT): \"a\" \"b\"\n"},
 		{name: "should undo values of every type at a roll back", setup: []string{textT, realT, blobT, "insert into tt (v) values ('a')"},
 			steps: []txStep{
 				{src: "insert into tt (v) values (?)", args: []any{"b"}}, {src: "insert into rt (v) values (1.5)"}, {src: "insert into bt (v) values (?)", args: []any{[]byte("b")}},
-				{src: "select * from tt", want: `rows "a" "b"`},
+				{src: "select * from tt order by v", want: `rows "a" "b"`},
 			},
 			want: "bt (v BLOB): \nrt (v REAL): \ntt (v TEXT): \"a\"\n"},
 		{name: "should refuse a write of every type in a read-only transaction with SQLite's error, before the type of the value",
@@ -312,7 +311,7 @@ func TestConn_Begin(t *testing.T) {
 				{src: "insert into tt (v) values (1)", want: "8/8: attempt to write a readonly database"},
 				{src: "insert into tt (v) values (?)", args: []any{1.5}, want: "8/8: attempt to write a readonly database"},
 				{src: "insert into tt (x) values ('b')", want: "1/1: table tt has no column named x"},
-				{src: "select * from tt", want: `rows "a"`},
+				{src: "select * from tt order by v", want: `rows "a"`},
 			},
 			want: "tt (v TEXT): \"a\"\n"},
 		{name: "should commit rows of several columns, and leave nothing of an insert of several values that fails", setup: []string{t3}, commit: true,
@@ -325,10 +324,10 @@ func TestConn_Begin(t *testing.T) {
 				{src: "insert into t3 (v1, x) values (3, 'c')", want: "1/1: table t3 has no column named x"},
 				{src: "insert into t3 values (?, ?, ?)", args: []any{2, "z", 9.5}, want: "19/1555: UNIQUE constraint failed: t3.v1"},
 				{src: "insert into t3 values (3, 'c', 'x')", want: "not supported"},
-				{src: "select v2, v1 from t3", want: `rows "a",1 "b",2`},
+				{src: "select v2, v1 from t3 order by v1", want: `rows "a",1 "b",2`},
 				{src: "select x from t3", want: "1/1: no such column: x"},
 				{src: "insert into t3 (v2, v3, v1) values ('c', 3.5, 3)"},
-				{src: "select * from t3", want: `rows 1,"a",real 1.5 2,"b",real 2.5 3,"c",real 3.5`},
+				{src: "select * from t3 order by v1", want: `rows 1,"a",real 1.5 2,"b",real 2.5 3,"c",real 3.5`},
 			},
 			want: "t3 (v1 INT, v2 TEXT, v3 REAL): 1,\"a\",real 1.5 2,\"b\",real 2.5 3,\"c\",real 3.5\n"},
 		{name: "should undo a table of several columns and its rows at a roll back",
@@ -337,7 +336,7 @@ func TestConn_Begin(t *testing.T) {
 				{src: "insert into t3 values (2, 'b', 2.5)"},
 				{src: "create table k (a blob not null, b text primary key not null) strict, without rowid"},
 				{src: "insert into k (b, a) values ('x', x'01')"},
-				{src: "select b, a, b from k", want: `rows "x",x'01',"x"`},
+				{src: "select b, a, b from k order by b", want: `rows "x",x'01',"x"`},
 			},
 			want: "t3 (v1 INT, v2 TEXT, v3 REAL): 1,\"a\",real 1.5\n"},
 		{name: "should give the errors of the names and of the number of values before the write that a read-only transaction refuses, and that refusal before a column without a value and the type",
@@ -351,7 +350,7 @@ func TestConn_Begin(t *testing.T) {
 				{src: "insert into t3 (v1, v2) values (2, 'b')", want: "8/8: attempt to write a readonly database"},
 				{src: "insert into t3 values (1, 'b', 2.5)", want: "8/8: attempt to write a readonly database"},
 				{src: "insert into t3 values (2, 'b', 'x')", want: "8/8: attempt to write a readonly database"},
-				{src: "select v3, v1 from t3", want: `rows real 1.5,1`},
+				{src: "select v3, v1 from t3 order by v1", want: `rows real 1.5,1`},
 				{src: "select v1, x from t3", want: "1/1: no such column: x"},
 			},
 			want: "t3 (v1 INT, v2 TEXT, v3 REAL): 1,\"a\",real 1.5\n"},
@@ -367,8 +366,8 @@ func TestConn_Begin(t *testing.T) {
 				{src: "insert into n (k, s) values (4, 'd')"},
 				{src: "create table m (a text, k int primary key) strict, without rowid"},
 				{src: "insert into m (k) values (1)"},
-				{src: "select * from n", want: `rows 1,null,"a" 2,null,"b" 3,null,"c" 4,null,"d"`},
-				{src: "select a, k from m", want: `rows null,1`},
+				{src: "select * from n order by k", want: `rows 1,null,"a" 2,null,"b" 3,null,"c" 4,null,"d"`},
+				{src: "select a, k from m order by k", want: `rows null,1`},
 			},
 			want: "m (a TEXT NULL, k INT): null,1\nn (k INT, r REAL NULL, s TEXT): 1,null,\"a\" 2,null,\"b\" 3,null,\"c\" 4,null,\"d\"\n"},
 		{name: "should undo NULL and a table whose columns take NULL at a roll back",
@@ -602,7 +601,7 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.CTE, stmttest.InsertSelect, stmttest.BodyJoins, stmttest.BodyAnswers:
 			// Include each form of a body or of the select of an insert, and each error over one.
 			times = 8
-		case stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.Ordered:
+		case stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.RowOrder, stmttest.Ordered:
 			// Include each error in each form.
 			times = 6
 		case stmttest.ValuesExprs, stmttest.InsertErrors:
@@ -770,7 +769,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 			// A statement that fails with an evaluation error changes nothing, also where it changed rows
 			// before the row that failed: its table in the transaction must be SQLite's.
 			if table, _ := tableWhere(s); table.Value != "" {
-				src := "select * from " + stmttest.Quote(table.Value)
+				src := p.o.tableRows(t, table.Value)
 				if got, want := i.queryValues(src, nil), p.o.run(t, src); got.String() != want.String() {
 					fail("after its evaluation error in the transaction, the table holds\n%v\nand in SQLite\n%v", got, want)
 				}
@@ -898,12 +897,12 @@ func TestConn_isolation(t *testing.T) {
 		is.Equal(t, "", i.exec("drop table t1").err)
 
 		is.Equal(t, "rows 1", do(t, ro, selectT))
-		is.Equal(t, "1/1: no such table: t2", do(t, ro, "select * from t2"))
+		is.Equal(t, "1/1: no such table: t2", do(t, ro, "select * from t2 order by v"))
 		is.Equal(t, "8/8: attempt to write a readonly database", do(t, ro, "insert into t1 (v1) values (4)"))
 		is.Equal(t, "1/1: no such table: t2", do(t, ro, "insert into t2 (v) values (4)"))
 		is.NotError(t, ro.Rollback(t.Context()))
 		is.Equal(t, "1/1: no such table: t1", do(t, ro, selectT))
-		is.Equal(t, "rows", do(t, ro, "select * from t2"))
+		is.Equal(t, "rows", do(t, ro, "select * from t2 order by v"))
 	})
 
 	t.Run("should let a read-only transaction and a write transaction begin and run at once, neither waiting for the other", func(t *testing.T) {
@@ -1695,8 +1694,8 @@ func TestConn_leaseLost(t *testing.T) {
 
 	// Each of these reads all its rows before it gives the first, and holds them outside the cache.
 	for _, test := range []struct{ name, sql, outcome string }{
-		{"an ORDER BY", "select v1, v1 + 1 as n from t1 order by n", "lease_lost"},
-		{"a UNION", "select v1 from t1 union select v1 from t1", "lease_lost"},
+		{"an ORDER BY", "select v1, v1 + 1 as n from t1 order by n, v1", "lease_lost"},
+		{"a UNION", "select v1 from t1 union select v1 from t1 order by 1", "lease_lost"},
 		{"a DISTINCT of an ORDER BY", "select distinct v1 + 1 as n from t1 order by n", "lease_lost"},
 		{"a GROUP BY", "select v1 + 1 as n, count(*) as c from t1 group by n order by c, n", "lease_lost"},
 		{"a window function", "select v1, row_number() over (order by v1 desc) as n from t1 order by v1", "lease_lost"},
@@ -1742,8 +1741,8 @@ func TestConn_leaseLost(t *testing.T) {
 	}
 
 	for _, test := range []struct{ name, sql string }{
-		{"a scan", "select v1 from t1"},
-		{"an ORDER BY", "select v1, v1 + 1 as n from t1 order by n"},
+		{"a scan", "select v1 from t1 order by v1"},
+		{"an ORDER BY", "select v1, v1 + 1 as n from t1 order by n, v1"},
 		{"a RETURNING", "update t1 set v1 = v1 + 10 where v1 > 0 returning v1"},
 	} {
 		t.Run("should give no row of "+test.name+" in the transaction while the loss of the lease is logged", func(t *testing.T) {
@@ -1799,7 +1798,7 @@ func TestConn_leaseLost(t *testing.T) {
 			is.Equal(t, "", do(t, c, t1))
 			is.NotError(t, c.Begin(t.Context()))
 			is.Equal(t, "", do(t, c, insert1))
-			rows, err := c.Query(t.Context(), "select v1, v1 + 1 as n from t1 order by n")
+			rows, err := c.Query(t.Context(), "select v1, v1 + 1 as n from t1 order by n, v1")
 			is.NotError(t, err)
 			next, stop := iter.Pull2(rows.All())
 			defer stop()
@@ -1822,7 +1821,7 @@ func TestConn_leaseLost(t *testing.T) {
 			is.Equal(t, "", do(t, c, t1))
 			is.NotError(t, c.Begin(t.Context()))
 			is.Equal(t, "", do(t, c, "insert into t1 (v1) values (1), (2)"))
-			rows, err := c.Query(t.Context(), "select v1, v1 + 1 as n from t1 order by n")
+			rows, err := c.Query(t.Context(), "select v1, v1 + 1 as n from t1 order by n, v1")
 			is.NotError(t, err)
 			ca.CutOff(t.Context(), 5*time.Minute)
 			time.Sleep(2 * time.Minute)
@@ -2003,7 +2002,7 @@ func TestConn_events(t *testing.T) {
 		is.True(t, e[engine.AttrPosition] != "", "the insert has its position")
 		is.Equal(t, e[engine.AttrPosition], e[engine.AttrParent])
 
-		is.Equal(t, "1/1: no such table: t2", do(t, i.c, "select * from t2"))
+		is.Equal(t, "1/1: no such table: t2", do(t, i.c, "select * from t2 order by v"))
 		e, _ = h.last(t)
 		is.Equal(t, engine.EventStatement, e["msg"])
 		is.Equal(t, "1", e[engine.AttrCode])
@@ -2019,7 +2018,7 @@ func TestConn_events(t *testing.T) {
 		_, err = i.c.Exec(ctx, "create table t2 (v int primary key) strict, without rowid")
 		is.Error(t, context.Canceled, err)
 		is.NotError(t, i.c.Commit(t.Context()))
-		is.Equal(t, "1/1: no such table: t2", i.query("select * from t2").err)
+		is.Equal(t, "1/1: no such table: t2", i.query("select * from t2 order by v").err)
 
 		is.NotError(t, i.c.BeginReadOnly(t.Context()))
 		is.Equal(t, "8/8: attempt to write a readonly database", do(t, i.c, insert2))

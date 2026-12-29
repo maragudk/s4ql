@@ -1,12 +1,15 @@
 # What alterrename of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 5	1	addcolumn duplicate column name
 34	11	addcolumn ok
-8184	2728	compared with SQLite
+8011	2670	compared with SQLite
 16	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 37	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 5	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
 71	23	insert with a parameter UNIQUE constraint failed
 277	92	insert with a parameter ok
+129	43	reached: order: open: SELECT of more than one row without ORDER BY
+13	4	reached: order: open: SELECT with an ORDER BY that can tie
+31	10	reached: order: random: ok
 11	3	reached: renames: column of a unique set, of an index: renamed
 7	2	reached: renames: column of a unique set, that is referenced: renamed
 13	4	reached: renames: column of a unique set, that references: renamed
@@ -56,10 +59,10 @@
 130	43	reached: renames: do nothing into a parent of several rows that changes rows
 6	2	reached: renames: do nothing into a parent that changes no row
 7	2	reached: renames: do nothing into a parent that changes rows
-56	18	reached: renames: inner join
-7	2	reached: renames: inner join: a NULL that supplies the lookup
-25	8	reached: renames: inner join: lookup by an index
-31	10	reached: renames: inner join: lookup by the primary key
+42	14	reached: renames: inner join
+5	1	reached: renames: inner join: a NULL that supplies the lookup
+16	5	reached: renames: inner join: lookup by an index
+26	8	reached: renames: inner join: lookup by the primary key
 15	5	reached: renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
 11	3	reached: renames: insert into a child and parent of several rows that fails: NOT NULL constraint failed
 44	14	reached: renames: insert into a child and parent that changes rows
@@ -81,33 +84,29 @@
 11	3	reached: renames: insert that names what a rename named: has no column named
 24	8	reached: renames: insert that names what a rename named: no such table
 187	62	reached: renames: insert that names what a rename named: ok
-48	16	reached: renames: left join
-9	3	reached: renames: left join: a NULL that supplies the lookup
-23	7	reached: renames: left join: lookup by an index
-25	8	reached: renames: left join: lookup by the primary key
-45	15	reached: renames: left row with a match
-10	3	reached: renames: left row without a match
-24	8	reached: renames: loops backward and backward
-15	5	reached: renames: loops backward and forward
-28	9	reached: renames: loops forward and backward
-29	9	reached: renames: loops forward and forward
+33	11	reached: renames: left join
+5	1	reached: renames: left join: a NULL that supplies the lookup
+15	5	reached: renames: left join: lookup by an index
+18	6	reached: renames: left join: lookup by the primary key
+31	10	reached: renames: left row with a match
+6	2	reached: renames: left row without a match
 6	2	reached: renames: refused by the rules: join without a lookup
 30	10	reached: renames: refused: that are not unique together
-12	4	reached: renames: select by 1 of 2 columns of the key
-534	178	reached: renames: select by a key of one column
+11	3	reached: renames: select by 1 of 2 columns of the key
+469	156	reached: renames: select by a key of one column
 14	4	reached: renames: select by a range of the first column of the key
-186	62	reached: renames: select by an index
-44	14	reached: renames: select by an index and a range
-270	90	reached: renames: select by every row
-39	13	reached: renames: select by no row
-12	4	reached: renames: select in delivered order
-107	35	reached: renames: select in sorted order
-21	7	reached: renames: select that names what a rename named: no such column
-54	18	reached: renames: select that names what a rename named: no such table
-377	125	reached: renames: select that names what a rename named: ok
+165	55	reached: renames: select by an index
+40	13	reached: renames: select by an index and a range
+216	72	reached: renames: select by every row
+36	12	reached: renames: select by no row
+129	43	reached: renames: select in delivered order
+231	77	reached: renames: select in sorted order
+22	7	reached: renames: select that names what a rename named: no such column
+58	19	reached: renames: select that names what a rename named: no such table
+389	129	reached: renames: select that names what a rename named: ok
 125	41	reached: renames: select with an aggregate
-693	231	reached: renames: select with rows
-162	54	reached: renames: select without a row
+260	86	reached: renames: select with rows
+137	45	reached: renames: select without a row
 130	43	reached: renames: table that is referenced: renamed
 27	9	reached: renames: table that is referenced: there is already another table or index with this name
 135	45	reached: renames: table that references and is referenced: renamed
@@ -147,4 +146,4 @@
 32	10	reached: several statements: stopped at the first statement: SQLite's error
 11	3	reached: several statements: stopped at the last statement: SQLite's error
 1	-	reached: several statements: stopped at the last statement: not supported
-49	16	select no such column
+53	17	select no such column

@@ -241,13 +241,18 @@ func withSessions(ctx context.Context, w *workload, s4, lite *sql.DB, f func(a, 
 	return errors.Join(f(a, b), a.close(), b.close())
 }
 
-// compareTables whole, as sets of rows, and give the number of their rows.
+// compareTables whole, in the order of their primary keys, and give the number of their rows.
 func compareTables(ctx context.Context, tables []string, a, b *session) (int, error) {
 	total := 0
 	for _, table := range tables {
+		// SQLite gives the key of a table of either.
+		var key string
+		if err := b.db.QueryRowContext(ctx, "select group_concat(name, ', ' order by pk) from pragma_table_info(?) where pk > 0", table).Scan(&key); err != nil {
+			return 0, fmt.Errorf("the primary key of the table %v: %w", table, err)
+		}
 		var contents [2][][]any
 		for i, s := range []*session{a, b} {
-			rows, err := s.db.QueryContext(ctx, "select * from "+table)
+			rows, err := s.db.QueryContext(ctx, "select * from "+table+" order by "+key)
 			if err != nil {
 				return 0, fmt.Errorf("%v: read the table %v: %w", s.name, table, err)
 			}
@@ -255,7 +260,7 @@ func compareTables(ctx context.Context, tables []string, a, b *session) (int, er
 				return 0, fmt.Errorf("%v: read the table %v: %w", s.name, table, err)
 			}
 		}
-		if err := compareRows(a.name, b.name, contents[0], contents[1], true); err != nil {
+		if err := compareRows(a.name, b.name, contents[0], contents[1]); err != nil {
 			return 0, fmt.Errorf("the table %v: %w", table, err)
 		}
 		total += len(contents[0])

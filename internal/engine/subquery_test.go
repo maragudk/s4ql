@@ -61,26 +61,26 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from t where k = (select k from e)"},
 		{src: "select * from t where k = (select k from u where x = 'b')"},
 		{src: "select k from t where k = (select k from u order by k desc limit 1)"},
-		{src: "select k from t where v = (select v from t where k = 4)"},
+		{src: "select k from t where v = (select v from t where k = 4) order by k"},
 		// By the index of u, which delivers its order, and against it.
-		{src: "select k from t where v = (select x from u where y = ? order by x desc, k desc limit 1)", args: []any{int64(7)}},
-		{src: "select k from t where v = (select x from u where y = 7 order by k limit 1)"},
+		{src: "select k from t where v = (select x from u where y = ? order by x desc, k desc limit 1) order by k", args: []any{int64(7)}},
+		{src: "select k from t where v = (select x from u where y = 7 order by k limit 1) order by k"},
 		// NULL from a row, and NULL compared on either side.
-		{src: "select k from t where v = (select x from u where k = 3)"},
-		{src: "select k from t where (select x from u where k = 3) = v"},
-		{src: "select k from t where r = (select r from t where k = 3)"},
-		{src: "select k from t where r != (select r from t where k = 3)"},
-		{src: "select k from t where b = (select b from t where k = 2)"},
-		{src: "select k from t where r < (select r from t where k = 2)"},
+		{src: "select k from t where v = (select x from u where k = 3) order by k"},
+		{src: "select k from t where (select x from u where k = 3) = v order by k"},
+		{src: "select k from t where r = (select r from t where k = 3) order by k"},
+		{src: "select k from t where r != (select r from t where k = 3) order by k"},
+		{src: "select k from t where b = (select b from t where k = 2) order by k"},
+		{src: "select k from t where r < (select r from t where k = 2) order by k"},
 		// NULL from the first row under the ORDER BY of a LIMIT, where later rows hold values: NULL comes
 		// first in an ascending order, and a row with NULL in the column comes first by another column.
-		{src: "select k from t where r = (select r from t order by r, k limit 1)"},
-		{src: "select k from t where b <= (select b from t order by w desc, k limit 1)"},
+		{src: "select k from t where r = (select r from t order by r, k limit 1) order by k"},
+		{src: "select k from t where b <= (select b from t order by w desc, k limit 1) order by k"},
 		// Parameters before, inside, and after the subquery, in the order of the text.
 		{src: "select k from t where w = ? and k = (select k from u where y = ? and x = ?) and v = ?", args: []any{int64(0), int64(7), "b", "a"}},
 		{src: "select k from t where (select k from u where x > ? order by k limit ?) <= k order by k limit ?", args: []any{"a", int64(1), int64(2)}},
 		// Two subqueries.
-		{src: "select k from t where k >= (select k from u where x = 'b') and k < (select k from u where y = 8)"},
+		{src: "select k from t where k >= (select k from u where x = 'b') and k < (select k from u where y = 8) order by k"},
 		// `*` of one column, of several, and a table or a column that does not exist.
 		{src: "select k from t where k = (select * from u1)"},
 		{src: "select k from t where k = (select * from u)"},
@@ -102,7 +102,7 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from nope where k = (select k from nope2)"},
 		// Correlated: a name of t in a subquery of u, after the errors that SQLite gives for the names.
 		{src: "select k from t where k = (select v from u)"},
-		{src: "select k from t where k = (select k from u where w = 0)"},
+		{src: "select k from t where k = (select k from u where w = 0) order by k"},
 		{src: "select k from t where k = (select k from u order by r)"},
 		{src: "select k from t where k = (select v from u where nope = 1)"},
 		{src: "select k from t where k = (select v from u where w = 0 order by r)"},
@@ -136,7 +136,7 @@ var subqueryReads = func() []subqueryTestCall {
 		// ORDER BY and LIMIT of the statement.
 		{src: "select k, v from t where v >= (select x from u where k = 1) order by v, k limit 2"},
 		{src: "select k from t where w = (select y from u where k = 9) order by k desc limit 1"},
-		{src: "select * from t where w <= (select k from u1) order by w desc"},
+		{src: "select * from t where w <= (select k from u1) order by w desc, k"},
 		// A LIMIT of the statement that lets rows through, as a literal and as an argument, of 1 and of
 		// more, for which the engine computes the subquery.
 		{src: "select k from t where k = (select k from u1) order by k limit 1"},
@@ -164,31 +164,31 @@ var subqueryReads = func() []subqueryTestCall {
 		{src: "select k from t where k = (select k from u where y = 7 order by y)"},
 		{src: "select k from t where k = (select k from u where y >= 7 order by y desc)"},
 		{src: "select k from t where k = (select k from t where w = 1)"},
-		{src: "select k from t where w = (select w from t order by w)"},
+		{src: "select k from t where w = (select w from t order by w) order by k"},
 		{src: "select k from t where k = (select k from t order by w)"},
-		{src: "select k from t where (select v from t where w = 1 order by w desc) < v"},
-		{src: "select k from t where v = (select x from u where y = ? order by x desc)", args: []any{int64(7)}},
-		{src: "select k from t where v = (select x from u where y = ? order by x)", args: []any{int64(7)}},
-		{src: "select k from t where v = (select x from u order by x)"},
-		{src: "select k from t where (select x from u order by x) <= v"},
-		{src: "select k from t where v = (select x from u order by y desc)"},
-		{src: "select k from t where v != (select x from u where y >= ? order by y desc, k)", args: []any{int64(7)}},
-		{src: "select k from t where r = (select r from t order by r)"},
+		{src: "select k from t where (select v from t where w = 1 order by w desc) < v order by k"},
+		{src: "select k from t where v = (select x from u where y = ? order by x desc) order by k", args: []any{int64(7)}},
+		{src: "select k from t where v = (select x from u where y = ? order by x) order by k", args: []any{int64(7)}},
+		{src: "select k from t where v = (select x from u order by x) order by k"},
+		{src: "select k from t where (select x from u order by x) <= v order by k"},
+		{src: "select k from t where v = (select x from u order by y desc) order by k"},
+		{src: "select k from t where v != (select x from u where y >= ? order by y desc, k) order by k", args: []any{int64(7)}},
+		{src: "select k from t where r = (select r from t order by r) order by k"},
 		{src: "select k from t where k = (select k from u order by k limit ?)", args: []any{int64(2)}},
 		{src: "select k from t where k = (select k from u order by k limit 3)"},
 		// The second of two subqueries, after one that finds one row, and the first of two.
-		{src: "select k from t where k >= (select k from u where x = 'b') and k < (select k from u where y = 7)"},
-		{src: "select k from t where k >= (select k from u where y = 7) and k < (select k from u where x = 'b')"},
+		{src: "select k from t where k >= (select k from u where x = 'b') and k < (select k from u where y = 7) order by k"},
+		{src: "select k from t where k >= (select k from u where y = 7) and k < (select k from u where x = 'b') order by k"},
 		// Two subqueries that each find more than one row, which fail at the first.
-		{src: "select k from t where k >= (select k from u) and v = (select v from t)"},
+		{src: "select k from t where k >= (select k from u) and v = (select v from t) order by k"},
 		{src: "select k from t where (select v from t order by v) = v and k = (select k from u where y = 7)"},
 	}
 	// Every operator, in each of its spellings, on both sides.
 	for _, op := range []string{"=", "==", "!=", "<>", "<", "<=", ">", ">="} {
 		cs = append(cs,
-			subqueryTestCall{src: "select k from t where k " + op + " (select k from u where x = 'b')"},
-			subqueryTestCall{src: "select k from t where (select k from u where x = 'b') " + op + " k"},
-			subqueryTestCall{src: "select k from t where v " + op + " (select x from u where k = 3)"})
+			subqueryTestCall{src: "select k from t where k " + op + " (select k from u where x = 'b') order by k"},
+			subqueryTestCall{src: "select k from t where (select k from u where x = 'b') " + op + " k order by k"},
+			subqueryTestCall{src: "select k from t where v " + op + " (select x from u where k = 3) order by k"})
 	}
 	return cs
 }()
@@ -374,7 +374,7 @@ func TestEngine_subquery(t *testing.T) {
 					if strings.Contains(src, "?") {
 						args = []any{int64(1)}
 					}
-					if failure := p.step(stmttest.Call{Src: src, Args: args, Query: true, Supported: true}); failure != "" {
+					if failure := p.step(stmttest.Call{Src: withOrder(src, "k"), Args: args, Query: true, Supported: true}); failure != "" {
 						t.Fatal(failure)
 					}
 					same := storageClass(strings.ToUpper(types[x])) == storageClass(strings.ToUpper(types[z]))
@@ -448,7 +448,7 @@ func TestEngine_subquery(t *testing.T) {
 			setUp = append(setUp, fmt.Sprintf("insert into s values (%v, 'v%v', 1)", k, k))
 		}
 		for _, src := range []string{
-			"select k from t where w = (select w from s where v = 'v40')",
+			"select k from t where w = (select w from s where v = 'v40') order by k",
 			"update t set r = 0.5 where w = (select w from s where v = 'v40')",
 			"delete from t where (select w from s where v = 'v40') = w",
 		} {
@@ -616,7 +616,7 @@ func TestEngine_subquery(t *testing.T) {
 		i := newRowsInstance(t)
 		for _, src := range []string{
 			"select k from t where k = (select k from u where z = 2)",
-			"select k from t where (select k from u where 10 / y > 0) <= k",
+			"select k from t where (select k from u where 10 / y > 0) <= k order by k",
 			"update t set v = 0 where k = (select k from u where z = 2)",
 			"update t set v = 0 where k = (select k from u where 10 / y > 0) returning k",
 			"delete from t where k >= (select k from u where z = 2)",
@@ -675,7 +675,7 @@ func TestEngine_subquery(t *testing.T) {
 		}
 	})
 
-	t.Run("should give the same error of a subquery on every run, whatever directions the engine draws", func(t *testing.T) {
+	t.Run("should give the same error of a subquery on every run", func(t *testing.T) {
 		i := newRowsInstance(t)
 		// A subquery that read backward would read the row whose 10 / y fails first.
 		for range 50 {
@@ -741,7 +741,7 @@ func TestEngine_subquery(t *testing.T) {
 		// Another condition that can never be true, a comparison with NULL or a test for NULL of a column
 		// of the primary key, does not keep the subqueries from being computed.
 		for _, src := range []string{
-			"select k from t where v = (select v from t) and v = null",
+			"select k from t where v = (select v from t) and v = null order by k",
 			"select k from t where k is null and k = (select k from u where z = 2)",
 			"update t set v = 0 where v = null and k = (select k from u where z = 2) returning k",
 			"delete from t where k is null and v = (select v from t)",
@@ -812,12 +812,12 @@ func TestEngine_subquery(t *testing.T) {
 			"select exists (select * from migrations)",
 			"select exists (select * from t where i is null), exists (select * from t where i > 100)",
 			"select exists (select * from u), exists (select * from e), exists (select * from u where k = 2)",
-			"select k, exists (select * from u where x = 'a') from t",
-			"select k, exists (select * from e) as none, s from t where k < 3",
-			"select k, exists (select * from u where k = 1), exists (select * from u where k = 9), exists (select * from u where k = 2) from t",
+			"select k, exists (select * from u where x = 'a') from t order by k",
+			"select k, exists (select * from e) as none, s from t where k < 3 order by k",
+			"select k, exists (select * from u where k = 1), exists (select * from u where k = 9), exists (select * from u where k = 2) from t order by k",
 			"select exists (select * from u) from e",
-			"select k from t where exists (select * from u)",
-			"select k from t where exists (select * from e)",
+			"select k from t where exists (select * from u) order by k",
+			"select k from t where exists (select * from e) order by k",
 			"select k from t where exists (select * from u where x = 'b') and k > 2",
 			"select k from t where k > 2 and exists (select * from u where x = 'z')",
 			"select k from t where exists (select * from u) and exists (select * from e)",
@@ -832,22 +832,22 @@ func TestEngine_subquery(t *testing.T) {
 			"select exists (select * from u order by k desc limit 1), exists (select * from u order by k limit 0), exists (select * from e order by k limit 2)",
 			"select k from t where exists (select k from u order by x, k limit 0)",
 		} {
-			w.same(false, src)
+			w.same(src)
 		}
-		w.same(true, "select k, exists (select * from u where k = 2) as e from t order by e, k desc")
-		w.same(true, "select * from t where exists (select * from u) order by k desc limit 2")
-		w.same(false, "select exists (select * from migrations)")
+		w.same("select k, exists (select * from u where k = 2) as e from t order by e, k desc")
+		w.same("select * from t where exists (select * from u) order by k desc limit 2")
+		w.same("select exists (select * from migrations)")
 		// The arguments of the subquery in the order of the text, before and after it, also with a
 		// scalar subquery in the WHERE.
 		for _, args := range [][]any{{"b", int64(2)}, {"z", int64(0)}, {nil, int64(9)}} {
-			w.same(false, "select k, exists (select * from u where x = ?) from t where k > ?", args...)
-			w.same(false, "select k from t where k > ? and exists (select * from u where x = ?)", args[1], args[0])
+			w.same("select k, exists (select * from u where x = ?) from t where k > ?", args...)
+			w.same("select k from t where k > ? and exists (select * from u where x = ?)", args[1], args[0])
 		}
 		for _, args := range [][]any{{"a", int64(5), "b"}, {"b", int64(5), "z"}, {"z", int64(1), "a"}} {
-			w.same(false, "select exists (select * from u where x = ?) as e, k from t where k < ? and k = (select k from u where x = ?)", args...)
-			w.same(false, "select k from t where k = (select k from u where x = ?) and k < ? and exists (select * from u where x = ?)", args...)
+			w.same("select exists (select * from u where x = ?) as e, k from t where k < ? and k = (select k from u where x = ?)", args...)
+			w.same("select k from t where k = (select k from u where x = ?) and k < ? and exists (select * from u where x = ?)", args...)
 		}
-		w.same(false, "select exists (select k / ? from u), exists (select * from u order by k limit ?), exists (select * from u order by k limit ?)", int64(0), int64(0), int64(1))
+		w.same("select exists (select k / ? from u), exists (select * from u order by k limit ?), exists (select * from u order by k limit ?)", int64(0), int64(0), int64(1))
 	})
 
 	t.Run("should give SQLite's errors of the names of EXISTS, in its order, and refuse a correlated ORDER BY and alias", func(t *testing.T) {
@@ -899,7 +899,7 @@ func TestEngine_subquery(t *testing.T) {
 			"select exists (select * from nope), *",
 			"select *, exists (select * from u where nope = 1)",
 		} {
-			w.same(false, src)
+			w.same(src)
 		}
 		// SQLite's limit of 2,000 result columns holds for the select of EXISTS too, a * counting as the
 		// columns of its table, once it has found its table, and before the tables of the subqueries
@@ -930,17 +930,17 @@ func TestEngine_subquery(t *testing.T) {
 			"select exists (select " + strings.Repeat("1, ", 1999) + "1 from u)",
 			"select exists (select " + strings.Repeat("*, ", 999) + "* from u)",
 		} {
-			w.same(false, src)
+			w.same(src)
 		}
 		for _, src := range []string{
-			"select exists (select * from u where x = s) from t",
-			"select exists (select s from u) from t",
-			"select exists (select s || 'x' from u) from t",
-			"select k from t where exists (select * from u where x = s)",
-			"select k from t where exists (select * from u where i + 1 = i)",
-			"select k from t where exists (select * from u where s || 'a' = s)",
+			"select exists (select * from u where x = s) from t order by k",
+			"select exists (select s from u) from t order by k",
+			"select exists (select s || 'x' from u) from t order by k",
+			"select k from t where exists (select * from u where x = s) order by k",
+			"select k from t where exists (select * from u where i + 1 = i) order by k",
+			"select k from t where exists (select * from u where s || 'a' = s) order by k",
 		} {
-			w.same(false, src)
+			w.same(src)
 		}
 		w.refused("column outside a subquery in its ORDER BY", "i limit", "select k from t where exists (select * from u order by i limit 1)")
 		w.refused("alias of the select list in a subquery", "n)", "select s as n from t where exists (select * from u where x = n)")
@@ -989,7 +989,7 @@ func TestEngine_subquery(t *testing.T) {
 			{src: "select k from t where exists (select * from u where x = ?)", args: []any{long}},
 			{src: "select exists (select * from u) as " + long},
 		} {
-			w.same(false, c.src, c.args...)
+			w.same(c.src, c.args...)
 		}
 	})
 
@@ -1010,8 +1010,8 @@ func TestEngine_subquery(t *testing.T) {
 			// first row.
 			for _, src := range []string{
 				"select exists (select * from u where 10 / (k - 1) > 0)",
-				"select k, exists (select * from u where 10 / (k - 1) > 0) from t",
-				"select k from t where exists (select * from u where 10 / (k - 1) > 0)",
+				"select k, exists (select * from u where 10 / (k - 1) > 0) from t order by k",
+				"select k from t where exists (select * from u where 10 / (k - 1) > 0) order by k",
 				"select exists (select * from u), exists (select * from u where 10 / (k - 1) > 0) from t",
 				// Once before the first row, also where no row of the statement passes its WHERE.
 				"select exists (select * from u where 10 / (k - 1) > 0) from t where k > 9",
@@ -1071,7 +1071,7 @@ func TestEngine_subquery(t *testing.T) {
 				if strings.Contains(c.src, "?") {
 					args = values([]any{nil})
 				}
-				given, err := givenRows(t, i, c.src, args...)
+				given, err := givenRows(t, i, map[bool]string{true: withOrder(c.src, "k"), false: c.src}[strings.Contains(c.src, " from t")], args...)
 				is.True(t, errors.Is(err, expr.ErrEvaluation) && strings.Contains(fmt.Sprint(err), c.want), fmt.Sprint(c.src, ": ", err))
 				is.Equal(t, 0, len(given), c.src)
 				is.Equal(t, state, stateOf(i), c.src)
@@ -1101,7 +1101,7 @@ func TestEngine_subquery(t *testing.T) {
 				is.True(t, ok, fmt.Sprint(src, ": ", err))
 				is.Equal(t, sqlerr.CodeReadOnly, se.Code, src)
 			}
-			read := "select k from t where " + failing
+			read := "select k from t where " + failing + " order by k"
 			_, err := givenRows(t, i, read)
 			is.True(t, errors.Is(err, expr.ErrDivisionByZero), fmt.Sprint(read, ": ", err))
 			is.NotError(t, i.c.Rollback(t.Context()))
@@ -1124,7 +1124,7 @@ func TestEngine_subquery(t *testing.T) {
 			"update t set s = 'z' where " + empty + " and k = " + longScalar + " returning k",
 			"delete from t where s = null and i = " + longScalar + " returning k",
 		} {
-			w.same(false, src)
+			w.same(src)
 		}
 		// SQLite gives rows or no rows, as its plan does not reach the text, and the engines, which
 		// compute every subquery, give the error: SQLite's answer or an error.
@@ -1140,7 +1140,7 @@ func TestEngine_subquery(t *testing.T) {
 		} {
 			is.Equal(t, "", w.o.run(t, src).err, src)
 			for _, i := range []*instance{w.byKey, w.all} {
-				is.Equal(t, tooBig, i.queryValues(src, nil).err, src)
+				is.Equal(t, tooBig, i.queryValues(withOrder(src, "k"), nil).err, src)
 			}
 		}
 		// SQLite reaches the text that is too long first, and the engines the overflow of the scalar
@@ -1161,6 +1161,7 @@ func TestEngine_subquery(t *testing.T) {
 			"delete from t where 10 / (k - 1) > 0 and " + empty + " returning k",
 			"update t set s = 'z' where 10 / (k - 1) > 0 and " + empty + " returning k",
 		} {
+			src = withOrder(src, "k")
 			want := w.o.run(t, src)
 			is.Equal(t, "", want.err, src)
 			is.Equal(t, want.String(), w.byKey.queryValues(src, nil).String(), src)
@@ -1178,7 +1179,7 @@ func TestEngine_subquery(t *testing.T) {
 			run := func(src string, args ...any) {
 				t.Helper()
 				if strings.HasPrefix(src, "select") || strings.Contains(src, "returning") {
-					w.same(false, src, args...)
+					w.same(src, args...)
 					return
 				}
 				want := w.o.run(t, src, oracleArgs(args)...)
@@ -1199,7 +1200,7 @@ func TestEngine_subquery(t *testing.T) {
 				{src: "delete from t where exists (select * from u where x = 'z') and k = 1"},
 				{src: "delete from t where k = (select k from u where x = 'b') and exists (select * from u)"},
 				{src: "delete from t where exists (select * from u where k = 1) and k = 5 returning *"},
-				{src: "select * from t"},
+				{src: "select * from t order by k"},
 				{src: "update t set s = 'x' where exists (select * from nope)"},
 				{src: "delete from t where nope = 1 and exists (select * from nope2)"},
 				{src: "delete from t where exists (select nope from u)"},
@@ -1218,16 +1219,16 @@ func TestEngine_subquery(t *testing.T) {
 				"insert into e values (1, 'a')",
 				"delete from u where k = 2",
 				"select exists (select * from e), exists (select * from u where k = 2)",
-				"select k from t where exists (select * from e)",
+				"select k from t where exists (select * from e) order by k",
 				"delete from u where exists (select * from u where x = 'a')",
-				"select k, exists (select * from u) from t",
+				"select k, exists (select * from u) from t order by k",
 				"update t set i = 0 where exists (select * from u)",
 				"update e set s = 'b' where exists (select * from e where s = 'a')",
 				// The subquery reads the rows as they were before the statement changes any.
 				"delete from t where exists (select * from t where k = 1)",
 				"update e set s = 'c' where exists (select * from e where s = 'b')",
-				"select * from t",
-				"select * from e",
+				"select * from t order by k",
+				"select * from e order by k",
 			} {
 				run(src)
 			}
@@ -1241,7 +1242,7 @@ func TestEngine_subquery(t *testing.T) {
 			for _, src := range oracleEnd(false, commit) {
 				is.Equal(t, "", w.o.run(t, src).err, src)
 			}
-			for _, src := range []string{"select exists (select * from e), exists (select * from u)", "select * from t", "select * from u", "select * from e"} {
+			for _, src := range []string{"select exists (select * from e), exists (select * from u)", "select * from t order by k", "select * from u order by k", "select * from e order by k"} {
 				run(src)
 			}
 			is.Equal(t, w.byKey.state(), w.all.state())
@@ -1831,7 +1832,7 @@ func subqueryRule(t testing.TB, o *oracle, src string, s stmt.Statement, args []
 			return rule
 		}
 	}
-	return orderRule(t, o, s)
+	return orderRule(t, o, s, args)
 }
 
 // subqueryTerms of the subqueries of the statement s: the values of their conditions and their

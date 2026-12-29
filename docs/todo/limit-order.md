@@ -34,7 +34,6 @@ The long checks that step 1 left are done in step 2, below. What remains is not 
 ### Decisions and notes
 
 - **A refusal comes before computing constants**, so for `select ... where u = ? || ? limit 0` with a text too long, SQLite gives `string or blob too big` and s4ql the refusal, as for the existing refusals of types. Proposed for the spec, if Markus wants it written: "A statement that s4ql refuses for its form is refused before any value of it is computed."
-- **The direction draw stays** for every query; with a total order it decides no row of a LIMIT. Nothing was cleanly separable to remove; the event still records the direction of a sorted query under a LIMIT.
 - **The subquery rule** is built in [subquery-rows.md](subquery-rows.md): a subquery fails at its second row, `Sequence.Decide`, the subquery tie kinds, and `subqueryCandidates` are gone.
 
 ## Step 2: the long checks at the nightly's sizes (builder limit-order, branch `limit-order`)

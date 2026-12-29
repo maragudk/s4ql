@@ -1,8 +1,8 @@
 # What the profile returningexprs must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Expressions in RETURNING, of the profile returningexprs: a third of what it reaches.
 737	returning: * beside other result columns
-2	returning: SQLite's error: string or blob too big
 3162	returning: alias
 535	returning: call of coalesce
 71	returning: call of date

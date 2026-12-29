@@ -58,7 +58,7 @@ func runSeries(t *testing.T, tc hegel.TestCase, options engine.Options) (failure
 			failure = ct.failure()
 		}
 	}()
-	// The directions in which the queries of both instances read, which the flag -directions sets for
+	// The orders in which both instances give the rows of RETURNING, which the flag -directions sets for
 	// every instance, are drawn too, unless the flag gives them, so that a series is the same each time
 	// that Hegel runs it.
 	if *directions == 0 {

@@ -436,7 +436,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	if t.write == nil {
 		// SQLite looks the names up when it prepares the statement, and refuses the write when it
 		// steps it.
-		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading(false))
+		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading())
 		if _, stepped := errors.AsType[*stepError](err); stepped {
 			// SQLite refuses the write before it finds the error.
 			return Result{SetsChanges: setsChanges(p)}, nil, readOnlyDatabase()
@@ -495,7 +495,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.selectedBugs = c.e.bugs.selectedBugs
 	planted.renameBugs = c.e.bugs.renameBugs
 	order := c.e.order(p)
-	how := c.e.reading(false)
+	how := c.e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
@@ -590,7 +590,8 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		r.end(ctx, err)
 		return nil, err
 	}
-	how := c.e.queryReading(q)
+	how := c.e.reading()
+	how.returns = true
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	var endTx interface{ end(context.Context) error } = inTx{}
@@ -642,7 +643,6 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		return nil, err
 	}
 	r.reads(rd, src)
-	r.drew(how)
 	rows := &Rows{ctx: ctx, tx: endTx, src: src, columns: src.columns(), report: r, write: t.write, unsigned: c.e.bugs.zeroSignLost}
 	built = true
 	c.rows = rows

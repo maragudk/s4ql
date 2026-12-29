@@ -751,9 +751,9 @@ func (d *limitDraw) written(limit int) Call {
 	return c
 }
 
-// groups draws a select of groups, whose LIMIT needs each of them in the order, and counts no pin.
+// groups draws a select of groups, whose LIMIT needs each of them in the order, or a pin of it.
 func (d *limitDraw) groups() Call {
-	refused := Call{Src: "select g, d, count(*) as n from lines where g = " + fmt.Sprint(1+d.r.IntN(3)) + " group by g, d order by d limit 1", Query: true, Supported: true, Refusal: "groups: order by every group"}
+	refused := Call{Src: "select g, d, count(*) as n from lines where g <> " + fmt.Sprint(1+d.r.IntN(3)) + " group by g, d order by d limit 1", Query: true, Supported: true, Refusal: "groups: order by every group"}
 	follow := refused
 	follow.Src, follow.Refusal, follow.Follows = strings.Replace(refused.Src, "order by d", "order by d, g", 1), "", refused.Refusal
 	d.s.queue = append(d.s.queue, follow)

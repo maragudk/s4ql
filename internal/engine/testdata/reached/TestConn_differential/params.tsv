@@ -9,7 +9,7 @@
 16	=	excused: evaluation error that SQLite's result of its operator justifies
 47	15	reached: LIMIT by an argument ok
 6	2	reached: LIMIT that cuts
-138	46	reached: ORDER BY that gives rows in a write transaction after a change of rows
+140	46	reached: ORDER BY that gives rows in a write transaction after a change of rows
 63	21	reached: WHERE run by every path on a table with an index
 30	10	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 12	4	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
@@ -71,10 +71,8 @@
 76	25	reached: like: like in WHERE
 15	5	reached: like: like in a select of an inner join
 61	20	reached: like: like in a select of one table
-13	4	reached: like: like in delivered order
-4	1	reached: like: like in sorted order
-3	1	reached: like: like read backward
-5	1	reached: like: like read forward
+20	6	reached: like: like in delivered order
+5	1	reached: like: like in sorted order
 6	2	reached: like: like with a LIMIT that ends it
 76	25	reached: like: pattern that is computed
 5	1	reached: like: refused by the rules: join without a lookup
@@ -92,8 +90,7 @@
 67	22	reached: or: or in WHERE
 13	4	reached: or: or in a select of an inner join
 49	16	reached: or: or in a select of one table
-6	2	reached: or: or in delivered order
-1	-	reached: or: or read forward
+7	2	reached: or: or in delivered order
 1	-	reached: or: or with a LIMIT that ends it
 1	-	reached: or: refused by the rules: join without a lookup
 14	4	reached: or: row that a later side alone lets through
@@ -175,8 +172,8 @@
 62	20	reached: params: wrong arguments: no argument of a name
 116	38	reached: params: wrong arguments: one argument too many
 235	78	reached: params: wrong arguments: too few arguments
-196	65	reached: path that delivers the order
-688	229	reached: path that sorts
+280	93	reached: path that delivers the order
+904	301	reached: path that sorts
 206	68	reached: read both ways
 46	15	reached: read both ways in a read-only transaction
 1	-	reached: returning: SQLite's error: NOT NULL constraint failed
@@ -209,8 +206,8 @@
 29	9	reached: roll back of a transaction whose update or delete changed rows
 24	8	reached: roll back of a transaction with a create index or a drop index
 10	3	reached: roll back of a transaction with an evaluation error
-10	3	reached: rows: RETURNING in the order of the text
-8	2	reached: rows: RETURNING in the reverse of the order of the text
+15	5	reached: rows: RETURNING in the order of the text
+3	1	reached: rows: RETURNING in the reverse of the order of the text
 5	1	reached: rows: do nothing that writes some of its rows
 3	1	reached: rows: do nothing with RETURNING that writes some of its rows
 7	2	reached: rows: do nothing with RETURNING with parameters
@@ -243,8 +240,6 @@
 2	-	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
 536	178	reached: select read by the access that the model chooses
 146	48	reached: select with arithmetic read by the access that the model chooses
-3	1	reached: select without ORDER BY whose rows came in the order of the key of its access
-8	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 15	5	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 42	14	reached: several statements: a last statement with RETURNING that ran
 26	8	reached: several statements: a last statement with RETURNING that ran, after another count of changes
@@ -272,8 +267,8 @@
 7	2	reached: statement that succeeded in a write transaction after an evaluation error in it
 4	1	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 6	2	reached: update with RETURNING through Query ok in a write transaction
-6	2	reached: update with RETURNING whose rows came in the order of the key
-10	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
+7	2	reached: update with RETURNING whose rows came in the order of the key
+9	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
 8	2	reached: upsert do update on a conflict in a write transaction ok
 18	6	reached: upsert in a read-only transaction attempt to write a readonly database
 36	12	reached: upsert on a conflict ok

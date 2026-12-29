@@ -7,6 +7,7 @@
 # fails the test, and so does a kind that the runs together reach fewer than three times. The number
 # of a kind of main is the sum of its least numbers in the three environments, of 50 seeds each,
 # where each was a number for each seed.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 43	NULL values in the log
 2090	SQLite's error
 483	committed writes
@@ -432,21 +433,11 @@
 40	groups: aggregate ascending
 36	groups: aggregate descending
 58	groups: aggregate order without LIMIT
-9	groups: aggregate tie backward
-11	groups: aggregate tie forward
-2	groups: ascending index backward
-1	groups: ascending index forward
-2	groups: composite index backward
-4	groups: composite index forward
-2	groups: descending index backward
-2	groups: descending index forward
 9	groups: error in first group
 21	groups: expression HAVING
 28	groups: expression beside column
 54	groups: expression ordered by aggregate
-7	groups: expression partial order
 36	groups: expression total order
-22	groups: expression unordered
 9	groups: first input key error
 14	groups: key IN
 13	groups: key NULL test
@@ -461,14 +452,10 @@
 33	groups: order by aggregate alias
 10	groups: order by expression alias
 18	groups: order by expression key
-3	groups: primary key forward
 16	groups: result alias
 27	groups: several expressions
 75	groups: several results
 73	groups: shared NULL key
-11	groups: sort backward
-15	groups: sort forward
-13	groups: sort inside a group
 8	groups: text keys differing only in case
 
 # Joins of two tables, of the profile joins: a third of what it reaches.
@@ -504,10 +491,6 @@
 64	joins: left join: several matches of one row
 236	joins: left row with a match
 296	joins: left row without a match
-34	joins: loops backward and backward
-32	joins: loops backward and forward
-34	joins: loops forward and backward
-35	joins: loops forward and forward
 26	joins: refused by the rules: LIMIT
 165	joins: refused by the rules: join without a lookup
 207	joins: refused by the rules: left join without a lookup
@@ -523,8 +506,6 @@
 70	distinct: DISTINCT over an inner join
 52	distinct: DISTINCT that fails: s4ql: division by zero
 36	distinct: LIMIT 0
-7	distinct: delivered backward
-9	distinct: delivered forward
 75	distinct: delivered order
 11	distinct: delivered order with LIMIT
 242	distinct: duplicate apart from its first row
@@ -813,3 +794,7 @@
 
 # The order of a sum, of the profile orderedsums, and of the sums of every profile: a third of what they reach.
 273	adding: not supported where the order of a sum of reals is open
+56	joins: delivered order
+2423	order: open: SELECT of more than one row without ORDER BY
+808	order: open: SELECT with an ORDER BY that can tie
+616	order: random: ok

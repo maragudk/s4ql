@@ -95,14 +95,6 @@ func planBody(of *stmt.Body) *Body {
 	return b
 }
 
-// shared is the body in the text if several places share its rows, and nil otherwise.
-func (b *Body) shared() *stmt.Body {
-	if b.of == nil || !b.of.Shared {
-		return nil
-	}
-	return b.of
-}
-
 // merged gives the bodies that the select of the body holds, by the numbers of their items.
 func (b *Body) merged() map[int]*Body {
 	all := map[int]*Body{0: b.Query.Body}
@@ -401,6 +393,9 @@ func (l *level) signed(e stmt.Expression) bool {
 		case stmt.FuncAbs, stmt.FuncRound:
 			// SQLite gives 0.0 for either zero, and for what it rounds to one.
 			return false
+		case stmt.FuncCastInteger:
+			// An integer has one zero.
+			return false
 		case stmt.FuncCastReal:
 			// That of the text -0.0 is.
 			x := e.Operands[0]
@@ -525,11 +520,13 @@ type bodyRead struct {
 	// distinct are the columns that the DISTINCT of a body lists, which together tell the rows apart too, or nil
 	// where there is none or the rows lack one of them.
 	distinct []int
+	// ranked are the columns of a row_number() and of every term of its PARTITION BY, for each of the body that the rows show.
+	// They tell the rows apart whatever else the rows show, since no two rows of a partition have one number.
+	ranked []uniqueSet
 	// alike is whether two rows of from can have the same key, where from has one, as the equal rows of a UNION ALL.
 	alike bool
-	// armed is whether the rows come out of a join with an item that is alike after its first, and turned whether it has
-	// two that are, as [level.oneOrder] says.
-	armed, turned bool
+	// armed is whether the rows come out of a join with an item that is alike after its first, as [level.oneOrder] says.
+	armed bool
 	// within are the types of the columns of from, or nil without a body.
 	within []columnTypes
 	// one is whether the body has at most one row.
@@ -1049,7 +1046,10 @@ func (b build) stream(ctx context.Context, l *level) (source, error) {
 // bodyRows are the rows of the i-th of the levels in the level l, computed when the first of them is asked for.
 func (b build) bodyRows(ctx context.Context, i int, before, l *level) (*lazy, error) {
 	inner := b
-	inner.how = b.how.ofBody(i)
+	inner.how = b.how.ofBody()
+	if b.how.bugs.unionUncharged && before.around.compound() && len(before.around.in) > 1 {
+		inner.how.usage = &core.SpoolUsage{}
+	}
 	body := &lazy{how: inner.how, tables: before.textTables(), grouped: before.query.Select.GroupBy != nil, build: func(ctx context.Context) (source, error) { return inner.stream(ctx, before) }}
 	body.inside = before.inside
 	if bugs := b.how.bugs; bugs.bodyTurned && before.query.Select.OrderBy != nil {
@@ -1066,20 +1066,11 @@ func (b build) bodyRows(ctx context.Context, i int, before, l *level) (*lazy, er
 	return body, nil
 }
 
-// ofBody is the reading of the body that the query streams, or of the arm i of a compound, or one forward where
-// r has none for it.
-func (r reading) ofBody(i int) reading {
+// ofBody is the reading of a body of the query, or of an arm of a compound.
+func (r reading) ofBody() reading {
 	in := reading{path: r.path, bugs: r.bugs, e: r.e, observe: r.observe}
-	switch {
-	case i < len(r.items):
-		in = r.items[i]
-	case i == 0 && r.body != nil:
-		in = *r.body
-	case i > 0 && i <= len(r.arms):
-		in = r.arms[i-1]
-	}
 	in.usage, in.sets, in.ordered, in.outside, in.aggSubOutside = r.usage, r.sets, r.ordered, r.outside, r.aggSubOutside
-	if r.bugs.bodyUncharged || r.bugs.unionUncharged && r.arms != nil {
+	if r.bugs.bodyUncharged {
 		in.usage = &core.SpoolUsage{}
 	}
 	return in
@@ -1859,8 +1850,8 @@ func (l *level) describe() {
 		// The types and the key are those of all arms.
 		return
 	}
-	around.within, around.keys, around.distinct = l.types, nil, nil
-	around.armed, around.turned = l.passes()
+	around.within, around.keys, around.distinct, around.ranked = l.types, nil, nil, nil
+	around.armed = l.passes()
 	for i, c := range t.GetColumns() {
 		c.SetType(l.types[i].column())
 	}
@@ -1912,6 +1903,7 @@ func (l *level) describe() {
 				show(func(i int) bool { return r.items[i].position == int(k) })
 			}
 		}
+		around.ranked = append((tableKeys{sets: l.ranked}).shownBy(at, len(r.items), l.around.bugs).sets, l.numbers()...)
 		// The arms of a UNION ALL can give a row twice, and DISTINCT and the groups leave one.
 		around.alike = l.alike && !l.query.Root.(*Project).Distinct
 		if !hidden {
@@ -1953,6 +1945,37 @@ func (l *level) describe() {
 	}
 	// Every other select gives no more rows than the one row that it reads.
 	around.one = around.one || l.items == nil && l.one
+}
+
+// numbers gives the places in the rows of the level of each row_number() and of the terms of its PARTITION BY, for those whose terms
+// the rows show.
+func (l *level) numbers() []uniqueSet {
+	r := l.list
+	var all []uniqueSet
+	for i, c := range r.results {
+		v, ok := c.Value.(*Arithmetic)
+		if !ok || v.Expression.Window.Function != stmt.WindowRowNumber {
+			continue
+		}
+		set := uniqueSet{columns: []int{r.starts[i]}}
+		for _, p := range v.Expression.PartitionBy() {
+			at := slices.IndexFunc(r.items, func(it resultItem) bool {
+				if p.Kind == stmt.ExprColumn {
+					return it.position == l.at(p.Column)
+				}
+				return it.arithmetic != nil && it.arithmetic.Expression.Equal(p)
+			})
+			if at < 0 && l.bugs.numberAlone {
+				// The planted bug forgets that each partition has a first row.
+				continue
+			}
+			set.columns = append(set.columns, at)
+		}
+		if !slices.Contains(set.columns, -1) {
+			all = append(all, set)
+		}
+	}
+	return all
 }
 
 // at gives the position of the column n in the table of the level.
@@ -2042,25 +2065,6 @@ func oneType(t *s4qlpb.CreateTable, list *resultList, d *distinct, o *Order) err
 		}
 	}
 	return nil
-}
-
-// total refuses the limit l of the level over the rows of a body whose ORDER BY by does not tell
-// them apart.
-func (l *level) total(how reading, by []core.KeyColumn, limit *Limit, pins pins) error {
-	if l.compound() {
-		var positions []int
-		for _, c := range by {
-			positions = append(positions, c.Position)
-		}
-		if limit == nil || l.bugs.bodyTiesTaken {
-			return nil
-		}
-		return totalCompound(len(l.from.GetColumns()), positions, limit)
-	}
-	if limit == nil || l.bugs.bodyTiesTaken {
-		return nil
-	}
-	return l.tie(how, "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", limit.Offset, positionsIn(by), pins)
 }
 
 // orderWindow refuses a row_number of the level over the rows of a body, at the offset, whose window does not
@@ -2208,7 +2212,7 @@ func (b build) passing(s *scan, conditions []condition, keys []sortKey, n int64)
 	}
 	if keys == nil && b.level.sortsArms() {
 		for i := range b.level.from.GetColumns() {
-			keys = append(keys, sortKey{position: i, descending: b.how.backward})
+			keys = append(keys, sortKey{position: i})
 		}
 	}
 	if keys == nil {

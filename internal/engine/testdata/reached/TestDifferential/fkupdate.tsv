@@ -1,6 +1,6 @@
 # What fkupdate of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 36	12	addcolumn ok
-7796	2598	compared with SQLite
+7775	2591	compared with SQLite
 225	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 4	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
 16	5	insert values were supplied
@@ -73,19 +73,19 @@
 10	3	reached: key updates: insert into a parent of several rows that changes rows
 10	3	reached: key updates: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
 34	11	reached: key updates: insert into a parent that changes rows
-64	21	reached: key updates: left join
+61	20	reached: key updates: left join
 22	7	reached: key updates: left join in delivered order
-19	6	reached: key updates: left join of a table with itself
-15	5	reached: key updates: left join that looks up by a key of one column
-38	12	reached: key updates: left join that looks up by an index
-24	8	reached: key updates: left join that looks up by every column of the key
-55	18	reached: key updates: left join without a row
+17	5	reached: key updates: left join of a table with itself
+12	4	reached: key updates: left join that looks up by a key of one column
+34	11	reached: key updates: left join that looks up by an index
+20	6	reached: key updates: left join that looks up by every column of the key
+44	14	reached: key updates: left join without a row
 8	2	reached: key updates: left join: a NULL that supplies the lookup
-30	10	reached: key updates: left join: lookup by an index
-34	11	reached: key updates: left join: lookup by the primary key
-53	17	reached: key updates: left row with a match
+28	9	reached: key updates: left join: lookup by an index
+33	11	reached: key updates: left join: lookup by the primary key
+50	16	reached: key updates: left row with a match
 16	5	reached: key updates: left row without a match
-22	7	reached: key updates: lookup by two columns
+20	6	reached: key updates: lookup by two columns
 17	5	reached: key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
 28	9	reached: key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
 25	8	reached: key updates: refused: leave ON UPDATE RESTRICT out
@@ -94,16 +94,16 @@
 52	17	reached: key updates: refused: that are not unique together
 9	3	reached: key updates: refused: which does not exist
 30	10	reached: key updates: refused: write the last ON UPDATE alone
-45	15	reached: key updates: select by 1 of 2 columns of the key
-147	49	reached: key updates: select by a key of one column
+42	14	reached: key updates: select by 1 of 2 columns of the key
+146	48	reached: key updates: select by a key of one column
 16	5	reached: key updates: select by a range of the first column of the key
-12	4	reached: key updates: select by an index
-24	8	reached: key updates: select by every row
-9	3	reached: key updates: select in delivered order
-7	2	reached: key updates: select in delivered order backward
+10	3	reached: key updates: select by an index
+23	7	reached: key updates: select by every row
+15	5	reached: key updates: select in delivered order
+9	3	reached: key updates: select in delivered order backward
 73	24	reached: key updates: select with an aggregate
-88	29	reached: key updates: select with rows
-65	21	reached: key updates: select without a row
+64	21	reached: key updates: select with rows
+61	20	reached: key updates: select without a row
 6	2	reached: key updates: update of columns that are referenced that changes no row
 79	26	reached: key updates: update of columns that are referenced that changes rows
 99	33	reached: key updates: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
@@ -136,6 +136,8 @@
 8	2	reached: key updates: upsert of no column of a key of several rows that changes rows
 8	2	reached: key updates: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 14	4	reached: key updates: upsert of no column of a key that changes rows
+19	6	reached: order: open: SELECT of more than one row without ORDER BY
+2	-	reached: order: random: ok
 136	45	reached: replay of indexes into an empty cache
 138	46	reached: restart with indexes in the cache
 318	106	reached: several statements: a commit of each of two statements or more of a text outside a transaction

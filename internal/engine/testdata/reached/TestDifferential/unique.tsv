@@ -1,6 +1,6 @@
 # What unique of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-7755	2585	compared with SQLite
-99	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+7717	2572	compared with SQLite
+97	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 1	=	excused: an update of a unique column that the order of its rows decides, checked row by row in each order
 239	79	insert with a parameter UNIQUE constraint failed
 62	20	insert with a parameter ok
@@ -8,6 +8,7 @@
 18	6	reached: NULL argument into a column that takes NULL ok
 53	17	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 38	12	reached: NULL literal into a column that takes NULL ok
+373	124	reached: ORDER BY run by every path
 45	15	reached: SET of the key UNIQUE constraint failed
 19	6	reached: SET of the key ok, rows changed
 17	5	reached: SET with argument int64 ok, rows changed
@@ -17,7 +18,7 @@
 91	30	reached: SET with literal integer ok, rows changed
 27	9	reached: SET with literal null ok, rows changed
 50	16	reached: SET with literal text ok, rows changed
-355	118	reached: WHERE run by a sample of its paths
+372	124	reached: WHERE run by a sample of its paths
 373	124	reached: WHERE run by every path
 373	124	reached: WHERE run by every path on a table with an index
 11	3	reached: argument empty string
@@ -85,8 +86,8 @@
 6	2	reached: delete with RETURNING that gives one row
 9	3	reached: delete with RETURNING that gives several rows
 32	10	reached: delete with RETURNING through Query ok
-5	1	reached: delete with RETURNING whose rows came in the order of the key
-4	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+6	2	reached: delete with RETURNING whose rows came in the order of the key
+3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 268	89	reached: delete with WHERE ok, no row found
 293	97	reached: delete with WHERE ok, rows changed
 88	29	reached: distinct: DISTINCT over a table
@@ -127,27 +128,32 @@
 481	160	reached: literal integer
 91	30	reached: literal null
 69	23	reached: literal text
-752	250	reached: path backward
-740	246	reached: path forward
-157	52	reached: path of an index of a descending column
-744	248	reached: path of an index with 0 pinned
-109	36	reached: path of an index with 0 pinned and a range
-117	39	reached: path of an index with 1 pinned
-26	8	reached: path of an index with 1 pinned and a range
-20	6	reached: path of an index with 2 pinned
-2	-	reached: path of an index with 2 pinned and a range
-1	-	reached: path of an index with 3 pinned
-356	118	reached: path of every row
-67	22	reached: path of the primary key with 0 pinned and a range
-33	11	reached: path of the primary key with 1 pinned
-2	-	reached: path that reads no row
-10	3	reached: path with a pin of NULL
-12	4	reached: path with a range on a descending column
-473	157	reached: plan of the cache checked
+23	7	reached: order: open: SELECT of more than one row without ORDER BY
+7	2	reached: order: open: SELECT with an ORDER BY that can tie
+8	2	reached: order: random: ok
+620	206	reached: path backward
+872	290	reached: path forward
+152	50	reached: path of an index of a descending column
+694	231	reached: path of an index with 0 pinned
+93	31	reached: path of an index with 0 pinned and a range
+127	42	reached: path of an index with 1 pinned
+16	5	reached: path of an index with 1 pinned and a range
+24	8	reached: path of an index with 2 pinned
+1	-	reached: path of an index with 2 pinned and a range
+3	1	reached: path of an index with 3 pinned
+420	140	reached: path of every row
+84	28	reached: path of the primary key with 0 pinned and a range
+18	6	reached: path of the primary key with 1 pinned
+257	85	reached: path that delivers the order
+1	-	reached: path that reads no row
+1235	411	reached: path that sorts
+8	2	reached: path with a pin of NULL
+9	3	reached: path with a range on a descending column
+469	156	reached: plan of the cache checked
 152	50	reached: replay of indexes into an empty cache
 134	44	reached: restart with indexes in the cache
-10	3	reached: rows: RETURNING in the order of the text
-4	1	reached: rows: RETURNING in the reverse of the order of the text
+5	1	reached: rows: RETURNING in the order of the text
+7	2	reached: rows: RETURNING in the reverse of the order of the text
 75	25	reached: rows: do nothing that writes some of its rows
 45	15	reached: rows: do nothing whose row meets an earlier one
 17	5	reached: rows: do nothing with RETURNING that writes some of its rows
@@ -197,7 +203,7 @@
 24	8	reached: unique: create unique index that fails: already exists
 268	89	reached: unique: delete that changes no row
 291	97	reached: unique: delete that changes rows
-21	7	reached: unique: delivered order
+34	11	reached: unique: delivered order
 3	1	reached: unique: do nothing on the columns of a unique set of several rows that changes no row
 10	3	reached: unique: do nothing on the columns of a unique set of several rows that changes rows
 11	3	reached: unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
@@ -235,14 +241,14 @@
 27	9	reached: unique: drop index that fails: index of a constraint cannot be dropped
 20	6	reached: unique: drop index that fails: no such index
 12	4	reached: unique: follows a refusal: add the key to the ORDER BY of a unique column
-38	12	reached: unique: inner join
+28	9	reached: unique: inner join
 7	2	reached: unique: inner join in delivered order
-3	1	reached: unique: inner join in sorted order
-67	22	reached: unique: inner join that looks up by an index
-23	7	reached: unique: inner join with rows
-34	11	reached: unique: inner join without a row
-33	11	reached: unique: inner join: a NULL that supplies the lookup
-33	11	reached: unique: inner join: lookup by an index
+9	3	reached: unique: inner join in sorted order
+60	20	reached: unique: inner join that looks up by an index
+12	4	reached: unique: inner join with rows
+32	10	reached: unique: inner join without a row
+25	8	reached: unique: inner join: a NULL that supplies the lookup
+23	7	reached: unique: inner join: lookup by an index
 5	1	reached: unique: inner join: lookup by the primary key
 4	1	reached: unique: inner join: several matches of one row by an index
 10	3	reached: unique: insert of several rows that changes rows
@@ -251,22 +257,16 @@
 78	26	reached: unique: insert that changes rows
 58	19	reached: unique: insert that fails: UNIQUE constraint failed of a unique set
 59	19	reached: unique: insert that fails: UNIQUE constraint failed of the key
-39	13	reached: unique: left join
-17	5	reached: unique: left join in delivered order
-9	3	reached: unique: left join in sorted order
-55	18	reached: unique: left join that looks up by an index
-29	9	reached: unique: left join with rows
-36	12	reached: unique: left join: a NULL that supplies the lookup
-35	11	reached: unique: left join: lookup by an index
-4	1	reached: unique: left join: lookup by the primary key
+34	11	reached: unique: left join
+22	7	reached: unique: left join in delivered order
+29	9	reached: unique: left join in sorted order
+53	17	reached: unique: left join that looks up by an index
+32	10	reached: unique: left join: a NULL that supplies the lookup
+32	10	reached: unique: left join: lookup by an index
 5	1	reached: unique: left join: several matches of one row by an index
-19	6	reached: unique: left row with a match
-93	31	reached: unique: left row without a match
-26	8	reached: unique: lookup by two columns
-8	2	reached: unique: loops backward and backward
-12	4	reached: unique: loops backward and forward
-4	1	reached: unique: loops forward and backward
-3	1	reached: unique: loops forward and forward
+17	5	reached: unique: left row with a match
+86	28	reached: unique: left row without a match
+24	8	reached: unique: lookup by two columns
 11	3	reached: unique: refused by the rules: LIMIT under an ORDER BY that can tie
 11	3	reached: unique: refused: add the key to the ORDER BY of a unique column
 10	3	reached: unique: refused: leave DESC out of a UNIQUE
@@ -276,22 +276,22 @@
 8	2	reached: unique: refused: name the target of DO UPDATE
 14	4	reached: unique: refused: write one ON CONFLICT DO NOTHING
 4	1	reached: unique: select by 1 of 2 columns of the key and a range
-147	49	reached: unique: select by a key of one column
+142	47	reached: unique: select by a key of one column
 9	3	reached: unique: select by a range of the first column of the key
-171	57	reached: unique: select by an index
-51	17	reached: unique: select by an index and a range
+170	56	reached: unique: select by an index
+47	15	reached: unique: select by an index and a range
 7	2	reached: unique: select by every column of the key
-59	19	reached: unique: select by every row
-38	12	reached: unique: select in delivered order
-4	1	reached: unique: select in delivered order backward
+56	18	reached: unique: select by every row
+42	14	reached: unique: select in delivered order
+8	2	reached: unique: select in delivered order backward
 5	1	reached: unique: select in delivered order backward with LIMIT
 28	9	reached: unique: select in delivered order with LIMIT
-36	12	reached: unique: select in sorted order
+53	17	reached: unique: select in sorted order
 24	8	reached: unique: select in sorted order with LIMIT
 101	33	reached: unique: select with GROUP BY
 58	19	reached: unique: select with an aggregate
-82	27	reached: unique: select with rows
-74	24	reached: unique: select without a row
+46	15	reached: unique: select with rows
+72	24	reached: unique: select without a row
 265	88	reached: unique: update of a unique column that changes no row
 466	155	reached: unique: update of a unique column that changes rows
 5	1	reached: unique: update of a unique column that fails: NOT NULL constraint failed
@@ -331,8 +331,8 @@
 4	1	reached: update with RETURNING that sets the key ok
 26	8	reached: update with RETURNING through Query UNIQUE constraint failed
 38	12	reached: update with RETURNING through Query ok
-23	7	reached: update with RETURNING whose rows came in the order of the key
-20	6	reached: update with RETURNING whose rows came in the reverse of the order of the key
+20	6	reached: update with RETURNING whose rows came in the order of the key
+23	7	reached: update with RETURNING whose rows came in the reverse of the order of the key
 54	18	reached: update with WHERE UNIQUE constraint failed
 222	74	reached: update with WHERE ok, no row found
 188	62	reached: update with WHERE ok, rows changed

@@ -1,67 +1,68 @@
 # What correlated of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-10059	3353	compared with SQLite
+9945	3315	compared with SQLite
 48	16	delete attempt to write a readonly database
-326	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+323	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 16	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-90	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+84	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+2	-	reached: ORDER BY that gives rows in a write transaction after a change of rows
 216	72	reached: WHERE run by every path on a table with an index
-24	8	reached: arithmetic: table read back after an evaluation error in a write transaction
+23	7	reached: arithmetic: table read back after an evaluation error in a write transaction
 529	176	reached: changed both ways
 153	51	reached: changed both ways in a read-only transaction
 28	9	reached: commit of a transaction whose statement with RETURNING gave rows
 93	31	reached: commit of a transaction whose update or delete changed rows
 38	12	reached: commit of a transaction with a create index or a drop index
-10	3	reached: commit of a transaction with an evaluation error
-28	9	reached: correlated: EXISTS in ON of a left join
-14	4	reached: correlated: EXISTS in ON of an inner join
-214	71	reached: correlated: EXISTS in WHERE
-7	2	reached: correlated: EXISTS in an OR of ON of a left join
+9	3	reached: commit of a transaction with an evaluation error
+27	9	reached: correlated: EXISTS in ON of a left join
+13	4	reached: correlated: EXISTS in ON of an inner join
+205	68	reached: correlated: EXISTS in WHERE
+5	1	reached: correlated: EXISTS in an OR of ON of a left join
 4	1	reached: correlated: EXISTS in an OR of ON of an inner join
-66	22	reached: correlated: EXISTS in an OR of WHERE
-12	4	reached: correlated: IN in ON of a left join
+62	20	reached: correlated: EXISTS in an OR of WHERE
+9	3	reached: correlated: IN in ON of a left join
 14	4	reached: correlated: IN in ON of an inner join
-159	53	reached: correlated: IN in WHERE
+150	50	reached: correlated: IN in WHERE
 3	1	reached: correlated: IN in an OR of ON of a left join
 4	1	reached: correlated: IN in an OR of ON of an inner join
-41	13	reached: correlated: IN in an OR of WHERE
-35	11	reached: correlated: NOT EXISTS in ON of a left join
-21	7	reached: correlated: NOT EXISTS in ON of an inner join
-187	62	reached: correlated: NOT EXISTS in WHERE
+33	11	reached: correlated: IN in an OR of WHERE
+33	11	reached: correlated: NOT EXISTS in ON of a left join
+16	5	reached: correlated: NOT EXISTS in ON of an inner join
+173	57	reached: correlated: NOT EXISTS in WHERE
 4	1	reached: correlated: NOT EXISTS in an OR of ON of an inner join
-36	12	reached: correlated: NOT EXISTS in an OR of WHERE
-24	8	reached: correlated: NOT IN in ON of a left join
+32	10	reached: correlated: NOT EXISTS in an OR of WHERE
+22	7	reached: correlated: NOT IN in ON of a left join
 15	5	reached: correlated: NOT IN in ON of an inner join
-165	55	reached: correlated: NOT IN in WHERE
+148	49	reached: correlated: NOT IN in WHERE
 4	1	reached: correlated: NOT IN in an OR of ON of a left join
 4	1	reached: correlated: NOT IN in an OR of ON of an inner join
-44	14	reached: correlated: NOT IN in an OR of WHERE
+42	14	reached: correlated: NOT IN in an OR of WHERE
 4	1	reached: correlated: beside an error: 1/1: integer overflow
-20	6	reached: correlated: beside an error: s4ql: division by zero
-18	6	reached: correlated: beside an error: s4ql: integer overflow
+19	6	reached: correlated: beside an error: s4ql: division by zero
+17	5	reached: correlated: beside an error: s4ql: integer overflow
 5	1	reached: correlated: beside an error: s4ql: subquery used as a value gave more than one row
 82	27	reached: correlated: delete with a correlated subquery
 22	7	reached: correlated: delete with a correlated subquery and RETURNING
 147	49	reached: correlated: delete with a correlated subquery that changes no row
 10	3	reached: correlated: follows a refusal: compute in the subquery of SET
-20	6	reached: correlated: follows a refusal: compute with the alias of a subquery in FROM
+19	6	reached: correlated: follows a refusal: compute with the alias of a subquery in FROM
 15	5	reached: correlated: follows a refusal: leave out a column of the statement in ORDER BY
-58	19	reached: correlated: follows a refusal: run the outer of two levels for each row
+57	19	reached: correlated: follows a refusal: run the outer of two levels for each row
 15	5	reached: correlated: follows a refusal: select the subquery with an alias and order by it
 26	8	reached: correlated: follows a refusal: select the values first and write CASE
-15	5	reached: correlated: follows a refusal: write DISTINCT over a subquery in FROM
+14	4	reached: correlated: follows a refusal: write DISTINCT over a subquery in FROM
 24	8	reached: correlated: follows a refusal: write EXISTS in HAVING as WHERE over a subquery in FROM
-12	4	reached: correlated: follows a refusal: write HAVING as WHERE over a subquery in FROM
-21	7	reached: correlated: follows a refusal: write IN for EXISTS of a join
-17	5	reached: correlated: follows a refusal: write NOT IN for NOT EXISTS of a join
+11	3	reached: correlated: follows a refusal: write HAVING as WHERE over a subquery in FROM
+20	6	reached: correlated: follows a refusal: write IN for EXISTS of a join
+16	5	reached: correlated: follows a refusal: write NOT IN for NOT EXISTS of a join
 16	5	reached: correlated: follows a refusal: write the expression of the alias
 14	4	reached: correlated: follows a refusal: write the first row for DISTINCT of a column of the statement
-15	5	reached: correlated: follows a refusal: write the groups as a subquery in FROM
-113	37	reached: correlated: order by the value of a correlated subquery
+14	4	reached: correlated: follows a refusal: write the groups as a subquery in FROM
+129	43	reached: correlated: order by the value of a correlated subquery
 16	5	reached: correlated: refused by the rules: DISTINCT of a column outside a subquery
 15	5	reached: correlated: refused by the rules: column outside a subquery in its ORDER BY
 12	4	reached: correlated: refused by the rules: correlated subquery in HAVING
 16	5	reached: correlated: refused by the rules: correlated subquery in the select list beside an aggregate or a GROUP BY
-6	2	reached: correlated: refused by the rules: join without a lookup
+5	1	reached: correlated: refused by the rules: join without a lookup
 4	1	reached: correlated: refused by the rules: left join without a lookup
 16	5	reached: correlated: refused: compute in the subquery of SET
 26	8	reached: correlated: refused: compute with the alias of a subquery in FROM
@@ -69,42 +70,42 @@
 25	8	reached: correlated: refused: run the outer of two levels for each row
 19	6	reached: correlated: refused: select the subquery with an alias and order by it
 17	5	reached: correlated: refused: select the values first and write CASE
-17	5	reached: correlated: refused: write DISTINCT over a subquery in FROM
+16	5	reached: correlated: refused: write DISTINCT over a subquery in FROM
 29	9	reached: correlated: refused: write EXISTS in HAVING as WHERE over a subquery in FROM
 12	4	reached: correlated: refused: write HAVING as WHERE over a subquery in FROM
 26	8	reached: correlated: refused: write IN for EXISTS of a join
 25	8	reached: correlated: refused: write NOT IN for NOT EXISTS of a join
 16	5	reached: correlated: refused: write the first row for DISTINCT of a column of the statement
 16	5	reached: correlated: refused: write the groups as a subquery in FROM
-499	166	reached: correlated: row that a correlated subquery leaves out
-13	4	reached: correlated: rows before an error
-37	12	reached: correlated: scalar subquery in ON of a left join
-34	11	reached: correlated: scalar subquery in ON of an inner join
-290	96	reached: correlated: scalar subquery in WHERE
-11	3	reached: correlated: scalar subquery in an OR of ON of a left join
+451	150	reached: correlated: row that a correlated subquery leaves out
+11	3	reached: correlated: rows before an error
+35	11	reached: correlated: scalar subquery in ON of a left join
+31	10	reached: correlated: scalar subquery in ON of an inner join
+265	88	reached: correlated: scalar subquery in WHERE
+10	3	reached: correlated: scalar subquery in an OR of ON of a left join
 5	1	reached: correlated: scalar subquery in an OR of ON of an inner join
-79	26	reached: correlated: scalar subquery in an OR of WHERE
-771	257	reached: correlated: scalar subquery in the select list
-499	166	reached: correlated: select in a read-only transaction
-314	104	reached: correlated: select in a write transaction
-414	138	reached: correlated: select in a write transaction after a change of rows
-95	31	reached: correlated: select of a join of three tables
-211	70	reached: correlated: select of a left join
-151	50	reached: correlated: select of an inner join
-1355	451	reached: correlated: select of one table
-1300	433	reached: correlated: subquery for a NULL of the statement
-112	37	reached: correlated: subquery of a join
-1642	547	reached: correlated: subquery of the table of the statement
-1258	419	reached: correlated: subquery plain
-2149	716	reached: correlated: subquery that differs from row to row
-567	189	reached: correlated: subquery that gives a NULL
-27	9	reached: correlated: subquery that names columns of two tables
-572	190	reached: correlated: subquery that names two columns
-66	22	reached: correlated: subquery with DISTINCT
-122	40	reached: correlated: subquery with GROUP BY
-665	221	reached: correlated: subquery with ORDER BY and LIMIT
-950	316	reached: correlated: subquery with an aggregate
-1738	579	reached: correlated: subquery without a row for a row
+75	25	reached: correlated: scalar subquery in an OR of WHERE
+745	248	reached: correlated: scalar subquery in the select list
+468	156	reached: correlated: select in a read-only transaction
+298	99	reached: correlated: select in a write transaction
+390	130	reached: correlated: select in a write transaction after a change of rows
+91	30	reached: correlated: select of a join of three tables
+198	66	reached: correlated: select of a left join
+140	46	reached: correlated: select of an inner join
+1276	425	reached: correlated: select of one table
+1241	413	reached: correlated: subquery for a NULL of the statement
+106	35	reached: correlated: subquery of a join
+1553	517	reached: correlated: subquery of the table of the statement
+1194	398	reached: correlated: subquery plain
+2056	685	reached: correlated: subquery that differs from row to row
+540	180	reached: correlated: subquery that gives a NULL
+26	8	reached: correlated: subquery that names columns of two tables
+551	183	reached: correlated: subquery that names two columns
+60	20	reached: correlated: subquery with DISTINCT
+114	38	reached: correlated: subquery with GROUP BY
+637	212	reached: correlated: subquery with ORDER BY and LIMIT
+918	306	reached: correlated: subquery with an aggregate
+1660	553	reached: correlated: subquery without a row for a row
 48	16	reached: correlated: under LIMIT 0
 152	50	reached: correlated: update with a correlated subquery
 50	16	reached: correlated: update with a correlated subquery and RETURNING
@@ -123,15 +124,18 @@
 97	32	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 148	49	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 307	102	reached: exact write errors: an update or a delete judged by the rules of order
+79	26	reached: order: open: SELECT of more than one row without ORDER BY
+9	3	reached: order: open: SELECT with an ORDER BY that can tie
+25	8	reached: order: random: ok
+474	158	reached: path that delivers the order
+692	230	reached: path that sorts
 3	1	reached: read both ways
 2	-	reached: read both ways in a read-only transaction
 8	2	reached: roll back of a transaction whose statement with RETURNING gave rows
 50	16	reached: roll back of a transaction whose update or delete changed rows
 17	5	reached: roll back of a transaction with a create index or a drop index
 9	3	reached: roll back of a transaction with an evaluation error
-20	6	reached: select read by the access that the model chooses
-9	3	reached: select without ORDER BY whose rows came in the order of the key of its access
-9	3	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+19	6	reached: select read by the access that the model chooses
 52	17	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 2265	755	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 841	280	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed

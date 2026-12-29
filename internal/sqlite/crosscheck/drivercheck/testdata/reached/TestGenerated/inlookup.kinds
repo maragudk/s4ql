@@ -1,4 +1,5 @@
 # What the profile inlookup must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Lookups by IN of a list, of the profile inlookup: a third of what it reaches.
 12	reached: inlookup: first row of a join
@@ -16,13 +17,11 @@
 1	reached: inlookup: join by many values of the primary key
 1	reached: inlookup: join by one value of an index
 3	reached: inlookup: join by one value of the primary key
-1	reached: inlookup: join by several values of an index
 12	reached: inlookup: join by several values of the primary key
 2	reached: inlookup: join by several values of the primary key that fails
 3	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
 3	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
 1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
-1	reached: inlookup: join of 3 tables that looks up by a key of one column
 4	reached: inlookup: join of 3 tables that looks up by every column of the key
 5	reached: inlookup: join of 3 tables without a row
 9	reached: inlookup: join whose IN looks nothing up

@@ -706,14 +706,14 @@ func (s *cteSequence) refused(r Rand) Call {
 	a := pick("g", "s", "h")
 	switch r.IntN(12) {
 	case 0:
-		return ties("order by the key of the body", fmt.Sprintf("select %v from (select %[1]v, k from items%v) as x order by %[1]v limit 3", a, where), "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
-			fmt.Sprintf("select %v from (select %[1]v, k from items%v) as x order by %[1]v, k limit 3", a, where))
+		return ties("order by the key of the body", fmt.Sprintf("select %v, k from (select %[1]v, k from items%v) as x order by %[1]v limit 3", a, where), "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
+			fmt.Sprintf("select %v, k from (select %[1]v, k from items%v) as x order by %[1]v, k limit 3", a, where))
 	case 1:
-		return ties("show the key of the body", fmt.Sprintf("with x as (select %v from items%v) select %[1]v from x order by %[1]v limit 3", a, where), "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
+		return ties("show the key of the body", fmt.Sprintf("with x as (select %v, %v from items%v) select %[1]v, %[2]v from x order by %[1]v limit 3", a, map[string]string{"g": "s", "s": "h", "h": "s"}[a], where), "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
 			fmt.Sprintf("with x as (select %v, k from items%v) select %[1]v from x order by %[1]v, k limit 3", a, where))
 	case 2:
-		return ties("order by the groups of the body", fmt.Sprintf("select n from (select %v, count(*) as n from items%v group by %[1]v) as x order by n desc limit 2", a, where), "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
-			fmt.Sprintf("select n from (select %v, count(*) as n from items%v group by %[1]v) as x order by n desc, %[1]v limit 2", a, where))
+		return ties("order by the groups of the body", fmt.Sprintf("select n, %v from (select %[1]v, count(*) as n from items%v group by %[1]v) as x order by n desc limit 2", a, where), "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
+			fmt.Sprintf("select n, %v from (select %[1]v, count(*) as n from items%v group by %[1]v) as x order by n desc, %[1]v limit 2", a, where))
 	case 3:
 		return refuse("move the order out of the body", fmt.Sprintf("with x as (select k, %v from items%v order by %[1]v desc, k) select * from x", a, where), "ORDER BY without LIMIT in a CTE or a subquery in FROM",
 			fmt.Sprintf("with x as (select k, %v from items%v) select * from x order by %[1]v desc, k", a, where))

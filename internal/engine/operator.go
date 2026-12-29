@@ -98,6 +98,8 @@ type scan struct {
 	// are only checked. The scan has no access then but one of no row.
 	streams bool
 	body    *lazy
+	// shuffled is whether the rows of the select over the scan come in a random order.
+	shuffled bool
 	// held are the rows of a body that is computed once, in place of body, by the positions of the columns by which the
 	// scan finds rows of it, and found the reader that does.
 	held  *heldBody
@@ -344,8 +346,7 @@ type aggregate struct {
 	// repeated checks the length of the rows of a group by columns that names one of them more than once, or is nil.
 	repeated *groupInputs
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
-	// shownLast makes that the last row of each group.
-	firstRow, shownLast bool
+	firstRow bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
 	// sorted holds the values that its sums add in the order of their calls, or is nil without one.
@@ -2622,13 +2623,26 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	if err != nil {
 		return nil, err
 	}
-	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries).plant(how.bugs), unread: q.Unread}
+	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries).plant(how.bugs), unread: q.Unread, at: q.At}
 	b.env.Set = b.boundSet
+	if q.Random {
+		b.shuffle = &shuffle{how: how, random: how.e.host.Uint64}
+	}
 	var src source
 	if q.bodies() != nil {
 		src, err = b.buildBodies(ctx, q)
 	} else {
 		src, err = b.node(ctx, q.Root)
+	}
+	if err == nil && q.Random {
+		if q, ok := src.(*named); ok {
+			q.source = b.shuffle.of(q.source)
+		} else {
+			src = b.shuffle.of(src)
+		}
+	}
+	if err == nil && how.returns && how.bugs.sequenceTurned && q.order() != nil {
+		src = &turnedRows{source: src}
 	}
 	src, err = how.bugs.query(src, err, args, limit)
 	return how.bugs.orderedQuery(src, err, q)
@@ -2636,6 +2650,10 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 
 // build of the operators of a query, in the transaction of r, as [buildQuery] says.
 type build struct {
+	// without is the name of a unique index that [build.sequence] leaves out, or empty.
+	without string
+	// at is the offset of the select in the text.
+	at int
 	// joined is whether the rows are those of a join or of a body, which no key delivers in groups.
 	joined bool
 	// level of a query with a body, or of a body, that is built, or nil, and unread the parameters of
@@ -2684,6 +2702,8 @@ type build struct {
 	// columns is the number of the first parameter that stands for a column of the statement around the subquery
 	// that is built, as [resolver.columns] says, or 0.
 	columns int
+	// shuffle of the rows of a statement in a random order, or nil. It has the LIMIT of the statement.
+	shuffle *shuffle
 	// merged is whether a compound that is the statement comes in the order in which SQLite merges its arms, as
 	// [level.orderCompound] says.
 	merged bool
@@ -2704,7 +2724,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 			if t == nil {
 				return nil, noSuchTable(n.Table.Value)
 			}
-			s.table, s.access = t, access{backward: b.how.backward}
+			s.table = t
 			if from != nil && b.level.items != nil {
 				from.table = t
 			}
@@ -2884,6 +2904,11 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, err
 		}
 	}
+	// drawn is the LIMIT of a random order, which takes the first of the rows once they have that order.
+	var drawn *Limit
+	if b.shuffled() {
+		drawn, l = l, nil
+	}
 	// total are the columns of the ORDER BY that decide whether its order is total, and keys those of
 	// an ORDER BY of an expression, which [spooledRows] sorts by.
 	var total []core.KeyColumn
@@ -3013,9 +3038,10 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	var count *s4qlpb.Value
-	if l != nil {
+	counted := cmp.Or(l, drawn)
+	if counted != nil {
 		var err error
-		if count, err = eval(l.Count, b.args); err != nil {
+		if count, err = eval(counted.Count, b.args); err != nil {
 			return nil, err
 		}
 		if err := checkLength(count, b.limit); err != nil {
@@ -3044,11 +3070,14 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	b.pins = b.how.bugs.pinsOf(conditions)
 	var n int64
-	if l != nil {
+	if counted != nil {
 		var err error
-		if n, err = limitCount(l.Count, count); err != nil {
+		if n, err = limitCount(counted.Count, count); err != nil {
 			return nil, err
 		}
+	}
+	if drawn != nil {
+		b.shuffle.limited, b.shuffle.n = true, n
 	}
 	if err := b.totalSubqueries(ctx); err != nil {
 		return nil, err
@@ -3056,29 +3085,16 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.orderSums(ctx, s, b.list, b.agg, false); err != nil {
 		return nil, err
 	}
-	if d != nil {
-		if err := b.totalDistinct(ctx, s, d, l); err != nil {
+	if d == nil {
+		if err := b.orderWindows(ctx, s); err != nil {
 			return nil, err
 		}
-	} else if err := b.orderWindows(ctx, s); err != nil {
-		return nil, err
-	} else if numbered := b.list.numbersRows(s.table, o, total); s.streams && !b.order.grouped {
-		if !numbered {
-			if err := b.level.total(b.how, total, l, b.pins); err != nil {
-				return nil, err
-			}
-		}
-		if max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {
+		if s.streams && !b.order.grouped && max(len(keys), len(b.order.columns)) > core.MaxSpoolKeys {
 			return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
 		}
-	} else if s.join != nil && !b.order.grouped && b.level != nil && b.level.unkeyed {
-		if err := b.level.totalJoin(l); err != nil && !b.list.numbersRows(s.table, o, total) {
-			return nil, err
-		}
-	} else if !numbered {
-		if err := b.total(ctx, b.order, s, total, l); err != nil {
-			return nil, err
-		}
+	}
+	if err := b.stated(ctx, s, conditions, d, o, total, l); err != nil {
+		return nil, err
 	}
 	if b.level.compound() {
 		if err := b.level.oneTypeOfArms(d, o); err != nil {
@@ -3109,10 +3125,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		return nil, errStage
 	}
 	// The window functions see the rows forward and unsorted, and [build.windowRows] orders them.
-	windowed, backward, by := b.list.windowed() && b.agg == nil, b.how.backward, keys
+	windowed, by := b.list.windowed() && b.agg == nil, keys
 	if windowed {
 		b.order, keys = orderBy{}, nil
-		s.access.backward, b.how.backward, b.how.drawn, b.how.innerBackward = false, false, false, nil
 	}
 	var places []place
 	if s.join != nil {
@@ -3126,16 +3141,19 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	}
 	if f != nil || b.subs != nil {
 		// The planted bug limitZeroComputes computes them also with LIMIT 0.
-		if err := b.compute(ctx, f, s, conditions, l != nil && n == 0 && !b.how.bugs.limitZeroComputes); err != nil {
+		if err := b.compute(ctx, f, s, conditions, counted != nil && n == 0 && !b.how.bugs.limitZeroComputes); err != nil {
 			return nil, err
 		}
-		if err := b.how.bugs.eager(conditions); err != nil && (l == nil || n != 0) {
+		if err := b.how.bugs.eager(conditions); err != nil && (counted == nil || n != 0) {
 			return nil, err
 		}
 	}
+	if drawn != nil {
+		n = 0
+	}
 
 	var groups groupOrder
-	if b.order.grouped && b.how.settled {
+	if b.order.grouped {
 		if groups, _ = b.groupsOf(s, conditions); b.list.inputs != nil {
 			b.list.inputs.groups = groups
 		}
@@ -3174,7 +3192,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		if err != nil {
 			return nil, err
 		}
-		src = b.windowRows(src, s, by, ok || b.list.numbersRows(s.table, o, total), l != nil, n, backward)
+		src = b.windowRows(src, s, by, ok || b.list.numbersRows(s.table, o, total), l != nil, n)
 	}
 	if b.agg != nil {
 		if b.how.bugs.countBeforeFilter {
@@ -4212,9 +4230,7 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 
 // reach the rows of the scan s for a filter of the conditions and the ORDER BY of the build: give the
 // scan its access, as [build.access] says. An access that delivers the order of the ORDER BY reads in
-// the direction that delivers it, and every other in the direction of the reading: the scan of a
-// statement without ORDER BY backward or forward, and the rows that tie in a sort in the reverse of
-// the order of the primary key or in that order.
+// the direction that delivers it, and every other forward.
 func (b build) reach(ctx context.Context, s *scan, conditions []condition) error {
 	scanBuild := b
 	if b.list != nil && b.list.inputs != nil {
@@ -4224,24 +4240,20 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 	if err != nil {
 		return err
 	}
-	if b.order.grouped {
-		if b.how.backward && !b.how.bugs.groupIgnoreDraw && !b.list.spooling() && (b.list == nil || b.list.inputs == nil) {
-			// The planted bug groupIgnoreDraw reports the draw but reads forward.
-			b.order.reverseGroups(s.table, &a, &b.how.bugs)
-		}
-	} else if b.order.distinct != nil {
-		if a.turns {
-			a.backward = b.how.backward
-		}
-		if b.how.bugs.distinctShowsLast && a.order == sorted {
-			// The planted bug visits the last row of each group first.
-			a.backward = true
-		}
-	} else if a.order != delivered {
-		a.backward = b.how.backward
+	if a.order != delivered && (b.how.bugs.forwardBackward || b.turned()) {
+		a.backward = true
+	}
+	if b.how.bugs.distinctShowsLast && b.order.distinct != nil && a.order == sorted {
+		// The planted bug visits the last row of each group first.
+		a.backward = true
 	}
 	s.access = a
 	return nil
+}
+
+// turned reports whether the tests have the scan of the statement read backward: of one whose answer does not depend on it.
+func (b build) turned() bool {
+	return b.how.path.direction == directionBackward && b.level == nil && b.agg == nil && b.order.distinct == nil && !b.order.limited && !b.list.windowed()
 }
 
 // access to the rows of the table t for a filter of the conditions and the ORDER BY and the LIMIT of

@@ -660,11 +660,11 @@ func (s *unionSequence) refused(r Rand) Call {
 		return late("order by every column for a LIMIT", fmt.Sprintf("select k, %v from notes%v %v select k, %[1]v from tags order by 2 desc limit 3", a, where, op), "LIMIT on a compound SELECT whose rows can tie in the ORDER BY",
 			fmt.Sprintf("select k, %v from notes%v %v select k, %[1]v from tags order by 2 desc, 1 limit 3", a, where, op))
 	case 6:
-		return late("write one type for UNION", "select g from notes"+where+" union select h * 1.0 from tags", "values of several types in …",
-			"select cast(g as real) as g from notes"+where+" union select h * 1.0 from tags")
+		return late("write one type for UNION", "select g from notes"+where+" union select h + 0.5 from tags order by 1", "values of several types in …",
+			"select cast(g as real) as g from notes"+where+" union select h + 0.5 from tags order by 1")
 	case 7:
-		return late("write one type for ORDER BY", "select k, g from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1", "values of several types in …",
-			"select k, cast(g as real) as g from notes"+where+" union all select k, h * 1.0 from tags order by 2, 1")
+		return late("write one type for ORDER BY", "select k, g from notes"+where+" union all select k, h + 0.5 from tags order by 2, 1", "values of several types in …",
+			"select k, cast(g as real) + 0.5 as g from notes"+where+" union all select k, h + 0.5 from tags order by 2, 1")
 	case 8:
 		if r.IntN(2) == 0 {
 			const mixed, reals = "select case when h > 1 then g else 1.5 end as g from notes", "select case when h > 1 then cast(g as real) else 1.5 end as g from notes"

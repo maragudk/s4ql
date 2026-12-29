@@ -42,7 +42,7 @@ import (
 const (
 	t1      = "create table t1 (v1 int primary key) strict, without rowid"
 	insert1 = "insert into t1 (v1) values (1)"
-	select1 = "select * from t1"
+	select1 = "select * from t1 order by v1"
 )
 
 // readers is the number of queries that a test holds open at once, each on a connection of its
@@ -180,10 +180,7 @@ func values(t *testing.T, db querier, src string) []int64 {
 	return vs
 }
 
-// query db for the values of the one column of the rows of src, and give them in ascending order,
-// each as often as the rows have it: the rows as a multiset, since a query without ORDER BY gives
-// its rows forward or backward, as the engine draws it, and a test of the driver cannot fix the
-// direction. It fails no test, so that a goroutine that is not the test's can call it.
+// query db for the values of the one column of the rows of src, in the order of the rows. It fails no test, so that a goroutine that is not the test's can call it.
 func query(ctx context.Context, db querier, src string) ([]int64, error) {
 	rows, err := db.QueryContext(ctx, src)
 	if err != nil {
@@ -197,7 +194,6 @@ func query(ctx context.Context, db querier, src string) ([]int64, error) {
 		}
 		vs = append(vs, v)
 	}
-	slices.Sort(vs)
 	return vs, errors.Join(rows.Err(), rows.Close())
 }
 
@@ -410,7 +406,7 @@ func TestOpen(t *testing.T) {
 
 		db = w.serve(t, "b")
 		is.EqualSlice(t, []int64{-2, 1}, values(t, db, select1))
-		_, err := db.QueryContext(t.Context(), "select * from t2")
+		_, err := db.QueryContext(t.Context(), "select * from t2 order by v2")
 		is.Equal(t, "no such table: t2", failed(t, err).Error())
 	})
 
@@ -794,7 +790,7 @@ func TestOptions_TracerProvider(t *testing.T) {
 		execTraced(t, t.Context(), db, "insert into t (k, v, w) values (1, 'hunter2', ?)", "hunter2")
 
 		ctx, caller := spans.Provider.Tracer("test").Start(t.Context(), "caller")
-		rows, err := db.QueryContext(ctx, "select k from t where v = 'hunter2' and w = ?", "hunter2")
+		rows, err := db.QueryContext(ctx, "select k from t where v = 'hunter2' and w = ? order by k", "hunter2")
 		is.NotError(t, err)
 		var keys []int64
 		for rows.Next() {
@@ -809,7 +805,7 @@ func TestOptions_TracerProvider(t *testing.T) {
 
 		checkTrace(t, spans, open, caller, `
 caller internal
-  s4ql.statement client db.collection.name="t" db.operation.name="select" db.query.text="select k from t where v = ? and w = ?" db.system.name="s4ql"
+  s4ql.statement client db.collection.name="t" db.operation.name="select" db.query.text="select k from t where v = ? and w = ? order by k" db.system.name="s4ql"
 `)
 	})
 
@@ -1337,7 +1333,7 @@ func TestOpen_realBucket(t *testing.T) {
 			sqliteError(t, 19, 1555, "UNIQUE constraint failed: t1.v1", err)
 			_, err = db.ExecContext(t.Context(), t1)
 			sqliteError(t, 1, 1, "table t1 already exists", err)
-			_, err = db.QueryContext(t.Context(), "select * from t2")
+			_, err = db.QueryContext(t.Context(), "select * from t2 order by v2")
 			sqliteError(t, 1, 1, "no such table: t2", err)
 			_, err = db.ExecContext(t.Context(), "insert into t2 (k) values (8)")
 			sqliteError(t, 1, 1, "no such table: t2", err)

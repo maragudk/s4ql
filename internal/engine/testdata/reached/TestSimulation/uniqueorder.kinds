@@ -1,4 +1,5 @@
 # What the profile uniqueorder must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Orders by a unique set, of the profile uniqueorder: a third of what it reaches.
 # "reached: in: an order of a select that needs several unique indexes" and "uniqueorder: an order of a select that needs several unique
@@ -54,10 +55,8 @@
 51	uniqueorder: body merged
 95	uniqueorder: body streamed
 35	uniqueorder: compound of 2 arms
-6	uniqueorder: compound whose rows can come in several orders
 10	uniqueorder: compound with ORDER BY
 10	uniqueorder: compound with ORDER BY and LIMIT
-14	uniqueorder: compound with no ORDER BY
 31	uniqueorder: delete with in
 13	uniqueorder: delete with in that changes no row
 4	uniqueorder: delete with in that the rules refuse
@@ -132,7 +131,6 @@
 72	uniqueorder: row_number over a table
 9	uniqueorder: row_number over an inner join
 10	uniqueorder: rows that differ in the last column alone
-78	uniqueorder: rows without an ORDER BY
 72	uniqueorder: select by a key of one column
 56	uniqueorder: select by an index
 5	uniqueorder: select by an index and a range
@@ -147,7 +145,6 @@
 146	uniqueorder: selects in a chain: 2
 37	uniqueorder: sorted order with LIMIT
 # Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 12.
-4	uniqueorder: streamed body in a drawn direction
 10	uniqueorder: streamed body that is not run
 30	uniqueorder: streamed body with DISTINCT
 30	uniqueorder: streamed body with ORDER BY and LIMIT

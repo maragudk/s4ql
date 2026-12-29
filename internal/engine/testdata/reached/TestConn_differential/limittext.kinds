@@ -1,4 +1,5 @@
 # What the profile limittext must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Limits that the text decides, of the profile limittext: a third of what it reaches.
 10	reached: distinct: follows a refusal: distinct: add the rest of a key or a unique set to the order
@@ -11,8 +12,6 @@
 11	reached: distinct: refused: distinct: add the rest of a key or a unique set to the order
 3	reached: distinct: refused: distinct: compare with = in place of IN
 1	reached: distinct: refused: distinct: compare with = in place of a range
-1	reached: distinct: refused: distinct: compare with a value in place of a column
-1	reached: distinct: refused: distinct: list no REAL
 1	reached: distinct: refused: distinct: list what the order or a condition decides
 5	reached: distinct: refused: distinct: pin outside of an OR
 2	reached: in: follows a refusal: subquery of IN: add the rest of a key or a unique set to the order
@@ -144,7 +143,6 @@
 2	reached: limittext: refused: join: compare with = in place of IN
 1	reached: limittext: refused: join: compare with = in place of IS NULL
 1	reached: limittext: refused: join: compare with = in place of a range
-1	reached: limittext: refused: join: compare with a value in place of a column
 9	reached: limittext: refused: join: list no REAL
 1	reached: limittext: refused: join: list what the order or a condition decides
 2	reached: limittext: refused: join: pin in WHERE in place of the ON of a left join
@@ -166,11 +164,9 @@
 7	reached: limittext: refused: window: add the rest of a key or a unique set to the order
 1	reached: limittext: refused: window: compare with = in place of IN
 1	reached: limittext: refused: window: compare with = in place of a range
-1	reached: limittext: refused: window: compare with a value in place of a column
 3	reached: limittext: refused: window: pin outside of an OR
 1	reached: limittext: row that a correlated subquery leaves out
 39	reached: limittext: row_number over a table
-47	reached: limittext: rows without an ORDER BY
 17	reached: limittext: scalar subquery in the select list
 36	reached: limittext: select by 1 of 3 columns of the key
 9	reached: limittext: select by 2 of 3 columns of the key

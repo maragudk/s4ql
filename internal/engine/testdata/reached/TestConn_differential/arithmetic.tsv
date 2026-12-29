@@ -1,28 +1,28 @@
 # What arithmetic of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-3896	1298	compared with SQLite
+3887	1295	compared with SQLite
 34	11	delete attempt to write a readonly database
 3	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 1	=	excused: a literal longer than the length limit, checked against s4ql's rule
 302	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-109	=	excused: a value of another type than its column, checked against s4ql's rule
-17	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+104	=	excused: a value of another type than its column, checked against s4ql's rule
+25	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 2	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-348	=	excused: arithmetic refused by the rule of exact types
-136	=	excused: evaluation error that SQLite's result of its operator justifies
+333	=	excused: arithmetic refused by the rule of exact types
+140	=	excused: evaluation error that SQLite's result of its operator justifies
 2	=	excused: subquery that found a second row, which s4ql fails
-30	10	reached: LIMIT by an argument ok
+31	10	reached: LIMIT by an argument ok
 11	3	reached: LIMIT that cuts
-15	5	reached: ORDER BY that gives rows in a write transaction after a change of rows
-181	60	reached: WHERE run by every path on a table with an index
-41	13	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-29	9	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-4	1	reached: arithmetic: constant expression that serves a bound of an index
-19	6	reached: arithmetic: constant expression that serves a bound of the key
+23	7	reached: ORDER BY that gives rows in a write transaction after a change of rows
+182	60	reached: WHERE run by every path on a table with an index
+42	14	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+28	9	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+3	1	reached: arithmetic: constant expression that serves a bound of an index
+18	6	reached: arithmetic: constant expression that serves a bound of the key
 34	11	reached: arithmetic: constant expression that serves a get of one key
 4	1	reached: arithmetic: constant expression that serves the pins of an index
-70	23	reached: arithmetic: evaluation error in a write transaction
-29	9	reached: arithmetic: expression compared with a plain value, ok
-82	27	reached: arithmetic: expression compared with a subquery, ok
+73	24	reached: arithmetic: evaluation error in a write transaction
+30	10	reached: arithmetic: expression compared with a plain value, ok
+79	26	reached: arithmetic: expression compared with a subquery, ok
 27	9	reached: arithmetic: refused a plain value compared with an expression
 67	22	reached: arithmetic: refused a subquery compared with an expression
 12	4	reached: arithmetic: refused an expression of type integer for a REAL column
@@ -30,8 +30,8 @@
 10	3	reached: arithmetic: refused an expression of type null for a TEXT or BLOB column
 12	4	reached: arithmetic: s4ql: division by zero in SET
 4	1	reached: arithmetic: s4ql: division by zero in SET of an expression with a column
-45	15	reached: arithmetic: s4ql: division by zero in WHERE
-32	10	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+46	15	reached: arithmetic: s4ql: division by zero in WHERE
+33	11	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
 13	4	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
 16	5	reached: arithmetic: s4ql: integer overflow in SET
 7	2	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
@@ -39,20 +39,20 @@
 26	8	reached: arithmetic: s4ql: integer overflow in WHERE
 8	2	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
 18	6	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
-28	9	reached: arithmetic: s4ql: real result that is not finite in WHERE
-20	6	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
+30	10	reached: arithmetic: s4ql: real result that is not finite in WHERE
+22	7	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
 8	2	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
-42	14	reached: arithmetic: select with LIMIT that failed on a row
-129	43	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+46	15	reached: arithmetic: select with LIMIT that failed on a row
+138	46	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 8	2	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
-71	23	reached: arithmetic: table read back after an evaluation error in a write transaction
+74	24	reached: arithmetic: table read back after an evaluation error in a write transaction
 3	1	reached: arithmetic: update that computes its key from its row that changed rows
 10	3	reached: arithmetic: update that copies another column alone that changed rows
 33	11	reached: arithmetic: update that sets a column from itself that changed rows
 18	6	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
 1048	349	reached: changed both ways
 301	100	reached: changed both ways in a read-only transaction
-25	8	reached: chosen every row, sorted
+27	9	reached: chosen every row, sorted
 49	16	reached: commit of a transaction whose statement with RETURNING gave rows
 66	22	reached: commit of a transaction whose update or delete changed rows
 54	18	reached: commit of a transaction with a create index or a drop index
@@ -66,15 +66,17 @@
 2	-	reached: delete with a subquery ok in a write transaction
 1	-	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
 4	1	reached: drop index attempt to write a readonly database
-26	8	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+27	9	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
 274	91	reached: exact write errors: an update or a delete judged by the rules of order
 63	21	reached: exact write errors: the first failure by the rules of order, due and given
 52	17	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 72	24	reached: insert with RETURNING through Query ok in a write transaction
-163	54	reached: path that delivers the order
-449	149	reached: path that sorts
-868	289	reached: read both ways
-250	83	reached: read both ways in a read-only transaction
+17	5	reached: order: open: SELECT of more than one row without ORDER BY
+8	2	reached: order: random: ok
+697	232	reached: path that delivers the order
+1102	367	reached: path that sorts
+850	283	reached: read both ways
+245	81	reached: read both ways in a read-only transaction
 2	-	reached: returning: delete that returns a row
 3	1	reached: returning: delete that returns no row
 3	1	reached: returning: delete that returns several rows
@@ -83,24 +85,22 @@
 22	7	reached: roll back of a transaction whose statement with RETURNING gave rows
 24	8	reached: roll back of a transaction whose update or delete changed rows
 31	10	reached: roll back of a transaction with a create index or a drop index
-15	5	reached: roll back of a transaction with an evaluation error
-241	80	reached: select read by the access that the model chooses
+16	5	reached: roll back of a transaction with an evaluation error
+236	78	reached: select read by the access that the model chooses
 7	2	reached: select with a subquery ok in a read-only transaction
 10	3	reached: select with a subquery ok in a write transaction
 3	1	reached: select with a value on the left ok, no row found in a read-only transaction
 2	-	reached: select with a value on the left ok, no row found in a write transaction
-243	81	reached: select with arithmetic read by the access that the model chooses
-4	1	reached: select without ORDER BY whose rows came in the order of the key of its access
-8	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+241	80	reached: select with arithmetic read by the access that the model chooses
 51	17	reached: statement that succeeded in a write transaction after an evaluation error in it
 2	-	reached: subquery that gave ErrSubqueryRows
-88	29	reached: subquery whose value was NULL
+85	28	reached: subquery whose value was NULL
 38	12	reached: subquery whose value was that of its one row
 1	-	reached: update with RETURNING of the key that moves a row to another key
 22	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 17	5	reached: update with RETURNING through Query ok in a write transaction
-3	1	reached: update with RETURNING whose rows came in the order of the key
-4	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
+4	1	reached: update with RETURNING whose rows came in the order of the key
+3	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
 6	2	reached: update with a subquery attempt to write a readonly database in a read-only transaction
 5	1	reached: update with a subquery ok in a write transaction
 2	-	reached: update with a value on the left attempt to write a readonly database in a read-only transaction

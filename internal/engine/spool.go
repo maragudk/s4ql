@@ -37,15 +37,13 @@ func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64) source {
 		// The planted bug descAscends takes descending keys ascending.
 		dirs[i] = k.descending && !b.how.bugs.descAscends
 	}
-	// A primary scan already arrives in the drawn tie order. A secondary
+	// A primary scan already arrives in the order of the key. A secondary
 	// scan can visit equal keys in a different order. Keep that visit
-	// order for errors and random draws, breaking ties only in the spool.
+	// order for errors and calls of randomblob, and break ties only in the spool.
 	// Under LIMIT the explicit order is total.
-	if n == 0 && (s.access.index != "" || b.how.bugs.tiesForward) {
+	if n == 0 && s.access.index != "" {
 		for _, pos := range s.table.GetPrimaryKey() {
-			keys = append(keys, sortKey{position: int(pos)})
-			// The planted bug tiesForward always breaks ties forward.
-			dirs = append(dirs, b.how.backward && !b.how.bugs.tiesForward)
+			keys, dirs = append(keys, sortKey{position: int(pos)}), append(dirs, false)
 		}
 	}
 	// The planted bug keeps arrival order even for unequal keys.
@@ -321,8 +319,8 @@ func (r *resultList) orderNames(of map[string]int, outer *s4qlpb.CreateTable, su
 	return names.all(e)
 }
 
-// spoolGroups reads each group forward. Only the final tie-breakers turn
-// with the draw, in the physical key's directions for a delivered order.
+// spoolGroups sorts the groups, and those that tie by the other grouping terms, in the physical key's directions for a
+// delivered order.
 func (b build) spoolGroups(src source, s *scan, limited bool, n int64) source {
 	r := b.list
 	r.keyed = make([]bool, len(r.items))
@@ -330,7 +328,7 @@ func (b build) spoolGroups(src source, s *scan, limited bool, n int64) source {
 		// The planted bugs change explicit terms independently of
 		// the tie-breakers supplied below.
 		switch {
-		case r.bugs.groupRankReverse && k.group == 0, r.bugs.groupRankDraw && b.how.backward:
+		case r.bugs.groupRankReverse && k.group == 0:
 			r.keys[i].descending = !k.descending
 		case r.bugs.groupRankSecond && i == 1:
 			r.keys[i].descending = false
@@ -344,11 +342,7 @@ func (b build) spoolGroups(src source, s *scan, limited bool, n int64) source {
 	explicit := len(r.keys)
 	for i := b.order.explicit; i < len(b.order.columns); i++ {
 		col := b.order.columns[i]
-		// The planted bug ignores a backward draw on ties.
-		desc := b.how.backward && !r.bugs.groupRankTies
-		if i < len(s.access.groupKey) {
-			desc = desc != s.access.groupKey[i].Descending
-		}
+		desc := i < len(s.access.groupKey) && s.access.groupKey[i].Descending
 		r.keys = append(r.keys, groupKey{position: len(r.aggTerms) + slices.Index(r.group, col.Position), descending: desc})
 	}
 	return &spooledGroups{source: src, list: r, engine: b.how.e, usage: b.how.usage, explicit: explicit, limit: b.limit, limited: limited, n: n}
@@ -860,7 +854,7 @@ func (b build) groupedRows(src source) *aggregate {
 		g.usage = &core.SpoolUsage{}
 	}
 	g.order = b.order.columns
-	turned := b.how.settled && !b.how.backward && b.order.explicit == 0
+	turned := b.order.explicit == 0
 	if turned {
 		g.order = g.groups.of(g.order)
 	}
@@ -868,8 +862,7 @@ func (b build) groupedRows(src source) *aggregate {
 	for i, c := range g.order {
 		desc := c.Descending
 		if i >= b.order.explicit && !r.spooling() && !turned {
-			// The planted bug leaves omitted keys ascending.
-			desc = b.how.backward && !r.bugs.groupInputForward
+			desc = false
 		}
 		g.dirs[i] = desc
 	}

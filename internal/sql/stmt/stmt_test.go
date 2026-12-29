@@ -3414,6 +3414,9 @@ func checkSelect(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Se
 		d.must(fmt.Sprintf("insert into %v (v) values (7)", quote("other_"+s.Table.Value)))
 		is.Equal(t, d.parameters(sql), s.Parameters(), sql)
 		names, rows := d.query(sql)
+		if s.Random {
+			slices.SortFunc(rows, slices.Compare[[]string])
+		}
 		return fmt.Sprint(names, rows)
 	}
 	got := read(src)

@@ -1,40 +1,41 @@
 # What crossed of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-434	144	begin ok
-2	-	beside a write transaction: select ok with rows
-337	112	call begin
+430	143	begin ok
+3	1	beside a write transaction: select ok with rows
+329	109	call begin
 11	3	call begin in a transaction
 9	3	call begin read-only in a transaction
-2349	783	call exec
-228	76	call exec with arguments
-1007	335	call prepare, exec
-502	167	call prepare, exec several times
-50	16	call prepare, exec several times with arguments
-109	36	call prepare, exec with arguments
-419	139	call prepare, query
+2353	784	call exec
+229	76	call exec with arguments
+1000	333	call prepare, exec
+505	168	call prepare, exec several times
+52	17	call prepare, exec several times with arguments
+105	35	call prepare, exec with arguments
+420	140	call prepare, query
 226	75	call prepare, query with arguments
-865	288	call query
-454	151	call query row
-245	81	call query row with arguments
-493	164	call query with arguments
-5582	1860	compared with SQLite
+855	285	call query
+461	153	call query row
+249	83	call query row with arguments
+484	161	call query with arguments
+5394	1798	compared with SQLite
 6	2	createindex attempt to write a readonly database
 24	8	createindex no such table
 273	91	createindex ok
-889	296	createtable ok
+883	294	createtable ok
 96	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 19	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+176	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 13	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-60	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-296	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-14	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-276	92	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+49	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+290	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+13	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+258	86	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 63	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 3	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 250	83	insert no such table
-2362	787	insert ok
-674	224	other not supported
+2369	789	insert ok
+672	224	other not supported
 161	53	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-1627	542	reached: NULL literal into a column that takes NULL ok
+1642	547	reached: NULL literal into a column that takes NULL ok
 4	1	reached: create index if not exists attempt to write a readonly database
 132	44	reached: create index if not exists did its work
 95	31	reached: create index if not exists did nothing: an index of the name exists
@@ -47,66 +48,69 @@
 11	3	reached: crossed: aggregate: refused
 12	4	reached: crossed: aggregate: s4ql: division by zero
 10	3	reached: crossed: aggregate: s4ql: integer overflow
-173	57	reached: crossed: body: ran
+116	38	reached: crossed: body: ran
 36	12	reached: crossed: body: refused
-12	4	reached: crossed: body: s4ql: division by zero
-14	4	reached: crossed: body: s4ql: integer overflow
+11	3	reached: crossed: body: s4ql: division by zero
+15	5	reached: crossed: body: s4ql: integer overflow
 118	39	reached: crossed: delete: ran
-18	6	reached: crossed: delete: refused in a read-only transaction
-59	19	reached: crossed: distinct: ran
+19	6	reached: crossed: delete: refused in a read-only transaction
+51	17	reached: crossed: distinct: ran
 10	3	reached: crossed: distinct: refused
-14	4	reached: crossed: distinct: s4ql: division by zero
-12	4	reached: crossed: distinct: s4ql: integer overflow
-5	1	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
-91	30	reached: crossed: groups: ran
+11	3	reached: crossed: distinct: s4ql: division by zero
+9	3	reached: crossed: distinct: s4ql: integer overflow
+4	1	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+78	26	reached: crossed: groups: ran
 8	2	reached: crossed: groups: refused
-30	10	reached: crossed: groups: s4ql: division by zero
+27	9	reached: crossed: groups: s4ql: division by zero
 8	2	reached: crossed: groups: s4ql: integer overflow
-136	45	reached: crossed: join of a union all: ran
-130	43	reached: crossed: join of a union all: refused
-35	11	reached: crossed: join of bodies: 1/1: integer overflow
-132	44	reached: crossed: join of bodies: ran
-61	20	reached: crossed: join of bodies: refused
-21	7	reached: crossed: join of bodies: s4ql: division by zero
+65	21	reached: crossed: join of a union all: ran
+132	44	reached: crossed: join of a union all: refused
+31	10	reached: crossed: join of bodies: 1/1: integer overflow
+127	42	reached: crossed: join of bodies: ran
+54	18	reached: crossed: join of bodies: refused
+24	8	reached: crossed: join of bodies: s4ql: division by zero
 36	12	reached: crossed: join: ran
 5	1	reached: crossed: join: refused
-11	3	reached: crossed: join: s4ql: division by zero
+10	3	reached: crossed: join: s4ql: division by zero
 39	13	reached: crossed: left join: ran
-7	2	reached: crossed: left join: s4ql: division by zero
-14	4	reached: crossed: select: 1/1: ESCAPE expression must be a single character
-113	37	reached: crossed: select: ran
+5	1	reached: crossed: left join: s4ql: division by zero
+13	4	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+107	35	reached: crossed: select: ran
 14	4	reached: crossed: select: refused
-24	8	reached: crossed: select: s4ql: division by zero
-9	3	reached: crossed: select: s4ql: integer overflow
-8	2	reached: crossed: select: s4ql: real result that is not finite
-13	4	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
-132	44	reached: crossed: subquery: ran
-11	3	reached: crossed: subquery: refused
-24	8	reached: crossed: subquery: s4ql: division by zero
+22	7	reached: crossed: select: s4ql: division by zero
+8	2	reached: crossed: select: s4ql: integer overflow
+7	2	reached: crossed: select: s4ql: real result that is not finite
+12	4	reached: crossed: subquery: 1/1: ESCAPE expression must be a single character
+128	42	reached: crossed: subquery: ran
+10	3	reached: crossed: subquery: refused
+21	7	reached: crossed: subquery: s4ql: division by zero
 3	1	reached: crossed: subquery: s4ql: integer overflow
 247	82	reached: crossed: update: ran
-21	7	reached: crossed: update: refused in a read-only transaction
+24	8	reached: crossed: update: refused in a read-only transaction
 9	3	reached: crossed: window: 1/1: ESCAPE expression must be a single character
-96	32	reached: crossed: window: ran
+89	29	reached: crossed: window: ran
 8	2	reached: crossed: window: refused
-16	5	reached: crossed: window: s4ql: division by zero
-8	2	reached: crossed: window: s4ql: integer overflow
+15	5	reached: crossed: window: s4ql: division by zero
+6	2	reached: crossed: window: s4ql: integer overflow
 4	1	reached: crossed: window: s4ql: real result that is not finite
 221	73	reached: insert into INT attempt to write a readonly database
-2149	716	reached: insert into INT ok
+2156	718	reached: insert into INT ok
 221	73	reached: insert without a list attempt to write a readonly database
-2149	716	reached: insert without a list ok
+2156	718	reached: insert without a list ok
 331	110	reached: listed: SQLite's error when it prepares the text
-85	28	reached: listed: a prepared statement run again
-247	82	reached: listed: in a read-only transaction
-538	179	reached: listed: in a write transaction
-720	240	reached: literal blob
+84	28	reached: listed: a prepared statement run again
+242	80	reached: listed: in a read-only transaction
+506	168	reached: listed: in a write transaction
+719	239	reached: literal blob
 337	112	reached: literal empty blob
 224	74	reached: literal empty text
-5855	1951	reached: literal integer
-1563	521	reached: literal null
+5851	1950	reached: literal integer
+1562	520	reached: literal null
 1632	544	reached: literal real
 1393	464	reached: literal text
+106	35	reached: order: open: SELECT of more than one row without ORDER BY
+11	3	reached: order: open: SELECT with an ORDER BY that can tie
+30	10	reached: order: random: ok
 48	16	reached: rows: do nothing: fails
 213	71	reached: rows: do nothing: ok
 5	1	reached: rows: insert: attempt to write a readonly database
@@ -119,54 +123,54 @@
 71	23	reached: rows: through prepare, exec several times: ok
 16	5	reached: rows: through prepare, exec: fails
 43	14	reached: rows: through prepare, exec: ok
-348	116	reached: table read back after an update or a delete
-426	142	reached: upsert do nothing on a conflict ok
+353	117	reached: table read back after an update or a delete
+425	141	reached: upsert do nothing on a conflict ok
 1299	433	reached: upsert do nothing without a conflict ok
 187	62	reached: upsert in a read-only transaction attempt to write a readonly database
-424	141	reached: upsert prepared and run again ok
-141	47	read-only transaction begin ok
-39	13	read-only transaction commit ok on a pinned connection
-54	18	read-only transaction commit ok through the pool
-30	10	read-only transaction rollback ok on a pinned connection
-18	6	read-only transaction rollback ok through the pool
+432	144	reached: upsert prepared and run again ok
+144	48	read-only transaction begin ok
+41	13	read-only transaction commit ok on a pinned connection
+55	18	read-only transaction commit ok through the pool
+29	9	read-only transaction rollback ok on a pinned connection
+19	6	read-only transaction rollback ok through the pool
 49	16	read-only transaction: call prepare outside, exec in the transaction
-21	7	read-only transaction: call prepare outside, query in the transaction
+20	6	read-only transaction: call prepare outside, query in the transaction
 7	2	read-only transaction: call prepare, exec several times with arguments
 36	12	read-only transaction: createtable attempt to write a readonly database
 226	75	read-only transaction: insert attempt to write a readonly database
 39	13	read-only transaction: insert no such table
-31	10	read-only transaction: rows left open
-17	5	read-only transaction: select ok with rows
-18	6	select no rows
+27	9	read-only transaction: rows left open
+14	4	read-only transaction: select ok with rows
+15	5	select no rows
 186	62	select no such table
-446	148	select ok
-275	91	select ok with rows
-293	97	write transaction begin ok
-62	20	write transaction commit ok after a create table
-100	33	write transaction commit ok after a failed call
+356	118	select ok
+227	75	select ok with rows
+286	95	write transaction begin ok
+64	21	write transaction commit ok after a create table
+104	34	write transaction commit ok after a failed call
 79	26	write transaction commit ok after an insert
-92	30	write transaction commit ok on a pinned connection
-109	36	write transaction commit ok through the pool
-8	2	write transaction commit ok while rows are open
-17	5	write transaction rollback ok after a create table
-40	13	write transaction rollback ok after a failed call
-30	10	write transaction rollback ok after an insert
-47	15	write transaction rollback ok on a pinned connection
-45	15	write transaction rollback ok through the pool
-15	5	write transaction rollback ok while rows are open
-55	18	write transaction: call exec with arguments
+90	30	write transaction commit ok on a pinned connection
+111	37	write transaction commit ok through the pool
+5	1	write transaction commit ok while rows are open
+16	5	write transaction rollback ok after a create table
+37	12	write transaction rollback ok after a failed call
+28	9	write transaction rollback ok after an insert
+46	15	write transaction rollback ok on a pinned connection
+39	13	write transaction rollback ok through the pool
+12	4	write transaction rollback ok while rows are open
+54	18	write transaction: call exec with arguments
 13	4	write transaction: call prepare outside, exec in the transaction with arguments
 29	9	write transaction: call prepare outside, query in the transaction with arguments
 16	5	write transaction: call prepare, exec several times with arguments
-20	6	write transaction: call prepare, exec with arguments
-26	8	write transaction: call prepare, query with arguments
-26	8	write transaction: call query beside the transaction
-24	8	write transaction: call query row with arguments
-32	10	write transaction: call query with arguments
-285	95	write transaction: call query, rows left open
-136	45	write transaction: createtable ok
+19	6	write transaction: call prepare, exec with arguments
+27	9	write transaction: call prepare, query with arguments
+27	9	write transaction: call query beside the transaction
+26	8	write transaction: call query row with arguments
+30	10	write transaction: call query with arguments
+294	98	write transaction: call query, rows left open
+134	44	write transaction: createtable ok
 80	26	write transaction: insert no such table
-538	179	write transaction: insert ok
-83	27	write transaction: rows left open
-20	6	write transaction: select ok with rows after a write of the transaction
-21	7	write transaction: select while rows are open
+525	175	write transaction: insert ok
+69	23	write transaction: rows left open
+17	5	write transaction: select ok with rows after a write of the transaction
+16	5	write transaction: select while rows are open

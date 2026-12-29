@@ -1,20 +1,32 @@
 # What returningexprs of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-3609	1203	compared with SQLite
+3594	1198	compared with SQLite
 148	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 154	51	insert with a parameter UNIQUE constraint failed
 281	93	insert with a parameter ok
 17	5	reached: = on the key ok
-28	9	reached: > on another column ok
+27	9	reached: > on another column ok
 3	1	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 6	2	reached: NULL literal into a column that takes NULL ok
-13	4	reached: WHERE run by a sample of its paths
-45	15	reached: WHERE run by every path
-28	9	reached: WHERE run by every path on a table with an index
+69	23	reached: ORDER BY ascending ok
+38	12	reached: ORDER BY descending ok
+107	35	reached: ORDER BY of 1 columns ok
+7	2	reached: ORDER BY of a column of type BLOB ok
+112	37	reached: ORDER BY of a column of type INT ok
+7	2	reached: ORDER BY of a column of type REAL ok
+44	14	reached: ORDER BY of a column of type TEXT ok
+28	9	reached: ORDER BY of a column that takes NULL ok
+7	2	reached: ORDER BY of mixed directions ok
+5	1	reached: ORDER BY over rows with NULL in its columns
+131	43	reached: ORDER BY run by every path
+87	29	reached: ORDER BY without WHERE ok
+27	9	reached: WHERE run by a sample of its paths
+44	14	reached: WHERE run by every path
+27	9	reached: WHERE run by every path on a table with an index
 1	-	reached: WHERE that gives every row of a table with rows
 3	1	reached: WHERE that gives no row of a table with rows
-41	13	reached: WHERE that gives some rows of a table
+40	13	reached: WHERE that gives some rows of a table
 17	5	reached: WHERE that reads a get of one key ok
-28	9	reached: WHERE that reads a scan of every row ok
+27	9	reached: WHERE that reads a scan of every row ok
 22	7	reached: aggregates: max(x) integer
 16	5	reached: aggregates: max(x) with NULL left out
 5	1	reached: aggregates: min/max tie at winner
@@ -24,8 +36,11 @@
 15	5	reached: argument int64
 3	1	reached: argument string
 17	5	reached: chosen a get
-15	5	reached: chosen an index with 0 pinned and a range
-28	9	reached: comparison with literal integer ok
+1	-	reached: chosen every row of a table of several indexes, sorted
+13	4	reached: chosen every row, delivered backward
+33	11	reached: chosen every row, delivered forward
+6	2	reached: chosen every row, sorted
+27	9	reached: comparison with literal integer ok
 17	5	reached: comparison with literal text ok
 38	12	reached: count(*): by full table scan
 38	12	reached: count(*): ok without alias
@@ -76,16 +91,20 @@
 9	3	reached: literal real
 2	-	reached: literal real -0.0
 22	7	reached: literal text
-93	31	reached: path backward
-87	29	reached: path forward
-53	17	reached: path of an index of a descending column
-15	5	reached: path of an index with 0 pinned
-49	16	reached: path of an index with 0 pinned and a range
-82	27	reached: path of every row
-34	11	reached: path of the primary key with 1 pinned
-24	8	reached: path with a range on a descending column
-47	15	reached: plan of the cache checked
-45	15	reached: read both ways
+10	3	reached: order: open: SELECT of more than one row without ORDER BY
+5	1	reached: order: random: ok
+230	76	reached: path backward
+278	92	reached: path forward
+157	52	reached: path of an index of a descending column
+154	51	reached: path of an index with 0 pinned
+44	14	reached: path of an index with 0 pinned and a range
+293	97	reached: path of every row
+17	5	reached: path of the primary key with 1 pinned
+114	38	reached: path that delivers the order
+394	131	reached: path that sorts
+22	7	reached: path with a range on a descending column
+160	53	reached: plan of the cache checked
+44	14	reached: read both ways
 102	34	reached: replay of indexes into an empty cache
 90	30	reached: restart with indexes in the cache
 201	67	reached: returning: * beside other result columns
@@ -193,11 +212,9 @@
 4	1	reached: rows: insert: fails on the first row
 4	1	reached: rows: insert: fails on the first row: UNIQUE constraint failed
 166	55	reached: rows: insert: ok
-82	27	reached: select * with NULL ok
-45	15	reached: select of names ok
-222	74	reached: select read by the access that the model chooses
-62	20	reached: select without ORDER BY whose rows came in the order of the key of its access
-59	19	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+71	23	reached: select * with NULL ok
+44	14	reached: select of names ok
+207	69	reached: select read by the access that the model chooses
 64	21	reached: time: date in DEFAULT
 75	25	reached: time: datetime in DEFAULT
 22	7	reached: time: datetime in SET

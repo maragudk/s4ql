@@ -456,7 +456,7 @@ func (in *columnsInput) take(n int) []byte {
 // bits 4 and 5 spell it. Bits 4 and 5 of the op give the number of conditions of its WHERE, zero to
 // three, each by a byte for the column as for a name of the list, a byte for one of the eight
 // operators of slice 7 in one of its spellings, and for a comparison a value of the type of the column,
-// or of the key for x.
+// or of the key for x. Its order is that of the key, descending with bit 7 of the op.
 func columnsCalls(data []byte) []stmttest.Call {
 	in := columnsInput(data)
 	n := 2 + int(in.next())%3
@@ -498,7 +498,7 @@ func columnsCalls(data []byte) []stmttest.Call {
 		}
 		calls = append(calls, columnsSelect(s, &in, op))
 	}
-	return append(calls, stmttest.Call{Src: "select * from t", Query: true, Supported: true})
+	return append(calls, stmttest.Call{Src: "select * from t order by " + s.names[s.key], Query: true, Supported: true})
 }
 
 // columnsName of the column j of the shape s, or x for j outside it, spelt by the bits 0 and 1 of
@@ -636,6 +636,10 @@ func columnsSelect(s columnsShape, in *columnsInput, op byte) stmttest.Call {
 	}
 	if len(conditions) > 0 {
 		c.Src += " where " + strings.Join(conditions, " and ")
+	}
+	c.Src += " order by " + s.names[s.key]
+	if op>>7 != 0 {
+		c.Src += " desc"
 	}
 	return c
 }

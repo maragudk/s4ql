@@ -1,58 +1,60 @@
 # What hammer/exists of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 15	5	NULL values in the log
-471	157	SQLite's error
-140	46	commits
-26	8	commits of more than one statement
-26	8	commits with a parameter
-182	60	committed writes
-26	8	create index: 1/1: index … already exists
+474	158	SQLite's error
+133	44	commits
+20	6	commits of more than one statement
+27	9	commits with a parameter
+172	57	committed writes
+29	9	create index: 1/1: index … already exists
 2	-	create index: 1/1: no such column: …
-46	15	create index: 1/1: no such table: …
-92	30	create index: 1/1: there is already a table named …
+48	16	create index: 1/1: no such table: …
+90	30	create index: 1/1: there is already a table named …
 6	2	create index: 8/8: attempt to write a readonly database
-62	20	create index: ok
-38	12	drop index: 1/1: no such index: …
-2	-	drop index: 8/8: attempt to write a readonly database
-65	21	drop index: ok
-35	11	failed: no lease
-101	33	failed: timeout
-6	2	fault: conflict
-2	-	fault: cut-off
+60	20	create index: ok
+39	13	drop index: 1/1: no such index: …
+1	-	drop index: 8/8: attempt to write a readonly database
+70	23	drop index: ok
+38	12	failed: no lease
+96	32	failed: timeout
+7	2	fault: conflict
+4	1	fault: cut-off
 6	2	fault: lost request
-6	2	fault: lost response
-12	4	fault: no answer
-1	-	fault: outage
+7	2	fault: lost response
+17	5	fault: no answer
 11	3	fault: slow way
 2	-	fault: write applied after its caller gave up
 30	10	fault: write stuck in the network
 1	-	indexes dropped while the rows of a query that read by them were open
 6	=	integrity checks after the replay
 6	=	integrity checks at the end
+9	3	order: open: SELECT of more than one row without ORDER BY
 27	9	query not read to its end
-50	16	read-only transactions
-25	8	refused for the type
-2	-	replays of a log with an index
-30	10	rows of several columns
+52	17	read-only transactions
+34	11	refused for the type
+3	1	replays of a log with an index
+26	8	rows of several columns
 1	-	selects read by an index
-16	5	selects with WHERE in a transaction compared with SQLite
+2	-	selects with ORDER BY that gave rows
+12	4	selects with ORDER BY with SQLite's error
+11	3	selects with WHERE in a transaction compared with SQLite
 6	2	selects with WHERE of their own compared with SQLite
 1	-	selects with WHERE of their own compared with SQLite, read by an index
-25	8	skipped
-582	194	statements in a transaction
-197	65	statements of IF NOT EXISTS or IF EXISTS that did nothing
-79	26	statements of IF NOT EXISTS or IF EXISTS that did their work
-86	28	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-99	33	statements that do nothing in a transaction, compared with SQLite
-98	32	statements that do nothing, compared with SQLite
-489	163	succeeded
-94	31	transactions committed
-5	1	transactions not committed
+34	11	skipped
+575	191	statements in a transaction
+198	66	statements of IF NOT EXISTS or IF EXISTS that did nothing
+76	25	statements of IF NOT EXISTS or IF EXISTS that did their work
+89	29	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+101	33	statements that do nothing in a transaction, compared with SQLite
+97	32	statements that do nothing, compared with SQLite
+475	158	succeeded
+91	30	transactions committed
+6	2	transactions not committed
 46	15	transactions rolled back
 2	-	transactions unknown
 5	1	unknown
-63	21	updates and deletes
-14	4	updates and deletes in a transaction whose count of changes is compared with SQLite
-2	-	updates and deletes of their own whose count of changes is compared with SQLite
-8	2	updates and deletes that change no row, compared with SQLite
+62	20	updates and deletes
+13	4	updates and deletes in a transaction whose count of changes is compared with SQLite
+1	-	updates and deletes of their own whose count of changes is compared with SQLite
+11	3	updates and deletes that change no row, compared with SQLite
 3	1	updates and deletes that succeeded and changed rows
-26	8	updates and deletes with SQLite's error
+24	8	updates and deletes with SQLite's error

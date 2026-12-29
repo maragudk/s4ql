@@ -111,31 +111,6 @@ func TestEngine_or(t *testing.T) {
 		}
 	})
 
-	t.Run("should give the rows of a query without ORDER BY in the order of its access in either direction", func(t *testing.T) {
-		d := newDuo(t, 0, orSetUp...)
-		for _, c := range []struct{ where, order string }{
-			{"a = 10 or n = 2", "k"},
-			{"n > 0 and (a = 10 or a is null)", "n, k"},
-			{"n = 1 and (a = 10 or a = 20)", "k"},
-			{"k > 1 and (a = 10 or a is null)", "k"},
-		} {
-			seen := map[string]bool{}
-			for seed := range uint64(8) {
-				d.i.e.SetSeed(seed)
-				q := "select k from t where " + c.where
-				got := d.i.query(q)
-				is.Equal(t, "", got.err, q)
-				seen[strings.Join(got.rows, " ")] = true
-			}
-			want := map[string]bool{}
-			for _, desc := range []string{"", " desc"} {
-				order := strings.ReplaceAll(c.order, ",", desc+",") + desc
-				want[strings.Join(d.o.run(t, "select k from t where "+c.where+" order by "+order).rows, " ")] = true
-			}
-			is.Equal(t, fmt.Sprint(want), fmt.Sprint(seen), c.where)
-		}
-	})
-
 	t.Run("should choose the access by the conditions outside the OR alone, and read the whole table without one", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
@@ -162,7 +137,7 @@ func TestEngine_or(t *testing.T) {
 			{"1 = 2 or 2 = 2", "full_scan reads 6 gives 1 2 3 4 5 6"},
 			{"1 = 2 or k = 1", "full_scan reads 6 gives 1"},
 		} {
-			src := "select k from t where " + c.where
+			src := "select k from t where " + c.where + " order by k"
 			got := i.query(src)
 			is.Equal(t, "", got.err, src)
 			e, _ := h.last(t)
@@ -170,7 +145,7 @@ func TestEngine_or(t *testing.T) {
 			if e[engine.AttrIndex] != "" {
 				access += " " + e[engine.AttrIndex]
 			}
-			is.Equal(t, c.want, fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(slices.Sorted(slices.Values(got.rows)), " ")), src)
+			is.Equal(t, c.want, fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(got.rows, " ")), src)
 		}
 	})
 
@@ -206,7 +181,7 @@ func TestEngine_or(t *testing.T) {
 			{"1 = 2 and (n = 5 or 1 + 9223372036854775807 = 1)", ""},
 			{"n = 9 and (n = 5 or 1 + 9223372036854775807 = 1)", ""},
 		} {
-			src := "select k from t where " + c.where
+			src := "select k from t where " + c.where + " order by k"
 			got := d.i.query(src)
 			if c.want == "" {
 				is.Equal(t, "", got.err, src+": "+got.message)
@@ -216,9 +191,9 @@ func TestEngine_or(t *testing.T) {
 			is.Equal(t, fmt.Sprintf(c.want, strings.Index(src, "1 + 9223372036854775807")), got.message, src)
 		}
 		// No row of an empty table reaches a side, but an OR between values is tested without one.
-		is.Equal(t, "", d.i.query("select k from e where k = 1 or 1 + 9223372036854775807 = 1").err)
-		is.Equal(t, "", d.i.query("select k from e where k = 1 or k = (select a from u)").err)
-		is.Equal(t, evaluationError, d.i.query("select k from e where 1 = 2 or 1 + 9223372036854775807 = 1").err)
+		is.Equal(t, "", d.i.query("select k from e where k = 1 or 1 + 9223372036854775807 = 1 order by k").err)
+		is.Equal(t, "", d.i.query("select k from e where k = 1 or k = (select a from u) order by k").err)
+		is.Equal(t, evaluationError, d.i.query("select k from e where 1 = 2 or 1 + 9223372036854775807 = 1 order by k").err)
 		// Nor is it with LIMIT 0.
 		is.Equal(t, "", d.i.query("select k from t where 1 = 2 or 1 + 9223372036854775807 = 1 order by k limit 0").err)
 	})
@@ -306,7 +281,7 @@ func TestEngine_or(t *testing.T) {
 			// The third row of t reaches the subquery, whose second row fails it.
 			{"n = 1 or a = (select a from u) order by k", "failed, reads 5 of which 2, access full_scan"},
 		} {
-			src := "select k from t where " + c.where
+			src := withOrder("select k from t where "+c.where, "k")
 			got := i.query(src)
 			outcome := fmt.Sprint(len(got.rows), " rows")
 			if got.err != "" {
@@ -326,13 +301,13 @@ func TestEngine_orEvent(t *testing.T) {
 		is.Equal(t, "", i.exec(src).err, src)
 	}
 	for _, c := range []struct{ src, want string }{
-		{"select k from t where a = 10 and n = 1", ""},
-		{"select k from t where a = 10 or n = 1", "1"},
-		{"select k from t where a = 10 or n = 1 or s = 'x'", "1"},
-		{"select k from t where (a = 10 or n = 1) and (a = 20 or n = 1 and (s = 'x' or k = 1))", "3"},
+		{"select k from t where a = 10 and n = 1 order by k", ""},
+		{"select k from t where a = 10 or n = 1 order by k", "1"},
+		{"select k from t where a = 10 or n = 1 or s = 'x' order by k", "1"},
+		{"select k from t where (a = 10 or n = 1) and (a = 20 or n = 1 and (s = 'x' or k = 1)) order by k", "3"},
 		{"select k from t where k = (select k from u where a = 10 or s = 'x' limit 1)", "1"},
-		{"select n from t where a = 10 or n = 1 group by n having count(*) > 1 or 6 / (n + 1) = 3 and (n = 1 or n = 2)", "3"},
-		{"select t.k from t left join u on u.k = t.k and (t.a = 10 or u.a = 10) where t.n = 1 or u.k is null", "2"},
+		{"select n from t where a = 10 or n = 1 group by n having count(*) > 1 or 6 / (n + 1) = 3 and (n = 1 or n = 2) order by n", "3"},
+		{"select t.k from t left join u on u.k = t.k and (t.a = 10 or u.a = 10) where t.n = 1 or u.k is null order by t.k", "2"},
 		{"update t set a = 11 where a = 10 or n = 7 returning k", "1"},
 		{"delete from t where a = 99 or n = 99", "1"},
 		{"delete from t where a = 99 or nosuch = 99", "1"},
@@ -364,8 +339,8 @@ func TestEngine_orAgain(t *testing.T) {
 		for _, where := range []string{"n >= 0 or b = randomblob(1000)", "n >= 0 or hex(randomblob(4)) = s", "n = 1 or b <> randomblob(4)", "b = x'01' or hex(randomblob(2)) = '00'"} {
 			d.run("select k from t where " + where + " order by k").ok()
 		}
-		is.Equal(t, "", d.i.query("select k from t where n >= 0 or b = randomblob(1000000001)").err)
-		is.Equal(t, "18/18: string or blob too big", d.i.query("select k from t where n > 0 or b = randomblob(1000000001)").err)
+		is.Equal(t, "", d.i.query("select k from t where n >= 0 or b = randomblob(1000000001) order by k").err)
+		is.Equal(t, "18/18: string or blob too big", d.i.query("select k from t where n > 0 or b = randomblob(1000000001) order by k").err)
 	})
 }
 
@@ -454,7 +429,7 @@ func TestEngine_orHaving(t *testing.T) {
 			"1 / (n - 1) = 1 or n >= 0":                           evaluationError,
 			"sum(a) = null or 1 + 9223372036854775807 = count(*)": evaluationError,
 		} {
-			src := "select n from t group by n having " + having
+			src := "select n from t group by n having " + having + " order by n"
 			is.Equal(t, want, d.i.query(src).err, src)
 		}
 	})
@@ -500,16 +475,16 @@ func TestEngine_orJoin(t *testing.T) {
 			{"b.g = a.g and (a.x < 50 or 1 / (b.x - 5) = 9)", ""},
 			{"b.g = a.g", "a.x < 50 or 1 / (b.x - 200) = 9"},
 		} {
-			for _, draw := range joinDraws {
-				d.i.e.SetSeed(draw.seed)
+			for _, turn := range joinOrders {
 				q := "select a.k, b.k from a left join b on " + c.on
 				var where []string
 				if c.where != "" {
 					q += " where " + c.where
 					where = append(where, c.where)
 				}
+				q += " order by a.k" + turn.outer + ", b.k" + turn.inner
 				got := d.i.queryValues(q, nil)
-				oracle := nested("a.k, b.k", "k"+draw.outer, "k"+draw.inner, c.on, where...)
+				oracle := nested("a.k, b.k", "k"+turn.outer, "k"+turn.inner, c.on, where...)
 				if strings.Contains(q, "1 / ") {
 					// SQLite gives NULL for the division, so it gives the rows before the error, and those after.
 					is.Equal(t, evaluationError, got.err, q)
@@ -528,8 +503,8 @@ func TestEngine_orJoin(t *testing.T) {
 		d := leftJoined(t)
 		for _, on := range []string{"1 = 2", "(select max(k) from b) = 0", "(1 = 2 or null = 1)", "(1 = 2 or (select max(k) from b) = 0)"} {
 			for _, where := range []string{"1 = 1 or 1 = 2", "(select max(k) from b) > 0 or 1 = 2", "exists (select * from b) or 1 = 2", "1 = 2 or null = (select max(k) from b)"} {
-				d.run("select a.k, b.k from a left join b on b.g = a.g and " + on + " where " + where)
-				d.run("select a.k, b.k from a join b on b.g = a.g and " + on + " where " + where)
+				d.run("select a.k, b.k from a left join b on b.g = a.g and " + on + " where " + where + " order by a.k, b.k")
+				d.run("select a.k, b.k from a join b on b.g = a.g and " + on + " where " + where + " order by a.k, b.k")
 			}
 		}
 		is.Equal(t, `1,null`, d.i.query("select a.k, b.k from a left join b on b.g = a.g and 1 = 2 where (exists (select * from b) or 1 = 2) order by a.k, b.k limit 1").rows[0])
@@ -542,11 +517,11 @@ func TestEngine_orJoin(t *testing.T) {
 			"(1 = 2 or 1 + 9223372036854775807 = 1) and 1 = 0",
 			"(1 = 2 or 1 + 9223372036854775807 = 1) and (select max(k) from b) = 0",
 		} {
-			q := "select a.k, b.k from a left join b on b.g = a.g and " + on
+			q := "select a.k, b.k from a left join b on b.g = a.g and " + on + " order by a.k, b.k"
 			is.Equal(t, evaluationError, d.i.query(q).err, q)
 		}
 		for _, on := range []string{"1 = 0 and (1 = 2 or (select k from b) = 1)", "1 = 0 and (1 = 2 or 1 + 9223372036854775807 = 1)", "(select max(k) from b) = 0 and (1 = 2 or (select k from b) = 1)", "exists (select * from b where k = 99) and (1 = 2 or (select k from b) = 1)"} {
-			q := "select a.k, b.k from a left join b on b.g = a.g and " + on
+			q := "select a.k, b.k from a left join b on b.g = a.g and " + on + " order by a.k, b.k"
 			is.Equal(t, "", d.i.query(q).err, q)
 		}
 	})
@@ -573,11 +548,11 @@ func TestEngine_orJoin(t *testing.T) {
 			{"select a.k, b.k from a left join b on b.g = 5 where a.k = 1 or " + long + " = 'x'", true},
 			{"select a.k, b.k from a join b on b.g = 5 and (a.k = 1 or " + long + " = 'x')", true},
 		} {
-			got := d.run(c.q)
+			got := d.run(c.q + " order by a.k, b.k")
 			is.Equal(t, c.err, got.got.err != "", strings.ReplaceAll(c.q, y, "y…"))
 		}
 		// SQLite runs a left join whose WHERE rejects the row of NULLs as an inner join, and then fails first.
-		q := "select a.k, b.k from a left join b on b.g = 5 and (a.k = 1 or " + long + " = 'x') where b.k > 0"
+		q := "select a.k, b.k from a left join b on b.g = 5 and (a.k = 1 or " + long + " = 'x') where b.k > 0 order by a.k, b.k"
 		is.Equal(t, tooBig, d.o.run(t, q).err)
 		is.EqualSlice(t, []string{"1,1"}, d.i.query(q).rows)
 	})
@@ -627,7 +602,7 @@ func TestEngine_orChain(t *testing.T) {
 			{"select a.k from a join b on b.x > 7 join a as c on c.k = a.k where b.k = c.k or c.v = '1'", "join without a lookup on b"},
 			{"select a.k from a join b on b.x > 7 join a as c on c.k = a.k where b.k = a.k or b.g = a.g and c.v = '1'", "join without a lookup on b"},
 		} {
-			got := d.i.query(c.q)
+			got := d.i.query(c.q + " order by a.k")
 			is.Equal(t, "not supported", got.err, c.q)
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+c.want+" (at offset "), c.q+": "+got.message)
 		}
@@ -648,7 +623,7 @@ func TestEngine_orJoins(t *testing.T) {
 		{"left join", "b.k = a.k or b.g = a.g"},
 		{"left join", "b.k > a.k where b.k = a.k or b.g = a.g"},
 	} {
-		q := "select a.k, b.k from a " + tc.join + " b on " + tc.on
+		q := "select a.k, b.k from a " + tc.join + " b on " + tc.on + " order by a.k, b.k"
 		is.Equal(t, fmt.Sprintf("s4ql: not supported: %v without a lookup on b (at offset %v)", tc.join, strings.Index(q, "b on")), d.i.query(q).message)
 		is.Equal(t, "", d.o.run(t, q).err)
 	}
@@ -839,7 +814,7 @@ func TestPair_checkFilter(t *testing.T) {
 		const where = " where (select count(*) from u) > 0 or s || ? = 'x'"
 		// The model does not hold a real.
 		for _, list := range []string{"k", "k, 1.5"} {
-			c := stmttest.Call{Src: "select " + list + " from t" + where, Args: []any{strings.Repeat("y", 1000)}, Query: true}
+			c := stmttest.Call{Src: "select " + list + " from t" + where + " order by k", Args: []any{strings.Repeat("y", 1000)}, Query: true}
 			is.Equal(t, tooBig, p.o.run(t, c.Src, c.Args...).err)
 			is.Equal(t, "", p.step(c))
 			is.Equal(t, 2, len(p.last.rows))

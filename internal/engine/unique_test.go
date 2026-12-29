@@ -284,18 +284,18 @@ func TestEngine_queryUnique(t *testing.T) {
 	for _, src := range []string{
 		"select * from u where e = 'p'",
 		"select k, x from u where x = 10",
-		"select k from u where x is null",
+		"select k from u where x is null order by k",
 		"select k from u where a = 1 and b = 2",
-		"select k from u where a = 1",
-		"select k from u where a is null and b = 1",
-		"select k from u where x > 5",
-		"select x from u",
+		"select k from u where a = 1 order by k",
+		"select k from u where a is null and b = 1 order by k",
+		"select k from u where x > 5 order by k",
+		"select x from u order by k",
 		"select distinct b from u",
 		"select count(*), max(x) from u where a = 1",
 		"select u.k, m.c from m join u on u.x = m.c",
 		"select u.k, m.c from u left join m on m.c = u.x",
 	} {
-		t.Run("should give SQLite's rows by every path for "+src, func(t *testing.T) { d.draws(false, src) })
+		t.Run("should give SQLite's rows by every path for "+src, func(t *testing.T) { d.paths(src) })
 	}
 	for _, src := range []string{
 		"select k, x from u order by x, k",
@@ -306,7 +306,7 @@ func TestEngine_queryUnique(t *testing.T) {
 		"select k, x from u where x is null order by v desc, k",
 		"select x, k from u order by x desc, k limit 4",
 	} {
-		t.Run("should give SQLite's rows in its order by every path for "+src, func(t *testing.T) { d.draws(true, src) })
+		t.Run("should give SQLite's rows in its order by every path for "+src, func(t *testing.T) { d.paths(src) })
 	}
 
 	t.Run("should read by the unique index as by any other", func(t *testing.T) {
@@ -680,7 +680,7 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{src: "select x.k, y.k from u as x join u as y on y.a = x.a order by x.email, y.a, y.b limit 6"},
 			{src: "select u.k, v.k, z.t from u join v on v.u = u.k join z on z.x = u.b order by z.y, z.s, u.email, v.code limit 7"},
 			// Subqueries.
-			{src: "select k from v where u = (select k from u order by email desc limit 1)"},
+			{src: "select k from v where u = (select k from u order by email desc limit 1) order by k"},
 			{src: "select k from v where u in (select k from u order by a, b limit 2) order by code limit 3"},
 			{src: "select k from u where exists (select 1 from v order by code limit 1) order by email limit 3"},
 			// Subqueries that run for each row.
@@ -714,7 +714,7 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{src: "select email, row_number() over (order by email) from (select n, email, count(*) over () as m from u) order by email"},
 			{src: "select n from (select n, email, row_number() over (partition by c order by email) as rn from u) where rn = 1 order by email limit 2"},
 		} {
-			d.draws(true, c.src, c.args...)
+			d.paths(c.src, c.args...)
 		}
 	})
 
@@ -733,17 +733,15 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{"select k from u order by b limit 3", tied, "3"},
 			// The index u_c is not unique.
 			{"select k from u order by c limit 3", tied, "3"},
-			{"select k from u where n > 5 order by n limit 3", "LIMIT under an ORDER BY that can tie", "3"},
+			{"select k from u where n > 5 or n is null order by n limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			{"select k from u limit 3", "LIMIT without ORDER BY", "3"},
 			// The alias of an expression is no column, also one with the name of a column.
-			{"select lower(email) as email from u order by email limit 3", tied, "3"},
 			{"select k from v order by u, w limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			{"select t from z order by x limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			{"select x from z order by s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			// A set of one table says nothing of the rows of another.
 			{"select v.k from u join v on v.u = u.k order by u.email limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
 			{"select v.k, u.n from u left join v on v.u = u.k order by v.code limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
-			{"select v.k, u.k from u join v on v.u = u.k order by v.code, u.n limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
 			// Of a set that the order has a part of, the rest does.
 			{"select y from z order by x, s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
 			{"select t from z2 order by x, s limit 3", "LIMIT under an ORDER BY that can tie", "3"},
@@ -754,7 +752,6 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			// Each table needs a set of its own.
 			{"select u.k from u left join v on v.u = u.k limit 3", "LIMIT on a join without ORDER BY on all primary keys", "3"},
 			{"select row_number() over (order by u.a) from u join v on v.u = u.k", "row_number under an ORDER BY that can tie", "row"},
-			{"select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a limit 3", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "3"},
 			{"select k from v where u = (select k from u order by n limit 1)", "LIMIT under an ORDER BY that can tie", "1"},
 			{"select k from v where u in (select k from u order by n limit 1)", "LIMIT under an ORDER BY that can tie", "1"},
 			// A correlated subquery names each column with its table.
@@ -765,15 +762,12 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{"select distinct n, c from u order by n limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", "2"},
 			{"select a from (select a, n, email from u) order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2"},
 			{"select a from (select a, n, k, email from u) order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2"},
-			{"select a from (select a, b from u) order by a limit 2", bodies, "2"},
 			// The list shows one column of the set alone.
-			{"select a from (select a, c from u) order by a limit 2", bodies, "2"},
 			{"select n, row_number() over (order by n) from u", "row_number under an ORDER BY that can tie", "row"},
 			{"select n, row_number() over (partition by c order by a) from u", "row_number under an ORDER BY that can tie", "row"},
 			{"select row_number() over (order by u.email) from u join v on v.u = u.k", "row_number under an ORDER BY that can tie", "row"},
 			{"select row_number() over (order by n) from (select n, email, count(*) over () as c from u)", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", "row"},
 			// The groups of a GROUP BY and the rows of a compound have rules of their own.
-			{"select email, count(*) from u group by email, n order by email limit 2", "LIMIT without ORDER BY on every GROUP BY column", "2"},
 		} {
 			t.Run(c.src, func(t *testing.T) {
 				d.t = t
@@ -782,14 +776,30 @@ func TestEngine_uniqueOrder(t *testing.T) {
 		}
 	})
 
+	t.Run("should give SQLite's rows where the rows that tie are equal", func(t *testing.T) {
+		d := newDuo(t, 0, tables...)
+		for _, src := range []string{
+			"select lower(email) as email from u order by email limit 3",
+			"select v.k, u.k from u join v on v.u = u.k order by v.code, u.n limit 3",
+			"select a from (select u.a, u.k as uk, u.email as e, v.k as vk, v.code as c from u join v on v.u = u.k) order by a limit 3",
+			"select a from (select a, b from u) order by a limit 2",
+			"select a from (select a, c from u) order by a limit 2",
+			"select email, count(*) from u group by email, n order by email limit 2",
+		} {
+			r := d.run(src)
+			r.ok()
+			is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
+		}
+	})
+
 	t.Run("should refuse a statement once the unique index that its order needs is dropped, and take it again with a roll back", func(t *testing.T) {
 		d := newDuo(t, 0, tables...)
 		statements := []string{
 			"select k from v order by code limit 3",
 			"select u.k, v.w from u join v on v.u = u.k order by u.email, v.code limit 3",
-			"select k from u where k in (select u from v order by code limit 2)",
-			"select k, (select v.k from v where v.u = u.k order by code limit 1) from u",
-			"select k, row_number() over (order by code) from v",
+			"select k from u where k in (select u from v order by code limit 2) order by k",
+			"select k, (select v.k from v where v.u = u.k order by code limit 1) from u order by k",
+			"select k, row_number() over (order by code) from v order by k",
 			"select u from (select u, code from v) order by code limit 2",
 			"select distinct u, code from v order by code, u limit 2",
 			"select distinct u, code, w from v order by code limit 2",
@@ -850,22 +860,21 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{"select k from u where n = 3 limit 3", "sqlite_autoindex_u_3"},
 			{"select n, w from u join v on v.u = u.k where n = 3 order by w limit 3", ""},
 			{"select k from u order by k, email limit 3", ""},
-			{"select k from u order by email", ""},
-			{"select k from u order by n", ""},
-			{"select u.k, v.w from u join v on v.u = u.k order by u.email, v.code limit 3", "sqlite_autoindex_u_2,v_code"},
-			{"select u.k from u join v on v.u = u.k order by u.email, v.code limit 3", "sqlite_autoindex_u_2"},
+			{"select k from u order by email", "sqlite_autoindex_u_2"},
+			{"select u.k, v.w from u join v on v.u = u.k order by u.email, v.code limit 3", "v_code"},
+			{"select u.k from u join v on v.u = u.k order by u.email, v.code limit 3", ""},
 			// The order tells the rows apart by v_code, and shows nothing but what it has.
 			{"select code from v order by code limit 2", ""},
 			{"select distinct code, u from v where u = 1 order by code limit 2", ""},
 			// The body shows no set without NULL but v_code.
 			{"select code from (select code, u, w from v) as x where u = 2 and w = 1 limit 1", "v_code,v_w"},
-			{"select code from (select code, u, w from v) as x where u = 2 and w = 1 order by code limit 1", "v_code"},
+			{"select code from (select code, u, w from v) as x where u = 2 and w = 1 order by code limit 1", ""},
 			{"select k from u where k in (select u from v order by code limit 2) order by email limit 2", "sqlite_autoindex_u_2,v_code"},
 			{"select x.k from u as x join u as y on y.k = x.k order by x.email, y.email limit 2", "sqlite_autoindex_u_2"},
-			{"select k from u where k in (select v.u from v where v.k > u.n order by code limit 1)", "v_code"},
+			{"select k from u where k in (select v.u from v where v.k > u.n order by code limit 1) order by k", "v_code"},
 			{"select k, (select v.k from v where v.u = u.k order by code limit 1) from u order by email limit 3", "sqlite_autoindex_u_2,v_code"},
 			{"update v set w = w where u in (select k from u where a <= v.k order by email limit 1)", "sqlite_autoindex_u_2"},
-			{"select k, row_number() over (order by code) from v", "v_code"},
+			{"select k, row_number() over (order by code) from v order by k", "v_code"},
 			{"select u from (select u, code from v) order by code limit 2", "v_code"},
 			{"select distinct u, code from v order by code limit 2", "v_code"},
 			{"select distinct u, code from v order by code, u limit 2", ""},
@@ -874,7 +883,7 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{"select k from u order by email, a, b limit 3", ""},
 			{"select * from z order by y, s, x limit 3", ""},
 			{"select v.k from u join v on v.u = u.k order by v.code, v.k, u.email limit 3", ""},
-			{"select v.k, u.a from u join v on v.u = u.k order by v.code, v.k, u.email limit 3", "sqlite_autoindex_u_2"},
+			{"select v.k, u.a from u join v on v.u = u.k order by v.code, v.k, u.email limit 3", ""},
 			{"select k, row_number() over (order by k) as rn from v order by rn, code limit 2", ""},
 			{"select k, row_number() over (order by code) as rn from v order by rn, code limit 2", "v_code"},
 			// A DISTINCT is told apart by every column that it lists, too.
@@ -882,12 +891,12 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			{"select u from (select distinct u, code from v) order by code, u limit 2", ""},
 			{"select u from (select code, u from (select distinct u, code from v)) order by code, u limit 2", ""},
 			{"select u from (select u, code, count(*) over () as c from (select distinct u, code from v)) order by code, u limit 2", ""},
-			{"select u, row_number() over (order by code, u) from (select distinct u, code from v)", ""},
+			{"select u, row_number() over (order by code, u) as n from (select distinct u, code from v) order by n, u", ""},
 			{"select distinct code, u, u + 1 as n from (select distinct code, u from v) order by code, u limit 2", ""},
 			{"select distinct code, u, u + 1 as n from (select distinct code, u from v) order by code limit 2", "v_code"},
 			{"select distinct code, u from (select code, u from v) order by code limit 2", "v_code"},
 			{"select code from (select distinct code, u, u + 1 as n from (select distinct code, u from v)) order by code, u limit 2", ""},
-			{"select distinct code, lower(code) as x from (select code from v) order by code limit 1", "v_code"},
+			{"select distinct code, lower(code) as x from (select code from v) order by code limit 1", ""},
 			{"select distinct code, u from (select code, u from v) order by u, code limit 2", ""},
 			{"select w from (select w, code from v order by code limit 3) union all select t from (select t, s, y from z order by s, y limit 2) order by 1 limit 4", "v_code,z_s"},
 		} {
@@ -903,7 +912,7 @@ func TestEngine_uniqueOrder(t *testing.T) {
 		}
 
 		// One that another order has refused already needs none.
-		for _, src := range []string{"select u from v where u in (select u from v order by code limit 2) order by w limit 1", "select rn from (select k, row_number() over (order by code) as rn from v) order by rn limit 1"} {
+		for _, src := range []string{"select u from v where u in (select u from v order by code limit 2) order by w limit 1", "select rn from (select k, w, row_number() over (order by code) as rn from v) order by w limit 1"} {
 			is.Equal(t, "not supported", i.query(src).err, src)
 			ev, _ := h.last(t)
 			is.Equal(t, "", ev[engine.AttrOrderUnique], src)

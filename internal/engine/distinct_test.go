@@ -45,12 +45,12 @@ func distinctDuo(t *testing.T, limit int) *duo {
 }
 
 func TestEngine_distinct(t *testing.T) {
-	// Each list has the rows of SQLite in any order, and with ORDER BY in the order of SQLite.
+	// Each list has the rows of SQLite in its order.
 	t.Run("should give the rows of SQLite once each, over a table and over a join", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		for _, src := range []string{
-			"select distinct a from p", "select distinct a, s from p", "select distinct s, a from p", "select distinct r from p",
-			"select distinct b from p", "select distinct * from p", "select distinct k from p", "select distinct a, a from p",
+			"select distinct a from p order by 1", "select distinct a, s from p order by 1, 2", "select distinct s, a from p order by 1, 2", "select distinct r from p order by 1",
+			"select distinct b from p order by 1", "select distinct * from p order by k", "select distinct k from p order by k", "select distinct a, a from p",
 			"select distinct a, k from p", "select distinct *, a from p", "select distinct a, * from p", "select distinct 1 from p",
 			"select distinct 1, a from p", "select distinct 1, 'a', null from p", "select distinct 1 from e", "select distinct a from e",
 			"select distinct a + 1 from p", "select distinct a + 1, a from p", "select distinct a + 1, a + 1 from p", "select distinct a * 0 from p",
@@ -68,7 +68,10 @@ func TestEngine_distinct(t *testing.T) {
 			"select distinct 1 from p join c on c.p = p.k", "select distinct a from p left join c on c.p = p.k where v is null",
 			"select distinct x.a from p x", "select distinct p.a, p.s from p",
 		} {
-			d.run(src).ok()
+			src := d.o.inOrder(t, src)
+			r := d.run(src)
+			r.ok()
+			is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
 		}
 	})
 
@@ -101,50 +104,32 @@ func TestEngine_distinct(t *testing.T) {
 		}
 	})
 
-	t.Run("should order rows that tie under the ORDER BY in either direction, and give the rows of SQLite", func(t *testing.T) {
-		d := distinctDuo(t, 0)
-		orders := map[string]bool{}
-		for seed := range uint64(8) {
-			d.i.e.SetSeed(seed)
-			got := d.i.query("select distinct a, b from p order by a")
-			is.Equal(t, d.o.run(t, "select distinct a, b from p order by a").String(), got.String())
-			var as []string
-			for _, row := range got.rows {
-				a, _, _ := strings.Cut(row, ",")
-				as = append(as, a)
-			}
-			is.EqualSlice(t, []string{"null", "1", "2", "2"}, as)
-			orders[fmt.Sprint(got.rows)] = true
-		}
-		is.Equal(t, 2, len(orders))
-	})
-
 	t.Run("should drop the duplicates of a scalar subquery, and leave those of EXISTS out of account", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		for _, src := range []string{
-			"select k from p where a = (select distinct a from p where a = 1)", "select k from p where a = (select distinct a from p where k < 3)",
-			"select k from p where a = (select distinct a from p where a is null)", "select k from p where a = (select distinct a from p where k > 9)",
-			"select k from p where a = (select distinct a from p order by a desc limit 1)", "select k from p where a = (select distinct a from p order by a limit 1)",
-			"select k from p where a = (select distinct a from p order by a limit 0)", "select k from p where s = (select distinct v from c where p = 1)",
-			"select k from p where a = (select distinct * from one)", "select k from p where k = (select distinct k from c where k = 2)",
-			"select k from p where a = (select distinct a from p where s = 'x' order by a)", "select k from p where a = (select all n from one)",
-			"select k from p where exists (select distinct a from p where a = 1)", "select k from p where exists (select distinct 7 / (a - 1) from p)",
-			"select k from p where exists (select distinct a from p order by k limit 1)", "select k from p where exists (select distinct a from p order by a limit 0)",
-			"select k from p where exists (select distinct a from p limit 1)", "select k from p where exists (select distinct 1 from e limit 1)",
+			"select k from p where a = (select distinct a from p where a = 1) order by k", "select k from p where a = (select distinct a from p where k < 3) order by k",
+			"select k from p where a = (select distinct a from p where a is null) order by k", "select k from p where a = (select distinct a from p where k > 9) order by k",
+			"select k from p where a = (select distinct a from p order by a desc limit 1) order by k", "select k from p where a = (select distinct a from p order by a limit 1) order by k",
+			"select k from p where a = (select distinct a from p order by a limit 0) order by k", "select k from p where s = (select distinct v from c where p = 1) order by k",
+			"select k from p where a = (select distinct * from one) order by k", "select k from p where k = (select distinct k from c where k = 2)",
+			"select k from p where a = (select distinct a from p where s = 'x' order by a) order by k", "select k from p where a = (select all n from one) order by k",
+			"select k from p where exists (select distinct a from p where a = 1) order by k", "select k from p where exists (select distinct 7 / (a - 1) from p) order by k",
+			"select k from p where exists (select distinct a from p order by k limit 1) order by k", "select k from p where exists (select distinct a from p order by a limit 0) order by k",
+			"select k from p where exists (select distinct a from p limit 1) order by k", "select k from p where exists (select distinct 1 from e limit 1)",
 			"select k from p where exists (select distinct * from e)", "delete from p where a = (select distinct a from p where s = 'y')",
 			"update c set v = 'q' where p = (select distinct k from p where k = 1)",
 		} {
-			d.run(src).ok()
+			d.run(d.o.inOrder(t, src)).ok()
 		}
 		d.same()
 		// SQLite takes the first row of several.
-		got := d.i.query("select k from p where a = (select distinct a from p)")
+		got := d.i.query("select k from p where a = (select distinct a from p) order by k")
 		is.Error(t, stmttest.ErrSubqueryRows, got.eval)
 	})
 
 	t.Run("should show the first row of a group, whose zero decides the sign", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, x real) strict, without rowid", "insert into t values (1, -1.0)", "insert into t values (2, 1.0)", "insert into t values (3, 0.0)")
-		for _, q := range []string{"select distinct x * 0.0 from t", "select distinct -x * 0.0 from t", "select distinct x * 0.0, 1 from t order by x * 0.0", "select distinct x * 0.0 = 0.0 from t"} {
+		for _, q := range []string{"select distinct x * 0.0 from t order by 1", "select distinct -x * 0.0 from t order by 1", "select distinct x * 0.0, 1 from t order by x * 0.0", "select distinct x * 0.0 = 0.0 from t order by 1"} {
 			d.run(q).ok()
 		}
 	})
@@ -152,7 +137,7 @@ func TestEngine_distinct(t *testing.T) {
 	t.Run("should compute the list for a duplicate too, and give the rows before its error only where nothing sorts", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, a int, z int) strict, without rowid", "create index ta on t (a)",
 			"insert into t values (1, 1, 1)", "insert into t values (2, 2, 1)", "insert into t values (3, 2, 0)")
-		for _, q := range []string{"select distinct a, 1 / z from t", "select distinct a, 1 / z from t order by a", "select distinct k, 1 / z from t order by a, k", "select distinct 1 / z is null from t"} {
+		for _, q := range []string{"select distinct a, 1 / z from t order by 1, 2", "select distinct a, 1 / z from t order by a, 2", "select distinct k, 1 / z from t order by a, k", "select distinct 1 / z is null from t order by 1"} {
 			got := d.i.query(q)
 			if strings.Contains(q, "order by a, k") {
 				is.Equal(t, "not supported", got.err, q)
@@ -211,8 +196,8 @@ func TestEngine_distinct(t *testing.T) {
 		// SQLite keeps the columns that an expression reads beside its value only where it groups.
 		d.run("insert into p values (8, 1, 1.5, ?, null)", longer).ok()
 		d.run("insert into c values (8, 8, ?)", longer).ok()
-		d.run("select distinct p.s = c.v from p join c on c.p = p.k").ok()
-		d.run("select distinct p.s = c.v, p.k from p join c on c.p = p.k order by p.k").ok()
+		d.run("select distinct p.s = c.v from p join c on c.p = p.k where p.k < 8 order by 1").ok()
+		d.run("select distinct p.s = c.v, p.k from p join c on c.p = p.k order by p.k, 1").ok()
 		d.run("select distinct p.a as x, p.s = c.v as y from p join c on c.p = p.k order by y, x").ok()
 		for _, tc := range []string{"p.a as x, p.s = c.v as y", "7 as x, p.s = c.v as y", "p.s = c.v as y, s = v as x", "p.s = c.v as z, 7 as y, 7 as x", "p.s = c.v as z, 0 as y, 1 is null as x"} {
 			src := "select distinct " + tc + " from p join c on c.p = p.k order by " + map[bool]string{true: "z, "}[strings.Contains(tc, " z")] + "x, y"
@@ -225,17 +210,9 @@ func TestEngine_distinct(t *testing.T) {
 			"create table w (k int primary key, s text not null) strict, without rowid",
 			"insert into w values (1, 'a'), (2, '"+strings.Repeat("b", 600)+"')")
 		for _, src := range []string{"select distinct k, s, s || '' as q from w", "select 0 as k, '' as s, '' as q union all select distinct k, s, s || '' as q from w"} {
-			for seed := range uint64(8) {
-				d.i.e.SetSeed(seed)
-				got := d.i.query(src)
-				is.Equal(t, "18/18: string or blob too big", got.err, src+" "+got.message)
-				if strings.Contains(src, "union") {
-					is.Equal(t, `0,"",""`, got.before[0], src)
-				}
-				is.True(t, len(got.before) <= strings.Count(src, "select"), src)
-				is.True(t, len(got.before) == 0 || slices.Contains([]string{`0,"",""`, `1,"a","a"`}, got.before[len(got.before)-1]), src)
-			}
-			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, src+" order by 2, 1, 3").err, src)
+			got := d.i.query(withOrder(src, "2, 1, 3"))
+			is.Equal(t, "18/18: string or blob too big", got.err, src+" "+got.message)
+			is.Equal(t, "18/18: string or blob too big", d.o.runAsWritten(t, withOrder(src, "2, 1, 3")).err, src)
 		}
 	})
 
@@ -248,35 +225,17 @@ func TestEngine_distinct(t *testing.T) {
 			}
 			return "select distinct " + strings.Join(terms, ", ") + ", a, a, 1, 2 from p"
 		}
-		d.run(list(998)).ok()
-		is.Equal(t, "s4ql: not supported: SELECT DISTINCT of more than 999 columns (at offset 7)", d.i.query(list(999)).message)
+		d.run(list(998) + " order by a").ok()
+		is.Equal(t, "s4ql: not supported: SELECT DISTINCT of more than 999 columns (at offset 7)", d.i.query(list(999)+" order by a").message)
 	})
 }
 
 func TestEngine_distinctZeros(t *testing.T) {
-	t.Run("should give the zero of the first row in the order of the key, whatever direction the engine draws, as SQLite does by the same index", func(t *testing.T) {
+	t.Run("should give the zero of the first row in the order of the key, as SQLite does by the same index", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, r real, s text) strict, without rowid", "create index tr on t (r)", "create index trs on t (s, r)",
 			"insert into t values (1, -0.0, 'a'), (2, 0.0, 'a'), (3, 0.0, 'b'), (4, -0.0, 'b'), (5, 1.5, 'b')")
-		for _, src := range []string{"select distinct r from t", "select distinct s, r from t", "select distinct r from t where s = 'b'", "select r from t group by r", "select distinct r from t order by r", "select distinct s, r from t order by s", "select distinct s, r from t order by s desc"} {
-			want := d.o.run(t, src)
-			if slices.Sort(want.rows); strings.HasSuffix(src, "desc") {
-				slices.Reverse(want.rows)
-			}
-			forward, backward := 0, 0
-			for range 40 {
-				got := d.i.query(src)
-				is.Equal(t, "", got.err, src+got.message)
-				if slices.Equal(want.rows, got.rows) {
-					forward++
-					continue
-				}
-				backward++
-				slices.Reverse(got.rows)
-				is.EqualSlice(t, want.rows, got.rows, src)
-			}
-			// Each of 40 queries draws the direction of its groups, unless the ORDER BY decides it.
-			is.True(t, forward > 0, src)
-			is.Equal(t, !strings.Contains(src, "order by"), backward > 0, src)
+		for _, src := range []string{"select distinct r from t order by 1", "select distinct s, r from t order by 1, 2", "select distinct r from t where s = 'b' order by 1", "select r from t group by r", "select distinct r from t order by r", "select distinct s, r from t order by s", "select distinct s, r from t order by s desc"} {
+			d.paths(src)
 		}
 	})
 }
@@ -296,10 +255,10 @@ func TestEngine_distinctKeys(t *testing.T) {
 		"select distinct coalesce(a.v, 0) from a order by coalesce(v, 0) limit 2",
 		"select distinct coalesce(x.v, 0), x.v + w from a x join b on b.bk = x.ak order by coalesce(v, 0), v + b.w limit 2",
 	} {
-		t.Run("should give SQLite's rows in its order for "+src, func(t *testing.T) { d.draws(true, src) })
+		t.Run("should give SQLite's rows in its order for "+src, func(t *testing.T) { d.paths(src) })
 	}
-	t.Run("should ask for the key of the second table where the ORDER BY has that of the first alone", func(t *testing.T) {
-		got := d.i.query("select distinct x.ak, x.w from a x join b x on x.w = x.v order by x.ak limit 1")
+	t.Run("should ask for more than the key of the first table", func(t *testing.T) {
+		got := d.i.query("select distinct x.ak, x.bk from a x join b x on x.w = x.v order by x.ak limit 1")
 		is.True(t, strings.Contains(got.message, "LIMIT on SELECT DISTINCT under an ORDER BY that can tie"), got.message)
 	})
 }
@@ -385,11 +344,11 @@ func TestEngine_distinctSpool(t *testing.T) {
 		i.open(true, engine.Options{Logger: slog.New(h)})
 		fill(t, i)
 		for _, tc := range []struct{ q, given, spooled string }{
-			{"select distinct a, s from t", "10", "10"},
-			{"select distinct s, a from t order by a", "10", "10"},
+			{"select distinct a, s from t order by 1, 2", "10", "10"},
+			{"select distinct s, a from t order by a, 1", "10", "10"},
 			{"select distinct a, s from t order by a, s limit 3", "3", ""},
-			{"select distinct a + 1 from t", "5", "5"},
-			{"select distinct t.a from t join t as u on u.k = t.k", "5", "5"},
+			{"select distinct a + 1 from t order by 1", "5", "5"},
+			{"select distinct t.a from t join t as u on u.k = t.k order by 1", "5", "5"},
 		} {
 			got := i.query(tc.q)
 			is.Equal(t, "", got.err, tc.q+got.message)
@@ -401,7 +360,7 @@ func TestEngine_distinctSpool(t *testing.T) {
 			}
 		}
 		// Every row is a group of its own here, so the statement passes its limit.
-		_, err := givenRows(t, i, "select distinct k + 1 from t")
+		_, err := givenRows(t, i, "select distinct k + 1 from t order by 1")
 		is.Error(t, core.ErrSpoolLimit, err)
 	})
 }
@@ -415,23 +374,19 @@ func TestEngine_distinctEvent(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		q, compared, given, order, spooled string
-		// drawn is whether the event has the direction that the engine drew.
-		drawn bool
 	}{
-		{"select distinct a from t", "4", "2", "delivered", "", true},
-		{"select distinct b from t", "4", "2", "sorted", "2", true},
-		{"select distinct a from t order by a", "4", "2", "delivered", "", false},
-		{"select distinct a from t where a = 2", "2", "1", "delivered", "", true},
-		{"select distinct k, b from t", "4", "4", "delivered", "", true},
-		{"select distinct a, b from t order by b", "4", "3", "sorted", "3", true},
-		{"select distinct a, b from t order by b, a", "4", "3", "sorted", "3", false},
-		{"select distinct a from t order by a limit 1", "1", "1", "delivered", "", false},
-		{"select distinct 1 from t", "4", "1", "delivered", "", true},
-		{"select distinct b from t where k = 1", "1", "1", "delivered", "", false},
-		{"select distinct t.b from t join t as u on u.a = t.a", "8", "2", "sorted", "2", true},
-		{"select a from t", "", "4", "", "", true},
-		{"select distinct 1", "", "1", "", "", false},
-		{"select k from t where a = (select distinct a from t where a = 1)", "", "2", "", "", true},
+		{"select distinct b from t order by b", "4", "2", "sorted", "2"},
+		{"select distinct a from t order by a", "4", "2", "delivered", ""},
+		{"select distinct a from t where a = 2 order by a desc", "2", "1", "delivered", ""},
+		{"select distinct k, b from t order by k", "4", "4", "delivered", ""},
+		{"select distinct a, b from t order by b, a", "4", "3", "sorted", "3"},
+		{"select distinct a from t order by a limit 1", "1", "1", "delivered", ""},
+		{"select distinct 1 from t order by 1", "4", "1", "delivered", ""},
+		{"select distinct b from t where k = 1 order by b", "1", "1", "delivered", ""},
+		{"select distinct t.b from t join t as u on u.a = t.a order by 1", "8", "2", "sorted", "2"},
+		{"select a from t order by k", "", "4", "delivered", ""},
+		{"select distinct 1", "", "1", "", ""},
+		{"select k from t where a = (select distinct a from t where a = 1) order by k", "", "2", "delivered", ""},
 	} {
 		is.Equal(t, "", i.query(tc.q).err, tc.q)
 		ev, _ := h.last(t)
@@ -439,11 +394,10 @@ func TestEngine_distinctEvent(t *testing.T) {
 		is.Equal(t, tc.given, ev[engine.AttrRows], tc.q)
 		is.Equal(t, tc.order, ev["statement.order"], tc.q)
 		is.Equal(t, tc.spooled, ev["statement.spool_rows"], tc.q)
-		is.Equal(t, tc.drawn, ev[engine.AttrDirection] != "", tc.q)
 	}
 	// Equal rows without a REAL are the same, so the first of a group is given before the others are read.
 	i.e.SetPath(engine.Path{Backward: true})
-	rows, err := i.c.Query(t.Context(), "select distinct a from t")
+	rows, err := i.c.Query(t.Context(), "select distinct a from t order by 1")
 	is.NotError(t, err)
 	for _, err := range rows.All() {
 		is.NotError(t, err)
@@ -484,7 +438,7 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	if err != nil {
 		return fail("the model of DISTINCT does not hold the statement: %v", err)
 	}
-	outcome := o.outcome(t, s, got, event)
+	outcome := o.outcome(t, s, args, got, event)
 	if outcome.Refused != "" && m.Refusal() == "" {
 		return fail("the engine refuses it with %v, and the rules do not", got.message)
 	}

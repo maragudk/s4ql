@@ -1,4 +1,5 @@
 # What the profile cte must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches.
 184	reached: cte: CTE that shadows a table for a later one
@@ -9,7 +10,6 @@
 53	reached: cte: a merged body under ORDER BY
 68	reached: cte: a merged body under ORDER BY and LIMIT
 25	reached: cte: a merged body under an aggregate
-43	reached: cte: a merged body under no clause
 68	reached: cte: a streamed body under DISTINCT
 64	reached: cte: a streamed body under DISTINCT and LIMIT
 138	reached: cte: a streamed body under GROUP BY
@@ -18,7 +18,7 @@
 134	reached: cte: a streamed body under ORDER BY
 199	reached: cte: a streamed body under ORDER BY and LIMIT
 62	reached: cte: a streamed body under an aggregate
-157	reached: cte: a streamed body under no clause
+104	reached: cte: a streamed body under no clause
 11	reached: cte: follows a refusal: leave out RECURSIVE
 10	reached: cte: follows a refusal: leave out the hint
 13	reached: cte: follows a refusal: move the order out of the body
@@ -66,7 +66,6 @@
 8	reached: cte: refused: run the parts of a compound alone
 16	reached: cte: refused: run the subquery alone
 14	reached: cte: refused: show the key of the body
-11	reached: cte: rows that tie in the order of a streamed body
 395	reached: cte: select over a body in a read-only transaction
 416	reached: cte: select over a body in a write transaction
 189	reached: cte: select over a body in a write transaction after a change of rows
@@ -74,7 +73,6 @@
 549	reached: cte: selects in a chain: 3
 181	reached: cte: selects in a chain: 4
 # Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 68.
-22	reached: cte: streamed body in a drawn direction
 217	reached: cte: streamed body that is not run
 148	reached: cte: streamed body with DISTINCT
 132	reached: cte: streamed body with DISTINCT and LIMIT

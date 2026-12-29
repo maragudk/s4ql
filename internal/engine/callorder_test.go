@@ -52,7 +52,7 @@ func TestEngine_callOrder(t *testing.T) {
 			"select sum(r order by k), avg(r order by k), total(r order by k) from t",
 			"select sum(r order by n, h), sum(r order by h desc, n desc), sum(r order by k), sum(r), count(r), min(r), max(k) from t where k = 3",
 			"select sum(r order by k), sum(r order by k desc), sum(r order by i, k), sum(r order by i desc, k desc), min(k), count(*) from t",
-			"select g, sum(r order by k desc) from t group by g",
+			"select g, sum(r order by k desc) from t group by g order by g",
 			"select h, sum(r order by n), avg(r order by n desc) from t group by h order by h desc",
 			"select sum(r order by n) from t where h = 1",
 			"select sum(r order by n desc) from t where h = 0",
@@ -65,23 +65,20 @@ func TestEngine_callOrder(t *testing.T) {
 			"select k from t where r < (select sum(r order by k desc) from t) order by k",
 			"select (select sum(r order by n) from t where h = 1) as a, (select avg(r order by k desc) from t) as b",
 			"select sum(t.r order by w.id, t.k), sum(w.f + t.r order by t.k desc, w.id desc) from t join w on w.t = t.k",
-			"select t.g, sum(w.f order by t.k, w.id) from t left join w on w.t = t.k group by t.g",
+			"select t.g, sum(w.f order by t.k, w.id) from t left join w on w.t = t.k group by t.g order by t.g",
 			"select t.k, sum(w.f order by w.id desc) from t left join w on w.t = t.k group by t.k order by t.k",
 			"select sum(r order by k desc) from (select k, r from t where k > 1)",
 			"select sum(r order by k desc) from (select k, r from t order by r, k limit 9)",
 			"select sum(z order by g) from (select g, sum(r order by k) as z from t where g is not null group by g)",
 			"with x as (select k, r from t) select sum(r order by k desc) from x",
-			"select count(*) over () as n, i, sum(r order by k desc) from t group by i",
+			"select count(*) over () as n, i, sum(r order by k desc) from t group by i order by i",
 			"select sum(r order by k) from t where k < 0",
 			"select total(r order by k), sum(r order by k), avg(r order by k) from t where r is null",
 			"select total(i), total(k), sum(i), avg(i) from t",
 			"select sum(i order by k), avg(i order by r), total(i order by r desc) from t",
 			"select sum(r order by k) as v from t order by v",
 		} {
-			for _, path := range []engine.Path{{}, {Full: true}, {Full: true, Backward: true}} {
-				d.i.e.SetPath(path)
-				d.run(src).ok()
-			}
+			d.paths(src)
 			d.i.e.SetPath(engine.Path{})
 		}
 		for _, src := range []string{"select sum(r + ? order by k + ?, k) from t", "select sum(r + ? order by k * ?, k desc) from t"} {
@@ -131,14 +128,14 @@ func TestEngine_callOrder(t *testing.T) {
 		for _, src := range []string{
 			// Every row adds the same.
 			"select sum(1.5), avg(1.5), total(0.1) from t",
-			"select g, sum(0.1) from t group by g",
+			"select g, sum(0.1) from t group by g order by g",
 			// One row.
 			"select sum(r), avg(r) from t where k = 4",
-			"select k, sum(r) from t group by k",
+			"select k, sum(r) from t group by k order by k",
 			"select sum(r) from t where h = 1 and n = 5",
 			// One value in a group.
-			"select r, sum(r) from t group by r",
-			"select i * 0.5, sum(i * 0.5) from t group by i * 0.5",
+			"select r, sum(r) from t group by r order by r desc",
+			"select i * 0.5, sum(i * 0.5) from t group by i * 0.5 order by i * 0.5",
 			"select sum(r) from t where r = 1e100",
 			// The value itself decides, also among the zeros and the NULLs.
 			"select sum(r order by r), avg(r order by r desc), total(r order by r) from t",
@@ -153,10 +150,7 @@ func TestEngine_callOrder(t *testing.T) {
 			"select sum(r order by n) from t where h = 1",
 			"select sum(t.r order by t.k desc) from t join w on w.t = t.k where w.f > t.r",
 		} {
-			for _, path := range []engine.Path{{}, {Full: true}, {Full: true, Backward: true}} {
-				d.i.e.SetPath(path)
-				d.run(src).ok()
-			}
+			d.paths(src)
 			d.i.e.SetPath(engine.Path{})
 		}
 		d.run("select sum(?), avg(?) from t", 0.1, 0.1).ok()
@@ -226,7 +220,7 @@ func TestEngine_callOrder(t *testing.T) {
 			}
 		}
 		// Also where the rows can come in one order only, or all add the same.
-		for _, src := range []string{"select avg(9223372036854775807) from t", "select g, total(i + 9223372036854775807 - i) from t where i < 0 group by g"} {
+		for _, src := range []string{"select avg(9223372036854775807) from t", "select g, total(i + 9223372036854775807 - i) from t where i < 0 group by g order by g"} {
 			is.Equal(t, "1/1: integer overflow", d.i.query(src).err, src)
 		}
 		// An order in the call that settles the rows decides alone.
@@ -235,7 +229,7 @@ func TestEngine_callOrder(t *testing.T) {
 		d.run("select sum(i order by i) from t").ok()
 		d.run("select sum(i order by i desc) from t").is("1/1: integer overflow")
 		d.run("select avg(i order by i desc), total(i order by i desc) from t").ok()
-		d.run("select g, sum(i), avg(i), total(i) from t where k < 3 group by g").ok()
+		d.run("select g, sum(i), avg(i), total(i) from t where k < 3 group by g order by g").ok()
 	})
 
 	t.Run("should give the errors of SQLite for the names in the order of the call", func(t *testing.T) {
@@ -281,7 +275,7 @@ func TestEngine_callOrder(t *testing.T) {
 			d.i.e.SetSortBuffer(spool)
 			for _, src := range []string{
 				"select sum(r order by s, k), avg(r order by k desc) from t",
-				"select g, sum(r order by s desc, k), total(r order by k) from t group by g",
+				"select g, sum(r order by s desc, k), total(r order by k) from t group by g order by g",
 			} {
 				d.run(src).ok()
 			}
@@ -296,6 +290,19 @@ type sumRules struct {
 	due, unsure []string
 	// tied are the offsets of those with an ORDER BY that can tie, and ordered those of all with one.
 	tied, ordered map[int]bool
+	// strict are the offsets of those of integers over a join or a body where rows can tie that differ in a column and add the same, by
+	// more than the key of a table. The engine takes their order for one that can tie, and the rules do not.
+	strict []int
+}
+
+// answered has the oracle take the calls of integers that are strict as tied where the engine gives got, an overflow: it fails where any
+// order of the rows overflows.
+func (r sumRules) answered(got answer) {
+	if got.err == "1/1: integer overflow" {
+		for _, at := range r.strict {
+			r.tied[at] = true
+		}
+	}
 }
 
 // judge gives what is wrong with the answer got of the engine to the text src, in what the rules say of its sums: one of
@@ -345,6 +352,16 @@ func (o *oracle) sumRules(t testing.TB, src string, s stmt.Statement, args []any
 		open, sure := o.ties(t, c, args)
 		switch {
 		case !open:
+			if q, _ := stmt.Check(c.Limit); c.Ordered && (q.(*stmt.Select).Body != nil || q.(*stmt.Select).Joins != nil) {
+				// The engine asks more of the order of a call over a join or a body than of a LIMIT.
+				whole := c
+				whole.Limit = c.Rows
+				if c.Real {
+					rules.unsure = append(rules.unsure, c.Refusal())
+				} else if open, _ := o.ties(t, whole, args); open && !c.Keyed {
+					rules.strict = append(rules.strict, c.Offset)
+				}
+			}
 		case c.Real && sure:
 			rules.due = append(rules.due, c.Refusal())
 		case c.Real:
@@ -368,7 +385,12 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 	}
 	sel := s.(*stmt.Select)
 	args = stmttest.Used(c.Limit, args)
+	o.asked = true
+	defer func() { o.asked = false }()
 	unknown := false
+	// A sum adds the two zeros alike, where a LIMIT may give either of them.
+	signs, err := stmttest.TiedBySigns(sel, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }, args)
+	signs = signs && err == nil
 	// The refusals of a LIMIT for its order on a select without DISTINCT and GROUP BY.
 	for _, what := range []string{
 		"LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie", "LIMIT on a join without ORDER BY on all primary keys",
@@ -377,7 +399,7 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 	} {
 		message := fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, sel.Limit.Span.Start)
 		if slices.Contains(ruledRefusals(t, o, s, args, false), message) {
-			return true, true
+			return true, !signs
 		}
 		if sel.Body == nil && sel.Joins == nil && sel.Subqueries == nil && !stmttest.HasFilter(s) {
 			continue
@@ -386,7 +408,7 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 		case !held:
 			unknown = true
 		case model == "":
-			return true, true
+			return true, !signs
 		case strings.Contains(model, "hold") || strings.Contains(model, ": the model of ") || strings.Contains(model, "without a lookup"):
 			// A join that is refused hides whether its rows can tie.
 			unknown = true
@@ -501,6 +523,37 @@ func TestOracle_sumRules(t *testing.T) {
 			}
 			is.EqualSlice(t, due, rules.due, c.src)
 			is.Equal(t, c.due != "", strings.Contains(d.i.query(c.src).message, "of a REAL"), c.src)
+		})
+	}
+}
+
+func TestSumRules_answered(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table x (k int primary key, g int not null) strict, without rowid", "create table y (g int, k int, i int not null, primary key (g, k)) strict, without rowid",
+		"insert into x values (1, 1), (2, 1)", "insert into y values (1, 1, -9223372036854775807), (1, 2, 9223372036854775807), (1, 3, -5)",
+	} {
+		is.Equal(t, "", o.run(t, src).err)
+	}
+	const overflow = "1/1: integer overflow"
+	for _, c := range []struct {
+		name, src string
+		got       answer
+		judged    bool
+	}{
+		{"should take an overflow in another order than SQLite's over a join whose rows add alike where they tie", "select x.g, avg(y.i order by y.k desc) from x join y on y.g = x.g group by x.g order by 1", answer{err: overflow, message: overflow, offset: -1}, true},
+		{"should not where no order overflows", "select x.g, avg(y.i order by y.k desc) from x join y on y.g = x.g where y.k > 2 group by x.g order by 1", answer{err: overflow, message: overflow, offset: -1}, false},
+		{"should not where the order settles the rows of a body", "select avg(i order by k, g) from (select g, k, i from y) as q", answer{err: overflow, message: overflow, offset: -1}, false},
+		{"should not where the order settles the rows of a join", "select avg(y.i order by y.k, y.g) from y join x on x.k = y.k", answer{err: overflow, message: overflow, offset: -1}, false},
+		{"should not where the order has the key of the table of the argument, whose rows come several times", "select avg(y.i order by y.g, y.k) from x join y on y.g = x.g where y.k > 1", answer{err: overflow, message: overflow, offset: -1}, false},
+		{"should not where the order settles the rows of one table", "select avg(y.i order by y.k) from y where g = 1", answer{err: overflow, message: overflow, offset: -1}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err)
+			is.Equal(t, "", o.trial(t, c.src, nil, false).err)
+			failure := judgeText(t, o, stmttest.Call{Src: c.src, Query: true, Supported: true}, s, c.got)
+			is.Equal(t, c.judged, failure == "", failure)
 		})
 	}
 }

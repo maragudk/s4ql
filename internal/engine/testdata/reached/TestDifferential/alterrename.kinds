@@ -1,4 +1,5 @@
 # What the profile alterrename must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Renames, of the profile alterrename: a third of what it reaches.
 3	reached: renames: column of a unique set, of an index: renamed
@@ -81,10 +82,6 @@
 8	reached: renames: left join: lookup by the primary key
 15	reached: renames: left row with a match
 3	reached: renames: left row without a match
-8	reached: renames: loops backward and backward
-5	reached: renames: loops backward and forward
-9	reached: renames: loops forward and backward
-9	reached: renames: loops forward and forward
 2	reached: renames: refused by the rules: join without a lookup
 10	reached: renames: refused: that are not unique together
 4	reached: renames: select by 1 of 2 columns of the key

@@ -114,10 +114,18 @@ func (d *orderDraw) over(src, body string) string {
 	return strings.Replace(src, "from x", "from ("+body+") as x", 1)
 }
 
+// integersOnly takes the reals of [orderDraw.arm] out.
+var integersOnly = strings.NewReplacer("a, z * 0.0, ", "a, ", "a, z * 0.0", "a", "a, z, v", "a, v", "a, -z, v", "a, -v", "1, 0.0, 1", "1, 1", "1, -0.0, 1", "1, 1", "2, -0.0, 5", "2, 5")
+
 // mixed selects from a compound of UNION and UNION ALL, whose rows SQLite sorts, or gives one as the statement.
 func (d *orderDraw) mixed() string {
 	if d.r.IntN(5) == 0 {
-		return d.compound(true)
+		src := d.compound(true)
+		if d.r.IntN(3) > 0 {
+			// Without the reals, whose zeros of two signs no ORDER BY tells apart.
+			return integersOnly.Replace(src)
+		}
+		return src
 	}
 	return d.over(d.pick("select distinct z from x", "select distinct a, z from x", "select min(z), count(*) from x", "select max(z) from x", "select a, min(z) from x group by a", "select z, count(*) from x group by z",
 		"select sum(v) from x", "select sum(v) from x", "select sum(v), count(*) from x where a = 1", "select a, sum(v) from x group by a", "select a, sum(v) from x group by a", "select sum(v) from (select v, a from x) where v <> 1",

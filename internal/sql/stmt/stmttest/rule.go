@@ -436,7 +436,7 @@ func resultMissing(columns []TableColumn, s *stmt.Select) bool {
 // or misused aggregate replaces it, but any node other than a column, a call, a test for NULL, or
 // an aggregate ends the walk with it, and a literal, a parameter, or a subquery after it too. IN or NOT IN of a list is one such walk, of the
 // side that it tests and then each element, in the order of the text. Then come the columns of the
-// ORDER BY, of slice 13, in their order.
+// ORDER BY in their order, among which the number of a result column that the select does not have counts as one.
 func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus) {
 	for _, name := range s.Columns {
 		if ColumnOf(columns, name) < 0 {
@@ -538,10 +538,43 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus
 		}
 		return stmt.Name{}, NameMisuse
 	}
+	results := max(len(s.Results), 1)
+	for _, r := range s.Results {
+		if r.Star {
+			results += len(columns) - 1
+		}
+	}
+	if s.Results == nil {
+		if results = len(s.Columns); results == 0 {
+			// A * alone.
+			results = len(columns)
+		}
+	}
+	// beyond is the first number after the end of the list, which SQLite refuses after every name of the clause.
+	var beyond *stmt.Name
 	for _, c := range s.OrderBy {
-		if ColumnOf(columns, c.Name) < 0 {
+		switch {
+		case c.Result > 0:
+		case c.Position != 0:
+			if c.Position < 0 {
+				return c.Name, NameMissing
+			}
+			if c.Position > results && beyond == nil {
+				beyond = &c.Name
+			}
+		case c.Expression.Present():
+			if name, status := walk(c.Expression); status != NameOK {
+				return name, status
+			}
+			if p.missing != nil {
+				return *p.missing, NameMissing
+			}
+		case ColumnOf(columns, c.Name) < 0:
 			return c.Name, NameMissing
 		}
+	}
+	if beyond != nil {
+		return *beyond, NameMissing
 	}
 	return stmt.Name{}, NameOK
 }
@@ -1876,6 +1909,9 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	if resultMissing(columns, s) {
 		return Access{}, false
 	}
+	if slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Position > 0 }) {
+		s = Named(s, columns)
+	}
 	if s.Results != nil {
 		if slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Result == 0 && ColumnOf(columns, o.Name) < 0 }) {
 			return Access{}, false
@@ -2233,7 +2269,7 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 	return ""
 }
 
-// OrderRule of the select, the update, or the delete s, which SQLite prepares, whose tables columnsOf
+// OrderRule of the select, the update, or the delete s, which SQLite prepares, with the arguments args as SQLite binds them, whose tables columnsOf
 // gives, by the name, as the table stores it, and its columns, in the order of the table: s4ql's "not
 // supported" for the first LIMIT, of a scalar subquery of s in the order of the text and then of the
 // select itself, whose ORDER BY does not hold every column of the primary key of its table, or of another
@@ -2243,7 +2279,7 @@ func TwiceRule(columns []TableColumn, q *stmt.Select) string {
 // every other refusal of the statement before the statement reads a row: those of the types of its values and
 // of the argument of a LIMIT. A table that columnsOf does not give, with nil columns, decides nothing, as
 // SQLite does not prepare such a statement, and neither does a join, which [JoinModel] judges.
-func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableColumn), uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
+func OrderRule(s stmt.Statement, args []any, columnsOf func(name string) (string, []TableColumn), uniqueOf func(table string, columns []TableColumn) []UniqueSet) string {
 	var limited []*stmt.Select
 	switch s := s.(type) {
 	case *stmt.Select:
@@ -2261,6 +2297,14 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		}
 	}
 	exists := existsOf(s)
+	sets := setsOf(s)
+	tables := func(n stmt.Name) JoinTable {
+		name, columns := columnsOf(n.Value)
+		if columns == nil || uniqueOf == nil {
+			return JoinTable{Columns: columns}
+		}
+		return JoinTable{Columns: columns, Indexes: uniqueIndexes(uniqueOf(name, columns))}
+	}
 	lateral := func(subquery int) bool {
 		sel, ok := s.(*stmt.Select)
 		return ok && outside(&sel.Subqueries[subquery-1], func(n stmt.Name) JoinTable {
@@ -2269,16 +2313,22 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		})
 	}
 	for i, q := range limited {
-		if !q.Limited() || len(q.Joins) > 0 || slices.Contains(exists, i+1) {
-			// The order of the rows does not decide whether there is one.
+		if !q.Limited() || q.Random || len(q.Joins) > 0 || slices.Contains(exists, i+1) {
+			// The order of the rows does not decide whether there is one, and a random one is what the statement asks for.
 			continue
 		}
 		name, columns := columnsOf(q.Table.Value)
 		if columns == nil {
 			continue
 		}
-		if q.HasWindow() && TotalWindowOrder(Named(q, columns), []JoinTable{{Columns: columns}}) {
-			// The alias of a row_number can order the rows alone.
+		if q == s || slices.Contains(sets, i+1) {
+			var outer *stmt.Select
+			if q != s {
+				outer = aroundOf(s)
+			}
+			if _, ok := inOrderUnder(q, outer, tables, args); !ok {
+				return fmt.Sprintf("s4ql: not supported: %v (at offset %v)", tieOf(q), q.Limit.Span.Start)
+			}
 			continue
 		}
 		if rule := orderRuleOf(name, columns, Named(q, columns), uniqueOf, lateral); rule != "" {
@@ -2307,14 +2357,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 	if uniqueOf != nil {
 		sets = uniqueOf(name, columns)
 	}
-	table := JoinTable{Columns: columns}
-	for _, s := range sets {
-		ix := TableIndex{Name: s.Index, Unique: true}
-		for _, position := range s.Columns {
-			ix.Columns = append(ix.Columns, IndexKeyColumn{Position: position})
-		}
-		table.Indexes = append(table.Indexes, ix)
-	}
+	table := JoinTable{Columns: columns, Indexes: uniqueIndexes(sets)}
 	m := newJoinModel(q, []JoinTable{table})
 	m.outside = lateral
 	has := func(position int) bool {
@@ -2347,6 +2390,31 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY (at offset %v)", q.Limit.Span.Start)
 	}
 	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset %v)", q.Limit.Span.Start)
+}
+
+// aroundOf gives the select s, or one of the table of an update or a delete.
+func aroundOf(s stmt.Statement) *stmt.Select {
+	switch s := s.(type) {
+	case *stmt.Select:
+		return s
+	case *stmt.Update:
+		return &stmt.Select{Table: s.Table}
+	case *stmt.Delete:
+		return &stmt.Select{Table: s.Table}
+	}
+	return nil
+}
+
+// uniqueIndexes gives an index for each of the sets.
+func uniqueIndexes(sets []UniqueSet) (indexes []TableIndex) {
+	for _, s := range sets {
+		ix := TableIndex{Name: s.Index, Unique: true}
+		for _, position := range s.Columns {
+			ix.Columns = append(ix.Columns, IndexKeyColumn{Position: position})
+		}
+		indexes = append(indexes, ix)
+	}
+	return indexes
 }
 
 // TellsApart reports whether columns, those at the positions of which has is true, tell the rows of the table of

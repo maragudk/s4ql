@@ -1,4 +1,5 @@
 # What the profile forward must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Answers that depend on the order of the rows, of the profile forward, and zeros of both signs in all profiles: a
 # third of what they reach.
@@ -6,7 +7,6 @@
 64	reached: forward: SQLite's error of a compound: no such
 46	reached: forward: UNION ALL and UNION as a body
 187	reached: forward: UNION ALL as a body
-95	reached: forward: UNION ALL as a statement
 185	reached: forward: UNION as a body
 83	reached: forward: UNION as a statement
 12	reached: forward: a merged body under DISTINCT
@@ -30,8 +30,6 @@
 #   reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
 #   reached: forward: answer that another order changes: an aggregate over a body with a window function
 51	reached: forward: a zero of the sign that SQLite gives on another path
-3	reached: forward: answer that another order changes: DISTINCT over a UNION
-1	reached: forward: answer that another order changes: DISTINCT over a UNION ALL
 6	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 2	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
 2	reached: forward: answer that another order changes: GROUP BY over a UNION
@@ -39,14 +37,14 @@
 9	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 11	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 6	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
-51	reached: forward: answer that another order changes: a window function over a UNION ALL
+# Left out on 2026-12-29, when a row_number over a UNION ALL that shows one of two zeros was refused: no other answer is left.
+#   reached: forward: answer that another order changes: a window function over a UNION ALL
 # Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 7 before.
 2	reached: forward: answer that another order changes: an aggregate over a UNION
 # Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 5 before.
 1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
 7	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
 16	reached: forward: answer that another order changes: no clause over a UNION
-28	reached: forward: answer that another order changes: no clause over a UNION ALL
 93	reached: forward: arm with DISTINCT
 101	reached: forward: arm with GROUP BY
 74	reached: forward: arm with a body
@@ -66,7 +64,6 @@
 125	reached: forward: compound select in a read-only transaction
 152	reached: forward: compound select in a write transaction
 71	reached: forward: compound select in a write transaction after a change of rows
-88	reached: forward: compound whose rows can come in several orders
 44	reached: forward: compound with ORDER BY
 95	reached: forward: compound with ORDER BY and LIMIT
 457	reached: forward: compound with no ORDER BY
@@ -103,7 +100,6 @@
 1	reached: forward: refused by the rules: join without a lookup on rates
 45	reached: forward: row that a correlated subquery leaves out
 7	reached: forward: rows before an error
-3	reached: forward: rows before the error of a compound
 58	reached: forward: scalar subquery in WHERE
 92	reached: forward: scalar subquery in the select list
 37	reached: forward: select in a read-only transaction
@@ -113,7 +109,7 @@
 191	reached: forward: select over a body in a read-only transaction
 236	reached: forward: select over a body in a write transaction
 136	reached: forward: select over a body in a write transaction after a change of rows
-35	reached: forward: select over a compound with DISTINCT
+5	reached: forward: select over a compound with DISTINCT
 63	reached: forward: select over a compound with GROUP BY
 45	reached: forward: select over a compound with ORDER BY and LIMIT
 151	reached: forward: select over a compound with an aggregate
@@ -133,7 +129,6 @@
 150	reached: forward: subquery with an aggregate
 36	reached: forward: zeros of both signs that a UNION merges: across arms
 51	reached: forward: zeros of both signs that a UNION merges: within an arm
-5	reached: forward: arm with no table
 2	reached: forward: compound in an arm of another
 5	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
 4	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT

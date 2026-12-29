@@ -433,7 +433,7 @@ func Register(name string, options Options) {
 }
 
 // init sets the function of [hostopen.Open]: [Open] on a host and with a seed of the directions of
-// its queries that its caller gives, for tests.
+// the rows of RETURNING that its caller gives, for tests.
 func init() {
 	hostopen.Set(func(ctx context.Context, h host.Host, directions *uint64, options any) (*sql.DB, error) {
 		o, ok := options.(Options)

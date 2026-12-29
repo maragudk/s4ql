@@ -1,5 +1,5 @@
 # What inserts of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-4069	1356	compared with SQLite
+4021	1340	compared with SQLite
 34	11	delete attempt to write a readonly database
 13	=	excused: a literal longer than the length limit, checked against s4ql's rule
 296	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
@@ -9,9 +9,11 @@
 6	=	excused: evaluation error that SQLite's result of its operator justifies
 34	=	excused: insert that computes a default, checked against s4ql's rule
 34	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-101	33	reached: WHERE run by every path on a table with an index
+52	17	reached: ORDER BY that gives rows in a write transaction after a change of rows
+99	33	reached: WHERE run by every path on a table with an index
 352	117	reached: changed both ways
 100	33	reached: changed both ways in a read-only transaction
+24	8	reached: chosen every row, sorted
 57	19	reached: commit of a transaction whose statement with RETURNING gave rows
 38	12	reached: commit of a transaction whose update or delete changed rows
 39	13	reached: commit of a transaction with a create index or a drop index
@@ -21,21 +23,25 @@
 30	10	reached: create table with a default on the key ok in a write transaction
 14	4	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 22	7	reached: delete with RETURNING through Query ok in a write transaction
-4	1	reached: delete with RETURNING whose rows came in the order of the key
-1	-	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+1	-	reached: delete with RETURNING whose rows came in the order of the key
+4	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 4	1	reached: drop index attempt to write a readonly database
 43	14	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
 15	5	reached: insert that computes a default expression in a write transaction: ok
 72	24	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 32	10	reached: insert with RETURNING through Query ok in a write transaction
-131	43	reached: read both ways
-40	13	reached: read both ways in a read-only transaction
+39	13	reached: order: open: SELECT of more than one row without ORDER BY
+9	3	reached: order: random: ok
+726	242	reached: path that delivers the order
+1398	466	reached: path that sorts
+122	40	reached: read both ways
+39	13	reached: read both ways in a read-only transaction
 16	5	reached: roll back of a transaction whose statement with RETURNING gave rows
 9	3	reached: roll back of a transaction whose update or delete changed rows
 12	4	reached: roll back of a transaction with a create index or a drop index
 8	2	reached: roll back of a transaction with an evaluation error
-61	20	reached: rows: RETURNING in the order of the text
-56	18	reached: rows: RETURNING in the reverse of the order of the text
+64	21	reached: rows: RETURNING in the order of the text
+52	17	reached: rows: RETURNING in the reverse of the order of the text
 54	18	reached: rows: do nothing that writes some of its rows
 36	12	reached: rows: do nothing whose row meets an earlier one
 33	11	reached: rows: do nothing with RETURNING that writes some of its rows
@@ -109,9 +115,7 @@
 23	7	reached: rows: refused: WITH clause
 65	21	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
 151	50	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
-332	110	reached: select read by the access that the model chooses
-80	26	reached: select without ORDER BY whose rows came in the order of the key of its access
-79	26	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+291	97	reached: select read by the access that the model chooses
 11	3	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 17	5	reached: update with RETURNING through Query ok in a write transaction
 1	-	reached: update with RETURNING whose rows came in the order of the key

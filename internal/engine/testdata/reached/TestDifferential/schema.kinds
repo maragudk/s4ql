@@ -1,4 +1,5 @@
 # What the profile schema must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 32	reached: schema: DISTINCT over a table
 7	reached: schema: DISTINCT over a table: duplicates dropped
@@ -9,7 +10,7 @@
 23	reached: schema: UNION ALL as a statement
 19	reached: schema: UNION as a statement
 23	reached: schema: a merged body under ORDER BY
-95	reached: schema: a merged body under no clause
+38	reached: schema: a merged body under no clause
 50	reached: schema: a plain subquery
 3	reached: schema: follows a refusal: another alias in a subquery
 5	reached: schema: follows a refusal: the columns that are kept
@@ -43,9 +44,7 @@
 24	reached: schema: automatic indexes of a table: 2, 3, 4, 5
 118	reached: schema: body merged
 42	reached: schema: compound of 2 arms
-19	reached: schema: compound whose rows can come in several orders
 23	reached: schema: compound with ORDER BY
-19	reached: schema: compound with no ORDER BY
 12	reached: schema: condition over a merged body: index
 34	reached: schema: condition over a merged body: primary key
 10	reached: schema: delete with in
@@ -80,15 +79,9 @@
 3	reached: schema: like in a select of an inner join
 31	reached: schema: like in a select of one table
 5	reached: schema: like in a subquery
-3	reached: schema: like read backward
-4	reached: schema: like read forward
 1	reached: schema: like with a LIMIT that ends it
 809	reached: schema: listed after a statement that can change it
 32	reached: schema: lookup by a constant
-15	reached: schema: loops backward and backward
-17	reached: schema: loops backward and forward
-14	reached: schema: loops forward and backward
-16	reached: schema: loops forward and forward
 17	reached: schema: not like
 8	reached: schema: or below an aggregate or GROUP BY
 6	reached: schema: or beside the access full_scan
@@ -100,8 +93,6 @@
 26	reached: schema: or in a select of one table
 3	reached: schema: or in a subquery
 1	reached: schema: or in delivered order
-3	reached: schema: or read backward
-1	reached: schema: or read forward
 36	reached: schema: pattern as a literal: text
 17	reached: schema: read: CTE
 36	reached: schema: read: CTE of the name of the table

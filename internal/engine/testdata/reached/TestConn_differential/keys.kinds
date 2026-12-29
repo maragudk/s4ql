@@ -1,11 +1,11 @@
 # What the profile keys must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Primary keys of several columns, of the profile keys: a third of what it reaches.
 4	reached: keys: follows a refusal: add the rest of the key to the ORDER BY
 5	reached: keys: follows a refusal: create an index
 4	reached: keys: follows a refusal: order by the whole key
 2	reached: keys: follows a refusal: write the tables in the other order
-2	reached: keys: groups that a key gives
 2	reached: keys: groups that are sorted
 5	reached: keys: inner join in delivered order
 2	reached: keys: inner join in delivered order backward

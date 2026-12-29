@@ -1,4 +1,5 @@
 # What the profile union must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Compounds with UNION ALL and UNION, of the profile union: a third of what it reaches.
 8	reached: distinct: follows a refusal: write IN for INTERSECT
@@ -41,7 +42,6 @@
 253	reached: union: compound of 3 arms
 115	reached: union: compound of 4 arms
 67	reached: union: compound that is not run
-370	reached: union: compound whose rows can come in several orders
 139	reached: union: compound with ORDER BY
 238	reached: union: compound with ORDER BY and LIMIT
 629	reached: union: compound with no ORDER BY
@@ -55,7 +55,7 @@
 31	reached: union: duplicates that a UNION drops: within an arm, with NULL
 95	reached: union: error in a compound: s4ql: division by zero
 23	reached: union: error of the last arm of a UNION
-47	reached: union: integers and reals in a column of a compound
+23	reached: union: integers and reals in a column of a compound
 10	reached: union: refused: group for EXCEPT
 10	reached: union: refused: group for INTERSECT
 6	reached: union: refused: move the order out of the compound
@@ -69,7 +69,6 @@
 7	reached: union: refused: write one type for UNION
 6	reached: union: refused: write one type in a body
 3	reached: union: refused: write one type in an arm of a body
-51	reached: union: rows before the error of a compound
 52	reached: union: select over a compound with DISTINCT
 117	reached: union: select over a compound with GROUP BY
 48	reached: union: select over a compound with ORDER BY and LIMIT

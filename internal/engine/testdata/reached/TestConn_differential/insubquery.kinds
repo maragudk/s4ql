@@ -44,7 +44,6 @@
 27	reached: in: in in ON of an inner join of a join of three tables
 33	reached: in: in in WHERE of a join of three tables
 65	reached: in: in in a select of an inner join
-31	reached: in: in in sorted order
 13	reached: in: in under LIMIT 0
 4	reached: in: refused by the rules: join without a lookup
 3	reached: in: refused by the rules: left join without a lookup

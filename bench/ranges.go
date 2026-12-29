@@ -41,11 +41,11 @@ var (
 	loudestOfNight  = &statement{sql: `select number, volume, heard from recordings where night = ? order by volume desc, night, number limit 12`}
 	loudestOfNights = &statement{sql: `select night, number, volume from recordings where night >= ? and night < ? order by volume desc, night, number limit 12`}
 	// Without an order by, s4ql gives the rows in an order that it draws.
-	faint              = &statement{sql: `select number, song from recordings where night = ? and volume < ?`, unordered: true}
+	faint              = &statement{sql: `select number, song from recordings where night = ? and volume < ? order by number`}
 	duskAndDawn        = &statement{sql: `select night, number, volume from recordings where (night = ? and number >= ?) or (night = ? and number < ?) order by night, number`}
 	latestOfMicrophone = &statement{sql: `select night, number, volume from recordings where microphone = ? order by night desc, number desc limit 8`}
 	lastNight          = &statement{sql: `select max(night) from recordings where microphone = ?`}
-	recordingBySong    = &statement{sql: `select * from recordings where song = ?`, unordered: true}
+	recordingBySong    = &statement{sql: `select * from recordings where song = ? order by night, number`}
 )
 
 type recordings struct {

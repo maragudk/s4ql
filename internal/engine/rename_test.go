@@ -35,7 +35,7 @@ func TestConn_Exec_rename(t *testing.T) {
 		statements []string
 	}{
 		{"a column, and read and write it by its new name only", []string{
-			"alter table p rename column n to m", "select id, m from p where m > 1 order by m desc", "select n from p", "insert into p (id, n) values (4, 1)", "insert into p (id) values (4)",
+			"alter table p rename column n to m", "select id, m from p where m > 1 order by m desc, id", "select n from p", "insert into p (id, n) values (4, 1)", "insert into p (id) values (4)",
 			"update p set m = m + 1 where id = 4", "select * from p where id = 4", "create index pm on p (n)", "create index pm on p (m)",
 		}},
 		{"a column of a constraint of uniqueness, which names it in its error", []string{
@@ -45,49 +45,49 @@ func TestConn_Exec_rename(t *testing.T) {
 			"alter table p rename column id to pk", "insert into p values (1, 'z', 1)", "insert into p values (1, 'z', 1) on conflict (pk) do update set n = 7", "select * from p where pk = 1", "insert into p (pk) values (null)",
 		}},
 		{"a column that a foreign key references, and keep the key", []string{
-			"alter table p rename column id to pk", "alter table p rename column u to w", "delete from p where pk = 1", "select * from c", "delete from p where w = 'b'", "select * from c", "insert into c values (9, 9, null, null)",
+			"alter table p rename column id to pk", "alter table p rename column u to w", "delete from p where pk = 1", "select * from c order by k", "delete from p where w = 'b'", "select * from c order by k", "insert into c values (9, 9, null, null)",
 		}},
 		{"a column with a foreign key, and keep the key", []string{
-			"alter table c rename column a to parent", "insert into c values (9, 9, null, null)", "delete from p where id = 1", "select k, parent from c",
+			"alter table c rename column a to parent", "insert into c values (9, 9, null, null)", "delete from p where id = 1", "select k, parent from c order by k",
 		}},
 		{"a column of a unique index, which names it in its error", []string{
 			"alter table c rename column b to B2", "drop index cb", "create unique index cb on c (B2)", "insert into c values (8, null, 'a', null)",
 		}},
 		{"a column that does not take NULL, which names it in its error", []string{"alter table p rename n to m", "insert into p values (7, 'q', null)", "update p set m = null"}},
 		{"a column to another case, to the same name, and to a keyword", []string{
-			"alter table p rename n to N", "select * from p", "alter table p rename column n to N", "alter table p rename N to n", "alter table p rename n to \"select\"", "select \"select\" from p", "alter table p rename \"SELECT\" to rename", "select rename from p",
+			"alter table p rename n to N", "select * from p order by id", "alter table p rename column n to N", "alter table p rename N to n", "alter table p rename n to \"select\"", "select \"select\" from p order by id", "alter table p rename \"SELECT\" to rename", "select rename from p order by id",
 		}},
 		{"two columns to each other's names", []string{
 			"begin", "alter table p rename id to t", "alter table p rename n to id", "alter table p rename t to n", "insert into p values (6, 'f', 60)", "commit",
-			"select id, n from p order by n", "delete from p where n = 1", "select * from c",
+			"select id, n from p order by n", "delete from p where n = 1", "select * from c order by k",
 		}},
 		{"nothing where a table, a column, or a name is missing or taken", []string{
 			"alter table nosuch rename column a to b", "alter table p rename column nosuch to b", "alter table p rename column \"no such\" to b", "alter table p rename column id to U", "alter table p rename column n to ID",
 			"alter table p rename column nosuch to id", "alter table \"No Such\" rename to p", "alter table p rename to c", "alter table p rename to C", "alter table p rename to P", "alter table p rename to p", "alter table p rename to pn", "alter table p rename to CB",
-			"select * from p",
+			"select * from p order by id",
 		}},
 		{"a table, and find it by its new name only", []string{
-			"alter table p rename to q", "select * from q", "select * from p", "insert into p values (4, 'd', 1)", "insert into q values (1, 'd', 1)", "insert into q values (4, 'a', 1)", "delete from q where id = 1", "select * from c",
+			"alter table p rename to q", "select * from q order by id", "select * from p order by id", "insert into p values (4, 'd', 1)", "insert into q values (1, 'd', 1)", "insert into q values (4, 'a', 1)", "delete from q where id = 1", "select * from c order by k",
 			"create index pn on q (id)", "drop index pn", "create table p (k int primary key" + tail, "insert into p values (1)", "alter table q rename to p",
 		}},
 		{"a child, and keep its keys", []string{
-			"alter table c rename to kid", "delete from p where id = 2", "select * from kid", "insert into kid values (9, 9, null, null)", "drop table kid", "drop table p",
+			"alter table c rename to kid", "delete from p where id = 2", "select * from kid order by k", "insert into kid values (9, 9, null, null)", "drop table kid", "drop table p",
 		}},
 		{"a table that references itself", []string{
-			"create table s (k int primary key, up int references s (k) on delete cascade" + tail, "insert into s values (1, 1), (2, 1), (3, 2)", "alter table s rename to r", "alter table r rename k to id", "delete from r where id = 1", "select * from r", "insert into r values (5, 6)",
+			"create table s (k int primary key, up int references s (k) on delete cascade" + tail, "insert into s values (1, 1), (2, 1), (3, 2)", "alter table s rename to r", "alter table r rename k to id", "delete from r where id = 1", "select * from r order by id", "insert into r values (5, 6)",
 		}},
 		{"a table and use the old name for another in one transaction", []string{
-			"begin", "update p set n = 9 where id = 2", "alter table p rename to old", "insert into old values (4, 'd', 4)", "create table p (id int primary key" + tail, "insert into p values (2), (4)", "delete from old where id = 3", "select * from p", "select * from old",
-			"alter table old rename column n to m", "insert into c values (5, 4, 'd', null)", "commit", "select * from c", "delete from old where id = 4", "select * from c",
+			"begin", "update p set n = 9 where id = 2", "alter table p rename to old", "insert into old values (4, 'd', 4)", "create table p (id int primary key" + tail, "insert into p values (2), (4)", "delete from old where id = 3", "select * from p order by id", "select * from old order by id",
+			"alter table old rename column n to m", "insert into c values (5, 4, 'd', null)", "commit", "select * from c order by k", "delete from old where id = 4", "select * from c order by k",
 		}},
 		{"a table and back, with a failing statement between", []string{
-			"begin", "alter table p rename to q", "insert into q values (1, 'x', 1)", "alter table q rename to c", "alter table q rename column id to u", "insert into q values (7, 'x', 1)", "alter table q rename to p", "commit", "select * from p", "delete from p where id = 7",
+			"begin", "alter table p rename to q", "insert into q values (1, 'x', 1)", "alter table q rename to c", "alter table q rename column id to u", "insert into q values (7, 'x', 1)", "alter table q rename to p", "commit", "select * from p order by id", "delete from p where id = 7",
 		}},
 		{"by the rebuild of a table under another name", []string{
-			"begin", "create table n (k int primary key, a int references p (id)" + tail, "insert into n values (1, 1), (2, 2)", "drop table c", "alter table n rename to c", "create index cb on c (a)", "commit", "select * from c", "delete from p where id = 1", "delete from p where id = 3",
+			"begin", "create table n (k int primary key, a int references p (id)" + tail, "insert into n values (1, 1), (2, 2)", "drop table c", "alter table n rename to c", "create index cb on c (a)", "commit", "select * from c order by k", "delete from p where id = 1", "delete from p where id = 3",
 		}},
 		{"nothing that a roll back undoes", []string{
-			"begin", "alter table p rename to q", "alter table q rename column id to pk", "insert into q values (8, 'h', 1)", "rollback", "select id from p", "select * from q", "delete from p where id = 1", "select * from c",
+			"begin", "alter table p rename to q", "alter table q rename column id to pk", "insert into q values (8, 'h', 1)", "rollback", "select id from p order by id", "select * from q order by id", "delete from p where id = 1", "select * from c order by k",
 		}},
 	} {
 		t.Run("should rename "+c.name+", as SQLite does, also after a replay", func(t *testing.T) {
@@ -457,12 +457,10 @@ func (p *pair) checkRename(c stmttest.Call, s stmt.Statement) string {
 		tables = nil
 	}
 	for _, table := range tables {
-		read := "select * from " + stmttest.Quote(table)
+		read := p.o.tableRows(t, table)
 		want := p.o.unlimited(t, read)
-		slices.Sort(want.rows)
 		for _, i := range instances {
 			held := i.queryValues(read, nil)
-			slices.Sort(held.rows)
 			if held.String() != want.String() {
 				return fmt.Sprintf("%q: after it, %v gives\n%v\nand in SQLite\n%v", c.Src, read, held, want)
 			}

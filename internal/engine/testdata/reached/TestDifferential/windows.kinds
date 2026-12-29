@@ -1,4 +1,5 @@
 # What the profile windows must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Window functions, of the profile windows: a third of what it reaches.
 11	reached: windows: LIMIT 0
@@ -16,7 +17,7 @@
 1	reached: windows: a streamed body under a window function over GROUP BY
 1	reached: windows: a streamed body under a window function over GROUP BY and LIMIT
 3	reached: windows: a streamed body under an aggregate
-25	reached: windows: a streamed body under no clause
+4	reached: windows: a streamed body under no clause
 2	reached: windows: follows a refusal: compute with the number around it
 1	reached: windows: follows a refusal: drop the duplicates around a count
 2	reached: windows: follows a refusal: end the ORDER BY of a LIMIT with the key
@@ -67,7 +68,6 @@
 2	reached: windows: refused: compute with the number around it
 1	reached: windows: refused: drop the duplicates around a count
 2	reached: windows: refused: end the ORDER BY of a LIMIT with the key
-1	reached: windows: refused: end the ORDER BY of a LIMIT with the rest of the key
 2	reached: windows: refused: end the ORDER BY of a window over a body with its key
 1	reached: windows: refused: end the ORDER BY of the window with every column of the keys
 1	reached: windows: refused: end the ORDER BY of the window with the key
@@ -91,13 +91,9 @@
 1	reached: windows: rows before the error of a window function
 36	reached: windows: rows in the order of a number
 8	reached: windows: rows in the order of the position of a number
-27	reached: windows: rows that tie in the ORDER BY
-9	reached: windows: rows that tie in the order of a streamed body
-58	reached: windows: rows without an ORDER BY
 157	reached: windows: selects in a chain: 2
 15	reached: windows: selects in a chain: 3
 74	reached: windows: several windows
-143	reached: windows: streamed body in a drawn direction
 7	reached: windows: streamed body that is not run
 27	reached: windows: streamed body with GROUP BY
 16	reached: windows: streamed body with ORDER BY and LIMIT

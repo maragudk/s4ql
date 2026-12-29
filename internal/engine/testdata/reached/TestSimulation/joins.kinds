@@ -19,7 +19,6 @@
 15	joins: follows a refusal: swap the tables and write LEFT JOIN
 19	joins: follows a refusal: write JOIN for the same rows
 19	joins: follows a refusal: write the tables in the other order
-56	joins: delivered order
 28	joins: delivered order with LIMIT
 136	joins: inner join of a table with itself
 2	joins: inner join that fails: 1/1: integer overflow

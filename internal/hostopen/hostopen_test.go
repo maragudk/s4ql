@@ -63,8 +63,8 @@ func TestOpen(t *testing.T) {
 			is.NotError(t, err, src)
 		}
 		var a, b string
-		is.NotError(t, db.QueryRowContext(t.Context(), "select id from goqite where n = 1").Scan(&a))
-		is.NotError(t, db.QueryRowContext(t.Context(), "select id from goqite where n = 2").Scan(&b))
+		is.NotError(t, db.QueryRowContext(t.Context(), "select id from goqite where n = 1 order by id").Scan(&a))
+		is.NotError(t, db.QueryRowContext(t.Context(), "select id from goqite where n = 2 order by id").Scan(&b))
 		is.Equal(t, 34, len(a))
 		is.True(t, strings.HasPrefix(a, "m_") && strings.HasPrefix(b, "m_") && a != b, a+" "+b)
 	})

@@ -25,7 +25,7 @@ var (
 	insertCrossing   = &statement{sql: `insert into crossings (day, number, pier, weather, aboard, late, remark) values (?, ?, ?, ?, ?, ?, ?)`}
 	totals           = &statement{sql: `select count(*), sum(aboard), min(late), max(late), avg(late order by day, number) from crossings where day >= ? and day < ?`}
 	byPier           = &statement{sql: `select pier, count(*), sum(aboard), max(late) from crossings where day >= ? and day < ? group by pier order by pier`}
-	byPierAndWeather = &statement{sql: `select weather, pier, count(remark), max(aboard), avg(late order by day, number) from crossings where day >= ? and day < ? group by weather, pier`, unordered: true}
+	byPierAndWeather = &statement{sql: `select weather, pier, count(remark), max(aboard), avg(late order by day, number) from crossings where day >= ? and day < ? group by weather, pier order by weather, pier`}
 	fullestDays      = &statement{sql: `select day, sum(aboard) as people from crossings where day >= ? and day < ? group by day having count(remark) > 0 order by sum(aboard) desc, day limit 4`}
 )
 

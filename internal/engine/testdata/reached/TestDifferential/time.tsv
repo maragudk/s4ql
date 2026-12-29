@@ -1,5 +1,5 @@
 # What time of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-2832	944	compared with SQLite
+2764	921	compared with SQLite
 217	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 1	=	excused: evaluation error that SQLite's result of its operator justifies
 185	61	insert with a parameter UNIQUE constraint failed
@@ -13,15 +13,19 @@
 44	14	reached: NULL given for a column with a default, which takes NULL ok
 87	29	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 79	26	reached: NULL literal into a column that takes NULL ok
-12	4	reached: ORDER BY ascending ok
-19	6	reached: ORDER BY of 2 columns ok
-20	6	reached: ORDER BY of a column of type INT ok
-3	1	reached: ORDER BY of a column of type INTEGER ok
-15	5	reached: ORDER BY of a column of type TEXT ok
-7	2	reached: ORDER BY of a column that takes NULL ok
-7	2	reached: ORDER BY of mixed directions ok
-19	6	reached: ORDER BY run by every path
-19	6	reached: ORDER BY without WHERE ok
+116	38	reached: ORDER BY ascending ok
+39	13	reached: ORDER BY descending ok
+140	46	reached: ORDER BY of 1 columns ok
+22	7	reached: ORDER BY of 2 columns ok
+163	54	reached: ORDER BY of a column of type INT ok
+4	1	reached: ORDER BY of a column of type INTEGER ok
+2	-	reached: ORDER BY of a column of type REAL ok
+29	9	reached: ORDER BY of a column of type TEXT ok
+17	5	reached: ORDER BY of a column that takes NULL ok
+9	3	reached: ORDER BY of mixed directions ok
+1	-	reached: ORDER BY over rows with NULL in its columns
+164	54	reached: ORDER BY run by every path
+164	54	reached: ORDER BY without WHERE ok
 17	5	reached: SET with literal text ok, rows changed
 26	8	reached: WHERE run by a sample of its paths
 26	8	reached: WHERE run by every path
@@ -36,7 +40,7 @@
 17	5	reached: aggregates: avg by primary key range
 26	8	reached: aggregates: avg no rows
 48	16	reached: aggregates: avg real
-4	1	reached: aggregates: evaluation error in argument
+3	1	reached: aggregates: evaluation error in argument
 26	8	reached: aggregates: max(x) no rows
 48	16	reached: aggregates: max(x) text
 26	8	reached: aggregates: min(x) no rows
@@ -45,10 +49,10 @@
 1	-	reached: aggregates: min/max winner first
 10	3	reached: aggregates: min/max winner in the middle
 12	4	reached: aggregates: min/max winner last
-190	63	reached: aggregates: subquery in SELECT
+166	55	reached: aggregates: subquery in SELECT
 102	34	reached: aggregates: subquery in UPDATE
-25	8	reached: aggregates: subquery with empty inner result
-61	20	reached: aggregates: subquery with index used by outer access
+22	7	reached: aggregates: subquery with empty inner result
+58	19	reached: aggregates: subquery with index used by outer access
 35	11	reached: aggregates: sum by full table scan
 8	2	reached: aggregates: sum by index equality
 8	2	reached: aggregates: sum by index range
@@ -58,28 +62,28 @@
 26	8	reached: aggregates: sum no rows
 2	-	reached: aggregates: sum with NULL left out
 364	121	reached: argument int64
-259	86	reached: arithmetic of a select whose due errors the model's access decides
+227	75	reached: arithmetic of a select whose due errors the model's access decides
 1	-	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
-9	3	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
-204	68	reached: arithmetic with a column in WHERE of a select, ok
+8	2	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
+180	60	reached: arithmetic with a column in WHERE of a select, ok
 1	-	reached: arithmetic with a column in WHERE of a update, an evaluation error: s4ql: integer overflow
 95	31	reached: arithmetic with a column in WHERE of a update, ok
 33	11	reached: arithmetic without a column in SET of a update, ok
-45	15	reached: arithmetic without a column in WHERE of a select, ok
+44	14	reached: arithmetic without a column in WHERE of a select, ok
 10	3	reached: arithmetic without a column in WHERE of a update, ok
-39	13	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-34	11	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+36	12	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+31	10	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 5	1	reached: arithmetic: constant expression that serves the pins of an index
-76	25	reached: arithmetic: expression compared with a plain value, ok
-223	74	reached: arithmetic: expression compared with a subquery, ok
+70	23	reached: arithmetic: expression compared with a plain value, ok
+205	68	reached: arithmetic: expression compared with a subquery, ok
 2	-	reached: arithmetic: s4ql: integer overflow in WHERE
 2	-	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
 9	3	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 256	85	reached: changed both ways
 56	18	reached: chosen a get of a table of several indexes
-1	-	reached: chosen an index with 0 pinned of a table of several indexes, delivered backward
-9	3	reached: chosen an index with 0 pinned of a table of several indexes, delivered forward
-9	3	reached: chosen every row of a table of several indexes, sorted
+2	-	reached: chosen an index with 0 pinned of a table of several indexes, delivered backward
+11	3	reached: chosen an index with 0 pinned of a table of several indexes, delivered forward
+14	4	reached: chosen every row of a table of several indexes, sorted
 30	10	reached: comparison with literal integer ok
 35	11	reached: count(*): by full table scan
 8	2	reached: count(*): by index equality
@@ -124,20 +128,23 @@
 22	7	reached: create table with a default expression that calls strftime
 160	53	reached: create table with the key at 0 ok
 80	26	reached: create table with two columns of a type ok
-4	1	reached: delete with RETURNING whose rows came in the order of the key
-2	-	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+3	1	reached: delete with RETURNING whose rows came in the order of the key
+3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 559	186	reached: exact write errors: an update or a delete judged by the rules of order
 1	-	reached: exact write errors: the first failure by the rules of order, due and given
 45	15	reached: goqite's send: an insert that leaves out a key with a default and gives the key by RETURNING
-6	2	reached: groups: HAVING keeps all
+5	1	reached: groups: HAVING keeps all
 6	2	reached: groups: HAVING keeps none
-6	2	reached: groups: HAVING keeps some
+4	1	reached: groups: HAVING keeps some
 1	-	reached: groups: NULL HAVING comparison
-1	-	reached: groups: composite index forward
-1	-	reached: groups: descending index forward
-8	2	reached: groups: no result
-7	2	reached: groups: one result
-5	1	reached: groups: several results
+1	-	reached: groups: aggregate HAVING on ranked column groups
+1	-	reached: groups: aggregate HAVING rejects a group
+1	-	reached: groups: aggregate descending
+1	-	reached: groups: aggregate order without LIMIT
+7	2	reached: groups: no result
+6	2	reached: groups: one result
+1	-	reached: groups: order by aggregate alias
+3	1	reached: groups: several results
 191	63	reached: insert into INT UNIQUE constraint failed
 190	63	reached: insert into INT ok
 1	-	reached: insert into TEXT UNIQUE constraint failed
@@ -170,75 +177,77 @@
 129	43	reached: insert with RETURNING through Query UNIQUE constraint failed
 177	59	reached: insert with RETURNING through Query ok
 273	91	reached: insert with a list in the order of the table ok
-86	28	reached: listed: EXISTS gave 0
+76	25	reached: listed: EXISTS gave 0
 32	10	reached: listed: EXISTS gave 1
-8	2	reached: listed: a failure at a later row
-26	8	reached: listed: a failure at the first row
-8	2	reached: listed: a scalar subquery failed before any row
+6	2	reached: listed: a failure at a later row
+22	7	reached: listed: a failure at the first row
+2	-	reached: listed: a key of the sort failed
+6	2	reached: listed: a scalar subquery failed before any row
 8	2	reached: listed: a select of LIMIT 0
+14	4	reached: listed: a select sorted by an alias of an expression
 254	84	reached: listed: a select without FROM
-248	82	reached: listed: no row
-614	204	reached: listed: rows
+212	70	reached: listed: no row
+562	187	reached: listed: rows
 95	31	reached: literal empty text
 153	51	reached: literal integer
 166	55	reached: literal null
 141	47	reached: literal text
-86	28	reached: path backward
-94	31	reached: path forward
-58	19	reached: path of an index of a descending column
-128	42	reached: path of an index with 0 pinned
-29	9	reached: path of every row
-23	7	reached: path of the primary key with 1 pinned
-5	1	reached: path that delivers the order
-71	23	reached: path that sorts
-59	19	reached: plan of the cache checked
-281	93	reached: read both ways
+101	33	reached: order: open: SELECT of more than one row without ORDER BY
+22	7	reached: order: random: ok
+277	92	reached: path backward
+379	126	reached: path forward
+215	71	reached: path of an index of a descending column
+469	156	reached: path of an index with 0 pinned
+182	60	reached: path of every row
+5	1	reached: path of the primary key with 1 pinned
+91	30	reached: path that delivers the order
+565	188	reached: path that sorts
+198	66	reached: plan of the cache checked
+249	83	reached: read both ways
 96	32	reached: replay of indexes into an empty cache
 91	30	reached: restart with indexes in the cache
 6	2	reached: returning: call of datetime
 11	3	reached: returning: call of unixepoch
 17	5	reached: returning: update that returns a row
 9	3	reached: returning: update that returns no row
-29	9	reached: select * with NULL ok
-123	41	reached: select of names ok
-503	167	reached: select read by the access that the model chooses
-827	275	reached: select with arithmetic read by the access that the model chooses
-119	39	reached: select without ORDER BY whose rows came in the order of the key of its access
-109	36	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-40	13	reached: text with a column in WHERE of a select, ok
+21	7	reached: select * with NULL ok
+110	36	reached: select of names ok
+450	150	reached: select read by the access that the model chooses
+741	247	reached: select with arithmetic read by the access that the model chooses
+38	12	reached: text with a column in WHERE of a select, ok
 17	5	reached: text with a column in WHERE of a update, ok
 616	205	reached: text without a column in SET of a update, ok
 96	32	reached: text without a column in WHERE of a delete, ok
-378	126	reached: text without a column in WHERE of a select, ok
+328	109	reached: text without a column in WHERE of a select, ok
 139	46	reached: text without a column in WHERE of a update, ok
-56	18	reached: text without a column in a subquery of a select, ok
+50	16	reached: text without a column in a subquery of a select, ok
 32	10	reached: text without a column in a subquery of a update, ok
-138	46	reached: text: constant text that serves a bound of an index
-273	91	reached: text: text beside arithmetic in one statement, ok
+122	40	reached: text: constant text that serves a bound of an index
+258	86	reached: text: text beside arithmetic in one statement, ok
 28	9	reached: text: the key compared with a text, ok
 214	71	reached: time: date in DEFAULT
 96	32	reached: time: date in DO UPDATE SET
-26	8	reached: time: date in HAVING
-103	34	reached: time: date in ON
+25	8	reached: time: date in HAVING
+94	31	reached: time: date in ON
 129	43	reached: time: date in SET
-191	63	reached: time: date in WHERE
-101	33	reached: time: date in a list of IN
-67	22	reached: time: date in a subquery
+184	61	reached: time: date in WHERE
+93	31	reached: time: date in a list of IN
+63	21	reached: time: date in a subquery
 49	16	reached: time: date in the WHERE of DO UPDATE
-168	56	reached: time: date in the select list
+157	52	reached: time: date in the select list
 218	72	reached: time: datetime in DEFAULT
 123	41	reached: time: datetime in DO UPDATE SET
-28	9	reached: time: datetime in HAVING
+27	9	reached: time: datetime in HAVING
 156	52	reached: time: datetime in SET
-241	80	reached: time: datetime in WHERE
-102	34	reached: time: datetime in a subquery
+225	75	reached: time: datetime in WHERE
+94	31	reached: time: datetime in a subquery
 36	12	reached: time: datetime in the WHERE of DO UPDATE
 81	27	reached: time: datetime in the argument of an aggregate
-233	77	reached: time: datetime in the select list
+219	73	reached: time: datetime in the select list
 777	259	reached: time: default computed by an insert into events
 167	55	reached: time: default computed by an insert into latest
 6	2	reached: time: evaluation error: s4ql: division by zero
-16	5	reached: time: evaluation error: s4ql: integer overflow
+13	4	reached: time: evaluation error: s4ql: integer overflow
 11	3	reached: time: follows a refusal: leave the column out of an insert
 23	7	reached: time: follows a refusal: leave the modifier out
 20	6	reached: time: follows a refusal: select the column
@@ -249,9 +258,9 @@
 193	64	reached: time: julianday in DEFAULT
 69	23	reached: time: julianday in DO UPDATE SET
 130	43	reached: time: julianday in SET
-95	31	reached: time: julianday in WHERE
+88	29	reached: time: julianday in WHERE
 81	27	reached: time: julianday in the argument of an aggregate
-182	60	reached: time: julianday in the select list
+171	57	reached: time: julianday in the select list
 17	5	reached: time: refused: leave the column out of an insert
 23	7	reached: time: refused: leave the modifier out
 29	9	reached: time: refused: pass the value of a modifier
@@ -261,32 +270,32 @@
 21	7	reached: time: refused: write strftime for datetime
 31	10	reached: time: refused: write strftime for time
 29	9	reached: time: refused: write the time in place of a subquery
-451	150	reached: time: statement at a year before 0
-548	182	reached: time: statement at the last millisecond of a day
-253	84	reached: time: statement at the last millisecond of a minute
-648	216	reached: time: statement at the last millisecond of a second
-99	33	reached: time: statement at the last millisecond of a year
-222	74	reached: time: statement at the last millisecond of an hour
-1436	478	reached: time: statement that reads the time more than once
+434	144	reached: time: statement at a year before 0
+529	176	reached: time: statement at the last millisecond of a day
+244	81	reached: time: statement at the last millisecond of a minute
+631	210	reached: time: statement at the last millisecond of a second
+98	32	reached: time: statement at the last millisecond of a year
+215	71	reached: time: statement at the last millisecond of an hour
+1378	459	reached: time: statement that reads the time more than once
 208	69	reached: time: time in DEFAULT
 80	26	reached: time: time in DO UPDATE SET
 109	36	reached: time: time in SET
-127	42	reached: time: time in WHERE
-79	26	reached: time: time in the select list
+115	38	reached: time: time in WHERE
+75	25	reached: time: time in the select list
 198	66	reached: time: unixepoch in DEFAULT
 80	26	reached: time: unixepoch in DO UPDATE SET
-34	11	reached: time: unixepoch in HAVING
+28	9	reached: time: unixepoch in HAVING
 134	44	reached: time: unixepoch in SET
-469	156	reached: time: unixepoch in WHERE
-67	22	reached: time: unixepoch in a subquery
+433	144	reached: time: unixepoch in WHERE
+63	21	reached: time: unixepoch in a subquery
 132	44	reached: time: unixepoch in the WHERE of DO UPDATE
-321	107	reached: time: unixepoch in the argument of an aggregate
-248	82	reached: time: unixepoch in the select list
+304	101	reached: time: unixepoch in the argument of an aggregate
+231	77	reached: time: unixepoch in the select list
 17	5	reached: update WHERE that reads a get of one key ok, rows changed
 9	3	reached: update that changes no row of a table with rows
 17	5	reached: update that changes some rows of a table
-48	16	reached: update with RETURNING whose rows came in the order of the key
-53	17	reached: update with RETURNING whose rows came in the reverse of the order of the key
+54	18	reached: update with RETURNING whose rows came in the order of the key
+47	15	reached: update with RETURNING whose rows came in the reverse of the order of the key
 9	3	reached: update with WHERE ok, no row found
 17	5	reached: update with WHERE ok, rows changed
 1	-	reached: upsert do nothing on a conflict ok

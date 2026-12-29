@@ -1,4 +1,5 @@
 # What the profile forward must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Answers that depend on the order of the rows, of the profile forward, and zeros of both signs in all profiles: a
 # third of what they reach.
@@ -6,7 +7,6 @@
 237	forward: SQLite's error of a compound: no such
 30	forward: UNION ALL and UNION as a body
 132	forward: UNION ALL as a body
-73	forward: UNION ALL as a statement
 144	forward: UNION as a body
 73	forward: UNION as a statement
 10	forward: a merged body under DISTINCT
@@ -23,26 +23,24 @@
 # TestConn_differential keeps it.
 #   forward: a sum that SQLite gives on another path
 30	forward: a zero of the sign that SQLite gives on another path
-4	forward: answer that another order changes: DISTINCT over a UNION
 4	forward: answer that another order changes: DISTINCT over a body with DISTINCT
 1	forward: answer that another order changes: DISTINCT over a body with GROUP BY
 # Left out on 2026-12-28, when a sum took the order from its call: the zero of a min or a max alone shows the order of the rows since,
 # and these are too rare to require.
 #   forward: answer that another order changes: GROUP BY and LIMIT over a body with DISTINCT
 # Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 5 before.
-1	forward: answer that another order changes: GROUP BY over a UNION
 3	forward: answer that another order changes: GROUP BY over a body with DISTINCT
 6	forward: answer that another order changes: ORDER BY and LIMIT of a join
 9	forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 9	forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
-33	forward: answer that another order changes: a window function over a UNION ALL
-7	forward: answer that another order changes: an aggregate over a UNION
+# Left out on 2026-12-29, when a row_number over a UNION ALL that shows one of two zeros was refused: no other answer is left.
+#   forward: answer that another order changes: a window function over a UNION ALL
+3	forward: answer that another order changes: an aggregate over a UNION
 # Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 4 before.
 1	forward: answer that another order changes: an aggregate over a UNION ALL
 7	forward: answer that another order changes: an aggregate over a body with DISTINCT
 3	forward: answer that another order changes: an aggregate over a body with GROUP BY
 16	forward: answer that another order changes: no clause over a UNION
-20	forward: answer that another order changes: no clause over a UNION ALL
 62	forward: arm with DISTINCT
 66	forward: arm with GROUP BY
 51	forward: arm with a body
@@ -58,7 +56,6 @@
 545	forward: body streamed
 393	forward: compound of 2 arms
 60	forward: compound of 3 arms
-64	forward: compound whose rows can come in several orders
 38	forward: compound with ORDER BY
 73	forward: compound with ORDER BY and LIMIT
 341	forward: compound with no ORDER BY
@@ -95,7 +92,6 @@
 3	forward: refused by the rules: left join without a lookup on rates
 35	forward: row that a correlated subquery leaves out
 5	forward: rows before an error
-1	forward: rows before the error of a compound
 47	forward: scalar subquery in WHERE
 85	forward: scalar subquery in the select list
 155	forward: select of one table
@@ -121,7 +117,6 @@
 33	forward: zeros of both signs that a UNION merges: across arms
 41	forward: zeros of both signs that a UNION merges: within an arm
 
-3	forward: arm with no table
 14	forward: bodies of both kinds under GROUP BY and LIMIT
 13	forward: condition over a merged body: primary key
 5	forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table

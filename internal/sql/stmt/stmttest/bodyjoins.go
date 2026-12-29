@@ -756,12 +756,12 @@ func (s *bodyJoinSequence) refused(r Rand) Call {
 	left := pick("", "left ")
 	switch r.IntN(8) {
 	case 0:
-		const q = "with x as (select p, h%v from lines%v) select teams.k, x.h from x join teams on teams.k = x.p order by x.h, teams.k%v limit 2"
+		const q = "with x as (select p, h, s%v from lines%v) select teams.k, x.h, x.s from x join teams on teams.k = x.p order by x.h, teams.k%v limit 2"
 		return refuse("show the key of the body and order by it", fmt.Sprintf(q, "", where, ""), "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY", fmt.Sprintf(q, ", k as k2", where, ", x.k2"), true)
 	case 1:
-		const q = "with x as (%v) select teams.k, x.n from teams join x on x.%v = teams.%v order by teams.k%v limit 2"
+		const q = "with x as (%v) select teams.k, x.n from teams join x on x.%v = teams.%v order by x.n%v limit 2"
 		body, to := fmt.Sprintf(grouped, ""), map[string]string{"g": "g", "p": "k", "s": "s"}[g]
-		return refuse("order by the groups of the body too", fmt.Sprintf(q, body, g, to, ""), "LIMIT on a join without ORDER BY on all primary keys", fmt.Sprintf(q, body, g, to, ", x."+g), true)
+		return refuse("order by the key of the table too", fmt.Sprintf(q, body, g, to, ""), "LIMIT on a join without ORDER BY on all primary keys", fmt.Sprintf(q, body, g, to, ", teams.k"), true)
 	case 2:
 		const q = "with x as (%v) select teams.k, x.n from teams %vjoin x on %vx.n > teams.k"
 		return refuse("join a body by a constant", fmt.Sprintf(q, fmt.Sprintf(grouped, ""), left, ""), withoutLookup(left), fmt.Sprintf(q, fmt.Sprintf(grouped, ", 1 as one"), left, "x.one = 1 and "), true)

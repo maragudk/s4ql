@@ -1,4 +1,5 @@
 # What the profile alterrename must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Renames, of the profile alterrename: a third of what it reaches.
 235	renames in a read-only transaction, judged by the rules
@@ -42,20 +43,20 @@
 30	renames: do nothing into a parent of several rows that changes rows
 7	renames: do nothing into a parent that changes rows
 4	renames: dropindex that names what a rename named: index associated with UNIQUE or PRIMARY KEY constraint cannot be dropped
-5	renames: inner join
+2	renames: inner join
 5	renames: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
 15	renames: insert into a child and parent that changes rows
 6	renames: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
 5	renames: insert into a child and parent that fails: NOT NULL constraint failed
 15	renames: insert into a child that changes rows
-4	renames: insert into a parent of several rows that changes rows
+2	renames: insert into a parent of several rows that changes rows
 13	renames: insert into a parent that changes rows
 10	renames: insert that names what a rename named: attempt to write a readonly database
 42	renames: insert that names what a rename named: has no column named
 124	renames: insert that names what a rename named: no such table
 72	renames: insert that names what a rename named: ok
-5	renames: left join
-4	renames: left row with a match
+2	renames: left join
+2	renames: left row with a match
 192	renames: select by a key of one column
 50	renames: select by an index
 11	renames: select by an index and a range
@@ -66,7 +67,7 @@
 266	renames: select that names what a rename named: no such table
 102	renames: select that names what a rename named: ok
 35	renames: select with an aggregate
-175	renames: select with rows
+98	renames: select with rows
 97	renames: select without a row
 8	renames: table that is referenced: attempt to write a readonly database
 21	renames: table that is referenced: renamed

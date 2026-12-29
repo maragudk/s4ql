@@ -1,9 +1,9 @@
 # What mixed of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-1913	637	compared with SQLite
+1902	634	compared with SQLite
 9	3	delete attempt to write a readonly database
 213	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 61	=	excused: a value of another type than its column, checked against s4ql's rule
-60	=	excused: an argument that no column holds, checked against s4ql's rule
+59	=	excused: an argument that no column holds, checked against s4ql's rule
 1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 6	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 52	=	excused: arithmetic refused by the rule of exact types
@@ -14,7 +14,7 @@
 7	2	reached: LIMIT by an argument ok
 1	-	reached: LIMIT that cuts
 1	-	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
-5	1	reached: ORDER BY that gives rows in a write transaction after a change of rows
+10	3	reached: ORDER BY that gives rows in a write transaction after a change of rows
 31	10	reached: WHERE run by every path on a table with an index
 1	-	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 4	1	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
@@ -36,7 +36,7 @@
 3	1	reached: arithmetic: update that sets a column from itself that changed rows
 338	112	reached: changed both ways
 85	28	reached: changed both ways in a read-only transaction
-2	-	reached: chosen every row, sorted
+3	1	reached: chosen every row, sorted
 11	3	reached: commit of a transaction whose statement with RETURNING gave rows
 8	2	reached: commit of a transaction whose update or delete changed rows
 19	6	reached: commit of a transaction with a create index or a drop index
@@ -75,10 +75,12 @@
 1	-	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
 13	4	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 10	3	reached: insert with RETURNING through Query ok in a write transaction
-25	8	reached: path that delivers the order
-62	20	reached: path that sorts
-226	75	reached: read both ways
-58	19	reached: read both ways in a read-only transaction
+9	3	reached: order: open: SELECT of more than one row without ORDER BY
+2	-	reached: order: random: ok
+187	62	reached: path that delivers the order
+295	98	reached: path that sorts
+221	73	reached: read both ways
+57	19	reached: read both ways in a read-only transaction
 3	1	reached: returning: call of randomblob
 2	-	reached: returning: delete that returns a row
 1	-	reached: returning: delete that returns no row
@@ -95,15 +97,13 @@
 1	-	reached: rows: insert in a write transaction: no such table
 1	-	reached: rows: insert: fails on the first row
 1	-	reached: rows: insert: fails on the first row: NOT NULL constraint failed
-71	23	reached: select read by the access that the model chooses
+60	20	reached: select read by the access that the model chooses
 2	-	reached: select with a subquery ok in a read-only transaction
 4	1	reached: select with a subquery ok in a write transaction
 2	-	reached: select with a value on the left ok, no row found in a read-only transaction
-7	2	reached: select with a value on the left ok, no row found in a write transaction
+6	2	reached: select with a value on the left ok, no row found in a write transaction
 1	-	reached: select with a value on the left ok, rows found in a write transaction
-21	7	reached: select with arithmetic read by the access that the model chooses
-6	2	reached: select without ORDER BY whose rows came in the order of the key of its access
-7	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+20	6	reached: select with arithmetic read by the access that the model chooses
 6	2	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 6	2	reached: several statements: a last statement with RETURNING that ran
 6	2	reached: several statements: a last statement with RETURNING that ran, after another count of changes

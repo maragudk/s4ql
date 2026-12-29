@@ -370,17 +370,17 @@ type GroupRow struct {
 
 // GroupResult describes the rows before the first error or the limit.
 type GroupResult struct {
-	Queries                                  []GroupRow
-	Rows                                     int
-	KeyFailure                               int
-	Failure                                  *Failure
-	Groups                                   int
-	Null, SharedNull, Many, Saved, Cut, Tied bool
-	Zeros, Sensitive, Winner, Formatted      bool
-	NullHaving, CasePair                     bool
-	Filtered, EarlyRejected, Rejected        bool
-	Displaced, TieDisplaced                  bool
-	Decides                                  []bool
+	Queries                             []GroupRow
+	Rows                                int
+	KeyFailure                          int
+	Failure                             *Failure
+	Groups                              int
+	Null, SharedNull, Many, Saved, Cut  bool
+	Zeros, Sensitive, Winner, Formatted bool
+	NullHaving, CasePair                bool
+	Filtered, EarlyRejected, Rejected   bool
+	Displaced, TieDisplaced             bool
+	Decides                             []bool
 
 	// ResultFailed holds if Failure is that of a result column.
 	ResultFailed bool
@@ -450,10 +450,10 @@ func termsSQL(cols []TableColumn, by []IndexKeyColumn, reverseFrom int) string {
 }
 
 // Groups checks computed keys and aggregate sorts as one ordered query.
-// For streamed column groups SQLite ranks the groups by the drawn order.
+// For streamed column groups SQLite ranks the groups by their order, in which the terms that the ORDER BY leaves out ascend.
 // Read one rank at a time so an error in a later group cannot hide earlier
 // output or escape a LIMIT.
-func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableColumn, backward bool, maxRows int, query groupQuery) (GroupResult, error) {
+func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableColumn, maxRows int, query groupQuery) (GroupResult, error) {
 	var result GroupResult
 	if q.Limited() {
 		maxRows = min(maxRows, int(BoundValue(q.Limit, args).(int64)))
@@ -462,7 +462,7 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 		return result, nil
 	}
 	if p.Computed || p.Ranked {
-		return p.spool(src, q, args, cols, backward, maxRows, query)
+		return p.spool(src, q, args, cols, maxRows, query)
 	}
 	var early, late []stmt.Expression
 	discarded := false
@@ -486,11 +486,7 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 			}
 		}
 	}
-	rev := len(p.By)
-	if backward {
-		rev = p.Explicit
-	}
-	order := termsSQL(cols, p.By, rev)
+	order := termsSQL(cols, p.By, len(p.By))
 	read := termsSQL(cols, p.Key, len(p.Key))
 	where, bound := whereText(q.Where, nil, args)
 	ranked := " from (select *, dense_rank() over (order by " + order + ") as _grp from " + Quote(q.Table.Value) + where + ")"
@@ -499,19 +495,13 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 		n := key.Column
 		nulls = append(nulls, Quote(n.Value)+" is null")
 	}
-	// Include the explicit prefix rank to tell a genuine tie from a
-	// partial ORDER BY which happens to order every passing group.
-	prefix := "0"
-	if p.Explicit > 0 && p.Explicit < len(p.By) {
-		prefix = "dense_rank() over (order by " + termsSQL(cols, p.By[:p.Explicit], p.Explicit) + ")"
-	}
 	// Two distinct single-column text groups with the same folded rank
 	// differ only in case. Count them only if both reach the result.
 	fold := "0"
 	if len(p.By) == 1 && cols[p.By[0].Position].Type == "TEXT" {
 		fold = "dense_rank() over (order by lower(" + Quote(cols[p.By[0].Position].Name) + "))"
 	}
-	sizes, err := query("select count(*), ("+strings.Join(nulls, " or ")+"), "+prefix+", "+fold+ranked+" group by _grp order by _grp", bound)
+	sizes, err := query("select count(*), ("+strings.Join(nulls, " or ")+"), "+fold+ranked+" group by _grp order by _grp", bound)
 	if err != nil {
 		return result, err
 	}
@@ -521,11 +511,10 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 	}
 	list, values := SelectText(&stmt.Select{Table: q.Table, Results: q.Results, Columns: q.Columns}, args, "")
 	list = strings.TrimSuffix(list, " from "+Quote(q.Table.Value))
-	previous := ""
 	var folded []string
 	for i, size := range sizes {
 		fields := strings.Split(size, ",")
-		if len(fields) != 4 {
+		if len(fields) != 3 {
 			return result, fmt.Errorf("bad group metadata %q", size)
 		}
 		n, err := strconv.Atoi(fields[0])
@@ -578,11 +567,9 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 		}
 		result.Null = result.Null || fields[1] == "1"
 		result.SharedNull = result.SharedNull || fields[1] == "1" && n > 1
-		result.Tied = result.Tied || fields[2] != "0" && fields[2] == previous
-		previous = fields[2]
-		if fields[3] != "0" {
-			result.CasePair = result.CasePair || slices.Contains(folded, fields[3])
-			folded = append(folded, fields[3])
+		if fields[2] != "0" {
+			result.CasePair = result.CasePair || slices.Contains(folded, fields[2])
+			folded = append(folded, fields[2])
 		}
 		result.Many = result.Many || n > 1
 		// A projection of just the key returns it once per input row
@@ -641,10 +628,8 @@ func GroupCardinalityError(s stmt.Statement, j int) Failure {
 	return Failure{Kind: ErrSubqueryRows, Offset: where[at].Value.Span.Start}
 }
 
-// GroupKinds counts outcomes after the complete answer matched. Credit a
-// direction only for a varying key. With a partial order, a backward
-// match must follow a failed forward comparison or a known direction.
-func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, count func(string)) {
+// GroupKinds counts outcomes after the complete answer matched.
+func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, wrote bool, count func(string)) {
 	add := func(kind string) { count("groups: " + kind) }
 	switch {
 	case r.LimitFailed:
@@ -661,7 +646,7 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 		return
 	}
 	if p.Computed || p.Ranked {
-		p.spoolKinds(q, r, back, add)
+		p.spoolKinds(q, r, add)
 		return
 	}
 	if r.Failure != nil {
@@ -737,58 +722,24 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 			add("HAVING keeps some")
 		}
 	}
-	if r.Rows < 2 || p.Explicit == len(p.By) {
-		return
-	}
-	direction := " forward"
-	if back {
-		direction = " backward"
-	}
-	if p.Explicit > 0 {
-		if !r.Tied {
-			return
-		}
-		add("partial ORDER BY")
-		pinned := len(p.Access.Pins) > 0
-		bounded := p.Access.Lower != nil || p.Access.Upper != nil
-		switch {
-		case pinned && bounded:
-			add("partial ORDER BY pin and range" + direction)
-		case pinned:
-			add("partial ORDER BY pin" + direction)
-		case bounded:
-			add("partial ORDER BY range" + direction)
-		}
-		if p.Access.Sorted {
-			add("partial ORDER BY sort" + direction)
-		} else if p.Access.Index != "" {
-			add("partial ORDER BY index" + direction)
-		}
-	}
-	if back && p.Access.Delivered && r.Many && !p.HasPrimary {
-		add("sort inside a group")
-		if p.Explicit > len(p.Access.Pins) {
-			add("enumerate prefixes")
-		}
-	}
-	if p.Explicit != 0 {
+	if r.Rows < 2 {
 		return
 	}
 	switch {
 	case p.Access.Sorted:
-		add("sort" + direction)
+		add("sort")
 	case p.Access.Index == "":
-		add("primary key" + direction)
+		add("primary key")
 	case p.HasPrimary:
-		add("index with primary key" + direction)
+		add("index with primary key")
 	case p.Covering:
-		add("covering index" + direction)
+		add("covering index")
 	case len(p.Key) > 2:
-		add("composite index" + direction)
+		add("composite index")
 	case p.Key[0].Descending:
-		add("descending index" + direction)
+		add("descending index")
 	default:
-		add("ascending index" + direction)
+		add("ascending index")
 	}
 }
 

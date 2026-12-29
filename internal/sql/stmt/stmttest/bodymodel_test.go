@@ -28,19 +28,12 @@ func planBody(t *testing.T, src string, args ...any) *stmttest.BodyModel {
 }
 
 func TestBodyModel_Outcome(t *testing.T) {
-	backward := map[string]string{"statement.direction": "backward", "statement.bodies.direction": "backward"}
 	tests := []struct {
 		name, src string
-		event     map[string]string
 		rows, err string
 	}{
 		{name: "should give the rows of a merged body", src: "with x as (select k, h from a where h > 0) select k from x where h < 3", rows: "1 3"},
-		{name: "should turn the table of a merged body", src: "select k from (select k from a) as x", event: backward, rows: "4 3 2 1"},
-		{name: "should turn the table of a streamed body", src: "select k from (select distinct k from a) as x", event: backward, rows: "4 3 2 1"},
 		{name: "should give the row of a DISTINCT in the order of a condition before the error of a later row", src: "select distinct h from (select k, h from a where 6 / (k - 4) < 7) as x where h = 1 order by h limit 2", rows: "1", err: stmttest.JoinDivision},
-		{name: "should turn the table of a DISTINCT in the order of a condition, whose first row then fails", src: "select distinct h from (select k, h from a where 6 / (k - 4) < 7) as x where h = 1 order by h", event: backward, err: stmttest.JoinDivision},
-		{name: "should not turn the table of a DISTINCT under a LIMIT", src: "select distinct h from (select k, h from a where 6 / (k - 4) < 7) as x where h = 1 order by h limit 2", event: backward, rows: "1", err: stmttest.JoinDivision},
-		{name: "should not turn the table of a body under an aggregate", src: "select max(z) from (select distinct k, (k - 2) * -0.0 as z from a) as x", event: backward, rows: "0"},
 		{name: "should test the conditions around a body after its LIMIT", src: "select k from (select k, h from a order by k limit 2) as x where h <> 1", rows: "2"},
 		{name: "should test the conditions around a body after its groups", src: "select g, n from (select g, count(*) as n from a group by g) as x where n > 1", rows: "1,2"},
 		{name: "should name the columns by their place", src: "with x(h, k) as (select k, h from a) select h, k from x where k = 0", rows: "2,0"},
@@ -76,7 +69,7 @@ func TestBodyModel_Outcome(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, _, err := planBody(t, test.src).Outcome(test.event)
+			got, _, err := planBody(t, test.src).Outcome()
 			is.NotError(t, err)
 			is.Equal(t, test.rows, strings.Join(got.Rows, " "))
 			is.Equal(t, test.err, kindOfError(got.Err))
@@ -105,7 +98,7 @@ func TestBodyModel_Outcome_group(t *testing.T) {
 			}
 			m, err := stmttest.PlanBody(s.(*stmt.Select), nil, table, nil, joinQuery(t))
 			is.NotError(t, err)
-			got, _, err := m.Outcome(nil)
+			got, _, err := m.Outcome()
 			is.NotError(t, err)
 			is.True(t, strings.HasSuffix(got.Err, fmt.Sprintf("(at offset %v)", strings.Index(src, test.operator))), got.Err)
 		})
@@ -122,7 +115,7 @@ func TestBodyModel_Outcome_rankedGroups(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			src := strings.Replace(fmt.Sprintf(src, test.group, test.by), "select g", "select "+test.group, 1)
-			got, _, err := planBody(t, src).Outcome(nil)
+			got, _, err := planBody(t, src).Outcome()
 			is.NotError(t, err)
 			is.True(t, strings.HasSuffix(got.Err, fmt.Sprintf("(at offset %v)", strings.Index(src, test.operator))), got.Err)
 		})
@@ -138,7 +131,7 @@ func TestBodyModel_Result(t *testing.T) {
 		{"should fail at a row by a constant of a streamed body", "select k from (select distinct k from a where k > 1 / 0) as x", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, early, err := planBody(t, strings.ReplaceAll(test.src, "1 / 0", "1 / ?"), int64(0)).Result(nil)
+			got, early, err := planBody(t, strings.ReplaceAll(test.src, "1 / 0", "1 / ?"), int64(0)).Result()
 			is.NotError(t, err)
 			is.Equal(t, stmttest.JoinDivision, kindOfError(got.Err))
 			is.Equal(t, test.early, early)
@@ -157,7 +150,8 @@ func TestBodyModel_Refusal(t *testing.T) {
 		{"should refuse a LIMIT ordered by the number of a body", "select k from (select k, row_number() over (partition by g order by k) as rn from a) as x order by rn limit 1", ties},
 		{"should refuse a window whose order misses a term", "select n, row_number() over (order by n) from (select g, count(*) as n from a group by g) as x", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"},
 		{"should take a window whose partition is the key", "select n, row_number() over (partition by g order by n) from (select g, count(*) as n from a group by g) as x", ""},
-		{"should refuse a LIMIT over a body that does not show its key", "select h from (select h from a) as x order by h limit 1", ties},
+		{"should take a LIMIT over a body whose rows that tie are the same", "select h from (select h from a) as x order by h limit 1", ""},
+		{"should refuse a LIMIT over a body that does not show its key", "select g, h from (select g, h from a) as x order by h limit 1", ties},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got := planBody(t, test.src).Refusal()
@@ -168,7 +162,7 @@ func TestBodyModel_Refusal(t *testing.T) {
 
 func TestBodyModel_Judge(t *testing.T) {
 	event := func(more ...string) map[string]string {
-		e := map[string]string{"statement.access": "index", "statement.index": "a_g", "statement.bodies": "streamed", "statement.bodies.rows": "3", "statement.bodies.direction": "forward"}
+		e := map[string]string{"statement.access": "index", "statement.index": "a_g", "statement.bodies": "streamed", "statement.bodies.rows": "3"}
 		for i := 0; i < len(more); i += 2 {
 			e[more[i]] = more[i+1]
 		}
@@ -188,7 +182,6 @@ func TestBodyModel_Judge(t *testing.T) {
 		{"should find a refusal", stmttest.JoinOutcome{Refused: "WITH clause", Event: event()}, `the engine refuses the select with "WITH clause", and the rules with ""`},
 		{"should find a body that runs in another way", stmttest.JoinOutcome{Rows: rows, Event: event("statement.bodies", "merged")}, `the event of the select over a body has statement.bodies "merged", and the model "streamed"`},
 		{"should find another number of rows", stmttest.JoinOutcome{Rows: rows, Event: event("statement.bodies.rows", "2")}, `the event of the select over a body has statement.bodies.rows "2", and the model "3"`},
-		{"should find a direction that is missing", stmttest.JoinOutcome{Rows: rows, Event: event("statement.bodies.direction", "")}, `the event of the select over a body has statement.bodies.direction "", and the model `},
 	}
 	const src = "select g, n from (select g, count(*) as n from a group by g) as x where g is not null"
 	for _, test := range tests {
@@ -273,7 +266,7 @@ func TestBodyModel_Judge(t *testing.T) {
 
 	t.Run("should know the numbers of the rows that the window functions of a body and around it see", func(t *testing.T) {
 		const src = "select k, count(*) over () as n from (select k, h, row_number() over (order by k desc) as rn from a) as x where rn < 3 order by k"
-		e := map[string]string{"statement.access": "full_scan", "statement.order": "sorted", "statement.bodies": "streamed", "statement.bodies.rows": "4", "statement.bodies.direction": "backward", "statement.windows": "2", "statement.windows.rows": "6"}
+		e := map[string]string{"statement.access": "full_scan", "statement.order": "sorted", "statement.bodies": "streamed", "statement.bodies.rows": "4", "statement.windows": "2", "statement.windows.rows": "6"}
 		counts := map[string]int{}
 		got, err := planBody(t, src).Judge(stmttest.JoinOutcome{Rows: []string{"3,2", "4,2"}, Event: e}, func(kind string) { counts[kind]++ })
 		is.NotError(t, err)
@@ -297,7 +290,7 @@ func TestBodyModel_Judge(t *testing.T) {
 			"select k, row_number() over (order by k) as n, row_number() over (order by coalesce(k, b), k) as r" + body + ", n": "1",
 			"select k, row_number() over (order by k) as n, row_number() over (order by coalesce(k, b), k) as r" + body + ", r": "",
 		} {
-			want, _, err := planBody(t, src).Result(map[string]string{})
+			want, _, err := planBody(t, src).Result()
 			is.NotError(t, err, src)
 			// h holds a 0 in one row, whose quotient no expression around it reads.
 			is.Equal(t, carried == "1", strings.HasPrefix(want.Err, "s4ql: division by zero in /"), src+": "+want.Err)

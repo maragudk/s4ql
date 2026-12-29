@@ -247,8 +247,8 @@ func TestReport_span(t *testing.T) {
 			{src: "insert into t values (1, 50)", text: "insert into t values (?, ?)", kind: "insert", table: "t", outcome: "sqlite_error"},
 			{src: "update t set w = 50 where k = 2", text: "update t set w = ? where k = ?", kind: "update", table: "t", outcome: "ok"},
 			{src: "delete from t where w = 20", text: "delete from t where w = ?", kind: "delete", table: "t", outcome: "ok"},
-			{src: "select * from t where k > 1 -- a comment", text: "select * from t where k > ?", kind: "select", table: "t", outcome: "ok", query: true},
-			{src: "select * from t where k > 1", text: "select * from t where k > ?", kind: "select", table: "t", outcome: "ok"},
+			{src: "select * from t where k > 1 order by k -- a comment", text: "select * from t where k > ? order by k", kind: "select", table: "t", outcome: "ok", query: true},
+			{src: "select * from t where k > 1 order by k", text: "select * from t where k > ? order by k", kind: "select", table: "t", outcome: "ok"},
 			{src: "select * from nosuch", text: "select * from nosuch", kind: "select", table: "nosuch", outcome: "sqlite_error"},
 			{src: "select * from t where k = ?", text: "select * from t where k = ?", kind: "select", table: "t", outcome: "wrong_arguments"},
 			{src: "delete from t where 10 / (w - 10) > 0", text: "delete from t where ? / (w - ?) > ?", kind: "delete", table: "t", outcome: "evaluation_error"},
@@ -318,8 +318,8 @@ func TestReport_span(t *testing.T) {
 			query           bool
 		}{
 			{name: "write", src: "insert into t values (5, 50)", kind: "insert", set: func(f *fake) { f.insertPanics = true }},
-			{name: "scan, through Exec", src: "select * from t", kind: "select", set: func(f *fake) { f.scanPanics = 1 }},
-			{name: "scan, through Query", src: "select * from t", kind: "select", set: func(f *fake) { f.scanPanics = 1 }, query: true},
+			{name: "scan, through Exec", src: "select * from t order by k", kind: "select", set: func(f *fake) { f.scanPanics = 1 }},
+			{name: "scan, through Query", src: "select * from t order by k", kind: "select", set: func(f *fake) { f.scanPanics = 1 }, query: true},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				f := newTable()
@@ -363,11 +363,11 @@ func TestReport_span(t *testing.T) {
 		d := &spied{fake: newTable()}
 		tr := newTraced(t, d)
 		ctx, caller := tr.tracer.Start(t.Context(), "caller")
-		_, err := tr.conn.ExecAll(ctx, "insert into t values (5, 50); update t set w = 7 where k = 5;\nselect * from t; select 'a secret")
+		_, err := tr.conn.ExecAll(ctx, "insert into t values (5, 50); update t set w = 7 where k = 5;\nselect * from t order by k; select 'a secret")
 		is.True(t, err != nil)
 		spans := tr.statements()
 		is.Equal(t, 4, len(spans))
-		texts := []string{"insert into t values (?, ?);", "update t set w = ? where k = ?;", "select * from t;", ""}
+		texts := []string{"insert into t values (?, ?);", "update t set w = ? where k = ?;", "select * from t order by k;", ""}
 		kinds := []string{"insert", "update", "select", ""}
 		for i, s := range spans {
 			table := "t"
@@ -618,7 +618,7 @@ func TestTransaction_span(t *testing.T) {
 		d := newTable()
 		tr := newTraced(t, d)
 		is.NotError(t, tr.conn.Begin(t.Context()))
-		rows, err := tr.conn.Query(t.Context(), "select * from t")
+		rows, err := tr.conn.Query(t.Context(), "select * from t order by k")
 		is.NotError(t, err)
 		sawErr := false
 		for _, err := range rows.All() {
@@ -666,7 +666,7 @@ func TestTransaction_span(t *testing.T) {
 			{name: "commit", end: func(tr *traced, d *spied) { _ = tr.conn.Commit(t.Context()) }},
 			{name: "roll back", end: func(tr *traced, d *spied) { _ = tr.conn.Rollback(t.Context()) }},
 			{name: "roll back at the end of a loop over the rows", end: func(tr *traced, d *spied) {
-				rows, err := tr.conn.Query(t.Context(), "select * from t")
+				rows, err := tr.conn.Query(t.Context(), "select * from t order by k")
 				is.NotError(t, err)
 				d.panics = false
 				for _, err := range rows.All() {

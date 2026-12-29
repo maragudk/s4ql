@@ -34,8 +34,8 @@ func TestEngine_groupsTogether(t *testing.T) {
 		kept + "max(b.g) as g, max(b.x) as x from (select k from r order by k desc limit 6) as a join r as b on b.k = a.k group by a.k" + best,
 		kept + "max(b.g) as g, max(b.x) as x from (select k from r order by k desc limit 6) as a join r as b on b.k = a.k group by a.k, b.g" + best,
 		// A shared body, which a count reads first.
-		"with d as (select distinct v from t) select count(*) from d join t on t.k = d.v union all select min(v * 0.0) from d",
-		"with d as (select distinct v from t) select d.v from d join t on t.k = d.v union all select min(v * 0.0) from d",
+		"with d as (select distinct v from t) select count(*) * 1.0 from d join t on t.k = d.v union select min(v * 0.0) from d order by 1",
+		"with d as (select distinct v from t) select d.v * 1.0 from d join t on t.k = d.v union select min(v * 0.0) from d order by 1",
 		// Two names of one column.
 		"select min(n * 0.0) from (select max(v) as n from (select k as a, k as b, v from t) group by v, a, b)",
 		"select min(n * 0.0) from (select max(v) as n from (select a, a as c, b, v from p) group by v, b, a, c)",
@@ -67,12 +67,9 @@ func TestEngine_groupsTogether(t *testing.T) {
 		kept + "max(g) as g, x from r group by x, k" + many.String() + ", k + 62" + best,
 	} {
 		t.Run("should give the answer of SQLite to "+src, func(t *testing.T) {
-			want := d.o.runAsWritten(t, src)
-			for seed := range uint64(4) {
-				d.i.e.SetSeed(seed)
-				got := d.i.query(src)
-				is.Equal(t, want.String(), got.String(), got.message)
-			}
+			src := d.o.inOrder(t, src)
+			want, got := d.o.runAsWritten(t, src), d.i.query(src)
+			is.Equal(t, want.String(), got.String(), src+": "+got.message)
 		})
 	}
 }
@@ -177,12 +174,9 @@ func TestEngine_groupsUnsure(t *testing.T) {
 	} {
 		t.Run("should refuse "+src, func(t *testing.T) {
 			is.True(t, d.o.prepare(t, src) == nil)
-			for seed := range uint64(4) {
-				d.i.e.SetSeed(seed)
-				got := d.i.query(src)
-				is.Equal(t, "not supported", got.err)
-				is.True(t, strings.Contains(got.message, ": GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain"), got.message)
-			}
+			got := d.i.query(d.o.inOrder(t, src))
+			is.Equal(t, "not supported", got.err)
+			is.True(t, strings.Contains(got.message, ": GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain"), got.message)
 		})
 	}
 	for _, src := range []string{
@@ -196,7 +190,7 @@ func TestEngine_groupsUnsure(t *testing.T) {
 		"select min(n * 0.0) from (select max(v) as n, b from (select a, b, v from q order by b, a limit 3) group by b, a) where b = 1",
 		// A join on the key around the groups.
 		"select min(y.n * 0.0) from (select max(v) as n, b, a from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) group by b, a) as y join t as x on x.k = y.b",
-		"select x.k, max(y.n) from t as x join (select max(v) as n, b, a from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) group by b, a) as y on y.b = x.k group by x.k",
+		"select x.k, max(y.n) from t as x join (select max(v) as n, b, a from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) group by b, a) as y on y.b = x.k group by x.k order by x.k",
 		// A list of more than one value, and a subquery.
 		"select min(n * 0.0) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) where b in (1, 2) group by b, a)",
 		"select min(n * 0.0) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) where b in (select k from t) group by b, a)",
@@ -204,11 +198,11 @@ func TestEngine_groupsUnsure(t *testing.T) {
 		"select min(n * 0.0) from (select max(r.v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) as r left join t as x on x.k = r.a where r.b = 1 group by r.b, r.a)",
 		"select min(n * 0.0) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) as y where not exists (select 1 from t where t.k = 9 and y.b = 1) group by b, a)",
 		// A term that stands twice under two names.
-		"select b, min(n * 0.0) from (select max(v) as n, b from (select a, b, a as d, v from (select a, b, v from q where a < 4 order by a desc, b desc limit 3)) group by a, d, b) group by b having b = 1",
+		"select b, min(n * 0.0) from (select max(v) as n, b from (select a, b, a as d, v from (select a, b, v from q where a < 4 order by a desc, b desc limit 3)) group by a, d, b) group by b having b = 1 order by b",
 		// A position beside a computed column.
 		"select min(n * 0.0) from (select max(v) as n from (select a, b, b + 0 as c, v from q where a < 4 order by 1 desc, b desc limit 3) group by a)",
 		// An equality that says nothing of its column.
-		"select b, min(n * 0.0) from (select max(v) as n, c as b from (select a, b + 0 as b, b as c, v from (select a, b, v from q where a < 4 order by a desc, b desc limit 3)) where b = c group by c, a) group by b",
+		"select b, min(n * 0.0) from (select max(v) as n, c as b from (select a, b + 0 as b, b as c, v from (select a, b, v from q where a < 4 order by a desc, b desc limit 3)) where b = c group by c, a) group by b order by b",
 		// A body that shows one column twice below the ordered one.
 		"select min(n * 0.0) from (select max(v) as n from (select a, c, b, v from (select a, a as c, b, v from q) where a < 4 order by a desc, b desc limit 3) group by a)",
 		// Groups that an ORDER BY of their own puts in one order.
@@ -216,7 +210,7 @@ func TestEngine_groupsUnsure(t *testing.T) {
 		"select min(n * 0.0) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) where b = 1 group by b, a order by count(*), b, a limit 9)",
 		"select min(n * 0.0) from (select a as c, max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) where b = 1 group by b, a order by c, b limit 9)",
 		// A common table expression that is read once.
-		"with w as (select b, a, v from q order by b desc, a desc limit 9) select b, min(v * 0.0) from w group by b",
+		"with w as (select b, a, v from q order by b desc, a desc limit 9) select b, min(v * 0.0) from w group by b order by b",
 		// A body that SQLite cannot read backward, or whose rows the groups do not show.
 		"select b, min(v * 0.0) from (select b, a, v from q order by b desc, a desc limit 9) group by b order by b",
 		"select y.b, count(y.v), max(y.v) from t as x left join (select b, a, v from q order by b desc, a desc limit 9) as y on y.b = x.k where x.k = 1 group by y.b order by y.b",
@@ -244,12 +238,9 @@ func TestEngine_groupsUnsure(t *testing.T) {
 		"select min(y.n * 0.0) from (select max(v) as n, a from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) group by a) as y join t as x on x.k = y.a",
 	} {
 		t.Run("should give the answer of SQLite to "+src, func(t *testing.T) {
-			want := d.o.runAsWritten(t, src)
-			for seed := range uint64(4) {
-				d.i.e.SetSeed(seed)
-				got := d.i.query(src)
-				is.Equal(t, want.String(), got.String(), got.message)
-			}
+			src := d.o.inOrder(t, src)
+			want, got := d.o.runAsWritten(t, src), d.i.query(src)
+			is.Equal(t, want.String(), got.String(), src+": "+got.message)
 		})
 	}
 }
@@ -282,13 +273,10 @@ func TestEngine_bodyArrival(t *testing.T) {
 		t.Helper()
 		d := newDuo(t, 0, setup...)
 		for _, src := range srcs {
-			for seed := range uint64(4) {
-				d.i.e.SetSeed(seed)
-				got, want := d.i.query(src), d.o.runAsWritten(t, src)
-				is.Equal(t, "", want.err+got.err, src+" "+got.message)
-				is.Equal(t, want.String(), got.String(), src)
-				is.EqualSlice(t, want.rows, got.rows, src)
-			}
+			src := d.o.inOrder(t, src)
+			got, want := d.i.query(src), d.o.runAsWritten(t, src)
+			is.Equal(t, "", want.err+got.err, src+" "+got.message)
+			is.Equal(t, want.String(), got.String(), src)
 		}
 	}
 	const both = "(select k, a, z from t where k > 3 union all select k, a, z from t where k < 4)"
@@ -334,12 +322,11 @@ func TestEngine_bodyArrival(t *testing.T) {
 			"select max(z) as z from t where z <= 0.0 group by k union select 5.0 order by 1 desc",
 			"select 1 as one, max(z) as z from "+both+" where z <= 0.0 group by a, k union select 1, 5.0 order by 2 desc",
 			"select 1 as one, max(z) as z from "+both+" where z <= 0.0 group by a, k union select 1, 5.0 order by 1, 2 desc",
-			"select 1 as one, max(z) as z from "+both+" where z <= 0.0 group by a, k union all select 1, 5.0 order by 2 desc, 1 limit 2",
+			"select 1 as one, max(z) as z from "+both+" where z <= 0.0 group by a, k union select 1, 5.0 order by 2 desc, 1 limit 2",
 			"select max(z) as z from "+both+" where z <= 0.0 group by a union all select 5.0 union select 6.0 order by 1 desc",
-			"select max(z) as z from "+both+" where z <= 0.0 group by a union select 5.0 union all select 6.0 order by 1 desc",
-			"select 1 as one, max(t.z) as z from t join u on u.k = t.a where t.z <= 0.0 group by t.a, u.r union select 1, 5.0 order by 2 desc",
-			"select 1 as one, max(t.z) as z from t join u on u.k = t.a where t.z <= 0.0 group by t.k, u.r union select 1, 5.0 order by 2 desc",
-			"select z from (select max(z) as z from "+both+" where z <= 0.0 group by a union all select 5.0 order by 1 desc limit 3) order by z limit 9",
+			"select 1 as one, max(t.z) as z from t join u on u.k = t.a where t.z <= 0.0 group by t.a, u.r union select 1, 5.0 order by 2 desc, 1",
+			"select 1 as one, max(t.z) as z from t join u on u.k = t.a where t.z <= 0.0 group by t.k, u.r union select 1, 5.0 order by 2 desc, 1",
+			"select z from (select max(z) as z from "+both+" where z <= 0.0 group by a union select 5.0 order by 1 desc limit 3) order by z limit 9",
 		)
 	})
 	t.Run("should give the groups of a table by the columns that it stores first, where the terms are those", func(t *testing.T) {
@@ -383,7 +370,7 @@ func TestEngine_groupsOfArms(t *testing.T) {
 				d := newDuo(t, 0, "create table t (k int primary key, v int not null, z real not null) strict, without rowid",
 					"insert into t values (1, 9223372036854775807, 0.0), (2, 1, 1.0), (3, -1, -0.0)",
 					"create table d (k int primary key, v int, z real) strict, without rowid")
-				d.draws(false, src)
+				d.paths(src)
 			})
 		}
 	}
@@ -406,9 +393,14 @@ func TestEngine_groupsBesideWindow(t *testing.T) {
 		for _, over := range []string{", count(*) over () as n", ", 1 as n"} {
 			for _, by := range []string{"1 desc, 2", "1, 2", "2 desc, 1 desc"} {
 				for _, compound := range []string{"union", "union all"} {
-					src := fmt.Sprintf("select min(z) from (select v * 0.0 as z%v from %v group by v, k %v select 2.0, 1 order by %v limit 9)", over, from, compound, by)
+					tail := " order by " + by + " limit 9"
+					if compound == "union all" {
+						// Its rows can be 0.0 and -0.0, which tie.
+						tail = ""
+					}
+					src := fmt.Sprintf("select min(z) from (select v * 0.0 as z%v from %v group by v, k %v select 2.0, 1%v)", over, from, compound, tail)
 					t.Run("should give the answer of SQLite to "+src, func(t *testing.T) {
-						d.draws(false, src)
+						d.paths(src)
 					})
 				}
 			}
@@ -416,6 +408,6 @@ func TestEngine_groupsBesideWindow(t *testing.T) {
 	}
 
 	t.Run("should give the zero of the first group in a UNION itself", func(t *testing.T) {
-		d.draws(false, "select v * 0.0 as z, count(*) over () as n from w group by v, k union select 2.0, 1 order by 1 desc, 2")
+		d.paths("select v * 0.0 as z, count(*) over () as n from w group by v, k union select 2.0, 1 order by 1 desc, 2")
 	})
 }

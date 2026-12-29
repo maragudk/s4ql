@@ -640,8 +640,6 @@ internal/engine/operator.go build.access condition: err != nil => false
 	chooseAccess fails only for two bounds of one column with values of two kinds, which checkType in build.bind refuses before, so it never fails here; and if it did, chooseAccess with the indexes, after them, would fail in the same way at the fit of the primary key, which it runs first.
 internal/engine/operator.go build.access condition: err != nil => false #3
 	forcedAccess fails only in fit, for two bounds of one column with values of two kinds, which checkType in build.bind refuses before, so it never fails here; and if it did, it would give false, and chooseAccess after it would fail in the same way when it fits that index.
-internal/engine/engine.go Conn.checkOutside boolean: false => true
-	The planted bug checkOutside: its check of an insert then draws a direction for the scans of the sink, which an insert does not scan, and the bug is found as before.
 
 # The planted bug openBound, since slice 9 in openBounds.scan. A scan gets a bound without a value
 # only from access.scan, where such a bound is the zero bound, which is closed, and the core's
@@ -788,33 +786,33 @@ internal/core/index.go table.scanConditions condition: key[scan.pinned()].Descen
 	The planted bug turnDescBound: the bounds change places on every column, also an ascending one, another wrong scan, and the bug is found by it.
 internal/core/index.go table.scanConditions condition: key[scan.pinned()].Descending => !key[scan.pinned()].Descending
 	The planted bug turnDescBound: the bounds change places on an ascending column and not on a descending one, another wrong scan, and the bug is found by it.
-internal/core/index.go conn.scanRows condition: err != nil => false
+internal/core/index.go conn.scanIndex condition: err != nil => false #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: yield(nil, err) =>
+internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: return =>
+internal/core/index.go conn.scanIndex remove statement: return => #2
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows condition: err != nil => false #2
+internal/core/index.go conn.scanIndex condition: err != nil => false #3
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: yield(nil, err) => #2
+internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #3
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: return => #2
+internal/core/index.go conn.scanIndex remove statement: return => #3
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows remove statement: _ = c.rest(s) =>
+internal/core/index.go conn.scanIndex remove statement: _ = c.rest(s) =>
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go conn.scanRows condition: err != nil => false #4
+internal/core/index.go conn.scanIndex condition: err != nil => false #5
 	c.rest resets a statement whose last step succeeded, which gives no error, and finalizes it if its text is at rest already, which fails only for want of memory.
-internal/core/index.go conn.scanRows remove statement: yield(nil, err) => #4
+internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #5
 	c.rest resets a statement whose last step succeeded, which gives no error, and finalizes it if its text is at rest already, which fails only for want of memory.
-internal/core/index.go conn.scanRows condition: err != nil => false #5
+internal/core/index.go conn.scanIndex condition: err != nil => false #6
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanRows remove statement: yield(nil, err) => #5
+internal/core/index.go conn.scanIndex remove statement: yield(nil, err) => #6
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanRows remove statement: return => #5
+internal/core/index.go conn.scanIndex remove statement: return => #6
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanRows remove statement: _ = c.rest(s) => #3
+internal/core/index.go conn.scanIndex remove statement: _ = c.rest(s) => #3
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go conn.scanRows remove statement: s = nil => #3
+internal/core/index.go conn.scanIndex remove statement: s = nil => #3
 	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
 internal/core/index.go scanned condition: err != nil => false
 	The table comes from a lookup with its indexes, so t.index does not fail as checkIndexed would.
@@ -1059,7 +1057,7 @@ internal/core/cache.go conn.unlimited remove statement: return f() =>
 	It sets the largest length limit, which the connection has already, for f, and puts back the same.
 internal/core/index.go table.scanSQL boolean: false => true
 	Every caller of scanSQL returns its error first, and reads nothing else that it gives with an error.
-internal/core/index.go table.scanSQL operator: end-len(scan.Equal) > maxOrderedTerms => end-len(scan.Equal) >= maxOrderedTerms
+internal/core/index.go table.scanSQL operator: len(key)-len(scan.Equal) > maxOrderedTerms => len(key)-len(scan.Equal) >= maxOrderedTerms
 	The first step of a scan that leaves 63 columns of its key unpinned then runs under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
 internal/core/cache.go conn.querySorted condition: terms <= maxOrderedTerms => false
 	The reads of the keys of a set and of the rows of a commit then run under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.

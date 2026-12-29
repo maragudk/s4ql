@@ -67,8 +67,8 @@ func TestEngine_values(t *testing.T) {
 				for j, b := range vs {
 					op := operators[(i+j)%len(operators)]
 					for k, src := range []string{
-						"select k from t where %v",
-						"select k from t where a = 10 and %v",
+						"select k from t where %v order by k",
+						"select k from t where a = 10 and %v order by k",
 						"select k from t where %v and s >= 'x' order by k desc limit 2",
 						"select count(*) from t where %v and n = 2",
 					} {
@@ -88,7 +88,7 @@ func TestEngine_values(t *testing.T) {
 			d.i.e.SetPath(path)
 			for _, op := range operators {
 				for _, b := range []any{int64(1), int64(2), int64(3), nil} {
-					got := d.run("select k from t where ? "+op+" 2", b)
+					got := d.run("select k from t where ? "+op+" 2 order by k", b)
 					got.ok()
 					is.True(t, len(got.got.rows) == 0 || len(got.got.rows) == 5)
 					is.True(t, b != nil || len(got.got.rows) == 0, "NULL compared with 2 is not true")
@@ -108,7 +108,7 @@ func TestEngine_values(t *testing.T) {
 				// A list with a column is tested for each row.
 				{"10 in (a, 7)", nil, 2}, {"10 not in (a, 7)", nil, 2}, {"(select max(k) from u) in (k, a)", nil, 1}, {"2 in (k + 1, n)", nil, 3},
 			} {
-				got := d.run("select k from t where "+c.src, c.args...)
+				got := d.run("select k from t where "+c.src+" order by k", c.args...)
 				got.ok()
 				is.Equal(t, c.rows, len(got.got.rows), c.src)
 			}
@@ -124,13 +124,13 @@ func TestEngine_values(t *testing.T) {
 			{"1 = 1", nil}, {"1 = 0", nil}, {"null = 1", nil}, {"? = 1", []any{int64(1)}}, {"? = 1", []any{nil}}, {"? is null", []any{nil}}, {"2 not in (1, ?)", []any{int64(2)}},
 		} {
 			for _, src := range []string{
-				"select k from t where %v and k >= 2",
+				"select k from t where %v and k >= 2 order by k",
 				"select n, count(*) from t group by n having %v and count(*) > 1 order by n",
 				"select count(*) from t having %v",
-				"select o.k, i.k from t o join u i on i.k = o.n and %v",
-				"select o.k, i.k from t o join u i on i.k = o.n where %v and o.k > 1",
-				"select k from t where k = (select max(k) from u where %v)",
-				"select k from t where exists (select k from u where %v)",
+				"select o.k, i.k from t o join u i on i.k = o.n and %v order by o.k, i.k",
+				"select o.k, i.k from t o join u i on i.k = o.n where %v and o.k > 1 order by o.k, i.k",
+				"select k from t where k = (select max(k) from u where %v) order by k",
+				"select k from t where exists (select k from u where %v) order by k",
 				"insert into t values (1, 1, 1.0, 'n', x'', 1) on conflict (k) do update set s = s || 'u' where %v and n = 1",
 				"update t set s = s || 'v' where %v",
 				"update t set k = k + 10 where k < 3 and %v",
@@ -180,7 +180,7 @@ func TestEngine_values(t *testing.T) {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
 		access := func(src string) string {
-			got := i.query(src)
+			got := i.query(withOrder(src, "k"))
 			is.Equal(t, "", got.err, src)
 			e, _ := h.last(t)
 			return fmt.Sprint(e[engine.AttrAccess], " ", e[engine.AttrIndex], " ", e[engine.AttrRowsRead], " ", e[engine.AttrRows])
@@ -201,7 +201,7 @@ func TestEngine_values(t *testing.T) {
 			i.e.SetPath(engine.Path{})
 		}
 		// The join looks nothing up.
-		is.Equal(t, "none  0 0", access("select o.k from t o join u i on i.k = o.n and 1 = 0"))
+		is.Equal(t, "none  0 0", access("select o.k from t o join u i on i.k = o.n and 1 = 0 order by o.k"))
 		e, _ := h.last(t)
 		is.Equal(t, "0", e["statement.join.lookups"])
 	})
@@ -214,17 +214,17 @@ func TestEngine_values(t *testing.T) {
 		}
 		for _, c := range []struct{ src, read, subqueries, rows string }{
 			// Five rows of t, and three of u for each subquery.
-			{"select k from t where (select count(*) from u) > 0", "8", "3", "5"},
-			{"select k from t where 0 < (select count(*) from u)", "8", "3", "5"},
-			{"select k from t where (select count(*) from u) = (select count(k) from u)", "11", "6", "5"},
-			{"select k from t where (select sum(k) from u) is not null", "8", "3", "5"},
-			{"select k from t where (select count(*) from u) in (2, 3)", "8", "3", "5"},
-			{"select k from t where (select count(*) from u) = 0", "3", "3", "0"},
-			{"select k from t where 1 = 0 and (select count(*) from u) = 3", "3", "3", "0"},
-			{"select k from e where (select count(*) from u) = 3", "3", "3", "0"},
+			{"select k from t where (select count(*) from u) > 0 order by k", "8", "3", "5"},
+			{"select k from t where 0 < (select count(*) from u) order by k", "8", "3", "5"},
+			{"select k from t where (select count(*) from u) = (select count(k) from u) order by k", "11", "6", "5"},
+			{"select k from t where (select sum(k) from u) is not null order by k", "8", "3", "5"},
+			{"select k from t where (select count(*) from u) in (2, 3) order by k", "8", "3", "5"},
+			{"select k from t where (select count(*) from u) = 0 order by k", "3", "3", "0"},
+			{"select k from t where 1 = 0 and (select count(*) from u) = 3 order by k", "3", "3", "0"},
+			{"select k from e where (select count(*) from u) = 3 order by k", "3", "3", "0"},
 			{"select k from t where (select count(*) from u) = 3 order by k limit 0", "0", "", "0"},
 			// A condition that is not true inside the subquery reads none of its rows.
-			{"select k from t where (select count(*) from u where 1 = 0) = 0", "5", "0", "5"},
+			{"select k from t where (select count(*) from u where 1 = 0) = 0 order by k", "5", "0", "5"},
 		} {
 			is.Equal(t, "", i.query(c.src).err, c.src)
 			e, _ := h.last(t)
@@ -295,25 +295,25 @@ func TestEngine_values(t *testing.T) {
 			err  string
 			none bool
 		}{
-			{"select k from t where s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, tooBig, false},
-			{"select k from t where s || ? || ? = '' and ? = (select count(*) from u)", []any{long, long, int64(1)}, tooBig, false},
-			{"select k from t where s || ? || ? = '' and (select a from u where k = 9) is not null", []any{long, long}, tooBig, false},
-			{"select k from t where s in (s || ? || ?) and (select a from u where k = 9) is not null", []any{long, long}, tooBig, false},
-			{"select k from t where randomblob(1001) = x'' and (select a from u where k = 9) is not null", nil, tooBig, false},
+			{"select k from t where s || ? || ? = '' and (select count(*) from u) > 5 order by k", []any{long, long}, tooBig, false},
+			{"select k from t where s || ? || ? = '' and ? = (select count(*) from u) order by k", []any{long, long, int64(1)}, tooBig, false},
+			{"select k from t where s || ? || ? = '' and (select a from u where k = 9) is not null order by k", []any{long, long}, tooBig, false},
+			{"select k from t where s in (s || ? || ?) and (select a from u where k = 9) is not null order by k", []any{long, long}, tooBig, false},
+			{"select k from t where randomblob(1001) = x'' and (select a from u where k = 9) is not null order by k", nil, tooBig, false},
 			{"select count(*) from t where s || ? || ? = '' and (select count(*) from u) in (7, 8)", []any{long, long}, tooBig, false},
-			{"select o.k from t o join u i on i.k = o.n and (select count(*) from u) > 5 where o.s || ? || ? = ''", []any{long, long}, tooBig, false},
+			{"select o.k from t o join u i on i.k = o.n and (select count(*) from u) > 5 where o.s || ? || ? = '' order by o.k", []any{long, long}, tooBig, false},
 			{"delete from t where s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, tooBig, false},
 			{"update t set a = 1 where s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, tooBig, false},
 			// No row reaches the text.
-			{"select k from e where s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, "", false},
+			{"select k from e where s || ? || ? = '' and (select count(*) from u) > 5 order by k", []any{long, long}, "", false},
 			{"select k from t where k = 99 and s || ? || ? = '' and (select count(*) from u) > 5", []any{long, long}, "", false},
 			// The first condition that is not true ends them.
-			{"select k from t where (select count(*) from u) > 5 and s || ? || ? = ''", []any{long, long}, "", true},
+			{"select k from t where (select count(*) from u) > 5 and s || ? || ? = '' order by k", []any{long, long}, "", true},
 			{"delete from t where (select count(*) from u) > 5 and s || ? || ? = ''", []any{long, long}, "", true},
-			{"select k from t where k > 1 and (select count(*) from u) > 5 and s || ? || ? = ''", []any{long, long}, "", true},
-			{"select k from t where s || ? || ? = '' and 1 = 0", []any{long, long}, "", true},
-			{"select k from t where s || ? || ? = '' and (select count(*) from u) > 5 and ? is null", []any{long, long, int64(1)}, "", true},
-			{"select o.k from t o join u i on i.k = o.n and (select count(*) from u) > 5 where i.s || ? || ? = ''", []any{long, long}, "", true},
+			{"select k from t where k > 1 and (select count(*) from u) > 5 and s || ? || ? = '' order by k", []any{long, long}, "", true},
+			{"select k from t where s || ? || ? = '' and 1 = 0 order by k", []any{long, long}, "", true},
+			{"select k from t where s || ? || ? = '' and (select count(*) from u) > 5 and ? is null order by k", []any{long, long, int64(1)}, "", true},
+			{"select o.k from t o join u i on i.k = o.n and (select count(*) from u) > 5 where i.s || ? || ? = '' order by o.k", []any{long, long}, "", true},
 		} {
 			got := d.run(c.src, c.args...)
 			got.is(c.err)
@@ -344,14 +344,14 @@ func TestEngine_values(t *testing.T) {
 			draws int
 			rows  int
 		}{
-			{"select k from t where randomblob(4) <> randomblob(4)", 10, 5},
-			{"select k from t where x'' <> randomblob(4)", 5, 5},
-			{"select k from t where k > 3 and hex(randomblob(4)) <> ''", 2, 2},
-			{"select k from t where 1 = 0 and randomblob(4) <> x''", 0, 0},
-			{"select k from t where randomblob(4) <> x'' and 1 = 0", 0, 0},
-			{"select k from t where randomblob(4) in (x'', randomblob(4))", 10, 0},
-			{"select k from t where x'' in (randomblob(4), x'')", 5, 5},
-			{"select k from e where randomblob(4) <> x''", 0, 0},
+			{"select k from t where randomblob(4) <> randomblob(4) order by k", 10, 5},
+			{"select k from t where x'' <> randomblob(4) order by k", 5, 5},
+			{"select k from t where k > 3 and hex(randomblob(4)) <> '' order by k", 2, 2},
+			{"select k from t where 1 = 0 and randomblob(4) <> x'' order by k", 0, 0},
+			{"select k from t where randomblob(4) <> x'' and 1 = 0 order by k", 0, 0},
+			{"select k from t where randomblob(4) in (x'', randomblob(4)) order by k", 10, 0},
+			{"select k from t where x'' in (randomblob(4), x'') order by k", 5, 5},
+			{"select k from e where randomblob(4) <> x'' order by k", 0, 0},
 		} {
 			i.random.count()
 			before, _ := i.random.drawn()
@@ -443,7 +443,7 @@ func TestEngine_values(t *testing.T) {
 func (i *instance) execOrQuery(src string, args []any) answer {
 	i.t.Helper()
 	if strings.HasPrefix(src, "select") {
-		return i.queryValues(src, values(args))
+		return i.queryValues(anyOrder(src), values(args))
 	}
 	return i.execValues(src, values(args))
 }
@@ -674,6 +674,9 @@ func TestEngine_valueSearch(t *testing.T) {
 // searchValue runs the call c of the number n on both sides of d, and gives what became of it.
 func searchValue(t *testing.T, d *duo, n int, c stmttest.Call) string {
 	t.Helper()
+	if strings.HasPrefix(c.Src, "select") {
+		c.Src = d.o.inOrder(t, c.Src, c.Args...)
+	}
 	s, err := stmt.Check(c.Src)
 	is.NotError(t, err, c.Src)
 	before, commits, changes := d.i.state(), len(readLog(d.i.store)), d.i.changes

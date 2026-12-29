@@ -574,7 +574,7 @@ func (p *pair) listedOutcome(c stmttest.Call, s stmt.Statement, args []any, a an
 						e = p.other.e
 					}
 					plan, cols := p.groupPlan(&q, args, e.ForcedPath())
-					reason += p.spoolDiagnostics(c.Src, &q, plan, cols, false, true, []string{valueText(t, v)}, values)
+					reason += p.spoolDiagnostics(c.Src, &q, plan, cols, true, []string{valueText(t, v)}, values)
 				}
 				return reason
 			}
@@ -1089,8 +1089,7 @@ func (o *oracle) columnNames(t testing.TB, src string) string {
 // listedExec judges the answer a of the instance i to the call c, through [engine.Conn.Exec], of a
 // select, flat, without subqueries, with the arguments args, which reads every row that it gives and
 // reports no access: as [pair.listedRows] does with the access of the same call through
-// [engine.Conn.Query] on i, which changes nothing, read forward or backward, either of which i may
-// draw for each call, or, where the access delivers an ORDER BY, in its one direction.
+// [engine.Conn.Query] on i, which changes nothing.
 //
 // An instance without a connection, which cannot run the call again, takes the model's access in place of the query's, where its engine reads by the rules' path; where
 // it forces another, an evaluation error must be one that SQLite's rows show, and a success is taken.
@@ -1713,9 +1712,9 @@ func TestPair_selectList(t *testing.T) {
 		for _, c := range []stmttest.Call{
 			{Src: `select min(-k) as x1 from t where (select max(v) from t where -"k" > -3) <> "k"`, Query: true},
 			{Src: "select min(k) from t where (select count(*) from t where lower(a || 'x') = 'bx') <> k", Query: true},
-			{Src: "select k from t where k > ? and (select count(*) from t where lower(a || ?) = ?) = 1", Args: []any{int64(0), "x", "bx"}, Query: true},
+			{Src: "select k from t where k > ? and (select count(*) from t where lower(a || ?) = ?) = 1 order by k", Args: []any{int64(0), "x", "bx"}, Query: true},
 			// By the index the subquery finds the row of k = 2 before the one of k = 1, which fails.
-			{Src: "select k from t where exists (select k from t where -k < 0 and 10 / (k - 1) > 0)", Query: true},
+			{Src: "select k from t where exists (select k from t where -k < 0 and 10 / (k - 1) > 0) order by k", Query: true},
 			{Src: "update t set a = 'c' where k = (select min(k) from t where lower(a || 'x') = 'bx')"},
 		} {
 			c.Supported = true
@@ -2042,7 +2041,7 @@ func TestPair_selectList(t *testing.T) {
 
 		t.Run("listedExec does not double-count expression-alias sort on a failing first direction", func(t *testing.T) {
 			p, y := newSetUp(t)
-			execSrc := "select a + 0 as e, 1 / b, 9223372036854775807 + b from t order by e"
+			execSrc := "select a + 0 as e, 1 / b, 9223372036854775807 + b from t order by e, k"
 			p.i.e.SetPath(engine.Path{Backward: true})
 			defer p.i.e.SetPath(engine.Path{})
 			execAns := p.i.execValues(execSrc, nil)
@@ -2069,7 +2068,7 @@ func TestPair_selectList(t *testing.T) {
 
 			t.Run("with a connection on a two-direction fallback", func(t *testing.T) {
 				p, y := newSetUp(t)
-				execSrc := "select a + 0 as e, 1 / b, 9223372036854775807 + b from t order by e"
+				execSrc := "select a + 0 as e, 1 / b, 9223372036854775807 + b from t order by e, k"
 				p.i.e.SetPath(engine.Path{Backward: true})
 				execAns := p.i.execValues(execSrc, nil)
 				p.i.e.SetPath(engine.Path{})
@@ -2099,13 +2098,13 @@ func TestPair_selectList(t *testing.T) {
 				for _, c := range []stmttest.Call{
 					{Src: "select randomblob(1000000001)", Query: true, Supported: true},
 					{Src: "select randomblob(1000000001)", Query: false, Supported: true},
-					{Src: "select randomblob(1000000001) from t", Query: true, Supported: true},
-					{Src: "select randomblob(1000000001) from t", Query: false, Supported: true},
+					{Src: "select randomblob(1000000001) from t order by k", Query: true, Supported: true},
+					{Src: "select randomblob(1000000001) from t order by k", Query: false, Supported: true},
 					{Src: "select k, randomblob(b) from t order by k", Query: true, Supported: true},
-					{Src: "select a + 0 as e, randomblob(b) from t order by e", Query: true, Supported: true},
+					{Src: "select a + 0 as e, randomblob(b) from t order by e, k", Query: true, Supported: true},
 					{Src: "select randomblob(b) as e from t order by e", Query: true, Supported: true},
 					{Src: "select k + 0 from t where randomblob(b) = x'00' order by k", Query: true, Supported: true},
-					{Src: "select k from t where exists (select 1 from u where randomblob(b) = x'00')", Query: true, Supported: true},
+					{Src: "select k from t where exists (select 1 from u where randomblob(b) = x'00') order by k", Query: true, Supported: true},
 				} {
 					is.Equal(t, "", p.step(c), c.Src)
 					is.Equal(t, tooBig, p.last.err, c.Src)
@@ -2139,8 +2138,8 @@ func TestPair_selectList(t *testing.T) {
 			{"select min(k) + 9223372036854775807 from e", ""},
 			// Aggregate scalar subqueries across SELECT, UPDATE, DELETE.
 			{"select k from t where k = (select max(k) from t)", ""},
-			{"select k from t where a = (select min(1 / a) from t)", evaluationError},
-			{"select k from t where a = (select count(*) / (2 - 2) from e)", evaluationError},
+			{"select k from t where a = (select min(1 / a) from t) order by k", evaluationError},
+			{"select k from t where a = (select count(*) / (2 - 2) from e) order by k", evaluationError},
 			{"select k from t where s = (select count(*) from t)", "not supported"},
 			{"select k from t where a = (select min(r * 1.0) from t)", "not supported"},
 			{"update t set a = 5 where k = (select max(k) from t)", ""},
@@ -2175,8 +2174,8 @@ func TestPair_selectList(t *testing.T) {
 		}{
 			{"select min(1 / a) from t", answer{columns: "min(1 / a)", rows: []string{"null"}, access: &full}, nil, "by the rules of order the first failure is"},
 			{"select count(*) / (2 - 2) from e", answer{columns: "count(*) / (2 - 2)", rows: []string{"null"}, access: &full}, nil, "by the rules of order the first failure is"},
-			{"select k from t where a = (select min(1 / a) from t)", answer{columns: "k", rows: nil, access: &full}, nil, "by the rules subquery 1 fails first"},
-			{"select k from t where a = (select count(*) / (2 - 2) from e)", answer{columns: "k", rows: nil, access: &full}, nil, "by the rules subquery 1 fails first"},
+			{"select k from t where a = (select min(1 / a) from t) order by k", answer{columns: "k", rows: nil, access: &full}, nil, "by the rules subquery 1 fails first"},
+			{"select k from t where a = (select count(*) / (2 - 2) from e) order by k", answer{columns: "k", rows: nil, access: &full}, nil, "by the rules subquery 1 fails first"},
 			{"select k from t where k = (select max(k) from t)", answer{columns: "k", rows: []string{"int 1"}, access: &point2}, values([]any{int64(2)}), "and the rules, in their order"},
 		} {
 			s, err := stmt.Check(tc.src)
@@ -2320,11 +2319,11 @@ func TestPair_groupTooBig(t *testing.T) {
 			src    string
 			err    string
 		}{
-			{350, "select a || a, count(*) from g group by a || a", "not supported"},
-			{280, "select a || a || a, count(*) from g group by a || a || a", "not supported"},
-			{210, "select min(a) from g group by hex(hex(a))", "not supported"},
-			{360, "select hex(a), a, lower(a) from g group by hex(a), a, lower(a)", tooBig},
-			{110, "select count(*), min(a) from g group by a || '" + strings.Repeat("z", 850) + "'", "not supported"},
+			{350, "select a || a, count(*) from g group by a || a order by a || a", "not supported"},
+			{280, "select a || a || a, count(*) from g group by a || a || a order by a || a || a", "not supported"},
+			{210, "select min(a) from g group by hex(hex(a)) order by hex(hex(a))", "not supported"},
+			{360, "select hex(a), a, lower(a) from g group by hex(a), a, lower(a) order by hex(a), a, lower(a)", tooBig},
+			{110, "select count(*), min(a) from g group by a || '" + strings.Repeat("z", 850) + "' order by a || '" + strings.Repeat("z", 850) + "'", "not supported"},
 		} {
 			p, y := newSetUp(t, step.length)
 			is.Equal(t, "", p.step(stmttest.Call{Src: step.src, Query: true, Supported: true}), step.src)

@@ -195,7 +195,11 @@ func TestEngine_paths(t *testing.T) {
 				// Each WHERE as written, with every comparison of it written with its value first, and with
 				// every second one so, which reads the rows of the WHERE as written by the same access.
 				for n, columns := range []string{"*", "k", "s, n, k"} {
-					src := fmt.Sprint("select ", columns, " from p where ", valueFirst(w.where, func(m int) bool { return n == 1 || n == 2 && m%2 == 0 }))
+					key := keyOf(path)
+					if key == nil {
+						key = []string{"k"}
+					}
+					src := fmt.Sprint("select ", columns, " from p where ", valueFirst(w.where, func(m int) bool { return n == 1 || n == 2 && m%2 == 0 }), orderBy(key, path.Backward))
 					what := fmt.Sprintf("%v with %#v by the path %+v", src, w.args, path)
 					want := p.o.run(t, src, oracleArgs(w.args)...)
 					is.Equal(t, "", want.err, what)
@@ -209,7 +213,6 @@ func TestEngine_paths(t *testing.T) {
 					is.Equal(t, want.String(), got.String(), what)
 
 					// The path reached the scan: the comparison of the rows cannot see that.
-					key := keyOf(path)
 					switch {
 					case path.Full:
 						is.True(t, a.Full, what)
@@ -221,14 +224,8 @@ func TestEngine_paths(t *testing.T) {
 					if path.Limited {
 						is.True(t, a.Pinned() <= path.Pins, what)
 					}
-					if path.Forward || path.Backward {
+					if !a.Delivered && (path.Forward || path.Backward) {
 						is.Equal(t, path.Backward, a.Backward, what)
-					}
-					if key != nil && (path.Forward || path.Backward) {
-						// SQLite's own ORDER BY of the key of the path says what its order is.
-						ordered := p.o.run(t, src+orderBy(key, path.Backward), oracleArgs(w.args)...)
-						is.Equal(t, "", ordered.err, what)
-						is.Equal(t, fmt.Sprintf("%q", ordered.rows), fmt.Sprintf("%q", got.rows), "the order of the rows of "+what)
 					}
 					if len(want.rows) > 0 && len(want.rows) < 60 {
 						some[fmt.Sprintf("%+v", path)]++
@@ -281,117 +278,6 @@ func TestEngine_paths(t *testing.T) {
 	})
 }
 
-func TestEngine_order(t *testing.T) {
-	setup := []string{"create table t (k int primary key, a int not null) strict, without rowid", "create index ta on t (a desc)"}
-	for k := range 10 {
-		setup = append(setup, fmt.Sprintf("insert into t values (%v, %v)", k, k%3))
-	}
-	forward := map[string]string{
-		"select k from t":                       "[0 1 2 3 4 5 6 7 8 9]",
-		"select k from t where k > 2 and k < 8": "[3 4 5 6 7]",
-		"select k from t where a = 1":           "[1 4 7]",
-		"select k from t where a >= 1":          "[2 5 8 1 4 7]",
-	}
-	queries := slices.Sorted(func(yield func(string) bool) {
-		for q := range forward {
-			if !yield(q) {
-				return
-			}
-		}
-	})
-	backward := func(q string) string {
-		var rows []string
-		for _, row := range strings.Fields(strings.Trim(forward[q], "[]")) {
-			rows = append([]string{row}, rows...)
-		}
-		return fmt.Sprint(rows)
-	}
-	// orders of 40 rounds of the queries on a new engine with the seed: for each query "f" or "b", and
-	// each order is that of the key of the access, or its reverse, and what the rows say of
-	// themselves.
-	orders := func(t *testing.T, seed uint64) string {
-		t.Helper()
-		var options engine.Options
-		options.Seed(seed)
-		i := newInstance(t, options)
-		for _, s := range setup {
-			is.Equal(t, "", i.exec(s).err, s)
-		}
-		var b strings.Builder
-		for range 40 {
-			for _, q := range queries {
-				rows, err := i.c.Query(t.Context(), q)
-				is.NotError(t, err)
-				a, ok := rows.Access()
-				is.True(t, ok)
-				var got []string
-				for row, err := range rows.All() {
-					is.NotError(t, err)
-					got = append(got, fmt.Sprint(row[0].GetInteger()))
-				}
-				switch fmt.Sprint(got) {
-				case forward[q]:
-					is.True(t, !a.Backward, q)
-					b.WriteString("f")
-				case backward(q):
-					is.True(t, a.Backward, q)
-					b.WriteString("b")
-				default:
-					t.Fatalf("%v gives %v, which is neither the order of its key, %v, nor its reverse", q, got, forward[q])
-				}
-			}
-		}
-		return b.String()
-	}
-
-	t.Run("should read each query forward or backward, both of them for each access, and in the same directions again for the same seed", func(t *testing.T) {
-		first := orders(t, 1)
-
-		for n := range queries {
-			var f, b int
-			for round := range 40 {
-				if first[round*len(queries)+n] == 'f' {
-					f++
-				} else {
-					b++
-				}
-			}
-			is.True(t, f >= 5 && b >= 5, fmt.Sprintf("%v ran forward %v times and backward %v times", queries[n], f, b))
-		}
-		is.Equal(t, first, orders(t, 1), "the same seed")
-		is.True(t, first != orders(t, 2), "another seed")
-	})
-
-	t.Run("should start the directions again from a seed that is set later, and draw none for a path with a direction", func(t *testing.T) {
-		var options engine.Options
-		options.Seed(7)
-		i := newInstance(t, options)
-		for _, s := range setup {
-			is.Equal(t, "", i.exec(s).err, s)
-		}
-		run := func() string {
-			var b strings.Builder
-			for range 20 {
-				rows, err := i.c.Query(t.Context(), "select k from t")
-				is.NotError(t, err)
-				a, _ := rows.Access()
-				is.NotError(t, rows.Close())
-				b.WriteString(map[bool]string{false: "f", true: "b"}[a.Backward])
-			}
-			return b.String()
-		}
-
-		first := run()
-		second := run()
-		i.e.SetSeed(7)
-		is.Equal(t, first, run())
-		i.e.SetPath(engine.Path{Backward: true})
-		is.Equal(t, strings.Repeat("b", 20), run())
-		i.e.SetPath(engine.Path{})
-		is.Equal(t, second, run(), "the forced queries drew nothing")
-	})
-}
-
 // checkPlanOf the select src with args on the instance i, outside a transaction: the access that the
 // rules choose for it on the table and the indexes that the core holds, and SQLite's plan for the
 // statement that the cache runs for its scan, which must be the rows that [wantPlans] gives: the one
@@ -438,7 +324,7 @@ func TestEngine_rowsRead(t *testing.T) {
 		t.Helper()
 		for n, path := range []engine.Path{{}, {Forward: true}, {Backward: true}} {
 			i.e.SetPath(path)
-			got := i.queryValues(src, values(args))
+			got := i.queryValues(withOrder(src, "k"), values(args))
 			is.Equal(t, "", got.err, src)
 			event, _ := h.last(t)
 			a := event[engine.AttrAccess]
@@ -486,10 +372,10 @@ func TestEngine_rowsRead(t *testing.T) {
 			name, src string
 			args      []any
 		}{
-			{name: "a point lookup", src: "select * from t where k = ?", args: []any{int64(1234)}},
-			{name: "an equality", src: "select * from t where a = ?", args: []any{int64(42)}},
-			{name: "an equality and a range", src: "select * from t where a = ? and b >= ?", args: []any{int64(42), int64(3)}},
-			{name: "a range of the key", src: "select * from t where k >= ? and k < ?", args: []any{int64(1000), int64(1100)}},
+			{name: "a point lookup", src: "select * from t where k = ? order by k", args: []any{int64(1234)}},
+			{name: "an equality", src: "select * from t where a = ? order by k", args: []any{int64(42)}},
+			{name: "an equality and a range", src: "select * from t where a = ? and b >= ? order by a, b, k", args: []any{int64(42), int64(3)}},
+			{name: "a range of the key", src: "select * from t where k >= ? and k < ? order by k", args: []any{int64(1000), int64(1100)}},
 		}
 		pins := []struct {
 			indexes string
@@ -497,11 +383,11 @@ func TestEngine_rowsRead(t *testing.T) {
 			want    []string
 		}{
 			{indexes: "no index", want: []string{
-				"primary_key reads 1 gives 1", "full_scan reads 4000 gives 40", "full_scan reads 4000 gives 22", "primary_key reads 100 gives 100"}},
+				"primary_key delivered reads 1 gives 1", "full_scan delivered reads 4000 gives 40", "full_scan sorted reads 4000 gives 22", "primary_key delivered reads 100 gives 100"}},
 			{indexes: "an index on (a)", create: []string{"create index t_a on t (a)"}, want: []string{
-				"primary_key reads 1 gives 1", "index t_a reads 40 gives 40", "index t_a reads 40 gives 22", "primary_key reads 100 gives 100"}},
+				"primary_key delivered reads 1 gives 1", "index t_a delivered reads 40 gives 40", "index t_a sorted reads 40 gives 22", "primary_key delivered reads 100 gives 100"}},
 			{indexes: "indexes on (a) and on (a, b)", create: []string{"create index t_a_b on t (a, b)"}, want: []string{
-				"primary_key reads 1 gives 1", "index t_a reads 40 gives 40", "index t_a_b reads 22 gives 22", "primary_key reads 100 gives 100"}},
+				"primary_key delivered reads 1 gives 1", "index t_a delivered reads 40 gives 40", "index t_a_b delivered reads 22 gives 22", "primary_key delivered reads 100 gives 100"}},
 		}
 		for _, pin := range pins {
 			for _, src := range pin.create {
@@ -524,15 +410,15 @@ func TestEngine_rowsRead(t *testing.T) {
 		})
 		is.Equal(t, "", i.exec("create index t_a_b on t (a, b)").err)
 		for _, c := range []struct{ src, want string }{
-			{"select * from t where k in (1234, 7, 3999)", "primary_key reads 3 gives 3"},
-			{"select * from t where k in (7, 7, null, 7, 9999)", "primary_key reads 1 gives 1"},
-			{"select * from t where k in (null)", "primary_key reads 0 gives 0"},
-			{"select * from t where a in (42, 7)", "index t_a_b reads 80 gives 80"},
-			{"select * from t where a = 42 and b in (3, 5)", "index t_a_b reads 10 gives 10"},
-			{"select * from t where a in (42, 7) and b = 3", "index t_a_b reads 10 gives 10"},
-			{"select * from t where a in (42, 7) and b >= 5", "index t_a_b reads 22 gives 22"},
+			{"select * from t where k in (1234, 7, 3999) order by k", "primary_key delivered reads 3 gives 3"},
+			{"select * from t where k in (7, 7, null, 7, 9999) order by k", "primary_key delivered reads 1 gives 1"},
+			{"select * from t where k in (null) order by k", "primary_key delivered reads 0 gives 0"},
+			{"select * from t where a in (42, 7) order by a, b, k", "index t_a_b delivered reads 80 gives 80"},
+			{"select * from t where a = 42 and b in (3, 5) order by a, b, k", "index t_a_b delivered reads 10 gives 10"},
+			{"select * from t where a in (42, 7) and b = 3 order by a, b, k", "index t_a_b delivered reads 10 gives 10"},
+			{"select * from t where a in (42, 7) and b >= 5 order by a, b, k", "index t_a_b delivered reads 22 gives 22"},
 			// The rows of the key, and not those of the index, although = pins as much.
-			{"select * from t where a = 42 and k in (42, 142, 7)", "primary_key reads 3 gives 2"},
+			{"select * from t where a = 42 and k in (42, 142, 7) order by k", "primary_key delivered reads 3 gives 2"},
 			{"select * from t where k in (1234, 7, 3999) order by k desc limit 1", "primary_key delivered reads 1 gives 1"},
 			{"select * from t where a in (42, 7) order by a, b, k limit 3", "index t_a_b delivered reads 3 gives 3"},
 			// The column of IN is not fixed, so the index does not deliver the order of the next one.
@@ -544,7 +430,7 @@ func TestEngine_rowsRead(t *testing.T) {
 		}
 	})
 
-	t.Run("should read the rows of one queue for a query shaped like goqite's receive without its ORDER BY, as goqite writes it and with its column first, with goqite's index, and every row without it", func(t *testing.T) {
+	t.Run("should read the rows of one queue for a query shaped like goqite's receive with an ORDER BY of the key, as goqite writes it and with its column first, with goqite's index, and every row without it", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		is.Equal(t, "", i.exec(`create table goqite (id text primary key, created text not null, updated text not null, queue text not null,
@@ -566,7 +452,7 @@ func TestEngine_rowsRead(t *testing.T) {
 		})
 		// The receive as goqite writes its WHERE, with the value on the left of timeout, and with the
 		// column first, read the same rows by the same access.
-		receives := []string{"select id from goqite where queue = ? and ? >= timeout and received < ?", "select id from goqite where queue = ? and timeout <= ? and received < ?"}
+		receives := []string{"select id from goqite where queue = ? and ? >= timeout and received < ? order by id", "select id from goqite where queue = ? and timeout <= ? and received < ? order by id"}
 		args := []any{"queue-1", "2026-11-20T15:00:00.000Z", int64(3)}
 		readEach := func(want string) {
 			t.Helper()
@@ -576,14 +462,14 @@ func TestEngine_rowsRead(t *testing.T) {
 			}
 		}
 
-		readEach("full_scan reads 3000 gives 400")
+		readEach("full_scan delivered reads 3000 gives 400")
 
 		is.Equal(t, "", i.exec("create index goqite_queue_priority_created_idx on goqite (queue, priority desc, created)").err)
-		readEach("index goqite_queue_priority_created_idx reads 1000 gives 400")
+		readEach("index goqite_queue_priority_created_idx sorted reads 1000 gives 400")
 
 		// An index on the queue and the timeout pins as much and bounds the next column, so it wins.
 		is.Equal(t, "", i.exec("create index goqite_queue_timeout on goqite (queue, timeout)").err)
-		readEach("index goqite_queue_timeout reads 500 gives 400")
+		readEach("index goqite_queue_timeout sorted reads 500 gives 400")
 	})
 
 	t.Run("should read one row for goqite's receive by goqite's index when a message is ready, also beside an index on the queue and the timeout, the rows of the queue when none is, and every row of the table for a sort without it", func(t *testing.T) {
@@ -1195,7 +1081,7 @@ func planBlocks(s string) (string, [][2]string) {
 }
 
 func TestEngine_events_order(t *testing.T) {
-	t.Run("should report a direction for partially ordered groups and sorted ordinary rows", func(t *testing.T) {
+	t.Run("should report whether a key delivered the order or the rows were sorted, and no direction of a query", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		for _, src := range []string{
@@ -1207,25 +1093,22 @@ func TestEngine_events_order(t *testing.T) {
 		}
 		for _, test := range []struct {
 			src string
-			// access, index, and order of the event, and whether it has a direction.
+			// access, index, and order of the event.
 			access, index, order string
-			direction            bool
 		}{
-			{src: "select a from t group by a", access: "index", index: "ta", order: "delivered", direction: true},
-			{src: "select a,k from t group by a,k order by a", access: "index", index: "ta", order: "delivered", direction: true},
+			{src: "select a from t group by a order by a", access: "index", index: "ta", order: "delivered"},
+			{src: "select a,k from t group by a,k order by a, k", access: "index", index: "ta", order: "delivered"},
 			{src: "select a from t group by a order by a", access: "index", index: "ta", order: "delivered"},
 			{src: "select b as x from t group by b order by x", access: "full_scan", order: "sorted"},
-			{src: "select b from t group by b", access: "full_scan", order: "sorted", direction: true},
+			{src: "select b from t group by b order by b", access: "full_scan", order: "sorted"},
 			{src: "select k from t order by a desc, k desc limit 2", access: "index", index: "ta", order: "delivered"},
 			{src: "select k from t order by k", access: "full_scan", order: "delivered"},
 			{src: "select k from t where k = 1 order by b", access: "primary_key", order: "delivered"},
-			{src: "select k from t where b = null order by b", access: "none", order: "delivered"},
-			{src: "select k from t order by b", access: "full_scan", order: "sorted", direction: true},
-			{src: "select k from t where a = 1 order by b desc", access: "index", index: "ta", order: "sorted", direction: true},
-			// A LIMIT reads forward, whatever the query drew.
+			{src: "select k from t where b = null order by b, k", access: "none", order: "delivered"},
+			{src: "select k from t order by b, k", access: "full_scan", order: "sorted"},
+			{src: "select k from t where a = 1 order by b desc, k", access: "index", index: "ta", order: "sorted"},
 			{src: "select k from t where a = 1 order by b desc, k limit 1", access: "index", index: "ta", order: "sorted"},
-			{src: "select k from t where a = 1", access: "index", index: "ta", direction: true},
-			{src: "select k from t", access: "full_scan", direction: true},
+			{src: "select k from t where a = 1 order by k", access: "index", index: "ta", order: "delivered"},
 			{src: "update t set b = 'y' where a = 1", access: "index", index: "ta"},
 			{src: "delete from t where k > 5", access: "primary_key"},
 		} {
@@ -1236,21 +1119,14 @@ func TestEngine_events_order(t *testing.T) {
 			is.Equal(t, test.index, event[engine.AttrIndex], test.src)
 			is.Equal(t, test.order, event[engine.AttrOrder], test.src)
 			_, has := event[engine.AttrDirection]
-			is.Equal(t, test.direction, has, test.src)
+			is.True(t, !has, test.src)
 		}
 
-		// A query that fails before it has an access says nothing of its order, and a path with a
-		// direction draws none.
+		// A query that fails before it has an access says nothing of its order.
 		got := i.queryValues("select k from t order by x", nil)
 		is.Equal(t, "1/1: no such column: x", got.err)
 		event, _ := h.last(t)
 		_, has := event[engine.AttrOrder]
-		is.True(t, !has)
-		i.e.SetPath(engine.Path{Backward: true})
-		is.Equal(t, "", i.queryValues("select k from t order by b", nil).err)
-		event, _ = h.last(t)
-		is.Equal(t, "sorted", event[engine.AttrOrder])
-		_, has = event[engine.AttrDirection]
 		is.True(t, !has)
 	})
 }

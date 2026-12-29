@@ -197,14 +197,14 @@ type nestedLoop struct {
 	number int
 	// outer is the scan of the first table. After the first loop it has the row layout of the
 	// tables before inner, and is not read.
-	outer, inner         scan
-	offset               int
-	probes               []probe
-	constraints          []condition
-	key                  []int
-	primarySuffix, drawn bool
-	lookups              int64
-	left, right          filter
+	outer, inner  scan
+	offset        int
+	probes        []probe
+	constraints   []condition
+	key           []int
+	primarySuffix bool
+	lookups       int64
+	left, right   filter
 
 	leftJoin bool
 	// one is whether the inner table is a body of at most one row.
@@ -850,14 +850,6 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, places []p
 		}
 		return j, nil
 	}
-	outer.access.backward = b.how.backward
-	for i, l := range loops {
-		if l.inner.streams {
-			continue
-		}
-		l.drawn = b.how.drawn
-		l.inner.access.backward = i < len(b.how.innerBackward) && b.how.innerBackward[i]
-	}
 	if keys == nil {
 		if len(b.order.columns) == 0 {
 			return j, nil
@@ -969,7 +961,6 @@ func (j *nestedLoop) delivers(by []core.KeyColumn) bool {
 		slices.Reverse(backward)
 	}
 	for i, b := range backward {
-		loops[i].drawn = false
 		loops[i].inner.access.backward = b
 	}
 	first.backward = by[0].Descending

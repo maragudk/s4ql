@@ -309,11 +309,9 @@ The rules for a local I/O failure were agreed with Markus on 2026-11-10, and the
 
 The reason for planted bugs is in [Conditions for keeping the design](../sim/README.md#conditions-for-keeping-the-design): a check can pass for the wrong reason.
 
-- **The tests plant wrong decisions in the real code.** `Options` has an unexported field, `bugs`. Each field of it switches on one wrong decision, at the one place where the right decision is made. Sixty-two fields are for the core simulation, three for the [engine simulation](../engine/README.md#results), one is a data race for the race detector, and two (`staleHead`, `beginStopsLate`) are for scenario tests alone, because no workload has two instances on one cache or a `begin immediate` that reads the disk while another writer waits.
+- **The tests plant wrong decisions in the real code.** `Options` has an unexported field, `bugs`. Each field of it switches on one wrong decision, at the one place where the right decision is made. Sixty fields are for the core simulation, three for the [engine simulation](../engine/README.md#results), one is a data race for the race detector, and two (`staleHead`, `beginStopsLate`) are for scenario tests alone, because no workload has two instances on one cache or a `begin immediate` that reads the disk while another writer waits.
 - **The switches are for tests only.** The core tests set the field through `export_test.go`. The engine tests use `coretest.PlantReadSpool`, which supplies the internal test key, to reverse ties, drop directions after the first term, or evict the best candidate. A full tie between candidates is covered by `TestReadSpoolCandidates` because the engine supplies a total order.
 - **The cost is that the wrong branches are compiled into the package,** each behind a test of one boolean.
-
-`prefixWorkload` checks scans that visit each distinct value of the first key column forward and reverse the second column. The model sorts the rows directly in that order. With `prefixBounds`, the scan applies the closed bounds on the first column again to the second after pinning the first. With `prefixSkip`, an unbounded scan skips the first distinct value.
 
 ## Events
 
@@ -525,8 +523,6 @@ The planted bugs, each over 1000 seeds. The control is the same workload without
 | A scan that swaps its bounds on a descending column (over 200 seeds, on 2026-11-20) | 33 | no control | 0 |
 | A scan by an index whose key lacks the primary-key columns (over 200 seeds, on 2026-11-20) | 29 | no control | 0 |
 | A read that compares its position with the second look alone (on 2026-11-26) | 977 | no control | 0 |
-| A scan that keeps the bounds after pinning a distinct prefix (on 2026-12-19) | 718 | no control | 0 |
-| A scan that skips the first distinct prefix (on 2026-12-19) | 756 | no control | 0 |
 | A catch-up that keeps the part of a commit object that fits its spool, and applies it as the whole (on 2026-12-25) | 259 | 0 | 0 |
 | A catch-up that counts a commit object that did not fit its spool as applied (on 2026-12-25) | 760 | 0 | 0 |
 | A catch-up that does not check the bytes of its spool against the name (on 2026-12-25) | 708 | 0 | 0 |

@@ -8,8 +8,9 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// A LIMIT whose ORDER BY can tie runs where the text decides that the rows that tie show the same, agreed on
-// 2026-12-25. Two rules say so, both of the text and the schema alone.
+// A select whose ORDER BY can tie runs where the text decides that the rows that tie show the same, agreed on
+// 2026-12-25 for a LIMIT, and since 2026-12-28 also for the rows that a statement returns. Two rules say so, both of
+// the text and the schema alone, and [tying] says what follows from them.
 //
 // Rule 1: a column that a condition pins counts as if the ORDER BY had it. A condition pins its column where = compares
 // it with one value for the run of the statement: a literal, a parameter, an expression of these, a scalar subquery
@@ -32,12 +33,19 @@ import (
 // that lists a REAL, unless the rows of the table that has it are told apart, nor the rows of a body that are told apart
 // by a REAL among the values that it gives.
 //
-// Which of the tied rows a statement reads can still decide whether it fails. Every query with a LIMIT reads forward,
-// as [Query.settles] says, so that it fails on every run or on none.
+// The two rules are all that [build.tells] has, for a scalar subquery, a window, a sum of reals, and an INSERT that meets rows. For
+// the rows of a select, [build.sequence] takes more: the rows of bodies, those with a window function, and what [tying] adds.
+//
+// Which of the tied rows a statement reads can still decide whether it fails. Every query reads in one direction, that of its text and
+// its access, so that it fails on every run or on none.
 
 // pins are the columns that conditions pin, by rule 1. The zero value has none.
 type pins struct {
 	columns map[int]bool
+	// equal are those that are the same in all rows that tie for another reason, and can be NULL: see [tying].
+	equal map[int]bool
+	// present are those that hold no NULL in a row that comes from their table, beside the pinned ones.
+	present map[int]bool
 	bugs    limitBugs
 	// off turns both rules off, for what the ORDER BY alone has to decide.
 	off bool
@@ -55,7 +63,7 @@ func (p pins) hold(s uniqueSet, holds func(position int) bool) bool {
 		// The planted bug: the rest of the set is not looked at.
 		return true
 	}
-	return s.held(func(position int) bool { return holds(position) || p.has(position) })
+	return s.held(func(position int) bool { return holds(position) || p.has(position) || p.equal[position] })
 }
 
 // pinsOf the conditions, which AND joins, once [build.types] has bound them.

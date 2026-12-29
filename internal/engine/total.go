@@ -10,26 +10,28 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// The order under a LIMIT must be total, a trial agreed on 2026-11-30: a LIMIT, of a select or of a
-// scalar subquery, is refused unless its ORDER BY leaves no two rows tied, so that the rows that it
-// gives are the same on every run and on every instance, whichever way the engine reads them. A
-// LIMIT without ORDER BY is an order that ties every row. The conditions can complete an order, and rows
-// can tie that show the same: those are the two rules in pins.go.
+// Two orders have to be total. That of a LIMIT, of a select or of a scalar subquery, is refused unless its
+// ORDER BY leaves no two rows tied, agreed on 2026-11-30, so that the rows that it gives are the same on every run
+// and on every instance. That of the rows that a statement returns is refused by the same test, agreed
+// on 2026-12-28: s4ql is deterministic unless randomness is explicitly desired. No ORDER BY is an order that ties
+// every row. The conditions can complete an order, and rows can tie that show the same: see pins.go, and [tying]
+// for what follows from them.
 //
 // The rule is decided from the text and the schema, never from the rows: an ORDER BY is total if its
 // columns hold, for each table, every column of the primary key, or every column of one constraint of
 // uniqueness or of one unique index of which no column takes NULL, in any place and in either direction.
 // Rows with NULL in a unique column are distinct, so a unique column that takes NULL can tie, and the
-// columns of the key must follow it. The indexes are those of the transaction of the statement, so the
+// columns of the key must follow it, unless a condition of the select lets no NULL pass, as [tying] says. The indexes are those of the transaction of the statement, so the
 // statement is refused once a unique index that it needs is dropped.
 // LIMIT 0 needs an order as any other.
 // A term of an ORDER BY is a column or the alias of a result column: the alias of a plain column counts as
-// that column, and the alias of an expression counts as no column, so an expression never makes an order total,
-// but for the number of a row_number over the rows of the statement; see [resultList.numbersRows].
+// that column, and the alias of an expression counts as no column, so an expression tells no rows apart,
+// but for the number of a row_number over the rows of the statement; see [resultList.numbersRows]. It can still be all that a
+// select shows, as [build.shows] says.
 //
-// [build.keysOf] finds the keys, and [rowKeys.apart] is the rule, which every order that has to be total asks:
-// that of a LIMIT, of a select, a subquery, or a body, and that of the window of a row_number.
-// [build.total] applies the rule for groups and [build.totalOrder] for ordinary rows. The build checks it once
+// [build.keysOf] finds the keys, and [rowKeys.apart] is the rule, which every order that has to be total asks.
+// [build.sequence] applies it for the rows of a select, whether for a LIMIT or as those of the statement, and [build.tells] for
+// a scalar subquery, the window of a row_number, a sum of reals, and an INSERT that meets rows. The build checks it once
 // SQLite would have given every error of the statement that comes before its rows, and after s4ql's other
 // refusals of the statement: the types of its values and the argument of its LIMIT; see [build.ordered] and
 // [build.change]. The subqueries come first, in the order of the text, and then the select.
@@ -169,7 +171,7 @@ func (k rowKeys) apart(holds func(position int) bool, pins pins) (indexes []stri
 		held := slices.DeleteFunc(slices.Clone(t.sets), func(s uniqueSet) bool { return !pins.hold(s, holds) })
 		for _, s := range t.nullable {
 			// Two rows can have NULL in a column that the order alone has, and none has it in one that a condition pins.
-			if pins.hold(s.uniqueSet, holds) && (pins.bugs.pinNullable || !slices.ContainsFunc(s.nulls, func(position int) bool { return !pins.has(position) })) {
+			if pins.hold(s.uniqueSet, holds) && (pins.bugs.pinNullable || !slices.ContainsFunc(s.nulls, func(position int) bool { return !pins.has(position) && !pins.present[position] })) {
 				held = append(held, s.uniqueSet)
 			}
 		}
@@ -331,15 +333,6 @@ func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *
 		what = "LIMIT without ORDER BY"
 	}
 	return &stmt.NotSupportedError{Offset: l.Offset, What: what}
-}
-
-func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
-	for _, position := range t.GetPrimaryKey() {
-		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
-			return false
-		}
-	}
-	return true
 }
 
 // totalSubqueries refuses the first subquery, in the order of the text, whose LIMIT is not under a total order,
@@ -533,43 +526,4 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		return aggregateInGroupBy()
 	}
 	return nil
-}
-
-// reverseGroups turns all omitted terms together. The explicit terms
-// and the order of the inputs within a group stay as in a forward scan.
-func (o orderBy) reverseGroups(t *s4qlpb.CreateTable, a *access, bugs *bugs) {
-	if o.explicit == len(o.columns) || a.atMostOne(t) {
-		return
-	}
-	// The planted bugs either turn the entire grouping key, or skip
-	// the reversal in one of the three partial-order paths.
-	switch {
-	case bugs.groupReverseExplicit:
-		o.explicit = 0
-	case bugs.groupSortForward && o.explicit > 0 && a.order == sorted:
-		return
-	case bugs.groupPrefixForward && a.order == delivered && o.explicit > len(a.equal):
-		return
-	case bugs.groupPinForward && a.order == delivered && o.explicit > 0 && o.explicit <= len(a.equal):
-		return
-	}
-	if a.order == sorted {
-		a.by = slices.Clone(a.by)
-		for i := o.explicit; i < len(a.by); i++ {
-			a.by[i].Descending = !a.by[i].Descending
-		}
-		return
-	}
-	if len(a.equal) >= len(o.columns) {
-		return
-	}
-	// A group holding the primary key has at most one row. With
-	// no varying explicit terms the whole scan can run backward.
-	// The planted bug groupReverseRows also runs a non-unique key
-	// backward, reversing the aggregate inputs within each group.
-	if o.explicit <= len(a.equal) && (bugs.groupReverseRows || holdsPrimaryKey(t, o.columns)) {
-		a.backward = true
-		return
-	}
-	a.reverseFrom, a.reverseTo = o.explicit, len(o.columns)
 }

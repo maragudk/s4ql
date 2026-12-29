@@ -4,7 +4,7 @@
 162	54	addcolumn duplicate column name
 174	58	addcolumn no such table
 339	113	addcolumn ok
-7732	2577	compared with SQLite
+7605	2535	compared with SQLite
 31	10	delete attempt to write a readonly database
 24	8	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
 5	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
@@ -14,15 +14,15 @@
 154	51	dropcolumn not supported
 401	133	dropcolumn ok
 154	=	excused: a column that a constraint or an index holds, checked against s4ql's rule
-40	=	excused: a value of another type than its column, checked against s4ql's rule
+39	=	excused: a value of another type than its column, checked against s4ql's rule
 10	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 1	=	excused: arithmetic refused by the rule of exact types
 3	=	excused: evaluation error that SQLite's result of its operator justifies
 5	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
 11	3	reached: LIMIT that cuts
 1	-	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
-13	4	reached: ORDER BY that gives rows in a write transaction after a change of rows
-716	238	reached: WHERE run by every path on a table with an index
+62	20	reached: ORDER BY that gives rows in a write transaction after a change of rows
+686	228	reached: WHERE run by every path on a table with an index
 9	3	reached: aggregates: count(x) all NULL
 2	-	reached: aggregates: count(x) blob
 49	16	reached: aggregates: count(x) integer
@@ -81,7 +81,7 @@
 5	1	reached: arithmetic: update that sets a column from itself that changed rows
 895	298	reached: changed both ways
 307	102	reached: changed both ways in a read-only transaction
-47	15	reached: chosen every row, sorted
+130	43	reached: chosen every row, sorted
 46	15	reached: commit of a transaction whose statement with RETURNING gave rows
 65	21	reached: commit of a transaction whose update or delete changed rows
 110	36	reached: commit of a transaction with a create index or a drop index
@@ -99,8 +99,8 @@
 81	27	reached: create index if not exists did nothing: an index of the name exists in a write transaction
 37	12	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 61	20	reached: delete with RETURNING through Query ok in a write transaction
-8	2	reached: delete with RETURNING whose rows came in the order of the key
-7	2	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+6	2	reached: delete with RETURNING whose rows came in the order of the key
+9	3	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 17	5	reached: exact write errors: an update or a delete judged by the rules of order
 3	1	reached: exact write errors: the first failure by the rules of order, due and given
 3	1	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
@@ -116,17 +116,18 @@
 7	2	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
 24	8	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 19	6	reached: insert with RETURNING through Query ok in a write transaction
-26	8	reached: path that delivers the order
-311	103	reached: path that sorts
-332	110	reached: read both ways
-106	35	reached: read both ways in a read-only transaction
+83	27	reached: order: open: SELECT of more than one row without ORDER BY
+14	4	reached: order: open: SELECT with an ORDER BY that can tie
+30	10	reached: order: random: ok
+1170	390	reached: path that delivers the order
+3806	1268	reached: path that sorts
+297	99	reached: read both ways
+99	33	reached: read both ways in a read-only transaction
 24	8	reached: roll back of a transaction whose statement with RETURNING gave rows
 23	7	reached: roll back of a transaction whose update or delete changed rows
 55	18	reached: roll back of a transaction with a create index or a drop index
 1	-	reached: roll back of a transaction with an evaluation error
-797	265	reached: select read by the access that the model chooses
-71	23	reached: select without ORDER BY whose rows came in the order of the key of its access
-96	32	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+711	237	reached: select read by the access that the model chooses
 79	26	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 133	44	reached: several statements: a text in a read-only transaction
 176	58	reached: several statements: a text in a write transaction
@@ -149,8 +150,8 @@
 4	1	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
 26	8	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 34	11	reached: update with RETURNING through Query ok in a write transaction
-4	1	reached: update with RETURNING whose rows came in the order of the key
-11	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
+5	1	reached: update with RETURNING whose rows came in the order of the key
+10	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
 6	2	reached: upsert do update on a conflict in a write transaction ok
 91	30	reached: upsert in a read-only transaction attempt to write a readonly database
 51	17	reached: upsert on a conflict ok

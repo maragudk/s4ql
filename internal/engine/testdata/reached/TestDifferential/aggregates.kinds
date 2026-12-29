@@ -1,4 +1,5 @@
 # What the profile aggregates must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
 # 2026-12-16; count(*) bucket and primary-key-get floors lowered on 2026-12-17 when the aggregates
@@ -36,30 +37,14 @@
 26	reached: groups: aggregate LIMIT 0
 32	reached: groups: later term displaces a group
 26	reached: groups: both signs of zero
-10	reached: groups: covering index backward
-13	reached: groups: covering index forward
-25	reached: groups: enumerate prefixes
 19	reached: groups: expression HAVING prevents overflow
 26	reached: groups: extremum chooses representative
 26	reached: groups: first input key error
-12	reached: groups: index with primary key backward
-11	reached: groups: index with primary key forward
 13	reached: groups: key and aggregate expression
 34	reached: groups: key concatenation
 33	reached: groups: key strftime
 26	reached: groups: order by aggregate expression
 26	reached: groups: order-sensitive sum
-46	reached: groups: partial ORDER BY index backward
-45	reached: groups: partial ORDER BY index forward
-9	reached: groups: partial ORDER BY pin and range backward
-9	reached: groups: partial ORDER BY pin and range forward
-7	reached: groups: partial ORDER BY pin backward
-7	reached: groups: partial ORDER BY pin forward
-12	reached: groups: partial ORDER BY range backward
-10	reached: groups: partial ORDER BY range forward
-13	reached: groups: partial ORDER BY sort backward
-12	reached: groups: primary key backward
-10	reached: groups: primary key forward
 16	reached: groups: ranked expression scalar in DELETE
 18	reached: groups: ranked expression scalar in SELECT
 14	reached: groups: ranked expression scalar in UPDATE

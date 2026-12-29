@@ -328,12 +328,12 @@ An alias needs `AS`. `GROUP BY` and `ORDER BY` can name it, alone and not inside
 `DISTINCT` gives each different row once, from one table or a join. It stands without aggregates, window functions, and `GROUP BY`. A `SELECT` without `FROM` gives one row.
 
 ```sql
-select * from users;
-select u.*, u.name || ' <' || coalesce(u.email, '') || '>' as label from users as u;
-select id, age > 30 as older, email is null as hidden, name like 'a%' as a, id in ('u1', 'u2') as listed, exists (select id from tags) as tagged from users;
-select id, case when active = 1 and age > 30 then 1 else 0 end as senior from users;
-select distinct user_id from posts;
-select distinct u.id, u.name from users as u join posts as p on p.user_id = u.id;
+select * from users order by id;
+select u.*, u.name || ' <' || coalesce(u.email, '') || '>' as label from users as u order by u.id;
+select id, age > 30 as older, email is null as hidden, name like 'a%' as a, id in ('u1', 'u2') as listed, exists (select id from tags) as tagged from users order by id;
+select id, case when active = 1 and age > 30 then 1 else 0 end as senior from users order by id;
+select distinct user_id from posts order by user_id;
+select distinct u.id, u.name from users as u join posts as p on p.user_id = u.id order by u.id;
 -- with 2
 select 1 as one, ? + 1 as three;
 ```
@@ -376,15 +376,15 @@ s4ql reads the tables in the order of the text and looks up the rows of each lat
 A later subquery or common table expression needs such an `=` too. Where it only filters one table, as `SELECT id, title FROM posts WHERE views > 5` does, a column of that table must again be the first of a key or an index there. Where it groups, sorts, or joins, any of its columns will do. One that gives a single row, such as `SELECT count(*) FROM posts`, needs no `=`.
 
 ```sql
-select p.id, u.name from posts as p join users as u on u.id = p.user_id where u.active = 1;
-select u.name, p.title from users as u left join posts as p on p.user_id = u.id and p.views > 5;
-select u.id from users as u left join posts as p on p.user_id = u.id where p.id is null;
-select p.id, parent.title as parent_title from posts as p left join posts as parent on parent.id = p.parent;
+select p.id, u.name from posts as p join users as u on u.id = p.user_id where u.active = 1 order by p.id;
+select u.name, p.title from users as u left join posts as p on p.user_id = u.id and p.views > 5 order by u.id, p.id;
+select u.id from users as u left join posts as p on p.user_id = u.id where p.id is null order by u.id;
+select p.id, parent.title as parent_title from posts as p left join posts as parent on parent.id = p.parent order by p.id;
 create index tags_post on tags (post_id);
-select u.name, p.title, t.tag from users as u join posts as p on p.user_id = u.id join tags as t on t.post_id = p.id;
-select id, title from (select id, title from posts where views > 5) as popular;
-select u.name, c.n from users as u left join (select user_id, count(*) as n from posts group by user_id) as c on c.user_id = u.id;
-select u.id, c.n from users as u cross join (select count(*) as n from posts) as c on 1 = 1;
+select u.name, p.title, t.tag from users as u join posts as p on p.user_id = u.id join tags as t on t.post_id = p.id order by u.id, p.id, t.id;
+select id, title from (select id, title from posts where views > 5) as popular order by id;
+select u.name, c.n from users as u left join (select user_id, count(*) as n from posts group by user_id) as c on c.user_id = u.id order by u.id;
+select u.id, c.n from users as u cross join (select count(*) as n from posts) as c on 1 = 1 order by u.id;
 ```
 
 ### Refused
@@ -404,8 +404,8 @@ select u.id, c.n from users as u cross join (select count(*) as n from posts) as
 - RIGHT join: `select u.id, p.title from posts as p right join users as u on p.user_id = u.id`
 - FULL join: `select u.id as u, p.id as p from posts as p full join users as u on p.user_id = u.id`
 - join without ON: `select p.id, u.name from posts as p cross join users as u where u.id = p.user_id`
-- join without a lookup on …: `select p.id, q.id as q from posts as p join posts as q on q.views = p.views`
-- left join without a lookup on …: `select p.id, q.id as q from posts as p left join posts as q on q.views = p.views`
+- join without a lookup on …: `select p.id, q.id as q from posts as p join posts as q on q.views = p.views order by p.id, q.id`
+- left join without a lookup on …: `select p.id, q.id as q from posts as p left join posts as q on q.views = p.views order by p.id, q.id`
 - ON that names …, a table after its join: `select p.id from posts as p join users as u on u.id = t.tag join tags as t on t.id = p.id`
 - join in parentheses: `select p.id from (posts as p join users as u on u.id = p.user_id)`
 - join operator: `select p.id from posts as p outer join users as u on u.id = p.user_id`
@@ -436,14 +436,14 @@ select u.id, c.n from users as u cross join (select count(*) as n from posts) as
 A `WHERE` finds rows by the primary key or an index through `=`, `IS NULL`, one `IN` of a list, and a range on its first columns, joined by `AND`. `OR`, `NOT IN`, `IN` of a subquery, `LIKE`, and an expression over a column only filter the rows that the other conditions find, or else the whole table.
 
 ```sql
-select id from users where active = 1 and (age > 30 or age is null) and email is not null;
-select id from posts where views >= 5 and views <= 20;
-select id from posts where user_id in ('u1', 'u2') and id not in (3, 4);
-select id from users where lower(name) = lower('BOB');
+select id from users where active = 1 and (age > 30 or age is null) and email is not null order by id;
+select id from posts where views >= 5 and views <= 20 order by id;
+select id from posts where user_id in ('u1', 'u2') and id not in (3, 4) order by id;
+select id from users where lower(name) = lower('BOB') order by id;
 -- with '%50\%%'
-select id from posts where title like ? escape '\';
+select id from posts where title like ? escape '\' order by id;
 -- with parent = 1
-select id from posts where parent = :parent or parent is null and :parent is null;
+select id from posts where parent = :parent or parent is null and :parent is null order by id;
 ```
 
 ### Refused
@@ -526,15 +526,15 @@ A subquery stands in a condition, in one of three forms, or is a whole result co
 A subquery can name columns of the statement around it, and then runs once for each row. It cannot in `HAVING`, nor in the select list beside an aggregate, `GROUP BY`, or `DISTINCT`.
 
 ```sql
-select id, title from posts where user_id = (select id from users where email = 'ann@x');
-select id from posts where views = (select max(views) from posts);
+select id, title from posts where user_id = (select id from users where email = 'ann@x') order by id;
+select id from posts where views = (select max(views) from posts) order by id;
 select id from tags where post_id = (select id from posts order by views desc, id limit 1) order by id;
-select id from users where id in (select user_id from posts where views > 5);
-select id from posts where id not in (select parent from posts where parent is not null);
-select id from users where id in (select p.user_id from tags as t join posts as p on p.id = t.post_id group by p.user_id having count(*) > 1);
-select id from users where exists (select 1 from tags where tag = 'go');
-select id from users where not exists (select 1 from posts where posts.user_id = users.id);
-select id from posts as p where views = (select max(q.views) from posts as q where q.user_id = p.user_id);
+select id from users where id in (select user_id from posts where views > 5) order by id;
+select id from posts where id not in (select parent from posts where parent is not null) order by id;
+select id from users where id in (select p.user_id from tags as t join posts as p on p.id = t.post_id group by p.user_id having count(*) > 1) order by id;
+select id from users where exists (select 1 from tags where tag = 'go') order by id;
+select id from users where not exists (select 1 from posts where posts.user_id = users.id) order by id;
+select id from posts as p where views = (select max(q.views) from posts as q where q.user_id = p.user_id) order by id;
 select id, name, (select count(*) from posts where posts.user_id = users.id) as posts from users order by posts desc, id;
 ```
 
@@ -615,10 +615,10 @@ The aggregates are `count(*)`, `count(v)`, `count(DISTINCT v)`, `min`, `max`, `s
 `GROUP BY` takes columns, expressions, aliases, and positions. Every column in the select list, `HAVING`, and `ORDER BY` must stand in `GROUP BY` or in an aggregate. `HAVING` takes aggregates, also ones that the select list lacks, and no aliases.
 
 ```sql
-select count(*) as n, coalesce(sum(views), 0) as views, avg(rating) as rating, max(views) - min(views) as spread from posts;
+select count(*) as n, coalesce(sum(views), 0) as views, avg(rating order by id) as rating, max(views) - min(views) as spread from posts;
 select user_id, count(*) as n, count(distinct views) as different from posts group by user_id having count(*) > 1 order by n desc, user_id;
 select substr(created, 1, 7) as month, count(case when active = 1 then 1 end) as active from users group by month order by month;
-select u.id, u.name, count(p.id) as posts from users as u left join posts as p on p.user_id = u.id group by u.id, u.name;
+select u.id, u.name, count(p.id) as posts from users as u left join posts as p on p.user_id = u.id group by u.id, u.name order by u.id, u.name;
 ```
 
 ### Refused
@@ -667,20 +667,29 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
 
 ## ORDER BY and LIMIT
 
-`ORDER BY` takes columns, aliases, and positions, and with `GROUP BY` also the grouped expressions and aggregates, each `ASC` or `DESC`. `NULL` sorts first ascending and last descending. Without `ORDER BY`, the order of the rows changes from one query to the next.
+`ORDER BY` takes columns, aliases, and positions, and with `GROUP BY` also the grouped expressions and aggregates, each `ASC` or `DESC`. `NULL` sorts first ascending and last descending.
 
-`LIMIT` takes an integer or a parameter, and needs an `ORDER BY` in which no two rows can tie. It must name:
+A query gives the same rows in the same order each time. So one that can return more than one row needs an `ORDER BY` in which no two rows can tie, and is refused without it. A query that returns one row at the most needs none, such as one with an aggregate and no `GROUP BY`, or with `=` on the whole primary key in `WHERE`. A subquery and a common table expression need an order only for a `LIMIT`, and an `ORDER BY` inside one does not order the query around it. The `ORDER BY` must name:
 
 - every column of the primary key, or of one unique set of `NOT NULL` columns, of each table in `FROM`;
 - with `GROUP BY`, every grouping term;
 - with `DISTINCT`, every result column, or such keys if the list holds them;
 - with `UNION` or `UNION ALL`, every result column;
-- over a subquery or a common table expression, what these rules ask of its `SELECT`.
+- over a subquery or a common table expression, what these rules ask of its `SELECT`, or its `row_number()` with every term of the `PARTITION BY`.
 
-Two things can stand in for a part of the order, or for all of it:
+`LIMIT` takes an integer or a parameter, and needs the same order.
+
+Three things can stand in for a part of the order, or for all of it:
 
 - **A pinned column** counts as named, in a unique set also where it takes `NULL`. `WHERE`, or the `ON` of an inner join, pins a column by `=` with a value that has no column of the query: a literal, a parameter, or a subquery. `IN`, `IS NULL`, and a condition under `OR` pin nothing, and neither does the inside of a subquery in `FROM`.
-- **A list in which tied rows cannot differ**, one that reads only pinned columns, columns of the `ORDER BY`, and, in a subquery, columns of the query around it, needs no more. A `REAL` that is pinned or in the `ORDER BY` does not count here, nor beside a pinned column in a `DISTINCT` or over a `GROUP BY` or a `UNION`, as `0.0` and `-0.0` tie. This holds for tables, not over a subquery in `FROM` or a common table expression, and not with a window function or `GROUP BY`.
+- **A column that follows from the named ones** counts as named: every column of a table whose key is named, and a column that `WHERE` or `ON` sets by `=` to one that is named. So `ORDER BY p.id` is enough for posts and their authors. A unique set that takes `NULL` counts where a condition leaves the `NULL`s out, such as `code IS NOT NULL` or `code > 3`.
+- **A list in which tied rows cannot differ**, one that reads only columns that are named or count as named, and, in a subquery, columns of the query around it, needs no more. A `REAL` that is named or pinned does not count here, as `0.0` and `-0.0` tie.
+
+A subquery used as a value has stricter rules for its `LIMIT`: nothing follows from the named columns, so a join needs a key of each table, and the last rule holds for tables alone.
+
+`UNION ALL` can give both `0.0` and `-0.0`, which no `ORDER BY` tells apart, so a query that returns its rows with a `REAL` column among them is refused.
+
+`ORDER BY random()` gives the rows in another random order each time, also under a `LIMIT`. It must be the only term, and of the query itself: not of a subquery, a `UNION`, or the `SELECT` of an `INSERT`.
 
 In `EXISTS`, a `LIMIT` needs no order. An aggregate without `GROUP BY` gives one row and takes no `LIMIT`.
 
@@ -690,7 +699,8 @@ select id, lower(name) as sort_name from users order by sort_name, id limit 10;
 select id, name from users where id = 'u1' limit 1;
 select views from posts where user_id = 'u1' order by views desc limit 1;
 select id, code from codes order by code limit 2;
-select p.id, u.name from posts as p join users as u on u.id = p.user_id order by p.views desc, p.id, u.id limit 10;
+select p.id, u.name from posts as p join users as u on u.id = p.user_id order by p.views desc, p.id limit 10;
+select id, name from users order by random() limit 3;
 select user_id, count(*) as n from posts group by user_id order by count(*) desc, user_id limit 3;
 -- with views = 10, id = 3, n = 2
 select id, title, views from posts where views <= :views and (views < :views or id > :id) order by views desc, id limit :n;
@@ -714,18 +724,20 @@ select id, title, views from posts where views <= :views and (views < :views or 
 - ORDER BY outside the list of SELECT DISTINCT: `select distinct name from users order by created`
 - NULLS FIRST or NULLS LAST: `select id from users order by age asc nulls last, id`
 - OFFSET: `select id from users order by id limit 2 offset 1`
+- SELECT of more than one row without ORDER BY: `select id from users`
+- SELECT with an ORDER BY that can tie: `select id, views from posts order by views desc`
 - LIMIT with an aggregate: `select count(*) as n from users limit 1`
 - LIMIT without FROM: `select 1 as n limit 1`
 - LIMIT without ORDER BY on every GROUP BY column: `select user_id, count(*) as n from posts group by user_id order by n desc limit 1`
 - LIMIT without ORDER BY: `select id from users limit 2`
 - LIMIT under an ORDER BY that can tie: `select id from posts order by views desc limit 2`
-- LIMIT on a join without ORDER BY on all primary keys: `select p.id, u.name from posts as p join users as u on u.id = p.user_id order by p.id limit 2`
+- LIMIT on a join without ORDER BY on all primary keys: `select p.id, q.title from posts as p join posts as q on q.user_id = p.user_id order by p.id limit 2`
 - GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain: `select min(v) from (select parent, max(rating) as v from (select * from posts order by id desc limit 9) group by parent, id) where parent = 1`
 - LIMIT on SELECT DISTINCT without ORDER BY: `select distinct name from users limit 1`
 - LIMIT on SELECT DISTINCT under an ORDER BY that can tie: `select distinct name, age from users order by name limit 1`
 - LIMIT on a compound SELECT without ORDER BY: `select id from users union all select user_id from posts limit 1`
 - LIMIT on a compound SELECT whose rows can tie in the ORDER BY: `select id, name from users union all select user_id, title from posts order by 1 limit 1`
-- LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY: `select name from (select id, name from users) order by name limit 1`
+- LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY: `select id, name from (select id, name from users) order by name limit 1`
 - LIMIT of an expression: `select id from users order by id limit 1 + 1`
 - LIMIT other than an integer: `select id from users order by id limit '2'`
 - negative LIMIT: `select id from users order by id limit -1`
@@ -748,8 +760,8 @@ select id, title, views from posts where views <= :views and (views < :views or 
 
 ```sql
 with totals as (select user_id, sum(views) as views from posts group by user_id) select user_id, views from totals where views > 5 order by views desc, user_id limit 10;
-with totals as (select user_id, sum(views) as views from posts group by user_id) select u.name, t.views from users as u join totals as t on t.user_id = u.id;
-with popular as (select id, user_id from posts where views > 5), authors (id) as (select distinct user_id from popular) select id from authors;
+with totals as (select user_id, sum(views) as views from posts group by user_id) select u.name, t.views from users as u join totals as t on t.user_id = u.id order by u.id;
+with popular as (select id, user_id from posts where views > 5), authors (id) as (select distinct user_id from popular) select id from authors order by id;
 select 'post' as kind, id, title as name from posts union all select 'tag', id, tag from tags order by kind, id, name limit 5;
 select user_id from posts union select id from users order by 1;
 select id from (select id from posts order by views desc, id limit 1) as top union all select id from tags order by id;
@@ -785,11 +797,11 @@ select id from (select id from posts order by views desc, id limit 1) as top uni
 
 ## Window functions
 
-There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table, where a [pinned column](#order-by-and-limit) counts as named. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
+There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table, where a [pinned column](#order-by-and-limit) counts as named. Two rows of a `UNION ALL` can differ in the sign of a zero alone, which no order tells apart, so a `row_number()` over one is refused beside a `real` column that can be `-0.0`; `x + 0.0` is never `-0.0`. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
 
 ```sql
 select id, title, count(*) over () as total from posts where user_id = 'u1' order by id limit 1;
-select user_id, count(*) over () as authors from posts group by user_id;
+select user_id, count(*) over () as authors from posts group by user_id order by user_id;
 select id, row_number() over (order by views desc, id) as place from posts order by place;
 with ranked as (select id, user_id, title, row_number() over (partition by user_id order by views desc, id) as n from posts) select id, user_id, title from ranked where n = 1 order by id;
 ```
@@ -858,14 +870,14 @@ Expressions run in the select list, in conditions, in `GROUP BY`, in `VALUES`, `
   - A document that is not strict JSON is an error, and so is a value of another type than the `CAST`; a boolean casts to the integer 1 or 0. A missing value and a JSON `null` in a `CAST` are `NULL`.
 
 ```sql
-select views * 2 - 1 as a, views / 3 as whole, views / 3.0 as exact, -(views + 1) as b from posts;
-select upper(substr(title, 1, 1)) || substr(title, 2) as title, replace(title, 'o', '0') as zeros, length(trim(title)) as size, instr(title, 'e') as place from posts;
-select coalesce(rating, 0.0) as rating, nullif(views, 0) as views, iif(views > 5, 'hot', 'new') as state, case user_id when 'u1' then 'Ann' else 'other' end as author from posts;
+select views * 2 - 1 as a, views / 3 as whole, views / 3.0 as exact, -(views + 1) as b from posts order by id;
+select upper(substr(title, 1, 1)) || substr(title, 2) as title, replace(title, 'o', '0') as zeros, length(trim(title)) as size, instr(title, 'e') as place from posts order by id;
+select coalesce(rating, 0.0) as rating, nullif(views, 0) as views, iif(views > 5, 'hot', 'new') as state, case user_id when 'u1' then 'Ann' else 'other' end as author from posts order by id;
 select abs(-3) as a, round(2.567, 2) as b, min(3, 1) as c, max('a', 'b') as d, typeof(1.5) as e, hex(x'ff') as f;
-select id from users where substr(created, 1, 7) = strftime('%Y-%m', 'now');
-select cast(doc ->> '$.kind' as text) as kind, sum(cast(doc ->> '$.n' as integer)) as n from events where doc ->> '$.kind' is not null group by cast(doc ->> '$.kind' as text);
-select id, doc -> '$.tags' as tags, cast(doc ->> '$.tags[0]' as text) as first from events where cast(doc ->> '$.ok' as integer) = 1;
-select id from events where doc -> '$.tags' <> '[]';
+select id from users where substr(created, 1, 7) = strftime('%Y-%m', 'now') order by id;
+select cast(doc ->> '$.kind' as text) as kind, sum(cast(doc ->> '$.n' as integer)) as n from events where doc ->> '$.kind' is not null group by cast(doc ->> '$.kind' as text) order by kind;
+select id, doc -> '$.tags' as tags, cast(doc ->> '$.tags[0]' as text) as first from events where cast(doc ->> '$.ok' as integer) = 1 order by id;
+select id from events where doc -> '$.tags' <> '[]' order by id;
 ```
 
 ### Refused
@@ -939,9 +951,9 @@ By position, the arguments go to `?` in the order of the text, to `?1` and `?2` 
 /* a comment */ select id as "user id" from "users" where name = 'O''Hara';
 select -5 as i, 1.5 as r, 1e3 as e, x'6162' as b, null as n;
 -- with 'u1', 'u2', 1
-select id from users where id in (?, ?) and active = ?;
+select id from users where id in (?, ?) and active = ? order by id;
 -- with 'ann'
-select id from users where lower(name) = ?1 or email = ?1;
+select id from users where lower(name) = ?1 or email = ?1 order by id;
 -- with id = 'u1', age = 36
 update users set age = $age where id = $id;
 ```
@@ -982,12 +994,12 @@ A value must have the type of its column, when it is stored and when it is compa
 An argument has the type of its Go value: an integer for `INT` and `INTEGER`, a `float64` for `REAL`, a `string` for `TEXT`, a `[]byte` that is not nil for `BLOB`, and nil for `NULL`. A `bool` and a `time.Time` are refused. Only the run finds a wrong type, since the text of a statement does not tell the types of its columns.
 
 ```sql
-select id from posts where rating >= 4.0;
+select id from posts where rating >= 4.0 order by id;
 update posts set rating = 5.0 where id = 1;
 -- with 5
 update posts set rating = cast(? as real) where id = 2;
-select id from posts where rating > cast(views as real);
-select title || ': ' || cast(views as text) as label, views + 0.5 as mixed from posts;
+select id from posts where rating > cast(views as real) order by id;
+select title || ': ' || cast(views as text) as label, views + 0.5 as mixed from posts order by id;
 ```
 
 ### Refused

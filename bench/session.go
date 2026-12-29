@@ -15,9 +15,6 @@ import (
 // statement of a workload, which is prepared once on each engine.
 type statement struct {
 	sql string
-	// unordered says that the statement does not determine the order of its rows, so that the rows of
-	// the two engines are compared as a set, in which a row can be there more than once.
-	unordered bool
 }
 
 // answer of one run of a statement.
@@ -196,16 +193,12 @@ func compareAnswer(aName, bName string, a, b answer) error {
 	if !slices.Equal(a.columns, b.columns) {
 		return fmt.Errorf("the columns are %q in %v and %q in %v", a.columns, aName, b.columns, bName)
 	}
-	return compareRows(aName, bName, a.rows, b.rows, a.statement.unordered)
+	return compareRows(aName, bName, a.rows, b.rows)
 }
 
-// compareRows value by value, by their types and bits, in their order or, if unordered, as sets.
-func compareRows(aName, bName string, a, b [][]any, unordered bool) error {
+// compareRows value by value, by their types and bits, and in their order.
+func compareRows(aName, bName string, a, b [][]any) error {
 	x, y := encodeRows(a), encodeRows(b)
-	if unordered {
-		slices.Sort(x)
-		slices.Sort(y)
-	}
 	for i := range min(len(x), len(y)) {
 		if x[i] != y[i] {
 			return fmt.Errorf("row %v is (%v) in %v and (%v) in %v", i+1, x[i], aName, y[i], bName)
@@ -248,10 +241,6 @@ func encodeRow(row []any) []string {
 // digest the answers into h: the statements, their arguments, and what they gave.
 func digest(h io.Writer, answers []answer) {
 	for _, a := range answers {
-		rows := encodeRows(a.rows)
-		if a.statement.unordered {
-			slices.Sort(rows)
-		}
-		_, _ = fmt.Fprintf(h, "%q %v %q %v %q %q\n", a.statement.sql, a.statement.unordered, encodeRow(a.args), a.changed, a.columns, rows)
+		_, _ = fmt.Fprintf(h, "%q %q %v %q %q\n", a.statement.sql, encodeRow(a.args), a.changed, a.columns, encodeRows(a.rows))
 	}
 }

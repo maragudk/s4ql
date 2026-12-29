@@ -224,7 +224,7 @@ func TestJoinModel_Judge_like(t *testing.T) {
 		for src, ok := range map[string]bool{
 			"select k, r from a where r like '1.5'":             true,
 			"select k from a where r = 1.5 and k like '1'":      false,
-			"select k from a where k like '1' order by r":       false,
+			"select k from a where k like '1' order by r":       true,
 			"select k, r + 1.0 from a where k like '1'":         false,
 			"select max(r) from a having max(r) like '1%'":      false,
 			"select count(*) from a having max(r) like '1%'":    true,

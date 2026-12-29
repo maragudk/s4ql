@@ -40,8 +40,8 @@ func (a aliasSorts) inserts(n int) []string {
 	return srcs
 }
 
-// draw a select without the order of its ties, and whether that order is total.
-func (a aliasSorts) draw() (string, bool) {
+// draw a select in a total order.
+func (a aliasSorts) draw() string {
 	expressions := []string{"k + 1", "-k", "r * -1", "-r", "s || 'x'", "lower(s)", "hex(b)", "i is null", "k > 2", "s || s", "k - k", "r + 0.5"}
 	if a.r.IntN(8) == 0 {
 		// Some rows fail.
@@ -64,10 +64,10 @@ func (a aliasSorts) draw() (string, bool) {
 	}
 	q := "select " + strings.Join(fields, ", ") + " from t" + pick(a.r, "", " where k >= 0", " where i is not null", " where k > 1 and s >= 'a'", " where k > 1000")
 	if a.r.IntN(2) == 0 {
-		return q + " order by " + strings.Join(order, ", "), false
+		return q + " order by " + strings.Join(order, ", ") + ", " + dir("k")
 	}
 	order = slices.Insert(order, a.r.IntN(len(order)+1), dir("k"))
-	return q + " order by " + strings.Join(order, ", ") + fmt.Sprint(" limit ", pick(a.r, 0, 1, 2, 5, 40)), true
+	return q + " order by " + strings.Join(order, ", ") + fmt.Sprint(" limit ", pick(a.r, 0, 1, 2, 5, 40))
 }
 
 // drain the rows of the query src, each as its values, up to its error.
@@ -114,7 +114,7 @@ func TestEngine_sortBuffer(t *testing.T) {
 			d.run(src).ok()
 		}
 		for range 60 {
-			q, total := a.draw()
+			q := a.draw()
 			path := a.path()
 			d.i.e.SetPath(path)
 			run := func(buffer int64) (rows []string, bytes int64, text string, err error) {
@@ -149,14 +149,7 @@ func TestEngine_sortBuffer(t *testing.T) {
 				}
 				continue
 			}
-			tie := ""
-			if !total {
-				tie = ", k"
-				if path.Backward {
-					tie = ", k desc"
-				}
-			}
-			oracle := d.o.runAsWritten(t, q+tie)
+			oracle := d.o.runAsWritten(t, q)
 			is.Equal(t, "", oracle.err, q)
 			is.EqualSlice(t, oracle.rows, rows, q)
 			sorted++
@@ -274,14 +267,14 @@ func TestEngine_repeatedGroupTerms(t *testing.T) {
 		"create table t (k int primary key, s text, n int) strict, without rowid", "insert into t values (1, '" + strings.Repeat("x", 1400) + "', 1), (2, 'b', 2)",
 	}
 	for _, src := range []string{
-		"select count(*) from (select s, s as r, s as q from t) group by s, r, q",
-		"select n, r, s, max(n) from (select s, s as r, s as q, n from t) group by q, s, n, r",
-		"select count(*) from (select a, a as b, r from (select s as r, s as a from t)) group by a, b, r",
+		"select count(*) from (select s, s as r, s as q from t) group by s, r, q order by s, r, q",
+		"select n, r, s, max(n) from (select s, s as r, s as q, n from t) group by q, s, n, r order by q, s, n, r",
+		"select count(*) from (select a, a as b, r from (select s as r, s as a from t)) group by a, b, r order by a, b, r",
 		"select min(s) from (select s, s as r, n from t) group by s, r, n order by count(*), n, s, r",
 		"select max(s), min(s), max(r) from (select k, s, s as r from t) group by s, r, k order by k",
 		"select max(s), min(s), max(s) from (select k + 1.0 as a, k + 1.00 as b, s from t) group by a, b order by b, a",
-		"select a, max(a) from (select s as a, s as b from t) group by a, b order by b",
-		"select count(*) from (select k, s as a, s as b, s as c from t) group by k order by max(a), max(b), max(c)",
+		"select a, max(a) from (select s as a, s as b from t) group by a, b order by max(a), b, a",
+		"select count(*) from (select k, s as a, s as b, s as c from t) group by k order by max(a), max(b), max(c), k",
 		"select count(*) from (select k, s as a, s as b, s as c from t) group by k order by max(a), max(b), max(c), k limit 1",
 		"select k from (select k, s as a, s as b, s as c from t) group by k order by max(a), max(b), max(c), k desc limit 2",
 		"select max(q.s), min(q.s) from t as q join t as j on j.k = q.k group by q.s, q.k order by q.s, q.k",
@@ -300,14 +293,14 @@ func TestEngine_repeatedGroupTerms(t *testing.T) {
 		is.EqualSlice(t, []string{`1,"a",1,"a",1`}, got.before)
 	})
 	for _, src := range []string{
-		"select count(*) from (select s, s as r from t) group by s, r",
-		"select count(*) from (select s, s as r, s as q from t where k = 2) group by s, r, q",
-		"select count(*) from (select n, n as m, s from t) group by n, m, s",
+		"select count(*) from (select s, s as r from t) group by s, r order by s, r",
+		"select count(*) from (select s, s as r, s as q from t where k = 2) group by s, r, q order by s, r, q",
+		"select count(*) from (select n, n as m, s from t) group by n, m, s order by n, m, s",
 		"select count(*) from (select s, s as r from t) group by s, r order by s, r",
 	} {
 		t.Run("should give the groups of "+src, func(t *testing.T) {
 			d := newDuo(t, 3000, setup...)
-			d.draws(false, src)
+			d.paths(src)
 		})
 	}
 }
@@ -331,10 +324,10 @@ func TestEngine_groupedMemory(t *testing.T) {
 		return int64(m.HeapAlloc)
 	}
 	for _, sql := range []string{
-		"select v2 + 1, sum(v1) from t1 group by v2 + 1",
-		"select substr(v3, 1, 4), sum(v1) from t1 group by substr(v3, 1, 4)",
-		"select v2, sum(v1) from t1 group by v2 order by sum(v1)",
-		"select substr(max(v3), 1, 4), sum(v1) from t1 group by v2 order by sum(v1)",
+		"select v2 + 1, sum(v1) from t1 group by v2 + 1 order by v2 + 1",
+		"select substr(v3, 1, 4), sum(v1) from t1 group by substr(v3, 1, 4) order by substr(v3, 1, 4)",
+		"select v2, sum(v1) from t1 group by v2 order by sum(v1), v2",
+		"select substr(max(v3), 1, 4), sum(v1) from t1 group by v2 order by sum(v1), v2",
 		"select v2, row_number() over (order by v2, v1) from t1 order by v2, v1",
 	} {
 		t.Run("should hold what it sorts, and not the rows that those values are from: "+sql, func(t *testing.T) {

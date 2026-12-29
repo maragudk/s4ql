@@ -1,5 +1,5 @@
 # What keys of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-9220	3073	compared with SQLite
+9181	3060	compared with SQLite
 12	4	delete attempt to write a readonly database
 194	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 40	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -66,27 +66,26 @@
 15	5	reached: keys: follows a refusal: create an index
 13	4	reached: keys: follows a refusal: order by the whole key
 7	2	reached: keys: follows a refusal: write the tables in the other order
-6	2	reached: keys: groups that a key gives
-7	2	reached: keys: groups that are sorted
-16	5	reached: keys: inner join in delivered order
-6	2	reached: keys: inner join in delivered order backward
+9	3	reached: keys: groups that are sorted
+14	4	reached: keys: inner join in delivered order
+4	1	reached: keys: inner join in delivered order backward
 8	2	reached: keys: inner join in delivered order with LIMIT
-35	11	reached: keys: inner join in sorted order
+45	15	reached: keys: inner join in sorted order
 8	2	reached: keys: inner join in sorted order with LIMIT
 6	2	reached: keys: inner join that is empty before it reads
-33	11	reached: keys: inner join that looks up by 1 of 2 columns of the key
-45	15	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
+32	10	reached: keys: inner join that looks up by 1 of 2 columns of the key
+42	14	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
 11	3	reached: keys: inner join that looks up by 1 of 3 columns of the key
 9	3	reached: keys: inner join that looks up by 1 of 3 columns of the key and a range
-11	3	reached: keys: inner join that looks up by 2 of 3 columns of the key
-10	3	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
+10	3	reached: keys: inner join that looks up by 2 of 3 columns of the key
+9	3	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
 39	13	reached: keys: inner join that looks up by a key of one column
 18	6	reached: keys: inner join that looks up by an index
 77	25	reached: keys: inner join that looks up by every column of the key
 32	10	reached: keys: inner join with GROUP BY
 33	11	reached: keys: inner join with an aggregate
-35	11	reached: keys: inner join with rows
-80	26	reached: keys: inner join without a row
+27	9	reached: keys: inner join with rows
+76	25	reached: keys: inner join without a row
 14	4	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key
 10	3	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
 5	1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
@@ -98,43 +97,43 @@
 6	2	reached: keys: join of 3 tables in delivered order
 6	2	reached: keys: join of 3 tables in delivered order backward
 4	1	reached: keys: join of 3 tables in delivered order with LIMIT
-16	5	reached: keys: join of 3 tables in sorted order
+19	6	reached: keys: join of 3 tables in sorted order
 7	2	reached: keys: join of 3 tables in sorted order with LIMIT
 4	1	reached: keys: join of 3 tables that is empty before it reads
-68	22	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
-63	21	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
-10	3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
-6	2	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
-20	6	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
-8	2	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+63	21	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
+59	19	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+9	3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
+4	1	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+18	6	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
+7	2	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
 49	16	reached: keys: join of 3 tables that looks up by a key of one column
-100	33	reached: keys: join of 3 tables that looks up by every column of the key
+97	32	reached: keys: join of 3 tables that looks up by every column of the key
 20	6	reached: keys: join of 3 tables with GROUP BY
 14	4	reached: keys: join of 3 tables with an aggregate
-16	5	reached: keys: join of 3 tables with rows
-73	24	reached: keys: join of 3 tables without a row
-52	17	reached: keys: join of 3 tables: earlier rows without a match
-23	7	reached: keys: left join in delivered order
-6	2	reached: keys: left join in delivered order backward
+8	2	reached: keys: join of 3 tables with rows
+69	23	reached: keys: join of 3 tables without a row
+48	16	reached: keys: join of 3 tables: earlier rows without a match
+22	7	reached: keys: left join in delivered order
+5	1	reached: keys: left join in delivered order backward
 3	1	reached: keys: left join in delivered order with LIMIT
-14	4	reached: keys: left join in sorted order
+21	7	reached: keys: left join in sorted order
 7	2	reached: keys: left join in sorted order with LIMIT
 5	1	reached: keys: left join that is empty before it reads
-20	6	reached: keys: left join that looks up by 1 of 2 columns of the key
-13	4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
+18	6	reached: keys: left join that looks up by 1 of 2 columns of the key
+12	4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
 3	1	reached: keys: left join that looks up by 1 of 3 columns of the key
-7	2	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
+5	1	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
 5	1	reached: keys: left join that looks up by 2 of 3 columns of the key
 3	1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
 21	7	reached: keys: left join that looks up by a key of one column
-33	11	reached: keys: left join that looks up by every column of the key
+32	10	reached: keys: left join that looks up by every column of the key
 15	5	reached: keys: left join with GROUP BY
 14	4	reached: keys: left join with an aggregate
-15	5	reached: keys: left join with rows
-6	2	reached: keys: left join without a row
-10	3	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
+5	1	reached: keys: left join with rows
+5	1	reached: keys: left join without a row
+8	2	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
 3	1	reached: keys: left join: several matches of one row by 1 of 2 columns of the key and a range
-67	22	reached: keys: left row without a match
+63	21	reached: keys: left row without a match
 14	4	reached: keys: refused by the rules: LIMIT under an ORDER BY that can tie
 13	4	reached: keys: refused by the rules: LIMIT without ORDER BY
 24	8	reached: keys: refused by the rules: join without a lookup
@@ -147,34 +146,34 @@
 29	9	reached: keys: refused: write ON CONFLICT in the INSERT
 14	4	reached: keys: refused: write one PRIMARY KEY
 6	2	reached: keys: refused: write the tables in the other order
-79	26	reached: keys: select by 1 of 2 columns of the key
-65	21	reached: keys: select by 1 of 2 columns of the key and a range
+77	25	reached: keys: select by 1 of 2 columns of the key
+64	21	reached: keys: select by 1 of 2 columns of the key and a range
 28	9	reached: keys: select by 1 of 3 columns of the key
-17	5	reached: keys: select by 1 of 3 columns of the key and a range
+16	5	reached: keys: select by 1 of 3 columns of the key and a range
 14	4	reached: keys: select by 2 of 3 columns of the key
 16	5	reached: keys: select by 2 of 3 columns of the key and a range
-38	12	reached: keys: select by a range of the first column of the key
-19	6	reached: keys: select by an index
+36	12	reached: keys: select by a range of the first column of the key
+17	5	reached: keys: select by an index
 3	1	reached: keys: select by an index and a range
 125	41	reached: keys: select by every column of the key
-272	90	reached: keys: select by every row
+262	87	reached: keys: select by every row
 8	2	reached: keys: select by no row
-312	104	reached: keys: select in a read-only transaction
-242	80	reached: keys: select in a write transaction
-292	97	reached: keys: select in a write transaction after a change of rows
-53	17	reached: keys: select in delivered order
-32	10	reached: keys: select in delivered order backward
+304	101	reached: keys: select in a read-only transaction
+234	78	reached: keys: select in a write transaction
+284	94	reached: keys: select in a write transaction after a change of rows
+55	18	reached: keys: select in delivered order
+31	10	reached: keys: select in delivered order backward
 9	3	reached: keys: select in delivered order backward with LIMIT
 39	13	reached: keys: select in delivered order with LIMIT
-67	22	reached: keys: select in sorted order
+85	28	reached: keys: select in sorted order
 12	4	reached: keys: select in sorted order with LIMIT
 20	6	reached: keys: select that fails: s4ql: division by zero
 23	7	reached: keys: select that is empty before it reads
-46	15	reached: keys: select with GROUP BY
+44	14	reached: keys: select with GROUP BY
 66	22	reached: keys: select with an aggregate
-154	51	reached: keys: select with rows
+124	41	reached: keys: select with rows
 10	3	reached: keys: select with rows before its error
-193	64	reached: keys: select without a row
+190	63	reached: keys: select without a row
 34	11	reached: keys: update of 1 of 2 columns of the key that changes no row
 17	5	reached: keys: update of 1 of 2 columns of the key that changes rows
 3	1	reached: keys: update of 1 of 2 columns of the key that fails: NOT NULL constraint failed
@@ -198,12 +197,17 @@
 78	26	reached: keys: upsert that fails: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
 35	11	reached: keys: upsert that fails: NOT NULL constraint failed
 550	183	reached: keys: upsert that fails: attempt to write a readonly database
+15	5	reached: order: open: SELECT of more than one row without ORDER BY
+21	7	reached: order: open: SELECT with an ORDER BY that can tie
+3	1	reached: order: random: ok
+351	117	reached: path that delivers the order
+863	287	reached: path that sorts
 8	2	reached: roll back of a transaction whose statement with RETURNING gave rows
 18	6	reached: roll back of a transaction whose update or delete changed rows
 18	6	reached: roll back of a transaction with a create index or a drop index
 1	-	reached: roll back of a transaction with an evaluation error
-8	2	reached: rows: RETURNING in the order of the text
-11	3	reached: rows: RETURNING in the reverse of the order of the text
+10	3	reached: rows: RETURNING in the order of the text
+9	3	reached: rows: RETURNING in the reverse of the order of the text
 8	2	reached: rows: do nothing that writes some of its rows
 1	-	reached: rows: do nothing whose row meets an earlier one
 3	1	reached: rows: do nothing with RETURNING that writes some of its rows
@@ -264,8 +268,8 @@
 1	-	reached: update with RETURNING of the key that moves a row to another key
 10	3	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 12	4	reached: update with RETURNING through Query ok in a write transaction
-5	1	reached: update with RETURNING whose rows came in the order of the key
-6	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+2	-	reached: update with RETURNING whose rows came in the order of the key
+9	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
 16	5	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
 8	2	reached: update with a value on the left ok, rows changed in a write transaction
 5	1	reached: upsert do update on a conflict in a write transaction ok

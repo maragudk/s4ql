@@ -38,7 +38,7 @@ func (h *clocked) duration(t *testing.T, i int) time.Duration {
 
 func TestConn_ExecAll_panic(t *testing.T) {
 	t.Run("should log the event of a statement of a text that panics in the engine with the outcome internal_error, after those of the statements before it", func(t *testing.T) {
-		for _, src := range []string{"insert into t1 (v1) values (3); select * from t1", "select * from t1; insert into t1 (v1) values (3); select * from t1"} {
+		for _, src := range []string{"insert into t1 (v1) values (3); select * from t1 order by v1", "select * from t1 order by v1; insert into t1 (v1) values (3); select * from t1 order by v1"} {
 			h := &recorder{}
 			f := newFake().with("t1", []string{"v1"}, []int64{1})
 			f.insertPanics = true

@@ -230,7 +230,8 @@ func several(class string) bool {
 
 // severalIn is the refusal of the expression e of several types in what orders or groups by it, or none.
 func severalIn(what string, e stmt.Expression, columns []TableColumn, args []any) []string {
-	if !typedBySets(e) {
+	if e.Kind == stmt.ExprWindow || !typedBySets(e) {
+		// A number of rows is an integer, whatever the terms of its window are.
 		return nil
 	}
 	if class, _ := choiceClass(e, "", columns, args); !several(class) {

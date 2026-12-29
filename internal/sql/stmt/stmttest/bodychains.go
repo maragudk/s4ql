@@ -269,14 +269,18 @@ func (d *bodyChainDraw) arms(links int) string {
 	} else {
 		src = arm(d.chain(links))
 	}
+	all := false
 	for range 1 + d.r.IntN(2) {
 		last := d.pick("select 1, 1, 1, 1.0", "select 5, 2, 9223372036854775807, -0.0", "select 5, 1, -1, 0.0", "select k, g, v, z from m"+d.pick("", " where z <= 0.0", " where g = 1"))
 		if d.r.IntN(4) == 0 {
 			last = arm(d.chain(0))
 		}
-		src += d.pick(" union all ", " union all ", " union ") + last
+		operator := d.pick(" union all ", " union all ", " union ")
+		all = operator == " union all "
+		src += operator + last
 	}
-	if d.r.IntN(3) == 0 {
+	// Rows of a UNION ALL that are 0.0 and -0.0 tie in every order, and a LIMIT is refused for it.
+	if d.r.IntN(3) == 0 && (!all || d.r.IntN(4) == 0) {
 		src += " order by " + d.pick("4 desc, 3 desc, 2, 1", "1 desc, 2 desc, 3, 4", d.directed("1", "2", "3", "4"), d.directed("2", "4", "1", "3")) + " limit 9"
 	}
 	return src
@@ -317,7 +321,7 @@ func (d *bodyChainDraw) known() string {
 		return d.pick("select sum(v) as s from ", "select max(v * 0.0) as a from ", "select min(v * -0.0) as a, max(v * -0.0) as b from ", "select min(z) as a, max(z) as b from ") + d.from(body).text
 	}
 	i := d.from(in)
-	return zeros("select max(z) as z, " + d.pick("count(*) over () as n", "count(*) over () as n", "count(*) over () as n", "max(g) as n") + " from " + i.text + i.names(" group by "+d.pick("%vg, %vk", "%vv, %vk", "%vk, %vv")) + d.pick(" union ", " union all ") + "select 5.0, 1 order by " + d.pick("1 desc, 2", "2 desc, 1", "1, 2 desc", "1 desc, 2 desc") + " limit 9")
+	return zeros("select max(z) as z, " + d.pick("count(*) over () as n", "count(*) over () as n", "count(*) over () as n", "max(g) as n") + " from " + i.text + i.names(" group by "+d.pick("%vg, %vk", "%vv, %vk", "%vk, %vv")) + d.pick(" union ", " union ", " union ", " union all ") + "select 5.0, 1 order by " + d.pick("1 desc, 2", "2 desc, 1", "1, 2 desc", "1 desc, 2 desc") + " limit 9")
 }
 
 // top is a select over a chain that shows the order of its rows.
@@ -327,7 +331,7 @@ func (d *bodyChainDraw) top() string {
 	switch d.r.IntN(6) {
 	case 0:
 		// The groups of an arm of the statement itself, with as many terms as its ORDER BY.
-		return "select max(z) as z, " + d.pick("1 as n", "count(*) over () as n", "max(g) as n") + from + i.names(" group by "+d.pick("%vg, %vk", "%vv, %vk", "%vk, %vv")) + d.pick(" union ", " union all ") + "select 5.0, 1 order by 1" + d.pick(" desc", "") + ", 2" + d.pick("", " desc")
+		return "select max(z) as z, " + d.pick("1 as n", "count(*) over () as n", "max(g) as n") + from + i.names(" group by "+d.pick("%vg, %vk", "%vv, %vk", "%vk, %vv")) + d.pick(" union ", " union ", " union ", " union all ") + "select 5.0, 1 order by 1" + d.pick(" desc", "") + ", 2" + d.pick("", " desc")
 	case 1:
 		return "select g, " + d.pick("sum(v) as s", "min(z) as a, max(z) as b") + from + " group by g"
 	case 2:

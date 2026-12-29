@@ -9,10 +9,9 @@ import (
 
 func TestCompareRows(t *testing.T) {
 	tests := []struct {
-		name      string
-		a, b      [][]any
-		unordered bool
-		same      bool
+		name string
+		a, b [][]any
+		same bool
 	}{
 		{name: "should take equal rows", a: [][]any{{int64(1), "a", nil}}, b: [][]any{{int64(1), "a", nil}}, same: true},
 		{name: "should tell an integer from a real", a: [][]any{{int64(1)}}, b: [][]any{{1.0}}},
@@ -22,13 +21,12 @@ func TestCompareRows(t *testing.T) {
 		{name: "should tell reals that differ in the last bit apart", a: [][]any{{0.3}}, b: [][]any{{math.Nextafter(0.3, 1)}}},
 		{name: "should tell where one value ends and the next begins", a: [][]any{{`a", text "b`}}, b: [][]any{{"a", "b"}}},
 		{name: "should tell another order apart", a: [][]any{{int64(1)}, {int64(2)}}, b: [][]any{{int64(2)}, {int64(1)}}},
-		{name: "should take another order of a set", a: [][]any{{int64(1)}, {int64(2)}}, b: [][]any{{int64(2)}, {int64(1)}}, unordered: true, same: true},
-		{name: "should count the rows of a set that are there twice", a: [][]any{{int64(1)}, {int64(1)}, {int64(2)}}, b: [][]any{{int64(1)}, {int64(2)}, {int64(2)}}, unordered: true},
-		{name: "should tell fewer rows apart", a: [][]any{{int64(1)}, {int64(2)}}, b: [][]any{{int64(1)}}, unordered: true},
+		{name: "should count the rows that are there twice", a: [][]any{{int64(1)}, {int64(1)}, {int64(2)}}, b: [][]any{{int64(1)}, {int64(2)}, {int64(2)}}},
+		{name: "should tell fewer rows apart", a: [][]any{{int64(1)}, {int64(2)}}, b: [][]any{{int64(1)}}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			is.Equal(t, test.same, compareRows("a", "b", test.a, test.b, test.unordered) == nil)
+			is.Equal(t, test.same, compareRows("a", "b", test.a, test.b) == nil)
 		})
 	}
 }

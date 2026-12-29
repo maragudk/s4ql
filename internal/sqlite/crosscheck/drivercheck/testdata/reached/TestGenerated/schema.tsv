@@ -1,82 +1,86 @@
 # What schema of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-28	9	addcolumn attempt to write a readonly database
-17	5	addcolumn duplicate column name
-34	11	addcolumn no such table
-69	23	addcolumn ok
+26	8	addcolumn attempt to write a readonly database
+16	5	addcolumn duplicate column name
+37	12	addcolumn no such table
+70	23	addcolumn ok
 5	1	addcolumn while rows are open
-582	194	begin ok
-18	6	beside a write transaction: select ok with rows
-417	139	call begin
+581	193	begin ok
+16	5	beside a write transaction: select ok with rows
+415	138	call begin
 29	9	call begin in a transaction
-13	4	call begin read-only in a transaction
-1741	580	call exec
-78	26	call exec with arguments
-725	241	call prepare, exec
-390	130	call prepare, exec several times
+12	4	call begin read-only in a transaction
+1736	578	call exec
+74	24	call exec with arguments
+729	243	call prepare, exec
+386	128	call prepare, exec several times
 16	5	call prepare, exec several times with arguments
-45	15	call prepare, exec with arguments
-556	185	call prepare, query
-164	54	call prepare, query with arguments
-989	329	call query
-527	175	call query row
-171	57	call query row with arguments
-320	106	call query with arguments
-5563	1854	compared with SQLite
-52	17	createindex already exists
-49	16	createindex attempt to write a readonly database
-166	55	createindex no such table
-305	101	createindex ok
-26	8	createindex there is already a table named
+46	15	call prepare, exec with arguments
+557	185	call prepare, query
+168	56	call prepare, query with arguments
+986	328	call query
+536	178	call query row
+172	57	call query row with arguments
+314	104	call query with arguments
+5394	1798	compared with SQLite
+49	16	createindex already exists
+51	17	createindex attempt to write a readonly database
+165	55	createindex no such table
+307	102	createindex ok
+27	9	createindex there is already a table named
 440	146	createtable already exists
 1122	374	createtable ok
 3	1	createtable there is already an index named
-11	3	dropindex attempt to write a readonly database
-179	59	dropindex no such index
-122	40	dropindex ok
-73	24	droptable no such table
+8	2	dropindex attempt to write a readonly database
+174	58	dropindex no such index
+123	41	dropindex ok
+72	24	droptable no such table
 210	70	droptable ok
-304	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-36	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-20	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-249	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-62	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-45	15	insert no such table
-237	79	insert ok
+307	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+34	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+159	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
+22	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+230	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+63	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+46	15	insert no such table
+236	78	insert ok
 4	1	insert with a parameter no such table
-50	16	insert with a parameter ok
-236	78	other not supported
+51	17	insert with a parameter ok
+235	78	other not supported
 4	1	reached: argument empty string
-94	31	reached: argument string
-12	4	reached: create index if not exists attempt to write a readonly database
+95	31	reached: argument string
+11	3	reached: create index if not exists attempt to write a readonly database
 104	34	reached: create index if not exists did its work
 5	1	reached: create index if not exists did nothing: an index of the name exists
-44	14	reached: create index if not exists no such table
+43	14	reached: create index if not exists no such table
 9	3	reached: create index if not exists there is already a table named
 42	14	reached: create table if not exists attempt to write a readonly database
-354	118	reached: create table if not exists did its work
+353	117	reached: create table if not exists did its work
 232	77	reached: create table if not exists did nothing: a table of the name exists
 1	-	reached: create table if not exists there is already an index named
 12	4	reached: drop index if exists did its work
-43	14	reached: drop index if exists did nothing: no index of the name exists
+45	15	reached: drop index if exists did nothing: no index of the name exists
 8	2	reached: drop table if exists attempt to write a readonly database
 62	20	reached: drop table if exists did its work
 26	8	reached: drop table if exists did nothing: no table of the name exists
-7	2	reached: insert into INT attempt to write a readonly database
-41	13	reached: insert into INT ok
-2	-	reached: insert into INTEGER attempt to write a readonly database
-20	6	reached: insert into INTEGER ok
+9	3	reached: insert into INT attempt to write a readonly database
+39	13	reached: insert into INT ok
+1	-	reached: insert into INTEGER attempt to write a readonly database
+21	7	reached: insert into INTEGER ok
 14	4	reached: insert into TEXT attempt to write a readonly database
-65	21	reached: insert into TEXT ok
+66	22	reached: insert into TEXT ok
 53	17	reached: insert that leaves out a column that takes NULL ok
-23	7	reached: insert with a list attempt to write a readonly database
+24	8	reached: insert with a list attempt to write a readonly database
 126	42	reached: insert with a list ok
-221	73	reached: listed: SQLite's error when it prepares the text
+219	73	reached: listed: SQLite's error when it prepares the text
 24	8	reached: listed: a prepared statement run again
-381	127	reached: listed: in a read-only transaction
-748	249	reached: listed: in a write transaction
-198	66	reached: literal integer
-124	41	reached: literal text
-127	42	reached: names: an error of SQLite
+364	121	reached: listed: in a read-only transaction
+697	232	reached: listed: in a write transaction
+200	66	reached: literal integer
+126	42	reached: literal text
+125	41	reached: names: an error of SQLite
+152	50	reached: order: open: SELECT of more than one row without ORDER BY
+7	2	reached: order: open: SELECT with an ORDER BY that can tie
+36	12	reached: order: random: ok
 26	8	reached: rows: do nothing: fails
 161	53	reached: rows: do nothing: ok
 10	3	reached: rows: insert: attempt to write a readonly database
@@ -89,20 +93,20 @@
 70	23	reached: rows: through prepare, exec several times: ok
 1	-	reached: rows: through prepare, exec: fails
 29	9	reached: rows: through prepare, exec: ok
-75	25	reached: schema: EXISTS in WHERE
-30	10	reached: schema: IN in WHERE
-113	37	reached: schema: NOT EXISTS in WHERE
-51	17	reached: schema: NOT IN in WHERE
-125	41	reached: schema: a plain subquery
+65	21	reached: schema: EXISTS in WHERE
+24	8	reached: schema: IN in WHERE
+96	32	reached: schema: NOT EXISTS in WHERE
+44	14	reached: schema: NOT IN in WHERE
+112	37	reached: schema: a plain subquery
 21	7	reached: schema: delete with in
 23	7	reached: schema: delete with in that changes no row
-55	18	reached: schema: delivered order
-27	9	reached: schema: escape as a literal: text
-304	101	reached: schema: first row of a join
-12	4	reached: schema: follows a refusal: another alias in a subquery
+100	33	reached: schema: delivered order
+24	8	reached: schema: escape as a literal: text
+290	96	reached: schema: first row of a join
+11	3	reached: schema: follows a refusal: another alias in a subquery
 17	5	reached: schema: follows a refusal: the columns that are kept
-21	7	reached: schema: follows a refusal: the columns that are kept, with their table
-10	3	reached: schema: follows a refusal: the indexes of a table
+22	7	reached: schema: follows a refusal: the columns that are kept, with their table
+8	2	reached: schema: follows a refusal: the indexes of a table
 5	1	reached: schema: follows a refusal: the indexes of each table
 12	4	reached: schema: follows a refusal: the name alone
 10	3	reached: schema: follows a refusal: the one name of the table
@@ -111,71 +115,63 @@
 6	2	reached: schema: follows a refusal: the tables
 30	10	reached: schema: follows a refusal: whether a table exists
 9	3	reached: schema: follows a refusal: whether an index exists
-11	3	reached: schema: in beside or
-81	27	reached: schema: in in a select of one table
-167	55	reached: schema: inner join
-42	14	reached: schema: inner join of a table with itself
-42	14	reached: schema: inner join: lookup by an index
-125	41	reached: schema: inner join: lookup by the primary key
-30	10	reached: schema: inner join: several matches of one row
-145	48	reached: schema: left join
-41	13	reached: schema: left join of a table with itself
-41	13	reached: schema: left join: lookup by an index
-104	34	reached: schema: left join: lookup by the primary key
-31	10	reached: schema: left join: several matches of one row
-105	35	reached: schema: left row with a match
-100	33	reached: schema: left row without a match
+9	3	reached: schema: in beside or
+68	22	reached: schema: in in a select of one table
+157	52	reached: schema: inner join
+36	12	reached: schema: inner join of a table with itself
+36	12	reached: schema: inner join: lookup by an index
+121	40	reached: schema: inner join: lookup by the primary key
+26	8	reached: schema: inner join: several matches of one row
+121	40	reached: schema: left join
+32	10	reached: schema: left join of a table with itself
+32	10	reached: schema: left join: lookup by an index
+89	29	reached: schema: left join: lookup by the primary key
+25	8	reached: schema: left join: several matches of one row
+87	29	reached: schema: left row with a match
+80	26	reached: schema: left row without a match
 33	11	reached: schema: like below an aggregate or GROUP BY
-35	11	reached: schema: like beside the access full_scan
-49	16	reached: schema: like beside the access index
-29	9	reached: schema: like beside the access primary_key
-108	36	reached: schema: like in WHERE
-11	3	reached: schema: like in a select of a left join
-12	4	reached: schema: like in a select of an inner join
-90	30	reached: schema: like in a select of one table
-10	3	reached: schema: like in a subquery
-3	1	reached: schema: like in delivered order
-9	3	reached: schema: like read backward
-8	2	reached: schema: like read forward
+29	9	reached: schema: like beside the access full_scan
+44	14	reached: schema: like beside the access index
+28	9	reached: schema: like beside the access primary_key
+100	33	reached: schema: like in WHERE
+10	3	reached: schema: like in a select of a left join
+10	3	reached: schema: like in a select of an inner join
+81	27	reached: schema: like in a select of one table
+6	2	reached: schema: like in a subquery
+8	2	reached: schema: like in delivered order
 5	1	reached: schema: like with a LIMIT that ends it
-3017	1005	reached: schema: listed after a statement that can change it
-83	27	reached: schema: lookup by a constant
-32	10	reached: schema: loops backward and backward
-29	9	reached: schema: loops backward and forward
-40	13	reached: schema: loops forward and backward
-47	15	reached: schema: loops forward and forward
-53	17	reached: schema: not like
+3012	1004	reached: schema: listed after a statement that can change it
+68	22	reached: schema: lookup by a constant
+47	15	reached: schema: not like
 26	8	reached: schema: or below an aggregate or GROUP BY
-13	4	reached: schema: or beside the access full_scan
-29	9	reached: schema: or beside the access index
-29	9	reached: schema: or beside the access primary_key
-74	24	reached: schema: or in WHERE
-6	2	reached: schema: or in a select of a left join
+14	4	reached: schema: or beside the access full_scan
+26	8	reached: schema: or beside the access index
+28	9	reached: schema: or beside the access primary_key
+71	23	reached: schema: or in WHERE
+4	1	reached: schema: or in a select of a left join
 5	1	reached: schema: or in a select of an inner join
-70	23	reached: schema: or in a select of one table
+69	23	reached: schema: or in a select of one table
 10	3	reached: schema: or in a subquery
-4	1	reached: schema: or read backward
-5	1	reached: schema: or read forward
-108	36	reached: schema: pattern as a literal: text
-96	32	reached: schema: read: CTE
-115	38	reached: schema: read: CTE of the name of the table
-95	31	reached: schema: read: DISTINCT
-122	40	reached: schema: read: EXISTS alone
-114	38	reached: schema: read: EXISTS for each row
-117	39	reached: schema: read: EXISTS of a table with the alias of the table
-110	36	reached: schema: read: GROUP BY
-94	31	reached: schema: read: IN of a subquery
-189	63	reached: schema: read: ORDER BY
+100	33	reached: schema: pattern as a literal: text
+91	30	reached: schema: read: CTE
+105	35	reached: schema: read: CTE of the name of the table
+94	31	reached: schema: read: DISTINCT
+124	41	reached: schema: read: EXISTS alone
+104	34	reached: schema: read: EXISTS for each row
+99	33	reached: schema: read: EXISTS of a table with the alias of the table
+112	37	reached: schema: read: GROUP BY
+80	26	reached: schema: read: IN of a subquery
+369	123	reached: schema: read: ORDER BY
 141	47	reached: schema: read: ORDER BY of an alias that is the name of a column that is not kept
 79	26	reached: schema: read: aggregate
-151	50	reached: schema: read: join with another table
-54	18	reached: schema: read: join with itself
-128	42	reached: schema: read: left join with another table
-55	18	reached: schema: read: left join with itself
-195	65	reached: schema: read: scalar subquery
-444	148	reached: schema: read: select
-111	37	reached: schema: read: subquery in FROM
-157	52	reached: schema: read: union
+146	48	reached: schema: read: join with another table
+44	14	reached: schema: read: join with itself
+112	37	reached: schema: read: left join with another table
+44	14	reached: schema: read: left join with itself
+167	55	reached: schema: read: scalar subquery
+225	75	reached: schema: read: select
+98	32	reached: schema: read: subquery in FROM
+150	50	reached: schema: read: union
 10	3	reached: schema: refused: another alias in a subquery
 19	6	reached: schema: refused: no number of a row
 15	5	reached: schema: refused: no temporary table
@@ -187,53 +183,53 @@
 12	4	reached: schema: refused: the name alone
 11	3	reached: schema: refused: the one name of the table
 15	5	reached: schema: refused: the position in a compound
-17	5	reached: schema: refused: the table of a column
+15	5	reached: schema: refused: the table of a column
 6	2	reached: schema: refused: the tables
 36	12	reached: schema: refused: whether a table exists
 14	4	reached: schema: refused: whether an index exists
-13	4	reached: schema: row that IN beside no value leaves out
-9	3	reached: schema: row that IN beside values leaves out
-9	3	reached: schema: row that IN beside values lets through
-23	7	reached: schema: row that NOT IN beside no value lets through
-14	4	reached: schema: row that NOT IN beside values leaves out
-21	7	reached: schema: row that NOT IN beside values lets through
-134	44	reached: schema: row that a correlated subquery leaves out
-10	3	reached: schema: row that a later side alone lets through
-28	9	reached: schema: row that like alone leaves out, in WHERE
-23	7	reached: schema: row that like lets through, in WHERE
-30	10	reached: schema: row that no side lets through, in WHERE
-22	7	reached: schema: row that not like alone leaves out, in WHERE
-28	9	reached: schema: row that not like lets through, in WHERE
-25	8	reached: schema: row that the first side lets through
-93	31	reached: schema: scalar subquery in the select list
-751	250	reached: schema: select beyond the model
-558	186	reached: schema: select by a key of one column
-239	79	reached: schema: select by an index
-7	2	reached: schema: select by an index and a range
-88	29	reached: schema: select in delivered order
-58	19	reached: schema: select in delivered order backward
+11	3	reached: schema: row that IN beside no value leaves out
+7	2	reached: schema: row that IN beside values leaves out
+7	2	reached: schema: row that IN beside values lets through
+20	6	reached: schema: row that NOT IN beside no value lets through
+15	5	reached: schema: row that NOT IN beside values leaves out
+19	6	reached: schema: row that NOT IN beside values lets through
+117	39	reached: schema: row that a correlated subquery leaves out
+9	3	reached: schema: row that a later side alone lets through
+26	8	reached: schema: row that like alone leaves out, in WHERE
+21	7	reached: schema: row that like lets through, in WHERE
+29	9	reached: schema: row that no side lets through, in WHERE
+20	6	reached: schema: row that not like alone leaves out, in WHERE
+24	8	reached: schema: row that not like lets through, in WHERE
+24	8	reached: schema: row that the first side lets through
+74	24	reached: schema: scalar subquery in the select list
+715	238	reached: schema: select beyond the model
+550	183	reached: schema: select by a key of one column
+216	72	reached: schema: select by an index
+6	2	reached: schema: select by an index and a range
+148	49	reached: schema: select in delivered order
+82	27	reached: schema: select in delivered order backward
 11	3	reached: schema: select in delivered order with LIMIT
-38	12	reached: schema: select in sorted order
+57	19	reached: schema: select in sorted order
 21	7	reached: schema: select in sorted order with LIMIT
-281	93	reached: schema: select of one table
-58	19	reached: schema: select with GROUP BY
+235	78	reached: schema: select of one table
+60	20	reached: schema: select with GROUP BY
 46	15	reached: schema: select with an aggregate
-236	78	reached: schema: select with rows
-244	81	reached: schema: select without a row
-32	10	reached: schema: subquery for a NULL of the statement
-93	31	reached: schema: subquery of the table of the statement
-188	62	reached: schema: subquery plain
-200	66	reached: schema: subquery that differs from row to row
-44	14	reached: schema: subquery that names two columns
-8	2	reached: schema: subquery with a value twice
-93	31	reached: schema: subquery with an aggregate
-46	15	reached: schema: subquery without a row
-160	53	reached: schema: subquery without a row for a row
-108	36	reached: schema: tested value of a column of text
-38	12	reached: schema: update with a subquery
-46	15	reached: schema: update with a subquery in SET
+106	35	reached: schema: select with rows
+237	79	reached: schema: select without a row
+27	9	reached: schema: subquery for a NULL of the statement
+74	24	reached: schema: subquery of the table of the statement
+161	53	reached: schema: subquery plain
+169	56	reached: schema: subquery that differs from row to row
+37	12	reached: schema: subquery that names two columns
+6	2	reached: schema: subquery with a value twice
+74	24	reached: schema: subquery with an aggregate
+38	12	reached: schema: subquery without a row
+137	45	reached: schema: subquery without a row for a row
+100	33	reached: schema: tested value of a column of text
+39	13	reached: schema: update with a subquery
+47	15	reached: schema: update with a subquery in SET
 8	2	reached: schema: update with a subquery that changes no row
-38	12	reached: schema: update with a subquery that computes a value
+39	13	reached: schema: update with a subquery that computes a value
 4	1	reached: schema: update with like
 4	1	reached: schema: update with like in SET
 4	1	reached: schema: update with like that computes a value
@@ -241,69 +237,69 @@
 7	2	reached: schema: update with or in SET
 7	2	reached: schema: update with or that computes a value
 12	4	reached: schema: write in a read-only transaction
-100	33	reached: table read back after an update or a delete
+101	33	reached: table read back after an update or a delete
 1	-	reached: upsert do nothing on a conflict ok
-63	21	reached: upsert do nothing without a conflict ok
+62	20	reached: upsert do nothing without a conflict ok
 5	1	reached: upsert do update on a conflict in a write transaction ok
 19	6	reached: upsert do update on a conflict ok
-24	8	reached: upsert do update without a conflict ok
-16	5	reached: upsert in a read-only transaction attempt to write a readonly database
+25	8	reached: upsert do update without a conflict ok
+17	5	reached: upsert in a read-only transaction attempt to write a readonly database
 19	6	reached: upsert prepared and run again ok
 204	68	read-only transaction begin ok
-61	20	read-only transaction commit ok on a pinned connection
+62	20	read-only transaction commit ok on a pinned connection
 84	28	read-only transaction commit ok through the pool
-30	10	read-only transaction rollback ok on a pinned connection
+29	9	read-only transaction rollback ok on a pinned connection
 29	9	read-only transaction rollback ok through the pool
 35	11	read-only transaction: call prepare outside, exec in the transaction
-40	13	read-only transaction: call prepare outside, query in the transaction
+41	13	read-only transaction: call prepare outside, query in the transaction
 2	-	read-only transaction: call prepare, exec several times with arguments
-39	13	read-only transaction: createtable already exists
-134	44	read-only transaction: createtable attempt to write a readonly database
-25	8	read-only transaction: droptable attempt to write a readonly database
-22	7	read-only transaction: insert attempt to write a readonly database
+38	12	read-only transaction: createtable already exists
+132	44	read-only transaction: createtable attempt to write a readonly database
+23	7	read-only transaction: droptable attempt to write a readonly database
+23	7	read-only transaction: insert attempt to write a readonly database
 12	4	read-only transaction: insert no such table
 1	-	read-only transaction: insert while rows are open
 11	3	read-only transaction: insert with a parameter attempt to write a readonly database
 1	-	read-only transaction: insert with a parameter while rows are open
-118	39	read-only transaction: rows left open
-141	47	read-only transaction: select ok with rows
+111	37	read-only transaction: rows left open
+122	40	read-only transaction: select ok with rows
 73	24	select no rows
 59	19	select no such table
-1563	521	select ok
-1017	339	select ok with rows
-378	126	write transaction begin ok
-95	31	write transaction commit ok after a create table
+1464	488	select ok
+940	313	select ok with rows
+377	125	write transaction begin ok
+96	32	write transaction commit ok after a create table
 38	12	write transaction commit ok after a drop table
-132	44	write transaction commit ok after a failed call
+141	47	write transaction commit ok after a failed call
 35	11	write transaction commit ok after an insert
-107	35	write transaction commit ok on a pinned connection
+108	36	write transaction commit ok on a pinned connection
 149	49	write transaction commit ok through the pool
-29	9	write transaction commit ok while rows are open
-31	10	write transaction rollback ok after a create table
-17	5	write transaction rollback ok after a drop table
-54	18	write transaction rollback ok after a failed call
+27	9	write transaction commit ok while rows are open
+32	10	write transaction rollback ok after a create table
+18	6	write transaction rollback ok after a drop table
+57	19	write transaction rollback ok after a failed call
 9	3	write transaction rollback ok after an insert
 58	19	write transaction rollback ok on a pinned connection
-64	21	write transaction rollback ok through the pool
-31	10	write transaction rollback ok while rows are open
-24	8	write transaction: call exec with arguments
+62	20	write transaction rollback ok through the pool
+28	9	write transaction rollback ok while rows are open
+20	6	write transaction: call exec with arguments
 7	2	write transaction: call prepare outside, exec in the transaction with arguments
 29	9	write transaction: call prepare outside, query in the transaction with arguments
 5	1	write transaction: call prepare, exec several times with arguments
 15	5	write transaction: call prepare, exec with arguments
-24	8	write transaction: call prepare, query with arguments
-49	16	write transaction: call query beside the transaction
+26	8	write transaction: call prepare, query with arguments
+52	17	write transaction: call query beside the transaction
 22	7	write transaction: call query row with arguments
 29	9	write transaction: call query with arguments
-472	157	write transaction: call query, rows left open
-147	49	write transaction: createtable already exists
-239	79	write transaction: createtable ok
+469	156	write transaction: call query, rows left open
+151	50	write transaction: createtable already exists
+241	80	write transaction: createtable ok
 17	5	write transaction: droptable no such table
 71	23	write transaction: droptable ok
-10	3	write transaction: insert no such table
+11	3	write transaction: insert no such table
 41	13	write transaction: insert ok
-9	3	write transaction: insert while rows are open
+8	2	write transaction: insert while rows are open
 18	6	write transaction: insert with a parameter ok
-250	83	write transaction: rows left open
-28	9	write transaction: select ok with rows after a write of the transaction
-51	17	write transaction: select while rows are open
+234	78	write transaction: rows left open
+29	9	write transaction: select ok with rows after a write of the transaction
+48	16	write transaction: select while rows are open

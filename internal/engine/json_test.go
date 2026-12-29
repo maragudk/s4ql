@@ -143,7 +143,7 @@ func TestEngine_jsonErrors(t *testing.T) {
 			{"select max(cast(d ->> '$.a' as text)) from bad where k = 1", nil, "s4ql: an integer at $.a in a CAST to TEXT, which takes a string (at offset 11)", "", 0},
 			{"select '{a:1}' -> '$.a'", nil, json5 + "-> (at offset 7)", "", 0},
 			{"select '{' -> '$.a'", nil, "malformed JSON", "1/1: malformed JSON", 0},
-			{"select n, count(*) from t where k in (select cast(d ->> '$.a' as integer) from bad where k = 2) group by n", nil, json5 + "->> (at offset 50)", "", 0},
+			{"select n, count(*) from t where k in (select cast(d ->> '$.a' as integer) from bad where k = 2) group by n order by n", nil, json5 + "->> (at offset 50)", "", 0},
 			{"update bad set k = k + 10 where d -> '$.a' = '1'", nil, json5 + "-> (at offset 32)", "1/1: malformed JSON", 0},
 			{"update bad set why = d -> '$.a' where k in (1, 3)", nil, twice + "-> (at offset 21)", "", 0},
 			{"delete from bad where k < 4 and cast(d ->> '$.a' as integer) = 1", nil, json5 + "->> (at offset 37)", "", 0},
@@ -173,11 +173,11 @@ func TestEngine_jsonErrors(t *testing.T) {
 	t.Run("should not read the document of a row that an earlier condition leaves out, or of no row", func(t *testing.T) {
 		d := newDuo(t, 0, jsonSetUp...)
 		for _, src := range []string{
-			"select k from bad where why = 'none' and d -> '$.a' = '1'",
+			"select k from bad where why = 'none' and d -> '$.a' = '1' order by k",
 			"select k from bad where k = 1 and cast(d ->> '$.a' as integer) = 1",
 			"select k, case when k = 1 then d -> '$.a' end from bad order by k",
 			"select k, coalesce(why, d -> '$.a') from bad order by k",
-			"select d -> '$.a' from empty",
+			"select d -> '$.a' from empty order by k",
 			"select '{' -> '$.a' from empty",
 			"select k from bad where k < 1 or k > 0 or d -> '$.a' = '1' order by k",
 		} {
@@ -216,15 +216,15 @@ func TestEngine_jsonEvent(t *testing.T) {
 		is.Equal(t, "", i.exec(src).err, src)
 	}
 	for _, c := range []struct{ src, want, access string }{
-		{"select k, d -> '$.a' from t where n = 1", "", "index"},
-		{"select k from t where cast(d ->> '$.a' as text) = 'x'", "1", "full_scan"},
-		{"select k from t where d ->> '$.a' is not null", "1", "full_scan"},
-		{"select k from t where n = 1 and d -> '$.b' = 'true'", "1", "index"},
-		{"select k from t where d -> '$.b' in ('true', 'null') or cast(d ->> '$.a' as text) = 'x' and 3 = cast(d ->> '$.n' as integer)", "3", "full_scan"},
+		{"select k, d -> '$.a' from t where n = 1 order by k", "", "index"},
+		{"select k from t where cast(d ->> '$.a' as text) = 'x' order by k", "1", "full_scan"},
+		{"select k from t where d ->> '$.a' is not null order by k", "1", "full_scan"},
+		{"select k from t where n = 1 and d -> '$.b' = 'true' order by k", "1", "index"},
+		{"select k from t where d -> '$.b' in ('true', 'null') or cast(d ->> '$.a' as text) = 'x' and 3 = cast(d ->> '$.n' as integer) order by k", "3", "full_scan"},
 		{"select k from t where k = (select k from u where cast(d ->> '$.t' as integer) = 6)", "1", "primary_key"},
-		{"select n from t group by n having max(d -> '$.a') is not null and n > 0", "1", "index"},
-		{"select k from t where s in (cast(d ->> '$.a' as text), 'y')", "1", "full_scan"},
-		{"select k from t where cast(coalesce(d -> '$.o', '{}') ->> '$.p' as text) = 'q'", "2", "full_scan"},
+		{"select n from t group by n having max(d -> '$.a') is not null and n > 0 order by n", "1", "index"},
+		{"select k from t where s in (cast(d ->> '$.a' as text), 'y') order by k", "1", "full_scan"},
+		{"select k from t where cast(coalesce(d -> '$.o', '{}') ->> '$.p' as text) = 'q' order by k", "2", "full_scan"},
 		{"update t set n = 9 where d -> '$.b' = 'true' returning k", "1", "full_scan"},
 		{"delete from t where d ->> '$.a' is null", "1", "full_scan"},
 		{"select k from bad where d -> '$.a' = '1' order by k", "1", "full_scan"},

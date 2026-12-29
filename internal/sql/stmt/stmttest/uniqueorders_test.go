@@ -114,13 +114,13 @@ func TestModels_uniqueOrders(t *testing.T) {
 	// Each %v is an order of the table a.
 	for _, test := range []struct{ name, src string }{
 		{"a select", "select k, f from a order by %v limit 1"},
-		{"a join", "select a.k, a.f from a join b on b.k = a.k order by b.h, %v limit 1"},
-		{"a left join", "select a.f, a.k from b left join a on a.k = b.k order by b.i, %v, b.j limit 1"},
+		{"a join", "select a.k, a.f from a join b on b.k = a.f order by b.h, %v limit 1"},
+		{"a left join", "select a.f, a.k from b left join a on a.f = b.k order by b.i, %v, b.j limit 1"},
 		{"a DISTINCT", "select distinct * from a order by %v limit 1"},
 		{"a window", "select f, row_number() over (order by %v) from a"},
 		{"a window with a partition", "select f, row_number() over (partition by f order by %v) from a"},
-		{"a merged body", "select f from (select * from a) as a order by %v limit 1"},
-		{"a streamed body", "select f from (select * from a order by k limit 3) as a order by %v limit 1"},
+		{"a merged body", "select k, f from (select * from a) as a order by %v limit 1"},
+		{"a streamed body", "select k, f from (select * from a order by k limit 3) as a order by %v limit 1"},
 		{"a window over a body", "select row_number() over (order by %v) from (select * from a) as a"},
 	} {
 		t.Run("should take a unique set without NULL for the order of "+test.name+", and no other", func(t *testing.T) {
@@ -136,23 +136,24 @@ func TestModels_uniqueOrders(t *testing.T) {
 	}
 
 	t.Run("should not take a set of which a body shows one column", func(t *testing.T) {
-		is.True(t, refusal(t, "select i from (select i, k from a) as a order by i limit 1") != "")
+		is.True(t, refusal(t, "select i, k from (select i, k from a) as a order by i limit 1") != "")
 		is.Equal(t, "", refusal(t, "select i from (select i, j from a) as a order by i, j limit 1"))
 	})
 
 	t.Run("should say what an order lacks, for each table of a join and of a body", func(t *testing.T) {
 		for src, want := range map[string]string{
 			"select a.f from a join b on b.k = a.k order by a.g, b.i limit 1":                                                     "LIMIT on a join without ORDER BY on all primary keys",
-			"select a.f, b.f from a join b on b.k = a.k order by a.h limit 1":                                                     "LIMIT on a join without ORDER BY on all primary keys",
+			"select a.f, b.f from a join b on b.k = a.k order by a.h limit 1":                                                     "",
+			"select a.f, b.h from a join b on b.f = a.f order by a.h limit 1":                                                     "LIMIT on a join without ORDER BY on all primary keys",
 			"select f from (select * from a) as a order by i, g limit 1":                                                          "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
-			"select 1 from (select i, j, g, h from a) as a order by i limit 1":                                                    "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
+			"select 1 from (select i, j, g, h from a) as a order by i limit 1":                                                    "",
 			"select row_number() over (order by n) from (select a.k, a.h, b.k as m, b.g as n from a join b on b.k = a.k) as a":    "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window",
 			"select h from (select distinct h, f from a) as a order by f limit 1":                                                 "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY",
 			"select distinct h, f from (select h, f, k from a) as a order by f limit 1":                                           "LIMIT on SELECT DISTINCT under an ORDER BY that can tie",
 			"select distinct f, f + 1 as g from (select distinct f from a) as a limit 1":                                          "LIMIT on SELECT DISTINCT without ORDER BY",
 			"select distinct h, f + 1 as g from (select h, f from a) as a order by h limit 1":                                     "",
 			"select distinct *, 1 as o from (select h, f from a) as a order by f limit 1":                                         "LIMIT on SELECT DISTINCT under an ORDER BY that can tie",
-			"select distinct f, lower(f) as g from (select f from a) as a order by f limit 1":                                     "LIMIT on SELECT DISTINCT under an ORDER BY that can tie",
+			"select distinct f, lower(f) as g from (select f from a) as a order by f limit 1":                                     "",
 			"select f from (select distinct f, g, g + 1 as n from (select distinct f, g from a) as a) as a order by g, f limit 1": "",
 			"select distinct f + 1 as g, f + 1 as h from (select f from a) as a order by g limit 1":                               "",
 			"select distinct f, j from (select h, f, j from a) as a order by j, f limit 1":                                        "",

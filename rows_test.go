@@ -535,7 +535,7 @@ func TestRows_blob(t *testing.T) {
 				is.NotError(t, tx.Commit(), how.name)
 			}
 			// Check the stored rows before the updates below overwrite them.
-			is.Equal(t, want, rowsText(t, db, "select k, b from r"), how.name)
+			is.Equal(t, want, rowsText(t, db, "select k, b from r order by k"), how.name)
 			exec(t, db, "update r set b = x'07'", "update r set b = x'01' where k = 1", "update r set b = x'02' where k = 2")
 
 			// The bytes of a row that is behind, after the next row, the close, and other statements.
@@ -543,10 +543,10 @@ func TestRows_blob(t *testing.T) {
 			slices.SortFunc(saved, bytes.Compare)
 			is.EqualSlice(t, []byte{1}, saved[0], how.name)
 			is.EqualSlice(t, []byte{2}, saved[1], how.name)
-			is.Equal(t, want, rowsText(t, db, "select k, b from r"), how.name)
+			is.Equal(t, want, rowsText(t, db, "select k, b from r order by k"), how.name)
 		}
 		is.NotError(t, db.Close())
-		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select k, b from r"))
+		is.Equal(t, want, rowsText(t, w.serve(t, "b"), "select k, b from r order by k"))
 	})
 }
 

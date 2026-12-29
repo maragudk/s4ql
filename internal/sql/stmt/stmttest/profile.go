@@ -292,6 +292,9 @@ type Profile struct {
 	// OrderedSums makes every call one of [orderedSumSequence]: a select, or an insert of one, with a sum, an avg, or a total whose
 	// order shows, or a write to its tables. The area of these is off without it.
 	OrderedSums bool
+	// RowOrders makes every call one of [rowOrderSequence]: a select whose ORDER BY leaves no two of its rows tied, for one of the
+	// reasons of s4ql's rule, or that lacks a part of it.
+	RowOrders bool
 	// AddColumns makes every call one of [addSequence]: an ALTER TABLE ADD COLUMN, or a statement on its
 	// tables. The area of the columns that are added is off without it.
 	AddColumns bool
@@ -750,6 +753,10 @@ var (
 	// order of the rows total, and the others are refused if they can add a real. Most orders of the reals give another sum. A check
 	// judges each statement by its text.
 	OrderedSums = &Profile{Name: "orderedsums", slot: 69, Weights: weights(2, 5, 20, 0, 2, 1, 0, 0), Transactions: 4, OrderedSums: true}
+	// RowOrder writes selects of each form whose rows come in one order for each reason of s4ql's rule, and beside each the select that
+	// lacks a part of the reason, which s4ql refuses: over a table, a join, groups, a DISTINCT, a compound, and a body, with a LIMIT and
+	// without, and in a random order. The rows tie wherever the reason is not there. A check judges each statement by its text.
+	RowOrder = &Profile{Name: "roworder", slot: 70, Weights: weights(2, 5, 20, 0, 2, 1, 0, 0), Transactions: 4, RowOrders: true}
 	// Crossed writes the operators that fail, in arithmetic, a long text, a LIKE, a CASE, and an IN of a list,
 	// beside conditions that are true, false, and NULL, in and out of an OR and of a subquery, over the row around
 	// it and not, in the WHERE of a select of one table, of a join and its ON, of a body, of DISTINCT, of a window,
@@ -820,7 +827,7 @@ func (p *Profile) RefusalKind() string {
 
 // JudgedByText reports whether no model holds the statements of p, so that a check judges each by its text.
 func (p *Profile) JudgedByText() bool {
-	return p.Crosses || p.UnionOrders || p.InsertOrders || p.BodyChains || p.OrderedSums
+	return p.Crosses || p.UnionOrders || p.InsertOrders || p.BodyChains || p.OrderedSums || p.RowOrders
 }
 
 // TextForm names the form of the statement s that a check of p judges by its text, or is "" for one that it does not.
@@ -836,6 +843,8 @@ func (p *Profile) TextForm(s stmt.Statement) string {
 		return BodyChainForm(s)
 	case p.OrderedSums:
 		return OrderedSumForm(s)
+	case p.RowOrders:
+		return RowOrderForm(s)
 	}
 	return ""
 }
@@ -890,7 +899,7 @@ var allFaults = []string{areaTables, areaInserts, areaSelects, areaChanges, area
 // slots 38, 44, 45, 52, 54, and 61 are reserved. A profile is added at the end or at a slot that none has, and none is taken out or moved, since the seeds
 // of each profile are those of its slot: see [Profile.Seed].
 var Profiles = func() []*Profile {
-	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers, UnionOrder, InsertOrder, LimitText, BodyChain, OrderedSums}
+	ps := []*Profile{Mixed, Tables, Where, Changes, Indexes, Exists, Defaults, ValueFirst, Transactions, Arguments, Order, Returning, Subquery, Arithmetic, Several, TextFunctions, Upserts, SelectList, Computed, Aggregates, Joins, Distinct, Time, Inserts, Or, Joins3, Conditional, CountDistinct, CTE, ValuesExprs, ReturningExprs, Like, InSubquery, Keys, TextFns, Windows, AddColumns, Unique, CorrelatedSubqueries, Union, ForeignKeys, BodyJoins, UniqueOrder, Params, InsertSelect, Schema, JSON, Crossed, Forward, InLookups, KeyUpdates, AlterRename, DropColumns, Ordered, InsertErrors, Nested, Snapshots, BodyAnswers, UnionOrder, InsertOrder, LimitText, BodyChain, OrderedSums, RowOrder}
 	next := uint64(0)
 	for _, p := range ps {
 		if p.slot == 0 {
@@ -1102,6 +1111,8 @@ const (
 	areaBodyChains = "bodychains"
 	// areaOrderedSums draws the tables and the calls of [orderedSumSequence].
 	areaOrderedSums = "orderedsums"
+	// areaRowOrders draws the tables and the calls of [rowOrderSequence].
+	areaRowOrders = "roworders"
 	// areaBodyAnswers draws the table and the calls of [answerSequence].
 	areaBodyAnswers = "bodyanswers"
 	// areaAddColumns draws the tables and the calls of [addSequence].
@@ -1236,6 +1247,8 @@ func (p *Profile) on(area string) bool {
 		return p.BodyChains
 	case areaOrderedSums:
 		return p.OrderedSums
+	case areaRowOrders:
+		return p.RowOrders
 	case areaBodyAnswers:
 		return p.BodyAnswers
 	case areaAddColumns:

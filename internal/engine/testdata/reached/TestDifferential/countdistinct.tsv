@@ -1,7 +1,8 @@
 # What countdistinct of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5518	1839	compared with SQLite
+5481	1827	compared with SQLite
 81	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-235	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+226	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+69	23	reached: ORDER BY run by every path
 25	8	reached: SET with argument int64 ok, rows changed
 13	4	reached: SET with argument nil ok, rows changed
 19	6	reached: SET with argument string ok, rows changed
@@ -15,35 +16,35 @@
 14	4	reached: chosen a get
 55	18	reached: chosen a get of a table of several indexes
 34	11	reached: countdistinct: LIMIT 0
-391	130	reached: countdistinct: NULL that does not count
-181	60	reached: countdistinct: count(distinct x) in HAVING
-284	94	reached: countdistinct: count(distinct x) in a scalar subquery
-885	295	reached: countdistinct: count(distinct x) of duplicates beside another aggregate
+383	127	reached: countdistinct: NULL that does not count
+174	58	reached: countdistinct: count(distinct x) in HAVING
+277	92	reached: countdistinct: count(distinct x) in a scalar subquery
+861	287	reached: countdistinct: count(distinct x) of duplicates beside another aggregate
 82	27	reached: countdistinct: count(distinct x) over a left join
 61	20	reached: countdistinct: count(distinct x) over a left join: duplicate dropped
 446	148	reached: countdistinct: count(distinct x) over a table
 322	107	reached: countdistinct: count(distinct x) over a table: duplicate dropped
 63	21	reached: countdistinct: count(distinct x) over an inner join
 37	12	reached: countdistinct: count(distinct x) over an inner join: duplicate dropped
-122	40	reached: countdistinct: count(distinct x) over groups of a left join
-88	29	reached: countdistinct: count(distinct x) over groups of a left join: duplicate dropped
-676	225	reached: countdistinct: count(distinct x) over groups of a table
-386	128	reached: countdistinct: count(distinct x) over groups of a table: duplicate dropped
-84	28	reached: countdistinct: count(distinct x) over groups of an inner join
-40	13	reached: countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
-88	29	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
-27	9	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
-145	48	reached: countdistinct: duplicate after more than five values
-470	156	reached: countdistinct: duplicate apart from its like
-144	48	reached: countdistinct: duplicate with a zero of the other sign
+116	38	reached: countdistinct: count(distinct x) over groups of a left join
+82	27	reached: countdistinct: count(distinct x) over groups of a left join: duplicate dropped
+650	216	reached: countdistinct: count(distinct x) over groups of a table
+369	123	reached: countdistinct: count(distinct x) over groups of a table: duplicate dropped
+79	26	reached: countdistinct: count(distinct x) over groups of an inner join
+39	13	reached: countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
+87	29	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
+24	8	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
+143	47	reached: countdistinct: duplicate after more than five values
+461	153	reached: countdistinct: duplicate apart from its like
+141	47	reached: countdistinct: duplicate with a zero of the other sign
 12	4	reached: countdistinct: follows a refusal: leave out DISTINCT before a count
 14	4	reached: countdistinct: follows a refusal: leave out DISTINCT before a count of groups
 11	3	reached: countdistinct: follows a refusal: leave out DISTINCT in min and max
-165	55	reached: countdistinct: groups in delivered order
-165	55	reached: countdistinct: groups in sorted order
-133	44	reached: countdistinct: groups in the order of an aggregate
+135	45	reached: countdistinct: groups in delivered order
+186	62	reached: countdistinct: groups in sorted order
+144	48	reached: countdistinct: groups in the order of an aggregate
 220	73	reached: countdistinct: groups with LIMIT
-374	124	reached: countdistinct: groups with different counts
+358	119	reached: countdistinct: groups with different counts
 13	4	reached: countdistinct: refused: add the values
 17	5	reached: countdistinct: refused: add the values of total
 7	2	reached: countdistinct: refused: average the values of a group
@@ -52,9 +53,9 @@
 14	4	reached: countdistinct: refused: leave out DISTINCT before a count of groups
 11	3	reached: countdistinct: refused: leave out DISTINCT in min and max
 12	4	reached: countdistinct: rows before the error of a count(distinct x)
-261	87	reached: countdistinct: several count(distinct x)
-74	24	reached: countdistinct: value of another count(distinct x)
-385	128	reached: countdistinct: value of the group before
+252	84	reached: countdistinct: several count(distinct x)
+72	24	reached: countdistinct: value of another count(distinct x)
+362	120	reached: countdistinct: value of the group before
 212	70	reached: create index if not exists did its work
 203	67	reached: create index if not exists did nothing: an index of the name exists
 74	24	reached: create index of 1 columns ok
@@ -80,10 +81,8 @@
 50	16	reached: delete with WHERE ok, rows changed
 42	14	reached: distinct: DISTINCT over a table
 28	9	reached: distinct: DISTINCT over a table: duplicates dropped
-7	2	reached: distinct: delivered backward
-10	3	reached: distinct: delivered forward
-19	6	reached: distinct: delivered order
-8	2	reached: distinct: duplicate apart from its first row
+17	5	reached: distinct: delivered order
+9	3	reached: distinct: duplicate apart from its first row
 25	8	reached: distinct: duplicate next to its first row
 11	3	reached: distinct: duplicate with a NULL
 5	1	reached: distinct: duplicate with a NULL beside a value
@@ -92,14 +91,19 @@
 7	2	reached: distinct: follows a refusal: average the values of a group
 7	2	reached: distinct: follows a refusal: join the values
 14	4	reached: distinct: rows that differ in the last column alone
-9	3	reached: distinct: sorted order
+11	3	reached: distinct: sorted order
 60	20	reached: exact write errors: an update or a delete judged by the rules of order
-137	45	reached: path backward
-139	46	reached: path forward
-54	18	reached: path of an index of a descending column
-135	45	reached: path of an index with 0 pinned
-71	23	reached: path of every row
-70	23	reached: path of the primary key with 1 pinned
+22	7	reached: order: open: SELECT of more than one row without ORDER BY
+8	2	reached: order: open: SELECT with an ORDER BY that can tie
+5	1	reached: order: random: ok
+80	26	reached: path backward
+196	65	reached: path forward
+63	21	reached: path of an index of a descending column
+167	55	reached: path of an index with 0 pinned
+83	27	reached: path of every row
+26	8	reached: path of the primary key with 1 pinned
+111	37	reached: path that delivers the order
+165	55	reached: path that sorts
 71	23	reached: plan of the cache checked
 78	26	reached: replay of indexes into an empty cache
 90	30	reached: restart with indexes in the cache

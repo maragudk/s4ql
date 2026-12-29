@@ -98,12 +98,12 @@ func TestEngine_function(t *testing.T) {
 		for _, c := range []query{
 			{"select k from t where length(s) > 5 order by k", nil},
 			{"select k from t where length(s) = ? or instr(s, 'x') = 1 order by k", []any{int64(0)}},
-			{"select k from t where upper(trim(s)) = 'HELLO, WORLD'", nil},
+			{"select k from t where upper(trim(s)) = 'HELLO, WORLD' order by k", nil},
 			{"select k from t where k = length('ab') order by k", nil},
-			{"select k from t where s = trim(' xxabcxx ')", nil},
-			{"select k from t where s = substr(?, 2)", []any{"xxxabcxx"}},
+			{"select k from t where s = trim(' xxabcxx ') order by k", nil},
+			{"select k from t where s = substr(?, 2) order by k", []any{"xxxabcxx"}},
 			{"select k from t where k in (length('a'), abs(-3), cast('5' as integer)) order by k", nil},
-			{"select k from t where typeof(s) = 'null' or typeof(i) = 'null'", nil},
+			{"select k from t where typeof(s) = 'null' or typeof(i) = 'null' order by k", nil},
 			{"select k from t where typeof(null) = 'null' and k < 3 order by k", nil},
 			{"select k from t where cast(s as integer) <> 0 order by k", nil},
 			{"select k from t where cast(i as text) > '5' and cast(r as integer) >= 0 order by k", nil},
@@ -120,8 +120,8 @@ func TestEngine_function(t *testing.T) {
 			{"select distinct length(s), typeof(b) from t order by length(s), typeof(b)", nil},
 			{"select count(distinct length(s)), count(distinct typeof(i)) from t", nil},
 			{"select t.k, u.k from t join u on u.n = t.n where length(t.s) > length(u.s) order by t.k, u.k", nil},
-			{"select t.k, u.k, length(u.s) from t left join u on u.n = t.k and upper(u.s) = 'B' order by t.k", nil},
-			{"select k from t where n = (select max(length(s)) from u)", nil},
+			{"select t.k, u.k, length(u.s) from t left join u on u.n = t.k and upper(u.s) = 'B' order by t.k, u.k", nil},
+			{"select k from t where n = (select max(length(s)) from u) order by k", nil},
 			{"select k from t where exists (select * from u where length(s) = 1) order by k", nil},
 		} {
 			r := d.run(c.src, c.args...)
@@ -153,13 +153,13 @@ func TestEngine_function(t *testing.T) {
 
 	t.Run("should use a value of a call as an argument, and never look up a column inside one", func(t *testing.T) {
 		d := newDuo(t, 0, functionSetUp...)
-		a := d.run("select k from t where s = trim(' xxabcxx ')").got
+		a := d.run("select k from t where s = trim(' xxabcxx ') order by k").got
 		is.Equal(t, "t_s", a.access.Index)
 		a = d.run("select s from t where k = cast('3' as integer)").got
 		is.True(t, a.access.Point != nil, fmt.Sprintf("%+v", *a.access))
-		a = d.run("select k from t where upper(s) = 'X'").got
+		a = d.run("select k from t where upper(s) = 'X' order by k").got
 		is.Equal(t, "", a.access.Index)
-		a = d.run("select s from t where cast(k as integer) = 3").got
+		a = d.run("select s from t where cast(k as integer) = 3 order by k").got
 		is.True(t, a.access.Point == nil, fmt.Sprintf("%+v", *a.access))
 	})
 
@@ -244,7 +244,7 @@ func TestEngine_function(t *testing.T) {
 			"create table d (k int primary key, a int default (abs(coalesce(null, null))), b int default (min(1, abs(nullif(null, null)))), c int default (max(abs(iif(1 = 1, null, null)), 2))) strict, without rowid",
 			"insert into d (k) values (1)",
 		)
-		is.Equal(t, "1,null,null,null", strings.Join(d.run("select * from d").got.rows, " "))
+		is.Equal(t, "1,null,null,null", strings.Join(d.run("select * from d order by k").got.rows, " "))
 		d.i.restart(true, engine.Options{})
 		d.run("insert into d (k) values (2)").ok()
 		d.same()
@@ -262,7 +262,7 @@ func TestEngine_function(t *testing.T) {
 		is.Equal(t, "1/1: integer overflow", d.i.exec(src).err)
 		is.Equal(t, "", d.o.run(t, src).err)
 		// SQLite puts the value in place of the column, and then computes abs before any row.
-		src = "select k from t where i = -9223372036854775808 and abs(i) = 5 and k > 100"
+		src = "select k from t where i = -9223372036854775808 and abs(i) = 5 and k > 100 order by k"
 		is.Equal(t, "", d.i.query(src).err)
 		is.Equal(t, "1/1: integer overflow", d.o.run(t, src).err)
 	})

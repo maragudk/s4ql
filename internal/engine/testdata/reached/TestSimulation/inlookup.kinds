@@ -1,4 +1,5 @@
 # What the profile inlookup must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Lookups by IN of a list, of the profile inlookup: a third of what it reaches.
 # Left out on 2026-12-26, when six branches were merged together, which moves the draws of the profile. The hammer
@@ -33,7 +34,6 @@
 8	inlookup: join by several values of an index
 73	inlookup: join by several values of the primary key
 1	inlookup: join by several values of the primary key that fails
-1	inlookup: join of 3 tables in delivered order
 2	inlookup: join of 3 tables in sorted order
 3	inlookup: join of 3 tables that fails: s4ql: division by zero
 1	inlookup: join of 3 tables that is empty before it reads

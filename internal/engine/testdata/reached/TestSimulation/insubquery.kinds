@@ -1,4 +1,5 @@
 # What the profile insubquery must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # IN of a subquery, of the profile insubquery: a third of what it reaches.
 55	in: IN in HAVING
@@ -68,8 +69,6 @@
 14	in: or in ON of a left join
 14	in: or in a select of a left join
 14	in: or over both tables
-3	in: or read backward
-6	in: or read forward
 21	in: refused by the rules: join without a lookup
 21	in: refused by the rules: left join without a lookup
 31	in: refused: leave out an ORDER BY that decides nothing

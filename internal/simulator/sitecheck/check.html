@@ -1495,7 +1495,7 @@ async function sqlBox(p) {
   const got = rows().join(" | ");
   expect(line === "a serves 2 rows." && got === "3 'it''s' null x'' | 2 null 2.0 null" && p.$("#sql-rows th").textContent === "k",
     `a select with order by and limit shows its rows, each value as SQL writes it: ${line} (${got})`);
-  line = await p.sql("select * from mine where k > 9");
+  line = await p.sql("select * from mine where k > 9 order by k");
   expect(line === "a serves 0 rows." && rows().length === 0 && !p.$("#sql-rows").hidden, `an empty result: ${line}`);
 
   line = await p.sql("select missing from mine");

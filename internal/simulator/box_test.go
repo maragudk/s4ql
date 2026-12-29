@@ -127,7 +127,7 @@ func TestEngine_box(t *testing.T) {
 		is.Equal(t, "committed", e.What, e.Error)
 		is.Equal(t, "", e.Commit, "a statement that does nothing has no commit object")
 
-		e, _ = k.sql("select * from barcodes")
+		e, _ = k.sql("select * from barcodes order by code")
 		is.Equal(t, "served", e.What, e.Error)
 		is.EqualSlice(t, []string{"code"}, e.Columns)
 		is.True(t, e.Count > 0 && len(e.Rows) == min(e.Count, 50), fmt.Sprint(len(e.Rows), " of ", e.Count))
@@ -197,7 +197,7 @@ func TestEngine_box(t *testing.T) {
 		a = k.act(`{"do": "sql", "sql": "create table u (k integer primary key) strict, without rowid"}`)
 		is.Equal(t, "done", a.Events[0].What)
 		is.Equal(t, "a", a.Events[0].Instance)
-		a = k.act(`{"do": "sql", "sql": "select * from u"}`)
+		a = k.act(`{"do": "sql", "sql": "select * from u order by k"}`)
 		is.Equal(t, "ignored", a.Events[0].What)
 		is.Equal(t, "a statement of the box is on its way", a.Events[0].Text)
 
@@ -208,7 +208,7 @@ func TestEngine_box(t *testing.T) {
 
 		// A switch of the requests right after the action leaves the statement on the instance that
 		// its event names.
-		a = k.act(`{"do": "sql", "sql": "select * from u"}`)
+		a = k.act(`{"do": "sql", "sql": "select * from u order by k"}`)
 		is.Equal(t, "done", a.Events[0].What)
 		is.Equal(t, "a", a.Events[0].Instance)
 		k.act(`{"do": "client", "instance": "b"}`)
@@ -250,7 +250,7 @@ func TestEngine_box(t *testing.T) {
 		k.act(`{"do": "client", "instance": "b"}`)
 		e, _ = k.sql("insert into t values (3)")
 		is.Equal(t, "refused", e.What, e.Error)
-		e, _ = k.sql("select * from t")
+		e, _ = k.sql("select * from t order by k")
 		is.Equal(t, "refused", e.What, e.Error)
 	})
 
@@ -258,7 +258,7 @@ func TestEngine_box(t *testing.T) {
 		schedule := `[{"at": 50000, "do": "sql", "sql": "create table t (k integer primary key) strict, without rowid"},
 			{"at": 52000, "do": "sql", "sql": "insert into t values (1)"},
 			{"at": 54000, "do": "hangNetwork", "instance": "a", "on": true}, {"at": 54100, "do": "sql", "sql": "insert into t values (2)"},
-			{"at": 70000, "do": "hangNetwork", "instance": "a"}, {"at": 90000, "do": "sql", "sql": "select * from t"},
+			{"at": 70000, "do": "hangNetwork", "instance": "a"}, {"at": 90000, "do": "sql", "sql": "select * from t order by k"},
 			{"at": 92000, "do": "sql", "sql": "insert into barcodes values (1)"}, {"at": 92000, "do": "sql", "sql": "drop table t"}]`
 		settings := `"seed": 2, "instances": 2, ` + pageSettings
 		res := run(t, &simulator.Engine{}, `{`+settings+`, "end": 120000, "schedule": `+schedule+`}`)

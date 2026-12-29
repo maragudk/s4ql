@@ -1,5 +1,5 @@
 # What valuesexprs of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5516	1838	compared with SQLite
+5427	1809	compared with SQLite
 158	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 2	=	excused: arithmetic refused by the rule of exact types
 11	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -9,18 +9,32 @@
 358	119	insert with a parameter UNIQUE constraint failed
 92	30	insert with a parameter not supported
 292	97	insert with a parameter ok
-94	31	reached: = on another column ok
-94	31	reached: > on another column ok
+77	25	reached: = on another column ok
+81	27	reached: > on another column ok
 1	-	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
 1	-	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
 1	-	reached: NULL literal into a column that takes NULL ok
-373	124	reached: WHERE run by a sample of its paths
-542	180	reached: WHERE run by every path
-373	124	reached: WHERE run by every path on a table with an index
+227	75	reached: ORDER BY ascending ok
+135	45	reached: ORDER BY descending ok
+357	119	reached: ORDER BY of 1 columns ok
+12	4	reached: ORDER BY of 3 columns ok
+7	2	reached: ORDER BY of a column of type BLOB ok
+295	98	reached: ORDER BY of a column of type INT ok
+7	2	reached: ORDER BY of a column of type REAL ok
+180	60	reached: ORDER BY of a column of type TEXT ok
+65	21	reached: ORDER BY of a column that takes NULL ok
+5	1	reached: ORDER BY of a column that the WHERE pins ok
+28	9	reached: ORDER BY of mixed directions ok
+9	3	reached: ORDER BY over rows with NULL in its columns
+744	248	reached: ORDER BY run by every path
+232	77	reached: ORDER BY without WHERE ok
+343	114	reached: WHERE run by a sample of its paths
+512	170	reached: WHERE run by every path
+343	114	reached: WHERE run by every path on a table with an index
 1	-	reached: WHERE that gives every row of a table with rows
-74	24	reached: WHERE that gives no row of a table with rows
-113	37	reached: WHERE that gives some rows of a table
-188	62	reached: WHERE that reads a scan of every row ok
+61	20	reached: WHERE that gives no row of a table with rows
+96	32	reached: WHERE that gives some rows of a table
+158	52	reached: WHERE that reads a scan of every row ok
 1	-	reached: aggregates: max(x) all NULL
 70	23	reached: aggregates: max(x) integer
 18	6	reached: aggregates: max(x) with NULL left out
@@ -46,9 +60,12 @@
 99	33	reached: arithmetic: update that sets a column from itself that changed rows
 543	181	reached: changed both ways
 95	31	reached: chosen a get of a table of several indexes
-94	31	reached: chosen an index with 1 pinned of a table of several indexes
 169	56	reached: chosen every row
-188	62	reached: comparison with argument int64 ok
+7	2	reached: chosen every row of a table of several indexes, sorted
+45	15	reached: chosen every row, delivered backward
+84	28	reached: chosen every row, delivered forward
+9	3	reached: chosen every row, sorted
+158	52	reached: comparison with argument int64 ok
 71	23	reached: count(*): by full table scan
 51	17	reached: count(*): ok with multiple count(*) columns
 71	23	reached: count(*): ok without alias
@@ -124,18 +141,22 @@
 5	1	reached: literal integer
 2	-	reached: literal null
 1	-	reached: literal text
-918	306	reached: path backward
-912	304	reached: path forward
-290	96	reached: path of an index of a descending column
-695	231	reached: path of an index with 0 pinned
-122	40	reached: path of an index with 0 pinned and a range
-83	27	reached: path of an index with 1 pinned
-753	251	reached: path of every row
-92	30	reached: path of the primary key with 0 pinned and a range
-85	28	reached: path of the primary key with 1 pinned
-31	10	reached: path with a range on a descending column
-578	192	reached: plan of the cache checked
-188	62	reached: read both ways
+73	24	reached: order: open: SELECT of more than one row without ORDER BY
+16	5	reached: order: random: ok
+1092	364	reached: path backward
+1568	522	reached: path forward
+303	101	reached: path of an index of a descending column
+830	276	reached: path of an index with 0 pinned
+97	32	reached: path of an index with 0 pinned and a range
+84	28	reached: path of an index with 1 pinned
+1516	505	reached: path of every row
+111	37	reached: path of the primary key with 0 pinned and a range
+22	7	reached: path of the primary key with 1 pinned
+644	214	reached: path that delivers the order
+2016	672	reached: path that sorts
+17	5	reached: path with a range on a descending column
+821	273	reached: plan of the cache checked
+158	52	reached: read both ways
 150	50	reached: replay of indexes into an empty cache
 138	46	reached: restart with indexes in the cache
 1	-	reached: rows: do update: fails on the first row
@@ -145,14 +166,12 @@
 2	-	reached: rows: insert: fails on a later row
 3	1	reached: rows: insert: fails on a later row: UNIQUE constraint failed
 1	-	reached: rows: insert: fails on the first row: UNIQUE constraint failed
-172	57	reached: select * of 3 columns ok
-61	20	reached: select * with NULL ok
-62	20	reached: select of names in another order ok
-250	83	reached: select of names ok
-71	23	reached: select of names with NULL ok
-621	207	reached: select read by the access that the model chooses
-145	48	reached: select without ORDER BY whose rows came in the order of the key of its access
-131	43	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+138	46	reached: select * of 3 columns ok
+47	15	reached: select * with NULL ok
+48	16	reached: select of names in another order ok
+206	68	reached: select of names ok
+57	19	reached: select of names with NULL ok
+532	177	reached: select read by the access that the model chooses
 3	1	reached: text without a column in SET of a update, ok
 11	3	reached: upsert do nothing on a conflict ok
 124	41	reached: upsert do nothing without a conflict ok

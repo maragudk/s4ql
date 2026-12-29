@@ -153,24 +153,19 @@ type outcome struct {
 	// event holds the attributes of s4ql's event of the last run of a statement, as [eventContext]
 	// says, or is nil.
 	event map[string]string
+	// drawn is whether the rows come in an order that s4ql draws, as those of RETURNING and of ORDER BY random() do.
+	drawn bool
 }
 
-// String of the outcome, with the rows of a query as a multiset. SQLite leaves the order of the rows
-// of a select without ORDER BY unspecified, and s4ql varies it from one query to the next, so no
-// comparison is by the order of the rows: the text holds the rows in the order of their texts, and
-// the rows field keeps the order in which they came. The text of a row tells its values apart from
-// those of every other row, as [rowText] says, and ends where its bracket closes, so the list of
-// the texts in order is the same for two outcomes only if they have the same rows the same number of
-// times: a row that is wrong changes an element of the list, and a row that is missing, or one too
-// many, also one that is there twice, changes its length or another element.
+// String of the outcome, with the rows in the order in which they came, but for those that s4ql gives in an order that it draws, which are
+// in the order of their texts. The text of a row tells its values apart from those of every other row, as [rowText] says, and ends where its
+// bracket closes.
 func (o outcome) String() string {
 	return o.text(false)
 }
 
 // full text of the outcome: its String, with each row beside its scan into sql.Null* values and
-// pointers, as [outcome.pairs] gives them, in the order of their texts, which a comparison of two
-// outcomes compares too. A row stays with its own scan, so a scan that belongs to another row
-// changes two elements of the list.
+// pointers, as [outcome.pairs] gives them, which a comparison of two outcomes compares too.
 func (o outcome) full() string {
 	return o.text(true)
 }
@@ -188,7 +183,9 @@ func (o outcome) text(scans bool) string {
 	if scans && len(o.scans) > 0 {
 		rows, what = o.pairs(), "rows, each with its scan into sql.Null* values and pointers,"
 	}
-	rows = slices.Sorted(slices.Values(rows))
+	if o.drawn {
+		rows = slices.Sorted(slices.Values(rows))
+	}
 	switch {
 	case o.failed != "":
 	case o.columns != "" || o.types != "":
@@ -706,7 +703,7 @@ func (w *world) options(prefix, cache string) s4ql.Options {
 }
 
 // open an instance of s4ql with the options, as [s4ql.Open] does but on the host h, and wait until it
-// serves. Its queries read in the directions of the seed directions, or, if that is nil, in those that
+// serves. Its writes with a RETURNING read in the directions of the seed directions, or, if that is nil, in those that
 // each draws from the host. The test closes it, or the cleanup does when the test fails first.
 func open(tb testing.TB, h host.Host, directions *uint64, o s4ql.Options) *sql.DB {
 	tb.Helper()
@@ -808,7 +805,7 @@ func statementKind(src string) string {
 // [stmttest.Faults] gives them, one or two. For a select of a table that SQLite has, the outcome of
 // each run by its form: * by the number of columns, names, and a name that the table does not have;
 // and of * and of names with NULL among the values of its rows, or, for a QueryRow, of the row that
-// SQLite gives. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
+// SQLite gives, unless it comes at random. For every statement, each run that s4ql refuses for a LIMIT, of the statement or of a
 // subquery, as [stmttest.OrderRefusal] tells, by which of the two refusals it is. A join, a SELECT DISTINCT,
 // a select over a body, or a select with an OR or a LIKE is left to [pair.joinOutcome], and an update or a delete with one to
 // [pair.filterOutcome].
@@ -934,13 +931,12 @@ func (p *pair) reach(src string, runs [][]any, got outcome, o runner) {
 		p.reachWhere(sel, runs, got, o, kind, columns, count)
 		p.reachOrder(sel, runs, got, o, kind, columns, count)
 		for i, out := range got.runs() {
-			// The rows of a QueryRow, and of a select with LIMIT, are those that s4ql's scan meets
-			// first, among those that tie under an ORDER BY, which vary with the direction of the scan
-			// that it draws, so NULL is counted by the rows that SQLite gives for the run, which do not.
-			// The rows of every other select are SQLite's, as the comparison requires. A run that failed
-			// or gave no row has none.
-			null := out.failed == "" && out.null
-			if out.failed == "" && len(out.rows) > 0 && (got.call == callQueryRow || sel.Limited()) && i < len(runs) {
+			// A QueryRow, and a select with LIMIT, give the first rows alone, whose NULL is counted by the
+			// rows that SQLite gives for the run. The rows of every other select are SQLite's, as the comparison requires. A run that failed
+			// or gave no row has none, and which rows come first at random is not counted.
+			first := got.call == callQueryRow || sel.Limited()
+			null := out.failed == "" && out.null && (!first || !sel.Random)
+			if out.failed == "" && len(out.rows) > 0 && first && !sel.Random && i < len(runs) {
 				c := callQuery
 				if got.call == callQueryRow {
 					c = callQueryRow
@@ -1714,6 +1710,9 @@ const (
 	// from 0, which SQLite reads as LIMIT (X <> 0): it is checked against s4ql's rule as
 	// [pair.subqueryRefusal] gives it.
 	excusedSubqueryLimit = "an argument of the LIMIT of a subquery that is no integer from 0, checked against s4ql's rule"
+	// excusedOpen is a select that s4ql refuses since its rows can come in more than one order: [pair.rowOrder] requires the refusal
+	// that [stmttest.OpenRefusal] gives.
+	excusedOpen = "a select whose rows can come in more than one order, checked against s4ql's rule"
 	// excusedOrder is a statement with a LIMIT, of the select or of a scalar subquery, whose ORDER BY
 	// does not hold the primary key of its table, which SQLite runs: it is checked against s4ql's rule
 	// as [stmttest.OrderRule] gives it.
@@ -1826,6 +1825,8 @@ type pair struct {
 	keys, uniques, lookups bool
 	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder] or [stmttest.LimitText], for which keys and windows are set too.
 	uniqueOrders bool
+	// asIntegers is set while a model reads a REAL column as one of integers: see [pair.modelRefuses].
+	asIntegers bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries], and inserting for one of [stmttest.InsertSelect].
 	correlated, inserting bool
 	// insertErrors is set for a sequence of [stmttest.InsertErrors].
@@ -1867,8 +1868,8 @@ type pair struct {
 	clock *clock
 	ticks uint64
 	still bool
-	// directions is the seed of the directions in which the queries of the next instance of s4ql
-	// read, or nil for a pair whose queries each draw one from the host.
+	// directions is the seed of the directions in which the writes with a RETURNING of the next instance of s4ql
+	// read, or nil for a pair whose writes each draw one from the host.
 	directions *uint64
 }
 
@@ -1917,7 +1918,7 @@ func newPair(tb testing.TB, w *world, pinned bool, y tally) *pair {
 	return newDirectedPair(tb, w, pinned, nil, y)
 }
 
-// newDirectedPair is [newPair], whose queries of s4ql read in the directions of the seed directions,
+// newDirectedPair is [newPair], whose writes of s4ql with a RETURNING read in the directions of the seed directions,
 // if it is not nil, so that the pair runs the same calls in the same directions again.
 func newDirectedPair(tb testing.TB, w *world, pinned bool, directions *uint64, y tally) *pair {
 	tb.Helper()
@@ -2025,7 +2026,7 @@ func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outco
 	}
 	if failure == "" && p.tx != nil && scope == p.tx.kind() {
 		p.note(src, got, o)
-		if c == callQueryOpen && got.failed == "" && got.columns != "" {
+		if c == callQueryOpen && got.failed == "" && got.columns != "" && !drawnRows(src) {
 			failure = p.openRows(src, runs[0], got)
 		}
 	}
@@ -2191,9 +2192,8 @@ func (p *pair) changedRows(st stmt.Statement, runOut outcome, o runner) bool {
 // openRows runs the query src with args again in the open transaction, reads the
 // first row, and leaves the rows open for the next call. For an aggregate, an
 // aggregate subquery, a DISTINCT, or a join it reuses the ordered comparison instead of reopening SQLite. compared is s4ql's outcome of the
-// query, which was compared with SQLite's before, so its rows are the rows that SQLite gives. The
-// two first rows need not be the same row, since each side reads in an order of its own: both sides
-// must have a first row or neither, and s4ql's, with its scan, must be one of the rows of compared.
+// query, which was compared with SQLite's before, so its rows are the rows that SQLite gives. Both sides
+// must have a first row or neither, and s4ql's, with its scan, must be the first of the rows of compared.
 // [pair.closeRows] reads the rest. If s4ql's query fails, before its first row or with it, no rows are
 // left open, and that is a failure, as [pair.reopened] says.
 func (p *pair) openRows(src string, args []any, compared outcome) string {
@@ -2248,10 +2248,8 @@ func (p *pair) openRows(src string, args []any, compared outcome) string {
 		return ""
 	}
 	t.openedArgs = args
-	if sel := orderedSelect(src); sel == nil && !slices.Contains(compared.pairs(), got) {
-		// The first row of a select with ORDER BY or LIMIT is checked with the rest, in its place, as
-		// [pair.closeRows] does.
-		return fmt.Sprintf("%q: the first row of s4ql's rows that are left open is\n%v\nwhich is none of the rows that the query gave:\n%v", src, got, compared.full())
+	if all := compared.pairs(); len(all) == 0 || got != all[0] {
+		return fmt.Sprintf("%q: the first row of s4ql's rows that are left open is\n%v\nwhich is not the first of the rows that the query gave:\n%v", src, got, compared.full())
 	}
 	if p.y != nil {
 		p.y[t.kind()+": rows left open"]++
@@ -2408,8 +2406,7 @@ func typedRow(tb testing.TB, rows *sql.Rows) (row, scan string) {
 
 // closeRows that [callQueryOpen] left open in the open transaction, on both sides, after reading the
 // rest of each. The first row of each side and its rest, each row with its scan, must be the same
-// rows the same number of times, in any order, or, for a select with ORDER BY or LIMIT, as
-// [pair.orderedDiffers] says: the calls between the first row and the rest changed nothing, since
+// rows in the same order, which is drawn for those of RETURNING: the calls between the first row and the rest changed nothing, since
 // s4ql refuses a statement of the transaction while its rows are open. If the rest of s4ql's rows of
 // a select fails, that is a failure, as [pair.reopened] says. It gives what differs, or "", also
 // where no rows are open.
@@ -2452,7 +2449,7 @@ func (p *pair) closeRows() string {
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
 	if s, err := stmt.Check(t.opened); err == nil && (listedStatement(s) || p.valued(s) || p.lateral(s, inTx{Tx: t.o, outer: p.o})) && !write && !p.nested {
 		// The rows of a select that s4ql's rules judge, read again on the state of the call that left
-		// them open, in a direction that s4ql draws again.
+		// them open.
 		if sErr != nil {
 			listed.failed, listed.err, listed.before = "rows", s4qlText(tb, sErr), listed.pairs()
 			listed.columns, listed.types, listed.rows, listed.scans = "", "", nil, nil
@@ -2481,20 +2478,6 @@ func (p *pair) closeRows() string {
 		}
 		return p.compareChanged(t.opened, outcome{}, inTx{Tx: t.s, outer: p.s}, inTx{Tx: t.o, outer: p.o})
 	}
-	if sel := orderedSelect(t.opened); sel != nil && p.nested {
-		// The terms of the ORDER BY leave no order of the rows open.
-		if !slices.Equal(got, want) {
-			return fmt.Sprintf("%q: s4ql's rows that were left open, the first and then the rest, are\n%v\nand SQLite's\n%v", t.opened, strings.Join(got, " "), strings.Join(want, " "))
-		}
-		return ""
-	} else if sel != nil {
-		if failure := p.orderedDiffers(sel, t.openedArgs, got, want, true, inTx{Tx: t.o, outer: p.o}); failure != "" {
-			return fmt.Sprintf("%q: s4ql's rows that were left open, the first and then the rest: %v", t.opened, failure)
-		}
-		return ""
-	}
-	slices.Sort(got)
-	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		return fmt.Sprintf("%q: s4ql's rows that were left open, the first and then the rest, are\n%v\nand SQLite's\n%v", t.opened, strings.Join(got, " "), strings.Join(want, " "))
 	}
@@ -2752,6 +2735,9 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 	if failure, decided := p.sumsRefused(src, c, runs, got, o); decided {
 		return failure
 	}
+	if failure, decided := p.rowOrder(src, c, runs, got, o); decided {
+		return failure
+	}
 	if s, err := stmt.Check(src); err == nil && s != nil {
 		if failure, decided := p.keyRefused(src, c, s, runs, got, o); decided {
 			return failure
@@ -2849,21 +2835,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 			return failure
 		}
 	}
-	if sel, ok := s.(*stmt.Select); ok && (sel.OrderBy != nil || sel.Limited()) && got.failed == "" && want.failed == "" &&
-		got.columns == want.columns && got.types == want.types && len(got.rows) == len(want.rows) && len(got.rows) > 0 {
-		// The rows of a select with ORDER BY or LIMIT are in an order, so they are compared as
-		// [pair.orderedDiffers] says, and the
-		// rest of the outcome as for every other text. A QueryRow gives the first row of the select.
-		gotRows, wantRows := got.rows, want.rows
-		if len(got.scans) > 0 {
-			gotRows, wantRows = got.pairs(), want.pairs()
-		}
-		if failure := p.orderedDiffers(sel, mattnRuns[0], gotRows, wantRows, len(got.scans) > 0, o); failure != "" {
-			return fmt.Sprintf("%q with the arguments %#v: %v", src, runs, failure)
-		}
-		want.rows, want.scans = got.rows, got.scans
-	}
-	if failure := p.matchQueryRow(src, c, s, first, runs, mattnRuns, got, &want, o); failure != "" {
+	if failure := p.matchQueryRow(src, c, s, runs, got, &want, o); failure != "" {
 		return failure
 	}
 	if got.failed == "rows" && want.failed == "query" && len(got.before) == 0 && got.err == want.err && want.err == "1/1: integer overflow" {
@@ -2939,25 +2911,16 @@ func (p *pair) runSQLite(o runner, c call, s stmt.Statement, first string, runs 
 	return want
 }
 
-// matchQueryRow checks a succeeding [callQueryRow] outcome got against SQLite's want for src,
-// whose first statement is first and parsed statement is s, on o. When the two rows differ because
-// each side reads in an order of its own, got's single row must be one of all rows SQLite gives;
-// when it is, want.rows is set to got.rows so the rest of the outcome compares directly.
-func (p *pair) matchQueryRow(src string, c call, s stmt.Statement, first string, runs, mattnRuns [][]any, got outcome, want *outcome, o runner) string {
-	tb := p.tb
-	tb.Helper()
-	if c != callQueryRow || got.failed != "" || want.failed != "" || slices.Equal(got.rows, want.rows) {
+// matchQueryRow checks a succeeding [callQueryRow] outcome got against SQLite's want for src, a write with RETURNING whose parsed statement
+// is s, on o: s4ql's row must be the first or the last that SQLite gives, by the direction of the event. Then want.rows is set to got.rows, so
+// that the rest of the outcome compares directly.
+func (p *pair) matchQueryRow(src string, c call, s stmt.Statement, runs [][]any, got outcome, want *outcome, o runner) string {
+	p.tb.Helper()
+	if c != callQueryRow || s == nil || !returns(s) || got.failed != "" || want.failed != "" || slices.Equal(got.rows, want.rows) {
 		return ""
 	}
-	// A QueryRow gives the row that comes first, and each side reads in an order of its own, so
-	// the two rows need not be the same row: s4ql's must be one of the rows that SQLite gives for
-	// the query when all of them are read, and the first or the last of a write with RETURNING.
-	all := *want
-	if !returns(s) {
-		all = run(tb, o, callQuery, first, mattnRuns, mattnText)
-	}
-	if all.failed != "" || !p.gaveFirst(s, got, all.rows, o) {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql's QueryRow gives\n%v\nwhose row is not the first of the rows that SQLite gives, or none of them:\n%v", src, runs, got, all)
+	if !p.gaveFirst(s, got, want.rows, o) {
+		return fmt.Sprintf("%q with the arguments %#v: s4ql's QueryRow gives\n%v\nwhose row is not the first of the rows that SQLite gives, or none of them:\n%v", src, runs, got, want)
 	}
 	want.rows = got.rows
 	return ""
@@ -2993,8 +2956,9 @@ func hasExists(s stmt.Statement) bool {
 // poolAffected of the outcome o of the statement s: o, but through the pool, for a statement that
 // sets no count of changes, without the rows affected of each run. Through the pool, the count of
 // changes is that of the connection that database/sql takes, so it is compared only for a statement
-// that sets it: an insert, an update, and a delete.
+// that sets it: an insert, an update, and a delete. The rows of a RETURNING come in an order that s4ql draws.
 func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
+	o = returnedDrawn(s, o)
 	switch s.(type) {
 	case *stmt.Insert, *stmt.Update, *stmt.Delete:
 		return o
@@ -3007,6 +2971,18 @@ func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
 	o.next = slices.Clone(o.next)
 	for i := range o.next {
 		o.next[i].affected = ""
+	}
+	return o
+}
+
+// returnedDrawn is the outcome o of the statement s, whose rows come in an order that s4ql draws if they are those of a RETURNING.
+func returnedDrawn(s stmt.Statement, o outcome) outcome {
+	if s == nil || !returns(s) {
+		return o
+	}
+	o.drawn, o.next = true, slices.Clone(o.next)
+	for i := range o.next {
+		o.next[i].drawn = true
 	}
 	return o
 }
@@ -3160,83 +3136,6 @@ func execByQuery(tb testing.TB, o runner, c call, src string, runs [][]any) outc
 		}
 	}
 	return first
-}
-
-// orderedSelect is the select of the text src if it is one with ORDER BY or LIMIT, and nil otherwise.
-func orderedSelect(src string) *stmt.Select {
-	s, _ := stmt.Check(src)
-	if sel, ok := s.(*stmt.Select); ok && (sel.OrderBy != nil || sel.Limited()) {
-		return sel
-	}
-	return nil
-}
-
-// orderedDiffers says how the rows got that s4ql gives for the select sel with ORDER BY or LIMIT,
-// with the arguments args, in the order in which they came, differ from the rows want that SQLite
-// gives for it on o, or "" if they do not. Each row is as [rowText] gives it, or, if scans, with its
-// scan as [outcome.pairs] has it.
-//
-//   - The number of rows is SQLite's.
-//   - With LIMIT, the rows are SQLite's, in SQLite's order: s4ql takes a LIMIT only under an ORDER BY
-//     that ties no two rows, as [stmttest.OrderRule] says, so that order is the only one.
-//   - With ORDER BY and without LIMIT, rows that tie come in an order that is not specified, so the
-//     rows are compared with those of the select, which SQLite gives in its order, each with its dense
-//     rank under the ORDER BY, from a second query, whose ranks at each place do not depend on the
-//     order in which SQLite gives rows that tie. The row of s4ql at each place must be a row of the
-//     rank that SQLite has at that place: where no rows tie, that is the same row at the same place,
-//     and the rows of a rank are compared as a multiset, of which the first row of a QueryRow may be
-//     any.
-func (p *pair) orderedDiffers(sel *stmt.Select, args []any, got, want []string, scans bool, o runner) string {
-	tb := p.tb
-	tb.Helper()
-	if len(got) != len(want) {
-		return fmt.Sprintf("s4ql gives %v rows, %q, and SQLite %v, %q", len(got), got, len(want), want)
-	}
-	if sel.Limited() {
-		if !slices.Equal(got, want) {
-			return fmt.Sprintf("s4ql gives the rows %q, and SQLite %q", got, want)
-		}
-		return ""
-	}
-	orderBy := orderByClause(sel.OrderBy)
-	src, bound := stmttest.SelectText(sel, args, orderBy)
-	all := run(tb, o, callQuery, src, [][]any{bound}, mattnText)
-	if all.failed != "" {
-		tb.Fatalf("%q: SQLite gives %v", src, all)
-	}
-	rows := all.rows
-	if scans {
-		rows = all.pairs()
-	}
-	text, _ := stmttest.SelectText(&stmt.Select{Table: sel.Table, Where: sel.Where, Subqueries: sel.Subqueries}, args, orderBy)
-	rest, ok := strings.CutPrefix(text, "select *")
-	if !ok {
-		tb.Fatalf("%q does not start with select *", text)
-	}
-	rankSrc := "select dense_rank() over (" + strings.TrimPrefix(orderBy, " ") + ")" + rest
-	ranked := run(tb, o, callQuery, rankSrc, [][]any{bound}, mattnText)
-	if ranked.failed != "" || len(ranked.rows) != len(rows) {
-		tb.Fatalf("%q: SQLite gives %v, for %v rows", rankSrc, ranked, len(rows))
-	}
-	ranks := ranked.rows
-	if len(got) > len(rows) {
-		return fmt.Sprintf("s4ql gives %v rows, and the select has %v in SQLite", len(got), len(rows))
-	}
-	for start := 0; start < len(got); {
-		end := start
-		left := map[string]int{}
-		for end < len(rows) && ranks[end] == ranks[start] {
-			left[rows[end]]++
-			end++
-		}
-		for n := start; n < min(end, len(got)); n++ {
-			if left[got[n]]--; left[got[n]] < 0 {
-				return fmt.Sprintf("s4ql gives the row %v at the place %v, where SQLite has the rows %q; s4ql's rows are %q", got[n], n, rows[start:end], got)
-			}
-		}
-		start = end
-	}
-	return ""
 }
 
 // orderByClause for cols, prefixed with a space, or "" when cols is empty.
@@ -3426,7 +3325,8 @@ func (p *pair) insertQuotedMissing(columns []stmttest.TableColumn, s *stmt.Inser
 // pinned build's error of it in each run, failed if it is in double quotes and s4ql gives another,
 // and left to the comparison with mattn's SQLite otherwise.
 func (p *pair) quoted(src string, got outcome, name stmt.Name) (string, bool) {
-	if name.Raw[0] != '"' {
+	if name.Raw[0] != '"' || strings.HasSuffix(got.err, "."+name.Value) {
+		// Neither build takes a name behind that of its table for a string.
 		return "", false
 	}
 	want := fmt.Sprintf(`1/1: no such column: "%v" - should this be a string literal in single-quotes?`, name.Value)
@@ -3772,7 +3672,7 @@ func (p *pair) typeRefusal(src string, s stmt.Statement, args []any, o runner) s
 		if rule := limitRefusal(columns, s, bound); rule != "" {
 			return rule
 		}
-		return p.orderRefusal(s, o)
+		return p.orderRefusal(s, bound, o)
 	case *stmt.Delete:
 		return stmttest.DeleteRule(name, columns, s, bound)
 	case *stmt.Update:
@@ -4126,7 +4026,7 @@ func (p *pair) checkEvaluation(src string, c call, s stmt.Statement, runs [][]an
 		}
 		// s4ql refuses a LIMIT for its order before it computes a value, so a run that computed one
 		// took every LIMIT of the statement.
-		if rule := p.orderRefusal(s, o); rule != "" {
+		if rule := p.orderRefusal(s, boundArgs(runs[i]), o); rule != "" {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %q, and s4ql's rule refuses it first with %q", src, runs[i], r.err, rule)
 		}
 		if subqueryRowsFailed(r) {
@@ -4925,32 +4825,30 @@ func (p *pair) subqueryRefusal(src string, s stmt.Statement, args []any, o runne
 			return rule
 		}
 	}
-	return p.orderRefusal(s, o)
+	return p.orderRefusal(s, args, o)
 }
 
-// orderRefusal of the select, the update, or the delete s, which SQLite prepares on o: s4ql's refusal
+// orderRefusal of the select, the update, or the delete s, which SQLite prepares on o, with the arguments args as it binds them: s4ql's refusal
 // of its first LIMIT whose ORDER BY does not hold the primary key of its table, as
 // [stmttest.OrderRule] gives it, or "".
-func (p *pair) orderRefusal(s stmt.Statement, o runner) string {
-	return stmttest.OrderRule(s, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }, p.uniqueOn(o))
+func (p *pair) orderRefusal(s stmt.Statement, args []any, o runner) string {
+	return stmttest.OrderRule(s, args, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }, p.uniqueOn(o))
 }
 
 // checkOrderAccepted the statement s of src, with the arguments of each run, which s4ql ran to the
 // outcome got and SQLite on o to want: if a run succeeded on both sides, SQLite prepared s and s4ql
 // took it, and s4ql's rule, as [pair.orderRefusal] gives it, must refuse none of its LIMITs, which
-// depend on the text and the tables alone. [pair.checkRefused] checks the other side, a refusal that
+// depend on the text, the tables, and the types of the arguments. [pair.checkRefused] checks the other side, a refusal that
 // s4ql gives, and [pair.checkEvaluation] a run that computed a value. It gives what differs, or "".
 func (p *pair) checkOrderAccepted(src string, s stmt.Statement, runs [][]any, got, want outcome, o runner) string {
 	gotRuns, wantRuns := got.runs(), want.runs()
-	both := false
 	for i := range min(len(gotRuns), len(wantRuns)) {
-		both = both || gotRuns[i].failed == "" && wantRuns[i].failed == ""
-	}
-	if !both {
-		return ""
-	}
-	if rule := p.orderRefusal(s, o); rule != "" {
-		return fmt.Sprintf("%q with the arguments %#v: s4ql and SQLite run it, and s4ql's rule refuses it with %q", src, runs, rule)
+		if gotRuns[i].failed != "" || wantRuns[i].failed != "" {
+			continue
+		}
+		if rule := p.orderRefusal(s, boundArgs(runs[i]), o); rule != "" {
+			return fmt.Sprintf("%q with the arguments %#v: s4ql and SQLite run it, and s4ql's rule refuses it with %q", src, runs[i], rule)
+		}
 	}
 	return ""
 }
@@ -5229,12 +5127,26 @@ func (p *pair) compareChanged(src string, got outcome, s, o runner) string {
 				true: "reached: table read back after an evaluation error of an update or a delete, in a transaction"}[p.tx != nil]]++
 		}
 	}
-	q := "select * from " + stmttest.Quote(table.Value)
+	q := p.wholeTable(table.Value, o)
 	held, want := run(tb, s, callQuery, q, nil, s4qlText), run(tb, o, callQuery, q, nil, mattnText)
 	if held.full() != want.full() {
 		return fmt.Sprintf("%q: after it, the table holds in s4ql\n%v\nand in SQLite\n%v", src, held.full(), want.full())
 	}
 	return ""
+}
+
+// wholeTable is the select of the rows of the table of the name on o, in the order of its primary key.
+func (p *pair) wholeTable(name string, o runner) string {
+	src := "select * from " + stmttest.Quote(name)
+	table, columns := p.columnsIn(o, name)
+	if columns == nil || (stmt.Name{Value: table}).Fold() != (stmt.Name{Value: name}).Fold() {
+		return src
+	}
+	var key []string
+	for _, n := range stmttest.KeyNames(columns) {
+		key = append(key, stmttest.Quote(n))
+	}
+	return src + " order by " + strings.Join(key, ", ")
 }
 
 // compareTables of SQLite, and the tables that a text created, through a query of each on both
@@ -5289,14 +5201,13 @@ type step struct {
 	call call
 	src  string
 	// want is the outcome that both sides must give, as [outcome.String] writes it, with the rows of
-	// a query in the order of their texts, whatever the order in which they come, or "" to compare
-	// the two sides only. For a QueryRow of a query with several rows, it is [oneOf] the outcomes with
-	// each of them.
+	// a query in their order, but for those of RETURNING, which are in the order of their texts, or "" to compare
+	// the two sides only.
 	want string
 }
 
-// oneOf the outcomes, as the want of a [step] whose outcome depends on the order of the rows, which
-// SQLite leaves unspecified: a QueryRow of a query with several rows gives whichever comes first.
+// oneOf the outcomes, as the want of a [step] whose outcome depends on the order of the rows of a RETURNING, or
+// on the path of the statement.
 func oneOf(outcomes ...string) string {
 	return strings.Join(outcomes, "\n")
 }
@@ -5332,7 +5243,7 @@ var sequences = map[string][]step{
 		{callPrepareExec, "update p set u = 11 where k = 1", "prepare, exec: exec failed with 19/787: FOREIGN KEY constraint failed"},
 		{callQuery, "delete from p where k = 1 returning k", `query: columns "k" of types "INT", rows ["int64:1"]`},
 		{callExec, "delete from p where k = 2", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from c", `query: columns "k,p,u" of types "INT,INT,INT", rows ["int64:4" "<nil>:<nil>" "<nil>:<nil>"]`},
+		{callQuery, "select * from c order by p, k", `query: columns "k,p,u" of types "INT,INT,INT", rows ["int64:4" "<nil>:<nil>" "<nil>:<nil>"]`},
 		{callBegin, "", ""},
 		{callExec, "delete from p", "exec: 1 affected, last insert id 0"},
 		{callRollback, "", ""},
@@ -5346,17 +5257,17 @@ var sequences = map[string][]step{
 		{callExec, "insert into p values (1, 10), (2, 20), (3, 30)", "exec: 3 affected, last insert id 0"},
 		{callExec, "insert into c values (1, 1, 10), (1, 2, 20), (2, 1, 20)", "exec: 3 affected, last insert id 0"},
 		{callExec, "update p set k = k + 10, u = u + 1 where k < 3", "exec: 2 affected, last insert id 0"},
-		{callQuery, "select * from c", `query: columns "p,k,u" of types "INT,INT,INT", rows ["int64:11" "int64:1" "int64:11"] ["int64:11" "int64:2" "int64:21"] ["int64:12" "int64:1" "int64:21"]`},
+		{callQuery, "select * from c order by p, k", `query: columns "p,k,u" of types "INT,INT,INT", rows ["int64:11" "int64:1" "int64:11"] ["int64:11" "int64:2" "int64:21"] ["int64:12" "int64:1" "int64:21"]`},
 		{callQuery, "update p set k = 9 where k = 11 returning k, u", `query: columns "k,u" of types "INT,INT", rows ["int64:9" "int64:11"]`},
 		{callPrepareExec, "update p set k = null where k = 9", "prepare, exec: exec failed with 19/1299: NOT NULL constraint failed: p.k"},
 		{callExec, "update p set u = null", "exec: 3 affected, last insert id 0"},
 		{callExec, "insert into p values (4, 1), (9, 2) on conflict (k) do update set u = excluded.u", "exec: 2 affected, last insert id 0"},
 		{callExec, "insert into p values (7, 2) on conflict (u) do update set k = 6", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from c", `query: columns "p,k,u" of types "INT,INT,INT", rows ["int64:12" "int64:1" "<nil>:<nil>"] ["int64:6" "int64:1" "<nil>:<nil>"] ["int64:6" "int64:2" "<nil>:<nil>"]`},
+		{callQuery, "select * from c order by p, k", `query: columns "p,k,u" of types "INT,INT,INT", rows ["int64:6" "int64:1" "<nil>:<nil>"] ["int64:6" "int64:2" "<nil>:<nil>"] ["int64:12" "int64:1" "<nil>:<nil>"]`},
 		{callBegin, "", ""},
 		{callExec, "update p set k = k + 20", "exec: 4 affected, last insert id 0"},
 		{callRollback, "", ""},
-		{callQuery, "select p from c where k = 2", `query: columns "p" of types "INT", rows ["int64:6"]`},
+		{callQuery, "select p from c where k = 2 order by p, k", `query: columns "p" of types "INT", rows ["int64:6"]`},
 	},
 	"a default that is an expression": {
 		{callExec, "create table d3 (k int primary key, s text default ('a' || lower('B')), n int not null, c text) strict, without rowid", "exec: 0 affected, last insert id 0"},
@@ -5379,7 +5290,7 @@ var sequences = map[string][]step{
 		{callQuery, "insert into o3 (k, n) values (1, 1) on conflict (k) do update set n = 1 / (3 - 3) returning *", "query: query failed with s4ql: integer overflow in + in the DEFAULT of the column o3.a"},
 		{callExec, "insert into o3 (k, n) values (1, 'x')", "exec: exec failed with s4ql: not supported: a string literal for the column o3.n of type INT"},
 		{callExec, "insert into o3 (k, a, z, n) values (1, 2, 3, 4)", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from o3", `query: columns "k,a,z,n" of types "INT,INT,INT,INT", rows ["int64:1" "int64:2" "int64:3" "int64:4"]`},
+		{callQuery, "select * from o3 order by k", `query: columns "k,a,z,n" of types "INT,INT,INT,INT", rows ["int64:1" "int64:2" "int64:3" "int64:4"]`},
 		// A default that is not constant, which SQLite refuses when it prepares the statement.
 		{callExec, "create table x3 (k int primary key, v int default (k)) strict, without rowid", "exec: exec failed with 1/1: default value of column [v] is not constant"},
 	},
@@ -5409,7 +5320,7 @@ var sequences = map[string][]step{
 		{callExec, "create table x (k int primary key, v text default (strftime('%Y', 'now', 'utc'))) strict, without rowid", "exec: exec failed with s4ql: not supported: modifier of a date and time function (at offset 73)"},
 		{callExec, "create table x (k int primary key, v text default current_timestamp, d text default (date()), u int default (unixepoch() - 1), j real default (julianday('now'))) strict, without rowid", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into x (k) values (1)", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from x", ""},
+		{callQuery, "select * from x order by k", ""},
 		{callExec, "create table x (k int primary key, v int default (random())) strict, without rowid", "exec: exec failed with s4ql: not supported: random other than randomblob (at offset 50)"},
 	},
 	// strftime of 'now', which both sides compute at the time of the clock of the pair, in every place
@@ -5420,7 +5331,7 @@ var sequences = map[string][]step{
 		{callExec, "insert into t4 (k, s) values (1, '%Y')", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t4 (k, s) values (2, '" + everySpecifier + "')", "exec: 1 affected, last insert id 0"},
 		{callExec, "update t4 set at = strftime('%Y-%m-%dT%H:%M:%fZ')", "exec: 2 affected, last insert id 0"},
-		{callQuery, "select k, strftime(s), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') as now from t4", ""},
+		{callQuery, "select k, strftime(s), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') as now from t4 order by k", ""},
 		{callQuery, "select strftime('" + everySpecifier + "') as now", ""},
 		{callQueryRow, "select strftime('" + everySpecifier + "', 'NOW') as now", ""},
 		{callQueryRow, "select k from t4 where k = 1 and at >= strftime('%Y-%m-%dT%H:%M:%fZ')", ""},
@@ -5430,27 +5341,27 @@ var sequences = map[string][]step{
 		{callExecArgument, "update t4 set at = strftime(?)", "exec with an argument: exec failed with s4ql: not supported: argument 1 in a call of strftime, which is an integer (at offset 28)"},
 		{callExec, "update t4 set at = strftime('%Y-%m-%dT%H:%M:%fZ'), s = strftime(s) where k = 2 and at <> strftime('%Y-%m-%dT%H:%M:%fZ')", ""},
 		{callExec, "insert into t4 (k, s) values (1, 'x') on conflict (k) do update set at = strftime('%H:%M:%f') where at <> strftime('%H:%M:%f')", ""},
-		{callQuery, "select k, at from t4 where at = (select at from t4 where k = 1 and at = strftime('%H:%M:%f'))", ""},
-		{callQuery, "select k from t4 where exists (select k from t4 where at = strftime('%H:%M:%f'))", ""},
+		{callQuery, "select k, at from t4 where at = (select at from t4 where k = 1 and at = strftime('%H:%M:%f')) order by k", ""},
+		{callQuery, "select k from t4 where exists (select k from t4 where at = strftime('%H:%M:%f')) order by k", ""},
 		{callExec, "delete from t4 where k = 1 and at <> strftime('%H:%M:%f')", ""},
 		{callExec, "insert into t4 (k, s) values (1, '%Y') on conflict (k) do nothing", ""},
 		{callQuery, "select strftime('%Y', ' now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 22)"},
 		{callQuery, "select k from t4 where s <> strftime('%Y', 'now ')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 43)"},
 		{callQuery, "select strftime('%Y', 'now', 'utc')", "query: query failed with s4ql: not supported: modifier of a date and time function (at offset 29)"},
 		{callQuery, "select julianday('now'), unixepoch(), current_timestamp, current_date || 'T' || current_time as at, datetime(), date(), time()", ""},
-		{callQuery, "select k from t4 where at < current_timestamp and k in (1, unixepoch())", ""},
+		{callQuery, "select k from t4 where at < current_timestamp and k in (1, unixepoch()) order by k", ""},
 		{callQuery, "select date('2026-12-23')", "query: query failed with s4ql: not supported: time value other than 'now' (at offset 12)"},
 		{callQuery, "select strftime(k) from t4", "query: query failed with s4ql: not supported: column of type INT in a call of strftime (at offset 16)"},
 		{callQuery, "select strftime('%Y') from nosuch", "query: query failed with 1/1: no such table: nosuch"},
 		{callBegin, "", "begin"},
 		{callExec, "update t4 set at = strftime('%s') where k = 1", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select strftime(s) from t4", ""},
-		{callBeside, "select strftime(at) from t4", ""},
-		{callQueryOpen, "select k, strftime('%f') as f from t4", ""},
+		{callQuery, "select strftime(s) from t4 order by k", ""},
+		{callBeside, "select strftime(at) from t4 order by k", ""},
+		{callQueryOpen, "select k, strftime('%f') as f from t4 order by k", ""},
 		{callExec, "update t4 set at = strftime('%f') where k = 2", ""},
 		{callCommit, "", "commit"},
 		{callExec, "update t4 set s = '%d'; select strftime(s) from t4", ""},
-		{callQuery, "select k, s from t4", `query: columns "k,s" of types "INT,TEXT", rows ["int64:1" "string:%d"] ["int64:2" "string:%d"]`},
+		{callQuery, "select k, s from t4 order by k", `query: columns "k,s" of types "INT,TEXT", rows ["int64:1" "string:%d"] ["int64:2" "string:%d"]`},
 	},
 	// randomblob, whose bytes both sides take from one stream, a pure function of the length of the
 	// blob, in every place of a statement, the lengths of NULL and below 1, which s4ql fails where
@@ -5463,15 +5374,15 @@ var sequences = map[string][]step{
 		{callExec, "insert into t5 (k, n) values (3, 16)", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select randomblob(16) as b, 'm_' || lower(hex(randomblob(16))) as id", ""},
 		{callExec, "update t5 set b = randomblob(n), h = 'm_' || lower(hex(randomblob(16))) where n is not null", "exec: 2 affected, last insert id 0"},
-		{callQuery, "select k, hex(b) from t5 where b = randomblob(n)", ""},
+		{callQuery, "select k, hex(b) from t5 where b = randomblob(n) order by k", ""},
 		{callQueryRow, "select k from t5 where k = 1 and b = randomblob(4)", `query row: row ["int64:1"]`},
 		{callQueryArgument, "select hex(randomblob(?)) as x", ""},
-		{callPrepareQuery, "select hex(randomblob(k)) as x, k from t5 order by x desc", ""},
+		{callPrepareQuery, "select hex(randomblob(k)) as x, k from t5 order by x desc, k", ""},
 		{callPrepareExecRuns, "update t5 set b = randomblob(? + 1) where k = 1", ""},
 		{callExecArgument, "update t5 set b = randomblob(?) where k = 3", "exec with an argument: 1 affected, last insert id 0"},
 		{callExec, "insert into t5 (k, n) values (1, 0) on conflict (k) do update set b = randomblob(excluded.n + 2) where b <> randomblob(4)", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select k from t5 where k = (select k from t5 where b = randomblob(2))", `query: columns "k" of types "INT", rows ["int64:1"]`},
-		{callQuery, "select k from t5 where exists (select k from t5 where b = randomblob(1))", ""},
+		{callQuery, "select k from t5 where exists (select k from t5 where b = randomblob(1)) order by k", ""},
 		{callQuery, "select k, randomblob(n) from t5 order by k", ""},
 		{callExec, "update t5 set b = randomblob(n - 4)", ""},
 		{callQuery, "select randomblob(0)", "query: query failed with s4ql: not supported: length of randomblob below 1 (at offset 18)"},
@@ -5481,11 +5392,11 @@ var sequences = map[string][]step{
 		{callExec, "insert into t5 (k, b) values (4, randomblob(4))", "exec: 1 affected, last insert id 0"},
 		{callBegin, "", "begin"},
 		{callExec, "update t5 set b = randomblob(8) where k = 2", "exec: 1 affected, last insert id 0"},
-		{callBeside, "select hex(b) from t5", ""},
-		{callQueryOpen, "select k, randomblob(4) as r from t5", ""},
+		{callBeside, "select hex(b) from t5 order by k", ""},
+		{callQueryOpen, "select k, randomblob(4) as r from t5 order by k", ""},
 		{callExec, "delete from t5 where b = randomblob(8)", ""},
 		{callCommit, "", "commit"},
-		{callQuery, "select k, hex(b), h from t5", ""},
+		{callQuery, "select k, hex(b), h from t5 order by k", ""},
 	},
 	// Expressions and aliases in the select list, which [pair.checkListed] judges.
 	"the select list": {
@@ -5497,10 +5408,10 @@ var sequences = map[string][]step{
 		{callQueryRow, "select 1, k as key from t3 order by key limit 1", `query row: row ["int64:1" "int64:1"]`},
 		{callQuery, "select k, 6 / (k - 2) from t3 order by k", `query: rows failed with s4ql: division by zero in / (at offset 10)`},
 		{callQuery, "select n + 1 as m from t3 where m > 1", `query: query failed with s4ql: not supported: alias in WHERE (at offset 32)`},
-		{callExec, "select k + 1 from t3", `exec: 1 affected, last insert id 0`},
+		{callExec, "select k + 1 from t3 order by k", `exec: 1 affected, last insert id 0`},
 		// A scalar subquery whose WHERE fails at a row, before any row of the select, where SQLite gives
 		// NULL for the division and so no row of the subquery.
-		{callQuery, "select k + 1 as m from t3 where n = (select n from t3 where 10 / (k - 1) = 1)", `query: query failed with s4ql: division by zero in / (at offset 60)`},
+		{callQuery, "select k + 1 as m from t3 where n = (select n from t3 where 10 / (k - 1) = 1) order by k", `query: query failed with s4ql: division by zero in / (at offset 60)`},
 	},
 	// A write with EXISTS that fails with SQLite's NOT NULL error runs in SQLite too, so that the count
 	// of changes after it, which the create index gives, is 0 on both sides, and not the insert's.
@@ -5564,8 +5475,8 @@ var sequences = map[string][]step{
 		{callExec, "create table t3 (k int primary key, n int, s text) strict, without rowid", `exec: 1 affected, last insert id 0`},
 		{callExec, "insert into t3 values (1, 10, 'a')", `exec: 1 affected, last insert id 0`},
 		{callExec, "insert into t3 values (2, null, null)", `exec: 1 affected, last insert id 0`},
-		{callQuery, "select k, n = 10, n < 5, s is null, s is not null as filled, exists (select * from migrations where version > '1') as e from t3", `query: columns "k,n = 10,n < 5,s is null,filled,e" of types "INT,,,,,", rows ["int64:1" "int64:1" "int64:0" "int64:0" "int64:1" "int64:0"] ["int64:2" "<nil>:<nil>" "<nil>:<nil>" "int64:1" "int64:0" "int64:0"]`},
-		{callQueryArgument, "select k from t3 where exists (select * from t3 where n > ?) and k < 3", `query with an argument: columns "k" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQuery, "select k, n = 10, n < 5, s is null, s is not null as filled, exists (select * from migrations where version > '1') as e from t3 order by k", `query: columns "k,n = 10,n < 5,s is null,filled,e" of types "INT,,,,,", rows ["int64:1" "int64:1" "int64:0" "int64:0" "int64:1" "int64:0"] ["int64:2" "<nil>:<nil>" "<nil>:<nil>" "int64:1" "int64:0" "int64:0"]`},
+		{callQueryArgument, "select k from t3 where exists (select * from t3 where n > ?) and k < 3 order by k", `query with an argument: columns "k" of types "INT", rows ["int64:1"] ["int64:2"]`},
 		{callPrepareExecRuns, "update t3 set n = n + 1 where exists (select * from t3 where k = ?)", `prepare, exec several times: 2 affected, last insert id 0; then: 2 affected, last insert id 0; then: 2 affected, last insert id 0`},
 		{callPrepareQuery, "select 1 = 1, null is null, 2 >= 1, exists (select k from t3 where n / (n - n) > 1)", `prepare, query: query failed with s4ql: division by zero in / (at offset 67)`},
 		{callExec, "delete from t3 where k = 2 and exists (select * from t3 where n is null)", `exec: 1 affected, last insert id 0`},
@@ -5590,9 +5501,9 @@ var sequences = map[string][]step{
 		{callExec, "insert into t2 values (2, 'b', null, 1e308)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t2 values (3, 'c', 9223372036854775807, -2.5)", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select * from t2 where v2 = s2", "query: query failed with s4ql: not supported: the column t2.s2 of type TEXT compared with the column t2.v2 of type INT"},
-		{callQueryRow, "select v2 from t2 where v2 = i2", `query row: row ["int64:1"]`},
-		{callPrepareQuery, "select v2 from t2 where v2 + 1 = 2", `prepare, query: columns "v2" of types "INT", rows ["int64:1"]`},
-		{callQuery, "select v2 from t2 where v2 / (v2 - v2) = 1", "query: rows failed with s4ql: division by zero in / (at offset 24)"},
+		{callQueryRow, "select v2 from t2 where v2 = i2 order by v2", `query row: row ["int64:1"]`},
+		{callPrepareQuery, "select v2 from t2 where v2 + 1 = 2 order by v2", `prepare, query: columns "v2" of types "INT", rows ["int64:1"]`},
+		{callQuery, "select v2 from t2 where v2 / (v2 - v2) = 1 order by v2", "query: rows failed with s4ql: division by zero in / (at offset 24)"},
 		{callQuery, "select v2 from t2 where v2 = (select v2 from t2 where i2 * 2 = 2)",
 			// The subquery reads up to its first row, in the direction that the engine draws, and the
 			// row of the largest integer fails before the row of 1 where it comes first.
@@ -5609,12 +5520,12 @@ var sequences = map[string][]step{
 		{callExec, "update t2 set i2 = i2 + 1", "exec: exec failed with s4ql: integer overflow in + (at offset 19)"},
 		{callExec, "update t2 set r2 = r2 * 10", "exec: exec failed with s4ql: real result that is not finite in * (at offset 19)"},
 		{callExec, "delete from t2 where 10 / (v2 - 3) < 0", "exec: exec failed with s4ql: division by zero in / (at offset 21)"},
-		{callQuery, "select * from t2", `query: columns "v2,s2,i2,r2" of types "INT,TEXT,INT,REAL", rows ["int64:1" "string:a" "int64:1" "float64:0.5"] ["int64:2" "string:b" "<nil>:<nil>" "float64:1e+308"] ["int64:3" "string:c" "int64:9223372036854775807" "float64:-2.5"]`},
+		{callQuery, "select * from t2 order by v2", `query: columns "v2,s2,i2,r2" of types "INT,TEXT,INT,REAL", rows ["int64:1" "string:a" "int64:1" "float64:0.5"] ["int64:2" "string:b" "<nil>:<nil>" "float64:1e+308"] ["int64:3" "string:c" "int64:9223372036854775807" "float64:-2.5"]`},
 		{callCommit, "", "commit"},
 		{callExec, "update t2 set i2 = v2 * 2, v2 = v2 + 10 where v2 < 3", "exec: 2 affected, last insert id 0"},
 		{callPrepareExecRuns, "update t2 set i2 = i2 + 4611686018427387904 * ? where v2 = 11", "prepare, exec several times: 1 affected, last insert id 0; then: exec failed with s4ql: integer overflow in * (at offset 24); then: exec failed with s4ql: integer overflow in + (at offset 19)"},
 		{callExec, "delete from t2 where -i2 < -100", "exec: 2 affected, last insert id 0"},
-		{callQuery, "select * from t2", `query: columns "v2,s2,i2,r2" of types "INT,TEXT,INT,REAL", rows ["int64:12" "string:b" "int64:4" "float64:1e+308"]`},
+		{callQuery, "select * from t2 order by v2", `query: columns "v2,s2,i2,r2" of types "INT,TEXT,INT,REAL", rows ["int64:12" "string:b" "int64:4" "float64:1e+308"]`},
 		{callExec, "drop table t2", "exec: 2 affected, last insert id 0"},
 	},
 	// Text in expressions: what s4ql computes is SQLite's, and its refusals of types are those of its
@@ -5624,18 +5535,18 @@ var sequences = map[string][]step{
 		{callExec, "insert into t3 values ('m_00ff', 'A', x'00ff', 1)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t3 values ('b', 'Bc', x'', 2)", "exec: 1 affected, last insert id 0"},
 		{callPrepareExec, "update t3 set w3 = 'a' where lower(w3) = 'a'", "prepare, exec: 1 affected, last insert id 0"},
-		{callPrepareQuery, "select v3 from t3 where v3 = 'm_' || lower(hex(b3))", `prepare, query: columns "v3" of types "TEXT", rows ["string:m_00ff"]`},
-		{callQueryRow, "select v3 from t3 where lower(w3) || v3 = 'bcb'", `query row: row ["string:b"]`},
-		{callQuery, "select v3 from t3 where hex(b3) = ''", `query: columns "v3" of types "TEXT", rows ["string:b"]`},
+		{callPrepareQuery, "select v3 from t3 where v3 = 'm_' || lower(hex(b3)) order by v3", `prepare, query: columns "v3" of types "TEXT", rows ["string:m_00ff"]`},
+		{callQueryRow, "select v3 from t3 where lower(w3) || v3 = 'bcb' order by v3", `query row: row ["string:b"]`},
+		{callQuery, "select v3 from t3 where hex(b3) = '' order by v3", `query: columns "v3" of types "TEXT", rows ["string:b"]`},
 		{callExecArgument, "update t3 set w3 = lower(w3) || 'x' where n3 = ?", "exec with an argument: 1 affected, last insert id 0"},
 		{callQuery, "select v3 from t3 where n3 = lower(w3)", "query: query failed with s4ql: not supported: an expression of type text compared with the column t3.n3 of type INT"},
 		{callExec, "update t3 set w3 = n3 || 'a'", "exec: exec failed with s4ql: not supported: column of type INT in a concatenation (at offset 19)"},
 		{callPrepareExec, "update t3 set b3 = hex(b3)", "prepare, exec: exec failed with s4ql: not supported: an expression of type text for the column t3.b3 of type BLOB"},
 		{callBegin, "", "begin"},
 		{callExec, "update t3 set v3 = 'm_' || lower(hex(b3)) || v3 returning v3", ""},
-		{callQuery, "select * from t3 where lower(w3) = 'ax'", ""},
+		{callQuery, "select * from t3 where lower(w3) = 'ax' order by v3", ""},
 		{callRollback, "", "rollback"},
-		{callQuery, "select * from t3", ""},
+		{callQuery, "select * from t3 order by v1", ""},
 		// SQLite walks on after a missing name inside a call, and a later one replaces it.
 		{callExec, `update t3 set w3 = lower("nosuch") || "nosuch2"`, ""},
 		{callExec, `update t3 set w3 = lower(nosuch) || "nosuch2"`, ""},
@@ -5644,9 +5555,9 @@ var sequences = map[string][]step{
 	},
 	"the example of slice 1": {
 		{callExec, t1, "exec: 0 affected, last insert id 0"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows `},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows `},
 		{callExec, "insert into t1 (v1) values (1)", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"]`},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"]`},
 		{callExec, "drop table t1", "exec: 1 affected, last insert id 0"},
 	},
 	"several rows, through each call": {
@@ -5655,12 +5566,12 @@ var sequences = map[string][]step{
 		{callPrepareExec, "insert into t1 (v1) values (-9223372036854775808)", "prepare, exec: 1 affected, last insert id 0"},
 		{callQuery, "insert into t1 (v1) values (9223372036854775807)", "query"},
 		{callQueryRow, "insert into t1 (v1) values (0)", "query row: scan failed with no rows"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:-9223372036854775808"] ["int64:0"] ["int64:3"] ["int64:9223372036854775807"]`},
-		{callPrepareQuery, "select * from t1", `prepare, query: columns "v1" of types "INT", rows ["int64:-9223372036854775808"] ["int64:0"] ["int64:3"] ["int64:9223372036854775807"]`},
-		{callQueryRow, "select * from t1", oneOf(`query row: row ["int64:-9223372036854775808"]`, `query row: row ["int64:0"]`, `query row: row ["int64:3"]`, `query row: row ["int64:9223372036854775807"]`)},
-		{callExec, "select * from t1", "exec: 1 affected, last insert id 0"},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:-9223372036854775808"] ["int64:0"] ["int64:3"] ["int64:9223372036854775807"]`},
+		{callPrepareQuery, "select * from t1 order by v1", `prepare, query: columns "v1" of types "INT", rows ["int64:-9223372036854775808"] ["int64:0"] ["int64:3"] ["int64:9223372036854775807"]`},
+		{callQueryRow, "select * from t1 order by v1", `query row: row ["int64:-9223372036854775808"]`},
+		{callExec, "select * from t1 order by v1", "exec: 1 affected, last insert id 0"},
 		{callPrepareQuery, "drop table t1", "prepare, query"},
-		{callQueryRow, "select * from t1", "query row: scan failed with 1/1: no such table: t1"},
+		{callQueryRow, "select * from t1 order by v1", "query row: scan failed with 1/1: no such table: t1"},
 	},
 	"the count of changes, which a statement that sets none leaves": {
 		{callExec, t1, "exec: 0 affected, last insert id 0"},
@@ -5675,7 +5586,7 @@ var sequences = map[string][]step{
 		{callExec, "drop table t2", "exec: 1 affected, last insert id 0"},
 	},
 	"the errors of slice 1, through Exec and Query": {
-		{callQuery, "select * from t1", "query: query failed with 1/1: no such table: t1"},
+		{callQuery, "select * from t1 order by v1", "query: query failed with 1/1: no such table: t1"},
 		{callExec, "insert into t1 (v1) values (1)", "exec: exec failed with 1/1: no such table: t1"},
 		{callExec, "drop table t1", "exec: exec failed with 1/1: no such table: t1"},
 		{callExec, t1, "exec: 0 affected, last insert id 0"},
@@ -5690,7 +5601,7 @@ var sequences = map[string][]step{
 	},
 	"the errors of slice 1, through Prepare": {
 		// SQLite gives these errors when it prepares the text, and s4ql when the statement runs.
-		{callPrepareQuery, "select * from t1", "prepare, query: query failed with 1/1: no such table: t1"},
+		{callPrepareQuery, "select * from t1 order by v1", "prepare, query: query failed with 1/1: no such table: t1"},
 		{callPrepareExec, "insert into t1 (v1) values (1)", "prepare, exec: exec failed with 1/1: no such table: t1"},
 		{callPrepareExec, "drop table t1", "prepare, exec: exec failed with 1/1: no such table: t1"},
 		{callPrepareExec, t1, "prepare, exec: 0 affected, last insert id 0"},
@@ -5711,17 +5622,17 @@ var sequences = map[string][]step{
 	"names in quotes and in other cases": {
 		{callExec, `create table "Foo bar" ("Bar""x" int primary key) strict, without rowid`, "exec: 0 affected, last insert id 0"},
 		{callExec, `insert into "foo BAR" ("bar""X") values (7)`, "exec: 1 affected, last insert id 0"},
-		{callQuery, `select * from "FOO BAR"`, `query: columns "Bar\"x" of types "INT", rows ["int64:7"]`},
+		{callQuery, `select * from "FOO BAR" order by 1`, `query: columns "Bar\"x" of types "INT", rows ["int64:7"]`},
 		{callExec, `insert into "Foo bar" ("Bar""x") values (7)`, `exec: exec failed with 19/1555: UNIQUE constraint failed: Foo bar.Bar"x`},
 		{callExec, "create table Été (abort int primary key) strict, without rowid", "exec: 0 affected, last insert id 0"},
-		{callQuery, "select * from Été", `query: columns "abort" of types "INT", rows `},
+		{callQuery, "select * from Été order by abort", `query: columns "abort" of types "INT", rows `},
 		{callExec, "select * from été", "exec: exec failed with 1/1: no such table: été"},
 	},
 	"statements and texts that are not supported": {
 		{callExec, t1, "exec: 0 affected, last insert id 0"},
 		{callExec, "insert or ignore into t1 (v1) values (1)", ""},
 		{callExec, "insert into t1 (v1) values (9223372036854775808)", ""},
-		{callQuery, "select v1 from t1", ""},
+		{callQuery, "select v1 from t1 order by v1", ""},
 		{callExec, "insert into t1 (v1) values (?)", "exec: exec failed with s4ql: wrong number of arguments: 0 for a statement with 1 parameter"},
 		{callExec, "begin", ""},
 		{callQuery, "select * from t1; select * from t1", ""},
@@ -5739,7 +5650,7 @@ var sequences = map[string][]step{
 		{callExecArgument, "insert into t1 (v1) values (:v), (@v)", "exec with an argument: exec failed with s4ql: not supported: parameters of two kinds, :v and @v (at offset 34)"},
 		{callExecArgument, "insert into t1 (v1) values (+?)", "exec with an argument: exec failed with s4ql: not supported: + sign (at offset 28)"},
 		{callBegin, "", "begin"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows `},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows `},
 	},
 	"texts with an argument, each of which is judged before the argument": {
 		// The spec: "Errors match SQLite's [...] for text that is a syntax error in SQLite, also when it
@@ -5762,12 +5673,12 @@ var sequences = map[string][]step{
 		{callExecArgument, "insert into t9 (v1) values (1)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		// SQLite gives `table t1 already exists`, and s4ql what SQLite gives on an empty database.
 		{callExecArgument, "create table t1 (v1 int primary key) strict without rowid", `exec with an argument: exec failed with 1/1: near "without": syntax error`},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows `},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows `},
 		// A statement with a parameter runs with the argument.
 		{callExecArgument, "insert into t1 (v1) values (?)", "exec with an argument: 1 affected, last insert id 0"},
 		{callExecArgument, "insert into T1 (V1) values ( ? );", "exec with an argument: exec failed with 19/1555: UNIQUE constraint failed: t1.v1"},
 		{callExec, "insert into t1 (v1) values (?)", "exec: exec failed with s4ql: wrong number of arguments: 0 for a statement with 1 parameter"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"]`},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"]`},
 	},
 	"selects with WHERE": {
 		{callExec, "select * from t1 where v1 = 1", "exec: exec failed with 1/1: no such table: t1"},
@@ -5775,24 +5686,24 @@ var sequences = map[string][]step{
 		{callExec, "insert into t1 values (1, 'a')", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t1 values (2, null)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t1 values (3, 'c')", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from t1 where v1 >= 2 and v1 < 10 and v2 is not null", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:3" "string:c"]`},
+		{callQuery, "select * from t1 where v1 >= 2 and v1 < 10 and v2 is not null order by v1", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:3" "string:c"]`},
 		{callQueryArgument, "select v2 from t1 where v1 = ?", `query with an argument: columns "v2" of types "TEXT", rows ["string:a"]`},
-		{callPrepareQuery, "select v1 from t1 where v2 is null", `prepare, query: columns "v1" of types "INT", rows ["int64:2"]`},
-		{callQueryArgument, "select v1 from t1 where v1 > ? and v2 != 'c'", `query with an argument: columns "v1" of types "INT", rows `},
-		{callQuery, "select v1 from t1 where v2 = null", `query: columns "v1" of types "INT", rows `},
+		{callPrepareQuery, "select v1 from t1 where v2 is null order by v1", `prepare, query: columns "v1" of types "INT", rows ["int64:2"]`},
+		{callQueryArgument, "select v1 from t1 where v1 > ? and v2 != 'c' order by v1", `query with an argument: columns "v1" of types "INT", rows `},
+		{callQuery, "select v1 from t1 where v2 = null order by v1", `query: columns "v1" of types "INT", rows `},
 		{callQuery, "select v1 from t1 where x is null and y = 1", "query: query failed with 1/1: no such column: x"},
 		{callQuery, "select v1 from t1 where x is null and y is null", "query: query failed with 1/1: no such column: y"},
 		{callQuery, "select x from t1 where y = 1", "query: query failed with 1/1: no such column: x"},
 		// s4ql's rule for a value of another type than its column, in the order of the text.
 		{callQuery, "select * from t1 where v2 is null and v1 = '1' and v2 = 2", "query: query failed with s4ql: not supported: a string literal compared with the column t1.v1 of type INT"},
 		{callQueryArgument, "select * from t1 where v2 = ?", "query with an argument: query failed with s4ql: not supported: argument 1, which is an integer, compared with the column t1.v2 of type TEXT"},
-		{callPrepareQuery, "select * from t1 where v1 = 1 or v1 = 2", `prepare, query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"] ["int64:2" "<nil>:<nil>"]`},
+		{callPrepareQuery, "select * from t1 where v1 = 1 or v1 = 2 order by v1", `prepare, query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"] ["int64:2" "<nil>:<nil>"]`},
 		{callPrepareQuery, "select * from t1 where not v1 = 1", "prepare, query: prepare failed with s4ql: not supported: NOT operator (at offset 23)"},
 		{callBegin, "", "begin"},
 		{callExec, "insert into t1 values (4, 'd')", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select v1 from t1 where v1 > 2", `query: columns "v1" of types "INT", rows ["int64:3"] ["int64:4"]`},
+		{callQuery, "select v1 from t1 where v1 > 2 order by v1", `query: columns "v1" of types "INT", rows ["int64:3"] ["int64:4"]`},
 		{callRollback, "", "rollback"},
-		{callQuery, "select v1 from t1 where v1 > 2", `query: columns "v1" of types "INT", rows ["int64:3"]`},
+		{callQuery, "select v1 from t1 where v1 > 2 order by v1", `query: columns "v1" of types "INT", rows ["int64:3"]`},
 	},
 	"selects with ORDER BY and LIMIT, with ties, through each call, in transactions, and with rows left open": {
 		// The outcomes hold the rows of a query in the order of their texts, so "" leaves their order to
@@ -5805,15 +5716,15 @@ var sequences = map[string][]step{
 		{callExec, "insert into t4 values (4, 'b', 2.5, null)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t4 values (5, null, 0.5, 1)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t4 values (6, 'a', -0.0, 1)", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from t4 order by v2, v3 desc", ""},
+		{callQuery, "select * from t4 order by v2, v3 desc, v1", ""},
 		{callQuery, "select v1, v2 from t4 order by v4 desc, v1", ""},
 		{callQuery, "select v1 from t4 order by v2, v1 limit 3", ""},
 		{callQuery, "select v1 from t4 limit 2", ""},
 		{callQuery, "select v1 from t4 order by v1 desc limit 0", `query: columns "v1" of types "INT", rows `},
-		{callQueryRow, "select v1 from t4 order by v3 desc", `query row: row ["int64:4"]`},
+		{callQueryRow, "select v1 from t4 order by v3 desc, v1", `query row: row ["int64:4"]`},
 		{callQueryRow, "select v2 from t4 order by v2 desc, v1 limit 1", `query row: row ["string:b"]`},
 		{callQueryRow, "select v1 from t4 order by v4, v1 limit 0", "query row: scan failed with no rows"},
-		{callQueryRow, "select v1 from t4 order by v2", ""},
+		{callQueryRow, "select v1 from t4 order by v2, v1", ""},
 		{callQueryArgument, "select v1 from t4 order by v3, v1 limit ?", `query with an argument: columns "v1" of types "INT", rows ["int64:6"]`},
 		{callPrepareQuery, "select v1 from t4 where v4 is not null order by v4, v1 desc limit 100", ""},
 		{callExecArgument, "select v1 from t4 limit ?", ""},
@@ -5840,19 +5751,19 @@ var sequences = map[string][]step{
 		// The runs have the arguments 1, 2, and 1.
 		{callPrepareExecRuns, "insert into t1 (v1) values (?)", "prepare, exec several times: 1 affected, last insert id 0; then: 1 affected, last insert id 0; then: exec failed with 19/1555: UNIQUE constraint failed: t1.v1"},
 		{callQueryArgument, "insert into T1 (V1) values ( ? )", "query with an argument: query failed with 19/1555: UNIQUE constraint failed: t1.v1"},
-		{callQueryArgument, "select * from t1", "query with an argument: query failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
+		{callQueryArgument, "select * from t1 order by v1", "query with an argument: query failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		{callPrepareExecRuns, "insert into t1 (v1) values (3)", "prepare, exec several times: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters; then: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		// SQLite gives the error when it prepares the text, and s4ql in each run of the statement.
 		{callPrepareExecRuns, "insert into t9 (v1) values (?)", "prepare, exec several times: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9; then: exec failed with 1/1: no such table: t9"},
 		{callPrepareExecRuns, "insert into t1 (v1) values (?1)", "prepare, exec several times: exec failed with 19/1555: UNIQUE constraint failed: t1.v1; then: exec failed with 19/1555: UNIQUE constraint failed: t1.v1; then: exec failed with 19/1555: UNIQUE constraint failed: t1.v1"},
 		{callPrepareExecRuns, "insert into t1 (v1) values (? ?)", `prepare, exec several times: prepare failed with 1/1: near "?": syntax error`},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 	},
 	"a semicolon and a comment after the statement": {
 		{callExec, t1 + "; -- c", "exec: 0 affected, last insert id 0"},
 		{callExec, "insert into t1 (v1) values (1);;", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t1 (v1) values (2); /* c */", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from t1 ; -- c", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQuery, "select * from t1 order by v1 ; -- c", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 	},
 	"a write transaction that commits, with arguments and prepared statements": {
 		{callExec, t1, "exec: 0 affected, last insert id 0"},
@@ -5861,17 +5772,17 @@ var sequences = map[string][]step{
 		{callExec, "insert into t1 (v1) values (1)", "exec: 1 affected, last insert id 0"},
 		{callExecArgument, "insert into t1 (v1) values (?)", "exec with an argument: exec failed with 19/1555: UNIQUE constraint failed: t1.v1"},
 		{callPrepareExecRuns, "insert into t1 (v1) values (?)", "prepare, exec several times: exec failed with 19/1555: UNIQUE constraint failed: t1.v1; then: 1 affected, last insert id 0; then: exec failed with 19/1555: UNIQUE constraint failed: t1.v1"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
-		{callQueryRow, "select * from t1", oneOf(`query row: row ["int64:1"]`, `query row: row ["int64:2"]`)},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQueryRow, "select * from t1 order by v1", `query row: row ["int64:1"]`},
 		{callExec, "create table t2 (v2 int primary key) strict, without rowid", "exec: 0 affected, last insert id 0"},
 		// Through the pool, mattn's Prepare outside the transaction does not find t2.
 		{callStmtExec, "insert into t2 (v2) values (5)", "prepare outside, exec in the transaction: 1 affected, last insert id 0"},
-		{callStmtQuery, "select * from t2", `prepare outside, query in the transaction: columns "v2" of types "INT", rows ["int64:5"]`},
+		{callStmtQuery, "select * from t2 order by v2", `prepare outside, query in the transaction: columns "v2" of types "INT", rows ["int64:5"]`},
 		{callStmtExec, "insert into t2 (v2) values (?)", "prepare outside, exec in the transaction: exec failed with s4ql: wrong number of arguments: 0 for a statement with 1 parameter"},
-		{callPrepareQuery, "select * from t2", `prepare, query: columns "v2" of types "INT", rows ["int64:5"]`},
+		{callPrepareQuery, "select * from t2 order by v2", `prepare, query: columns "v2" of types "INT", rows ["int64:5"]`},
 		{callCommit, "", "commit"},
-		{callQuery, "select * from t2", `query: columns "v2" of types "INT", rows ["int64:5"]`},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQuery, "select * from t2 order by v2", `query: columns "v2" of types "INT", rows ["int64:5"]`},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 	},
 	"a write transaction that rolls back, with create table and drop table": {
 		{callExec, t1, "exec: 0 affected, last insert id 0"},
@@ -5880,18 +5791,18 @@ var sequences = map[string][]step{
 		{callExec, "insert into t1 (v1) values (2)", "exec: 1 affected, last insert id 0"},
 		{callExec, "create table t2 (v2 int primary key) strict, without rowid", "exec: 1 affected, last insert id 0"},
 		{callExec, "drop table t1", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from t1", "query: query failed with 1/1: no such table: t1"},
+		{callQuery, "select * from t1 order by v1", "query: query failed with 1/1: no such table: t1"},
 		{callStmtExec, "insert into t1 (v1) values (3)", "prepare outside, exec in the transaction: exec failed with 1/1: no such table: t1"},
 		{callExec, "insert into t2 (v2) values (3)", "exec: 1 affected, last insert id 0"},
 		{callRollback, "", "rollback"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"]`},
-		{callQuery, "select * from t2", "query: query failed with 1/1: no such table: t2"},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"]`},
+		{callQuery, "select * from t2 order by v2", "query: query failed with 1/1: no such table: t2"},
 	},
 	"a read-only transaction": {
 		{callExec, t1, "exec: 0 affected, last insert id 0"},
 		{callExec, "insert into t1 (v1) values (1)", "exec: 1 affected, last insert id 0"},
 		{callBeginReadOnly, "", "begin read-only"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"]`},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"]`},
 		{callExec, "insert into t1 (v1) values (2)", "exec: exec failed with 8/8: attempt to write a readonly database"},
 		{callExec, "create table t2 (v2 int primary key) strict, without rowid", "exec: exec failed with 8/8: attempt to write a readonly database"},
 		{callExec, "drop table t1", "exec: exec failed with 8/8: attempt to write a readonly database"},
@@ -5899,12 +5810,12 @@ var sequences = map[string][]step{
 		{callExec, t1, "exec: exec failed with 1/1: table t1 already exists"},
 		{callExecArgument, "insert into t1 (v1) values (?)", "exec with an argument: exec failed with 8/8: attempt to write a readonly database"},
 		{callPrepareExecRuns, "insert into t1 (v1) values (?)", "prepare, exec several times: exec failed with 8/8: attempt to write a readonly database; then: exec failed with 8/8: attempt to write a readonly database; then: exec failed with 8/8: attempt to write a readonly database"},
-		{callStmtQuery, "select * from t1", `prepare outside, query in the transaction: columns "v1" of types "INT", rows ["int64:1"]`},
-		{callQueryRow, "select * from t1", `query row: row ["int64:1"]`},
+		{callStmtQuery, "select * from t1 order by v1", `prepare outside, query in the transaction: columns "v1" of types "INT", rows ["int64:1"]`},
+		{callQueryRow, "select * from t1 order by v1", `query row: row ["int64:1"]`},
 		{callCommit, "", "commit"},
 		{callExec, "insert into t1 (v1) values (2)", "exec: 1 affected, last insert id 0"},
 		{callBeginReadOnly, "Serializable", "begin read-only"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 		{callRollback, "", "rollback"},
 	},
 	"rows of a transaction left open": {
@@ -5912,30 +5823,30 @@ var sequences = map[string][]step{
 		{callExec, "insert into t1 (v1) values (1)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t1 (v1) values (2)", "exec: 1 affected, last insert id 0"},
 		{callBegin, "", "begin"},
-		{callQueryOpen, "select * from t1", `query, rows left open: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQueryOpen, "select * from t1 order by v1", `query, rows left open: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 		{callExec, "insert into t1 (v1) values (3)", "exec: exec failed with " + rowsOpen},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
-		{callQueryOpen, "select * from t1", ""},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQueryOpen, "select * from t1 order by v1", ""},
 		{callExec, "insert into t9 (v1) values (3)", "exec: exec failed with " + rowsOpen},
-		{callQueryOpen, "select * from t1", ""},
+		{callQueryOpen, "select * from t1 order by v1", ""},
 		{callPrepareExecRuns, "insert into t1 (v1) values (?)", "prepare, exec several times: exec failed with " + rowsOpen + "; then: exec failed with " + rowsOpen + "; then: exec failed with " + rowsOpen},
-		{callQueryOpen, "select * from t1", ""},
-		{callQueryRow, "select * from t1", "query row: scan failed with " + rowsOpen},
+		{callQueryOpen, "select * from t1 order by v1", ""},
+		{callQueryRow, "select * from t1 order by v1", "query row: scan failed with " + rowsOpen},
 		// The checks of the text and of the arguments come first.
-		{callQueryOpen, "select * from t1", ""},
+		{callQueryOpen, "select * from t1 order by v1", ""},
 		{callExec, "selec", `exec: exec failed with 1/1: near "selec": syntax error`},
-		{callQueryOpen, "select * from t1", ""},
+		{callQueryOpen, "select * from t1 order by v1", ""},
 		{callExecArgument, "insert into t1 (v1) values (1)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
-		{callQueryOpen, "select * from t1", ""},
+		{callQueryOpen, "select * from t1 order by v1", ""},
 		{callExec, "insert or ignore into t1 (v1) values (1)", ""},
-		{callQueryOpen, "select * from t1", ""},
+		{callQueryOpen, "select * from t1 order by v1", ""},
 		{callCommit, "", "commit"},
 		{callBeginReadOnly, "", "begin read-only"},
-		{callQueryOpen, "select * from t1", `query, rows left open: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQueryOpen, "select * from t1 order by v1", `query, rows left open: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 		{callExec, "insert into t1 (v1) values (3)", "exec: exec failed with " + rowsOpen},
-		{callQueryOpen, "select * from t1", ""},
+		{callQueryOpen, "select * from t1 order by v1", ""},
 		{callRollback, "", "rollback"},
-		{callQuery, "select * from t1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callQuery, "select * from t1 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 	},
 	"isolation levels, and a begin in a transaction": {
 		{callBegin, "Serializable", "begin"},
@@ -5951,19 +5862,19 @@ var sequences = map[string][]step{
 		// through the pool, the transaction commits first.
 		{callBegin, "", "begin: begin failed with " + txOpen},
 		{callBeginReadOnly, "Snapshot", "begin read-only: begin failed with s4ql: not supported: the isolation level Snapshot"},
-		{callQuery, "select * from t1", ""},
+		{callQuery, "select * from t1 order by v1", ""},
 		{callRollback, "", "rollback"},
 		{callRollback, "", "rollback"},
-		{callQuery, "select * from t1", ""},
+		{callQuery, "select * from t1 order by v1", ""},
 	},
 	"the example of slice 5, of several columns": {
 		{callExec, t3, "exec: 0 affected, last insert id 0"},
 		{callExec, "insert into t3 values (1, 'a', 1.5)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t3 (v3, v1, v2) values (2.5, 2, 'b')", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select v2, v1, v2 from t3", `query: columns "v2,v1,v2" of types "TEXT,INT,TEXT", rows ["string:a" "int64:1" "string:a"] ["string:b" "int64:2" "string:b"]`},
-		{callQuery, "select * from t3", `query: columns "v1,v2,v3" of types "INT,TEXT,REAL", rows ["int64:1" "string:a" "float64:1.5"] ["int64:2" "string:b" "float64:2.5"]`},
-		{callPrepareQuery, "select V3, \"V1\" from T3", `prepare, query: columns "v3,v1" of types "REAL,INT", rows ["float64:1.5" "int64:1"] ["float64:2.5" "int64:2"]`},
-		{callQueryRow, "select v2 from t3", oneOf(`query row: row ["string:a"]`, `query row: row ["string:b"]`)},
+		{callQuery, "select v2, v1, v2 from t3 order by v1", `query: columns "v2,v1,v2" of types "TEXT,INT,TEXT", rows ["string:a" "int64:1" "string:a"] ["string:b" "int64:2" "string:b"]`},
+		{callQuery, "select * from t3 order by v1", `query: columns "v1,v2,v3" of types "INT,TEXT,REAL", rows ["int64:1" "string:a" "float64:1.5"] ["int64:2" "string:b" "float64:2.5"]`},
+		{callPrepareQuery, "select V3, \"V1\" from T3 order by v1", `prepare, query: columns "v3,v1" of types "REAL,INT", rows ["float64:1.5" "int64:1"] ["float64:2.5" "int64:2"]`},
+		{callQueryRow, "select v2 from t3 order by v1", `query row: row ["string:a"]`},
 	},
 	"the errors of slice 5, through Exec, Query, and Prepare": {
 		{callExec, t3, "exec: 0 affected, last insert id 0"},
@@ -5974,7 +5885,7 @@ var sequences = map[string][]step{
 		{callQuery, "insert into t3 (v1, v2) values (2, 'b', 2.5)", "query: query failed with 1/1: 3 values for 2 columns"},
 		{callExec, "insert into t3 (v1, x) values (2)", "exec: exec failed with 1/1: table t3 has no column named x"},
 		{callExec, "insert into t3 (v1, v2) values (2, 'b')", "exec: exec failed with 19/1299: NOT NULL constraint failed: t3.v3"},
-		{callExec, "select * from t3", "exec: 0 affected, last insert id 0"},
+		{callExec, "select * from t3 order by v1", "exec: 0 affected, last insert id 0"},
 		{callQuery, "insert into t3 (v2, v3) values ('b', 2.5)", "query: query failed with 19/1299: NOT NULL constraint failed: t3.v1"},
 		{callExec, "insert into t3 values (1, 'b', 2.5)", "exec: exec failed with 19/1555: UNIQUE constraint failed: t3.v1"},
 		{callQuery, "select v1, x from t3", "query: query failed with 1/1: no such column: x"},
@@ -5987,8 +5898,8 @@ var sequences = map[string][]step{
 		{callExec, "insert into t3 (v3, v1, v2) values ('c', 'x', 'b')", "exec: exec failed with s4ql: not supported: a string literal for the column t3.v1 of type INT"},
 		// A column without a value comes first.
 		{callExec, "insert into t3 (v3, v2) values ('c', 2)", "exec: exec failed with 19/1299: NOT NULL constraint failed: t3.v1"},
-		{callQueryRow, `select V1 from t3`, `query row: row ["int64:1"]`},
-		{callQueryRow, `select V1, v3, v2 from t3`, `query row: row ["int64:1" "float64:1.5" "string:a"]`},
+		{callQueryRow, `select V1 from t3 order by v1`, `query row: row ["int64:1"]`},
+		{callQueryRow, `select V1, v3, v2 from t3 order by v1`, `query row: row ["int64:1" "float64:1.5" "string:a"]`},
 		// SQLite gives these errors when it prepares the text, and s4ql when the statement runs.
 		{callPrepareExec, "insert into t3 values (2, 'b')", "prepare, exec: exec failed with 1/1: table t3 has 3 columns but 2 values were supplied"},
 		{callPrepareExec, "insert into t3 (v1) values (2, 'b')", "prepare, exec: exec failed with 1/1: 2 values for 1 columns"},
@@ -5996,7 +5907,7 @@ var sequences = map[string][]step{
 		{callPrepareExec, "create table t4 (v int primary key, V text not null) strict, without rowid", "prepare, exec: exec failed with 1/1: duplicate column name: V"},
 		// This both sides give at the same step.
 		{callPrepareExec, "insert into t3 (v1) values (2)", "prepare, exec: exec failed with 19/1299: NOT NULL constraint failed: t3.v2"},
-		{callQuery, "select * from t3", `query: columns "v1,v2,v3" of types "INT,TEXT,REAL", rows ["int64:1" "string:a" "float64:1.5"]`},
+		{callQuery, "select * from t3 order by v1", `query: columns "v1,v2,v3" of types "INT,TEXT,REAL", rows ["int64:1" "string:a" "float64:1.5"]`},
 	},
 	"parameters numbered across the values of an insert of several columns": {
 		{callExec, "create table k (a text not null, b int primary key) strict, without rowid", "exec: 0 affected, last insert id 0"},
@@ -6004,7 +5915,7 @@ var sequences = map[string][]step{
 		{callPrepareExecRuns, "insert into k values ('y', ?)", "prepare, exec several times: exec failed with 19/1555: UNIQUE constraint failed: k.b; then: 1 affected, last insert id 0; then: exec failed with 19/1555: UNIQUE constraint failed: k.b"},
 		{callExecArgument, "insert into k (b, a) values (?, ?)", "exec with an argument: exec failed with s4ql: wrong number of arguments: 1 for a statement with 2 parameters"},
 		{callExecArgument, "insert into k (b, a) values (3, ?)", "exec with an argument: exec failed with s4ql: not supported: argument 1, which is an integer, for the column k.a of type TEXT"},
-		{callQuery, "select * from k", `query: columns "a,b" of types "TEXT,INT", rows ["string:x" "int64:1"] ["string:y" "int64:2"]`},
+		{callQuery, "select * from k order by b", `query: columns "a,b" of types "TEXT,INT", rows ["string:x" "int64:1"] ["string:y" "int64:2"]`},
 	},
 	"a transaction of several columns, with a failed insert that changes nothing": {
 		{callExec, t3, "exec: 0 affected, last insert id 0"},
@@ -6012,13 +5923,13 @@ var sequences = map[string][]step{
 		{callExec, "insert into t3 values (1, 'a', 1.5)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t3 (v1, v2) values (2, 'b')", "exec: exec failed with 19/1299: NOT NULL constraint failed: t3.v3"},
 		{callExec, "insert into t3 values (1, 'b', 2.5)", "exec: exec failed with 19/1555: UNIQUE constraint failed: t3.v1"},
-		{callQuery, "select v2 from t3", `query: columns "v2" of types "TEXT", rows ["string:a"]`},
+		{callQuery, "select v2 from t3 order by v1", `query: columns "v2" of types "TEXT", rows ["string:a"]`},
 		{callCommit, "", "commit"},
 		{callBeginReadOnly, "", "begin read-only"},
 		{callExec, "insert into t3 values (2, 'b')", "exec: exec failed with 1/1: table t3 has 3 columns but 2 values were supplied"},
 		{callExec, "insert into t3 (v1, v2) values (2, 'b')", "exec: exec failed with 8/8: attempt to write a readonly database"},
 		{callExec, "insert into t3 values (2, 'b', 'c')", "exec: exec failed with 8/8: attempt to write a readonly database"},
-		{callQuery, "select v3, v1 from t3", `query: columns "v3,v1" of types "REAL,INT", rows ["float64:1.5" "int64:1"]`},
+		{callQuery, "select v3, v1 from t3 order by v1", `query: columns "v3,v1" of types "REAL,INT", rows ["float64:1.5" "int64:1"]`},
 		{callRollback, "", "rollback"},
 	},
 	"a query beside the transaction": {
@@ -6027,12 +5938,12 @@ var sequences = map[string][]step{
 		{callBegin, "", "begin"},
 		{callExec, "insert into t1 (v1) values (2)", "exec: 1 affected, last insert id 0"},
 		// On a pinned connection in the transaction, and through the pool outside it.
-		{callBeside, "select * from t1", `query beside the transaction: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
+		{callBeside, "select * from t1 order by v1", `query beside the transaction: columns "v1" of types "INT", rows ["int64:1"] ["int64:2"]`},
 		{callBeside, "insert into t1 (v1) values (3)", "query beside the transaction"},
-		{callQueryOpen, "select * from t1", ""},
-		{callBeside, "select * from t1", ""},
+		{callQueryOpen, "select * from t1 order by v1", ""},
+		{callBeside, "select * from t1 order by v1", ""},
 		{callRollback, "", "rollback"},
-		{callBeside, "select * from t1", `query beside the transaction: columns "v1" of types "INT", rows ["int64:1"]`},
+		{callBeside, "select * from t1 order by v1", `query beside the transaction: columns "v1" of types "INT", rows ["int64:1"]`},
 	},
 	"a query beside a transaction that made its table anew, with a value of another type than the column outside it": {
 		{callExec, "create table T5 (v1 int primary key) strict, without rowid", "exec: 0 affected, last insert id 0"},
@@ -6057,32 +5968,32 @@ var sequences = map[string][]step{
 		{callPrepareExec, "create index i2 on t4 (v3 desc)", "prepare, exec: 1 affected, last insert id 0"},
 		{callQuery, "create index i3 on t4 (v4, v3 desc)", "query"},
 		// With =, with a range, and with IS NULL, on the column of each index.
-		{callQuery, "select v1 from t4 where v2 = 'a'", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
-		{callQueryRow, "select v1 from t4 where v2 = 'a'", oneOf(`query row: row ["int64:1"]`, `query row: row ["int64:3"]`)},
-		{callPrepareQuery, "select v1, v3 from t4 where v3 > 1.5 and v3 <= 3.5", `prepare, query: columns "v1,v3" of types "INT,REAL", rows ["int64:2" "float64:2.5"] ["int64:3" "float64:3.5"] ["int64:5" "float64:2.5"]`},
-		{callQuery, "select * from t4 where v2 is null", `query: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:4" "<nil>:<nil>" "float64:0.5" "<nil>:<nil>"]`},
-		{callQuery, "select v1 from t4 where v4 is null and v3 < 1.0", `query: columns "v1" of types "INT", rows ["int64:4"]`},
-		{callQueryArgument, "select v1, v3 from t4 where v4 = ? and v3 < 3.0", `query with an argument: columns "v1,v3" of types "INT,REAL", rows ["int64:1" "float64:1.5"] ["int64:5" "float64:2.5"]`},
-		{callQuery, "select v1 from t4 where v2 > 'a' and v2 <= 'c'", `query: columns "v1" of types "INT", rows ["int64:2"] ["int64:5"]`},
+		{callQuery, "select v1 from t4 where v2 = 'a' order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
+		{callQueryRow, "select v1 from t4 where v2 = 'a' order by v1", `query row: row ["int64:1"]`},
+		{callPrepareQuery, "select v1, v3 from t4 where v3 > 1.5 and v3 <= 3.5 order by v1", `prepare, query: columns "v1,v3" of types "INT,REAL", rows ["int64:2" "float64:2.5"] ["int64:3" "float64:3.5"] ["int64:5" "float64:2.5"]`},
+		{callQuery, "select * from t4 where v2 is null order by v1", `query: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:4" "<nil>:<nil>" "float64:0.5" "<nil>:<nil>"]`},
+		{callQuery, "select v1 from t4 where v4 is null and v3 < 1.0 order by v1", `query: columns "v1" of types "INT", rows ["int64:4"]`},
+		{callQueryArgument, "select v1, v3 from t4 where v4 = ? and v3 < 3.0 order by v1", `query with an argument: columns "v1,v3" of types "INT,REAL", rows ["int64:1" "float64:1.5"] ["int64:5" "float64:2.5"]`},
+		{callQuery, "select v1 from t4 where v2 > 'a' and v2 <= 'c' order by v1", `query: columns "v1" of types "INT", rows ["int64:2"] ["int64:5"]`},
 		// An update and a delete find their rows through an index, and change the columns of the
 		// indexes.
 		{callExec, "update t4 set v3 = 9.5 where v2 = 'a'", "exec: 2 affected, last insert id 0"},
-		{callQuery, "select v1 from t4 where v3 >= 9.5", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
+		{callQuery, "select v1 from t4 where v3 >= 9.5 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
 		{callExecArgument, "update t4 set v2 = 'd' where v4 = ?", "exec with an argument: 3 affected, last insert id 0"},
-		{callQuery, "select v1, v3 from t4 where v2 = 'd'", `query: columns "v1,v3" of types "INT,REAL", rows ["int64:1" "float64:9.5"] ["int64:3" "float64:9.5"] ["int64:5" "float64:2.5"]`},
+		{callQuery, "select v1, v3 from t4 where v2 = 'd' order by v1", `query: columns "v1,v3" of types "INT,REAL", rows ["int64:1" "float64:9.5"] ["int64:3" "float64:9.5"] ["int64:5" "float64:2.5"]`},
 		{callExec, "delete from t4 where v2 is null", "exec: 1 affected, last insert id 0"},
 		{callPrepareExec, "delete from t4 where v3 > 2.0 and v3 < 9.0", "prepare, exec: 2 affected, last insert id 0"},
-		{callQuery, "select * from t4", `query: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:1" "string:d" "float64:9.5" "int64:1"] ["int64:3" "string:d" "float64:9.5" "int64:1"]`},
+		{callQuery, "select * from t4 order by v1", `query: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:1" "string:d" "float64:9.5" "int64:1"] ["int64:3" "string:d" "float64:9.5" "int64:1"]`},
 		{callExec, "insert into t4 values (6, 'd', 9.5, 1)", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select v1 from t4 where v2 = 'd' and v3 = 9.5", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"] ["int64:6"]`},
+		{callQuery, "select v1 from t4 where v2 = 'd' and v3 = 9.5 order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"] ["int64:6"]`},
 		// The same selects without the indexes.
 		{callExec, "drop index i1", "exec: 1 affected, last insert id 0"},
 		{callPrepareExec, "drop index i3", "prepare, exec: 1 affected, last insert id 0"},
-		{callQuery, "select v1 from t4 where v2 = 'd'", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"] ["int64:6"]`},
-		{callQueryArgument, "select v1 from t4 where v4 = ?", `query with an argument: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"] ["int64:6"]`},
+		{callQuery, "select v1 from t4 where v2 = 'd' order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"] ["int64:6"]`},
+		{callQueryArgument, "select v1 from t4 where v4 = ? order by v1", `query with an argument: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"] ["int64:6"]`},
 		{callQuery, "drop index i2", "query"},
-		{callQuery, "select v1, v3 from t4 where v3 > 1.5", `query: columns "v1,v3" of types "INT,REAL", rows ["int64:1" "float64:9.5"] ["int64:3" "float64:9.5"] ["int64:6" "float64:9.5"]`},
-		{callQueryRow, "select v1 from t4 where v3 > 1.5", oneOf(`query row: row ["int64:1"]`, `query row: row ["int64:3"]`, `query row: row ["int64:6"]`)},
+		{callQuery, "select v1, v3 from t4 where v3 > 1.5 order by v1", `query: columns "v1,v3" of types "INT,REAL", rows ["int64:1" "float64:9.5"] ["int64:3" "float64:9.5"] ["int64:6" "float64:9.5"]`},
+		{callQueryRow, "select v1 from t4 where v3 > 1.5 order by v1", `query row: row ["int64:1"]`},
 	},
 	"the errors of slice 9, through Exec, Query, and Prepare": {
 		{callExec, "create index i1 on t4 (v2)", "exec: exec failed with 1/1: no such table: main.t4"},
@@ -6133,7 +6044,7 @@ var sequences = map[string][]step{
 		{callExec, "create table i1 (v1 int primary key, v2 text) strict, without rowid", "exec: 1 affected, last insert id 0"},
 		{callExec, "create index t4 on i1 (v2 desc, v1)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into i1 values (1, 'a')", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select * from i1 where v2 = 'a'", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"]`},
+		{callQuery, "select * from i1 where v2 = 'a' order by v1", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"]`},
 		{callPrepareExec, "drop index t4", "prepare, exec: 1 affected, last insert id 0"},
 	},
 	"indexes in transactions, with a roll back that undoes a create index and a drop index": {
@@ -6144,21 +6055,21 @@ var sequences = map[string][]step{
 		{callBegin, "", "begin"},
 		{callExec, "create index i2 on t4 (v3 desc, v4)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t4 values (3, 'a', 3.5, 1)", "exec: 1 affected, last insert id 0"},
-		{callQuery, "select v1 from t4 where v3 > 2.0", `query: columns "v1" of types "INT", rows ["int64:2"] ["int64:3"]`},
+		{callQuery, "select v1 from t4 where v3 > 2.0 order by v1", `query: columns "v1" of types "INT", rows ["int64:2"] ["int64:3"]`},
 		{callExec, "create index i2 on t4 (v2)", "exec: exec failed with 1/1: index i2 already exists"},
 		{callExec, "drop index i1", "exec: 1 affected, last insert id 0"},
 		{callExec, "drop index i1", "exec: exec failed with 1/1: no such index: i1"},
-		{callQuery, "select v1 from t4 where v2 = 'a'", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
+		{callQuery, "select v1 from t4 where v2 = 'a' order by v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
 		// On a pinned connection in the transaction, and through the pool outside it, where i1 is and
 		// the new row is not.
-		{callBeside, "select v1 from t4 where v2 = 'a'", `query beside the transaction: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
+		{callBeside, "select v1 from t4 where v2 = 'a' order by v1", `query beside the transaction: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
 		{callExec, "update t4 set v2 = 'c' where v3 > 2.0", "exec: 2 affected, last insert id 0"},
 		{callRollback, "", "rollback"},
 		// The roll back undid the create index, the drop index, and the rows.
 		{callExec, "drop index i2", "exec: exec failed with 1/1: no such index: i2"},
 		{callExec, "create index i1 on t4 (v2)", "exec: exec failed with 1/1: index i1 already exists"},
-		{callQuery, "select v1 from t4 where v2 = 'a'", `query: columns "v1" of types "INT", rows ["int64:1"]`},
-		{callQuery, "select v1 from t4 where v3 > 2.0", `query: columns "v1" of types "INT", rows ["int64:2"]`},
+		{callQuery, "select v1 from t4 where v2 = 'a' order by v1", `query: columns "v1" of types "INT", rows ["int64:1"]`},
+		{callQuery, "select v1 from t4 where v3 > 2.0 order by v1", `query: columns "v1" of types "INT", rows ["int64:2"]`},
 		{callBegin, "", "begin"},
 		// Through the pool, mattn's Prepare outside the transaction does not find i2 for the drop.
 		{callStmtExec, "create index i2 on t4 (v3 desc, v4)", "prepare outside, exec in the transaction: 2 affected, last insert id 0"},
@@ -6167,17 +6078,17 @@ var sequences = map[string][]step{
 		{callExec, "insert into t4 values (3, 'c', 3.5, 1)", "exec: 1 affected, last insert id 0"},
 		// Rows that are read through an index stay open, and s4ql refuses a drop index and a create
 		// index while they are, as it refuses every statement of the transaction.
-		{callQueryOpen, "select v1, v2 from t4 where v4 >= 1", `query, rows left open: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"] ["int64:2" "string:b"] ["int64:3" "string:c"]`},
+		{callQueryOpen, "select v1, v2 from t4 where v4 >= 1 order by v1", `query, rows left open: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"] ["int64:2" "string:b"] ["int64:3" "string:c"]`},
 		{callExec, "drop index i2", "exec: exec failed with " + rowsOpen},
-		{callQueryOpen, "select * from t4 where v2 > 'a'", `query, rows left open: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:2" "string:b" "float64:2.5" "int64:2"] ["int64:3" "string:c" "float64:3.5" "int64:1"]`},
+		{callQueryOpen, "select * from t4 where v2 > 'a' order by v1", `query, rows left open: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:2" "string:b" "float64:2.5" "int64:2"] ["int64:3" "string:c" "float64:3.5" "int64:1"]`},
 		{callExec, "create index i3 on t4 (v2)", "exec: exec failed with " + rowsOpen},
 		{callExecArgument, "delete from t4 where v4 = ?", "exec with an argument: 2 affected, last insert id 0"},
 		{callStmtExec, "drop index i1", "prepare outside, exec in the transaction: 2 affected, last insert id 0"},
-		{callStmtQuery, "select v1, v2 from t4 where v4 = 2", `prepare outside, query in the transaction: columns "v1,v2" of types "INT,TEXT", rows ["int64:2" "string:b"]`},
+		{callStmtQuery, "select v1, v2 from t4 where v4 = 2 order by v1", `prepare outside, query in the transaction: columns "v1,v2" of types "INT,TEXT", rows ["int64:2" "string:b"]`},
 		{callCommit, "", "commit"},
 		{callExec, "create index i2 on t4 (v2)", "exec: exec failed with 1/1: index i2 already exists"},
 		{callExec, "drop index i1", "exec: exec failed with 1/1: no such index: i1"},
-		{callQuery, "select * from t4 where v4 = 2", `query: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:2" "string:b" "float64:2.5" "int64:2"]`},
+		{callQuery, "select * from t4 where v4 = 2 order by v1", `query: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:2" "string:b" "float64:2.5" "int64:2"]`},
 		{callBeginReadOnly, "", "begin read-only"},
 		{callExec, "create index i3 on t4 (v2)", "exec: exec failed with 8/8: attempt to write a readonly database"},
 		{callExec, "drop index i2", "exec: exec failed with 8/8: attempt to write a readonly database"},
@@ -6185,14 +6096,14 @@ var sequences = map[string][]step{
 		{callExec, "create index i3 on t4 (x)", "exec: exec failed with 1/1: no such column: x"},
 		{callExec, "drop index i9", "exec: exec failed with 1/1: no such index: i9"},
 		{callPrepareExec, "drop index i2", "prepare, exec: exec failed with 8/8: attempt to write a readonly database"},
-		{callQuery, "select v1 from t4 where v4 > 1", `query: columns "v1" of types "INT", rows ["int64:2"]`},
+		{callQuery, "select v1 from t4 where v4 > 1 order by v1", `query: columns "v1" of types "INT", rows ["int64:2"]`},
 		{callCommit, "", "commit"},
 		{callBegin, "", "begin"},
 		{callExec, "drop table t4", "exec: 2 affected, last insert id 0"},
 		{callExec, "drop index i2", "exec: exec failed with 1/1: no such index: i2"},
 		{callRollback, "", "rollback"},
 		{callExec, "drop index i2", "exec: 2 affected, last insert id 0"},
-		{callQuery, "select * from t4", `query: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:2" "string:b" "float64:2.5" "int64:2"]`},
+		{callQuery, "select * from t4 order by v1", `query: columns "v1,v2,v3,v4" of types "INT,TEXT,REAL,INT", rows ["int64:2" "string:b" "float64:2.5" "int64:2"]`},
 	},
 	"returning on an insert, an update, and a delete, through each call": {
 		{callExec, t5, ""},
@@ -6222,13 +6133,13 @@ var sequences = map[string][]step{
 		{callQuery, "update t5 set v1 = 1 where v1 = 2 returning v1", "query: query failed with 19/1555: UNIQUE constraint failed: t5.v1"},
 		{callQuery, "update t5 set v3 = null returning v1", "query: query failed with 19/1299: NOT NULL constraint failed: t5.v3"},
 		{callQuery, "update t5 set v2 = 'q' where nope = 1 returning nope2", "query: query failed with 1/1: no such column: nope"},
-		{callQuery, "select * from t5", ""},
+		{callQuery, "select * from t5 order by v1", ""},
 		// A delete gives the values that the row had.
 		{callQuery, "delete from t5 where v2 = 'z' returning *", ""},
 		{callPrepareExecRuns, "delete from t5 where v1 = ? returning v1", "prepare, exec several times: 0 affected, last insert id 0; then: 1 affected, last insert id 0; then: 0 affected, last insert id 0"},
 		{callQuery, "delete from t5 where v1 = 1000 returning v1", `query: columns "v1" of types "INT", rows `},
 		{callQuery, "delete from t5 returning v1, v1", ""},
-		{callQuery, "select * from t5", `query: columns "v1,v2,v3,v4,v5" of types "INT,TEXT,REAL,BLOB,INTEGER", rows `},
+		{callQuery, "select * from t5 order by v1", `query: columns "v1,v2,v3,v4,v5" of types "INT,TEXT,REAL,BLOB,INTEGER", rows `},
 	},
 	"returning in transactions, with a commit, a roll back, and rows left open": {
 		{callExec, t5, ""},
@@ -6245,19 +6156,19 @@ var sequences = map[string][]step{
 		{callQueryOpen, "update t5 set v3 = 3.5 where v1 > 3 returning v1", `query, rows left open: columns "v1" of types "INT", rows ["int64:4"]`},
 		{callQuery, "delete from t5 where v1 = 1 returning v1", "query: query failed with " + rowsOpen},
 		{callRollback, "", "rollback"},
-		{callQuery, "select v1, v2 from t5", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"] ["int64:2" "string:b"] ["int64:3" "string:b"]`},
+		{callQuery, "select v1, v2 from t5 order by v1", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:a"] ["int64:2" "string:b"] ["int64:3" "string:b"]`},
 		{callBegin, "", "begin"},
 		{callStmtExec, "delete from t5 where v1 >= 2 returning v1", "prepare outside, exec in the transaction: 2 affected, last insert id 0"},
 		{callQuery, "update t5 set v2 = 'c' returning *", `query: columns "v1,v2,v3,v4,v5" of types "INT,TEXT,REAL,BLOB,INTEGER", rows ["int64:1" "string:c" "float64:0.5" "<nil>:<nil>" "<nil>:<nil>"]`},
-		{callBeside, "select v1 from t5", ""},
+		{callBeside, "select v1 from t5 order by v1", ""},
 		{callCommit, "", "commit"},
-		{callQuery, "select v1, v2 from t5", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:c"]`},
+		{callQuery, "select v1, v2 from t5 order by v1", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:c"]`},
 		{callBeginReadOnly, "", "begin read-only"},
 		{callQuery, "insert into t5 (v1) values (5) returning v1", "query: query failed with 8/8: attempt to write a readonly database"},
 		{callExec, "delete from t5 returning *", "exec: exec failed with 8/8: attempt to write a readonly database"},
 		{callQuery, "update t5 set v2 = 'q' returning nope", "query: query failed with 1/1: no such column: nope"},
 		{callRollback, "", "rollback"},
-		{callQuery, "select v1, v2 from t5", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:c"]`},
+		{callQuery, "select v1, v2 from t5 order by v1", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:1" "string:c"]`},
 	},
 }
 
@@ -6323,8 +6234,8 @@ func TestTypes(t *testing.T) {
 							step("insert into t (v) values (?)", callExecArgument, []any{es[1].arg})
 						}
 					}
-					step("select * from t", callQuery)
-					step("select * from p", callPrepareQuery)
+					step("select * from t order by v", callQuery)
+					step("select * from p order by v", callPrepareQuery)
 					is.Equal(t, "", p.compareTables())
 					p.restart(true)
 					is.Equal(t, "", p.compareTables())
@@ -6493,9 +6404,9 @@ func columnsSteps(t *testing.T, w *world, types []string, key int, nullable []in
 	}
 	step(src, callExec, args)
 	step(src, callPrepareExecRuns, runs...)
-	step("select * from t", callQuery)
-	step(fmt.Sprintf("select %v, %v, %v from T", spelled[n-1], created[0], created[n-1]), callPrepareQuery)
-	step(fmt.Sprintf("select %v from t", spelled[key]), callQueryRow)
+	step("select * from t order by "+spelled[key], callQuery)
+	step(fmt.Sprintf("select %v, %v, %v from T order by %v", spelled[n-1], created[0], created[n-1], created[key]), callPrepareQuery)
+	step(fmt.Sprintf("select %[1]v from t order by %[1]v", spelled[key]), callQueryRow)
 	step("select x from t", callQuery)
 	step("select x from t", callPrepareQuery)
 	step("insert into t values (1)", callExec)
@@ -6511,7 +6422,7 @@ func columnsSteps(t *testing.T, w *world, types []string, key int, nullable []in
 	src, _ = insert(all, 1, false)
 	step(src, callQuery)
 	nulls(20)
-	step("select * from t", callQuery)
+	step("select * from t order by v", callQuery)
 
 	// In a transaction, a statement that fails changes nothing, also with a roll back of
 	// the transaction after it.
@@ -6525,7 +6436,7 @@ func columnsSteps(t *testing.T, w *world, types []string, key int, nullable []in
 		step(src, callExec)
 		src, _ = insertNull(all, 60, n-1, -1, nil, false)
 		step(src, callExec)
-		step("select * from t", callQuery)
+		step("select * from t order by v", callQuery)
 		step("", end)
 	}
 	step("", callBeginReadOnly)
@@ -6549,7 +6460,7 @@ func columnsSteps(t *testing.T, w *world, types []string, key int, nullable []in
 	}), ", ")), callQuery)
 	// The table of the replay takes NULL where the table did, and nowhere else.
 	nulls(120)
-	step("select * from t", callQuery)
+	step("select * from t order by v", callQuery)
 	is.Equal(t, "", p.compareTables())
 	p.close()
 }
@@ -6700,11 +6611,11 @@ func TestPair_staleCounts(t *testing.T) {
 			"create index i on l (v)",
 			"create unique index j on l (k, v)",
 			"create index if not exists i on l (v)",
-			"select k from l",
+			"select k from l order by k",
 			"select k from l where k = 99",
 			"select count(*) from l",
-			"with c as (select k from l) select k from c",
-			"select k from l union all select k from n",
+			"with c as (select k from l) select k from c order by k",
+			"select k from l union all select k from n order by 1",
 			"drop index i",
 			"drop index if exists i",
 			"drop table n",
@@ -6730,6 +6641,8 @@ func TestSequences(t *testing.T) {
 					// Through the pool, the count of changes is that of whichever connection database/sql
 					// takes, so the outcomes written down hold on a pinned connection. A new line separates
 					// the outcomes of [oneOf], and an outcome whose text held one would match none of them.
+					st, _ := stmt.Check(s.src)
+					got = returnedDrawn(st, got)
 					if wants := strings.Split(s.want, "\n"); s.want != "" && pinned && !slices.Contains(wants, got.String()) {
 						t.Fatalf("%q gives\n%v\nand the test expects\n%v", s.src, got, strings.Join(wants, "\nor\n"))
 					}
@@ -6772,9 +6685,9 @@ func TestPair(t *testing.T) {
 			is.Equal(t, "", failure, src)
 		}
 		forms := []string{
-			"select * from t where k = randomblob(1000000001)",
-			"select * from t where randomblob(1000000001) <= k",
-			"select * from t where a = hex(randomblob(1000000001))",
+			"select * from t where k = randomblob(1000000001) order by k",
+			"select * from t where randomblob(1000000001) <= k order by k",
+			"select * from t where a = hex(randomblob(1000000001)) order by k",
 			"update t set a = 'x' where k >= randomblob(1000000001)",
 			"delete from t where a = 'q' and k > randomblob(1000000001)",
 		}
@@ -6826,13 +6739,13 @@ func TestPair(t *testing.T) {
 			exec string
 		}{
 			{call: callExec, src: "update t4 set at = " + now, exec: "exec: 3 affected, last insert id 0"},
-			{call: callQuery, src: "select k, strftime(s), strftime('" + everySpecifier + "') as now from t4 where at = " + now, rows: 3},
-			{call: callQuery, src: "select k from t4 where exists (select k from t4 where at = " + now + ")", rows: 3},
+			{call: callQuery, src: "select k, strftime(s), strftime('" + everySpecifier + "') as now from t4 where at = " + now + " order by k", rows: 3},
+			{call: callQuery, src: "select k from t4 where exists (select k from t4 where at = " + now + ") order by k", rows: 3},
 			{call: callQuery, src: "select k from t4 where k = (select k from t4 where k = 1 and at = " + now + ")", rows: 1},
 			{call: callExec, src: "update t4 set s = strftime('" + everySpecifier + "') where k = 2 and at = " + now, exec: "exec: 1 affected, last insert id 0"},
 			{call: callExec, src: "insert into t4 (k, s) values (1, 'x') on conflict (k) do update set at = " + now + ", s = strftime('%u %e %w') where at = " + now, exec: "exec: 1 affected, last insert id 0"},
 			{call: callExec, src: "delete from t4 where k = 3 and at = " + now, exec: "exec: 1 affected, last insert id 0"},
-			{call: callQuery, src: "select k, s, at from t4", rows: 2},
+			{call: callQuery, src: "select k, s, at from t4 order by k", rows: 2},
 			{call: callExec, src: "insert into t4 (k, s) values (3, '%j %U %W') on conflict (k) do nothing", exec: "exec: 1 affected, last insert id 0"},
 		}
 		w := newWorld(t)
@@ -7117,7 +7030,7 @@ func TestPair(t *testing.T) {
 		got, failure := p.step("insert into t4 (v1, v3) values (1, 0.5) on conflict (v1) do update set v4 = v4 + 1", callExec, false)
 		is.Equal(t, "", failure)
 		is.True(t, evaluated(got), got.String())
-		_, failure = p.stepRuns("select * from t4", callPrepareExecRuns, false, [][]any{nil, nil, nil})
+		_, failure = p.stepRuns("select * from t4 order by v1", callPrepareExecRuns, false, [][]any{nil, nil, nil})
 		is.Equal(t, "", failure)
 	})
 
@@ -7428,7 +7341,7 @@ func TestPair(t *testing.T) {
 				evaluation string
 			}{
 				{src: "select v1 from t4 where v1 = (select v1 from t1)", c: callQuery, fails: "(select"},
-				{src: "select v1 from t4 where v1 >= (select v1 from t1 order by v1 desc)", c: callQueryRow, fails: "(select"},
+				{src: "select v1 from t4 where v1 >= (select v1 from t1 order by v1 desc) order by v1", c: callQueryRow, fails: "(select"},
 				{src: "update t4 set v2 = 'z' where v1 = (select v1 from t1)", c: callExec, fails: "(select"},
 				{src: "delete from t4 where (select v1 from t1 order by v1 limit ?) <= v1 returning v1", c: callQuery, args: []any{int64(2)}, fails: "(select"},
 				// One row, and none.
@@ -7857,7 +7770,7 @@ func TestPair(t *testing.T) {
 			// inTx + callStmtExec on select list and EXISTS select, followed by drop table in the same tx.
 			_, failure = p.step("", callBegin, false)
 			is.Equal(t, "", failure)
-			_, failure = p.step("select v1 + 1 from t4", callStmtExec, false)
+			_, failure = p.step("select v1 + 1 from t4 order by v1", callStmtExec, false)
 			is.Equal(t, "", failure)
 			_, failure = p.step("select exists (select * from t1) from t4", callStmtExec, false)
 			is.Equal(t, "", failure)
@@ -7878,7 +7791,7 @@ func TestPair(t *testing.T) {
 			is.Equal(t, "", failure)
 			// They are judged by the rules on the tables of the transaction, and need no excuse.
 			beforeOutside := y["excused: "+excusedOutside]
-			_, failure = pu.step("select k + 1 from tx_only", callStmtQuery, false)
+			_, failure = pu.step("select k + 1 from tx_only order by k", callStmtQuery, false)
 			is.Equal(t, "", failure)
 			_, failure = pu.step("select exists (select * from tx_only)", callStmtQuery, false)
 			is.Equal(t, "", failure)
@@ -8010,7 +7923,7 @@ func TestPair(t *testing.T) {
 			}
 
 			// Multi-statement Exec with EXISTS followed by a double-quoted missing column.
-			got, failure := p.step(`select v1 from t4 where exists (select * from t1); select "nope"`, callExec, false)
+			got, failure := p.step(`select v1 from t4 where exists (select * from t1) order by v1; select "nope"`, callExec, false)
 			is.Equal(t, "", failure)
 			is.Equal(t, `1/1: no such column: "nope" - should this be a string literal in single-quotes?`, got.err)
 
@@ -8147,7 +8060,7 @@ func TestPair(t *testing.T) {
 			is.True(t, strings.Contains(failure, "the columns are"), failure)
 
 			// listedSorted: wrong row order must fail.
-			sortSrc := "select v1, v1 * -1 as neg from t4 order by neg"
+			sortSrc := "select v1, v1 * -1 as neg from t4 order by neg, v1"
 			realSort := run(t, p.s, callQuery, sortSrc, [][]any{nil}, s4qlText)
 			is.Equal(t, "", realSort.failed)
 			is.Equal(t, 2, len(realSort.rows))
@@ -8183,7 +8096,7 @@ func TestPair(t *testing.T) {
 
 			// listedRun: missed SelectListRefusals must fail.
 			for _, refusedSrc := range []string{
-				"select v2 + 1 from t4",
+				"select v2 + 1 from t4 order by v1",
 				"select v1 as a from t4 where a = 1",
 				"select exists (select v2 + 1 from t4)",
 			} {
@@ -8517,7 +8430,7 @@ func withNils(r stmttest.Rand, args []any) []any {
 // table is compared after each; one that is open at the end commits or rolls back. Of the seeds of
 // a profile, every second sequence runs on pinned connections, and every other one through the
 // pool, and half of them then restart the instance of s4ql, with an empty cache or with its own, and
-// compare every table again. The queries of s4ql read in directions that follow from seed, so a
+// compare every table again. The writes with a RETURNING of s4ql read in directions that follow from seed, so a
 // sequence gives y the same counts in every run.
 func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	t.Helper()
@@ -8855,22 +8768,14 @@ func TestReachedFiles(t *testing.T) {
 func TestGenerated_replay(t *testing.T) {
 	t.Run("should reach the same kinds as often when a sequence runs again", func(t *testing.T) {
 		w := newWorld(t)
-		// The tally of a join names the directions that s4ql draws for its loops.
-		directions := 0
 		for k := range uint64(6) {
 			var runs [2]tally
 			for i := range runs {
 				runs[i] = tally{}
 				generated(t, w, stmttest.Joins.Seed(k), 48, runs[i])
 			}
-			for kind, n := range runs[0] {
-				if strings.HasPrefix(kind, "reached: joins: loops ") {
-					directions += n
-				}
-			}
 			is.Equal(t, fmt.Sprint(runs[0]), fmt.Sprint(runs[1]), fmt.Sprint("joins-", k))
 		}
-		is.True(t, directions >= 3, fmt.Sprint("the sequences reach ", directions, " joins whose directions are drawn"))
 	})
 }
 
@@ -8968,7 +8873,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Forward:
 		// Include an answer that another order of the rows changes, over each kind of body.
 		return 250
-	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.Ordered:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.RowOrder, stmttest.Ordered:
 		// Include each error, and each statement that follows a refusal.
 		return 150
 	}
@@ -9889,7 +9794,7 @@ func (p *pair) compareIn(s, o runner) string {
 		}
 	}
 	for _, name := range names {
-		q := "select * from " + stmttest.Quote(name)
+		q := p.wholeTable(name, o)
 		held, want := run(tb, s, callQuery, q, nil, s4qlText), run(tb, o, callQuery, q, nil, mattnText)
 		if held.full() != want.full() {
 			return fmt.Sprintf("after it, the table %q holds in s4ql\n%v\nand in SQLite\n%v", name, held.full(), want.full())
@@ -10024,7 +9929,7 @@ func TestSeveral(t *testing.T) {
 	}{
 		{name: "statements with arguments, a comment, an empty statement, and a select", src: t1 + "; ;-- c\n" + "insert into t1 (v1) values (?);\nupdate t1 set v1 = ? where v1 = ?; select * from t1 where v1 = ?",
 			args: []any{1, 2, 1, 2}, s4ql: "affected 1", mattn: "affected 1, changes() 1"},
-		{name: "a create table and a select after an insert", setup: []string{t1}, src: ins(1) + "; " + ins(2) + "; delete from t1; create table t2 (v1 int primary key) strict, without rowid; select * from t2",
+		{name: "a create table and a select after an insert", setup: []string{t1}, src: ins(1) + "; " + ins(2) + "; delete from t1; create table t2 (v1 int primary key) strict, without rowid; select * from t2 order by v1",
 			s4ql: "affected 2", mattn: "affected 2, changes() 2"},
 		{name: "a failed insert in the middle, which sets the count to 0", setup: []string{t1}, src: ins(1) + "; " + ins(1) + "; " + ins(2),
 			s4ql: "failed with 19/1555: UNIQUE constraint failed: t1.v1", mattn: "failed with 19/1555: UNIQUE constraint failed: t1.v1, changes() 0"},
@@ -10034,7 +9939,7 @@ func TestSeveral(t *testing.T) {
 			s4ql: "failed with 1/1: no such table: t9", mattn: "failed with 1/1: no such table: t9, changes() 1"},
 		{name: "an incomplete statement at the end", setup: []string{t1}, src: ins(1) + "; insert into",
 			s4ql: "failed with 1/1: incomplete input", mattn: "failed with 1/1: incomplete input, changes() 1"},
-		{name: "a RETURNING in the middle", setup: []string{t1}, src: ins(1) + " returning v1; " + ins(2) + "; select * from t1",
+		{name: "a RETURNING in the middle", setup: []string{t1}, src: ins(1) + " returning v1; " + ins(2) + "; select * from t1 order by v1",
 			s4ql: "affected 1", mattn: "affected 1, changes() 1"},
 		{name: "too few arguments, which runs the statements before the one that lacks them", setup: []string{t1},
 			src: "insert into t1 (v1) values (?); insert into t1 (v1) values (?)", args: []any{1},

@@ -34,6 +34,9 @@ func named(t *testing.T) *duo {
 func checkNamed(t *testing.T, d *duo, fails bool, statements ...string) {
 	t.Helper()
 	for _, src := range statements {
+		if !fails {
+			src = d.o.inOrder(t, src)
+		}
 		want := d.o.runAsWritten(t, src)
 		is.Equal(t, fails, want.err != "", src+": "+want.err)
 		got := d.i.queryValues(src, nil)
@@ -210,9 +213,9 @@ func TestOrderByPosition(t *testing.T) {
 			"select exists (select m from one), k from a order by 1, 2 desc",
 			"select * from a order by 3, 1",
 			"select * from a order by 2 desc, 1 desc",
-			"select *, 0 - k as n from a order by 5",
-			"select *, 0 - k from a where k > 1 order by 5 desc",
-			"select 0 - k, * from a order by 1",
+			"select *, 0 - k as n from a order by 5, k",
+			"select *, 0 - k from a where k > 1 order by 5 desc, k",
+			"select 0 - k, * from a order by 1, k",
 			"select 0 - k, * from a order by 4, 2",
 			"select *, * from a order by 7, 5",
 			"select k from a order by 1 limit 2",
@@ -220,7 +223,7 @@ func TestOrderByPosition(t *testing.T) {
 			"select k, g + 1 from a order by 2 desc, 1 limit 2",
 			"select a.*, b.* from a join b on b.k = a.k order by 6, 1",
 			"select b.*, a.* from a join b on b.k = a.k order by 5, 4",
-			"select b.*, 0 - a.k, a.* from a join b on b.k = a.k order by 4",
+			"select b.*, 0 - a.k, a.* from a join b on b.k = a.k order by 4, k",
 			"select a.k, h from a join b on b.k = a.k order by 2, 1",
 			"select a.* from a order by 3, 1",
 			"select x.v, x.k from a x order by 1, 2",
@@ -228,7 +231,7 @@ func TestOrderByPosition(t *testing.T) {
 			"select distinct g from a order by 1 desc limit 2",
 			"select distinct v, g from a order by 2, 1",
 			"select distinct g + 1, v from a order by 1, 2",
-			"select distinct * from b order by 3",
+			"select distinct * from b order by 3, k",
 			"select k from a where k = (select k from b order by 1 limit 1)",
 			"select k from a where k = (select k from b order by 1 desc limit 1)",
 			"select k from a where k = (select * from one order by 1 limit 1)",
@@ -239,17 +242,17 @@ func TestOrderByPosition(t *testing.T) {
 
 	t.Run("should order by an alias after a *, and by a column of the * of its name before it", func(t *testing.T) {
 		checkNamed(t, named(t), false,
-			"select *, 0 - k as n from a order by n",
+			"select *, 0 - k as n from a order by n, k",
 			"select *, 0 - k as k from a order by k",
 			"select *, 0 - k as g from a order by g, k",
 			"select *, g as w from a order by w, k",
-			"select *, 0 - k as n, k as n from a order by n",
-			"select 0 - k as k, * from a order by k",
-			"select 0 - k as n, *, k as n from a order by n",
-			"select b.*, 0 - a.k as g, a.* from a join b on b.k = a.k order by g",
+			"select *, 0 - k as n, k as n from a order by n, k",
+			"select 0 - k as k, * from a order by k, a.k",
+			"select 0 - k as n, *, k as n from a order by n, k",
+			"select b.*, 0 - a.k as g, a.* from a join b on b.k = a.k order by g, k",
 			"select b.*, 0 - a.k as k from a join b on b.k = a.k order by k",
-			"select a.*, 0 - a.k as h, b.* from a join b on b.k = a.k order by h",
-			"select distinct *, 0 - k as n from b order by n",
+			"select a.*, 0 - a.k as h, b.* from a join b on b.k = a.k order by h, k",
+			"select distinct *, 0 - k as n from b order by n, k",
 			"select *, k as i from a order by i desc limit 2",
 		)
 	})
@@ -296,8 +299,8 @@ func TestGroupByName(t *testing.T) {
 			"select g + 1, count(*) from a group by 1 having g + 1 > 1 order by 1",
 			"select g, count(*) from a group by 1 order by 2 desc, 1 limit 2",
 			"select a.k as k, h, count(*) from a join b on b.k = a.k group by 1, 2 order by 2, 1",
-			"select k from a where g = (select h from b group by 1 order by count(*) desc, 1 limit 1)",
-			"select k from a where g = (select h + 0 from b group by 1 order by 1 limit 1)",
+			"select k from a where g = (select h from b group by 1 order by count(*) desc, 1 limit 1) order by k",
+			"select k from a where g = (select h + 0 from b group by 1 order by 1 limit 1) order by k",
 			"select g from a group by 1 order by 1",
 		)
 	})
@@ -315,9 +318,9 @@ func TestGroupByName(t *testing.T) {
 			"select g + 1 as n, count(*) + (g + 1) from a group by n order by n",
 			"select g + 1 as n, count(*) as c from a group by n order by c desc, n limit 2",
 			// The column wins in GROUP BY, and the alias in ORDER BY.
-			"select lower(v) as v, count(*) from a group by v order by count(*), min(k)",
+			"select lower(v) as v, count(*) from a group by v order by count(*), min(k), a.v",
 			"select g as v, v as g, count(*) from a group by v, g order by v, g",
-			"select 0 - g as g, count(*) from a group by g order by count(*), min(k)",
+			"select 0 - g as g, count(*) from a group by g order by count(*), min(k), a.g",
 			"select a.g as g, count(*) from a join b on b.k = a.k group by g order by g",
 			"select a.g as g, h, count(*) from a join b on b.k = a.k group by g, h order by h, g",
 			"select a.k as n, count(*) from a join b on b.k = a.k group by n order by n",
@@ -448,7 +451,7 @@ func TestGroupByName_spellings(t *testing.T) {
 			"select a.g + 1, count(*) from a group by g + 1 order by a.g + 1",
 			"select g + 1, count(*) from a group by a.g + 1 having a.g + 1 > 2 order by g + 1",
 			"select (g + 1) * 2, count(*) from a group by a.g + 1 order by a.g + 1",
-			"select (g * 2) * 3 as n, (a.g * 2) * 3, max(k) from a group by n, a.g * 2 order by n",
+			"select (g * 2) * 3 as n, (a.g * 2) * 3, max(k) from a group by n, a.g * 2 order by n, a.g * 2",
 			"select -a.r, count(*) from a group by -r order by -a.r",
 			"select a.v || 'x', lower(v), count(*) from a group by v || 'x', lower(a.v) order by lower(v), a.v || 'x'",
 			"select case when a.g > 1 then v end, count(*) from a group by case when g > 1 then a.v end order by case when a.g > 1 then a.v end",
@@ -615,8 +618,6 @@ func TestNameEvent(t *testing.T) {
 			{"select g + 1 as n, count(*) from t group by n order by n", "select g + 1 as n, count(*) from t group by g + 1 order by g + 1", "", "3"},
 		} {
 			event := func(src string) map[string]string {
-				// Both draw the same directions.
-				i.e.SetSeed(6)
 				is.Equal(t, "", i.query(src).err, src)
 				ev, _ := h.last(t)
 				for _, key := range []string{"duration.total", "statement.sql"} {
@@ -645,7 +646,7 @@ func TestPair_checkJoinModel_longKey(t *testing.T) {
 		for _, src := range []string{"create table t (k int primary key, g int, s text) strict, without rowid", "insert into t values (1, 1, 'y')", "insert into t values (2, 1, '" + strings.Repeat("x", 640) + "')", "insert into t values (3, 2, 'a')"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
 		}
-		for _, src := range []string{"select * from t order by 3 desc, 1", "select g as h, *, k as n from t order by 4 desc", "select * from t where g + k > 2 order by s desc, k limit 1"} {
+		for _, src := range []string{"select * from t order by 3 desc, 1", "select g as h, *, k as n from t order by 4 desc, k", "select * from t where g + k > 2 order by s desc, k limit 1"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}))
 			is.Equal(t, "", p.last.err)
 		}
@@ -668,7 +669,7 @@ func TestReachOrder(t *testing.T) {
 	t.Run("should take the name of an alias after a * for the column of the * that has it", func(t *testing.T) {
 		p := newPair(t, newInstance(t, engine.Options{}), nil)
 		is.Equal(t, "", p.step(stmttest.Call{Src: "create table t (k int primary key, g int) strict, without rowid"}))
-		for _, src := range []string{"select *, -g as k from t order by g, k", "select g + 1 as k, * from t order by g, k", "select *, -g as k from t order by k"} {
+		for _, src := range []string{"select *, -g as k from t order by g, k", "select g + 1 as k, * from t order by g, k, t.k", "select *, -g as k from t order by k"} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
 			table, columns := p.o.columns(t, "t")
@@ -744,10 +745,10 @@ func TestNames_ambiguousInside(t *testing.T) {
 	t.Run("should take the column of the statement where the subquery has the name in no table, and give its rows", func(t *testing.T) {
 		d := nestedNames(t)
 		for _, src := range []string{
-			"select k from t where k in (select x.k from v x join v y on y.k = x.k where a is null and t.a is null)",
-			"select k from t where k in (select x.k from v x join v y on y.k = x.k where a = 3 and t.a = 3)",
+			"select k from t where k in (select x.k from v x join v y on y.k = x.k where a is null and t.a is null) order by k",
+			"select k from t where k in (select x.k from v x join v y on y.k = x.k where a = 3 and t.a = 3) order by k",
 		} {
-			d.draws(false, src)
+			d.paths(src)
 		}
 		d.run("update t set a = 5 where k in (select x.k from v x join v y on y.k = x.k where a = 3 and t.a = 3)").ok()
 		d.run("delete from t where k in (select x.k from v x join v y on y.k = x.k where a = 5 and t.a = 5)").ok()
@@ -827,7 +828,7 @@ func TestNames_ambiguousInside(t *testing.T) {
 		d.run("select count(*) over () from v").ok()
 		// The aggregate in a statement of its own, as the other message says.
 		d.run("select max(b) from v").ok()
-		d.run("select k from v where v.k in (select ? from t)", 3).ok()
+		d.run("select k from v where v.k in (select ? from t) order by k", 3).ok()
 	})
 
 	t.Run("should give SQLite's error for such a name in the subquery after a name that is missing in a test for NULL", func(t *testing.T) {
@@ -941,10 +942,10 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 		d := nestedNames(t)
 		const src = "select k from v as x where b in (select distinct 2 * x.b - b from t as x join u as y on y.k = x.k order by 2 * x.b - b limit 1)"
 		is.Equal(t, "s4ql: not supported: column of a table outside a subquery that has the name of a table in it, beside a column in the subquery of the same name (at offset 53)", d.run(src).got.message)
-		d.run(strings.NewReplacer("t as x", "t as z", "= x.k", "= z.k").Replace(src)).ok()
+		d.run(strings.NewReplacer("t as x", "t as z", "= x.k", "= z.k").Replace(src) + " order by x.k").ok()
 		d.run(strings.Replace(src, "order by 2 * x.b", "order by 2 * b", 1))
 		// Without DISTINCT, an ORDER BY, and an aggregate, no term is compared with another.
-		d.run("select k from v as x where b in (select x.b + b - b from t as x join u as y on y.k = x.k)").ok()
+		d.run("select k from v as x where b in (select x.b + b - b from t as x join u as y on y.k = x.k) order by k").ok()
 	})
 
 	t.Run("should refuse an ORDER BY that differs from the GROUP BY, without a LIMIT and with one", func(t *testing.T) {
@@ -970,12 +971,12 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 		d := newDuo(t, 0, "create table o(k int primary key, b int) strict, without rowid", "create table t(k int primary key, v int) strict, without rowid", "insert into o values (1, 10)", "insert into t values (1, -1), (2, 1)")
 		const src = "select (select (v * 0.0) * 2 from t group by v * 0.0 having max(o.b + k) > 0 and min(k) > 0 and max(b + k) > 0) from o"
 		is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, in a subquery with GROUP BY"))
-		d.run(strings.Replace(src, "max(b + k)", "max(o.b + k)", 1)).ok()
+		d.run(strings.Replace(src, "max(b + k)", "max(o.b + k)", 1) + " order by k").ok()
 		// The names of the GROUP BY decide the refusal on the columns of the tables.
 		d = nestedNames(t)
 		const aliased = "select k from v where k in (select k + 1 as a from t group by a, k + 1 having max(v.b + k) > 0 and max(b + k) > 0)"
 		is.True(t, strings.HasPrefix(d.run(aliased).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, in a subquery with GROUP BY (at offset "))
-		d.run(strings.Replace(aliased, "max(b + k)", "max(v.b + k)", 1)).ok()
+		d.run(strings.Replace(aliased, "max(b + k)", "max(v.b + k)", 1) + " order by k").ok()
 	})
 
 	t.Run("should refuse two terms that write one column outside the subquery in two ways, and take them where both have the table", func(t *testing.T) {
@@ -986,17 +987,17 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 			"select k from v where k in (select distinct 2 * b - t.k from t order by 2 * v.b - t.k desc limit 1)": "ORDER BY outside the list of SELECT DISTINCT",
 		} {
 			is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: "+message), src)
-			d.run(strings.NewReplacer("+ k ", "+ t.k ", "- k ", "- t.k ", " b + ", " v.b + ", "* b ", "* v.b ").Replace(src)).ok()
+			d.run(strings.NewReplacer("+ k ", "+ t.k ", "- k ", "- t.k ", " b + ", " v.b + ", "* b ", "* v.b ").Replace(src) + " order by k").ok()
 		}
 	})
 
 	t.Run("should take a term that names every column as another does, or its own columns without their table", func(t *testing.T) {
 		d := nestedNames(t)
 		for _, src := range []string{
-			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * t.k - k limit 1)",
-			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * t.k - u.k limit 1)",
-			"select k from t where k in (select distinct 2 * t.k - x.k from u as x order by 2 * t.k - k limit 1)",
-			"select k from t where k in (select max(k) from u group by 2 * t.k - u.k order by 2 * t.k - k limit 1)",
+			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * t.k - k limit 1) order by k",
+			"select k from t where k in (select distinct 2 * t.k - k from u order by 2 * t.k - u.k limit 1) order by k",
+			"select k from t where k in (select distinct 2 * t.k - x.k from u as x order by 2 * t.k - k limit 1) order by k",
+			"select k from t where k in (select max(k) from u group by 2 * t.k - u.k order by 2 * t.k - k limit 1) order by k",
 		} {
 			is.Equal(t, "", d.run(src).got.err, src)
 		}

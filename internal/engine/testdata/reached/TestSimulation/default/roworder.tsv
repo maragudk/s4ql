@@ -1,0 +1,90 @@
+# What default/roworder of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+225	75	NULL values in the log
+1308	436	SQLite's error
+50	16	close and open
+419	139	commits
+56	18	commits of more than one statement
+1227	409	committed writes
+20	6	crash, then a copy of the cache
+20	6	crash, then an empty cache
+7	2	crash, then an empty cache, of a log with an index
+11	3	create index: 1/1: no such table: …
+96	32	create index: ok
+6	2	deletes read by an index
+2	-	drop index: ok
+137	45	failed: no lease
+8	2	failed: stopped
+40	13	failed: timeout
+42	14	fault: broken read
+17	5	fault: conflict
+16	5	fault: cut-off
+69	23	fault: lost request
+62	20	fault: lost response
+59	19	fault: no answer
+9	3	fault: outage
+158	52	fault: slow way
+3	1	fault: write applied after a crash
+15	5	fault: write applied after its caller gave up
+35	11	fault: write stuck in the network
+2	-	indexes dropped while the rows of a query that read by them were open
+40	=	integrity checks after a crash
+40	=	integrity checks after the replay
+80	=	integrity checks at the end
+603	201	not run
+73	24	order: open: SELECT of more than one row without ORDER BY
+488	162	order: open: SELECT with an ORDER BY that can tie
+28	9	order: random: ok
+9	3	order: random: ok, with a LIMIT
+34	11	pending
+160	53	query not read to its end
+139	46	read-only transactions
+811	270	refused for the type
+21	7	replays of a log with an index
+543	181	rows of several columns
+19	6	selects read by an index
+35	11	selects refused for a LIMIT whose ORDER BY can tie
+17	5	selects with LIMIT and without ORDER BY with SQLite's error
+196	65	selects with LIMIT that succeeded
+433	144	selects with ORDER BY that gave rows
+735	245	selects with ORDER BY with SQLite's error
+811	270	skipped
+2963	987	statements in a transaction
+201	67	statements of IF NOT EXISTS or IF EXISTS that did nothing
+113	37	statements of IF NOT EXISTS or IF EXISTS that did their work
+15	5	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+121	40	statements that do nothing in a transaction, compared with SQLite
+80	26	statements that do nothing, compared with SQLite
+2482	827	succeeded
+56	18	texts of several statements in a transaction
+40	13	texts of several statements of their own
+12	4	texts of several statements that failed after a statement succeeded in a transaction
+23	7	texts of several statements that failed after a statement succeeded of their own
+12	4	texts of several statements that failed after a statement succeeded, as SQLite's error
+12	4	texts of several statements that failed after a statement succeeded, as failed
+11	3	texts of several statements that failed after a statement succeeded, as unknown
+5	1	texts of several statements that failed at their first statement in a transaction
+3	1	texts of several statements that failed at their first statement of their own
+39	13	texts of several statements that ran to their end in a transaction
+14	4	texts of several statements that ran to their end of their own
+20	6	texts of several statements with a commit of each of two statements or more
+6	2	texts of several statements with one commit
+343	114	transactions committed
+7	2	transactions not committed
+121	40	transactions rolled back
+5	1	transactions unknown
+31	10	unknown
+157	52	updates and deletes
+43	14	updates and deletes in a transaction whose count of changes is compared with SQLite
+17	5	updates and deletes of their own whose count of changes is compared with SQLite
+22	7	updates and deletes that change no row, compared with SQLite
+38	12	updates and deletes that succeeded and changed rows
+69	23	updates and deletes with SQLite's error
+2491	830	upserts
+887	295	upserts in a transaction whose count of changes is compared with SQLite
+233	77	upserts of their own in the log, checked by the rules
+228	76	upserts of their own whose count of changes is compared with SQLite
+285	95	upserts that change no row, compared with SQLite
+654	218	upserts with DO NOTHING that succeeded and changed a row
+702	234	upserts with DO NOTHING that succeeded and changed no row
+44	14	upserts with DO UPDATE that succeeded and changed a row
+401	133	upserts with SQLite's error

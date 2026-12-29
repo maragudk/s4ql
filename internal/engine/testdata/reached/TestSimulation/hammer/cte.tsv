@@ -1,6 +1,6 @@
 # What hammer/cte of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-289	96	NULL values in the log
-2420	806	SQLite's error
+281	93	NULL values in the log
+2457	819	SQLite's error
 12	4	budget: input spool of a body
 12	4	budget: sort in a body
 12	4	budget: sort of the rows of a body
@@ -8,197 +8,196 @@
 12	4	budget: spools of a body and around it
 12	4	budget: winners in a body
 12	4	budget: write after refusal
-465	155	commits
+448	149	commits
 59	19	commits of more than one statement
-110	36	commits with a parameter
-2133	711	committed writes
-36	12	count(*) selects that failed with an evaluation error
+96	32	commits with a parameter
+1973	657	committed writes
+40	13	count(*) selects that failed with an evaluation error
 90	30	create index: 1/1: no such table: …
 14	4	create index: 8/8: attempt to write a readonly database
-597	199	create index: ok
-242	80	cte: CTE that shadows a table for a later one
-10	3	cte: a merged body under DISTINCT
-15	5	cte: a merged body under DISTINCT and LIMIT
-34	11	cte: a merged body under GROUP BY
-38	12	cte: a merged body under GROUP BY and LIMIT
-82	27	cte: a merged body under ORDER BY
-129	43	cte: a merged body under ORDER BY and LIMIT
+557	185	create index: ok
+253	84	cte: CTE that shadows a table for a later one
+9	3	cte: a merged body under DISTINCT
+16	5	cte: a merged body under DISTINCT and LIMIT
+35	11	cte: a merged body under GROUP BY
+36	12	cte: a merged body under GROUP BY and LIMIT
+124	41	cte: a merged body under ORDER BY
+126	42	cte: a merged body under ORDER BY and LIMIT
 35	11	cte: a merged body under an aggregate
-63	21	cte: a merged body under no clause
-90	30	cte: a streamed body under DISTINCT
-92	30	cte: a streamed body under DISTINCT and LIMIT
-236	78	cte: a streamed body under GROUP BY
-171	57	cte: a streamed body under GROUP BY and LIMIT
-106	35	cte: a streamed body under LIMIT alone
-220	73	cte: a streamed body under ORDER BY
-313	104	cte: a streamed body under ORDER BY and LIMIT
-90	30	cte: a streamed body under an aggregate
-271	90	cte: a streamed body under no clause
-22	7	cte: bodies of both kinds under DISTINCT
-30	10	cte: bodies of both kinds under DISTINCT and LIMIT
-77	25	cte: bodies of both kinds under GROUP BY
-50	16	cte: bodies of both kinds under GROUP BY and LIMIT
-19	6	cte: bodies of both kinds under LIMIT alone
-105	35	cte: bodies of both kinds under ORDER BY
-80	26	cte: bodies of both kinds under ORDER BY and LIMIT
-28	9	cte: bodies of both kinds under an aggregate
-56	18	cte: bodies of both kinds under no clause
-966	322	cte: body merged
-2930	976	cte: body streamed
-93	31	cte: condition over a merged body: full scan
+88	29	cte: a streamed body under DISTINCT
+99	33	cte: a streamed body under DISTINCT and LIMIT
+207	69	cte: a streamed body under GROUP BY
+165	55	cte: a streamed body under GROUP BY and LIMIT
+99	33	cte: a streamed body under LIMIT alone
+327	109	cte: a streamed body under ORDER BY
+328	109	cte: a streamed body under ORDER BY and LIMIT
+86	28	cte: a streamed body under an aggregate
+100	33	cte: a streamed body under no clause
+28	9	cte: bodies of both kinds under DISTINCT
+37	12	cte: bodies of both kinds under DISTINCT and LIMIT
+70	23	cte: bodies of both kinds under GROUP BY
+42	14	cte: bodies of both kinds under GROUP BY and LIMIT
+20	6	cte: bodies of both kinds under LIMIT alone
+129	43	cte: bodies of both kinds under ORDER BY
+83	27	cte: bodies of both kinds under ORDER BY and LIMIT
+25	8	cte: bodies of both kinds under an aggregate
+20	6	cte: bodies of both kinds under no clause
+910	303	cte: body merged
+2781	927	cte: body streamed
+86	28	cte: condition over a merged body: full scan
 26	8	cte: condition over a merged body: index
-48	16	cte: condition over a merged body: none
-50	16	cte: condition over a merged body: primary key
-6	2	cte: condition that drops rows of a streamed body with DISTINCT
-5	1	cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
-15	5	cte: condition that drops rows of a streamed body with GROUP BY
-4	1	cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
-50	16	cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
-41	13	cte: condition that drops rows of a streamed body with an aggregate
-6	2	cte: condition that drops rows of a streamed body with no clause
-40	13	cte: condition that drops rows of a streamed body with no table
-15	5	cte: error of a streamed body that is not run
-60	20	cte: error of a streamed body: s4ql: division by zero
-19	6	cte: error of a streamed body: s4ql: integer overflow
-8	2	cte: error over a merged body: s4ql: division by zero
-5	1	cte: error over a merged body: s4ql: integer overflow
+41	13	cte: condition over a merged body: none
+45	15	cte: condition over a merged body: primary key
+24	8	cte: condition that drops rows of a streamed body with DISTINCT
+22	7	cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
+47	15	cte: condition that drops rows of a streamed body with GROUP BY
+34	11	cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
+74	24	cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
+63	21	cte: condition that drops rows of a streamed body with an aggregate
+19	6	cte: condition that drops rows of a streamed body with no clause
+53	17	cte: condition that drops rows of a streamed body with no table
+16	5	cte: error of a streamed body that is not run
+56	18	cte: error of a streamed body: s4ql: division by zero
+16	5	cte: error of a streamed body: s4ql: integer overflow
+10	3	cte: error over a merged body: s4ql: division by zero
+4	1	cte: error over a merged body: s4ql: integer overflow
 21	7	cte: error over a streamed body: s4ql: division by zero
-15	5	cte: follows a refusal: leave out RECURSIVE
-22	7	cte: follows a refusal: leave out the hint
-19	6	cte: follows a refusal: move the order out of the body
-20	6	cte: follows a refusal: order by the groups of the body
-26	8	cte: follows a refusal: order by the key of the body
+13	4	cte: follows a refusal: leave out RECURSIVE
+18	6	cte: follows a refusal: leave out the hint
+21	7	cte: follows a refusal: move the order out of the body
+23	7	cte: follows a refusal: order by the groups of the body
+21	7	cte: follows a refusal: order by the key of the body
 20	6	cte: follows a refusal: run the subquery alone
-24	8	cte: follows a refusal: show the key of the body
-22	7	cte: join of three tables or more in a merged body
-99	33	cte: join of three tables or more in a streamed body
-28	9	cte: join of three tables or more in bodies of both kinds
-327	109	cte: list of names that gives a column the name of another
-99	33	cte: refused by the rules: LIMIT over a body whose rows can tie
-64	21	cte: refused by the rules: join without a lookup in a body
+28	9	cte: follows a refusal: show the key of the body
+23	7	cte: join of three tables or more in a merged body
+83	27	cte: join of three tables or more in a streamed body
+35	11	cte: join of three tables or more in bodies of both kinds
+299	99	cte: list of names that gives a column the name of another
+95	31	cte: refused by the rules: LIMIT over a body whose rows can tie
+73	24	cte: refused by the rules: join without a lookup in a body
 35	11	cte: refused: leave out RECURSIVE
-43	14	cte: refused: leave out the CTE that nothing reads
+42	14	cte: refused: leave out the CTE that nothing reads
 41	13	cte: refused: leave out the hint
 46	15	cte: refused: move the order out of the body
-32	10	cte: refused: order by the groups of the body
+29	9	cte: refused: order by the groups of the body
 30	10	cte: refused: order by the key of the body
-44	14	cte: refused: run the parts of a compound alone
-44	14	cte: refused: run the subquery alone
-37	12	cte: refused: show the key of the body
-16	5	cte: rows that tie in the order of a streamed body
-1310	436	cte: selects in a chain: 2
-878	292	cte: selects in a chain: 3
-274	91	cte: selects in a chain: 4
-39	13	cte: streamed body in a drawn direction
-344	114	cte: streamed body that is not run
-220	73	cte: streamed body with DISTINCT
-220	73	cte: streamed body with DISTINCT and LIMIT
-513	171	cte: streamed body with GROUP BY
-361	120	cte: streamed body with GROUP BY and LIMIT
-56	18	cte: streamed body with LIMIT alone
-934	311	cte: streamed body with ORDER BY and LIMIT
-216	72	cte: streamed body with an aggregate
-167	55	cte: streamed body with no clause
-243	81	cte: streamed body with no table
-27	9	drop index: ok
-133	44	failed: no lease
-259	86	failed: timeout
-2	-	fault: broken read
-5	1	fault: conflict
+46	15	cte: refused: run the parts of a compound alone
+46	15	cte: refused: run the subquery alone
+36	12	cte: refused: show the key of the body
+1246	415	cte: selects in a chain: 2
+824	274	cte: selects in a chain: 3
+264	88	cte: selects in a chain: 4
+338	112	cte: streamed body that is not run
+204	68	cte: streamed body with DISTINCT
+190	63	cte: streamed body with DISTINCT and LIMIT
+474	158	cte: streamed body with GROUP BY
+357	119	cte: streamed body with GROUP BY and LIMIT
+55	18	cte: streamed body with LIMIT alone
+883	294	cte: streamed body with ORDER BY and LIMIT
+207	69	cte: streamed body with an aggregate
+157	52	cte: streamed body with no clause
+254	84	cte: streamed body with no table
+33	11	drop index: ok
+134	44	failed: no lease
+268	89	failed: timeout
+1	-	fault: broken read
+3	1	fault: conflict
 5	1	fault: cut-off
-21	7	fault: lost request
-26	8	fault: lost response
-24	8	fault: no answer
+20	6	fault: lost request
+20	6	fault: lost response
+18	6	fault: no answer
 1	-	fault: outage
-42	14	fault: slow way
+53	17	fault: slow way
 4	1	fault: write applied after its caller gave up
-30	10	fault: write stuck in the network
-26	8	indexes dropped while the rows of a query that read by them were open
+26	8	fault: write stuck in the network
+31	10	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after the replay
 40	=	integrity checks at the end
-2772	924	not run
-873	291	query not read to its end
-267	89	read-only transactions
-185	61	refused for the type
+2967	989	not run
+81	27	order: open: SELECT of more than one row without ORDER BY
+55	18	order: open: SELECT with an ORDER BY that can tie
+14	4	order: random: ok
+846	282	query not read to its end
+288	96	read-only transactions
+330	110	refused for the type
 37	12	replays of a log with an index
-658	219	rows of several columns
-604	201	selects over a body in a read-only transaction compared with SQLite
-1563	521	selects over a body in a write transaction compared with SQLite
-1924	641	selects over a body of their own compared with SQLite
-138	46	selects over a body of their own refused or failed, checked by the rules
-359	119	selects read by an index
-42	14	selects with LIMIT and without ORDER BY with SQLite's error
-1370	456	selects with LIMIT that succeeded
-199	66	selects with ORDER BY that gave rows
-994	331	selects with ORDER BY with SQLite's error
-17	5	selects with WHERE in a transaction compared with SQLite
-3	1	selects with WHERE in a transaction compared with SQLite, read by an index
-4	1	selects with WHERE in a transaction that give rows, compared with SQLite
+633	211	rows of several columns
+656	218	selects over a body in a read-only transaction compared with SQLite
+1514	504	selects over a body in a write transaction compared with SQLite
+1829	609	selects over a body of their own compared with SQLite
+141	47	selects over a body of their own refused or failed, checked by the rules
+319	106	selects read by an index
+44	14	selects with LIMIT and without ORDER BY with SQLite's error
+1383	461	selects with LIMIT that succeeded
+252	84	selects with ORDER BY that gave rows
+1309	436	selects with ORDER BY with SQLite's error
+16	5	selects with WHERE in a transaction compared with SQLite
+1	-	selects with WHERE in a transaction compared with SQLite, read by an index
+2	-	selects with WHERE in a transaction that give rows, compared with SQLite
 7	2	selects with WHERE of their own compared with SQLite
-4	1	selects with WHERE of their own that give rows, compared with SQLite
-328	109	selects with arithmetic that succeeded in a transaction
-265	88	selects with arithmetic that succeeded of their own
-29	9	selects with subqueries that gave rows
-88	29	selects with subqueries that succeeded
-43	14	selects with subqueries that succeeded in a transaction
-45	15	selects with subqueries that succeeded of their own
-2	-	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-3	1	selects with subqueries that succeeded, whose subqueries the engine computed of their own
-48	16	selects with subqueries with SQLite's error
-563	187	skipped
-6549	2183	statements in a transaction
-948	316	statements of IF NOT EXISTS or IF EXISTS that did nothing
-300	100	statements of IF NOT EXISTS or IF EXISTS that did their work
-119	39	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-513	171	statements that do nothing in a transaction, compared with SQLite
-435	145	statements that do nothing, compared with SQLite
-248	82	statements with a value on the left
-42	14	statements with a value on the left read by a key or an index
-34	11	statements with a value on the left that found rows
-64	21	statements with a value on the left with SQLite's error
-914	304	statements with arithmetic
-8	2	statements with arithmetic refused for its types in a transaction
-9	3	statements with arithmetic refused for its types of their own
-7	2	statements with arithmetic that failed: s4ql: division by zero in a transaction
-5	1	statements with arithmetic that failed: s4ql: division by zero of their own
+3	1	selects with WHERE of their own that give rows, compared with SQLite
+320	106	selects with arithmetic that succeeded in a transaction
+246	82	selects with arithmetic that succeeded of their own
+17	5	selects with subqueries that gave rows
+79	26	selects with subqueries that succeeded
+39	13	selects with subqueries that succeeded in a transaction
+40	13	selects with subqueries that succeeded of their own
+1	-	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+2	-	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+53	17	selects with subqueries with SQLite's error
+705	235	skipped
+6471	2157	statements in a transaction
+879	293	statements of IF NOT EXISTS or IF EXISTS that did nothing
+318	106	statements of IF NOT EXISTS or IF EXISTS that did their work
+121	40	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+453	151	statements that do nothing in a transaction, compared with SQLite
+426	142	statements that do nothing, compared with SQLite
+251	83	statements with a value on the left
+33	11	statements with a value on the left read by a key or an index
+26	8	statements with a value on the left that found rows
+67	22	statements with a value on the left with SQLite's error
+932	310	statements with arithmetic
+26	8	statements with arithmetic refused for its types in a transaction
+21	7	statements with arithmetic refused for its types of their own
+9	3	statements with arithmetic that failed: s4ql: division by zero in a transaction
+4	1	statements with arithmetic that failed: s4ql: division by zero of their own
 6	2	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-3	1	statements with arithmetic that failed: s4ql: integer overflow of their own
-280	93	statements with arithmetic with SQLite's error
-142	47	statements with subqueries
-2	-	statements with subqueries that failed: no lease
+2	-	statements with arithmetic that failed: s4ql: integer overflow of their own
+290	96	statements with arithmetic with SQLite's error
+141	47	statements with subqueries
 1	-	statements with subqueries that failed: timeout
-83	27	statements with subqueries that succeeded, whose subqueries the engine did not compute
-4	1	statements with two subqueries or more that succeeded
-6986	2328	succeeded
-118	39	texts of several statements in a transaction
-119	39	texts of several statements of their own
-23	7	texts of several statements that failed after a statement succeeded in a transaction
-92	30	texts of several statements that failed after a statement succeeded of their own
-23	7	texts of several statements that failed after a statement succeeded, as SQLite's error
-81	27	texts of several statements that failed after a statement succeeded, as failed
-11	3	texts of several statements that failed after a statement succeeded, as unknown
-13	4	texts of several statements that failed at their first statement in a transaction
-12	4	texts of several statements that failed at their first statement of their own
-82	27	texts of several statements that ran to their end in a transaction
-15	5	texts of several statements that ran to their end of their own
+76	25	statements with subqueries that succeeded, whose subqueries the engine did not compute
+2	-	statements with two subqueries or more that succeeded
+6719	2239	succeeded
+114	38	texts of several statements in a transaction
+126	42	texts of several statements of their own
+19	6	texts of several statements that failed after a statement succeeded in a transaction
+94	31	texts of several statements that failed after a statement succeeded of their own
+19	6	texts of several statements that failed after a statement succeeded, as SQLite's error
+80	26	texts of several statements that failed after a statement succeeded, as failed
+14	4	texts of several statements that failed after a statement succeeded, as unknown
+14	4	texts of several statements that failed at their first statement in a transaction
+18	6	texts of several statements that failed at their first statement of their own
+81	27	texts of several statements that ran to their end in a transaction
+14	4	texts of several statements that ran to their end of their own
 34	11	texts of several statements with a commit of each of two statements or more
-18	6	texts of several statements with one commit
-666	222	transactions committed
-11	3	transactions not committed
-240	80	transactions rolled back
-6	2	transactions unknown
-25	8	unknown
-241	80	updates and deletes
-62	20	updates and deletes in a transaction whose count of changes is compared with SQLite
-25	8	updates and deletes of their own whose count of changes is compared with SQLite
-36	12	updates and deletes that change no row, compared with SQLite
-51	17	updates and deletes that succeeded and changed rows
-89	29	updates and deletes with SQLite's error
-5572	1857	upserts
-1728	576	upserts in a transaction whose count of changes is compared with SQLite
-170	56	upserts of their own in the log, checked by the rules
-161	53	upserts of their own whose count of changes is compared with SQLite
-429	143	upserts that change no row, compared with SQLite
-928	309	upserts with DO NOTHING that succeeded and changed a row
-1390	463	upserts with DO NOTHING that succeeded and changed no row
-646	215	upserts with SQLite's error
+27	9	texts of several statements with one commit
+662	220	transactions committed
+6	2	transactions not committed
+241	80	transactions rolled back
+5	1	transactions unknown
+29	9	unknown
+236	78	updates and deletes
+60	20	updates and deletes in a transaction whose count of changes is compared with SQLite
+18	6	updates and deletes of their own whose count of changes is compared with SQLite
+42	14	updates and deletes that change no row, compared with SQLite
+39	13	updates and deletes that succeeded and changed rows
+76	25	updates and deletes with SQLite's error
+5640	1880	upserts
+1718	572	upserts in a transaction whose count of changes is compared with SQLite
+158	52	upserts of their own in the log, checked by the rules
+150	50	upserts of their own whose count of changes is compared with SQLite
+377	125	upserts that change no row, compared with SQLite
+980	326	upserts with DO NOTHING that succeeded and changed a row
+1265	421	upserts with DO NOTHING that succeeded and changed no row
+650	216	upserts with SQLite's error

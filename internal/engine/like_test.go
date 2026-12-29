@@ -208,7 +208,7 @@ func TestEngine_like(t *testing.T) {
 		// The rows of the one group have zeros of the two signs.
 		d := newDuo(t, 0, "create table t (k int primary key, v int not null) strict, without rowid", "insert into t values (1, -1), (2, 1), (3, 1)")
 		for _, value := range []string{"min(k) like max(k)", "max(k) like min(k)", "min(k) not like max(k)", "count(*) like min(k) escape max(k)", "min(k) like count(*) escape max(k)"} {
-			d.run("select v * 0.0, v * 0.0, " + value + " from t group by v * 0.0").ok()
+			d.run("select v * 0.0, v * 0.0, " + value + " from t group by v * 0.0 order by v * 0.0").ok()
 		}
 	})
 
@@ -273,7 +273,7 @@ func TestEngine_like(t *testing.T) {
 			{"null like 'b' and s like 'a%'", "none reads 0 gives "},
 			{"'a' like 'A' and k = 1", "primary_key reads 1 gives 1"},
 		} {
-			src := "select k from t where " + c.where
+			src := "select k from t where " + c.where + " order by k"
 			got := i.query(src)
 			is.Equal(t, "", got.err, src)
 			e, _ := h.last(t)
@@ -281,7 +281,7 @@ func TestEngine_like(t *testing.T) {
 			if e[engine.AttrIndex] != "" {
 				access += " " + e[engine.AttrIndex]
 			}
-			is.Equal(t, c.want, fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(slices.Sorted(slices.Values(got.rows)), " ")), src)
+			is.Equal(t, c.want, fmt.Sprint(access, " reads ", e[engine.AttrRowsRead], " gives ", strings.Join(got.rows, " ")), src)
 		}
 	})
 
@@ -338,8 +338,8 @@ func TestEngine_likeErrors(t *testing.T) {
 			{"update t set a = 1 where k < 5 or s like 'a' escape 'ab'", nil, likeEscape},
 			{"delete from t where k < 5 or s like 'a' escape 'ab'", nil, likeEscape},
 			// SQLite puts the value of an equality in the place of its column, and then computes LIKE before any row.
-			{"select k from t where s = 'zzz' and s like 'a' escape 'ab'", nil, likeEscape},
-			{"select k from empty where s = 'zzz' and lower(s) like 'a' escape 'ab'", nil, likeEscape},
+			{"select k from t where s = 'zzz' and s like 'a' escape 'ab' order by k", nil, likeEscape},
+			{"select k from empty where s = 'zzz' and lower(s) like 'a' escape 'ab' order by k", nil, likeEscape},
 			{"select k from t where k = (select max(k) from u where s = 'zz' and s like 'a' escape 'ab')", nil, likeEscape},
 		} {
 			d.run(c.src, c.args...).is(c.want)
@@ -358,22 +358,22 @@ func TestEngine_likeErrors(t *testing.T) {
 			args   []any
 			strict bool
 		}{
-			{"select k from t where s like 'a' escape 'ab'", nil, false},
-			{"select k from t where k > 100 and s like 'a' escape 'ab'", nil, true},
-			{"select k from empty where s like 'a' escape 'ab'", nil, true},
-			{"select k from empty where s like s escape lower('AB')", nil, true},
-			{"select k from empty where s like ?", []any{long}, true},
+			{"select k from t where s like 'a' escape 'ab' order by k", nil, false},
+			{"select k from t where k > 100 and s like 'a' escape 'ab' order by k", nil, true},
+			{"select k from empty where s like 'a' escape 'ab' order by k", nil, true},
+			{"select k from empty where s like s escape lower('AB') order by k", nil, true},
+			{"select k from empty where s like ? order by k", []any{long}, true},
 			{"select k from t where s like 'a' escape 'ab' order by k limit 0", nil, true},
-			{"select k from t where a = null and s like 'a' escape 'ab'", nil, true},
-			{"select k from t where 'a' like 'b' and 'a' like 'a' escape 'ab'", nil, true},
-			{"select t.k from t left join u on u.k = t.a and u.a > 50 and t.s like 'a' escape 'ab'", nil, true},
-			{"select t.k from t join u on u.k = t.k and 'a' like 'a' escape 'ab' where 'a' like 'b'", nil, true},
+			{"select k from t where a = null and s like 'a' escape 'ab' order by k", nil, true},
+			{"select k from t where 'a' like 'b' and 'a' like 'a' escape 'ab' order by k", nil, true},
+			{"select t.k from t left join u on u.k = t.a and u.a > 50 and t.s like 'a' escape 'ab' order by t.k", nil, true},
+			{"select t.k from t join u on u.k = t.k and 'a' like 'a' escape 'ab' where 'a' like 'b' order by t.k", nil, true},
 			{"select k from t where k = (select max(k) from empty where s like 'a' escape '')", nil, true},
 			{"update t set a = 1 where k > 100 and s like 'a' escape 'ab'", nil, true},
 			{"delete from empty where s like 'a' escape 'ab'", nil, true},
 			// Not where a row has to reach it, or where nothing is wrong.
-			{"select k from empty where s like 'a' escape null", nil, false},
-			{"select k from empty where s like s escape '\\'", nil, false},
+			{"select k from empty where s like 'a' escape null order by k", nil, false},
+			{"select k from empty where s like s escape '\\' order by k", nil, false},
 			// SQLite inserts the row, so this one is the last.
 			{"insert into empty values (1, 'a') on conflict (k) do update set s = 'b' where excluded.s like 'a' escape 'ab'", nil, true},
 		} {
@@ -389,9 +389,9 @@ func TestEngine_likeErrors(t *testing.T) {
 			if !strings.HasPrefix(c.src, "select") {
 				got = d.i.execValues
 			}
-			is.Equal(t, want.err, got(c.src, values(c.args)).err, c.src)
+			is.Equal(t, want.err, got(withOrder(c.src, "k"), values(c.args)).err, c.src)
 		}
-		is.EqualSlice(t, nil, d.i.query("select * from empty").rows)
+		is.EqualSlice(t, nil, d.i.query("select * from empty order by k").rows)
 	})
 
 	t.Run("should give the error of the first row in the order of the text, where SQLite's plan tests another condition or reads another table first", func(t *testing.T) {
@@ -403,8 +403,8 @@ func TestEngine_likeErrors(t *testing.T) {
 			"insert into u values (1, 'apple'), (2, 'pear')",
 		)
 		for _, src := range []string{
-			"select k from t where s like 'a' escape p and n = 2 and k <> 3",
-			"select t.k, u.k from t join u on u.k = t.n where t.s like 'a' escape t.p and u.s = 'kiwi'",
+			"select k from t where s like 'a' escape p and n = 2 and k <> 3 order by k",
+			"select t.k, u.k from t join u on u.k = t.n where t.s like 'a' escape t.p and u.s = 'kiwi' order by u.k, t.k",
 		} {
 			want := d.o.run(t, src)
 			is.Equal(t, "", want.err, src)
@@ -412,13 +412,13 @@ func TestEngine_likeErrors(t *testing.T) {
 			is.Equal(t, likeEscape, d.i.query(src).err, src)
 		}
 		// With a HAVING that is no aggregate, SQLite reads the rows of t in the same order.
-		d.run("select n, count(*) from t where s not like '%z' escape p group by n having n not like '%'").is(likeEscape)
+		d.run("select n, count(*) from t where s not like '%z' escape p group by n having n not like '%' order by n").is(likeEscape)
 		// The error comes in SQLite alone where an equality puts a value in the place of every column of LIKE, or
 		// of an OR with one.
 		for _, src := range []string{
-			"select k from t where s = 'kiwi' and s like 'a' escape s",
-			"select k from t where s = 'kiwi' and p = 'ab' and s like 'a' escape p",
-			"select k from t where s = 'kiwi' and (s like 'a' escape 'ab' or s = 'lime')",
+			"select k from t where s = 'kiwi' and s like 'a' escape s order by k",
+			"select k from t where s = 'kiwi' and p = 'ab' and s like 'a' escape p order by k",
+			"select k from t where s = 'kiwi' and (s like 'a' escape 'ab' or s = 'lime') order by k",
 		} {
 			is.Equal(t, likeEscape, d.o.run(t, src).err, src)
 			got := d.i.query(src)
@@ -493,13 +493,13 @@ func TestEngine_likeEvent(t *testing.T) {
 		is.Equal(t, "", i.exec(src).err, src)
 	}
 	for _, c := range []struct{ src, want string }{
-		{"select k, s like 'a' from t where a = 10", ""},
-		{"select k from t where s like 'a%'", "1"},
-		{"select k from t where s like 'a%' or s not like 'b%' and (p like 'a' or k = 1)", "3"},
+		{"select k, s like 'a' from t where a = 10 order by k", ""},
+		{"select k from t where s like 'a%' order by k", "1"},
+		{"select k from t where s like 'a%' or s not like 'b%' and (p like 'a' or k = 1) order by k", "3"},
 		{"select k from t where k = (select k from u where s like 'a%' limit 1)", "1"},
-		{"select n from t where s like 'a%' group by n having max(s) like 'a%' or n = 1", "2"},
-		{"select t.k from t left join u on u.k = t.k and u.s like 'a%' where t.s like 'a%'", "2"},
-		{"select k from t where s like 'a%' escape 'ab'", "1"},
+		{"select n from t where s like 'a%' group by n having max(s) like 'a%' or n = 1 order by n", "2"},
+		{"select t.k from t left join u on u.k = t.k and u.s like 'a%' where t.s like 'a%' order by t.k", "2"},
+		{"select k from t where s like 'a%' escape 'ab' order by k", "1"},
 		{"update t set a = 11 where s like 'a%' returning k", "1"},
 		{"delete from t where s like 'x%'", "1"},
 	} {
@@ -611,7 +611,7 @@ func TestJudgeValues_like(t *testing.T) {
 		{"insert into empty values (1, 'a') on conflict (k) do update set s = 'b' where excluded.s like 'a' escape 'ab'", "", false},
 		{"select k from t where k = (select max(k) from u where s like 'a' escape 'ab') order by k limit 0", likeEscape, false},
 		{"select k from t where k = (select max(k) from u where s like 'a' escape 'ab') order by k limit 0", "", true},
-		{"select k from empty where k = 1 or k = (select max(k) from u where s like 'a' escape 'ab')", "", true},
+		{"select k from empty where k = 1 or k = (select max(k) from u where s like 'a' escape 'ab') order by k", "", true},
 		{"delete from empty where k = 1 or k = (select max(k) from u where s like 'a' escape 'ab')", "", true},
 		{"delete from t where (k = 1 or k = 2) and k = (select max(k) from t where s like 'a' escape s)", "", false},
 		{"delete from empty where (k = 1 or k = (select max(k) from u where s like 'a' escape 'ab')) and exists (select * from u)", "", true},

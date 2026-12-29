@@ -1,4 +1,5 @@
 # What the profile schema must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 70	schema: DISTINCT over a table
 13	schema: DISTINCT over a table: duplicates dropped
@@ -9,7 +10,7 @@
 16	schema: UNION ALL as a statement
 18	schema: UNION as a statement
 54	schema: a merged body under ORDER BY
-133	schema: a merged body under no clause
+59	schema: a merged body under no clause
 99	schema: a plain subquery
 6	schema: follows a refusal: another alias in a subquery
 7	schema: follows a refusal: the columns that are kept
@@ -40,15 +41,12 @@
 10	schema: automatic indexes of a table: 2, 3, 4, 5
 187	schema: body merged
 34	schema: compound of 2 arms
-12	schema: compound whose rows can come in several orders
 16	schema: compound with ORDER BY
-18	schema: compound with no ORDER BY
 7	schema: condition over a merged body: full scan
 20	schema: condition over a merged body: index
 41	schema: condition over a merged body: primary key
 13	schema: delete with in
 54	schema: delete with in that changes no row
-1	schema: delivered backward
 19	schema: delivered order
 2	schema: duplicate apart from its first row
 12	schema: duplicate next to its first row
@@ -80,14 +78,8 @@
 45	schema: like in a select of one table
 9	schema: like in a subquery
 1	schema: like in delivered order
-5	schema: like read backward
-3	schema: like read forward
 1	schema: like with a LIMIT that ends it
 54	schema: lookup by a constant
-16	schema: loops backward and backward
-17	schema: loops backward and forward
-12	schema: loops forward and backward
-12	schema: loops forward and forward
 24	schema: not like
 13	schema: or below an aggregate or GROUP BY
 15	schema: or beside the access full_scan
@@ -99,8 +91,6 @@
 41	schema: or in a select of one table
 4	schema: or in a subquery
 2	schema: or in delivered order
-4	schema: or read backward
-3	schema: or read forward
 2	schema: or with a LIMIT that ends it
 51	schema: pattern as a literal: text
 43	schema: read: CTE

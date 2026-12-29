@@ -111,16 +111,16 @@ func TestEngine_correlated(t *testing.T) {
 			args []any
 		}{
 			// EXISTS and NOT EXISTS in WHERE, beside other conditions, and where the compared column is NULL.
-			{"select k from t where exists (select 1 from u where u.t = t.k)", nil},
-			{"select k from t where not exists (select 1 from u where u.t = t.k)", nil},
-			{"select k from t where exists (select * from u where u.a = t.a)", nil},
-			{"select k from t where not exists (select * from u where u.a = t.a)", nil},
-			{"select k from t where n > 1 and not exists (select u.k from u where u.t = t.n and u.k > ?) and k < ?", []any{int64(1), int64(9)}},
-			{"select k from t where n = 3 or exists (select 1 from u where u.s = t.s and u.t = t.n)", nil},
-			{"select k from t where not exists (select 1 from u where u.s = t.s) or a is null", nil},
-			{"select k from t where exists (select t.s from u)", nil},
-			{"select k from t where exists (select 1 from e where e.k = t.k)", nil},
-			{"select k from t where not exists (select 1 from e where e.k = t.k)", nil},
+			{"select k from t where exists (select 1 from u where u.t = t.k) order by k", nil},
+			{"select k from t where not exists (select 1 from u where u.t = t.k) order by k", nil},
+			{"select k from t where exists (select * from u where u.a = t.a) order by k", nil},
+			{"select k from t where not exists (select * from u where u.a = t.a) order by k", nil},
+			{"select k from t where n > 1 and not exists (select u.k from u where u.t = t.n and u.k > ?) and k < ? order by k", []any{int64(1), int64(9)}},
+			{"select k from t where n = 3 or exists (select 1 from u where u.s = t.s and u.t = t.n) order by k", nil},
+			{"select k from t where not exists (select 1 from u where u.s = t.s) or a is null order by k", nil},
+			{"select k from t where exists (select t.s from u) order by k", nil},
+			{"select k from t where exists (select 1 from e where e.k = t.k) order by k", nil},
+			{"select k from t where not exists (select 1 from e where e.k = t.k) order by k", nil},
 			{"select k from t where exists (select 1 from u where u.r = t.r)", nil},
 			{"select k from t where exists (select 1 from u where u.b = t.b)", nil},
 			{"select k from t where exists (select 1 from u where u.s like t.s)", nil},
@@ -192,7 +192,7 @@ func TestEngine_correlated(t *testing.T) {
 			{"with x as (select k, a from t where n < 3) select k, (select count(*) from u where u.a = x.a) from x where not exists (select 1 from u where u.k = x.k)", nil},
 			{"select x.k from (select k as k, (select max(u.k) from u where u.a = t.a) as m from t) as x where x.m > 1", nil},
 		} {
-			d.draws(false, c.src, c.args...)
+			d.paths(c.src, c.args...)
 		}
 	})
 
@@ -207,7 +207,7 @@ func TestEngine_correlated(t *testing.T) {
 			"select x.k, y.k, (select count(*) from u where u.a = x.a and u.t = y.t), count(*) over () from t x join u y on y.k = x.k order by x.k",
 			"select k, count(*) over () from t where exists (select 1 from u where u.a = t.a) order by k",
 		} {
-			d.draws(true, src)
+			d.paths(src)
 		}
 	})
 
@@ -223,7 +223,7 @@ func TestEngine_correlated(t *testing.T) {
 			"select k, (select max(u.k) from u where u.t = n and t = t.n group by u.t order by t limit 1) from t order by k",
 			"select k, (select count(*) from u where u.a = n and a = t.n) from t order by t.k",
 		} {
-			d.draws(true, src)
+			d.paths(src)
 		}
 		const twice = "column named twice in GROUP BY"
 		d.refused(twice, "n", "select n, count(*) from t where exists (select 1 from u where u.t = t.n) group by t.n, n")
@@ -239,7 +239,7 @@ func TestEngine_correlated(t *testing.T) {
 			"select k, (select max(s) from u where u.t = t.n) as c from t order by c, k desc limit 3",
 			"select x.k, y.k from t x join u y on y.t = x.n where exists (select 1 from u where u.k = y.k) order by y.k, x.k desc",
 		} {
-			d.draws(true, src)
+			d.paths(src)
 		}
 	})
 
@@ -271,10 +271,10 @@ func TestEngine_correlated(t *testing.T) {
 	t.Run("should take a name for a column of the subquery first, and then for one of the statement, with SQLite's errors", func(t *testing.T) {
 		d := newDuo(t, 0, inSubquerySetUp...)
 		for _, src := range []string{
-			"select k from t where exists (select 1 from u where k = 7)",
-			"select k from t where exists (select 1 from u where n = u.k)",
-			"select k from t where (select count(*) from u where a = t.a and n < 3) > 0",
-			"select k from t as u where exists (select 1 from t where t.k = u.k + 1)",
+			"select k from t where exists (select 1 from u where k = 7) order by k",
+			"select k from t where exists (select 1 from u where n = u.k) order by k",
+			"select k from t where (select count(*) from u where a = t.a and n < 3) > 0 order by k",
+			"select k from t as u where exists (select 1 from t where t.k = u.k + 1) order by k",
 			"select k from t where exists (select 1 from t where t.k = 9)",
 			"select x.k from t x where exists (select 1 from t where t.k = x.n and n = x.n)",
 			"select k from t where exists (select n from u where a = 10)",
@@ -293,7 +293,7 @@ func TestEngine_correlated(t *testing.T) {
 			"select k from t where k in (select t.nope, count(*) from u)",
 			"select k from t where k in (select t.k, count(*) from u)",
 		} {
-			d.draws(false, src)
+			d.paths(src)
 		}
 		d.same()
 	})
@@ -352,7 +352,7 @@ func TestEngine_correlated(t *testing.T) {
 			i.random.count()
 			const where = " where exists (select 1 from u where u.k = t.k and randomblob(1) = x'%02x')"
 			before, _ := i.random.drawn()
-			is.Equal(t, "", i.query("select k from t"+fmt.Sprintf(where, 0)).err)
+			is.Equal(t, "", i.query("select k from t"+fmt.Sprintf(where, 0)+" order by k").err)
 			after, _ := i.random.drawn()
 			n := after - before
 			is.True(t, n > 1)
@@ -390,19 +390,19 @@ func TestEngine_correlated(t *testing.T) {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
 		for _, c := range []struct{ src, err, runs, access, index, rows string }{
-			{"select k from t where exists (select 1 from u where u.k = t.k)", "", "5", "primary_key", "", "3"},
-			{"select k from t where k < 3 and exists (select 1 from u where u.k = t.k)", "", "2", "primary_key", "", "2"},
-			{"select k from t where n = 1 and exists (select 1 from u where u.s = t.s)", "", "2", "index", "u_s", "1"},
-			{"select k from t where n = 1 or exists (select 1 from u where u.t = t.n)", "", "3", "full_scan", "", "10"},
-			{"select k, (select count(*) from u where u.k = t.k) from t where n = 1", "", "2", "primary_key", "", "2"},
+			{"select k from t where exists (select 1 from u where u.k = t.k) order by k", "", "5", "primary_key", "", "3"},
+			{"select k from t where k < 3 and exists (select 1 from u where u.k = t.k) order by k", "", "2", "primary_key", "", "2"},
+			{"select k from t where n = 1 and exists (select 1 from u where u.s = t.s) order by k", "", "2", "index", "u_s", "1"},
+			{"select k from t where n = 1 or exists (select 1 from u where u.t = t.n) order by k", "", "3", "full_scan", "", "10"},
+			{"select k, (select count(*) from u where u.k = t.k) from t where n = 1 order by k", "", "2", "primary_key", "", "2"},
 			{"select k, (select count(*) from u where u.k = t.k) from t order by k limit 0", "", "", "", "", ""},
-			{"select k, (select u.s from u where u.t = t.n) from t where k > 5", "", "0", "skipped", "", "0"},
+			{"select k, (select u.s from u where u.t = t.n) from t where k > 5 order by k", "", "0", "skipped", "", "0"},
 			{"select k from t where k = 1 and s = (select s from u where u.a = t.a)", evaluationError, "1", "full_scan", "", "2"},
 			{"select k from t where k = 3 and n = (select u.t from u where u.a = t.a)", "", "1", "none", "", "0"},
 			// A comparison whose other side is NULL runs none.
 			{"select k from t where k = 3 and s = (select s from u where u.a = t.a)", "", "0", "skipped", "", "0"},
-			{"select k from t where 1 = (select u.t from u where u.k = t.k and u.a = t.a) and k < 4", "", "3", "primary_key", "", "2"},
-			{"select k from t where (select max(u.k) from u where u.k = t.k) < a", "", "4", "primary_key", "", "2"},
+			{"select k from t where 1 = (select u.t from u where u.k = t.k and u.a = t.a) and k < 4 order by k", "", "3", "primary_key", "", "2"},
+			{"select k from t where (select max(u.k) from u where u.k = t.k) < a order by k", "", "4", "primary_key", "", "2"},
 		} {
 			got := i.query(c.src)
 			is.Equal(t, c.err, got.err, c.src)
@@ -435,8 +435,8 @@ func TestEngine_correlated(t *testing.T) {
 		for _, c := range []struct{ src, err, rows string }{
 			{"select k from t where k = 3 and a = (select sum(u.a) from u where u.t = t.n + 1)", "", ""},
 			{"select k from t where k = 3 and (select sum(u.a) from u where u.t = t.n + 1) < a + 1", "", ""},
-			{"select k from t where null = (select sum(u.a) from u where u.t = t.n)", "", ""},
-			{"select k from t where (select sum(u.a) from u where u.t = t.n) = ?", "", ""},
+			{"select k from t where null = (select sum(u.a) from u where u.t = t.n) order by k", "", ""},
+			{"select k from t where (select sum(u.a) from u where u.t = t.n) = ? order by k", "", ""},
 			{"select k from t where k = 3 and (select max(u.a) from u where u.k = t.a) = (select sum(u.a) from u where u.t = t.n + 1)", "", ""},
 			{"select k from t where k = 3 and (select sum(u.a) from u where u.t = t.n + 1) = (select max(u.a) from u where u.k = t.a)", "1/1: integer overflow", ""},
 			{"select k from t where k = 3 and a in (select sum(u.a) from u where u.t = t.n + 1)", "1/1: integer overflow", ""},
@@ -447,7 +447,7 @@ func TestEngine_correlated(t *testing.T) {
 			if strings.Contains(c.src, "?") {
 				args = []any{nil}
 			}
-			got := d.i.queryValues(c.src, values(args))
+			got := d.i.queryValues(withOrder(c.src, "k"), values(args))
 			is.Equal(t, c.err, got.err, c.src)
 			is.Equal(t, c.rows, strings.Join(got.before, " "), c.src)
 			if c.err != evaluationError {
@@ -481,7 +481,7 @@ func TestEngine_correlated(t *testing.T) {
 			i.e.SetSortBuffer(buffer)
 			// Eight values of 200 bytes for a row of t, and 512 for its 64 rows.
 			for _, src := range []string{
-				"select k from t where s not in (select v from u where u.g = t.g)", "select k from t where s not in (select v from u where u.g <= t.k)",
+				"select k from t where s not in (select v from u where u.g = t.g) order by k", "select k from t where s not in (select v from u where u.g <= t.k) order by k",
 			} {
 				rows, err := i.c.Query(t.Context(), src)
 				is.NotError(t, err)
@@ -506,14 +506,14 @@ func TestEngine_correlated(t *testing.T) {
 
 	t.Run("should read the snapshot of the statement, with the writes of its own transaction", func(t *testing.T) {
 		pinTx(t, []string{"create table p (k int primary key, n int) strict, without rowid", "create table q (k int primary key, p int) strict, without rowid", "insert into p values (1, 0)", "insert into p values (2, 0)"}, false, []txStep{
-			{src: "select k from p where not exists (select 1 from q where q.p = p.k)", want: "rows 1 2"},
+			{src: "select k from p where not exists (select 1 from q where q.p = p.k) order by k", want: "rows 1 2"},
 			{src: "insert into q values (1, 2)"},
-			{src: "select k from p where not exists (select 1 from q where q.p = p.k)", want: "rows 1"},
+			{src: "select k from p where not exists (select 1 from q where q.p = p.k) order by k", want: "rows 1"},
 			{src: "insert into q values (2, 2)"},
 			{src: "update p set n = (select count(*) from q where q.p = p.k)", want: "rows"},
-			{src: "select k, n, (select max(q.k) from q where q.p = p.k) from p", want: "rows 1,0,null 2,2,2"},
+			{src: "select k, n, (select max(q.k) from q where q.p = p.k) from p order by k", want: "rows 1,0,null 2,2,2"},
 			{src: "delete from q where not exists (select 1 from p where p.k = q.p and p.n = q.k)", want: "rows"},
-			{src: "select k from q", want: "rows 2"},
+			{src: "select k from q order by k", want: "rows 2"},
 		}, true, "p (k INT, n INT NULL): 1,0 2,2\nq (k INT, p INT NULL): 2,2\n")
 	})
 }

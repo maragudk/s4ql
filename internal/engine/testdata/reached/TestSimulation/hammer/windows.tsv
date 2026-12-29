@@ -1,6 +1,6 @@
 # What hammer/windows of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-636	212	NULL values in the log
-7607	2535	SQLite's error
+630	210	NULL values in the log
+7648	2549	SQLite's error
 20	6	budget: keys beside a count over a window
 20	6	budget: rows of a LIMIT beside a count over a window
 20	6	budget: texts of a window and of its statement
@@ -8,182 +8,182 @@
 20	6	budget: texts of one sort of a window
 20	6	budget: texts of two windows
 20	6	budget: write after refusal
-594	198	commits
+611	203	commits
 92	30	commits of more than one statement
-129	43	commits with a parameter
-3125	1041	committed writes
-26	8	count(*) selects that failed with an evaluation error
+143	47	commits with a parameter
+2958	986	committed writes
+24	8	count(*) selects that failed with an evaluation error
 111	37	create index: 1/1: no such table: …
-21	7	create index: 8/8: attempt to write a readonly database
-446	148	create index: ok
-22	7	drop index: 1/1: no such index: …
-113	37	drop index: ok
-264	88	failed: no lease
-504	168	failed: timeout
-2	-	fault: broken read
-10	3	fault: conflict
-8	2	fault: cut-off
-35	11	fault: lost request
-40	13	fault: lost response
-29	9	fault: no answer
+16	5	create index: 8/8: attempt to write a readonly database
+441	147	create index: ok
+18	6	drop index: 1/1: no such index: …
+97	32	drop index: ok
+293	97	failed: no lease
+527	175	failed: timeout
+4	1	fault: broken read
+16	5	fault: conflict
+5	1	fault: cut-off
+40	13	fault: lost request
+36	12	fault: lost response
+28	9	fault: no answer
 3	1	fault: outage
-78	26	fault: slow way
-12	4	fault: write applied after its caller gave up
-47	15	fault: write stuck in the network
-6	2	groups: NULL key
-1	-	groups: composite index backward
-1	-	groups: composite index forward
-9	3	groups: no result
-5	1	groups: one result
-16	5	groups: several results
-5	1	groups: shared NULL key
-9	3	groups: sort backward
-5	1	groups: sort forward
-1	-	groups: sort inside a group
-3	1	groups: text keys differing only in case
-114	38	indexes dropped while the rows of a query that read by them were open
+81	27	fault: slow way
+13	4	fault: write applied after its caller gave up
+35	11	fault: write stuck in the network
+4	1	groups: NULL key
+5	1	groups: ORDER BY key alias
+1	-	groups: WHERE rejects an input
+5	1	groups: no result
+2	-	groups: one result
+12	4	groups: several results
+1	-	groups: shared NULL key
+1	-	groups: text keys differing only in case
+94	31	indexes dropped while the rows of a query that read by them were open
 90	=	integrity checks after the replay
 90	=	integrity checks at the end
-3829	1276	not run
-1695	565	query not read to its end
-654	218	read-only transactions
-326	108	refused for the type
-47	15	replays of a log with an index
-1335	445	rows of several columns
-556	185	selects over a body in a read-only transaction compared with SQLite
-1297	432	selects over a body in a write transaction compared with SQLite
-1557	519	selects over a body of their own compared with SQLite
-55	18	selects over a body of their own refused or failed, checked by the rules
-698	232	selects read by an index
-46	15	selects refused for a LIMIT whose ORDER BY can tie
-2095	698	selects with LIMIT that succeeded
-2014	671	selects with ORDER BY that gave rows
-4370	1456	selects with ORDER BY with SQLite's error
-39	13	selects with WHERE in a transaction compared with SQLite
-6	2	selects with WHERE in a transaction compared with SQLite, read by an index
-18	6	selects with WHERE in a transaction that give rows, compared with SQLite
-37	12	selects with WHERE of their own compared with SQLite
-3	1	selects with WHERE of their own compared with SQLite, read by an index
-15	5	selects with WHERE of their own that give rows, compared with SQLite
-64	21	selects with arithmetic that succeeded in a transaction
-82	27	selects with arithmetic that succeeded of their own
-1395	465	skipped
-12936	4312	statements in a transaction
-621	207	statements of IF NOT EXISTS or IF EXISTS that did nothing
-443	147	statements of IF NOT EXISTS or IF EXISTS that did their work
-163	54	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-340	113	statements that do nothing in a transaction, compared with SQLite
-281	93	statements that do nothing, compared with SQLite
-426	142	statements with arithmetic
-8	2	statements with arithmetic refused for its types in a transaction
-2	-	statements with arithmetic refused for its types of their own
-34	11	statements with arithmetic that failed: s4ql: division by zero in a transaction
-18	6	statements with arithmetic that failed: s4ql: division by zero of their own
-8	2	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-5	1	statements with arithmetic that failed: s4ql: integer overflow of their own
-202	67	statements with arithmetic with SQLite's error
-11039	3679	succeeded
-201	67	texts of several statements in a transaction
-160	53	texts of several statements of their own
-42	14	texts of several statements that failed after a statement succeeded in a transaction
-103	34	texts of several statements that failed after a statement succeeded of their own
-42	14	texts of several statements that failed after a statement succeeded, as SQLite's error
-93	31	texts of several statements that failed after a statement succeeded, as failed
-10	3	texts of several statements that failed after a statement succeeded, as unknown
-27	9	texts of several statements that failed at their first statement in a transaction
-30	10	texts of several statements that failed at their first statement of their own
-132	44	texts of several statements that ran to their end in a transaction
-27	9	texts of several statements that ran to their end of their own
-35	11	texts of several statements with a commit of each of two statements or more
-33	11	texts of several statements with one commit
-1566	522	transactions committed
-9	3	transactions not committed
+4030	1343	not run
+130	43	order: open: SELECT of more than one row without ORDER BY
+141	47	order: open: SELECT with an ORDER BY that can tie
+40	13	order: random: ok
+1627	542	query not read to its end
+682	227	read-only transactions
+584	194	refused for the type
+50	16	replays of a log with an index
+1288	429	rows of several columns
+566	188	selects over a body in a read-only transaction compared with SQLite
+1259	419	selects over a body in a write transaction compared with SQLite
+1478	492	selects over a body of their own compared with SQLite
+64	21	selects over a body of their own refused or failed, checked by the rules
+672	224	selects read by an index
+41	13	selects refused for a LIMIT whose ORDER BY can tie
+2084	694	selects with LIMIT that succeeded
+2416	805	selects with ORDER BY that gave rows
+5359	1786	selects with ORDER BY with SQLite's error
+42	14	selects with WHERE in a transaction compared with SQLite
+8	2	selects with WHERE in a transaction compared with SQLite, read by an index
+20	6	selects with WHERE in a transaction that give rows, compared with SQLite
+33	11	selects with WHERE of their own compared with SQLite
+4	1	selects with WHERE of their own compared with SQLite, read by an index
+14	4	selects with WHERE of their own that give rows, compared with SQLite
+76	25	selects with arithmetic that succeeded in a transaction
+58	19	selects with arithmetic that succeeded of their own
+1636	545	skipped
+12886	4295	statements in a transaction
+613	204	statements of IF NOT EXISTS or IF EXISTS that did nothing
+438	146	statements of IF NOT EXISTS or IF EXISTS that did their work
+159	53	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+328	109	statements that do nothing in a transaction, compared with SQLite
+285	95	statements that do nothing, compared with SQLite
+430	143	statements with arithmetic
+12	4	statements with arithmetic refused for its types in a transaction
+10	3	statements with arithmetic refused for its types of their own
+27	9	statements with arithmetic that failed: s4ql: division by zero in a transaction
+21	7	statements with arithmetic that failed: s4ql: division by zero of their own
+7	2	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+7	2	statements with arithmetic that failed: s4ql: integer overflow of their own
+205	68	statements with arithmetic with SQLite's error
+10541	3513	succeeded
+196	65	texts of several statements in a transaction
+166	55	texts of several statements of their own
+35	11	texts of several statements that failed after a statement succeeded in a transaction
+118	39	texts of several statements that failed after a statement succeeded of their own
+35	11	texts of several statements that failed after a statement succeeded, as SQLite's error
+100	33	texts of several statements that failed after a statement succeeded, as failed
+18	6	texts of several statements that failed after a statement succeeded, as unknown
+28	9	texts of several statements that failed at their first statement in a transaction
+33	11	texts of several statements that failed at their first statement of their own
+133	44	texts of several statements that ran to their end in a transaction
+15	5	texts of several statements that ran to their end of their own
+34	11	texts of several statements with a commit of each of two statements or more
+38	12	texts of several statements with one commit
+1599	533	transactions committed
+11	3	transactions not committed
 553	184	transactions rolled back
-11	3	transactions unknown
-36	12	unknown
-296	98	updates and deletes
-68	22	updates and deletes in a transaction whose count of changes is compared with SQLite
-18	6	updates and deletes of their own whose count of changes is compared with SQLite
-32	10	updates and deletes that change no row, compared with SQLite
-49	16	updates and deletes that succeeded and changed rows
-136	45	updates and deletes with SQLite's error
-8944	2981	upserts
+9	3	transactions unknown
+53	17	unknown
+295	98	updates and deletes
+65	21	updates and deletes in a transaction whose count of changes is compared with SQLite
+29	9	updates and deletes of their own whose count of changes is compared with SQLite
+33	11	updates and deletes that change no row, compared with SQLite
+62	20	updates and deletes that succeeded and changed rows
+130	43	updates and deletes with SQLite's error
+8984	2994	upserts
 2645	881	upserts in a transaction whose count of changes is compared with SQLite
-157	52	upserts of their own in the log, checked by the rules
-150	50	upserts of their own whose count of changes is compared with SQLite
-622	207	upserts that change no row, compared with SQLite
-1955	651	upserts with DO NOTHING that succeeded and changed a row
-1462	487	upserts with DO NOTHING that succeeded and changed no row
-1680	560	upserts with SQLite's error
-109	36	windows: LIMIT 0
-728	242	windows: NULL in the ORDER BY of a window
-57	19	windows: a merged body under a window function
-15	5	windows: a merged body under a window function and LIMIT
-57	19	windows: a streamed body under DISTINCT
-19	6	windows: a streamed body under DISTINCT and LIMIT
-26	8	windows: a streamed body under GROUP BY
+173	57	upserts of their own in the log, checked by the rules
+162	54	upserts of their own whose count of changes is compared with SQLite
+448	149	upserts that change no row, compared with SQLite
+1859	619	upserts with DO NOTHING that succeeded and changed a row
+1396	465	upserts with DO NOTHING that succeeded and changed no row
+1684	561	upserts with SQLite's error
+107	35	windows: LIMIT 0
+667	222	windows: NULL in the ORDER BY of a window
+49	16	windows: a merged body under a window function
+16	5	windows: a merged body under a window function and LIMIT
+59	19	windows: a streamed body under DISTINCT
+24	8	windows: a streamed body under DISTINCT and LIMIT
+31	10	windows: a streamed body under GROUP BY
 39	13	windows: a streamed body under GROUP BY and LIMIT
-473	157	windows: a streamed body under ORDER BY
-420	140	windows: a streamed body under ORDER BY and LIMIT
-166	55	windows: a streamed body under a window function
-79	26	windows: a streamed body under a window function and LIMIT
-14	4	windows: a streamed body under a window function over GROUP BY
-21	7	windows: a streamed body under a window function over GROUP BY and LIMIT
-44	14	windows: a streamed body under an aggregate
-253	84	windows: a streamed body under no clause
-72	24	windows: body merged
-1757	585	windows: body streamed
-479	159	windows: condition on the number of a row in its partition
-17	5	windows: condition over a merged body: full scan
-38	12	windows: condition that drops rows of a streamed body with GROUP BY
-107	35	windows: condition that drops rows of a streamed body with a window function
-18	6	windows: condition that drops rows of a streamed body with a window function and LIMIT
-3	1	windows: condition that drops rows of a streamed body with a window function over GROUP BY
-243	81	windows: count beside a number
-184	61	windows: count of rows that the LIMIT leaves out
-98	32	windows: count(*) over () over a left join
-718	239	windows: count(*) over () over a table
-56	18	windows: count(*) over () over an inner join
-43	14	windows: count(*) over () over groups of a left join
-315	105	windows: count(*) over () over groups of a table
-31	10	windows: count(*) over () over groups of an inner join
-14	4	windows: error of a streamed body: s4ql: division by zero
-49	16	windows: error of a streamed body: s4ql: integer overflow
-5	1	windows: error over a merged body: s4ql: integer overflow
-24	8	windows: follows a refusal: compute with the number around it
+644	214	windows: a streamed body under ORDER BY
+398	132	windows: a streamed body under ORDER BY and LIMIT
+162	54	windows: a streamed body under a window function
+68	22	windows: a streamed body under a window function and LIMIT
+12	4	windows: a streamed body under a window function over GROUP BY
+17	5	windows: a streamed body under a window function over GROUP BY and LIMIT
+42	14	windows: a streamed body under an aggregate
+15	5	windows: a streamed body under no clause
+65	21	windows: body merged
+1640	546	windows: body streamed
+458	152	windows: condition on the number of a row in its partition
+15	5	windows: condition over a merged body: full scan
+37	12	windows: condition that drops rows of a streamed body with GROUP BY
+381	127	windows: condition that drops rows of a streamed body with a window function
+34	11	windows: condition that drops rows of a streamed body with a window function and LIMIT
+9	3	windows: condition that drops rows of a streamed body with a window function over GROUP BY
+220	73	windows: count beside a number
+181	60	windows: count of rows that the LIMIT leaves out
+83	27	windows: count(*) over () over a left join
+679	226	windows: count(*) over () over a table
+49	16	windows: count(*) over () over an inner join
+41	13	windows: count(*) over () over groups of a left join
+301	100	windows: count(*) over () over groups of a table
+28	9	windows: count(*) over () over groups of an inner join
+13	4	windows: error of a streamed body: s4ql: division by zero
+46	15	windows: error of a streamed body: s4ql: integer overflow
+3	1	windows: error over a merged body: s4ql: integer overflow
+23	7	windows: follows a refusal: compute with the number around it
 23	7	windows: follows a refusal: drop the duplicates around a count
-25	8	windows: follows a refusal: end the ORDER BY of a LIMIT with the key
-13	4	windows: follows a refusal: end the ORDER BY of a LIMIT with the rest of the key
-17	5	windows: follows a refusal: end the ORDER BY of a window over a body with its key
+27	9	windows: follows a refusal: end the ORDER BY of a LIMIT with the key
+11	3	windows: follows a refusal: end the ORDER BY of a LIMIT with the rest of the key
+21	7	windows: follows a refusal: end the ORDER BY of a window over a body with its key
 21	7	windows: follows a refusal: end the ORDER BY of the window with every column of the keys
-19	6	windows: follows a refusal: end the ORDER BY of the window with the key
-12	4	windows: follows a refusal: end the ORDER BY of the window with the rest of the key
-29	9	windows: follows a refusal: filter around a number
-24	8	windows: follows a refusal: give the window an ORDER BY
-47	15	windows: follows a refusal: leave out DISTINCT before a number
-17	5	windows: follows a refusal: leave out the frame
-19	6	windows: follows a refusal: leave the count out of ORDER BY
-22	7	windows: follows a refusal: list the key of a body for a window over it
+18	6	windows: follows a refusal: end the ORDER BY of the window with the key
+16	5	windows: follows a refusal: end the ORDER BY of the window with the rest of the key
+32	10	windows: follows a refusal: filter around a number
+25	8	windows: follows a refusal: give the window an ORDER BY
+41	13	windows: follows a refusal: leave out DISTINCT before a number
+14	4	windows: follows a refusal: leave out the frame
+22	7	windows: follows a refusal: leave the count out of ORDER BY
+23	7	windows: follows a refusal: list the key of a body for a window over it
 6	2	windows: follows a refusal: number the groups around them
 10	3	windows: follows a refusal: number the groups, and compute with the number, around them
-19	6	windows: follows a refusal: order by the alias of the number
-27	9	windows: follows a refusal: put NULL last with a term
-18	6	windows: follows a refusal: run a subquery of IN with a number first
-16	5	windows: follows a refusal: write the window in OVER
-334	111	windows: one window function twice
-367	122	windows: partition of NULL with several rows
-772	257	windows: partitions of several rows
-46	15	windows: refused by the rules: LIMIT under an ORDER BY that can tie
-65	21	windows: refused by the rules: join without a lookup
-77	25	windows: refused by the rules: left join without a lookup
+20	6	windows: follows a refusal: order by the alias of the number
+26	8	windows: follows a refusal: put NULL last with a term
+22	7	windows: follows a refusal: run a subquery of IN with a number first
+15	5	windows: follows a refusal: write the window in OVER
+301	100	windows: one window function twice
+322	107	windows: partition of NULL with several rows
+701	233	windows: partitions of several rows
+41	13	windows: refused by the rules: LIMIT under an ORDER BY that can tie
+56	18	windows: refused by the rules: join without a lookup
+78	26	windows: refused by the rules: left join without a lookup
 62	20	windows: refused by the rules: row_number over a body whose rows can tie
 76	25	windows: refused by the rules: row_number under an ORDER BY that can tie
-50	16	windows: refused: compute a running sum in the application
-42	14	windows: refused: compute another window function in the application
-61	20	windows: refused: compute with the number around it
-57	19	windows: refused: drop the duplicates around a count
-29	9	windows: refused: end the ORDER BY of a LIMIT with the key
-17	5	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
+49	16	windows: refused: compute a running sum in the application
+40	13	windows: refused: compute another window function in the application
+62	20	windows: refused: compute with the number around it
+55	18	windows: refused: drop the duplicates around a count
+31	10	windows: refused: end the ORDER BY of a LIMIT with the key
+10	3	windows: refused: end the ORDER BY of a LIMIT with the rest of the key
 29	9	windows: refused: end the ORDER BY of a window over a body with its key
 25	8	windows: refused: end the ORDER BY of the window with every column of the keys
 31	10	windows: refused: end the ORDER BY of the window with the key
@@ -191,43 +191,39 @@
 54	18	windows: refused: filter around a number
 62	20	windows: refused: give the window an ORDER BY
 111	37	windows: refused: leave out DISTINCT before a number
-45	15	windows: refused: leave out the frame
-51	17	windows: refused: leave the count out of ORDER BY
+46	15	windows: refused: leave out the frame
+53	17	windows: refused: leave the count out of ORDER BY
 33	11	windows: refused: list the key of a body for a window over it
 19	6	windows: refused: number the groups around them
 25	8	windows: refused: number the groups, and compute with the number, around them
-47	15	windows: refused: order by the alias of the number
-68	22	windows: refused: put NULL last with a term
+50	16	windows: refused: order by the alias of the number
+69	23	windows: refused: put NULL last with a term
 56	18	windows: refused: run a subquery of IN with a number first
 57	19	windows: refused: select an aggregate over a partition with GROUP BY
 41	13	windows: refused: write the window in OVER
-222	74	windows: row_number over a left join
-1751	583	windows: row_number over a table
-145	48	windows: row_number over an inner join
-17	5	windows: rows before the error of a window function
-302	100	windows: rows in the order of a number
-73	24	windows: rows in the order of the position of a number
-177	59	windows: rows that tie in the ORDER BY
-90	30	windows: rows that tie in the order of a streamed body
-468	156	windows: rows without an ORDER BY
-1537	512	windows: selects in a chain: 2
-146	48	windows: selects in a chain: 3
-573	191	windows: several windows
-504	168	windows: streamed body in a drawn direction
-59	19	windows: streamed body that is not run
-238	79	windows: streamed body with GROUP BY
-153	51	windows: streamed body with ORDER BY and LIMIT
-1252	417	windows: streamed body with a window function
-65	21	windows: streamed body with a window function and LIMIT
-49	16	windows: streamed body with a window function over GROUP BY
-145	48	windows: total of a body whose rows a LIMIT leaves out
-938	312	windows: window by an expression
-276	92	windows: window function beside a *
-711	237	windows: window function over no row
-5	1	windows: window function that fails: 1/1: integer overflow
-111	37	windows: window function that fails: s4ql: division by zero
-44	14	windows: window function that fails: s4ql: integer overflow
-736	245	windows: window function with LIMIT
-1378	459	windows: window in another order than that of the scan
-1086	362	windows: window whose first term ties
-1104	368	windows: window with a descending term
+201	67	windows: row_number over a left join
+1629	543	windows: row_number over a table
+146	48	windows: row_number over an inner join
+12	4	windows: rows before the error of a window function
+342	114	windows: rows in the order of a number
+127	42	windows: rows in the order of the position of a number
+1447	482	windows: selects in a chain: 2
+129	43	windows: selects in a chain: 3
+533	177	windows: several windows
+58	19	windows: streamed body that is not run
+224	74	windows: streamed body with GROUP BY
+135	45	windows: streamed body with ORDER BY and LIMIT
+1172	390	windows: streamed body with a window function
+62	20	windows: streamed body with a window function and LIMIT
+47	15	windows: streamed body with a window function over GROUP BY
+144	48	windows: total of a body whose rows a LIMIT leaves out
+868	289	windows: window by an expression
+260	86	windows: window function beside a *
+675	225	windows: window function over no row
+4	1	windows: window function that fails: 1/1: integer overflow
+97	32	windows: window function that fails: s4ql: division by zero
+43	14	windows: window function that fails: s4ql: integer overflow
+710	236	windows: window function with LIMIT
+1262	420	windows: window in another order than that of the scan
+989	329	windows: window whose first term ties
+1015	338	windows: window with a descending term

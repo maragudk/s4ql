@@ -2,7 +2,7 @@
 29	9	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
 53	17	addcolumn duplicate column name
 581	193	addcolumn ok
-6461	2153	compared with SQLite
+6343	2114	compared with SQLite
 31	10	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
 5	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
 60	20	dropcolumn no such column
@@ -16,18 +16,18 @@
 128	42	insert with a parameter UNIQUE constraint failed
 1	-	insert with a parameter not supported
 142	47	insert with a parameter ok
-42	14	reached: != on another column ok
-8	2	reached: != on the key ok
-9	3	reached: <= on the key ok
-59	19	reached: = on another column ok
-31	10	reached: = on the key ok
-60	20	reached: > on the key ok
-17	5	reached: >= on another column ok
-9	3	reached: >= on the key ok
-11	3	reached: IS NOT NULL on another column ok
-9	3	reached: IS NOT NULL on the key ok
-14	4	reached: IS NULL on another column ok
-2	-	reached: IS NULL on the key ok
+36	12	reached: != on another column ok
+7	2	reached: != on the key ok
+8	2	reached: <= on the key ok
+54	18	reached: = on another column ok
+30	10	reached: = on the key ok
+52	17	reached: > on the key ok
+15	5	reached: >= on another column ok
+8	2	reached: >= on the key ok
+7	2	reached: IS NOT NULL on another column ok
+6	2	reached: IS NOT NULL on the key ok
+11	3	reached: IS NULL on another column ok
+1	-	reached: IS NULL on the key ok
 13	4	reached: LIMIT above the number of rows
 10	3	reached: LIMIT of the number of rows
 71	23	reached: LIMIT run by every path
@@ -38,21 +38,23 @@
 7	2	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
 9	3	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 21	7	reached: NULL literal into a column that takes NULL ok
-79	26	reached: ORDER BY ascending ok
-16	5	reached: ORDER BY of 1 columns ok
-91	30	reached: ORDER BY of 2 columns ok
-24	8	reached: ORDER BY of 3 columns ok
-6	2	reached: ORDER BY of a column of type BLOB ok
-189	63	reached: ORDER BY of a column of type INT ok
-17	5	reached: ORDER BY of a column of type REAL ok
-58	19	reached: ORDER BY of a column of type TEXT ok
-76	25	reached: ORDER BY of a column that takes NULL ok
-2	-	reached: ORDER BY of a column that the table does not have no such column
-52	17	reached: ORDER BY of mixed directions ok
+429	143	reached: ORDER BY ascending ok
+134	44	reached: ORDER BY descending ok
+393	131	reached: ORDER BY of 1 columns ok
+254	84	reached: ORDER BY of 2 columns ok
+27	9	reached: ORDER BY of 3 columns ok
+43	14	reached: ORDER BY of a column of type BLOB ok
+995	331	reached: ORDER BY of a column of type INT ok
+59	19	reached: ORDER BY of a column of type REAL ok
+273	91	reached: ORDER BY of a column of type TEXT ok
+343	114	reached: ORDER BY of a column that takes NULL ok
+9	3	reached: ORDER BY of a column that the WHERE pins ok
+4	1	reached: ORDER BY of a column that the table does not have no such column
+176	58	reached: ORDER BY of mixed directions ok
 3	1	reached: ORDER BY of the key of an index with a gap, over rows that the gap orders
-37	12	reached: ORDER BY over rows with NULL in its columns
-131	43	reached: ORDER BY run by every path
-131	43	reached: ORDER BY without WHERE ok
+64	21	reached: ORDER BY over rows with NULL in its columns
+1422	474	reached: ORDER BY run by every path
+571	190	reached: ORDER BY without WHERE ok
 2	-	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 4	1	reached: SET of NULL for a column that does not take it ok, no row found
 1	-	reached: SET of a column in double quotes that the table does not have no such column
@@ -69,18 +71,18 @@
 2	-	reached: SET with literal real -0.0 ok, rows changed
 6	2	reached: SET with literal real ok, rows changed
 7	2	reached: SET with literal text ok, rows changed
-585	195	reached: WHERE run by a sample of its paths
-881	293	reached: WHERE run by every path
-732	244	reached: WHERE run by every path on a table with an index
-33	11	reached: WHERE that gives every row of a table with rows
-97	32	reached: WHERE that gives no row of a table with rows
-61	20	reached: WHERE that gives some rows of a table
+682	227	reached: WHERE run by a sample of its paths
+851	283	reached: WHERE run by every path
+710	236	reached: WHERE run by every path on a table with an index
+30	10	reached: WHERE that gives every row of a table with rows
+85	28	reached: WHERE that gives no row of a table with rows
+50	16	reached: WHERE that gives some rows of a table
 21	7	reached: WHERE that reads a get of one key ok
-45	15	reached: WHERE that reads a scan from a lower bound ok
-79	26	reached: WHERE that reads a scan of every row ok
+39	13	reached: WHERE that reads a scan from a lower bound ok
+69	23	reached: WHERE that reads a scan of every row ok
 6	2	reached: WHERE that reads a scan to an upper bound ok
-10	3	reached: WHERE that reads no row ok
-9	3	reached: WHERE that tests a column more than once ok
+9	3	reached: WHERE that reads no row ok
+8	2	reached: WHERE that tests a column more than once ok
 1	-	reached: WHERE with a column in double quotes that the table does not have no such column
 2	-	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
 2	-	reached: WHERE with a column that the table does not have in a comparison, alone no such column
@@ -149,31 +151,38 @@
 680	226	reached: changed both ways
 205	68	reached: chosen a get
 42	14	reached: chosen a get of a table of several indexes
-6	2	reached: chosen an index with 0 pinned and a range
+4	1	reached: chosen an index with 0 pinned and a range
 2	-	reached: chosen an index with 0 pinned of a table of several indexes, delivered forward
+1	-	reached: chosen an index with 0 pinned, delivered backward
 1	-	reached: chosen an index with 0 pinned, delivered forward
-17	5	reached: chosen an index with 1 pinned
+11	3	reached: chosen an index with 1 pinned
 4	1	reached: chosen an index with 1 pinned and a range
-26	8	reached: chosen an index with 1 pinned of a table of several indexes
-187	62	reached: chosen every row
-111	37	reached: chosen every row of a table of several indexes
-36	12	reached: chosen every row of a table of several indexes, sorted
-19	6	reached: chosen every row, delivered forward
-59	19	reached: chosen every row, sorted
-19	6	reached: chosen no row
-109	36	reached: chosen the primary key with 0 pinned and a range
-5	1	reached: comparison with argument []uint8 ok
-2	-	reached: comparison with argument empty string ok
-7	2	reached: comparison with argument float64 ok
-166	55	reached: comparison with argument int64 ok
-13	4	reached: comparison with argument string ok
+19	6	reached: chosen an index with 1 pinned of a table of several indexes
+1	-	reached: chosen an index with 1 pinned, delivered forward
+129	43	reached: chosen every row
+75	25	reached: chosen every row of a table of several indexes
+106	35	reached: chosen every row of a table of several indexes, sorted
+61	20	reached: chosen every row, delivered backward
+177	59	reached: chosen every row, delivered forward
+143	47	reached: chosen every row, sorted
+13	4	reached: chosen no row
+5	1	reached: chosen no row, delivered forward
+65	21	reached: chosen the primary key with 0 pinned and a range
+12	4	reached: chosen the primary key with 0 pinned and a range, delivered backward
+19	6	reached: chosen the primary key with 0 pinned and a range, delivered forward
+9	3	reached: chosen the primary key with 0 pinned and a range, sorted
+4	1	reached: comparison with argument []uint8 ok
+1	-	reached: comparison with argument empty string ok
+6	2	reached: comparison with argument float64 ok
+149	49	reached: comparison with argument int64 ok
+10	3	reached: comparison with argument string ok
 3	1	reached: comparison with literal blob ok
 2	-	reached: comparison with literal empty blob ok
 2	-	reached: comparison with literal empty text ok
 8	2	reached: comparison with literal integer ok
 12	4	reached: comparison with literal null ok
-5	1	reached: comparison with literal real -0.0 ok
-5	1	reached: comparison with literal real ok
+4	1	reached: comparison with literal real -0.0 ok
+4	1	reached: comparison with literal real ok
 5	1	reached: comparison with literal text ok
 102	34	reached: count(*): by full table scan
 102	34	reached: count(*): ok with multiple count(*) columns
@@ -275,38 +284,39 @@
 28	9	reached: literal real
 7	2	reached: literal real -0.0
 19	6	reached: literal text
-1909	636	reached: path backward
-1933	644	reached: path forward
-243	81	reached: path of an index of a descending column
-25	8	reached: path of an index that holds every column
-1487	495	reached: path of an index with 0 pinned
-56	18	reached: path of an index with 0 pinned and a range
-60	20	reached: path of an index with 1 pinned
-6	2	reached: path of an index with 1 pinned and a range
-1537	512	reached: path of every row
-260	86	reached: path of the primary key with 0 pinned and a range
-354	118	reached: path of the primary key with 1 pinned
-30	10	reached: path that delivers the order
-82	27	reached: path that reads no row
-450	150	reached: path that sorts
-9	3	reached: path with a pin of NULL
-20	6	reached: path with a range on a descending column
-1163	387	reached: plan of the cache checked
-235	78	reached: read both ways
+74	24	reached: order: open: SELECT of more than one row without ORDER BY
+18	6	reached: order: open: SELECT with an ORDER BY that can tie
+26	8	reached: order: random: ok
+2135	711	reached: path backward
+3207	1069	reached: path forward
+326	108	reached: path of an index of a descending column
+31	10	reached: path of an index that holds every column
+2143	714	reached: path of an index with 0 pinned
+55	18	reached: path of an index with 0 pinned and a range
+58	19	reached: path of an index with 1 pinned
+5	1	reached: path of an index with 1 pinned and a range
+2599	866	reached: path of every row
+257	85	reached: path of the primary key with 0 pinned and a range
+185	61	reached: path of the primary key with 1 pinned
+1168	389	reached: path that delivers the order
+40	13	reached: path that reads no row
+4174	1391	reached: path that sorts
+7	2	reached: path with a pin of NULL
+21	7	reached: path with a range on a descending column
+1622	540	reached: plan of the cache checked
+205	68	reached: read both ways
 126	42	reached: replay of indexes into an empty cache
 142	47	reached: restart with indexes in the cache
 11	3	reached: select * of 2 columns ok
-58	19	reached: select * of 3 columns ok
-345	115	reached: select * with NULL ok
+51	17	reached: select * of 3 columns ok
+305	101	reached: select * with NULL ok
 1	-	reached: select of a name in double quotes that the table does not have no such column
 3	1	reached: select of a name that the table does not have no such column
-25	8	reached: select of a name twice ok
-42	14	reached: select of names in another order ok
-100	33	reached: select of names ok
-9	3	reached: select of names with NULL ok
-785	261	reached: select read by the access that the model chooses
-131	43	reached: select without ORDER BY whose rows came in the order of the key of its access
-104	34	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+23	7	reached: select of a name twice ok
+39	13	reached: select of names in another order ok
+88	29	reached: select of names ok
+6	2	reached: select of names with NULL ok
+714	238	reached: select read by the access that the model chooses
 257	85	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 82	27	reached: several statements: a text of 2 statements that ran to its end
 19	6	reached: several statements: a text of 3 statements that ran to its end
@@ -362,4 +372,4 @@
 7	2	reached: upsert with RETURNING that gives no row
 34	11	reached: upsert with RETURNING without a conflict ok
 7	2	reached: upsert with excluded.c in DO UPDATE ok
-14	4	select no such column
+16	5	select no such column

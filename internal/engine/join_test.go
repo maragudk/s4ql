@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -68,25 +69,31 @@ func TestJoinNames(t *testing.T) {
 	}
 }
 
-// The first two splitmix64 draws from each seed, in text order.
-var joinDraws = []struct {
-	seed         uint64
-	outer, inner string
-}{
-	{2, "", ""}, {6, "", " desc"}, {0, " desc", ""}, {1, " desc", " desc"},
+// joinOrders are the directions of two joined tables, as ORDER BY writes them.
+var joinOrders = []struct{ outer, inner string }{{"", ""}, {"", " desc"}, {" desc", ""}, {" desc", " desc"}}
+
+// byAll gives the terms of by with those of keys whose column it does not have after them.
+func byAll(by string, keys ...string) string {
+	terms := strings.Split(by, ",")
+	for _, k := range keys {
+		column, _, _ := strings.Cut(k, " ")
+		if !slices.ContainsFunc(terms, func(t string) bool { return t == column || strings.HasPrefix(t, column+" ") }) {
+			terms = append(terms, k)
+		}
+	}
+	return strings.Join(terms, ",")
 }
 
 func TestJoinOrder(t *testing.T) {
 	d := joined(t)
 	d.run("create index ag on a(g)").ok()
-	d.i.e.SetSeed(2)
-	const pairs = "select a.k,b.k from a join b on a.g=b.g"
-	checkJoin(t, d, pairs, pairs+" order by a.k,b.k")
-	for _, draw := range joinDraws {
+	const pairs = "select a.k,b.k from a join b on a.g=b.g order by a.k,b.k"
+	checkJoin(t, d, pairs, pairs)
+	for _, turn := range joinOrders {
 		for _, tc := range []struct{ on, where, outer, inner string }{
 			{"b.g=a.g", "", "a.k", "b.k"},
 			{"a.g=b.g", " where a.g=2", "a.k", "b.k"},
-			{"a.g=b.g", " where a.g>=1", "a.g" + draw.outer + ",a.k", "b.k"},
+			{"a.g=b.g", " where a.g>=1", "a.g" + turn.outer + ",a.k", "b.k"},
 			{"b.g=a.g", " where a.k>1", "a.k", "b.k"},
 			{"a.g=b.g and b.k>1", " where a.k=1", "a.k", "b.k"},
 			{"a.g=b.g and b.k>a.k", "", "a.k", "b.k"},
@@ -100,14 +107,12 @@ func TestJoinOrder(t *testing.T) {
 			{"a.g=b.g", " where b.x in (a.k,7)", "a.k", "b.k"},
 			{"a.k=b.k", " where a.k=(select max(k) from b)", "a.k", "b.k"},
 		} {
-			q := "select a.k,b.k,v,x from a join b on " + tc.on + tc.where
-			d.i.e.SetSeed(draw.seed)
-			checkJoin(t, d, q, q+" order by "+tc.outer+draw.outer+","+tc.inner+draw.inner)
+			q := "select a.k,b.k,v,x from a join b on " + tc.on + tc.where + " order by " + tc.outer + turn.outer + "," + tc.inner + turn.inner
+			checkJoin(t, d, q, q)
 		}
 		for _, order := range []string{"a.k", "a.k desc", "b.g", "b.x", "b.k desc", "a.g,b.g", "n desc"} {
-			q := "select a.k,b.k,b.x+a.g as n from a cross join b on b.g=a.g order by " + order
-			d.i.e.SetSeed(draw.seed)
-			checkJoin(t, d, q, q+",a.k"+draw.outer+",b.k"+draw.inner)
+			q := "select a.k,b.k,b.x+a.g as n from a cross join b on b.g=a.g order by " + byAll(order, "a.k"+turn.outer, "b.k"+turn.inner)
+			checkJoin(t, d, q, q)
 		}
 	}
 	for _, order := range []string{"a.k,b.k desc", "b.k,a.k desc", "b.g,b.k desc,a.k", "n,a.k,b.k"} {
@@ -133,28 +138,25 @@ func TestJoinGroup(t *testing.T) {
 	d.run("insert into b values(4,2,-1)").ok()
 	d.run("update b set x=9223372036854775807 where k=1").ok()
 	d.run("update b set x=1 where k=3").ok()
-	for _, draw := range joinDraws {
-		for _, call := range []string{"sum", "avg", "total"} {
-			d.i.e.SetSeed(draw.seed)
-			q := " from a join b on a.g=b.g where a.k=1"
-			for _, by := range []string{"b.k", "b.k desc"} {
-				is.True(t, d.run("select "+call+"(x order by "+by+")"+q).got.err != "not supported", call, by)
-			}
-			is.Equal(t, "1/1: integer overflow", d.i.query("select "+call+"(x)"+q).err)
+	for _, call := range []string{"sum", "avg", "total"} {
+		q := " from a join b on a.g=b.g where a.k=1"
+		for _, by := range []string{"b.k", "b.k desc"} {
+			is.True(t, d.run("select "+call+"(x order by "+by+")"+q).got.err != "not supported", call, by)
 		}
+		is.Equal(t, "1/1: integer overflow", d.i.query("select "+call+"(x)"+q).err)
 	}
 }
 
 func TestJoinRefusals(t *testing.T) {
 	d := joined(t)
 	for _, q := range []string{
-		"select * from a join b on b.x=a.k",
-		"select * from a join b on b.k>a.k",
-		"select * from a join b on b.k=a.v",
+		"select * from a join b on b.x=a.k order by a.k, b.k",
+		"select * from a join b on b.k>a.k order by a.k, b.k",
+		"select * from a join b on b.k=a.v order by a.k, b.k",
 		"select * from a join b on b.g=a.g limit 0",
 		"select * from a join b on b.g=a.g order by a.k limit 1",
 		"select * from a join b on b.g=a.g order by b.k limit 1",
-		"select * from a join b on b.x=a.k where a.k=1/(1-1)",
+		"select * from a join b on b.x=a.k where a.k=1/(1-1) order by a.k, b.k",
 	} {
 		got := d.i.query(q)
 		is.Equal(t, "not supported", got.err, q+got.message)
@@ -248,19 +250,19 @@ func TestJoinEmptyAndWrites(t *testing.T) {
 func TestJoinErrors(t *testing.T) {
 	d := newDuo(t, 1000, "create table a(k int primary key,y text) strict, without rowid", "create table b(k int primary key,v text) strict, without rowid", "insert into a values(1,null)", "insert into a values(2,null)", "insert into a values(3,null)", "insert into b values(1,'ok')", "insert into b values(2,'ok')")
 	d.run("update b set v=? where k=2", strings.Repeat("x", 700)).ok()
-	for _, draw := range joinDraws {
+	for _, turn := range []string{"", " desc"} {
 		for _, q := range []string{
-			"select a.k from a cross join b on b.k=a.k and hex(b.v)<>''",
-			"select a.k from a cross join b on b.k=a.k where hex(b.v)<>''",
-			"select a.k from a cross join b on b.k=a.k and hex(b.v)<>'' and b.v=a.y",
-			"select a.k from a cross join b on b.k=a.k and b.v=a.y and hex(b.v)<>''",
-			"select hex(b.v) from a cross join b on b.k=a.k",
-			"select a.k from a cross join b on b.k=a.k and hex(b.v)<>'' where lower(b.v)='ok'",
-			"select a.k from a cross join b on b.k=a.k and lower(b.v)='ok' where hex(b.v)<>''",
+			"select a.k from a cross join b on b.k=a.k and hex(b.v)<>'' order by a.k",
+			"select a.k from a cross join b on b.k=a.k where hex(b.v)<>'' order by a.k",
+			"select a.k from a cross join b on b.k=a.k and hex(b.v)<>'' and b.v=a.y order by a.k",
+			"select a.k from a cross join b on b.k=a.k and b.v=a.y and hex(b.v)<>'' order by a.k",
+			"select hex(b.v) from a cross join b on b.k=a.k order by a.k",
+			"select a.k from a cross join b on b.k=a.k and hex(b.v)<>'' where lower(b.v)='ok' order by a.k",
+			"select a.k from a cross join b on b.k=a.k and lower(b.v)='ok' where hex(b.v)<>'' order by a.k",
 		} {
-			d.i.e.SetSeed(draw.seed)
+			q += turn
 			got := d.i.query(q)
-			oracle := strings.Replace(q, "from a cross join b", "from (select * from a order by k"+draw.outer+" limit -1) a cross join b", 1)
+			oracle := strings.Replace(q, "from a cross join b", "from (select * from a order by k"+turn+" limit -1) a cross join b", 1)
 			st, err := d.o.c.Prepare(oracle)
 			is.NotError(t, err)
 			var rows []string
@@ -285,7 +287,7 @@ func TestJoinErrors(t *testing.T) {
 			_ = st.Finalize()
 		}
 	}
-	got := d.i.query("select * from a join b on b.k=a.k and 1/(a.k-3)>0")
+	got := d.i.query("select * from a join b on b.k=a.k and 1/(a.k-3)>0 order by k")
 	is.Error(t, expr.ErrDivisionByZero, got.eval)
 
 	// A NULL in a comparison that gives the lookup nothing leaves the pair to the conditions before it.
@@ -296,7 +298,7 @@ func TestJoinErrors(t *testing.T) {
 		{"b.k=c.k and hex(b.v)<>'' and b.k<>c.n", "b.k=c.k and hex(b.v)<>'' and b.k<>c.n"},
 		{"b.k=c.k and hex(b.v)<>'' and b.k<c.n", "b.k=c.k and hex(b.v)<>'' and +b.k<c.n"},
 	} {
-		checkJoin(t, d, "select c.k from c cross join b on "+tc.on, "select c.k from c cross join b on "+tc.oracle)
+		checkJoin(t, d, "select c.k from c cross join b on "+tc.on+" order by c.k, b.k", "select c.k from c cross join b on "+tc.oracle+" order by c.k, b.k")
 	}
 }
 
@@ -306,11 +308,10 @@ func TestJoinEvent(t *testing.T) {
 	for _, q := range []string{"create table t(k int primary key,g int) strict, without rowid", "create index tg on t(g)", "insert into t values(1,1)", "insert into t values(2,1)", "insert into t values(3,null)"} {
 		is.Equal(t, "", i.exec(q).err)
 	}
-	i.e.SetSeed(6)
-	q := "select a.k,b.k from t a join t b on a.g=b.g"
-	is.Equal(t, "", i.query(q).err)
+	const q = "select a.k,b.k from t a join t b on a.g=b.g"
+	is.Equal(t, "", i.query(q+" order by a.k,b.k desc").err)
 	ev, _ := h.last(t)
-	for k, v := range map[string]string{"statement.access": "full_scan", "statement.join.table": "t", "statement.join.access": "index", "statement.join.index": "tg", "statement.join.lookups": "2", "statement.join.direction": "backward", "statement.direction": "forward"} {
+	for k, v := range map[string]string{"statement.access": "full_scan", "statement.join.table": "t", "statement.join.access": "index", "statement.join.index": "tg", "statement.join.lookups": "2"} {
 		is.Equal(t, v, ev[k], k)
 	}
 	is.Equal(t, "", i.query(q+" order by b.k,a.k limit 1").err)
@@ -398,7 +399,7 @@ func TestJoinRecordLength(t *testing.T) {
 	d := newDuo(t, 1000, "create table t(k int primary key,v text) strict, without rowid")
 	d.run("insert into t values(1,?)", strings.Repeat("x", 800)).ok()
 	for _, list := range []string{"a.v,b.v", "a.v,b.k", "a.v,lower(b.v)"} {
-		q := "select " + list + " from t a cross join t b on a.k=b.k order by a.v"
+		q := "select " + list + " from t a cross join t b on a.k=b.k order by a.v, a.k"
 		checkJoin(t, d, q, q)
 	}
 	// The loops deliver both orders, so no record of a sort holds the row of 1,600 bytes. SQLite gives
@@ -413,7 +414,7 @@ func TestJoinRecordLength(t *testing.T) {
 }
 
 // TestJoinDelivery checks which orders the two loops deliver without a sort, by the event, and their
-// rows against SQLite in every draw of the directions.
+// rows against SQLite.
 func TestJoinDelivery(t *testing.T) {
 	const on = "b.g=a.g"
 	for _, tc := range []struct {
@@ -424,7 +425,7 @@ func TestJoinDelivery(t *testing.T) {
 		{"should deliver both keys with the inner one descending", "b(g)", on, "a.k,b.k desc", false},
 		{"should deliver both keys with the outer one descending", "b(g)", on, "a.k desc,b.k", false},
 		{"should deliver both keys descending", "b(g)", on, "a.k desc,b.k desc", false},
-		{"should deliver the outer key alone", "b(g)", on, "a.k desc", false},
+		{"should deliver the outer key alone where it leads to one inner row", "b(g)", "b.k=a.g", "a.k desc", false},
 		{"should deliver both keys of a descending pin", "b(g desc)", on, "a.k,b.k", false},
 		{"should deliver both keys of an index that names the inner key", "b(g,k)", on, "a.k,b.k desc", false},
 		{"should deliver the key that follows two pins", "b(g,x)", on + " and b.x=7", "a.k,b.k", false},
@@ -432,10 +433,10 @@ func TestJoinDelivery(t *testing.T) {
 		{"should sort by a key that the index holds descending", "b(g,k desc)", on, "a.k,b.k", true},
 		{"should sort descending by a key that the index holds descending", "b(g,k desc)", on, "a.k,b.k desc", true},
 		{"should sort by both keys where the outer scan reads an index", "b(g)", on + " and a.g>=1", "a.k,b.k", true},
-		{"should sort by the outer key where the outer scan reads an index", "b(g)", on + " and a.g>=1", "a.k", true},
+		{"should sort by the outer key where the outer scan reads an index", "b(g)", "b.k=a.g and a.g>=1", "a.k", true},
 		{"should sort where a column stands between the pin and the key", "b(g,x)", on, "a.k,b.k", true},
-		{"should sort by another inner column", "b(g)", on, "a.k,b.x", true},
-		{"should sort by another outer column", "b(g)", on, "a.h,b.k", true},
+		{"should sort by another inner column", "b(g)", on, "a.k,b.x,b.k", true},
+		{"should sort by another outer column", "b(g)", on, "a.h,b.k,a.k", true},
 		{"should sort with the inner key first", "b(g)", on, "b.k,a.k", true},
 		{"should sort by a column after both keys", "b(g)", on, "a.k,b.k,b.x", true},
 	} {
@@ -450,25 +451,10 @@ func TestJoinDelivery(t *testing.T) {
 			} {
 				d.run(src).ok()
 			}
-			for _, draw := range joinDraws {
-				d.i.e.SetSeed(draw.seed)
-				q := "select a.k,b.k from a join b on " + tc.on + " order by " + tc.by
-				oracle := q
-				if !strings.Contains(tc.by, "b.k") {
-					oracle += ",b.k" + draw.inner
-				}
-				checkJoin(t, d, q, oracle)
-				ev, _ := h.last(t)
-				want, direction := "delivered", ""
-				if tc.sorted {
-					want = "sorted"
-				}
-				if tc.sorted || !strings.Contains(tc.by, "b.") {
-					direction = map[string]string{"": "forward", " desc": "backward"}[draw.inner]
-				}
-				is.Equal(t, want, ev["statement.order"])
-				is.Equal(t, direction, ev["statement.join.direction"])
-			}
+			q := "select a.k,b.k from a join b on " + tc.on + " order by " + tc.by
+			checkJoin(t, d, q, q)
+			ev, _ := h.last(t)
+			is.Equal(t, map[bool]string{true: "sorted", false: "delivered"}[tc.sorted], ev["statement.order"])
 		})
 	}
 }
@@ -554,17 +540,12 @@ func TestJoinIndexSuffix(t *testing.T) {
 	d := joined(t)
 	d.run("drop index bg").ok()
 	d.run("create index bg on b(g,x desc,k desc)").ok()
-	for _, draw := range joinDraws {
-		for _, on := range []string{"a.g=b.g", "a.g=b.g and b.x>a.k", "a.g=b.g and b.x=7"} {
-			q := "select a.k,b.k from a join b on " + on
-			d.i.e.SetSeed(draw.seed)
-			inner := "b.x desc,b.k desc"
-			if draw.inner != "" {
-				inner = "b.x,b.k"
+	for _, outer := range []string{"a.k", "a.k desc"} {
+		for _, inner := range []string{"b.x desc,b.k desc", "b.x,b.k", "b.k"} {
+			for _, on := range []string{"a.g=b.g", "a.g=b.g and b.x>a.k", "a.g=b.g and b.x=7"} {
+				q := "select a.k,b.k from a join b on " + on + " order by " + outer + "," + inner
+				checkJoin(t, d, q, q)
 			}
-			checkJoin(t, d, q, q+" order by a.k"+draw.outer+","+inner)
-			q += " order by a.k,b.k"
-			checkJoin(t, d, q, q)
 		}
 	}
 }
@@ -577,12 +558,9 @@ func TestJoinDescendingSuffix(t *testing.T) {
 				"create table b(k int primary key,g int) strict, without rowid",
 				"create index bg on "+index,
 				"insert into a values(1,2)", "insert into b values(1,2)", "insert into b values(3,2)")
-			for _, draw := range joinDraws {
-				for _, by := range []string{"a.k,b.k", "a.k,b.k desc", "a.k desc,b.k", "a.k desc,b.k desc"} {
-					d.i.e.SetSeed(draw.seed)
-					q := "select a.k,b.k from a join b on b.g=a.g order by " + by
-					checkJoin(t, d, q, q)
-				}
+			for _, turn := range joinOrders {
+				q := "select a.k,b.k from a join b on b.g=a.g order by a.k" + turn.outer + ",b.k" + turn.inner
+				checkJoin(t, d, q, q)
 			}
 		})
 	}
@@ -654,7 +632,7 @@ func TestLeftJoin(t *testing.T) {
 		{"should give a row of NULLs where no row matches", pairs + "b.g=a.g" + total, "1,1 1,2 2,null 3,3 4,null 5,1 5,2"},
 		{"should take the words of the operator in either order", "select a.k,b.k from a outer left join b on b.k=a.k and b.x>5" + total, "1,null 2,2 3,3 4,4 5,null"},
 		{"should give the names and the types of an inner join", "select * from a left join b on b.g=a.g where a.k<3" + total, `1,1,10,"p",1,1,5,"u" 1,1,10,"p",2,1,200,null 2,2,20,null,null,null,null,null`},
-		{"should give only NULLs for the star of the right table", "select b.* from a left join b on b.g=a.g where a.k=2", "null,null,null,null"},
+		{"should give only NULLs for the star of the right table", "select b.* from a left join b on b.g=a.g where a.k=2 order by k", "null,null,null,null"},
 		{"should join a table to itself", "select p.k,c.k,c.v from a p left join a as c on c.k=p.g" + " order by p.k,c.k", `1,1,"p" 2,2,null 3,3,"r" 4,null,null 5,1,"p"`},
 		{"should keep a left row whose pairs all fail ON", pairs + "b.g=a.g and b.x>100" + total, "1,2 2,null 3,null 4,null 5,2"},
 		{"should drop a left row whose pairs all fail WHERE", pairs + "b.g=a.g where b.x>100" + total, "1,2 5,2"},
@@ -681,7 +659,7 @@ func TestLeftJoin(t *testing.T) {
 		{"should look up by a scalar subquery of ON", pairs + "b.k=(select max(k) from a where k<3)" + total, "1,2 2,2 3,2 4,2 5,2"},
 		{"should give no match for a scalar subquery of ON that is NULL", pairs + "b.k=(select max(k) from a where k>9)" + total, "1,null 2,null 3,null 4,null 5,null"},
 		{"should test IS NOT NULL of the left table in ON on each pair", pairs + "b.k=a.k and a.v is not null" + total, "1,1 2,null 3,3 4,4 5,5"},
-		{"should compute the result columns of the row of NULLs", "select a.k,b.x+1,-b.x,b.x is null,hex(b.v),lower(b.v),b.v||'!',b.x=1,b.x/2,b.x in (1,2) from a left join b on b.g=a.g where a.k=2", `2,null,null,1,"",null,null,null,null,null`},
+		{"should compute the result columns of the row of NULLs", "select a.k,b.x+1,-b.x,b.x is null,hex(b.v),lower(b.v),b.v||'!',b.x=1,b.x/2,b.x in (1,2) from a left join b on b.g=a.g where a.k=2 order by a.k, b.k", `2,null,null,1,"",null,null,null,null,null`},
 		{"should call every function on the row of NULLs", "select hex(b.v),lower(b.v),strftime(b.v,'now'),b.v||a.v,-b.x*2-1 from a left join b on b.k=9 where hex(b.v)='' and a.k=1", `"",null,null,null,null`},
 		{"should put the row of NULLs first ascending", pairs + "b.g=a.g order by b.k,a.k", "2,null 4,null 1,1 5,1 1,2 5,2 3,3"},
 		{"should put the row of NULLs last descending", pairs + "b.g=a.g order by b.k desc,a.k", "3,3 1,2 5,2 1,1 5,1 2,null 4,null"},
@@ -703,11 +681,8 @@ func TestLeftJoin(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := leftJoined(t)
-			for _, draw := range joinDraws {
-				d.i.e.SetSeed(draw.seed)
-				checkJoin(t, d, tc.q, tc.q)
-				is.Equal(t, tc.rows, strings.Join(d.i.query(tc.q).rows, " "))
-			}
+			checkJoin(t, d, tc.q, tc.q)
+			is.Equal(t, tc.rows, strings.Join(d.i.query(tc.q).rows, " "))
 		})
 	}
 }
@@ -735,12 +710,12 @@ func TestLeftJoinNames(t *testing.T) {
 func TestLeftJoinOrder(t *testing.T) {
 	d := leftJoined(t)
 	d.run("create index ag on a(g)").ok()
-	for _, draw := range joinDraws {
+	for _, turn := range joinOrders {
 		for _, tc := range []struct{ on, where, outer string }{
 			{"b.g=a.g", "", "a.k"},
 			{"b.k=a.k", "", "a.k"},
 			{"a.k=b.k", " where b.v is null", "a.k"},
-			{"b.g=a.g", " where a.g>=1", "a.g" + draw.outer + ",a.k"},
+			{"b.g=a.g", " where a.g>=1", "a.g" + turn.outer + ",a.k"},
 			{"b.g=a.g and a.g>=2", "", "a.k"},
 			{"b.g=a.g and b.k>a.k", "", "a.k"},
 			{"b.g=a.g and b.k>1", " where b.k is null", "a.k"},
@@ -748,14 +723,12 @@ func TestLeftJoinOrder(t *testing.T) {
 			{"b.g is null", " where a.k>1", "a.k"},
 			{"b.g=1", " where a.k=1", "a.k"},
 		} {
-			q := "select a.k,b.k,a.v,b.x from a left join b on " + tc.on + tc.where
-			d.i.e.SetSeed(draw.seed)
-			checkJoin(t, d, q, q+" order by "+tc.outer+draw.outer+",b.k"+draw.inner)
+			q := "select a.k,b.k,a.v,b.x from a left join b on " + tc.on + tc.where + " order by " + tc.outer + turn.outer + ",b.k" + turn.inner
+			checkJoin(t, d, q, q)
 		}
 		for _, order := range []string{"a.k", "a.k desc", "b.g", "b.g desc", "b.v", "b.x", "b.k desc", "a.g,b.g", "n", "n desc"} {
-			q := "select a.k,b.k,b.x+a.x as n from a left join b on b.g=a.g order by " + order
-			d.i.e.SetSeed(draw.seed)
-			checkJoin(t, d, q, q+",a.k"+draw.outer+",b.k"+draw.inner)
+			q := "select a.k,b.k,b.x+a.x as n from a left join b on b.g=a.g order by " + byAll(order, "a.k"+turn.outer, "b.k"+turn.inner)
+			checkJoin(t, d, q, q)
 		}
 	}
 }
@@ -771,16 +744,13 @@ func TestLeftJoinSums(t *testing.T) {
 		q := "select sum(b.x order by " + by + ")" + from + "a.k<3"
 		is.Equal(t, by == "a.k,b.k", d.o.runAsWritten(t, q).err != "", q)
 	}
-	for _, draw := range joinDraws {
-		for _, list := range []string{"sum(b.x order by a.k,b.k)", "sum(b.x order by a.k,b.k desc)", "avg(b.x order by b.k,a.k)", "total(b.x order by b.k desc,a.k)", "count(b.x)"} {
-			for _, where := range []string{"a.k<3", "a.k>1", "a.k=2", "a.k<3 and b.k is null"} {
-				d.i.e.SetSeed(draw.seed)
-				is.True(t, d.run("select "+list+from+where).got.err != "not supported", list, where)
-			}
+	for _, list := range []string{"sum(b.x order by a.k,b.k)", "sum(b.x order by a.k,b.k desc)", "avg(b.x order by b.k,a.k)", "total(b.x order by b.k desc,a.k)", "count(b.x)"} {
+		for _, where := range []string{"a.k<3", "a.k>1", "a.k=2", "a.k<3 and b.k is null"} {
+			is.True(t, d.run("select "+list+from+where).got.err != "not supported", list, where)
 		}
-		for _, call := range []string{"sum(b.x)", "avg(b.x)", "total(b.x order by a.k)"} {
-			is.Equal(t, "1/1: integer overflow", d.i.query("select "+call+from+"a.k<3").err, call)
-		}
+	}
+	for _, call := range []string{"sum(b.x)", "avg(b.x)", "total(b.x order by a.k)"} {
+		is.Equal(t, "1/1: integer overflow", d.i.query("select "+call+from+"a.k<3").err, call)
 	}
 }
 
@@ -834,9 +804,8 @@ func TestLeftJoinErrors(t *testing.T) {
 			if tc.where != nil {
 				q += " where " + strings.Join(tc.where, " and ")
 			}
-			for _, draw := range joinDraws {
-				d.i.e.SetSeed(draw.seed)
-				checkNested(t, d, q, nested(tc.list, "k"+draw.outer, "k"+draw.inner, tc.on, tc.where...))
+			for _, turn := range joinOrders {
+				checkNested(t, d, q+" order by a.k"+turn.outer+",b.k"+turn.inner, nested(tc.list, "k"+turn.outer, "k"+turn.inner, tc.on, tc.where...))
 			}
 			for _, list := range []string{"count(*)", "count(hex(b.v))", "count(hex(a.v))"} {
 				q := "select " + list + q[len("select "+tc.list):]
@@ -881,7 +850,7 @@ func TestLeftJoinErrors(t *testing.T) {
 
 	t.Run("should compute a constant of ON before any row", func(t *testing.T) {
 		for _, on := range []string{"b.g=a.g and a.k<1/(1-1)", "b.g=a.g and b.k=1/(1-1)"} {
-			got := d.i.query("select a.k from a left join b on " + on + " where a.k>9")
+			got := d.i.query("select a.k from a left join b on " + on + " where a.k>9 order by a.k")
 			is.True(t, got.eval != nil && errors.Is(got.eval, expr.ErrDivisionByZero), on+got.message)
 		}
 	})
@@ -917,10 +886,9 @@ func TestLeftJoinValues(t *testing.T) {
 	for _, c := range conditions {
 		t.Run(fmt.Sprint("should give SQLite's rows for ", c.src, " with ", c.args), func(t *testing.T) {
 			for _, l := range lists {
-				for _, draw := range joinDraws {
+				{
 					check := func(q, other string) {
 						t.Helper()
-						d.i.e.SetSeed(draw.seed)
 						checkJoin(t, d, q, q, c.args...)
 						is.EqualSlice(t, d.o.runAsWritten(t, other).rows, d.o.runAsWritten(t, q, c.args...).rows, q)
 					}
@@ -1001,16 +969,16 @@ func TestLeftJoinValueErrors(t *testing.T) {
 			if tc.where != nil {
 				q += " where " + strings.Join(tc.where, " and ")
 			}
-			for _, draw := range joinDraws {
-				d.i.e.SetSeed(draw.seed)
-				checkNested(t, d, q, nested(tc.list, "k"+draw.outer, "k"+draw.inner, tc.on, tc.where...), tc.args...)
+			for _, turn := range joinOrders {
+				q := q + " order by a.k" + turn.outer + ",b.k" + turn.inner
+				checkNested(t, d, q, nested(tc.list, "k"+turn.outer, "k"+turn.inner, tc.on, tc.where...), tc.args...)
 				is.Equal(t, tc.fails, d.i.queryValues(q, values(tc.args)).err == tooBig, q)
 			}
 		})
 	}
 
 	t.Run("should fail for a condition before a false constant where SQLite, by its index, tests the constant first", func(t *testing.T) {
-		q := "select a.k,b.k from a left join b on b.g=a.g and " + failB + " and 1=0"
+		q := "select a.k,b.k from a left join b on b.g=a.g and " + failB + " and 1=0 order by a.k, b.k"
 		is.Equal(t, tooBig, d.i.query(q).err)
 		is.Equal(t, "", d.o.runAsWritten(t, q).err)
 	})
@@ -1049,7 +1017,7 @@ func TestLeftJoinValueErrors(t *testing.T) {
 			{"b.k=a.k and 1=0 and (select max(hex(v)) from b) is null", nil, tooBig},
 		} {
 			for _, where := range []string{"", " where a.k>99"} {
-				if got := d.i.queryValues("select a.k from a left join b on "+tc.on+where, values(tc.args)); got.err != tc.err {
+				if got := d.i.queryValues("select a.k from a left join b on "+tc.on+where+" order by a.k", values(tc.args)); got.err != tc.err {
 					t.Errorf("%v%v: got %v %v", tc.on, where, got, got.message)
 				}
 			}
@@ -1139,7 +1107,7 @@ func TestLeftJoinLookup(t *testing.T) {
 			}
 		})
 	}
-	is.Equal(t, "", d.i.query("select a.k from a join b on b.g=a.g").err)
+	is.Equal(t, "", d.i.query("select a.k from a join b on b.g=a.g order by a.k").err)
 	ev, _ := h.last(t)
 	is.Equal(t, "inner", ev["statement.join.kind"])
 	_, ok := ev["statement.join.unmatched"]
@@ -1191,7 +1159,6 @@ func TestLeftJoinRefusals(t *testing.T) {
 		"select * from a left join b on b.k=a.v",
 		"select a.k from a left join b on b.g=a.g limit 1",
 		"select a.k, b.k from a left join b on b.g=a.g order by a.k limit 1",
-		"select a.k, b.k from a left join b on b.k=a.k order by a.k limit 1",
 		"select a.k from a left join b on b.g=a.g order by b.k limit 1",
 	} {
 		got := d.i.query(q)
@@ -1311,11 +1278,12 @@ func joinOutcome(got answer, event map[string]string) stmttest.JoinOutcome {
 	return o
 }
 
-// outcome is [joinOutcome] for the select s, with what its subqueries need on o.
-func (o *oracle) outcome(t testing.TB, s *stmt.Select, got answer, event map[string]string) stmttest.JoinOutcome {
+// outcome is [joinOutcome] for the select s with args, with what its orders need on o.
+func (o *oracle) outcome(t testing.TB, s *stmt.Select, args []any, got answer, event map[string]string) stmttest.JoinOutcome {
 	t.Helper()
 	outcome := joinOutcome(got, event)
-	outcome.Needs = o.subqueryNeeds(t, s)
+	outcome.Asked = o.asked
+	outcome.Needs = stmttest.OrderNeeds(s, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }, args)
 	return outcome
 }
 
@@ -1326,12 +1294,6 @@ func countNeeds(what string, got answer, event map[string]string, count func(str
 		return
 	}
 	count("an order of " + what + " that needs " + map[bool]string{true: "several unique indexes", false: "a unique index"}[strings.Contains(needs, ",")])
-}
-
-// subqueryNeeds is [stmttest.SubqueryNeeds] of s on o.
-func (o *oracle) subqueryNeeds(t testing.TB, s *stmt.Select) string {
-	t.Helper()
-	return stmttest.SubqueryNeeds(s, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) })
 }
 
 // joinTable gives the columns and the indexes of the table n of o, or none for the inner table of a
@@ -1353,6 +1315,17 @@ func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 		}
 	}
 	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Reals: o.reals, Signed: signed, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
+}
+
+// tableRows is the select of the rows of the table of the name, in the order of its key. One without a table is that of a name that
+// neither has.
+func (o *oracle) tableRows(t testing.TB, name string) string {
+	t.Helper()
+	table, columns := o.columns(t, name)
+	if columns == nil {
+		return "select * from " + stmttest.Quote(name)
+	}
+	return stmttest.TableRows(table, columns)
 }
 
 // joinTables gives those of the tables of the join s, in the order of the text.
@@ -1410,7 +1383,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
 	// SQLite's own answer to the text has the names and the types of the columns. Its rows are those of
-	// the model as a multiset, where both give rows, so that the model cannot drift from the text.
+	// the model, where both give rows, so that the model cannot drift from the text.
 	args := oracleArgs(c.Args)
 	text := textAnswer(t, o, c.Src, args, got)
 	names := "names: "
@@ -1434,7 +1407,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	if subqueries := *s; subqueries.Subqueries != nil {
 		// The model does not judge the order of a subquery under its LIMIT, which comes before that of the select.
 		subqueries.Limit = stmt.Term{}
-		switch rule := orderRule(t, o, &subqueries); {
+		switch rule := orderRule(t, o, &subqueries, args); {
 		case rule == "":
 		case got.err == "":
 			return fail("the engine runs it, and the rules refuse it with %v", rule)
@@ -1457,7 +1430,7 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	if err != nil {
 		return fail("the model of joins does not hold the statement: %v", err)
 	}
-	failure, err := m.Judge(o.outcome(t, s, got, event), count)
+	failure, err := m.Judge(o.outcome(t, s, args, got, event), count)
 	zero := ""
 	if o.reals && got.err == "" && text.String() != got.String() {
 		if text.err == "" && otherZero(t, o, c.Src, args, s, got, text) {
@@ -1537,6 +1510,13 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 	})
 }
 
+// sortedGroups gives the statement src if it is a select of groups of one table with an ORDER BY.
+func (p *pair) sortedGroups(src string) (*stmt.Select, bool) {
+	s, _ := stmt.Check(src)
+	q, ok := s.(*stmt.Select)
+	return q, ok && q.GroupBy != nil && q.OrderBy != nil && q.HasTable() && q.Body == nil && len(q.Joins) == 0
+}
+
 // checkModel runs the call c on both instances of the pair and has judge compare each answer, with the
 // event of the statement and the access that the instance is forced to. It counts under prefix what the
 // statement, a what, reached.
@@ -1552,6 +1532,13 @@ func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got a
 		}
 		if i.e.ScansAll() {
 			forced = &stmttest.Access{Full: true}
+		} else if q, ok := p.sortedGroups(c.Src); ok && i.e.ForcedPath().Sort {
+			// The storage sorts the rows of the groups, and no key has to deliver them.
+			table, cols := p.o.columns(t, q.Table.Value)
+			_, ix := p.o.tableIndexes(t, table, cols)
+			if a, ok := stmttest.ChosenAccess(cols, ix, &stmt.Select{Table: q.Table, Where: q.Where}, oracleArgs(c.Args)); ok {
+				forced = &a
+			}
 		}
 		if i.events != nil {
 			i.events.keep(true)
@@ -1624,16 +1611,12 @@ func TestPair_unmodelled(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			tail string
-			// total is set where the ORDER BY gives the rows one order.
-			total bool
 		}{
-			{"order by a.k, b.k", true},
-			{"order by b.k desc, a.k desc", true},
-			{"group by b.g, a.k order by a.k, b.g", true},
-			{"order by b.g, a.k", true},
-			{"group by b.g, a.k order by a.k", true},
-			{"order by b.g", false},
-			{"", false},
+			{"order by a.k, b.k"},
+			{"order by b.k desc, a.k desc"},
+			{"group by b.g, a.k order by a.k, b.g"},
+			{"order by b.g, a.k"},
+			{"group by b.g, a.k order by a.k"},
 		} {
 			c := stmttest.Call{Src: "select a.k from a join b on b.k = a.k where a.k < (select sum(k) from b) " + tc.tail, Query: true}
 			is.Equal(t, "", p.step(c), c.Src)
@@ -1644,7 +1627,7 @@ func TestPair_unmodelled(t *testing.T) {
 			is.True(t, !p.modelled(c, sel), c.Src)
 			wrong := p.last
 			wrong.rows = []string{wrong.rows[1], wrong.rows[0]}
-			is.Equal(t, tc.total, p.unmodelled(c, wrong) != "", c.Src)
+			is.True(t, p.unmodelled(c, wrong) != "", c.Src)
 			for _, kind := range []error{expr.ErrDivisionByZero, expr.ErrOverflow} {
 				is.True(t, p.unmodelled(c, answer{err: evaluationError, eval: &expr.Error{Kind: kind}}) != "", c.Src)
 			}
@@ -1661,9 +1644,9 @@ func TestPair_unmodelled(t *testing.T) {
 			{"select sum(r order by k) from a", "select max(r) from a"},
 			{"select total(r order by k) from a", "select max(r) from a"},
 			{"select AVG(r order by k) from a", "select count(r) from a"},
-			{"select r * 10.0 from a", "select r * 1.0 from a"},
+			{"select r * 10.0 from a order by k", "select r * 1.0 from a"},
 			{"select cast('9e999' as real) from a", "select cast('9e99' as real) from a"},
-			{"select k from a where r * 10.0 > 1.0", "select k from a where r > 1.0"},
+			{"select k from a where r * 10.0 > 1.0 order by k", "select k from a where r > 1.0"},
 		} {
 			failed := p.i.queryValues(tc.fails, nil)
 			is.True(t, errors.Is(failed.eval.Kind, expr.ErrNotFinite), tc.fails)
@@ -1673,32 +1656,13 @@ func TestPair_unmodelled(t *testing.T) {
 	})
 }
 
-// drawn gives a seed from which the engine draws the directions of backward, one for each table of a query.
-func drawn(backward ...bool) uint64 {
-	for seed := uint64(0); ; seed++ {
-		draws, same := seed, true
-		for _, b := range backward {
-			draws += 0x9e3779b97f4a7c15
-			z := draws
-			z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
-			z = (z ^ (z >> 27)) * 0x94d049bb133111eb
-			same = same && (z^(z>>31))&1 == 1 == b
-		}
-		if same {
-			return seed
-		}
-	}
-}
-
-// chainDraws are the directions of three tables, as ORDER BY writes them, with a seed that draws them.
-func chainDraws() map[[3]string]uint64 {
-	draws := map[[3]string]uint64{}
+// chainOrders are the directions of three joined tables, as ORDER BY writes them.
+func chainOrders() (orders [][3]string) {
 	words := map[bool]string{true: " desc"}
 	for i := range 8 {
-		a, b, c := i&1 > 0, i&2 > 0, i&4 > 0
-		draws[[3]string{words[a], words[b], words[c]}] = drawn(a, b, c)
+		orders = append(orders, [3]string{words[i&1 > 0], words[i&2 > 0], words[i&4 > 0]})
 	}
-	return draws
+	return orders
 }
 
 // chained has rows of a without a row of b, rows of b without a row of c, NULLs in every column that
@@ -1761,11 +1725,8 @@ func TestJoinChain(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := chained(t)
-			for _, seed := range chainDraws() {
-				d.i.e.SetSeed(seed)
-				checkJoin(t, d, tc.q, tc.q)
-				is.Equal(t, tc.rows, strings.Join(d.i.query(tc.q).rows, " "))
-			}
+			checkJoin(t, d, tc.q, tc.q)
+			is.Equal(t, tc.rows, strings.Join(d.i.query(tc.q).rows, " "))
 		})
 	}
 }
@@ -1774,8 +1735,8 @@ func TestJoinChainNames(t *testing.T) {
 	d := chained(t)
 	const on = " from a join b on b.k=a.k join c on c.k=b.k"
 	for _, tc := range []struct{ name, q, err string }{
-		{"should resolve a bare name that one table has", "select only,h" + on + " and only>0 where h>0 order by only", ""},
-		{"should order by the first of the columns of a star", "select *" + on + " order by k", ""},
+		{"should resolve a bare name that one table has", "select only,h" + on + " and only>0 where h>0 order by only, a.k, b.k, c.k", ""},
+		{"should order by the first of the columns of a star", "select *" + on + " order by k, b.k, c.k", ""},
 		{"should find a name of three tables ambiguous", "select k" + on, "ambiguous column name: k"},
 		{"should find it ambiguous in ON", "select a.k" + on + " and k=1", "ambiguous column name: k"},
 		{"should find it ambiguous in WHERE", "select a.k" + on + " where x=1", "ambiguous column name: x"},
@@ -1810,31 +1771,27 @@ func TestJoinChainNames(t *testing.T) {
 func TestJoinChainOrder(t *testing.T) {
 	d := chained(t)
 	d.run("create index ag on a(g)").ok()
-	for draw, seed := range chainDraws() {
+	for _, turn := range chainOrders() {
 		for _, tc := range []struct{ joins, outer string }{
 			{"join b on b.g=a.g join c on c.g=a.g", "a.k"},
 			{"join b on b.g=a.g left join c on c.g=b.h", "a.k"},
 			{"left join b on b.g=a.g join c on c.g=a.g", "a.k"},
 			{"left join b on b.g=a.g left join c on c.g=b.h", "a.k"},
 			{"left join b on b.g=a.g left join c on c.k>b.k and c.g=1", "a.k"},
-			{"join b on b.g=a.g join c on c.g=a.g where a.g>=1", "a.g" + draw[0] + ",a.k"},
+			{"join b on b.g=a.g join c on c.g=a.g where a.g>=1", "a.g" + turn[0] + ",a.k"},
 			{"left join b on b.g=1 left join c on c.g=a.g where b.x<100", "a.k"},
 		} {
-			q := "select a.k,b.k,c.k,a.v,b.x,only from a " + tc.joins
-			d.i.e.SetSeed(seed)
-			checkJoin(t, d, q, q+" order by "+tc.outer+draw[0]+",b.k"+draw[1]+",c.k"+draw[2])
+			q := "select a.k,b.k,c.k,a.v,b.x,only from a " + tc.joins + " order by " + tc.outer + turn[0] + ",b.k" + turn[1] + ",c.k" + turn[2]
+			checkJoin(t, d, q, q)
 		}
-		// Each order leaves rows tied, which stay in the order of the loops.
 		for _, order := range []string{"a.k", "a.k desc", "a.k desc,b.k", "a.k,b.k desc", "b.k", "b.h", "c.k desc", "b.k,c.k", "a.k,c.k desc", "c.x,a.g", "n", "n desc,b.v"} {
-			q := "select a.k,b.k,c.k,b.x+c.x as n from a left join b on b.g=a.g left join c on c.g=a.g order by " + order
-			d.i.e.SetSeed(seed)
-			checkJoin(t, d, q, q+",a.k"+draw[0]+",b.k"+draw[1]+",c.k"+draw[2])
+			q := "select a.k,b.k,c.k,b.x+c.x as n from a left join b on b.g=a.g left join c on c.g=a.g order by " + byAll(order, "a.k"+turn[0], "b.k"+turn[1], "c.k"+turn[2])
+			checkJoin(t, d, q, q)
 		}
 	}
 }
 
-// TestJoinChainDelivery checks which orders the loops deliver without a sort, and the directions that the
-// engine still draws then.
+// TestJoinChainDelivery checks which orders the loops deliver without a sort.
 func TestJoinChainDelivery(t *testing.T) {
 	h := &events{}
 	d := &duo{t: t, i: newInstance(t, engine.Options{Logger: slog.New(h)}), o: newOracle(t)}
@@ -1845,38 +1802,20 @@ func TestJoinChainDelivery(t *testing.T) {
 		d.run(src).ok()
 	}
 	const byKey, byIndex, byOther = "left join t b on b.g=a.g left join t c on c.k=b.k", "join t b on b.g=a.g join t c on c.g=a.g", "join t b on b.h=a.h join t c on c.g=b.g"
-	for _, tc := range []struct{ name, joins, by, order, drawn string }{
-		{"should deliver every key", byIndex, "a.k,b.k,c.k", "delivered", ""},
-		{"should deliver every key in a direction of its own", byIndex, "a.k,b.k desc,c.k", "delivered", ""},
-		{"should deliver the first key alone and draw the others", byIndex, "a.k desc", "delivered", "both"},
-		{"should deliver the first two keys and draw the last", byIndex, "a.k desc,b.k", "delivered", "last"},
-		{"should deliver a key that ends the lookup", byKey, "a.k,b.k desc,c.k desc", "delivered", ""},
-		{"should sort where a key is left out", byIndex, "a.k,c.k", "sorted", "both"},
-		{"should sort where the keys are in another order", byIndex, "a.k,c.k,b.k", "sorted", "both"},
-		{"should sort where a column follows every key", byIndex, "a.k,b.k,c.k,c.g", "sorted", "both"},
-		{"should sort where the middle index holds its key descending", byOther, "a.k,b.k,c.k", "sorted", "both"},
-		{"should deliver the first key before such an index", byOther, "a.k", "delivered", "both"},
+	for _, tc := range []struct{ name, joins, by, order string }{
+		{"should deliver every key", byIndex, "a.k,b.k,c.k", "delivered"},
+		{"should deliver every key in a direction of its own", byIndex, "a.k,b.k desc,c.k", "delivered"},
+		{"should deliver the first two keys where the last follows from them", byKey, "a.k desc,b.k", "delivered"},
+		{"should deliver a key that ends the lookup", byKey, "a.k,b.k desc,c.k desc", "delivered"},
+		{"should sort where the keys are in another order", byIndex, "a.k,c.k,b.k", "sorted"},
+		{"should sort where a column follows every key", byIndex, "a.k,b.k,c.k,c.g", "sorted"},
+		{"should sort where the middle index holds its key descending", byOther, "a.k,b.k,c.k", "sorted"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for draw, seed := range chainDraws() {
-				word := func(i int) string { return map[string]string{"": "forward", " desc": "backward"}[draw[i]] }
-				d.i.e.SetSeed(seed)
-				q := "select a.k,b.k,c.k from t a " + tc.joins + " order by " + tc.by
-				oracle := q
-				for i, k := range []string{"a.k", "b.k", "c.k"} {
-					if !strings.Contains(tc.by, k) {
-						turned := draw[i]
-						if i == 1 && tc.joins == byOther {
-							turned = map[string]string{"": " desc", " desc": ""}[turned]
-						}
-						oracle += "," + k + turned
-					}
-				}
-				checkJoin(t, d, q, oracle)
-				ev, _ := h.last(t)
-				is.Equal(t, tc.order, ev["statement.order"])
-				is.Equal(t, map[string]string{"": "", "both": word(1) + "," + word(2), "last": "," + word(2)}[tc.drawn], ev["statement.join.direction"])
-			}
+			q := "select a.k,b.k,c.k from t a " + tc.joins + " order by " + tc.by
+			checkJoin(t, d, q, q)
+			ev, _ := h.last(t)
+			is.Equal(t, tc.order, ev["statement.order"])
 		})
 	}
 }
@@ -1884,8 +1823,8 @@ func TestJoinChainDelivery(t *testing.T) {
 // chain is the join of a, b, and c in SQLite as the loops of the engine run it, by
 // [stmttest.NestedLoops], with the conditions of ON of a left join in on, those that filter in where, and
 // those that every row of an inner join passes among the first of where.
-func chain(list string, draw [3]string, onB, onC string, where ...string) string {
-	reads := []string{"select * from a order by k" + draw[0], "select * from b order by k" + draw[1], "select * from c order by k" + draw[2]}
+func chain(list string, turn [3]string, onB, onC string, where ...string) string {
+	reads := []string{"select * from a order by k" + turn[0], "select * from b order by k" + turn[1], "select * from c order by k" + turn[2]}
 	var on [][]string
 	for _, terms := range []string{onB, onC} {
 		// SQLite computes both sides of an AND within COALESCE.
@@ -1938,18 +1877,19 @@ func TestJoinChainErrors(t *testing.T) {
 		{"should not test a later ON for a row of NULLs that finds no row", "left join b on b.k=99 left join c on c.k=b.k and " + failA, "", "b.k=99", "c.k=b.k and " + failA, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for draw, seed := range chainDraws() {
+			for _, turn := range chainOrders() {
 				for _, list := range []string{"a.k,b.k,c.k", "a.k,c.k,hex(c.v)", "a.k,hex(b.v)", "count(*)", "count(hex(c.v))"} {
-					turned := draw
-					if strings.HasPrefix(list, "count") {
-						turned = [3]string{}
-					}
 					q := "select " + list + " from a " + tc.joins
 					if tc.where != "" {
 						q += " where " + tc.where
 					}
+					turned := turn
+					if strings.HasPrefix(list, "count") {
+						turned = [3]string{}
+					} else {
+						q += " order by a.k" + turn[0] + ",b.k" + turn[1] + ",c.k" + turn[2]
+					}
 					oracle := chain(list, turned, tc.onB, tc.onC, tc.filters...)
-					d.i.e.SetSeed(seed)
 					got, want := d.i.query(q), d.o.runAsWritten(t, oracle)
 					is.Equal(t, want.err, got.err, q+" "+got.message)
 					if want.err != "" {
@@ -1969,7 +1909,7 @@ func TestJoinChainErrors(t *testing.T) {
 			"left join b on b.k=99 join c on c.k=b.k and c.g=(select k from b)",
 		} {
 			for _, where := range []string{"", " where a.k>99"} {
-				got := d.i.query("select a.k from a " + joins + where)
+				got := d.i.query("select a.k from a " + joins + where + " order by a.k")
 				is.True(t, got.eval != nil, joins+where+got.message)
 				is.Equal(t, 0, len(got.before), joins)
 			}
@@ -1978,7 +1918,7 @@ func TestJoinChainErrors(t *testing.T) {
 }
 
 // TestJoinChainSums has sums that overflow in one order of the rows and not in another. An aggregate reads
-// every table forward, whatever the engine draws.
+// every table forward.
 func TestJoinChainSums(t *testing.T) {
 	d := newDuo(t, 0, "create table t(k int primary key,g int,x int) strict, without rowid", "create index tg on t(g)",
 		"insert into t values(1,1,9223372036854775807)", "insert into t values(2,1,3)", "insert into t values(3,1,-5)")
@@ -1987,13 +1927,10 @@ func TestJoinChainSums(t *testing.T) {
 	for by, overflow := range map[string]string{"c.k": "1/1: integer overflow", "c.k desc": ""} {
 		is.Equal(t, overflow, d.o.runAsWritten(t, "select sum(x) from (select c.x"+from+" order by "+by+" limit -1)").err)
 	}
-	for _, seed := range chainDraws() {
-		for _, tail := range []string{"", " group by a.g", " group by a.g order by a.g desc"} {
-			for _, x := range []string{"c.x", "c.x-1", "-c.x"} {
-				d.i.e.SetSeed(seed)
-				got := d.i.query("select sum(" + x + ")" + from + tail)
-				is.Equal(t, "1/1: integer overflow", got.err, x+tail+got.message)
-			}
+	for _, tail := range []string{"", " group by a.g order by a.g", " group by a.g order by a.g desc"} {
+		for _, x := range []string{"c.x", "c.x-1", "-c.x"} {
+			got := d.i.query("select sum(" + x + ")" + from + tail)
+			is.Equal(t, "1/1: integer overflow", got.err, x+tail+got.message)
 		}
 	}
 }
@@ -2144,21 +2081,20 @@ func TestJoinChainEvent(t *testing.T) {
 		name, q string
 		want    map[string]string
 	}{
-		{"should name each join and count the lookups and the rows without a match of all", "select a.k,b.k,c.k from a left join b on b.g=a.g left join a c on c.k=b.k", map[string]string{
-			"statement.table": "a", "statement.access": "full_scan", "statement.direction": "forward", "statement.join.kind": "left,left", "statement.join.table": "b,a",
-			"statement.join.access": "index,primary_key", "statement.join.index": "bg,", "statement.join.direction": "backward,forward",
+		{"should name each join and count the lookups and the rows without a match of all", "select a.k,b.k,c.k from a left join b on b.g=a.g left join a c on c.k=b.k order by a.k, b.k", map[string]string{
+			"statement.table": "a", "statement.access": "full_scan", "statement.join.kind": "left,left", "statement.join.table": "b,a",
+			"statement.join.access": "index,primary_key", "statement.join.index": "bg,",
 			"statement.join.lookups": "7", "statement.join.table_lookups": "3,4", "statement.join.unmatched": "4", "statement.rows_read": "12"}},
 		{"should count the rows without a match of the left joins alone", "select a.k,b.k,c.k from a join b on b.g=a.g left join a c on c.k=b.g and c.k>1 order by c.k,b.k,a.k limit 2", map[string]string{
 			"statement.join.kind": "inner,left", "statement.join.table_lookups": "3,4", "statement.join.unmatched": "4", "statement.order": "sorted", "statement.spool_rows": "2"}},
 		{"should not count rows without a match without a left join", "select count(*) from a join b on b.g=a.g join b c on c.k=b.k", map[string]string{
-			"statement.join.kind": "inner,inner", "statement.join.lookups": "7", "statement.join.table_lookups": "3,4", "statement.join.unmatched": "", "statement.join.direction": "", "statement.direction": ""}},
-		{"should leave out a direction that ORDER BY fixes", "select a.k from a join b on b.g=a.g join b c on c.g=b.g order by a.k,b.k", map[string]string{
-			"statement.order": "delivered", "statement.direction": "", "statement.join.direction": ",forward", "statement.join.index": "bg,bg", "statement.spool_rows": ""}},
-		{"should look nothing up for a first table without rows", "select a.k from a join b on b.g=a.g join b c on c.g=b.g where 1=0", map[string]string{
+			"statement.join.kind": "inner,inner", "statement.join.lookups": "7", "statement.join.table_lookups": "3,4", "statement.join.unmatched": ""}},
+		{"should have no rows in a spool where the loops deliver the order", "select a.k from a join b on b.g=a.g join b c on c.g=b.g order by a.k,b.k,c.k", map[string]string{
+			"statement.order": "delivered", "statement.join.index": "bg,bg", "statement.spool_rows": ""}},
+		{"should look nothing up for a first table without rows", "select a.k from a join b on b.g=a.g join b c on c.g=b.g where 1=0 order by a.k", map[string]string{
 			"statement.access": "none", "statement.join.lookups": "0", "statement.join.table_lookups": "0,0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d.i.e.SetSeed(drawn(false, true, false))
 			is.Equal(t, "", d.i.query(tc.q).err)
 			ev, _ := h.last(t)
 			for k, v := range tc.want {
@@ -2166,7 +2102,7 @@ func TestJoinChainEvent(t *testing.T) {
 			}
 		})
 	}
-	is.Equal(t, "", d.i.query("select a.k from a join b on b.g=a.g").err)
+	is.Equal(t, "", d.i.query("select a.k from a join b on b.g=a.g order by a.k,b.k").err)
 	ev, _ := h.last(t)
 	_, ok := ev["statement.join.table_lookups"]
 	is.True(t, !ok)
@@ -2274,7 +2210,7 @@ func TestJoinChainDifferences(t *testing.T) {
 		d.run("insert into "+table+" values(2,?)", strings.Repeat("x", 700)).ok()
 	}
 	for _, tc := range []struct{ name, q, rows string }{
-		{"should test every row of the first table where SQLite stops for an empty table at the end", "select a.k from a join b on b.v=a.v join empty e on e.k=b.k where hex(a.v)<>'x'", ""},
+		{"should test every row of the first table where SQLite stops for an empty table at the end", "select a.k from a join b on b.v=a.v join empty e on e.k=b.k where hex(a.v)<>'x' order by b.v, b.k, a.k", ""},
 		{"should run a left join in the middle that SQLite leaves out", "select a.k,c.k from a left join b on b.k=a.k and hex(b.v)<>'x' left join a c on c.k=a.k order by a.k,c.k", "1,1 2,2"},
 		{"should test every row of the first table where SQLite finds its row by a constant of a later one", "select a.k,c.k from a join b on b.k=1 and b.k=a.k left join a c on c.k=b.k where hex(a.v)<>'x'", "1,1"},
 	} {

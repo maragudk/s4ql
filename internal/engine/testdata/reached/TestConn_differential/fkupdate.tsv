@@ -3,7 +3,7 @@
 14	4	addcolumn no such table
 16	5	addcolumn not supported
 29	9	addcolumn ok
-9248	3082	compared with SQLite
+9216	3072	compared with SQLite
 85	28	delete attempt to write a readonly database
 258	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 5	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
@@ -73,19 +73,19 @@
 8	2	reached: key updates: insert into a child that fails: UNIQUE constraint failed of the key
 9	3	reached: key updates: insert into a parent of several rows that changes rows
 20	6	reached: key updates: insert into a parent that changes rows
-87	29	reached: key updates: left join
+76	25	reached: key updates: left join
 16	5	reached: key updates: left join in delivered order
-24	8	reached: key updates: left join of a table with itself
-13	4	reached: key updates: left join that looks up by a key of one column
-40	13	reached: key updates: left join that looks up by an index
-23	7	reached: key updates: left join that looks up by every column of the key
-59	19	reached: key updates: left join without a row
+20	6	reached: key updates: left join of a table with itself
+11	3	reached: key updates: left join that looks up by a key of one column
+34	11	reached: key updates: left join that looks up by an index
+21	7	reached: key updates: left join that looks up by every column of the key
+49	16	reached: key updates: left join without a row
 12	4	reached: key updates: left join: a NULL that supplies the lookup
-41	13	reached: key updates: left join: lookup by an index
-46	15	reached: key updates: left join: lookup by the primary key
-65	21	reached: key updates: left row with a match
+35	11	reached: key updates: left join: lookup by an index
+41	13	reached: key updates: left join: lookup by the primary key
+55	18	reached: key updates: left row with a match
 19	6	reached: key updates: left row without a match
-34	11	reached: key updates: lookup by two columns
+29	9	reached: key updates: lookup by two columns
 6	2	reached: key updates: refused where SQLite fails: changes the primary key of another before the UPDATE comes to it
 7	2	reached: key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
 26	8	reached: key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
@@ -96,18 +96,18 @@
 53	17	reached: key updates: refused: that are not unique together
 14	4	reached: key updates: refused: which does not exist
 30	10	reached: key updates: refused: write the last ON UPDATE alone
-50	16	reached: key updates: select by 1 of 2 columns of the key
-174	58	reached: key updates: select by a key of one column
-14	4	reached: key updates: select by a range of the first column of the key
+49	16	reached: key updates: select by 1 of 2 columns of the key
+166	55	reached: key updates: select by a key of one column
+13	4	reached: key updates: select by a range of the first column of the key
 9	3	reached: key updates: select by an index
-19	6	reached: key updates: select by every row
-155	51	reached: key updates: select in a read-only transaction
-64	21	reached: key updates: select in a write transaction
-146	48	reached: key updates: select in a write transaction after a change of rows
-7	2	reached: key updates: select in delivered order backward
+18	6	reached: key updates: select by every row
+138	46	reached: key updates: select in a read-only transaction
+62	20	reached: key updates: select in a write transaction
+141	47	reached: key updates: select in a write transaction after a change of rows
+9	3	reached: key updates: select in delivered order backward
 95	31	reached: key updates: select with an aggregate
-84	28	reached: key updates: select with rows
-78	26	reached: key updates: select without a row
+59	19	reached: key updates: select with rows
+73	24	reached: key updates: select without a row
 12	4	reached: key updates: update of columns that are referenced that changes no row
 61	20	reached: key updates: update of columns that are referenced that changes rows
 82	27	reached: key updates: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
@@ -141,6 +141,9 @@
 9	3	reached: key updates: upsert of no column of a key of several rows that changes rows
 6	2	reached: key updates: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 13	4	reached: key updates: upsert of no column of a key that changes rows
+22	7	reached: order: open: SELECT of more than one row without ORDER BY
+4	1	reached: order: open: SELECT with an ORDER BY that can tie
+6	2	reached: order: random: ok
 24	8	reached: roll back of a transaction whose statement with RETURNING gave rows
 71	23	reached: roll back of a transaction whose update or delete changed rows
 154	51	reached: several statements: a commit of each of two statements or more of a text outside a transaction

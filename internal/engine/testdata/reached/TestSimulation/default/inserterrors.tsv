@@ -1,152 +1,158 @@
 # What default/inserterrors of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-318	106	NULL values in the log
-2242	747	SQLite's error
-51	17	close and open
-441	147	commits
-63	21	commits of more than one statement
+300	100	NULL values in the log
+2148	716	SQLite's error
+56	18	close and open
+436	145	commits
+64	21	commits of more than one statement
 239	79	commits with a parameter
-623	207	committed writes
-21	7	crash, then a copy of the cache
-19	6	crash, then an empty cache
-42	14	create tables with a default in the log
-135	45	failed: no lease
-2	-	failed: stopped
-41	13	failed: timeout
-34	11	fault: broken read
-10	3	fault: conflict
+619	206	committed writes
+20	6	crash, then a copy of the cache
+20	6	crash, then an empty cache
+41	13	create tables with a default in the log
+137	45	failed: no lease
+3	1	failed: stopped
+39	13	failed: timeout
+41	13	fault: broken read
+7	2	fault: conflict
 15	5	fault: cut-off
-62	20	fault: lost request
+64	21	fault: lost request
 64	21	fault: lost response
-56	18	fault: no answer
-5	1	fault: outage
-138	46	fault: slow way
-8	2	fault: write applied after a crash
-13	4	fault: write applied after its caller gave up
-59	19	fault: write stuck in the network
-146	48	insert errors: NOT NULL constraint failed, of a text without an error
-37	12	insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
+54	18	fault: no answer
+6	2	fault: outage
+121	40	fault: slow way
+7	2	fault: write applied after a crash
+12	4	fault: write applied after its caller gave up
+54	18	fault: write stuck in the network
+141	47	insert errors: NOT NULL constraint failed, of a text without an error
+36	12	insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
 4	1	insert errors: ON CONFLICT clause does not match, of a text with a wrong name in DO UPDATE
 5	1	insert errors: ON CONFLICT clause does not match, of a text with a wrong name in RETURNING
-123	41	insert errors: UNIQUE constraint failed, of a text without an error
-6	2	insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
-29	9	insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
-32	10	insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
-45	15	insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
+120	40	insert errors: UNIQUE constraint failed, of a text without an error
+5	1	insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
+26	8	insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
+31	10	insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
+41	13	insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
 15	5	insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
-23	7	insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
-37	12	insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
-264	88	insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
-357	119	insert errors: an insert without an error
-128	42	insert errors: attempt to write a readonly database, of a text without an error
-22	7	insert errors: follows a refusal: leave OR FAIL out beside DO UPDATE
+22	7	insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
+31	10	insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
+254	84	insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
+354	118	insert errors: an insert without an error
+120	40	insert errors: attempt to write a readonly database, of a text without an error
+17	5	insert errors: follows a refusal: leave OR FAIL out beside DO UPDATE
 18	6	insert errors: follows a refusal: leave OR IGNORE out beside DO UPDATE
-20	6	insert errors: follows a refusal: leave OR IGNORE out for DO NOTHING without columns
-16	5	insert errors: follows a refusal: leave OR REPLACE out
+23	7	insert errors: follows a refusal: leave OR IGNORE out for DO NOTHING without columns
+17	5	insert errors: follows a refusal: leave OR REPLACE out
 20	6	insert errors: follows a refusal: write INSERT for REPLACE
-59	19	insert errors: has no column named, of a text with a name in VALUES
-300	100	insert errors: has no column named, of a text with a wrong column in the list
-31	10	insert errors: has no column named, of a text with a wrong conflict target
+53	17	insert errors: has no column named, of a text with a name in VALUES
+287	95	insert errors: has no column named, of a text with a wrong column in the list
+28	9	insert errors: has no column named, of a text with a wrong conflict target
 12	4	insert errors: has no column named, of a text with a wrong name in DO UPDATE
-37	12	insert errors: has no column named, of a text with a wrong name in RETURNING
-40	13	insert errors: has no column named, of a text with another number of values than columns
-32	10	insert errors: has no column named, of a text with rows of other numbers of values
-231	77	insert errors: no such column, of a text with a name in VALUES
-113	37	insert errors: no such column, of a text with a wrong conflict target
+34	11	insert errors: has no column named, of a text with a wrong name in RETURNING
+39	13	insert errors: has no column named, of a text with another number of values than columns
+31	10	insert errors: has no column named, of a text with rows of other numbers of values
+225	75	insert errors: no such column, of a text with a name in VALUES
+105	35	insert errors: no such column, of a text with a wrong conflict target
 55	18	insert errors: no such column, of a text with a wrong name in DO UPDATE
-111	37	insert errors: no such column, of a text with a wrong name in RETURNING
+110	36	insert errors: no such column, of a text with a wrong name in RETURNING
 21	7	insert errors: no such column, of a text with another number of values than columns
-32	10	insert errors: no such column, of a text with rows of other numbers of values
+33	11	insert errors: no such column, of a text with rows of other numbers of values
 3	1	insert errors: no such table, of a text with a first row of more than 2000 values
-79	26	insert errors: no such table, of a text with a name in VALUES
-217	72	insert errors: no such table, of a text with a table that is not there
-70	23	insert errors: no such table, of a text with a wrong column in the list
-52	17	insert errors: no such table, of a text with a wrong conflict target
-24	8	insert errors: no such table, of a text with a wrong name in DO UPDATE
+71	23	insert errors: no such table, of a text with a name in VALUES
+208	69	insert errors: no such table, of a text with a table that is not there
+66	22	insert errors: no such table, of a text with a wrong column in the list
+48	16	insert errors: no such table, of a text with a wrong conflict target
+27	9	insert errors: no such table, of a text with a wrong name in DO UPDATE
 43	14	insert errors: no such table, of a text with a wrong name in RETURNING
-54	18	insert errors: no such table, of a text with another number of values than columns
-46	15	insert errors: no such table, of a text with rows of other numbers of values
-96	32	insert errors: no such table, of a text without an error
-29	9	insert errors: refused: leave OR FAIL out beside DO UPDATE
+55	18	insert errors: no such table, of a text with another number of values than columns
+41	13	insert errors: no such table, of a text with rows of other numbers of values
+91	30	insert errors: no such table, of a text without an error
+26	8	insert errors: refused: leave OR FAIL out beside DO UPDATE
 24	8	insert errors: refused: leave OR IGNORE out beside DO UPDATE
-31	10	insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
-22	7	insert errors: refused: leave OR REPLACE out
+33	11	insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
+20	6	insert errors: refused: leave OR REPLACE out
 29	9	insert errors: refused: write INSERT for REPLACE
-35	11	insert errors: too many columns in result set, of a text with a first row of more than 2000 values
+33	11	insert errors: too many columns in result set, of a text with a first row of more than 2000 values
 5	1	insert errors: too many columns in result set, of a text with a wrong conflict target
 1	-	insert errors: too many columns in result set, of a text with a wrong name in RETURNING
-35	11	insert errors: too many columns in result set, of a text with another number of values than columns
-18	6	insert errors: too many columns in result set, of a text with rows of other numbers of values
-11	3	insert errors: values for, of a text with a wrong conflict target
+33	11	insert errors: too many columns in result set, of a text with another number of values than columns
+17	5	insert errors: too many columns in result set, of a text with rows of other numbers of values
+10	3	insert errors: values for, of a text with a wrong conflict target
 5	1	insert errors: values for, of a text with a wrong name in DO UPDATE
 8	2	insert errors: values for, of a text with a wrong name in RETURNING
-78	26	insert errors: values for, of a text with another number of values than columns
+79	26	insert errors: values for, of a text with another number of values than columns
 4	1	insert errors: values were supplied, of a text with a wrong conflict target
 34	11	insert errors: values were supplied, of a text with another number of values than columns
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
+33	11	order: open: SELECT of more than one row without ORDER BY
+3	1	order: random: ok
 30	10	pending
-59	19	query not read to its end
-157	52	read-only transactions
-519	173	rows of several columns
+44	14	query not read to its end
+153	51	read-only transactions
+33	11	refused for the type
+503	167	rows of several columns
+1	-	rows: do update with parameters
+1	-	rows: do update: ok
 5	1	rows: fails before its rows:  values for 
-4	1	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-2	-	rows: fails before its rows: attempt to write a readonly database
+5	1	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+4	1	rows: fails before its rows: attempt to write a readonly database
 6	2	rows: fails before its rows: has no column named
 2	-	rows: fails before its rows: no such column
-7	2	rows: fails before its rows: no such table
-1	-	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-2	-	rows: insert in a read-only transaction: attempt to write a readonly database
+5	1	rows: fails before its rows: no such table
+4	1	rows: insert in a read-only transaction: attempt to write a readonly database
 1	-	rows: insert in a read-only transaction: no such table
 3	1	rows: insert in a write transaction:  values for 
 2	-	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
-1	-	rows: insert in a write transaction: UNIQUE constraint failed
-2	-	rows: insert in a write transaction: has no column named
+3	1	rows: insert in a write transaction: has no column named
 1	-	rows: insert in a write transaction: no such column
-3	1	rows: insert in a write transaction: no such table
+2	-	rows: insert in a write transaction: no such table
+1	-	rows: insert in a write transaction: ok
 2	-	rows: insert with parameters
-2	-	rows: insert: fails on the first row
+1	-	rows: insert: fails on the first row
 1	-	rows: insert: fails on the first row: NOT NULL constraint failed
-4	1	rows: insert: ok
-77	25	selects with WHERE in a transaction compared with SQLite
-10	3	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-10	3	selects with WHERE in a transaction that give rows, compared with SQLite
-48	16	selects with WHERE of their own compared with SQLite
-12	4	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-1	-	selects with WHERE of their own that give rows, compared with SQLite
-135	45	skipped
-2033	677	statements in a transaction
-221	73	statements of IF NOT EXISTS or IF EXISTS that did nothing
+3	1	rows: insert: ok
+77	25	selects with ORDER BY that gave rows
+21	7	selects with ORDER BY with SQLite's error
+68	22	selects with WHERE in a transaction compared with SQLite
+7	2	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+4	1	selects with WHERE in a transaction that give rows, compared with SQLite
+49	16	selects with WHERE of their own compared with SQLite
+10	3	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+5	1	selects with WHERE of their own that give rows, compared with SQLite
+165	55	skipped
+1979	659	statements in a transaction
+216	72	statements of IF NOT EXISTS or IF EXISTS that did nothing
 138	46	statements of IF NOT EXISTS or IF EXISTS that did their work
-22	7	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-119	39	statements that do nothing in a transaction, compared with SQLite
-102	34	statements that do nothing, compared with SQLite
-704	234	statements with RETURNING
+17	5	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+111	37	statements that do nothing in a transaction, compared with SQLite
+105	35	statements that do nothing, compared with SQLite
+688	229	statements with RETURNING
 1	-	statements with RETURNING in a transaction whose rows are compared with SQLite
-16	5	statements with RETURNING of their own that gave rows
+17	5	statements with RETURNING of their own that gave rows
 3	1	statements with RETURNING of their own through Query that failed in their write transaction
 16	5	statements with RETURNING that gave rows in a transaction
-4	1	statements with RETURNING that gave rows in a transaction that was rolled back
-626	208	statements with RETURNING with SQLite's error
-1142	380	succeeded
-352	117	transactions committed
+3	1	statements with RETURNING that gave rows in a transaction that was rolled back
+608	202	statements with RETURNING with SQLite's error
+1105	368	succeeded
+355	118	transactions committed
 15	5	transactions not committed
-135	45	transactions rolled back
-6	2	transactions unknown
+125	41	transactions rolled back
+8	2	transactions unknown
 23	7	unknown
-414	138	updates and deletes
-126	42	updates and deletes in a transaction whose count of changes is compared with SQLite
-58	19	updates and deletes of their own whose count of changes is compared with SQLite
-63	21	updates and deletes that change no row, compared with SQLite
-124	41	updates and deletes that succeeded and changed rows
-142	47	updates and deletes with SQLite's error
-1071	357	upserts
-44	14	upserts in a transaction whose count of changes is compared with SQLite
-54	18	upserts of their own in the log, checked by the rules
+402	134	updates and deletes
+124	41	updates and deletes in a transaction whose count of changes is compared with SQLite
+54	18	updates and deletes of their own whose count of changes is compared with SQLite
+67	22	updates and deletes that change no row, compared with SQLite
+120	40	updates and deletes that succeeded and changed rows
+134	44	updates and deletes with SQLite's error
+1035	345	upserts
+43	14	upserts in a transaction whose count of changes is compared with SQLite
+53	17	upserts of their own in the log, checked by the rules
 49	16	upserts of their own whose count of changes is compared with SQLite
 5	1	upserts that change no row, compared with SQLite
-107	35	upserts with DO NOTHING that succeeded and changed a row
-15	5	upserts with DO NOTHING that succeeded and changed no row
-78	26	upserts with DO UPDATE that succeeded and changed a row
-814	271	upserts with SQLite's error
-44	14	values of a default in the log
+108	36	upserts with DO NOTHING that succeeded and changed a row
+16	5	upserts with DO NOTHING that succeeded and changed no row
+72	24	upserts with DO UPDATE that succeeded and changed a row
+778	259	upserts with SQLite's error
+39	13	values of a default in the log

@@ -251,7 +251,7 @@ func (d *CountDistinctModel) order() error {
 
 // Refusal is the start of the message with which s4ql refuses the statement, or "".
 func (d *CountDistinctModel) Refusal() string {
-	if d.limit >= 0 && len(d.by) > d.explicit {
+	if _, ok := InOrder(d.q, tablesOf(d.q, d.visits.tables), d.visits.args); d.limit >= 0 && !ok {
 		return refusedGroupLimit
 	}
 	if d.joined && !d.visits.Lookup {
@@ -1060,12 +1060,12 @@ func (d *CountDistinctModel) held(o countDistinctOutcome) int {
 // where another error comes with the rows.
 func (d *CountDistinctModel) Early() bool { return d.visits.Failed != "" }
 
-// Failure is the refusal or the error with which the statement ends where the engine drew backward, or "".
-func (d *CountDistinctModel) Failure(backward bool) (string, error) {
+// Failure is the refusal or the error with which the statement ends, or "".
+func (d *CountDistinctModel) Failure() (string, error) {
 	if r := d.Refusal(); r != "" {
 		return r, nil
 	}
-	o, err := d.outcome(backward)
+	o, err := d.outcome(false)
 	return o.err, err
 }
 
@@ -1105,8 +1105,7 @@ func (d *CountDistinctModel) Judge(got JoinOutcome, count func(kind string)) (st
 		count("refused by the rules: " + kind)
 		return "", nil
 	}
-	drawn := got.Event["statement.direction"] == "backward"
-	o, err := d.outcome(drawn)
+	o, err := d.outcome(false)
 	if err != nil {
 		return "", err
 	}
@@ -1214,8 +1213,8 @@ func (d *CountDistinctModel) higher(lacks, has []string) string {
 	return ""
 }
 
-// Event gives what the event of the statement has of its access to the table, and of the order and the
-// direction of its groups, or nothing where the model does not know them.
+// Event gives what the event of the statement has of its access to the table, and of the order
+// of its groups, or nothing where the model does not know them.
 func (d *CountDistinctModel) Event() map[string]string {
 	m := d.visits
 	want := map[string]string{}
@@ -1230,9 +1229,6 @@ func (d *CountDistinctModel) Event() map[string]string {
 		want["statement.access"], want["statement.index"] = access.kind(), ""
 		if access.kind() == "index" {
 			want["statement.index"] = access.Index
-		}
-		if len(d.q.GroupBy) > 0 && len(d.by) > d.explicit {
-			want["statement.direction"] = "forward or backward"
 		}
 	}
 	return want
@@ -1261,7 +1257,7 @@ func (d *CountDistinctModel) judgeEvent(got JoinOutcome, o countDistinctOutcome)
 		want["statement.spool_rows"] = fmt.Sprint(n)
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
-		if either := want[k] == "forward or backward" && (got.Event[k] == "forward" || got.Event[k] == "backward"); !either && got.Event[k] != want[k] {
+		if got.Event[k] != want[k] {
 			return fmt.Sprintf("the event of the count(distinct x) has %v %q, and the model %q", k, got.Event[k], want[k])
 		}
 	}

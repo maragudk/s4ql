@@ -21,7 +21,7 @@ import (
 	"maragu.dev/s4ql/internal/store/simstore"
 )
 
-const allObjects = "select type, name, tbl_name from sqlite_master"
+const allObjects = "select type, name, tbl_name from sqlite_master order by name"
 
 func TestEngine_schema(t *testing.T) {
 	// schemaTables are tables and indexes of every form that a schema has, among them each place of a
@@ -80,38 +80,37 @@ func TestEngine_schema(t *testing.T) {
 			{"select exists (select * from sqlite_master where type = 'view')", nil},
 			{"select 1 from sqlite_master where type = 'table' and name = 't'", nil},
 			{"select NAME, Type as t, sqlite_master.tbl_name from SQLite_Master where name = 't'", nil},
-			{`select m."name" from "sqlite_master" as m where m.name in ('t', 'tk', 'uX')`, nil},
+			{`select m."name" from "sqlite_master" as m where m.name in ('t', 'tk', 'uX') order by name`, nil},
 			{"select type, count(*) from sqlite_master group by type order by type", nil},
 			{"select tbl_name, count(*) as c from sqlite_master where type = 'index' group by tbl_name having count(*) > 1 order by c desc, tbl_name", nil},
 			{"select distinct tbl_name from sqlite_master order by tbl_name", nil},
 			{"select name from sqlite_master where name > 'T' and name <= 'tk' order by name desc limit 2", nil},
 			{"select name from sqlite_master order by type desc, name limit 3", nil},
-			{"select name from sqlite_master where name like 't%'", nil},
-			{"select name from sqlite_master where name not like 'sqlite!_%' escape '!' and type = 'index'", nil},
-			{"select name from sqlite_master where name is null or type <> 'table'", nil},
+			{"select name from sqlite_master where name like 't%' order by name", nil},
+			{"select name from sqlite_master where name not like 'sqlite!_%' escape '!' and type = 'index' order by name", nil},
+			{"select name from sqlite_master where name is null or type <> 'table' order by name", nil},
 			{"select min(name), max(name) from sqlite_master where type = 'index'", nil},
 			{"select t.name, i.name from sqlite_master t join sqlite_master i on i.tbl_name = t.name where t.type = 'table' and i.type = 'index' order by t.name, i.name", nil},
-			{"select t.name, i.name from sqlite_master t left join sqlite_master i on i.tbl_name = t.name and i.type = 'index' where t.type = 'table'", nil},
-			{"select t.a, m.name from t join sqlite_master m on m.type = 'table'", nil},
-			{"select name from sqlite_master m where type = 'table' and not exists (select 1 from sqlite_master i where i.tbl_name = m.name and i.type = 'index')", nil},
-			{"select name, (select count(*) from sqlite_master i where i.type = 'index' and i.tbl_name = m.name) from sqlite_master m where m.type = 'table'", nil},
+			{"select t.name, i.name from sqlite_master t left join sqlite_master i on i.tbl_name = t.name and i.type = 'index' where t.type = 'table' order by t.name, i.name", nil},
+			{"select t.a, m.name from t join sqlite_master m on m.type = 'table' order by t.a, m.name", nil},
+			{"select name from sqlite_master m where type = 'table' and not exists (select 1 from sqlite_master i where i.tbl_name = m.name and i.type = 'index') order by name", nil},
+			{"select name, (select count(*) from sqlite_master i where i.type = 'index' and i.tbl_name = m.name) from sqlite_master m where m.type = 'table' order by m.name", nil},
 			{"with tables as (select name from sqlite_master where type = 'table') select name from tables where name <> 't' order by name", nil},
-			{"select n from (select name as n, type from sqlite_master) where type = 'index'", nil},
+			{"select n from (select name as n, type from sqlite_master) where type = 'index' order by n", nil},
 			{"with sqlite_master as (select 1 as name, 2 as sql) select * from sqlite_master", nil},
 			{"with SQLITE_master (sql) as (select 1) select sqlite_master.sql from sqlite_master", nil},
 			{"select name from sqlite_master where type = 'table' union select name from sqlite_master where type = 'index' order by name", nil},
 			{"select row_number() over (order by name) as n, name from sqlite_master order by name", nil},
-			{"select a from t where 't' in (select name from sqlite_master where type = 'table')", nil},
-			{"select sqlite_master.a from t sqlite_master", nil},
-			{"select upper(name) || '.' from sqlite_master where length(name) < 3", nil},
+			{"select a from t where 't' in (select name from sqlite_master where type = 'table') order by a", nil},
+			{"select sqlite_master.a from t sqlite_master order by a", nil},
+			{"select upper(name) || '.' from sqlite_master where length(name) < 3 order by name", nil},
 			{"update t set b = (select count(*) from sqlite_master)", nil},
 			{"delete from t where a in (select 1 from sqlite_master where name = 't')", nil},
 		} {
-			// The next engine draws the directions of its scans anew.
-			d.i.restart(false, engine.Options{})
-			d.run(test.src, test.args...).ok()
-			if strings.Contains(test.src, "order by") {
-				is.EqualSlice(t, d.o.run(t, test.src).rows, d.i.query(test.src).rows)
+			got := d.run(test.src, test.args...)
+			got.ok()
+			if strings.HasPrefix(test.src, "select") || strings.HasPrefix(test.src, "with") {
+				is.EqualSlice(t, d.o.run(t, test.src, test.args...).rows, got.got.rows)
 			}
 		}
 	})
@@ -123,12 +122,11 @@ func TestEngine_schema(t *testing.T) {
 			"select type as rowid, count(*) from sqlite_master group by type order by rowid",
 			"select exists (select distinct * from sqlite_master limit 1)",
 			"select name, type from sqlite_master union all select type, name from sqlite_master as m order by 1 desc, 2",
-			"select name from sqlite_master m where exists (select 1 from z m where m.name = 'z' and m.type = 'table')",
+			"select name from sqlite_master m where exists (select 1 from z m where m.name = 'z' and m.type = 'table') order by name",
 		} {
-			d.run(src).ok()
-			if strings.Contains(src, "order by") {
-				is.EqualSlice(t, d.o.run(t, src).rows, d.i.query(src).rows)
-			}
+			got := d.run(src)
+			got.ok()
+			is.EqualSlice(t, d.o.run(t, src).rows, got.got.rows)
 		}
 	})
 
@@ -152,7 +150,7 @@ func TestEngine_schema(t *testing.T) {
 			c := d.i.e.Conn()
 			other := func() string {
 				var rows []string
-				got, err := c.Query(t.Context(), allObjects+" order by name")
+				got, err := c.Query(t.Context(), allObjects)
 				is.NotError(t, err)
 				for row, err := range got.All() {
 					is.NotError(t, err)
@@ -171,7 +169,7 @@ func TestEngine_schema(t *testing.T) {
 			is.Equal(t, before, other())
 			d.end(commit)
 			d.run(allObjects).ok()
-			is.Equal(t, strings.Join(d.i.query(allObjects+" order by name").rows, " "), other())
+			is.Equal(t, strings.Join(d.i.query(allObjects).rows, " "), other())
 			is.NotError(t, c.Close(t.Context()))
 			d.same()
 		}
@@ -295,11 +293,11 @@ func TestEngine_schemaEvent(t *testing.T) {
 	}{
 		{"should name the table and the access as for another table, and count every object of the schema for a lookup by the name", "select 1 from sqlite_master where type = 'table' and name = 't'",
 			map[string]string{"statement.kind": "select", "statement.table": "sqlite_master", "statement.access": "primary_key", "statement.rows_read": "4", "statement.rows": "1", "outcome": "ok"}},
-		{"should name a scan as for another table", "select name from sqlite_master",
+		{"should name a scan as for another table", "select name from sqlite_master order by name",
 			map[string]string{"statement.table": "sqlite_master", "statement.access": "full_scan", "statement.rows_read": "4", "statement.rows": "4"}},
-		{"should name the index of a type", "select name from sqlite_master where type = 'index'",
+		{"should name the index of a type", "select name from sqlite_master where type = 'index' order by name",
 			map[string]string{"statement.table": "sqlite_master", "statement.access": "index", "statement.index": "sqlite_master_type", "statement.rows_read": "4", "statement.rows": "2"}},
-		{"should name the index of the name of the table in a join", "select m.name, i.name from sqlite_master m left join sqlite_master i on i.tbl_name = m.name",
+		{"should name the index of the name of the table in a join", "select m.name, i.name from sqlite_master m left join sqlite_master i on i.tbl_name = m.name order by m.name, i.name",
 			map[string]string{"statement.join.table": "sqlite_master", "statement.join.access": "index", "statement.join.index": "sqlite_master_tbl_name", "statement.join.lookups": "4", "statement.join.unmatched": "2"}},
 		{"should say that a pragma is not supported", "pragma table_list", map[string]string{"outcome": "not_supported"}},
 	} {
@@ -411,7 +409,7 @@ func TestEngine_schemaColumns(t *testing.T) {
 		want := d.o.run(t, "select name from pragma_table_info('t')")
 		is.Equal(t, 3, len(want.rows))
 
-		rows, err := d.i.c.Query(t.Context(), "SELECT * FROM t WHERE 1 = 0")
+		rows, err := d.i.c.Query(t.Context(), "SELECT * FROM t WHERE 1 = 0 order by a")
 		is.NotError(t, err)
 		var got []string
 		for _, c := range rows.Columns() {
@@ -470,7 +468,7 @@ func (p *pair) checkSchema(c stmttest.Call, s *stmt.Select) string {
 // judgeSchema compares the answer got of the engine to the call c of the select s of a sequence of
 // [stmttest.Schema], and the event of the statement, with SQLite on the database of o, as [judgeBody],
 // [judgeDistinct], and [judgeJoin] do where their models hold s, for which sqlite_master is a table like any
-// other, and else by the rows of the text, in order where ORDER BY is total. An error of SQLite must have its
+// other, and else by the rows of the text, in order. An error of SQLite must have its
 // offset too.
 func judgeSchema(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got answer, event map[string]string, forced *stmttest.Access, count func(string)) string {
 	t.Helper()
@@ -502,7 +500,6 @@ func judgeSchema(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 	}
 	rows := o.joinRows(t)
 	judge, err := judgeJoin, error(nil)
-	total := false
 	switch {
 	case s.Body != nil:
 		judge = judgeBody
@@ -513,9 +510,7 @@ func judgeSchema(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 	case !s.HasTable():
 		err = errors.New("it reads no table")
 	default:
-		tables := o.joinTables(t, s)
-		total = stmttest.TotalJoinOrder(s, tables)
-		_, err = stmttest.PlanJoin(o.named(t, s), args, tables, nil, rows)
+		_, err = stmttest.PlanJoin(o.named(t, s), args, o.joinTables(t, s), nil, rows)
 	}
 	switch {
 	case err == nil && c.Query:
@@ -524,7 +519,7 @@ func judgeSchema(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 		}
 	case c.Query && got.String() != want.String():
 		return fail("the engine gives %v, and SQLite %v", got, want)
-	case c.Query && total && !slices.Equal(got.rows, want.rows):
+	case c.Query && !slices.Equal(got.rows, want.rows):
 		return fail("the engine gives the rows %q in order, and SQLite %q", got.rows, want.rows)
 	case count != nil:
 		count("select beyond the models")

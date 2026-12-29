@@ -64,6 +64,8 @@ type recognizer struct {
 	// inDefault reports whether the recognizer reads the expression of a DEFAULT, which calls only the
 	// functions of [defaultFunctions].
 	inDefault bool
+	// returns reports whether the statement is a select, whose rows are those of the statement.
+	returns bool
 	// inAdd reports whether the recognizer reads the column of an ALTER TABLE ADD COLUMN.
 	inAdd bool
 	// aggregates is the number of aggregates recognized in the statement so far, counted as they
@@ -1426,6 +1428,7 @@ func (r *recognizer) selectCmd(c *ast.SelectCmd) *Select {
 		return s
 	}
 	r.resolveBodies(c.Select, c.Select)
+	r.returns = true
 	return r.wholeSelect(c.Select)
 }
 
@@ -1626,7 +1629,10 @@ func (r *recognizer) selectOf(sel *ast.Select) (*Select, int) {
 		}
 		var depth int
 		r.inAggWhere = false
-		if distinct && !exists && !aggregate {
+		if r.returns && !r.inner.Present() && !r.inBody && !r.bodyEnd.Present() && randomOrder(core.OrderBy) {
+			s.Random = true
+			r.randomOrder(core.OrderBy)
+		} else if distinct && !exists && !aggregate {
 			s.OrderBy, depth = r.distinctOrder(core.OrderBy, s)
 		} else {
 			s.OrderBy, depth = r.orderBy(core.OrderBy, s, aggregate)
@@ -2147,6 +2153,28 @@ func (r *recognizer) orderBy(o *ast.OrderBy, s *Select, aggregate bool) ([]Order
 		columns = append(columns, r.orderColumn(term, seen, s))
 	}
 	return columns, height
+}
+
+// randomOrder reports whether o is ORDER BY random(), with no other term and without ASC or DESC.
+func randomOrder(o *ast.OrderBy) bool {
+	if len(o.Terms) != 1 || o.Terms[0].Order.Present() || o.Terms[0].Nulls.Present() {
+		return false
+	}
+	c, ok := o.Terms[0].X.(*ast.FuncCall)
+	return ok && asciiLower(dequote(c.Name)) == "random" && len(c.Args) == 0 && !c.Star.Present() && !c.Distinct.Present() && c.OrderBy == nil && c.Filter == nil && c.Over == nil
+}
+
+// randomOrder takes the clause o, of which [randomOrder] says that it is ORDER BY random().
+func (r *recognizer) randomOrder(o *ast.OrderBy) {
+	r.accept(o)
+	r.take(o.Order)
+	r.take(o.By)
+	r.accept(o.Terms[0])
+	c := o.Terms[0].X.(*ast.FuncCall)
+	r.accept(c)
+	r.take(c.Name)
+	r.take(c.LParen)
+	r.take(c.RParen)
 }
 
 // positionTerm takes the term o of the ORDER BY of the select s if it is a position, as

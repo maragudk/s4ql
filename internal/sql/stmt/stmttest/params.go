@@ -199,7 +199,8 @@ func (d *paramDraw) statement() (string, bool) {
 		d.ordered = true
 		return "select " + d.list("p.") + " from p where " + d.condition("p.") + " order by p.k" + turn + d.limit(), true
 	case 2:
-		return "select k, n from p where " + d.condition("") + " and " + d.condition(""), true
+		d.ordered = true
+		return "select k, n from p where " + d.condition("") + " and " + d.condition("") + " order by k" + turn, true
 	case 3:
 		d.ordered = true
 		return "select p.k, q.k, q.v + " + d.integer() + " from p join q on q.p = p.k and q.v >= " + d.integer() + " where " + d.condition("p.") + " order by p.k" + turn + ", q.k" + d.limit(), true

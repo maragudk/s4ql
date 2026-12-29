@@ -78,12 +78,6 @@ func (q ordered) unlimited() ordered {
 	return q
 }
 
-// plain reports whether the select has neither ORDER BY nor LIMIT, so that its rows are compared as a
-// multiset, as [answer.String] gives them.
-func (q ordered) plain() bool {
-	return q.by == "" && q.limit == ""
-}
-
 // inOrderOf the access a, whose key is key, of the table ct, which reads the rows of the select s, of
 // which q holds the parts: q with an ORDER BY of the order in which a gives the rows, which orders
 // every two rows, so that SQLite gives the rows that a must give, in its order, and as many as the
@@ -130,23 +124,14 @@ func (q ordered) src() string {
 // it, or "" if it does not:
 //
 //   - The error and the columns are SQLite's, and so is the number of rows.
-//   - With LIMIT, the rows are SQLite's, in SQLite's order: s4ql takes a LIMIT only under an ORDER BY
-//     that ties no two rows, as [stmttest.OrderRule] says, so that order is the only one.
-//   - With ORDER BY and without LIMIT, the rows are in SQLite's order. SQLite gives the rows of the
-//     select, each with its dense rank under the ORDER BY, so two rows have one rank exactly if they
-//     tie. The row of the engine at each place must be a row of the rank that SQLite has at that
-//     place: where no rows tie, that is the same row at the same place, and the rows of a rank are
-//     compared as a multiset.
-//   - Without either, the rows are SQLite's, as a multiset.
+//   - The rows are SQLite's, in SQLite's order: s4ql gives rows only under an ORDER BY that ties no two of them.
 func (q ordered) differs(t testing.TB, o *oracle, got answer) string {
 	t.Helper()
-	return q.compare(t, o, got, o.run(t, q.src(), q.args...))
+	return rowsDiffer(got, o.run(t, q.src(), q.args...))
 }
 
-// compare the answer got of the engine to the select with want, SQLite's answer on the database of o
-// to the text of q or to another text of the same select, as [ordered.differs] says.
-func (q ordered) compare(t testing.TB, o *oracle, got, want answer) string {
-	t.Helper()
+// rowsDiffer says how the answer got of the engine to a select differs from want, SQLite's, as [ordered.differs] says.
+func rowsDiffer(got, want answer) string {
 	if want.err != "" || got.err != "" {
 		if want.err != got.err {
 			return fmt.Sprintf("the engine gives the error %q (%v), and SQLite %q", got.err, got.message, want.err)
@@ -159,57 +144,8 @@ func (q ordered) compare(t testing.TB, o *oracle, got, want answer) string {
 	if len(got.rows) != len(want.rows) {
 		return fmt.Sprintf("the engine gives %v rows, %q, and SQLite %v, %q", len(got.rows), got.rows, len(want.rows), want.rows)
 	}
-	if len(got.rows) == 0 {
-		// Nothing to rank. The query below would also compute, as SQLite's plan has it, a call of
-		// randomblob that no row reaches.
-		return ""
-	}
-	if q.limit != "" {
-		if !slices.Equal(got.rows, want.rows) {
-			return fmt.Sprintf("the engine gives the rows %q, and SQLite %q", got.rows, want.rows)
-		}
-		return ""
-	}
-	all := "select " + q.columns
-	if q.by != "" {
-		all += ", dense_rank() over (order by " + q.by + ")"
-	}
-	all += " from " + q.table
-	if q.where != "" {
-		all += " where " + q.where
-	}
-	if q.by != "" {
-		all += " order by " + q.by
-	}
-	ranked := o.unlimited(t, all, q.args...)
-	if ranked.err != "" {
-		t.Fatalf("%v: SQLite gives %v", all, ranked.err)
-	}
-	// rows and ranks of the select, in SQLite's order: one rank for all without ORDER BY.
-	rows, ranks := make([]string, len(ranked.rows)), make([]string, len(ranked.rows))
-	for n, row := range ranked.rows {
-		rows[n] = row
-		if q.by != "" {
-			cut := strings.LastIndex(row, ",")
-			rows[n], ranks[n] = row[:cut], row[cut+1:]
-		}
-	}
-	if len(got.rows) != len(rows) {
-		return fmt.Sprintf("the engine gives %v rows, and the select has %v in SQLite", len(got.rows), len(rows))
-	}
-	for start := 0; start < len(got.rows); {
-		end := start
-		left := map[string]int{}
-		for end < len(rows) && ranks[end] == ranks[start] {
-			left[rows[end]]++
-			end++
-		}
-		for n := start; n < end; n++ {
-			if left[got.rows[n]]--; left[got.rows[n]] < 0 {
-				return fmt.Sprintf("the engine gives the row %v at the place %v, where SQLite has the rows %q; the engine's rows are %q", got.rows[n], n, rows[start:end], got.rows)
-			}
-		}
-		start = end
+	if !slices.Equal(got.rows, want.rows) {
+		return fmt.Sprintf("the engine gives the rows %q, and SQLite %q", got.rows, want.rows)
 	}
 	return ""
 }
@@ -247,16 +183,6 @@ func TestEngine_orderBy(t *testing.T) {
 		}
 		return i, o
 	}
-	// keys of the rows of an answer whose first column is k.
-	keys := func(a answer) string {
-		var ks []string
-		for _, row := range a.rows {
-			k, _, _ := strings.Cut(row, ",")
-			ks = append(ks, k)
-		}
-		return strings.Join(ks, " ")
-	}
-
 	t.Run("should give SQLite's rows in SQLite's order, by the access and with the sort or without that the rules choose, read no more rows than it must, and have the cache sort exactly where its event says sorted", func(t *testing.T) {
 		h := &events{}
 		i, o := start(t, engine.Options{Logger: slog.New(h)})
@@ -268,37 +194,37 @@ func TestEngine_orderBy(t *testing.T) {
 			{ordered{columns: "k", table: "t", by: "k"}, "full_scan delivered reads 12 gives 12"},
 			{ordered{columns: "k", table: "t", by: "k desc", limit: "3"}, "full_scan delivered reads 3 gives 3"},
 			// An index that delivers the order wins over every row and a sort, with NULL first.
-			{ordered{columns: "k, b", table: "t", by: "b"}, "index tb delivered reads 12 gives 12"},
+			{ordered{columns: "k, b", table: "t", by: "b, k"}, "index tb delivered reads 12 gives 12"},
 			// The index backward, with NULL last.
-			{ordered{columns: "k, b", table: "t", by: "b desc"}, "index tb delivered reads 12 gives 12"},
+			{ordered{columns: "k, b", table: "t", by: "b desc, k desc"}, "index tb delivered reads 12 gives 12"},
 			{ordered{columns: "k, b", table: "t", by: "b desc, k desc", limit: "4"}, "index tb delivered reads 4 gives 4"},
 			{ordered{columns: "b", table: "t", by: "b, k", limit: "5"}, "index tb delivered reads 5 gives 5"},
 			// No index holds d, so every row is read and sorted, also for a LIMIT.
-			{ordered{columns: "k, d", table: "t", by: "d"}, "full_scan sorted reads 12 gives 12"},
+			{ordered{columns: "k, d", table: "t", by: "d, k"}, "full_scan sorted reads 12 gives 12"},
 			{ordered{columns: "k", table: "t", by: "d desc, k", limit: "2"}, "full_scan sorted reads 12 gives 2"},
 			{ordered{columns: "k", table: "t", by: "d, k", limit: "0"}, "full_scan sorted reads 0 gives 0"},
 			{ordered{columns: "*", table: "t", by: "c desc, b, k desc", limit: "100"}, "full_scan sorted reads 12 gives 12"},
 			// Both indexes on a pin it, and tac holds the rows of one a in the order of c.
 			{ordered{columns: "k", table: "t", where: "a = 1", by: "c desc, k", limit: "2"}, "index tac delivered reads 2 gives 2"},
 			{ordered{columns: "k", table: "t", where: "a = 1", by: "c, k desc", limit: "1"}, "index tac delivered reads 1 gives 1"},
-			{ordered{columns: "k, c", table: "t", where: "a = 1", by: "c"}, "index tac delivered reads 4 gives 4"},
+			{ordered{columns: "k, c", table: "t", where: "a = 1", by: "c, k desc"}, "index tac delivered reads 4 gives 4"},
 			{ordered{columns: "k", table: "t", where: "a = ?", by: "c desc, k", limit: "?", args: []any{int64(1), int64(2)}}, "index tac delivered reads 2 gives 2"},
 			// The filter drops the first row of the index, so the query reads three rows to give two.
 			{ordered{columns: "k", table: "t", where: "a = 1 and b is not null", by: "c desc, k", limit: "2"}, "index tac delivered reads 3 gives 2"},
 			// Without a LIMIT the bound on k wins, and its three rows are sorted; with one, the order wins.
-			{ordered{columns: "k", table: "t", where: "a = 1 and k > 1", by: "c desc"}, "index ta sorted reads 3 gives 3"},
+			{ordered{columns: "k", table: "t", where: "a = 1 and k > 1", by: "c desc, k"}, "index ta sorted reads 3 gives 3"},
 			{ordered{columns: "k", table: "t", where: "a = 1 and k > 1", by: "c desc, k", limit: "1"}, "index tac delivered reads 1 gives 1"},
 			// One column in the direction of tac and one against it: no index delivers that.
-			{ordered{columns: "k", table: "t", by: "a, c"}, "full_scan sorted reads 12 gives 12"},
-			{ordered{columns: "k", table: "t", by: "a desc, c"}, "index tac delivered reads 12 gives 12"},
+			{ordered{columns: "k", table: "t", by: "a, c, k desc"}, "full_scan sorted reads 12 gives 12"},
+			{ordered{columns: "k", table: "t", by: "a desc, c, k desc"}, "index tac delivered reads 12 gives 12"},
 			{ordered{columns: "k", table: "t", by: "a desc, c, k desc", limit: "7"}, "index tac delivered reads 7 gives 7"},
 			// The pinned column of the ORDER BY orders nothing.
 			{ordered{columns: "k", table: "t", where: "a = 2", by: "a desc, k desc", limit: "3"}, "index ta delivered reads 3 gives 3"},
 			{ordered{columns: "k", table: "t", where: "b is null", by: "b, k"}, "index tb delivered reads 3 gives 3"},
 			// A get and no row deliver every order.
-			{ordered{columns: "k", table: "t", where: "k = 5", by: "b"}, "primary_key delivered reads 1 gives 1"},
+			{ordered{columns: "k", table: "t", where: "k = 5", by: "b, k"}, "primary_key delivered reads 1 gives 1"},
 			{ordered{columns: "k", table: "t", where: "k = 5", by: "b, k", limit: "0"}, "primary_key delivered reads 0 gives 0"},
-			{ordered{columns: "k", table: "t", where: "a = null", by: "b"}, "none delivered reads 0 gives 0"},
+			{ordered{columns: "k", table: "t", where: "a = null", by: "b, k"}, "none delivered reads 0 gives 0"},
 			// A LIMIT of a delivered order reads the rows that it gives, and a LIMIT above the rows all.
 			{ordered{columns: "k", table: "t", by: "k", limit: "5"}, "full_scan delivered reads 5 gives 5"},
 			{ordered{columns: "k", table: "t", by: "k", limit: "0"}, "full_scan delivered reads 0 gives 0"},
@@ -325,49 +251,6 @@ func TestEngine_orderBy(t *testing.T) {
 			i.e.SetPath(engine.Path{})
 			checkPlanOf(t, i, src, test.q.args)
 		}
-	})
-
-	t.Run("should put the rows that tie in a sort in the order of the primary key or in its reverse, as the query draws, and leave those of a delivered order as the key of the access holds them", func(t *testing.T) {
-		var options engine.Options
-		options.Seed(7)
-		i, o := start(t, options)
-		run := func(q ordered) string {
-			t.Helper()
-			got := i.queryValues(q.src(), values(q.args))
-			is.Equal(t, "", q.differs(t, o, got), q.src())
-			return keys(got)
-		}
-
-		// No index holds c: NULL first, then -1.5, 0.0 with -0.0, 0.5, 1.5, 2.5, and 3.5.
-		sortedQuery := ordered{columns: "k", table: "t", by: "c"}
-		i.e.SetPath(engine.Path{Forward: true})
-		is.Equal(t, "3 9 11 6 8 4 1 7 2 5 12 10", run(sortedQuery))
-		i.e.SetPath(engine.Path{Backward: true})
-		is.Equal(t, "9 3 11 8 6 4 7 1 12 5 2 10", run(sortedQuery))
-		// The index ta holds the rows of one a in the order of k, and a path with a direction does not
-		// turn them.
-		forward, backward := ordered{columns: "k", table: "t", by: "a"}, ordered{columns: "k", table: "t", by: "a desc"}
-		for _, path := range []engine.Path{{Forward: true}, {Backward: true}} {
-			i.e.SetPath(path)
-			is.Equal(t, "3 6 9 12 1 4 7 10 2 5 8 11", run(forward))
-			is.Equal(t, "11 8 5 2 10 7 4 1 12 9 6 3", run(backward))
-		}
-		// A path that sorts turns the rows that tie by its direction, also where the index delivers.
-		i.e.SetPath(engine.Path{Sort: true, Backward: true})
-		is.Equal(t, "12 9 6 3 10 7 4 1 11 8 5 2", run(forward))
-		i.e.SetPath(engine.Path{Index: "ta", Sort: true, Forward: true})
-		is.Equal(t, "2 5 8 11 1 4 7 10 3 6 9 12", run(backward))
-
-		// By the rules, 40 queries with a sort give both orders of the rows that tie, and 40 with a
-		// delivered order one.
-		i.e.SetPath(engine.Path{})
-		seen := map[string]int{}
-		for range 40 {
-			seen[run(sortedQuery)]++
-			is.Equal(t, "3 6 9 12 1 4 7 10 2 5 8 11", run(forward))
-		}
-		is.Equal(t, 2, len(seen), fmt.Sprint(seen))
-		is.True(t, seen["3 9 11 6 8 4 1 7 2 5 12 10"] >= 5 && seen["9 3 11 8 6 4 7 1 12 5 2 10"] >= 5, fmt.Sprint(seen))
 	})
 
 	t.Run("should give SQLite's errors for a column of ORDER BY that the table does not have, after those of the select list and of WHERE, and then its own for an argument of LIMIT that is no integer from 0", func(t *testing.T) {
@@ -554,9 +437,16 @@ var pathsWrites = []string{
 // pathsQueries of [TestEngine_orderBy_paths]: for each of its shapes, a WHERE or none and an ORDER BY
 // or none, the select of k, of several columns, or of *, without LIMIT if it has an ORDER BY, and
 // with a LIMIT of 0, 1, some, more than the rows, or a ? with such an argument, in turn, and for one
-// shape in three a second time with a LIMIT of a ?. A select with a LIMIT has the key k in its ORDER
-// BY, as the engine requires.
+// shape in three a second time with a LIMIT of a ?. Each has the key k in its ORDER BY, as the engine
+// requires.
 func pathsQueries() []ordered {
+	// withKey gives the terms by with key, a term of k, after them, unless they have k.
+	withKey := func(by, key string) string {
+		if slices.ContainsFunc(strings.Split(by, ","), func(c string) bool { f := strings.Fields(c); return len(f) > 0 && f[0] == "k" }) {
+			return by
+		}
+		return strings.TrimPrefix(by+", "+key, ", ")
+	}
 	shapes := []struct {
 		where, by string
 		args      []any
@@ -590,7 +480,9 @@ func pathsQueries() []ordered {
 	for j, shape := range shapes {
 		q := ordered{columns: []string{"k", "k, i, n, r, s, b", "*"}[j%3], table: "u", where: shape.where, by: shape.by, args: shape.args}
 		if q.by != "" {
-			qs = append(qs, q)
+			whole := q
+			whole.by = withKey(q.by, "k")
+			qs = append(qs, whole)
 		}
 		with := func(limit string) {
 			l := q
@@ -598,16 +490,14 @@ func pathsQueries() []ordered {
 			if limit == "?" {
 				l.args = append(l.args, limitArgs[(j/5)%len(limitArgs)])
 			}
-			// A LIMIT needs an order that holds the key, which a shape without it gets last, once
-			// ascending and once descending, so that an index that delivers the shape delivers it with
-			// the key in one of the two.
-			if slices.ContainsFunc(strings.Split(l.by, ","), func(c string) bool { f := strings.Fields(c); return len(f) > 0 && f[0] == "k" }) {
-				qs = append(qs, l)
-				return
-			}
+			// A shape without the key gets it last, once ascending and once descending, so that an index that delivers the
+			// shape delivers it with the key in one of the two.
 			for _, key := range []string{"k", "k desc"} {
 				keyed := l
-				keyed.by = strings.TrimPrefix(l.by+", "+key, ", ")
+				if keyed.by = withKey(l.by, key); keyed.by == l.by {
+					qs = append(qs, l)
+					return
+				}
 				qs = append(qs, keyed)
 			}
 		}
@@ -699,14 +589,7 @@ func TestEngine_orderBy_paths(t *testing.T) {
 				what := fmt.Sprintf("%v with %v by the path %+v, which reads by %v", src, q.args, k.path, k.access)
 				i.e.SetPath(k.path)
 				got := i.queryValues(src, vals)
-				is.Equal(t, "", q.compare(t, o, got, want), what)
-				if !k.access.None {
-					inOrder := q.inOrderOf(sel, k.access, accessKey(k.access, ct, cis), ct)
-					in := o.run(t, inOrder.src(), inOrder.args...)
-					is.Equal(t, "", in.err, inOrder.src())
-					is.EqualSlice(t, in.rows, got.rows, what+", as "+inOrder.src())
-				}
-
+				is.Equal(t, "", rowsDiffer(got, want), what)
 				event, _ := h.last(t)
 				is.Equal(t, eventAccess(k.access), strings.TrimSpace(event[engine.AttrAccess]+" "+event[engine.AttrIndex]), what)
 				order := ""
@@ -746,13 +629,10 @@ func TestEngine_orderBy_paths(t *testing.T) {
 			queries++
 			runs["all"] += len(cs)
 		}
-		// The runs of each kind, so that a path that drops out shows. Since a LIMIT needs an order that
-		// holds the key (2026-11-30), a query with a LIMIT whose shape lacks the key runs twice, with the
-		// key last ascending and descending, and one shape more delivers the order with the key, which
-		// moved these from 107 queries, all 1948, delivered 322, limit 0 337, sorted 1554, sorted with
-		// a limit 640, and without ORDER BY 72, of which none is left.
+		// The runs of each kind, so that a path that drops out shows. A query whose shape lacks the key runs with the key last,
+		// and one with a LIMIT also with the key descending. A path that delivers the order has one direction, that of the order.
 		is.Equal(t, 165, queries)
-		is.Equal(t, "map[all:2936 delivered:346 limit 0:619 sorted:2590 sorted with a limit:1342]", fmt.Sprint(runs))
+		is.Equal(t, "map[all:2125 delivered:276 limit 0:389 sorted:1849 sorted with a limit:795]", fmt.Sprint(runs))
 	})
 
 	t.Run("should give SQLite's rows in order in a write transaction, which reads the rows that it wrote, and after its rollback", func(t *testing.T) {

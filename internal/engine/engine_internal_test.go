@@ -93,7 +93,7 @@ func TestEngine_report(t *testing.T) {
 			h := &recorder{}
 			f := newFake().with("t1", []string{"v1"}, []int64{1})
 			f.endPanics = true
-			rows, err := newLoggedConn(f, bugs{}, h).Query(t.Context(), "select * from t1")
+			rows, err := newLoggedConn(f, bugs{}, h).Query(t.Context(), "select * from t1 order by v1")
 			is.NotError(t, err)
 			func() {
 				defer func() { is.Equal(t, any("the end panics"), recover()) }()
@@ -117,15 +117,15 @@ func TestEngine_report(t *testing.T) {
 			query            bool
 			outcome          string
 		}{
-			{name: "build of a query, through Query", src: "select * from t1", panic: "the lookup panics", set: func(f *fake) { f.tablePanics = true }, query: true},
-			{name: "build of a query, through Exec", src: "select * from t1", panic: "the lookup panics", set: func(f *fake) { f.tablePanics = true }},
+			{name: "build of a query, through Query", src: "select * from t1 order by v1", panic: "the lookup panics", set: func(f *fake) { f.tablePanics = true }, query: true},
+			{name: "build of a query, through Exec", src: "select * from t1 order by v1", panic: "the lookup panics", set: func(f *fake) { f.tablePanics = true }},
 			{name: "build of a write, through Exec", src: "drop table t1", panic: "the lookup panics", set: func(f *fake) { f.tablePanics = true }},
 			{name: "write, through Exec", src: "insert into t1 (v1) values (3)", panic: "the insert panics", set: func(f *fake) { f.insertPanics = true }},
 			{name: "write, through Query", src: "insert into t1 (v1) values (3)", panic: "the insert panics", set: func(f *fake) { f.insertPanics = true }, query: true},
-			{name: "scan before its first row, through Query", src: "select * from t1", panic: "the scan panics", set: func(f *fake) { f.scanPanics = 0 }, query: true},
-			{name: "scan before its second row, through Query", src: "select * from t1", panic: "the scan panics", set: func(f *fake) { f.scanPanics = 1 }, query: true},
-			{name: "scan, through Exec", src: "select * from t1", panic: "the scan panics", set: func(f *fake) { f.scanPanics = 1 }},
-			{name: "consumer, through Query", src: "select * from t1", panic: "the consumer", set: func(*fake) {}, query: true, outcome: "ok"},
+			{name: "scan before its first row, through Query", src: "select * from t1 order by v1", panic: "the scan panics", set: func(f *fake) { f.scanPanics = 0 }, query: true},
+			{name: "scan before its second row, through Query", src: "select * from t1 order by v1", panic: "the scan panics", set: func(f *fake) { f.scanPanics = 1 }, query: true},
+			{name: "scan, through Exec", src: "select * from t1 order by v1", panic: "the scan panics", set: func(f *fake) { f.scanPanics = 1 }},
+			{name: "consumer, through Query", src: "select * from t1 order by v1", panic: "the consumer", set: func(*fake) {}, query: true, outcome: "ok"},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
@@ -192,26 +192,26 @@ func TestEngine_report(t *testing.T) {
 		_, _ = conn.Exec(t.Context(), "create table t1 (")
 		is.Equal(t, "map[error:incomplete input msg:statement outcome:sqlite_error sqlite.code:1 sqlite.extended_code:1 statement.rows:0]", h.last())
 
-		rows, err := conn.Query(t.Context(), "select * from t1")
+		rows, err := conn.Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		for _, err := range rows.All() {
 			is.NotError(t, err)
 		}
-		is.Equal(t, fmt.Sprintf("map[msg:statement outcome:ok statement.access:full_scan statement.kind:select statement.position:%v statement.rows:2 statement.rows_read:2 statement.table:t1]", empty), h.last())
+		is.Equal(t, fmt.Sprintf("map[msg:statement outcome:ok statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.rows:2 statement.rows_read:2 statement.table:t1]", empty), h.last())
 
 		// The scan read one row before it failed.
 		f.scanFails = 1
-		_, err = conn.Exec(t.Context(), "select * from t1")
+		_, err = conn.Exec(t.Context(), "select * from t1 order by v1")
 		is.Equal(t, "the scan fails", err.Error())
-		is.Equal(t, fmt.Sprintf("map[error:the scan fails msg:statement outcome:core_error statement.access:full_scan statement.kind:select statement.position:%v statement.rows:1 statement.rows_read:1 statement.table:t1]", empty), h.last())
+		is.Equal(t, fmt.Sprintf("map[error:the scan fails msg:statement outcome:core_error statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.rows:1 statement.rows_read:1 statement.table:t1]", empty), h.last())
 
 		f.scanFails, f.endFails = 1, errors.New("the end fails")
-		_, err = conn.Exec(t.Context(), "select * from t1")
+		_, err = conn.Exec(t.Context(), "select * from t1 order by v1")
 		is.Equal(t, "the scan fails", err.Error())
 		is.Equal(t, "the scan fails", h.events[len(h.events)-1][attrError])
 
 		f.scanFails = -1
-		rows, err = conn.Query(t.Context(), "select * from t1")
+		rows, err = conn.Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		var last error
 		for _, err := range rows.All() {
@@ -232,7 +232,7 @@ func TestEngine_report(t *testing.T) {
 		f.annotateFails = nil
 
 		f.readFails = core.ErrNoLease
-		_, err = conn.Query(t.Context(), "select * from t1")
+		_, err = conn.Query(t.Context(), "select * from t1 order by v1")
 		is.True(t, errors.Is(err, core.ErrNoLease))
 		is.Equal(t, "map[error:no valid lease msg:statement outcome:refused statement.kind:select statement.rows:0 statement.table:t1]", h.last())
 		f.readFails = nil
@@ -291,7 +291,7 @@ func TestEngine_report(t *testing.T) {
 		}
 		for _, c := range []struct{ src, want string }{
 			// An aggregate reads all passing rows and gives one row even for an empty range.
-			{src: "select * from t where w = (select max(w) from t)",
+			{src: "select * from t where w = (select max(w) from t) order by k",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:4 subqueries.access:full_scan access:index rows_read:5 rows:1 outcome:ok"},
 			{src: "select * from t where k = (select min(k) from t where w = 99)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:0 subqueries.access:index subqueries.index:i access:none rows_read:0 rows:0 outcome:ok"},
@@ -307,7 +307,7 @@ func TestEngine_report(t *testing.T) {
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i access:primary_key rows_read:2 rows:1 outcome:ok"},
 			{src: "select * from t where k = (select k from t where w != 10 and w != 20)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:4 subqueries.access:full_scan access:primary_key rows_read:5 rows:1 outcome:ok"},
-			{src: "select * from t where k <= (select k from t order by w desc, k desc limit 1)",
+			{src: "select * from t where k <= (select k from t order by w desc, k desc limit 1) order by k",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i subqueries.order:delivered access:primary_key rows_read:4 rows:3 outcome:ok"},
 			// Without a LIMIT, the ORDER BY decides nothing and is not built: the range of the key wins
 			// over the index that would deliver the order, and nothing is sorted.
@@ -335,7 +335,7 @@ func TestEngine_report(t *testing.T) {
 			{src: "delete from t where (select k from t where w != 10 and w != 20 and w != 30) = k",
 				want: "subqueries:1 subqueries.found:0 subqueries.rows_read:4 subqueries.access:full_scan access:none rows_read:4 rows:0 outcome:ok"},
 			// Two subqueries, in the order of the text.
-			{src: "select * from t where k >= (select k from t where k = 2) and w = (select w from t where w > 15 order by w, k limit 1)",
+			{src: "select * from t where k >= (select k from t where k = 2) and w = (select w from t where w > 15 order by w, k limit 1) order by k",
 				want: "subqueries:2 subqueries.found:2 subqueries.rows_read:2 subqueries.access:primary_key,index subqueries.index:,i subqueries.order:,delivered access:index rows_read:4 rows:2 outcome:ok"},
 			// An update and a delete.
 			{src: "update t set w = 50 where k = (select k from t where w = 20 order by k limit 1)",
@@ -401,27 +401,27 @@ func TestEngine_report(t *testing.T) {
 		}
 		for _, c := range []struct{ src, want string }{
 			// A select reads the rows of its access, whether or not the other conditions hold for them.
-			{src: "select * from t", want: "statement.access:full_scan statement.rows_read:4 statement.rows:4 outcome:ok"},
-			{src: "select * from t where w != 20", want: "statement.access:full_scan statement.rows_read:4 statement.rows:2 outcome:ok"},
+			{src: "select * from t order by k", want: "statement.access:full_scan statement.rows_read:4 statement.rows:4 outcome:ok"},
+			{src: "select * from t where w != 20 order by k", want: "statement.access:full_scan statement.rows_read:4 statement.rows:2 outcome:ok"},
 			{src: "select * from t where k = 2", want: "statement.access:primary_key statement.rows_read:1 statement.rows:1 outcome:ok"},
 			{src: "select * from t where k = 2 and w = 30", want: "statement.access:primary_key statement.rows_read:1 statement.rows:0 outcome:ok"},
 			{src: "select * from t where k = 9", want: "statement.access:primary_key statement.rows_read:0 statement.rows:0 outcome:ok"},
-			{src: "select * from t where k > 2", want: "statement.access:primary_key statement.rows_read:2 statement.rows:2 outcome:ok"},
+			{src: "select * from t where k > 2 order by k", want: "statement.access:primary_key statement.rows_read:2 statement.rows:2 outcome:ok"},
 			{src: "select w from t where w = 20", want: "statement.access:index statement.index:i statement.rows_read:2 statement.rows:2 outcome:ok"},
-			{src: "select * from t where w = 20 and k != 2", want: "statement.access:index statement.index:i statement.rows_read:2 statement.rows:1 outcome:ok"},
-			{src: "select * from t where k > 2 and w = 20", want: "statement.access:index statement.index:i statement.rows_read:1 statement.rows:1 outcome:ok"},
-			{src: "select * from t where w > 10 and w < 30", want: "statement.access:index statement.index:i statement.rows_read:2 statement.rows:2 outcome:ok"},
+			{src: "select * from t where w = 20 and k != 2 order by k", want: "statement.access:index statement.index:i statement.rows_read:2 statement.rows:1 outcome:ok"},
+			{src: "select * from t where k > 2 and w = 20 order by k", want: "statement.access:index statement.index:i statement.rows_read:1 statement.rows:1 outcome:ok"},
+			{src: "select * from t where w > 10 and w < 30 order by k", want: "statement.access:index statement.index:i statement.rows_read:2 statement.rows:2 outcome:ok"},
 			// CASE and coalesce serve no access, so that the event shows a column inside one as a full scan.
-			{src: "select * from t where coalesce(w, 0) = 20", want: "statement.access:full_scan statement.rows_read:4 statement.rows:2 outcome:ok"},
+			{src: "select * from t where coalesce(w, 0) = 20 order by k", want: "statement.access:full_scan statement.rows_read:4 statement.rows:2 outcome:ok"},
 			{src: "select k, case when w > 20 then 1 / (w - 30) end from t where k = 3", want: "statement.access:primary_key statement.rows_read:1 statement.rows:0 outcome:evaluation_error"},
 			{src: "select k, case when w > 20 then 1 / (w - 30) end from t where k = 2", want: "statement.access:primary_key statement.rows_read:1 statement.rows:1 outcome:ok"},
 			// A function and CAST serve none either. SQLite's own failure of abs is an error of SQLite, and
 			// a value that s4ql does not give is an evaluation error.
-			{src: "select * from t where length(cast(w as text)) = 2 and abs(k) = 2", want: "statement.access:full_scan statement.rows_read:4 statement.rows:1 outcome:ok"},
+			{src: "select * from t where length(cast(w as text)) = 2 and abs(k) = 2 order by k", want: "statement.access:full_scan statement.rows_read:4 statement.rows:1 outcome:ok"},
 			{src: "select abs(-9223372036854775807 - (k - 2)) from t where k = 3", want: "statement.access:primary_key statement.rows_read:1 statement.rows:0 outcome:sqlite_error"},
 			{src: "select char(55295 + k) from t where k = 1", want: "statement.access:primary_key statement.rows_read:1 statement.rows:0 outcome:evaluation_error"},
-			{src: "select * from t where k is null", want: "statement.access:none statement.rows_read:0 statement.rows:0 outcome:ok"},
-			{src: "select * from t where w = null", want: "statement.access:none statement.rows_read:0 statement.rows:0 outcome:ok"},
+			{src: "select * from t where k is null order by k", want: "statement.access:none statement.rows_read:0 statement.rows:0 outcome:ok"},
+			{src: "select * from t where w = null order by k", want: "statement.access:none statement.rows_read:0 statement.rows:0 outcome:ok"},
 			// An update reads the rows of its access, and then the row of each key that it changes.
 			{src: "update t set w = 50", want: "statement.access:full_scan statement.rows_read:8 statement.rows:4 outcome:ok"},
 			{src: "update t set w = 50 where k = 2", want: "statement.access:primary_key statement.rows_read:2 statement.rows:1 outcome:ok"},
@@ -472,7 +472,7 @@ func TestEngine_report(t *testing.T) {
 
 		// A loop that stops at its first row has read that row only.
 		h := &recorder{}
-		rows, err := newLoggedConn(newTable(), bugs{}, h).Query(t.Context(), "select * from t where w = 20")
+		rows, err := newLoggedConn(newTable(), bugs{}, h).Query(t.Context(), "select * from t where w = 20 order by k")
 		is.NotError(t, err)
 		for _, err := range rows.All() {
 			is.NotError(t, err)
@@ -481,81 +481,28 @@ func TestEngine_report(t *testing.T) {
 		is.Equal(t, "statement.access:index statement.index:i statement.rows_read:1 statement.rows:1 outcome:ok", reading(h.events[0]))
 	})
 
-	t.Run("should give the direction that the engine drew for a query in the event, and none for a statement that drew none", func(t *testing.T) {
-		newTable := func() *fake {
-			return newFake().with("t", []string{"k", "w"}, []int64{1, 10}, []int64{2, 20}).index("i", "t", 1)
-		}
-		// query src on a connection of the engine of the host and the options, and give its event.
-		query := func(h host.Host, o Options, src string) map[string]string {
-			t.Helper()
-			r := &recorder{}
-			o.Logger = slog.New(r)
-			rows, err := newEngine(newTable(), h, o).Conn().Query(t.Context(), src)
-			is.NotError(t, err)
-			for _, err := range rows.All() {
-				is.NotError(t, err)
-			}
-			is.Equal(t, 1, len(r.events))
-			return r.events[0]
-		}
-
-		// The host gives an even number, forward, and then an odd one, backward, for every access.
+	t.Run("should give the direction that the engine drew for the rows of RETURNING in the event, and none for a statement that drew none", func(t *testing.T) {
 		h := &drawHost{Host: host.New(), draws: []uint64{2, 7}}
-		is.Equal(t, "forward", query(h, Options{}, "select * from t")[attrDirection])
-		is.Equal(t, "backward", query(h, Options{}, "select * from t where w = 20")[attrDirection])
-		is.Equal(t, "forward", query(h, Options{}, "select * from t where k = 1")[attrDirection])
-		is.Equal(t, "backward", query(h, Options{}, "select * from t where k is null")[attrDirection])
-
-		// A query of an engine with a seed has the direction of the first draw of the seed.
-		want := map[bool]string{false: "forward", true: "backward"}[newEngine(nil, h, Options{Directions: new(uint64(3))}).reading(true).backward]
-		is.Equal(t, want, query(h, Options{Directions: new(uint64(3))}, "select * from t")[attrDirection])
-
-		// A query whose path forces a direction draws none.
-		_, ok := query(h, Options{path: path{direction: directionBackward}}, "select * from t")[attrDirection]
-		is.True(t, !ok)
-
-		// A select that Exec runs is a query too, and draws.
 		r := &recorder{}
-		_, err := newEngine(newTable(), h, Options{Logger: slog.New(r)}).Conn().Exec(t.Context(), "select * from t")
-		is.NotError(t, err)
-		is.Equal(t, "forward", r.events[0][attrDirection])
-
-		// An update, a delete, and a statement that reads no rows draw none.
-		for _, src := range []string{"update t set w = 30 where k = 1", "delete from t where k = 2", "insert into t values (3, 30)"} {
-			r := &recorder{}
-			_, _ = newLoggedConn(newTable(), bugs{}, r).Exec(t.Context(), src)
-			is.Equal(t, 1, len(r.events), src)
-			_, ok := r.events[0][attrDirection]
-			is.True(t, !ok, src)
-		}
-
-		// In a write transaction and in a read-only one, a query draws, and an update and a delete
-		// draw none, so the queries take the draws in turn.
-		for _, readOnly := range []bool{false, true} {
-			r := &recorder{}
-			h := &drawHost{Host: host.New(), draws: []uint64{2, 7}}
-			c := newEngine(newTable(), h, Options{Logger: slog.New(r)}).Conn()
-			begin := map[bool]func(context.Context) error{false: c.Begin, true: c.BeginReadOnly}[readOnly]
-			is.NotError(t, begin(t.Context()))
-			var directions []string
-			for _, src := range []string{"update t set w = 30 where k = 1", "select * from t where w = 20", "delete from t where k = 2", "select * from t"} {
-				if strings.HasPrefix(src, "select") {
-					rows, err := c.Query(t.Context(), src)
-					is.NotError(t, err)
-					for _, err := range rows.All() {
-						is.NotError(t, err)
-					}
-				} else {
-					_, _ = c.Exec(t.Context(), src)
-				}
-				directions = append(directions, r.events[len(r.events)-1][attrDirection])
-				// Every statement of the transaction reads by an access, which its event names.
-				is.True(t, r.events[len(r.events)-1][attrAccess] != "", src)
+		c := newEngine(newFake().with("t", []string{"k", "w"}, []int64{1, 10}, []int64{2, 20}).index("i", "t", 1), h, Options{Logger: slog.New(r)}).Conn()
+		for _, tc := range []struct{ src, want string }{
+			{"update t set w = 30 returning k", "forward"},
+			{"update t set w = 40 returning k", "backward"},
+			{"update t set w = 50", ""},
+			{"select * from t order by k", ""},
+			{"select * from t where w = 20 order by k", ""},
+			{"insert into t values (3, 30)", ""},
+			{"delete from t where k = 2", ""},
+			{"delete from t returning k", "forward"},
+		} {
+			rows, err := c.Query(t.Context(), tc.src)
+			is.NotError(t, err, tc.src)
+			for _, err := range rows.All() {
+				is.NotError(t, err, tc.src)
 			}
-			is.NotError(t, c.Rollback(t.Context()))
-			is.Equal(t, "[ forward  backward]", fmt.Sprint(directions), fmt.Sprint("read-only: ", readOnly))
-			is.Equal(t, 2, h.drawn)
+			is.Equal(t, tc.want, r.events[len(r.events)-1][attrDirection], tc.src)
 		}
+		is.Equal(t, 3, h.drawn)
 	})
 }
 
@@ -796,7 +743,7 @@ func TestEngine_write(t *testing.T) {
 		is.Equal(t, 1, f.open)
 
 		f = newFake().with("t1", []string{"v1"})
-		rows, err := newTestConn(f, bugs{keepRead: true}).Query(t.Context(), "select * from t1")
+		rows, err := newTestConn(f, bugs{keepRead: true}).Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		is.NotError(t, rows.Close())
 		is.Equal(t, 1, f.open)
@@ -988,7 +935,7 @@ func TestEngine_query(t *testing.T) {
 		f := newFake()
 		f.tablePanics = true
 		conn := newTestConn(f, bugs{})
-		for _, src := range []string{"select * from t1", "select * from T1"} {
+		for _, src := range []string{"select * from t1 order by v1", "select * from T1"} {
 			func() {
 				defer func() { is.Equal(t, "the lookup panics", recover()) }()
 				_, _ = conn.Query(t.Context(), src)
@@ -1000,7 +947,7 @@ func TestEngine_query(t *testing.T) {
 	t.Run("should give a failure of the end of the read transaction from Close after an early stop, once", func(t *testing.T) {
 		f := newFake().with("t1", []string{"v1"}, []int64{1}, []int64{2})
 		f.endFails = errors.New("the end fails")
-		rows, err := newTestConn(f, bugs{}).Query(t.Context(), "select * from t1")
+		rows, err := newTestConn(f, bugs{}).Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		for _, err := range rows.All() {
 			is.NotError(t, err)
@@ -1009,7 +956,7 @@ func TestEngine_query(t *testing.T) {
 		is.Equal(t, "the end fails", rows.Close().Error())
 		is.NotError(t, rows.Close())
 
-		rows, err = newTestConn(f, bugs{}).Query(t.Context(), "select * from t1")
+		rows, err = newTestConn(f, bugs{}).Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		var last error
 		for _, err := range rows.All() {
@@ -1022,7 +969,7 @@ func TestEngine_query(t *testing.T) {
 	t.Run("should end a loop that reads the rows to their end with the stop of the instance when the end of the read transaction meets it", func(t *testing.T) {
 		f := newFake().with("t1", []string{"v1"}, []int64{1}, []int64{2})
 		f.endFails = fmt.Errorf("%w: local I/O failure", core.ErrStopped)
-		rows, err := newTestConn(f, bugs{}).Query(t.Context(), "select * from t1")
+		rows, err := newTestConn(f, bugs{}).Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		var n int
 		var last error
@@ -1055,7 +1002,7 @@ func TestEngine_query(t *testing.T) {
 		conn := newTestConn(f, bugs{})
 
 		// Rows read to their end before the stop.
-		rows, err := conn.Query(t.Context(), "select * from t1")
+		rows, err := conn.Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		for _, err := range rows.All() {
 			is.NotError(t, err)
@@ -1065,7 +1012,7 @@ func TestEngine_query(t *testing.T) {
 
 		// Rows closed before their first row.
 		f.stop = nil
-		rows, err = conn.Query(t.Context(), "select * from t1")
+		rows, err = conn.Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		f.stop = stop
 		is.True(t, errors.Is(rows.Close(), core.ErrStopped))
@@ -1073,7 +1020,7 @@ func TestEngine_query(t *testing.T) {
 
 		// Rows closed during a loop, which ends at its next row.
 		f.stop = nil
-		rows, err = conn.Query(t.Context(), "select * from t1")
+		rows, err = conn.Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		var n int
 		for _, err := range rows.All() {
@@ -1087,7 +1034,7 @@ func TestEngine_query(t *testing.T) {
 
 		// A stop by the close of the database is no failure.
 		f.stop = fmt.Errorf("%w: %w", core.ErrStopped, core.ErrClosed)
-		rows, err = conn.Query(t.Context(), "select * from t1")
+		rows, err = conn.Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		is.NotError(t, rows.Close())
 		f.stop = nil
@@ -1133,13 +1080,13 @@ func TestEngine_query(t *testing.T) {
 	t.Run("should end the read transaction when the query cannot be built, and pass on the error of a read", func(t *testing.T) {
 		f := newFake()
 		conn := newTestConn(f, bugs{})
-		_, err := conn.Query(t.Context(), "select * from t1")
+		_, err := conn.Query(t.Context(), "select * from t1 order by v1")
 		is.Equal(t, "no such table: t1", err.Error())
 		is.Equal(t, "[table t1 end]", fmt.Sprint(f.calls))
 		f.readFails = core.ErrStopped
-		_, err = conn.Query(t.Context(), "select * from t1")
+		_, err = conn.Query(t.Context(), "select * from t1 order by v1")
 		is.True(t, errors.Is(err, core.ErrStopped))
-		_, err = conn.Exec(t.Context(), "select * from t1")
+		_, err = conn.Exec(t.Context(), "select * from t1 order by v1")
 		is.True(t, errors.Is(err, core.ErrStopped))
 		is.Equal(t, 0, f.open)
 	})
@@ -1148,7 +1095,7 @@ func TestEngine_query(t *testing.T) {
 		f := newFake().with("t1", []string{"v1"}, []int64{1}, []int64{2})
 		f.scanFails = 1
 		conn := newTestConn(f, bugs{})
-		rows, err := conn.Query(t.Context(), "select * from t1")
+		rows, err := conn.Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		var last error
 		for _, err := range rows.All() {
@@ -1157,14 +1104,14 @@ func TestEngine_query(t *testing.T) {
 		is.Equal(t, "the scan fails", last.Error())
 		is.NotError(t, rows.Close())
 		is.Equal(t, 0, f.open)
-		_, err = conn.Exec(t.Context(), "select * from t1")
+		_, err = conn.Exec(t.Context(), "select * from t1 order by v1")
 		is.Equal(t, "the scan fails", err.Error())
 		is.Equal(t, 0, f.open)
 	})
 
 	t.Run("should keep the read transaction when Close is called during the loop, until the loop ends", func(t *testing.T) {
 		f := newFake().with("t1", []string{"v1"}, []int64{1}, []int64{2})
-		rows, err := newTestConn(f, bugs{}).Query(t.Context(), "select * from t1")
+		rows, err := newTestConn(f, bugs{}).Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		n := 0
 		for _, err := range rows.All() {
@@ -1180,7 +1127,7 @@ func TestEngine_query(t *testing.T) {
 
 	t.Run("should give each row once, and nothing in a second loop", func(t *testing.T) {
 		f := newFake().with("t1", []string{"v1"}, []int64{1}, []int64{2})
-		rows, err := newTestConn(f, bugs{}).Query(t.Context(), "select * from t1")
+		rows, err := newTestConn(f, bugs{}).Query(t.Context(), "select * from t1 order by v1")
 		is.NotError(t, err)
 		is.Equal(t, "[{v1 INT}]", fmt.Sprint(rows.Columns()))
 		n := 0
@@ -1213,7 +1160,7 @@ func TestEngine_syntaxError(t *testing.T) {
 }
 
 func TestConn(t *testing.T) {
-	const query = "select * from t1"
+	const query = "select * from t1 order by v1"
 	// read the rows of the query on c to their end.
 	read := func(t *testing.T, c *Conn) {
 		t.Helper()

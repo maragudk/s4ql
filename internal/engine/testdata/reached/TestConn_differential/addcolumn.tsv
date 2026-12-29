@@ -7,7 +7,7 @@
 327	109	addcolumn no such table
 21	7	addcolumn not supported
 703	234	addcolumn ok
-6622	2207	compared with SQLite
+6559	2186	compared with SQLite
 57	19	delete attempt to write a readonly database
 2	-	dropcolumn attempt to write a readonly database
 8	2	dropcolumn no such column
@@ -18,8 +18,8 @@
 5	=	excused: a value of another type than its column, checked against s4ql's rule
 3	1	reached: LIMIT that cuts
 2	-	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
-18	6	reached: ORDER BY that gives rows in a write transaction after a change of rows
-208	69	reached: WHERE run by every path on a table with an index
+52	17	reached: ORDER BY that gives rows in a write transaction after a change of rows
+197	65	reached: WHERE run by every path on a table with an index
 8	2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 3	1	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a PRIMARY KEY column
 6	2	reached: addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: attempt to write a readonly database
@@ -156,9 +156,9 @@
 33	11	reached: addcolumn: refused: make the table without NOT NULL
 31	10	reached: addcolumn: refused: put the comment after a semicolon
 36	12	reached: addcolumn: refused: write the name without single quotes
-212	70	reached: addcolumn: select that names an added column: no such column
-75	25	reached: addcolumn: select that names an added column: no such table
-220	73	reached: addcolumn: select that names an added column: ok
+223	74	reached: addcolumn: select that names an added column: no such column
+77	25	reached: addcolumn: select that names an added column: no such table
+213	71	reached: addcolumn: select that names an added column: ok
 46	15	reached: addcolumn: update that names an added column: attempt to write a readonly database
 235	78	reached: addcolumn: update that names an added column: no such column
 80	26	reached: addcolumn: update that names an added column: no such table
@@ -198,7 +198,7 @@
 27	9	reached: arithmetic: update that sets a column from itself that changed rows
 880	293	reached: changed both ways
 282	94	reached: changed both ways in a read-only transaction
-97	32	reached: chosen every row, sorted
+103	34	reached: chosen every row, sorted
 73	24	reached: commit of a transaction whose statement with RETURNING gave rows
 67	22	reached: commit of a transaction whose update or delete changed rows
 82	27	reached: commit of a transaction with a create index or a drop index
@@ -219,8 +219,8 @@
 231	77	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 30	10	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 59	19	reached: delete with RETURNING through Query ok in a write transaction
-4	1	reached: delete with RETURNING whose rows came in the order of the key
-6	2	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+5	1	reached: delete with RETURNING whose rows came in the order of the key
+5	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 5	1	reached: drop index if exists did its work in a write transaction
 23	7	reached: drop index if exists did nothing: no index of the name exists in a read-only transaction
 31	10	reached: drop index if exists did nothing: no index of the name exists in a write transaction
@@ -240,15 +240,17 @@
 7	2	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
 35	11	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 36	12	reached: insert with RETURNING through Query ok in a write transaction
-5	1	reached: path that delivers the order
-281	93	reached: path that sorts
-287	95	reached: read both ways
-84	28	reached: read both ways in a read-only transaction
+50	16	reached: order: open: SELECT of more than one row without ORDER BY
+13	4	reached: order: random: ok
+849	283	reached: path that delivers the order
+2084	694	reached: path that sorts
+261	87	reached: read both ways
+81	27	reached: read both ways in a read-only transaction
 30	10	reached: roll back of a transaction whose statement with RETURNING gave rows
 24	8	reached: roll back of a transaction whose update or delete changed rows
 39	13	reached: roll back of a transaction with a create index or a drop index
-33	11	reached: rows: RETURNING in the order of the text
-26	8	reached: rows: RETURNING in the reverse of the order of the text
+26	8	reached: rows: RETURNING in the order of the text
+31	10	reached: rows: RETURNING in the reverse of the order of the text
 6	2	reached: rows: do nothing that writes some of its rows
 3	1	reached: rows: do nothing whose row meets an earlier one
 4	1	reached: rows: do nothing with RETURNING that writes some of its rows
@@ -301,14 +303,12 @@
 31	10	reached: rows: insert: ok
 9	3	reached: rows: table read back in a write transaction after a later row failed: NOT NULL constraint failed
 18	6	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
-650	216	reached: select read by the access that the model chooses
-41	13	reached: select without ORDER BY whose rows came in the order of the key of its access
-40	13	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+576	192	reached: select read by the access that the model chooses
 3	1	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
 31	10	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 48	16	reached: update with RETURNING through Query ok in a write transaction
-6	2	reached: update with RETURNING whose rows came in the order of the key
-8	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+4	1	reached: update with RETURNING whose rows came in the order of the key
+10	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
 3	1	reached: upsert do update on a conflict in a write transaction ok
 35	11	reached: upsert in a read-only transaction attempt to write a readonly database
 7	2	reached: upsert on a conflict ok

@@ -74,16 +74,11 @@ const (
 	// attrRenamedTo is the new name that a rename of a table or of a column gives, as its value. The later
 	// statements on a renamed table have it as their [attrTable].
 	attrRenamedTo = "statement.renamed_to"
-	// attrDirection is the direction that the engine drew for a query, forward or backward, as
-	// [Engine.reading] draws it, so that a run whose rows depend on it can be told from its event: the
-	// direction of the scan of a query without ORDER BY, of the rows that tie of a query whose rows are
-	// sorted, and of the rows of an update, a delete, or an insert of several rows with RETURNING
-	// through [Conn.Query], as [Engine.order] draws it. Through [Conn.Exec], which gives no rows, the draw is made and the
-	// statement has none. A statement that draws none, an update or a delete without RETURNING, or a
-	// statement whose path the tests force, has none, and so has any other statement without the
-	// attribute [attrAccess], such as an insert of one row with RETURNING. A query whose access
-	// delivers its order omits the draw except with GROUP BY, where even
-	// a delivered key can turn the unspecified grouping terms.
+	// attrDirection is the direction that the engine drew for the rows of an update, a delete, or an insert of several rows
+	// with RETURNING through [Conn.Query], forward or backward, as [Engine.draw] draws it, so that a run whose rows depend
+	// on it can be told from its event. Through [Conn.Exec], which gives no rows, the draw is made and the statement has
+	// none. A statement without RETURNING, one whose path the tests force, and one without the attribute [attrAccess],
+	// such as an insert of one row, have none.
 	attrDirection = "statement.direction"
 	// attrOrder reports whether the key delivered the requested order
 	// of rows or groups, or the storage sorted the whole access first.
@@ -117,9 +112,6 @@ const (
 	// attrJoinUnmatched is the number of outer rows of a left join that no inner row matched, whether or
 	// not WHERE left out the row of NULLs. An inner join has none.
 	attrJoinUnmatched = "statement.join.unmatched"
-	// attrJoinDirection is the direction that the engine drew for the lookups, forward or backward.
-	// A join whose loops fix the inner direction, or whose rows are aggregated, has none.
-	attrJoinDirection = "statement.join.direction"
 	// attrDistinctRows is the number of rows that the DISTINCT of a select compared, those that passed
 	// the conditions, of which [attrRows] are left. Only a select with DISTINCT over a table has it.
 	// Its [attrOrder] says how equal rows came together: delivered by a key, or sorted in a spool.
@@ -151,10 +143,6 @@ const (
 	// of the statement too.
 	attrBodiesHeld    = "statement.bodies.held_rows"
 	attrBodiesSpilled = "statement.bodies.spilled"
-	// attrBodiesDirection is the direction that the engine drew for each streamed body, as
-	// [attrDirection], the innermost first, joined by commas, and empty for one whose order no draw
-	// decides. A statement without a draw for one has none, and so has one with [attrArms].
-	attrBodiesDirection = "statement.bodies.direction"
 	// attrArms is the number of the arms of a compound select, UNION or UNION ALL, whether it is the
 	// statement or a body of it, where an arm that reads another compound counts as the arms of that.
 	// Only a select with one has it and the attributes beside it here, and not where a condition
@@ -251,9 +239,6 @@ const (
 	// FROM. Only an insert of the rows of a select has it. It then has the attributes of a select too, which say how
 	// that read its rows, but for [attrDirection], which is that of its RETURNING as for any insert.
 	attrInsertSelect = "statement.insert.select"
-	// attrInsertDirection is what [attrDirection] is for the select of an insert, which decides the order in which the
-	// rows are inserted where the select has no ORDER BY.
-	attrInsertDirection = "statement.insert.direction"
 	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. Of an
 	// insert that succeeded, the rest of [attrRows] are rows that it inserted, and the rest of
 	// [attrInsertRows] rows that met a row of their key and changed nothing. It is 0 for an insert that failed, as [attrRows] is. Only an
@@ -365,10 +350,8 @@ func outcomeOf(err error) (string, slog.Level) {
 // report of one statement, which becomes its event when it ends.
 type report struct {
 	join *nestedLoop
-	// distinct is the DISTINCT of a select, and drawn whether the drawn direction decides the order of
-	// its rows.
+	// distinct is the DISTINCT of a select.
 	distinct *distinct
-	drawn    bool
 	// windows counts the rows that the window functions of the select that gives the rows see, or is nil.
 	// functions is the number of those of the statement, in its bodies too, and seen the rows of its bodies.
 	windows   *windowCounts
@@ -411,10 +394,9 @@ type report struct {
 	given   int
 	upserts bool
 	// selects is whether an insert inserts the rows of a select, whose first table is from.
-	// scanned is the direction that the engine drew for that select, or empty.
-	selects       bool
-	from, scanned string
-	insert        insertCounts
+	selects bool
+	from    string
+	insert  insertCounts
 	// acts holds what the actions of foreign keys did for a delete, or is nil where none can act.
 	acts *actions
 	// cascades holds what ON UPDATE CASCADE did for an update or an upsert, or is nil where none can act.
@@ -432,12 +414,11 @@ type report struct {
 	lookups *int
 	reader  reader
 	before  int64
-	// direction is the direction that the engine drew for a query, forward or backward, or empty for a
+	// direction is the direction that the engine drew for the rows of RETURNING, forward or backward, or empty for a
 	// statement that drew none.
 	direction string
 	// order is how the rows or groups came in order, as [attrOrder] says.
-	order   string
-	grouped bool
+	order string
 	// subqueries is the number of subqueries, scalar or of EXISTS, of the statement, and read what each read, once
 	// they are computed.
 	subqueries int
@@ -491,7 +472,7 @@ func (r *report) of(s stmt.Statement) {
 			r.target += []string{"", ","}[min(i, 1)] + name.Value
 		}
 		if s.Select != nil {
-			r.selects, r.given, r.grouped = true, 0, len(s.Select.GroupBy) > 0
+			r.selects, r.given = true, 0
 			r.from = r.ofSelect(s.Select, map[*stmt.Body]bool{})
 		}
 	case *stmt.Update:
@@ -501,7 +482,7 @@ func (r *report) of(s stmt.Statement) {
 		r.kind, r.table, r.subqueries = "delete", s.Table.Value, len(s.Subqueries)
 		r.count(s.Where, nil, s.Subqueries)
 	case *stmt.Select:
-		r.kind, r.grouped = "select", len(s.GroupBy) > 0
+		r.kind = "select"
 		r.table = r.ofSelect(s, map[*stmt.Body]bool{})
 	}
 }
@@ -595,10 +576,7 @@ func (r *report) reads(rd reader, built any) {
 		r.bodies, r.joinsBody = q.bodies, q.joins
 	}
 	r.source = s
-	r.join, r.distinct, r.drawn = s.join, s.distinct, s.distinct.drawn(s.access)
-	if r.windows = s.windows; r.windows != nil {
-		r.drawn = r.windows.drawn
-	}
+	r.join, r.distinct, r.windows = s.join, s.distinct, s.windows
 	r.access, r.index, r.order = s.describe()
 	r.lookups = s.access.lookups()
 	r.reader, r.before, r.read = rd, rd.rowsRead(), s.subqueries
@@ -625,20 +603,10 @@ func (r *report) readsBodies() []slog.Attr {
 		return append(attrs, r.readsArms(read)...)
 	}
 	var rows int64
-	var directions []string
-	drawn, streamed := false, 0
 	for s != nil && s.streams {
 		body := s.body
 		rows += body.given
 		s = body.scanned()
-		direction := ""
-		if s != nil && body.how.drawn && (s.windows == nil || s.windows.drawn) && (body.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
-			drawn, direction = true, "forward"
-			if body.how.backward {
-				direction = "backward"
-			}
-		}
-		directions = append(directions, direction)
 		if s != nil {
 			if s.windows != nil {
 				r.seen, r.carried = r.seen+s.windows.rows, r.carried+s.windows.values()
@@ -655,19 +623,6 @@ func (r *report) readsBodies() []slog.Attr {
 		}
 	}
 	attrs = append(attrs, slog.Int64(attrBodiesRows, rows))
-	if drawn {
-		for _, how := range r.bodies {
-			// A body around the innermost that is not run hides those in it.
-			if how == "streamed" {
-				streamed++
-			}
-		}
-		for len(directions) < streamed {
-			directions = append(directions, "")
-		}
-		slices.Reverse(directions)
-		attrs = append(attrs, slog.String(attrBodiesDirection, strings.Join(directions, ",")))
-	}
 	return attrs
 }
 
@@ -761,10 +716,9 @@ func (read *armsRead) attrs(r *report) []slog.Attr {
 type joinedReads struct {
 	r *report
 	// rows are those that the streamed bodies gave, and held those of the materialized ones.
-	rows, held                        int64
-	streamed, computed, spilled, drew bool
-	directions                        []string
-	seen                              map[*heldBody]bool
+	rows, held                  int64
+	streamed, computed, spilled bool
+	seen                        map[*heldBody]bool
 }
 
 // readsJoined records what the bodies of a statement that joins one read, as [report.readsBodies] does, and gives their
@@ -794,9 +748,6 @@ func (r *report) readsJoined() []slog.Attr {
 	}
 	if b.computed {
 		attrs = append(attrs, slog.Int64(attrBodiesHeld, b.held), slog.Bool(attrBodiesSpilled, b.spilled))
-	}
-	if b.drew {
-		attrs = append(attrs, slog.String(attrBodiesDirection, strings.Join(b.directions, ",")))
 	}
 	return attrs
 }
@@ -849,20 +800,11 @@ func (b *joinedReads) body(l *lazy, held *heldBody) {
 		return
 	case l.src == nil:
 		// It did not run, and nor did those in it.
-		b.directions = append(b.directions, make([]string, l.inside+1)...)
 		return
 	case held == nil:
 		b.streamed, b.rows = true, b.rows+l.given
 	}
-	s := b.query(l)
-	direction := ""
-	if s != nil && l.how.drawn && (s.windows == nil || s.windows.drawn) && (l.grouped || s.access.order != delivered || s.distinct.drawn(s.access)) && (s.distinct == nil || s.distinct.drawn(s.access)) {
-		b.drew, direction = true, "forward"
-		if l.how.backward {
-			direction = "backward"
-		}
-	}
-	b.directions = append(b.directions, direction)
+	b.query(l)
 }
 
 // describe the access of the scan as [access.describe] does, or by the word of [attrBodies] for one of a body that it joins to others.
@@ -874,6 +816,9 @@ func (s *scan) describe() (kind, index, order string) {
 		kind = "materialized"
 	default:
 		kind = "streamed"
+	}
+	if s.shuffled {
+		order = "sorted"
 	}
 	return kind, index, order
 }
@@ -919,22 +864,15 @@ func (r *report) doesNothing(s sink) bool {
 	return ok
 }
 
-// drew records the direction of the reading how, if the engine drew it.
-func (r *report) drew(how reading) {
-	if d := drawnDirection(how); d != "" {
-		r.direction = d
-	}
-}
-
-// drawnDirection is the direction of the reading how, if the engine drew it, or "".
-func drawnDirection(how reading) string {
+// drew records the order of the rows of a RETURNING, if the engine drew it.
+func (r *report) drew(order returnedOrder) {
 	switch {
-	case !how.drawn:
-		return ""
-	case how.backward:
-		return "backward"
+	case !order.drawn:
+	case order.backward:
+		r.direction = "backward"
+	default:
+		r.direction = "forward"
 	}
-	return "forward"
 }
 
 // wrote records what the sink s counted beside its rows, if it is that of an insert, an update, or a delete, and how the select of
@@ -965,7 +903,6 @@ func (r *report) wrote(s sink) {
 	}
 	r.given = q.given
 	if q.source.src != nil {
-		r.scanned = drawnDirection(q.source.how)
 		r.reads(q.reader, q.source.src)
 		r.before = q.before
 	}
@@ -988,7 +925,7 @@ func scanOf(built any) *scan {
 // attrs of the joins of a statement: the words of each in the order of the text, joined by commas, and
 // their counts in sum. A word that a join does not have is empty, and an attribute that none has is left out.
 func (j *nestedLoop) attrs() []slog.Attr {
-	var kinds, tables, accesses, indexes, directions, each []string
+	var kinds, tables, accesses, indexes, each []string
 	var lookups, unmatched int64
 	left := false
 	for _, l := range j.loops() {
@@ -996,23 +933,16 @@ func (j *nestedLoop) attrs() []slog.Attr {
 		if l.inner.streams {
 			access = "materialized"
 		}
-		kind, direction := "inner", ""
+		kind := "inner"
 		if l.leftJoin {
 			kind, left = "left", true
-		}
-		switch {
-		case !l.drawn:
-		case l.inner.access.backward:
-			direction = "backward"
-		default:
-			direction = "forward"
 		}
 		table := l.inner.table.GetTable()
 		if strings.HasPrefix(table, unnamed) {
 			table = ""
 		}
 		kinds, tables, accesses = append(kinds, kind), append(tables, table), append(accesses, access)
-		indexes, directions, each = append(indexes, index), append(directions, direction), append(each, fmt.Sprint(l.lookups))
+		indexes, each = append(indexes, index), append(each, fmt.Sprint(l.lookups))
 		lookups, unmatched = lookups+l.lookups, unmatched+l.unmatched
 	}
 	var attrs []slog.Attr
@@ -1024,12 +954,8 @@ func (j *nestedLoop) attrs() []slog.Attr {
 	if len(each) > 1 {
 		attrs = append(attrs, slog.String(attrJoinTableLookups, strings.Join(each, ",")))
 	}
-	some := func(words []string) bool { return slices.ContainsFunc(words, func(w string) bool { return w != "" }) }
-	if some(indexes) {
+	if slices.ContainsFunc(indexes, func(name string) bool { return name != "" }) {
 		attrs = append(attrs, slog.String(attrJoinIndex, strings.Join(indexes, ",")))
-	}
-	if some(directions) {
-		attrs = append(attrs, slog.String(attrJoinDirection, strings.Join(directions, ",")))
 	}
 	return attrs
 }
@@ -1169,9 +1095,7 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.kind == "create_index" {
 		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))
 	}
-	// ordered reports whether the draw of a select decides something about its rows.
-	ordered := (r.grouped || r.order != "delivered" || r.drawn) && (r.distinct == nil && r.windows == nil || r.drawn)
-	if (r.access != "" && !r.selects || r.given > 1) && r.direction != "" && (ordered || r.selects) {
+	if (r.access != "" && !r.selects || r.given > 1) && r.direction != "" {
 		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
@@ -1216,9 +1140,6 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.selects {
 		attrs = append(attrs, slog.String(attrInsertSelect, r.from))
-	}
-	if r.access != "" && r.scanned != "" && ordered {
-		attrs = append(attrs, slog.String(attrInsertDirection, r.scanned))
 	}
 	if r.upserts {
 		updated := r.insert.updated

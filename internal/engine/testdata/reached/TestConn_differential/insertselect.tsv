@@ -21,11 +21,11 @@
 43	14	reached: insertselect: DO UPDATE of some rows beside inserted ones
 232	77	reached: insertselect: a column left out with a default
 212	70	reached: insertselect: a column left out with a default that is an expression
-6	2	reached: insertselect: a later row fails: NOT NULL constraint failed
-97	32	reached: insertselect: a later row fails: UNIQUE constraint failed
+4	1	reached: insertselect: a later row fails: NOT NULL constraint failed
+100	33	reached: insertselect: a later row fails: UNIQUE constraint failed
 745	248	reached: insertselect: a read-only transaction
 115	38	reached: insertselect: a result column with the name of another column
-1734	578	reached: insertselect: as SQLite does the text
+1736	578	reached: insertselect: as SQLite does the text
 338	112	reached: insertselect: columns in another order
 8	2	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
 56	18	reached: insertselect: do nothing with RETURNING: no row
@@ -53,17 +53,17 @@
 17	5	reached: insertselect: follows a refusal: order the rows of a LIMIT
 18	6	reached: insertselect: follows a refusal: write ON CONFLICT DO NOTHING for OR IGNORE
 15	5	reached: insertselect: follows a refusal: write VALUES in a compound as SELECT
-306	102	reached: insertselect: insert in a write transaction: fails
-801	267	reached: insertselect: insert in a write transaction: ok
-12	4	reached: insertselect: insert with RETURNING: NOT NULL constraint failed
-95	31	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
+304	101	reached: insertselect: insert in a write transaction: fails
+803	267	reached: insertselect: insert in a write transaction: ok
+11	3	reached: insertselect: insert with RETURNING: NOT NULL constraint failed
+96	32	reached: insertselect: insert with RETURNING: UNIQUE constraint failed
 14	4	reached: insertselect: insert with RETURNING: an evaluation error of the select
-210	70	reached: insertselect: insert with RETURNING: no row
+211	70	reached: insertselect: insert with RETURNING: no row
 134	44	reached: insertselect: insert with RETURNING: ok
 7	2	reached: insertselect: insert: NOT NULL constraint failed
 102	34	reached: insertselect: insert: UNIQUE constraint failed
 7	2	reached: insertselect: insert: an evaluation error of the select
-197	65	reached: insertselect: insert: no row
+198	66	reached: insertselect: insert: no row
 149	49	reached: insertselect: insert: ok
 800	266	reached: insertselect: names: no such table
 43	14	reached: insertselect: not held by a model
@@ -92,11 +92,11 @@
 16	5	reached: insertselect: select: UNION: fails
 50	16	reached: insertselect: select: UNION: ok
 28	9	reached: insertselect: select: a common table expression: fails
-134	44	reached: insertselect: select: a common table expression: ok
+135	45	reached: insertselect: select: a common table expression: ok
 21	7	reached: insertselect: select: a join: fails
 112	37	reached: insertselect: select: a join: ok
 13	4	reached: insertselect: select: a subquery in FROM: fails
-83	27	reached: insertselect: select: a subquery in FROM: ok
+84	28	reached: insertselect: select: a subquery in FROM: ok
 21	7	reached: insertselect: select: a subquery in WHERE: fails
 193	64	reached: insertselect: select: a subquery in WHERE: ok
 69	23	reached: insertselect: select: a table: fails
@@ -106,7 +106,9 @@
 17	5	reached: insertselect: select: no table: fails
 77	25	reached: insertselect: select: no table: ok
 40	13	reached: insertselect: the error of the select, where SQLite gives that of a row before it
-14	4	reached: insertselect: the select fails after a row
+15	5	reached: insertselect: the select fails after a row
+280	93	reached: path that delivers the order
+752	250	reached: path that sorts
 41	13	reached: roll back of a transaction whose statement with RETURNING gave rows
 54	18	reached: roll back of a transaction whose update or delete changed rows
 21	7	reached: roll back of a transaction with a create index or a drop index

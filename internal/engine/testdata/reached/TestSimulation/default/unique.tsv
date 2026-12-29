@@ -1,295 +1,294 @@
 # What default/unique of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-2286	762	NULL values in the log
-4928	1642	SQLite's error
-134	44	close and open
-1570	523	commits
-397	132	commits of more than one statement
+2245	748	NULL values in the log
+4948	1649	SQLite's error
+133	44	close and open
+1545	515	commits
+395	131	commits of more than one statement
 438	146	commits with a parameter
-4055	1351	committed writes
-2	-	countdistinct: NULL that does not count
-26	8	countdistinct: count(distinct x) over a table
+4002	1334	committed writes
+3	1	countdistinct: NULL that does not count
+31	10	countdistinct: count(distinct x) over a table
 5	1	countdistinct: count(distinct x) over a table: duplicate dropped
 1	-	countdistinct: duplicate after more than five values
 3	1	countdistinct: duplicate apart from its like
-40	13	crash, then a copy of the cache
-50	16	crash, then an empty cache
-33	11	crash, then an empty cache, of a log with an index
-16	5	create index: 1/1: index … already exists
+39	13	crash, then a copy of the cache
+51	17	crash, then an empty cache
+34	11	crash, then an empty cache, of a log with an index
+19	6	create index: 1/1: index … already exists
 217	72	create index: 1/1: no such table: …
-41	13	create index: 8/8: attempt to write a readonly database
-676	225	create index: ok
-345	115	deletes read by an index
-124	41	distinct: DISTINCT over a table
-9	3	distinct: DISTINCT over a table: duplicates dropped
+43	14	create index: 8/8: attempt to write a readonly database
+657	219	create index: ok
+339	113	deletes read by an index
+120	40	distinct: DISTINCT over a table
+8	2	distinct: DISTINCT over a table: duplicates dropped
 6	2	distinct: delivered order
 1	-	distinct: duplicate apart from its first row
-8	2	distinct: duplicate next to its first row
-8	2	distinct: duplicate with a NULL
+7	2	distinct: duplicate next to its first row
+7	2	distinct: duplicate with a NULL
 2	-	distinct: duplicate with a NULL beside a value
-18	6	distinct: rows that differ in the last column alone
-3	1	distinct: sorted order
-73	24	drop index: 1/1: no such index: …
-9	3	drop index: 8/8: attempt to write a readonly database
-202	67	drop index: ok
-313	104	failed: no lease
-12	4	failed: stopped
-147	49	failed: timeout
-105	35	fault: broken read
-38	12	fault: conflict
-46	15	fault: cut-off
-205	68	fault: lost request
-172	57	fault: lost response
-153	51	fault: no answer
-11	3	fault: outage
-406	135	fault: slow way
+16	5	distinct: rows that differ in the last column alone
+2	-	distinct: sorted order
+72	24	drop index: 1/1: no such index: …
+10	3	drop index: 8/8: attempt to write a readonly database
+203	67	drop index: ok
+314	104	failed: no lease
+13	4	failed: stopped
+154	51	failed: timeout
+104	34	fault: broken read
+42	14	fault: conflict
+43	14	fault: cut-off
+202	67	fault: lost request
+173	57	fault: lost response
+150	50	fault: no answer
+9	3	fault: outage
+416	138	fault: slow way
 16	5	fault: write applied after a crash
-52	17	fault: write applied after its caller gave up
-126	42	fault: write stuck in the network
-46	15	indexes dropped while the rows of a query that read by them were open
+55	18	fault: write applied after its caller gave up
+117	39	fault: write stuck in the network
+47	15	indexes dropped while the rows of a query that read by them were open
 90	=	integrity checks after a crash
 90	=	integrity checks after the replay
 180	=	integrity checks at the end
-2216	738	not run
-138	46	pending
-336	112	query not read to its end
-447	149	read-only transactions
-30	10	refused for the type
-78	26	replays of a log with an index
-2655	885	rows of several columns
-21	7	rows: RETURNING in the order of the text
-7	2	rows: RETURNING in the reverse of the order of the text
-76	25	rows: do nothing that writes some of its rows
-39	13	rows: do nothing whose row meets an earlier one
-19	6	rows: do nothing with RETURNING that writes some of its rows
-8	2	rows: do nothing with RETURNING whose row meets an earlier one
-24	8	rows: do nothing with RETURNING with parameters
-30	10	rows: do nothing with RETURNING: ok
-87	29	rows: do nothing with parameters
-9	3	rows: do nothing: fails on a later row
-336	112	rows: do nothing: ok
+2223	741	not run
+21	7	order: open: SELECT of more than one row without ORDER BY
+17	5	order: open: SELECT with an ORDER BY that can tie
+2	-	order: random: ok
+136	45	pending
+315	105	query not read to its end
+451	150	read-only transactions
+64	21	refused for the type
+77	25	replays of a log with an index
+2634	878	rows of several columns
+16	5	rows: RETURNING in the order of the text
+9	3	rows: RETURNING in the reverse of the order of the text
+74	24	rows: do nothing that writes some of its rows
+37	12	rows: do nothing whose row meets an earlier one
+16	5	rows: do nothing with RETURNING that writes some of its rows
+6	2	rows: do nothing with RETURNING whose row meets an earlier one
+25	8	rows: do nothing with RETURNING with parameters
+28	9	rows: do nothing with RETURNING: ok
+84	28	rows: do nothing with parameters
+7	2	rows: do nothing: fails on a later row
+334	111	rows: do nothing: ok
 64	21	rows: do update that changes a row
-5	1	rows: do update that writes some of its rows
-36	12	rows: do update whose row meets an earlier one
+7	2	rows: do update that writes some of its rows
+37	12	rows: do update whose row meets an earlier one
 15	5	rows: do update with RETURNING that changes a row
 1	-	rows: do update with RETURNING that writes some of its rows
-11	3	rows: do update with RETURNING whose row meets an earlier one
-11	3	rows: do update with RETURNING with parameters
+10	3	rows: do update with RETURNING whose row meets an earlier one
+12	4	rows: do update with RETURNING with parameters
 7	2	rows: do update with RETURNING: fails on a later row
 23	7	rows: do update with RETURNING: ok
-45	15	rows: do update with parameters
-26	8	rows: do update: fails on a later row
-37	12	rows: do update: fails on the first row
-85	28	rows: do update: ok
-132	44	rows: fails before its rows: attempt to write a readonly database
-397	132	rows: fails before its rows: no such table
-132	44	rows: insert in a read-only transaction: attempt to write a readonly database
-65	21	rows: insert in a read-only transaction: no such table
-252	84	rows: insert in a write transaction: UNIQUE constraint failed
+52	17	rows: do update with parameters
+27	9	rows: do update: fails on a later row
+36	12	rows: do update: fails on the first row
+88	29	rows: do update: ok
+137	45	rows: fails before its rows: attempt to write a readonly database
+398	132	rows: fails before its rows: no such table
+137	45	rows: insert in a read-only transaction: attempt to write a readonly database
+64	21	rows: insert in a read-only transaction: no such table
+227	75	rows: insert in a write transaction: UNIQUE constraint failed
 195	65	rows: insert in a write transaction: no such table
-346	115	rows: insert in a write transaction: ok
+350	116	rows: insert in a write transaction: ok
 8	2	rows: insert with RETURNING with parameters
 34	11	rows: insert with RETURNING: fails on a later row
-24	8	rows: insert with RETURNING: fails on the first row
-10	3	rows: insert with RETURNING: ok
-24	8	rows: insert with parameters
-109	36	rows: insert: fails on a later row
-143	47	rows: insert: fails on a later row: UNIQUE constraint failed
-100	33	rows: insert: fails on the first row
+22	7	rows: insert with RETURNING: fails on the first row
+11	3	rows: insert with RETURNING: ok
+21	7	rows: insert with parameters
+110	36	rows: insert: fails on a later row
+144	48	rows: insert: fails on a later row: UNIQUE constraint failed
+92	30	rows: insert: fails on the first row
 29	9	rows: insert: ok
-308	102	selects read by an index
+301	100	selects read by an index
 14	4	selects refused for a LIMIT whose ORDER BY can tie
-108	36	selects with LIMIT that succeeded
-225	75	selects with ORDER BY that gave rows
-304	101	selects with ORDER BY with SQLite's error
-186	62	skipped
-9612	3204	statements in a transaction
-697	232	statements of IF NOT EXISTS or IF EXISTS that did nothing
-667	222	statements of IF NOT EXISTS or IF EXISTS that did their work
-343	114	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-1927	642	statements on an engine that forces an index path
+110	36	selects with LIMIT that succeeded
+302	100	selects with ORDER BY that gave rows
+406	135	selects with ORDER BY with SQLite's error
+219	73	skipped
+9805	3268	statements in a transaction
+681	227	statements of IF NOT EXISTS or IF EXISTS that did nothing
+662	220	statements of IF NOT EXISTS or IF EXISTS that did their work
+345	115	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+1949	649	statements on an engine that forces an index path
 58	19	statements read by the index that their engine forces
-501	167	statements that do nothing in a transaction, compared with SQLite
-196	65	statements that do nothing, compared with SQLite
-869	289	statements with RETURNING
-137	45	statements with RETURNING in a transaction whose rows are compared with SQLite
-44	14	statements with RETURNING of their own that gave rows
-6	2	statements with RETURNING of their own through Query that failed in their write transaction
+512	170	statements that do nothing in a transaction, compared with SQLite
+169	56	statements that do nothing, compared with SQLite
+868	289	statements with RETURNING
+133	44	statements with RETURNING in a transaction whose rows are compared with SQLite
+43	14	statements with RETURNING of their own that gave rows
+8	2	statements with RETURNING of their own through Query that failed in their write transaction
 8	2	statements with RETURNING of their own through Query whose outcome is unknown
-44	14	statements with RETURNING of their own whose rows are compared with the log
-61	20	statements with RETURNING that gave rows in a transaction
-26	8	statements with RETURNING that gave rows in a transaction that was rolled back
-525	175	statements with RETURNING with SQLite's error
-1713	571	statements with arithmetic
-693	231	statements with arithmetic with SQLite's error
-6820	2273	succeeded
-703	234	texts of several statements in a transaction
-377	125	texts of several statements of their own
-118	39	texts of several statements that failed after a statement succeeded in a transaction
-106	35	texts of several statements that failed after a statement succeeded of their own
-160	53	texts of several statements that failed after a statement succeeded, as SQLite's error
+43	14	statements with RETURNING of their own whose rows are compared with the log
+56	18	statements with RETURNING that gave rows in a transaction
+24	8	statements with RETURNING that gave rows in a transaction that was rolled back
+529	176	statements with RETURNING with SQLite's error
+1728	576	statements with arithmetic
+689	229	statements with arithmetic with SQLite's error
+6815	2271	succeeded
+730	243	texts of several statements in a transaction
+356	118	texts of several statements of their own
+121	40	texts of several statements that failed after a statement succeeded in a transaction
+101	33	texts of several statements that failed after a statement succeeded of their own
+161	53	texts of several statements that failed after a statement succeeded, as SQLite's error
 41	13	texts of several statements that failed after a statement succeeded, as failed
-23	7	texts of several statements that failed after a statement succeeded, as unknown
-294	98	texts of several statements that failed at their first statement in a transaction
-144	48	texts of several statements that failed at their first statement of their own
-291	97	texts of several statements that ran to their end in a transaction
-116	38	texts of several statements that ran to their end of their own
+20	6	texts of several statements that failed after a statement succeeded, as unknown
+300	100	texts of several statements that failed at their first statement in a transaction
+135	45	texts of several statements that failed at their first statement of their own
+309	103	texts of several statements that ran to their end in a transaction
+110	36	texts of several statements that ran to their end of their own
 5	1	texts of several statements whose call did not return after a statement succeeded
-115	38	texts of several statements with a commit of each of two statements or more
-62	20	texts of several statements with one commit
-1102	367	transactions committed
-35	11	transactions not committed
-403	134	transactions rolled back
-31	10	transactions unknown
-512	170	unique: create unique index
-71	23	unique: create unique index that fails: UNIQUE constraint failed of a unique set
-16	5	unique: create unique index that fails: already exists
-37	12	unique: create unique index that fails: attempt to write a readonly database
+113	37	texts of several statements with a commit of each of two statements or more
+55	18	texts of several statements with one commit
+1097	365	transactions committed
+34	11	transactions not committed
+412	137	transactions rolled back
+34	11	transactions unknown
+498	166	unique: create unique index
+75	25	unique: create unique index that fails: UNIQUE constraint failed of a unique set
+19	6	unique: create unique index that fails: already exists
+40	13	unique: create unique index that fails: attempt to write a readonly database
 163	54	unique: create unique index that fails: no such table
-379	126	unique: delete that changes no row
-412	137	unique: delete that changes rows
-104	34	unique: delete that fails: attempt to write a readonly database
-14	4	unique: delivered order
-23	7	unique: do nothing on the columns of a unique set of several rows that changes rows
-10	3	unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
-21	7	unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
-8	2	unique: do nothing on the columns of a unique set of several rows that fails: attempt to write a readonly database
-10	3	unique: do nothing on the columns of a unique set that changes no row
-13	4	unique: do nothing on the columns of a unique set that changes rows
-7	2	unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+395	131	unique: delete that changes no row
+408	136	unique: delete that changes rows
+102	34	unique: delete that fails: attempt to write a readonly database
+21	7	unique: delivered order
+20	6	unique: do nothing on the columns of a unique set of several rows that changes rows
+9	3	unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+16	5	unique: do nothing on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+10	3	unique: do nothing on the columns of a unique set of several rows that fails: attempt to write a readonly database
+7	2	unique: do nothing on the columns of a unique set that changes no row
+9	3	unique: do nothing on the columns of a unique set that changes rows
+6	2	unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
 13	4	unique: do nothing on the columns of a unique set that fails: UNIQUE constraint failed of the key
-7	2	unique: do nothing on the columns of a unique set that fails: attempt to write a readonly database
-11	3	unique: do nothing on the columns of no set of several rows that fails: ON CONFLICT clause does not match
-8	2	unique: do nothing on the columns of no set that fails: ON CONFLICT clause does not match
+10	3	unique: do nothing on the columns of a unique set that fails: attempt to write a readonly database
+12	4	unique: do nothing on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+9	3	unique: do nothing on the columns of no set that fails: ON CONFLICT clause does not match
 6	2	unique: do nothing on the columns of the key of several rows that changes no row
-26	8	unique: do nothing on the columns of the key of several rows that changes rows
-4	1	unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
-15	5	unique: do nothing on the columns of the key that changes no row
-15	5	unique: do nothing on the columns of the key that changes rows
-4	1	unique: do nothing on the columns of the key that fails: attempt to write a readonly database
-47	15	unique: do nothing without a target of several rows that changes no row
-382	127	unique: do nothing without a target of several rows that changes rows
+24	8	unique: do nothing on the columns of the key of several rows that changes rows
+6	2	unique: do nothing on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
+14	4	unique: do nothing on the columns of the key that changes no row
+11	3	unique: do nothing on the columns of the key that changes rows
+6	2	unique: do nothing on the columns of the key that fails: attempt to write a readonly database
+44	14	unique: do nothing without a target of several rows that changes no row
+380	126	unique: do nothing without a target of several rows that changes rows
 14	4	unique: do nothing without a target of several rows that fails: attempt to write a readonly database
-1430	476	unique: do nothing without a target that changes no row
-1222	407	unique: do nothing without a target that changes rows
-114	38	unique: do nothing without a target that fails: attempt to write a readonly database
-116	38	unique: do update on the columns of a unique set of several rows that changes rows
-19	6	unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
-42	14	unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
-33	11	unique: do update on the columns of a unique set of several rows that fails: attempt to write a readonly database
-52	17	unique: do update on the columns of a unique set that changes rows
-15	5	unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
-22	7	unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
-24	8	unique: do update on the columns of a unique set that fails: attempt to write a readonly database
-22	7	unique: do update on the columns of no set of several rows that fails: ON CONFLICT clause does not match
-21	7	unique: do update on the columns of no set that fails: ON CONFLICT clause does not match
-37	12	unique: do update on the columns of the key of several rows that changes rows
+1451	483	unique: do nothing without a target that changes no row
+1221	407	unique: do nothing without a target that changes rows
+118	39	unique: do nothing without a target that fails: attempt to write a readonly database
+108	36	unique: do update on the columns of a unique set of several rows that changes rows
+17	5	unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of a unique set
+43	14	unique: do update on the columns of a unique set of several rows that fails: UNIQUE constraint failed of the key
+30	10	unique: do update on the columns of a unique set of several rows that fails: attempt to write a readonly database
+47	15	unique: do update on the columns of a unique set that changes rows
+13	4	unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of a unique set
+25	8	unique: do update on the columns of a unique set that fails: UNIQUE constraint failed of the key
+29	9	unique: do update on the columns of a unique set that fails: attempt to write a readonly database
+24	8	unique: do update on the columns of no set of several rows that fails: ON CONFLICT clause does not match
+23	7	unique: do update on the columns of no set that fails: ON CONFLICT clause does not match
+40	13	unique: do update on the columns of the key of several rows that changes rows
 14	4	unique: do update on the columns of the key of several rows that fails: UNIQUE constraint failed of a unique set
-15	5	unique: do update on the columns of the key of several rows that fails: attempt to write a readonly database
-68	22	unique: do update on the columns of the key that changes rows
-14	4	unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
-11	3	unique: do update on the columns of the key that fails: attempt to write a readonly database
+12	4	unique: do update on the columns of the key of several rows that fails: attempt to write a readonly database
+67	22	unique: do update on the columns of the key that changes rows
+12	4	unique: do update on the columns of the key that fails: UNIQUE constraint failed of a unique set
+13	4	unique: do update on the columns of the key that fails: attempt to write a readonly database
 216	72	unique: drop index
-9	3	unique: drop index that fails: attempt to write a readonly database
-89	29	unique: drop index that fails: index of a constraint cannot be dropped
-73	24	unique: drop index that fails: no such index
-10	3	unique: follows a refusal: add the key to the ORDER BY of a unique column
-3	1	unique: groups that are sorted
-28	9	unique: inner join
+10	3	unique: drop index that fails: attempt to write a readonly database
+87	29	unique: drop index that fails: index of a constraint cannot be dropped
+72	24	unique: drop index that fails: no such index
+9	3	unique: follows a refusal: add the key to the ORDER BY of a unique column
+4	1	unique: groups that are sorted
+30	10	unique: inner join
 4	1	unique: inner join in delivered order
+8	2	unique: inner join in sorted order
 37	12	unique: inner join that looks up by an index
-17	5	unique: inner join with rows
-17	5	unique: inner join without a row
-17	5	unique: inner join: a NULL that supplies the lookup
-25	8	unique: inner join: lookup by an index
-3	1	unique: inner join: lookup by the primary key
-49	16	unique: insert of several rows that changes rows
-170	56	unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
-92	30	unique: insert of several rows that fails: UNIQUE constraint failed of the key
-52	17	unique: insert of several rows that fails: attempt to write a readonly database
-170	56	unique: insert that changes rows
-58	19	unique: insert that fails: UNIQUE constraint failed of a unique set
-84	28	unique: insert that fails: UNIQUE constraint failed of the key
-50	16	unique: insert that fails: attempt to write a readonly database
-29	9	unique: left join
-10	3	unique: left join in delivered order
-6	2	unique: left join in sorted order
-38	12	unique: left join that looks up by an index
-23	7	unique: left join with rows
+10	3	unique: inner join with rows
+16	5	unique: inner join without a row
+20	6	unique: inner join: a NULL that supplies the lookup
+28	9	unique: inner join: lookup by an index
+2	-	unique: inner join: lookup by the primary key
+51	17	unique: insert of several rows that changes rows
+164	54	unique: insert of several rows that fails: UNIQUE constraint failed of a unique set
+90	30	unique: insert of several rows that fails: UNIQUE constraint failed of the key
+59	19	unique: insert of several rows that fails: attempt to write a readonly database
+162	54	unique: insert that changes rows
+57	19	unique: insert that fails: UNIQUE constraint failed of a unique set
+83	27	unique: insert that fails: UNIQUE constraint failed of the key
+53	17	unique: insert that fails: attempt to write a readonly database
+27	9	unique: left join
+15	5	unique: left join in delivered order
+20	6	unique: left join in sorted order
+37	12	unique: left join that looks up by an index
 24	8	unique: left join: a NULL that supplies the lookup
-25	8	unique: left join: lookup by an index
+23	7	unique: left join: lookup by an index
 4	1	unique: left join: lookup by the primary key
-2	-	unique: left join: several matches of one row by an index
+1	-	unique: left join: several matches of one row by an index
 10	3	unique: left row with a match
-67	22	unique: left row without a match
-19	6	unique: lookup by two columns
-4	1	unique: loops backward and backward
-2	-	unique: loops backward and forward
-7	2	unique: loops forward and backward
-5	1	unique: loops forward and forward
+65	21	unique: left row without a match
+20	6	unique: lookup by two columns
 14	4	unique: refused by the rules: LIMIT under an ORDER BY that can tie
 4	1	unique: refused by the rules: join without a lookup
-12	4	unique: refused by the rules: left join without a lookup
+8	2	unique: refused by the rules: left join without a lookup
 14	4	unique: refused: add the key to the ORDER BY of a unique column
 22	7	unique: refused: leave DESC out of a UNIQUE
-19	6	unique: refused: leave UNIQUE out on the key
-36	12	unique: refused: leave a second UNIQUE out
-29	9	unique: refused: leave the name of a UNIQUE out
-24	8	unique: refused: name the target of DO UPDATE
-26	8	unique: refused: write one ON CONFLICT DO NOTHING
-220	73	unique: select by a key of one column
-7	2	unique: select by a range of the first column of the key
-126	42	unique: select by an index
-32	10	unique: select by an index and a range
-6	2	unique: select by every column of the key
-82	27	unique: select by every row
-28	9	unique: select in delivered order
-4	1	unique: select in delivered order backward
-4	1	unique: select in delivered order backward with LIMIT
-17	5	unique: select in delivered order with LIMIT
-41	13	unique: select in sorted order
+21	7	unique: refused: leave UNIQUE out on the key
+35	11	unique: refused: leave a second UNIQUE out
+28	9	unique: refused: leave the name of a UNIQUE out
+25	8	unique: refused: name the target of DO UPDATE
+24	8	unique: refused: write one ON CONFLICT DO NOTHING
+223	74	unique: select by a key of one column
+6	2	unique: select by a range of the first column of the key
+125	41	unique: select by an index
+29	9	unique: select by an index and a range
+5	1	unique: select by every column of the key
+84	28	unique: select by every row
+41	13	unique: select in delivered order
+10	3	unique: select in delivered order backward
+3	1	unique: select in delivered order backward with LIMIT
+18	6	unique: select in delivered order with LIMIT
+53	17	unique: select in sorted order
 34	11	unique: select in sorted order with LIMIT
-97	32	unique: select with GROUP BY
-63	21	unique: select with an aggregate
-93	31	unique: select with rows
+98	32	unique: select with GROUP BY
+67	22	unique: select with an aggregate
+54	18	unique: select with rows
 91	30	unique: select without a row
-4	1	unique: sorted order
-447	149	unique: update of a unique column that changes no row
-639	213	unique: update of a unique column that changes rows
-9	3	unique: update of a unique column that fails: NOT NULL constraint failed
-213	71	unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
-133	44	unique: update of a unique column that fails: attempt to write a readonly database
-61	20	unique: update of no unique column that changes no row
-76	25	unique: update of no unique column that changes rows
-18	6	unique: update of no unique column that fails: attempt to write a readonly database
-94	31	unique: update of the key and of a unique column that changes no row
-91	30	unique: update of the key and of a unique column that changes rows
-23	7	unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
+16	5	unique: sorted order
+455	151	unique: update of a unique column that changes no row
+657	219	unique: update of a unique column that changes rows
+8	2	unique: update of a unique column that fails: NOT NULL constraint failed
+217	72	unique: update of a unique column that fails: UNIQUE constraint failed of a unique set
+123	41	unique: update of a unique column that fails: attempt to write a readonly database
+65	21	unique: update of no unique column that changes no row
+87	29	unique: update of no unique column that changes rows
+19	6	unique: update of no unique column that fails: attempt to write a readonly database
+92	30	unique: update of the key and of a unique column that changes no row
+96	32	unique: update of the key and of a unique column that changes rows
+22	7	unique: update of the key and of a unique column that fails: UNIQUE constraint failed of a unique set
 33	11	unique: update of the key and of a unique column that fails: UNIQUE constraint failed of the key
-34	11	unique: update of the key and of a unique column that fails: attempt to write a readonly database
-55	18	unique: update of the key that changes no row
-94	31	unique: update of the key that changes rows
-42	14	unique: update of the key that fails: UNIQUE constraint failed of the key
+32	10	unique: update of the key and of a unique column that fails: attempt to write a readonly database
+59	19	unique: update of the key that changes no row
+92	30	unique: update of the key that changes rows
+49	16	unique: update of the key that fails: UNIQUE constraint failed of the key
 41	13	unique: update of the key that fails: attempt to write a readonly database
-77	25	unknown
-4272	1424	updates and deletes
-1127	375	updates and deletes in a transaction whose count of changes is compared with SQLite
-311	103	updates and deletes of their own whose count of changes is compared with SQLite
-333	111	updates and deletes that change no row, compared with SQLite
-968	322	updates and deletes that succeeded and changed rows
-1538	512	updates and deletes with SQLite's error
-604	201	updates read by an index
-322	107	updates with arithmetic that changed rows in a transaction
-142	47	updates with arithmetic that changed rows of their own
-455	151	updates with arithmetic that succeeded in a transaction
-237	79	updates with arithmetic that succeeded of their own
-5386	1795	upserts
-1699	566	upserts in a transaction whose count of changes is compared with SQLite
-398	132	upserts of their own in the log, checked by the rules
-389	129	upserts of their own whose count of changes is compared with SQLite
-291	97	upserts that change no row, compared with SQLite
-1171	390	upserts with DO NOTHING that succeeded and changed a row
+76	25	unknown
+4308	1436	updates and deletes
+1187	395	updates and deletes in a transaction whose count of changes is compared with SQLite
+310	103	updates and deletes of their own whose count of changes is compared with SQLite
+322	107	updates and deletes that change no row, compared with SQLite
+989	329	updates and deletes that succeeded and changed rows
+1536	512	updates and deletes with SQLite's error
+601	200	updates read by an index
+335	111	updates with arithmetic that changed rows in a transaction
+138	46	updates with arithmetic that changed rows of their own
+481	160	updates with arithmetic that succeeded in a transaction
+222	74	updates with arithmetic that succeeded of their own
+5395	1798	upserts
+1764	588	upserts in a transaction whose count of changes is compared with SQLite
+386	128	upserts of their own in the log, checked by the rules
+378	126	upserts of their own whose count of changes is compared with SQLite
+232	77	upserts that change no row, compared with SQLite
+1166	388	upserts with DO NOTHING that succeeded and changed a row
 1034	344	upserts with DO NOTHING that succeeded and changed no row
-190	63	upserts with DO UPDATE that succeeded and changed a row
-3	1	upserts with DO UPDATE that succeeded and changed no row
-1528	509	upserts with SQLite's error
-432	144	writes with arithmetic in the log
+188	62	upserts with DO UPDATE that succeeded and changed a row
+5	1	upserts with DO UPDATE that succeeded and changed no row
+1541	513	upserts with SQLite's error
+441	147	writes with arithmetic in the log

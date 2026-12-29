@@ -1,4 +1,5 @@
 # What the profile crossed must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Statements of two features, of the profile crossed: a third of what it reaches.
 2	reached: crossed: aggregate: 1/1: ESCAPE expression must be a single character
@@ -27,7 +28,6 @@
 14	reached: crossed: groups: rows
 9	reached: crossed: groups: s4ql: division by zero
 4	reached: crossed: groups: s4ql: integer overflow
-2	reached: crossed: groups: s4ql: real result that is not finite
 2	reached: crossed: groups: too big
 2	reached: crossed: join: 1/1: ESCAPE expression must be a single character
 16	reached: crossed: join: ran

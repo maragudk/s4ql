@@ -21,7 +21,7 @@ type eventLog struct{}
 
 // eventContext gives a context whose statement puts the attributes of its event into event, if src is
 // a select or an insert of the rows of one, or has a RETURNING, a GROUP BY, a DISTINCT, a join, an OR, a LIKE, a subquery, which a select over a body
-// has, or an ORDER BY, whose drawn directions the event names.
+// has, or an ORDER BY.
 func eventContext(ctx context.Context, src string, event *map[string]string) context.Context {
 	if text := strings.ToLower(src); !strings.HasPrefix(text, "select ") && !strings.Contains(text, "group") && !strings.Contains(text, "join") && !strings.Contains(text, "distinct") && !strings.Contains(text, " or ") && !strings.Contains(text, " like ") && !strings.Contains(text, " order ") && !strings.Contains(text, "(select") && (!strings.Contains(text, "insert") || !strings.Contains(text, "select")) && !strings.Contains(text, "returning") {
 		return ctx
@@ -50,7 +50,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	q = *stmttest.Named(&q, cols)
 	plan, err := stmttest.PlanGroups(&q, args, cols, ix, nil, false)
 	is.NotError(p.tb, err)
-	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(o))
+	result, err := plan.Groups(src, &q, args, cols, 2, p.walkQuery(o))
 	is.NotError(p.tb, err)
 	if result.Failure != nil {
 		return stmt.Term{}, result.Failure, "final", false
@@ -70,7 +70,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	}
 }
 
-// grouped compares the drawn order as a whole, including the scans
+// grouped compares the order as a whole, including the scans
 // of every row before an error. QueryRow stops at its first result.
 func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r outcome, o runner) string {
 	p.tb.Helper()
@@ -85,14 +85,15 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 	if c == callQueryRow {
 		maxRows = 1
 	}
-	back := false
-	if len(plan.By) > plan.Explicit {
-		if r.event["statement.direction"] == "" {
-			return "grouped query reported no direction"
+	result, err := plan.Groups(src, q, args, cols, maxRows, p.walkQuery(o))
+	if err != nil && strings.HasSuffix(err.Error(), sumOverflow) {
+		// A sum overflows in SQLite, which gives the rules no row then to look at.
+		want := run(p.tb, o, c, src, [][]any{raw}, mattnText)
+		if r.err != want.err || !slices.Equal(r.rows, want.rows) {
+			return fmt.Sprintf("SQLite gives %v", want)
 		}
-		back = r.event["statement.direction"] == "backward"
+		return ""
 	}
-	result, err := plan.Groups(src, q, args, cols, back, maxRows, p.walkQuery(o))
 	is.NotError(p.tb, err, src)
 	var want outcome
 	for _, row := range result.Queries {
@@ -107,20 +108,23 @@ func (p *pair) grouped(src string, c call, q *stmt.Select, args, raw []any, r ou
 		failure := r
 		failure.before = nil
 		if !gaveFailure(failure, at, *f) || at == "rows" && !slices.Equal(r.before, want.pairs()) {
-			return fmt.Sprintf("backward %v: want %v after %v, got %v after %v", back, f, want.pairs(), r.err, r.before)
+			return fmt.Sprintf("want %v after %v, got %v after %v", f, want.pairs(), r.err, r.before)
 		}
 	} else if _, why := p.listedGiven(src, c, args, raw, r, nil, nil, want, -1, o); why != "" {
 		return why
 	}
 	if at == "rows" {
-		plan.GroupKinds(q, result, back, p.groupWrote(o), p.y.reached)
+		plan.GroupKinds(q, result, p.groupWrote(o), p.y.reached)
 	}
 	return ""
 }
 
+// sumOverflow is SQLite's error for a sum of integers that overflows.
+const sumOverflow = "1/1: integer overflow"
+
 // groupedAfterComputed judges the outcome r of a grouped query whose WHERE computes a value, which the plan
-// of the groups does not hold: its rows must be SQLite's, with its values of their Go types, in any order,
-// and one of them for a query row. An error is not judged, but for an internal one.
+// of the groups does not hold: its rows must be SQLite's in their order, with its values of their Go types,
+// and the first of them for a query row. An error is not judged, but for an internal one.
 func (p *pair) groupedAfterComputed(src string, c call, r outcome, raw []any, o runner) string {
 	p.tb.Helper()
 	if strings.Contains(r.err, "internal error") {
@@ -137,19 +141,11 @@ func (p *pair) groupedAfterComputed(src string, c call, r outcome, raw []any, o 
 	if len(r.scans) == len(r.rows) {
 		got, rows = r.pairs(), want.pairs()
 	}
-	left := slices.Clone(rows)
-	for _, row := range got {
-		i := slices.Index(left, row)
-		if i < 0 {
-			return fmt.Sprintf("the row %v is none of SQLite's %v, or one too many", row, rows)
-		}
-		left = slices.Delete(left, i, i+1)
+	if c == callQueryRow {
+		rows = rows[:min(1, len(rows))]
 	}
-	if c == callQueryRow && len(got) == 1 {
-		return ""
-	}
-	if len(left) > 0 {
-		return fmt.Sprintf("SQLite's rows %v are missing from %v", left, got)
+	if !slices.Equal(got, rows) {
+		return fmt.Sprintf("the rows are %v, and SQLite's %v", got, rows)
 	}
 	return ""
 }
@@ -164,9 +160,9 @@ func TestPair_groups(t *testing.T) {
 		}
 		for _, c := range []call{callExec, callQuery, callQueryRow} {
 			for _, src := range []string{
-				"select g from t group by g",
+				"select g from t group by g order by g",
 				"select g as part, g + sum(g) as total from t group by g order by part",
-				"select g,count(*) from t group by g having g not in (2,3)",
+				"select g,count(*) from t group by g having g not in (2,3) order by g",
 				"select g,count(*) from t group by g",
 				"select g,count(*) from t group by g having 1 / min(v) > 0",
 				"select g,count(*) as n from t group by g order by n desc",
@@ -188,9 +184,11 @@ func TestPair_groups(t *testing.T) {
 				}
 				s, err := stmt.Check(src)
 				is.NotError(t, err)
-				if q := s.(*stmt.Select); len(got.rows) > 1 && stmttest.OmitsGroup(q) {
+				if len(got.rows) > 1 {
 					wrong := got
-					wrong.event = map[string]string{"statement.direction": map[string]string{"forward": "backward", "backward": "forward"}[got.event["statement.direction"]]}
+					wrong.rows, wrong.scans = slices.Clone(got.rows), slices.Clone(got.scans)
+					slices.Reverse(wrong.rows)
+					slices.Reverse(wrong.scans)
 					is.True(t, p.listedOutcome(src, c, s, nil, nil, wrong, p.o) != "", src)
 				}
 				if got.failed != "" {

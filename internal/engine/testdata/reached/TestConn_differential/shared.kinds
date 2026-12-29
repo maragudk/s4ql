@@ -5,6 +5,7 @@
 # numbers of main on 2026-11-21, and for a kind that main did not require from a third of its total
 # then. A total below its number fails the test, and so does a kind that the runs together reach
 # fewer than three times.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 1	delete attempt to write a readonly database
 2	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
 30	reached: WHERE run by every path on a table with an index
@@ -60,8 +61,6 @@
 
 # The kinds of the ORDER BY and LIMIT of slice 13, from a third of their totals on 2026-11-21.
 8	reached: ORDER BY that gives rows in a write transaction after a change of rows
-98	reached: select without ORDER BY whose rows came in the order of the key of its access
-95	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 15	reached: chosen every row, sorted
 238	reached: path that sorts
 51	reached: path that delivers the order
@@ -347,21 +346,11 @@
 107	reached: groups: aggregate ascending
 111	reached: groups: aggregate descending
 166	reached: groups: aggregate order without LIMIT
-33	reached: groups: aggregate tie backward
-31	reached: groups: aggregate tie forward
-17	reached: groups: ascending index backward
-13	reached: groups: ascending index forward
-21	reached: groups: composite index backward
-25	reached: groups: composite index forward
-12	reached: groups: descending index backward
-13	reached: groups: descending index forward
 27	reached: groups: error in first group
 66	reached: groups: expression HAVING
 82	reached: groups: expression beside column
 151	reached: groups: expression ordered by aggregate
-15	reached: groups: expression partial order
 97	reached: groups: expression total order
-53	reached: groups: expression unordered
 31	reached: groups: first input key error
 42	reached: groups: key IN
 41	reached: groups: key NULL test
@@ -383,9 +372,6 @@
 86	reached: groups: several expressions
 331	reached: groups: several results
 327	reached: groups: shared NULL key
-38	reached: groups: sort backward
-28	reached: groups: sort forward
-87	reached: groups: sort inside a group
 26	reached: groups: text keys differing only in case
 
 # Joins of two tables, of the profile joins: a third of what it reaches.
@@ -426,10 +412,6 @@
 93	reached: joins: lookup by a constant
 9	reached: joins: lookup by two columns
 10	reached: joins: lookup with a bound from the outer row
-25	reached: joins: loops backward and backward
-35	reached: joins: loops backward and forward
-24	reached: joins: loops forward and backward
-23	reached: joins: loops forward and forward
 15	reached: joins: refused by the rules: LIMIT
 85	reached: joins: refused by the rules: join without a lookup
 104	reached: joins: refused by the rules: left join without a lookup
@@ -454,8 +436,6 @@
 32	reached: distinct: DISTINCT that fails: s4ql: division by zero
 10	reached: distinct: DISTINCT that fails: s4ql: integer overflow
 27	reached: distinct: LIMIT 0
-17	reached: distinct: delivered backward
-15	reached: distinct: delivered forward
 90	reached: distinct: delivered order
 16	reached: distinct: delivered order with LIMIT
 159	reached: distinct: duplicate apart from its first row
@@ -582,8 +562,6 @@
 44	reached: or: or in delivered order
 57	reached: or: or in sorted order
 171	reached: or: or over both tables
-48	reached: or: or read backward
-56	reached: or: or read forward
 25	reached: or: or with a LIMIT that ends it
 24	reached: or: refused by the rules: join without a lookup
 179	reached: or: row that a later side alone lets through
@@ -766,8 +744,6 @@
 172	reached: like: like in an or
 36	reached: like: like in delivered order
 60	reached: like: like in sorted order
-32	reached: like: like read backward
-37	reached: like: like read forward
 42	reached: like: like with a LIMIT that ends it
 376	reached: like: not like
 524	reached: like: pattern as a literal: text
@@ -803,7 +779,6 @@
 
 # Window functions, of the profile windows: a third of what it reaches.
 92	reached: windows: count(*) over () over a table
-68	reached: windows: rows without an ORDER BY
 42	reached: windows: window function in a write transaction after a change of rows
 
 # Foreign keys, of the profile foreignkeys: a third of what it reaches.
@@ -852,3 +827,9 @@
 187	reached: adding: overflows in another order than SQLite's
 371	reached: adding: refused
 12	reached: adding: refused, where no model says whether the order can tie
+20	reached: groups: ORDER BY key alias
+31	reached: in: in in sorted order
+1742	reached: order: open: SELECT of more than one row without ORDER BY
+902	reached: order: open: SELECT with an ORDER BY that can tie
+93	reached: order: numbered: refused
+671	reached: order: random: ok
