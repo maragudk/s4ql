@@ -1,0 +1,2 @@
+go test fuzz v1
+string("seleCt $00A As n from A group BY 2,n")
