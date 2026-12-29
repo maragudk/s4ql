@@ -96,6 +96,25 @@ func TestNumberedZeros_columns(t *testing.T) {
 	})
 }
 
+func TestTied_repeated(t *testing.T) {
+	t.Run("should not take the rows that a UNION ALL gives twice for one behind a body that numbers them", func(t *testing.T) {
+		const twice = "(select g, k from a union all select g, k from b)"
+		for src, want := range map[string]bool{
+			"select * from (select g, k, row_number() over (order by g, k) as n from " + twice + ") order by g, k":                                  true,
+			"select * from (select g, k, row_number() over (order by g, k) as n from " + twice + ") order by g, k, n":                               false,
+			"select * from (select g, k, row_number() over (order by g, k) as n from " + twice + ") order by n":                                     false,
+			"select g, k from (select g, k, row_number() over (order by g, k) as n from " + twice + ") order by g, k":                               false,
+			"select * from (select k, row_number() over (partition by k order by g) as n from " + twice + ") as x join a on a.k = x.k order by x.k": true,
+			"select * from (select g, k, count(*) over () as n from " + twice + ") order by g, k":                                                   false,
+			"select * from (select g, k, row_number() over (order by g, k) as n from (select g, k from a union select g, k from b)) order by g, k":  false,
+		} {
+			got, err := stmttest.Tied(selected(t, src), tiesTable, nil)
+			is.NotError(t, err)
+			is.Equal(t, want, got, src)
+		}
+	})
+}
+
 func TestTiedBySigns(t *testing.T) {
 	t.Run("should tell rows that tie as two zeros alone from those that tie else", func(t *testing.T) {
 		for src, want := range map[string]bool{

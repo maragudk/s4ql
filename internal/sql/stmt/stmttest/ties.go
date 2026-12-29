@@ -924,9 +924,15 @@ func (m tieModel) rows(l *tieLevel) (tieRows, error) {
 		}
 		return out, true
 	}
+	// Two rows that a UNION ALL gives twice have two numbers, so no key of the FROM tells them apart. A body draws no random value.
+	apart := slices.ContainsFunc(l.list, func(r tieResult) bool { return r.at < 0 && r.value.Window.Function == stmt.WindowRowNumber })
 	for _, it := range l.items {
 		rows.twice = rows.twice || it.twice
 		if it.one {
+			continue
+		}
+		if it.twice && apart {
+			rows.parts = append(rows.parts, nil)
 			continue
 		}
 		for _, part := range it.parts {
