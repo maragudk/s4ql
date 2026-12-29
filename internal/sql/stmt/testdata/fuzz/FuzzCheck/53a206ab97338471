@@ -1,0 +1,2 @@
+go test fuzz v1
+string("seleCt A*$1,Count(0)from A group BY 1")

@@ -1,6 +1,7 @@
 package stmt_test
 
 import (
+	"cmp"
 	"errors"
 	"reflect"
 	"strings"
@@ -94,6 +95,33 @@ func TestCheck_insertSelect(t *testing.T) {
 		}
 	})
 
+	t.Run("should name a value by its text up to the token after the select, as SQLite does", func(t *testing.T) {
+		for _, c := range []struct{ src, alone, name string }{
+			{"insert into t select randomblob(5)---andomblob(5) from t", "select randomblob(5)---andomblob(5) from t", "randomblob(5)---andomblob(5) from t"},
+			{"insert into t select 1 -- one", "select 1 -- one", "1 -- one"},
+			{"insert into t select 1 -- one\n ", "select 1 -- one\n ", "1 -- one"},
+			{"insert into t select 1 /* one", "select 1 /* one", "1 /* one"},
+			{"insert into t select 1 /* one */ ; -- two", "select 1 /* one */ ; -- two", "1 /* one */"},
+			{"insert into t select 2, 1 /* one */ -- two\n on conflict do nothing -- three", "select 2, 1 /* one */ -- two\n;", "1 /* one */ -- two"},
+			{"insert into t select 1 /* one */ returning * /* two */", "select 1 /* one */;", "1 /* one */"},
+			{"insert into t select 1 \ufeff/* one */;", "select 1 \ufeff/* one */;", "1 \ufeff/* one */"},
+			{"insert into t select 1 as a /* one */", "select 1 as a /* one */", "a"},
+			{"insert into t select 1 from u /* one */", "select 1 from (select 2) /* one */", "1"},
+			{"with u as (select 1) insert into t select 1 /* one */ from u /* two */", "with u as (select 1) select 1 /* one */ from u /* two */", "1 /* one */"},
+		} {
+			names, _, err := open(t).run(c.alone, nil)
+			is.NotError(t, err, c.alone)
+			is.Equal(t, c.name, names[len(names)-1], c.alone)
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err, c.src)
+			results := s.(*stmt.Insert).Select.Results
+			last := results[len(results)-1]
+			is.Equal(t, c.name, cmp.Or(last.Text, last.Alias.Value), c.src)
+			verify(t, c.src)
+		}
+		verify(t, "insert into t select 2 union select 1 /* one */ returning *")
+	})
+
 	t.Run("should refuse what no select of an insert can be", func(t *testing.T) {
 		for _, c := range []struct{ src, err string }{
 			{"insert into t (v) select k from (select k from u where true) where true", "TRUE or FALSE (at offset 55)"},
@@ -154,6 +182,8 @@ func checkInsertSelect(t testing.TB, open func(testing.TB) *db, src string, s *s
 
 // selectAlone is the text src of the insert s with spaces for all but its select, the WITH before it or before the
 // INSERT, and WHERE TRUE, of which it reports whether there is one, or false for a text with a WITH in both places.
+// The comments between the select and the token after it stay, since SQLite names a last value without an alias by
+// the text up to that token.
 func selectAlone(src string, s *stmt.Insert) (text string, always, ok bool) {
 	b := []byte(src)
 	blank := func(from, to int) {
@@ -161,7 +191,7 @@ func selectAlone(src string, s *stmt.Insert) (text string, always, ok bool) {
 			b[i] = ' '
 		}
 	}
-	blank(s.Select.Span.End, len(b))
+	blank(nextToken(src, s.Select.Span.End), len(b))
 	depth, inserted, last := 0, -1, token.Token{}
 	withs := 0
 	for _, tk := range token.Tokens(src[:s.Select.Span.End]) {

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("INSERT INTO t1 SELECT randomblob(500)---andomblob(500) FROM t1")
