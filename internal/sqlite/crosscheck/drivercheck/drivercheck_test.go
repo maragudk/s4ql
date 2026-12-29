@@ -8756,10 +8756,15 @@ func TestGenerated(t *testing.T) {
 		}
 		return
 	}
-	reachedOf(everyProfile()).Test(t, runs, false)
-	if len(runs) < len(stmttest.Profiles) {
-		return
+	if len(runs) == len(stmttest.Profiles) {
+		checkTogether(t, total)
 	}
+	reachedOf(everyProfile()).Test(t, runs, false)
+}
+
+// checkTogether checks what the profiles of [TestGenerated] reach together that no file of kinds holds.
+func checkTogether(t *testing.T, total tally) {
+	t.Helper()
 	// The excuse of a refusal of a LIMIT by s4ql's rule is pinned exactly for each profile, which a
 	// recount can lower, and a file of kinds takes no exact kind, so its floor is here: a third of its
 	// total of 48 on 2026-11-30, as the floors of these files are a third of a total.

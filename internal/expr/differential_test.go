@@ -16,6 +16,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"maragu.dev/is"
+
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -1213,6 +1215,9 @@ func TestDifferential(t *testing.T) {
 	}
 	reached := stmttest.Reached{Dir: filepath.Join("testdata", "reached", t.Name()), Name: t.Name() + " of the evaluator", Runs: names}
 	reached.Test(t, runs, false)
+	failures, err := reached.Leftover()
+	is.NotError(t, err)
+	is.Equal(t, "", strings.Join(failures, "\n"))
 }
 
 // FuzzExpr checks the evaluator against SQLite and [reference], as [TestDifferential] does, for the

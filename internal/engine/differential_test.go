@@ -6167,11 +6167,14 @@ func runSequences(t *testing.T, seqs []sequenceRun, runs map[string]tally, seque
 	failed := 0
 	var order []string
 	numbers, ended, times := map[string]int{}, map[string]int{}, map[string]time.Duration{}
+	// Before the subtests, of which a filter may leave out all.
+	for _, s := range seqs {
+		if numbers[s.run]++; numbers[s.run] == 1 {
+			order = append(order, s.run)
+		}
+	}
 	t.Run("sequences", func(t *testing.T) {
 		for _, s := range seqs {
-			if numbers[s.run]++; numbers[s.run] == 1 {
-				order = append(order, s.run)
-			}
 			t.Run(fmt.Sprint(s.run, "-", s.seed), func(t *testing.T) {
 				t.Parallel()
 				mu.Lock()
@@ -6287,12 +6290,6 @@ func TestDifferential(t *testing.T) {
 		return
 	}
 	whole := !replayed && len(runs) == len(stmttest.Profiles)
-	if full := !slow() && !replayed && atDefault("length"); full && n >= flagDefault("sequences") {
-		// More sequences of each profile than the default hold those of the default.
-		checkReached(t, everyProfile(), runs, !atDefault("sequences"))
-	} else {
-		noRecount(t)
-	}
 	if whole && !slow() && atDefault("length", "sequences") {
 		if total["excused: "+excusedLong] == 0 {
 			t.Errorf("no literal is longer than the length limit")
@@ -6323,6 +6320,12 @@ func TestDifferential(t *testing.T) {
 				t.Errorf("no statement has the outcome %q", kind)
 			}
 		}
+	}
+	if full := !slow() && !replayed && atDefault("length"); full && n >= flagDefault("sequences") {
+		// More sequences of each profile than the default hold those of the default.
+		checkReached(t, everyProfile(), runs, !atDefault("sequences"))
+	} else {
+		noRecount(t)
 	}
 }
 

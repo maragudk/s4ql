@@ -1292,6 +1292,11 @@ Do not edit a `.tsv` file by hand. A least number that is not a third of its cou
 
 **A line of a `.kinds` file** is a least number, a tab, and a kind. A line that begins with `#` is a comment. The recount never writes these files, so a floor falls only with a change that a reviewer sees in the diff. If a change of the generator makes a kind rarer on purpose, lower its number by hand, and say why in a comment with the date. A file of kinds holds one kind at least, no kind twice, no exact kind, and no kind that `shared.kinds` holds too. Each least number is 1 at least.
 
+Two rules keep the rows and the kinds together:
+
+- **A run that reaches a required kind three times needs a row of it.** So a kind that is new in `shared.kinds` fails for each profile that reaches it, until that profile is recounted too.
+- **A kind in `<profile>.kinds` is one that no other profile reaches three times.** If a change makes another profile reach it, move its line to `shared.kinds`, and recount that profile. A recount and a run of all profiles say so.
+
 What several runs must reach together has these rules:
 
 - **The runs of a file of kinds must reach the floor of each of its kinds,** and at least a third of what their `.tsv` files add up to.
@@ -1332,7 +1337,7 @@ It runs these profiles alone, in `TestDifferential`, `TestConn_differential`, `T
 
 A change of the engine or of what a test counts moves no digest. Recount every profile then, with `make recount`. It also counts `TestDifferential_defaults`, which has no profiles.
 
-A test writes no file if one of its sequences fails, if a total falls below its floor, or if nothing would be required of a run. `make` then stops, so a failure in the engine leaves the driver check without a recount. If a total falls below its floor, the message says how often each run reaches the kind. Find out why, or lower the floor by hand, and recount again.
+A test writes no file if one of its sequences or another of its checks fails, if a total falls below its floor, or if nothing would be required of a run. `make` then stops, so a failure in the engine leaves the driver check without a recount. If a total falls below its floor, the message says how often each run reaches the kind. Find out why, or lower the floor by hand, and recount again.
 
 Then read the diff. It holds the `.tsv` files of the profiles that you named, and the `.kinds` files that you edited. If an exact count changes, say why in the commit. If a merge conflicts in a `.tsv` file, recount its profile on the merged tree.
 
@@ -1356,7 +1361,7 @@ A recount needs every sequence of the profiles that it counts. Do not pass `-sho
 5. If the tests need a rule for the answer, or names for the cases, add a function to `rule.go`. Add a table test for it to `rule_test.go`. `WhereCases`, `ValueFirstCases`, and `IndexRule` are examples.
 6. Count the new kinds in the tests. See "Where the kinds are counted" below.
 7. Add each new kind to a file of kinds of each test that must reach it: to `<profile>.kinds` if one profile alone reaches it, and to `shared.kinds` if several do. If the profile has no such file, create it. Write the kind as the tally has it, after its least number and a tab: a third of what the runs of the file reach of it together.
-8. Run `make recount PROFILES=<the profiles whose digest changed>`. If another profile reaches a new kind too, name it as well, since its files have no row of the kind yet. Then read the diff. Only the `.tsv` files of the profiles that you named may change, beside the `.kinds` files that you edited.
+8. Run `make recount PROFILES=<the profiles whose digest changed>`. If another profile reaches a new kind too, name it as well, since its files have no row of the kind yet, and the check fails without one. Then read the diff. Only the `.tsv` files of the profiles that you named may change, beside the `.kinds` files that you edited.
 
 Never draw from the stream of another area. Such a draw moves the numbers of that area in the same statement. In a profile that has that area off, it panics.
 

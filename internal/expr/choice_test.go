@@ -851,4 +851,7 @@ func TestDifferential_choice(t *testing.T) {
 	}
 	reached := stmttest.Reached{Dir: filepath.Join("testdata", "reached", t.Name()), Name: t.Name() + " of the evaluator", Runs: names}
 	reached.Test(t, runs, false)
+	failures, err := reached.Leftover()
+	is.NotError(t, err)
+	is.Equal(t, "", strings.Join(failures, "\n"))
 }

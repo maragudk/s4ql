@@ -6886,8 +6886,8 @@ func TestSimulation(t *testing.T) {
 	holds := func(c simCell) bool { return slices.Contains(share, c.profile) }
 	// runs are what the cells reached whose seeds all ran.
 	runs := map[string]tally{}
-	// more reports whether each cell ran as many seeds as its own at least.
-	more := true
+	// fewer are the cells of runs that ran fewer seeds than their own.
+	var fewer []string
 	for _, c := range simEnvironments {
 		if !slices.ContainsFunc(c.cells, holds) {
 			continue
@@ -6897,6 +6897,7 @@ func TestSimulation(t *testing.T) {
 			// twice are the seeds that run twice, for the same trace.
 			twice := map[uint64]bool{}
 			of := map[string]tally{}
+			short := map[string]bool{}
 			for i, cell := range c.cells {
 				if !holds(cell) {
 					continue
@@ -6906,7 +6907,9 @@ func TestSimulation(t *testing.T) {
 				if slow() {
 					n = max(n/10, 1)
 				}
-				more = more && n >= uint64(cell.seeds)
+				if n < uint64(cell.seeds) {
+					short[cell.profile.Name] = true
+				}
 				// A tied scan with a pinned prefix and a grouped DELETE
 				// after earlier writes can each be rare in one sample.
 				if cell.profile == stmttest.Aggregates && c.name == "hammer" {
@@ -6937,6 +6940,9 @@ func TestSimulation(t *testing.T) {
 			counts := map[string]int{}
 			for name, y := range of {
 				runs[c.name+"/"+name] = y
+				if short[name] {
+					fewer = append(fewer, c.name+"/"+name)
+				}
 				for kind, v := range y {
 					counts[kind] += v
 				}
@@ -6953,8 +6959,8 @@ func TestSimulation(t *testing.T) {
 	switch {
 	case t.Failed():
 		return
-	case slow() || !more:
-		t.Logf("NOT CHECKED: what the seeds reach, in a run of a part of the seeds")
+	case slow() || len(fewer) > 0:
+		t.Logf("NOT CHECKED: what the seeds reach, in a run of a part of the seeds of the cells %v", fewer)
 		noRecount(t)
 	default:
 		checkReached(t, everyCell(), runs, os.Getenv("S4QL_ENGINE_SIM_SEEDS") != "")

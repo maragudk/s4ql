@@ -1,6 +1,7 @@
 package stmttest_test
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -66,7 +67,7 @@ func flock() reachedRuns {
 		"calm/b": {"geese": 2, "gulls": 3},
 		"busy/a": {"geese": 6, "ducks": 2},
 		"busy/b": {"geese": 1, "gulls": 1, "storks": 3},
-		"busy/c": {"storks": 30, "ducks": 50},
+		"busy/c": {"storks": 30, "ducks": 2},
 	}
 }
 
@@ -150,9 +151,18 @@ func TestReached_Check(t *testing.T) {
 			files: reachedFiles{"busy.kinds": "34\tstorks\n"}, ran: []string{"busy/a", "busy/b", "busy/c"},
 			failures: []string{`busy.kinds reach "storks" 33 times together, and it requires 34`}},
 
+		{name: "should fail for a run that reaches a kind that is required of it three times and has no row of it, as after a recount of another profile for a new kind",
+			ran: []string{"busy/c"}, change: func(runs reachedRuns) { runs["busy/c"]["geese"] = 3 },
+			failures: []string{`busy/c reaches "geese" 3 times, and `}},
+		{name: "should pass for a run that reaches a kind that is required of it twice and has no row of it",
+			change: func(runs reachedRuns) { runs["busy/c"]["geese"] = 2 }},
+		{name: "should fail for a run that reaches a kind three times that is required of another profile alone",
+			change:   func(runs reachedRuns) { runs["busy/c"]["ducks"] = 3 },
+			failures: []string{`busy/c reaches "ducks" 3 times, and `}},
 		{name: "should fail for a run without a file", files: reachedFiles{"calm/b.tsv": ""},
 			failures: []string{`the run "calm/b" of TestFlock has no file of counts`}},
 		{name: "should fail for a run without a row that requires something", files: reachedFiles{"calm/b.tsv": "2\t-\tgeese\n"},
+			change:   func(runs reachedRuns) { runs["calm/b"]["gulls"], runs["busy/b"]["gulls"] = 1, 2 },
 			failures: []string{`the run "calm/b" of TestFlock reaches no required kind three times`, `b.kinds reach "gulls" 1 times together in their files`}},
 		{name: "should fail for a required kind that the files say is reached fewer than three times together",
 			files: reachedFiles{"shared.kinds": "4\tgeese\n1\tauks\n"}, change: func(runs reachedRuns) { runs["busy/b"]["auks"] = 2 },
@@ -163,7 +173,7 @@ func TestReached_Check(t *testing.T) {
 			failures: []string{`the least number 2 of "ducks", reached 9 times`}},
 		{name: "should fail for a row that requires nothing of a kind that the run reached three times", files: reachedFiles{"calm/a.tsv": "9\t-\tducks\n4\t=\texcused: swan\n3\t1\tgeese\n"},
 			failures: []string{`the least number 0 of "ducks", reached 9 times`}},
-		{name: "should fail for a row of a kind that is neither required of the run nor exact", files: reachedFiles{"busy/c.tsv": "50\t16\tducks\n30\t10\tstorks\n"},
+		{name: "should fail for a row of a kind that is neither required of the run nor exact", files: reachedFiles{"busy/c.tsv": "2\t-\tducks\n30\t10\tstorks\n"},
 			failures: []string{`has a row of "ducks"`}},
 		{name: "should fail for a row that is exact of a kind that is not", files: reachedFiles{"busy/c.tsv": "30\t=\tstorks\n"},
 			failures: []string{`has a row of "storks" that is exact: true`}},
@@ -293,12 +303,53 @@ func TestReached_Check_recount(t *testing.T) {
 		is.Equal(t, 4, len(readReached(t, r)))
 	})
 
+	t.Run("should write nothing for a profile that reaches a kind three times that is required of another alone", func(t *testing.T) {
+		t.Setenv(stmttest.RecountVariable, "1")
+		r := reachedOf(t, flockFiles)
+		failures, err := r.Check(reachedRuns{"busy/c": {"storks": 30, "ducks": 3}})
+		is.NotError(t, err)
+		failsWith(t, []string{`a.kinds requires it of other runs alone: move its line to shared.kinds`, "no file of counts of TestFlock is written"}, failures)
+	})
+
 	t.Run("should give an error for a kind with a line break", func(t *testing.T) {
 		t.Setenv(stmttest.RecountVariable, "1")
 		runs := flock()
 		runs["busy/b"]["a\nb"] = 1
 		_, err := reachedOf(t, kinds).Check(runs)
 		is.True(t, err != nil && strings.Contains(err.Error(), "has a tab or a line break"), err)
+	})
+}
+
+// recorder is a test that keeps its failures.
+type recorder struct {
+	testing.TB
+	failures []string
+}
+
+func (r *recorder) Error(args ...any) { r.failures = append(r.failures, fmt.Sprint(args...)) }
+
+func (r *recorder) Errorf(format string, args ...any) {
+	r.failures = append(r.failures, fmt.Sprintf(format, args...))
+}
+
+func (r *recorder) Failed() bool { return len(r.failures) > 0 }
+
+func TestReached_Test(t *testing.T) {
+	t.Run("should write nothing for a test that has failed", func(t *testing.T) {
+		t.Setenv(stmttest.RecountVariable, "1")
+		r := reachedOf(t, flockFiles)
+		runs := flock()
+		runs["calm/a"]["geese"] = 900
+		failed := &recorder{TB: t}
+		failed.Error("another check")
+		r.Test(failed, runs, false)
+		failsWith(t, []string{"another check", "no file of counts of TestFlock is written"}, failed.failures)
+		is.Equal(t, flockFiles["calm/a.tsv"], readReached(t, r)["calm/a.tsv"])
+
+		passed := &recorder{TB: t}
+		r.Test(passed, runs, false)
+		failsWith(t, nil, passed.failures)
+		is.True(t, strings.Contains(readReached(t, r)["calm/a.tsv"], "900\t300\tgeese"))
 	})
 }
 

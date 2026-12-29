@@ -537,6 +537,9 @@ func TestDifferential_function(t *testing.T) {
 	}
 	reached := stmttest.Reached{Dir: filepath.Join("testdata", "reached", t.Name()), Name: t.Name() + " of the evaluator", Runs: names}
 	reached.Test(t, runs, false)
+	failures, err := reached.Leftover()
+	is.NotError(t, err)
+	is.Equal(t, "", strings.Join(failures, "\n"))
 }
 
 // wrapsExponent reports whether the text or blob v begins with a number whose exponent SQLite reads as a small

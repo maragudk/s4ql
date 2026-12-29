@@ -20,6 +20,7 @@ fail() {
 GIT_CONFIG_GLOBAL=/dev/null
 GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
+unset S4QL_PROFILES
 dir=$(mktemp -d) || exit 1
 trap 'rm -rf "$dir"' EXIT
 repo=$dir/repo
@@ -133,24 +134,33 @@ fails 'a whole recount' counts-driver '--- FAIL: TestGenerated (1.00s)' \
 	"- \`cd internal/sqlite/crosscheck && env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run '^TestGenerated\$' ./drivercheck\`"
 fails 'a sequence of a recount' counts-driver '    --- FAIL: TestGenerated/sequences/json-1 (1.00s)' \
 	"- \`cd internal/sqlite/crosscheck && go test -count=1 -timeout 20m -run '^TestGenerated\$/^sequences\$/^json-1\$' ./drivercheck\`"
+export S4QL_PROFILES=json
+fails 'a whole recount of one profile' counts-driver '--- FAIL: TestGenerated (1.00s)' \
+	"- \`cd internal/sqlite/crosscheck && S4QL_PROFILES=json env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run '^TestGenerated\$' ./drivercheck\`"
+unset S4QL_PROFILES
 fails 'a timeout' 'simulation-core' 'panic: test timed out after 2h30m0s' '- `panic: test timed out after 2h30m0s`'
 fails 'nothing that is known' 'simulation-core' 'odd' '- No test is named. Read the end of the log.'
 
 # The recounts: one that changes a file, or writes a new one, fails, and says which profiles to count again.
 count=$((count + 1))
 long "CHANGE=$repo/$engine/TestSimulation/hammer/json.tsv" counts-simulation
-[ "$status" = 1 ] && grep -qF "\`S4QL_RECOUNT=1 S4QL_PROFILES=json go test -count=1 -run '^TestSimulation\$' ./internal/engine\`." "$dir/summary" && grep -q ' M .*TestSimulation/hammer/json.tsv' "$dir/summary" ||
+[ "$status" = 1 ] && grep -qF "\`S4QL_RECOUNT=1 S4QL_PROFILES=json go test -count=1 -run '^TestSimulation\$' ./internal/engine\`." "$dir/summary" && grep -q '^    .*TestSimulation/hammer/json.tsv$' "$dir/summary" ||
 	fail 'a recount that changes a file' 'a failure with the command' "status $status, $(cat "$dir/summary")"
 count=$((count + 1))
 long "CHANGE=$repo/$engine/TestSimulation/hammer/cte.tsv" 'counts-simulation' 1/2
-[ "$status" = 1 ] && grep -qF 'S4QL_PROFILES=cte,json go' "$dir/summary" && grep -q '### counts-simulation 1/2' "$dir/summary" && grep -q '?? .*TestSimulation/hammer/cte.tsv' "$dir/summary" ||
-	fail 'a recount that writes a new file' 'a failure with the command' "status $status, $(cat "$dir/summary")"
+[ "$status" = 1 ] && grep -qF 'S4QL_PROFILES=cte go' "$dir/summary" && grep -q '### counts-simulation 1/2' "$dir/summary" && grep -q '^    .*TestSimulation/hammer/cte.tsv$' "$dir/summary" ||
+	fail 'a recount that writes a new file, where json has changed before' 'a failure with the command' "status $status, $(cat "$dir/summary")"
 g checkout -q . && g clean -q -f || exit 1
 count=$((count + 1))
 long "CHANGE=$repo/$engine/TestDifferential_defaults/json.tsv" counts-defaults
 [ "$status" = 1 ] && grep -qF "\`S4QL_RECOUNT=1 go test -count=1 -run '^TestDifferential_defaults\$'" "$dir/summary" ||
 	fail 'a recount of a test without profiles' 'a failure with the command' "status $status, $(cat "$dir/summary")"
 g checkout -q . || exit 1
+count=$((count + 1))
+echo b >"$repo/$engine/TestDifferential/shared.kinds"
+long '' counts-differential
+[ "$status" = 0 ] || fail 'a least number that was changed by hand' 'no failure' "status $status"
+g clean -q -f || exit 1
 count=$((count + 1))
 echo b >>"$repo/$engine/TestDifferential_defaults/json.tsv"
 long '' counts-transactions

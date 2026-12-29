@@ -23,7 +23,7 @@
 # S4QL_BUG_PROFILES and S4QL_BUG_SHARE on, by which Premerge runs the bugs of some profiles, in smaller
 # shares: see TestSimulation_plantedBugs.
 #
-# A recount fails if it changes a file: the files are then not those of the tree, as after a change of what
+# A recount fails if it changes a file of counts: the files are then not those of the tree, as after a change of what
 # the profile of the file draws. The new files stay in place. Each profile has files of its own, so a shard
 # checks those of its profiles alone, as does a run with S4QL_PROFILES, which names profiles joined by commas:
 # make recount writes them without this check. No night runs a recount, and CI checks most numbers against a
@@ -65,7 +65,7 @@ defaults | simulation-core* | counts-*) [ -z "$shard" ] || usage "$what has no s
 esac
 
 log=$(mktemp) || exit 1
-trap 'rm -f "$log" "$log.status"' EXIT
+trap 'rm -f "$log" "$log.status" "$log.before" "$log.after"' EXIT
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 
 # run the command after the package $1, and exit with its status if it fails. failures.sh names it, with the settings
@@ -88,6 +88,9 @@ run() {
 	exit "$status"
 }
 
+# sums prints the sum, the size, and the name of each file of counts in the directory $1.
+sums() { find "$1" -name '*.tsv' -exec cksum {} +; }
+
 # recount the test $2 of the package $1, in the module at $3 if that is another, and fail if that changes a file.
 recount() {
 	before=${3:+cd $3 && }
@@ -95,11 +98,14 @@ recount() {
 	# The one directory that the recount writes: another run in the same checkout may have changed its own.
 	reached=$1/testdata/reached/$2
 	git ls-files --error-unmatch "$reached" >/dev/null || exit 1
+	sums "$reached" >"$log.before" || exit 1
 	run "$1" env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run "^$2\$" "$1"
-	changed=$(git status --porcelain --untracked-files=all -- "$reached") || exit 1
+	sums "$reached" >"$log.after" || exit 1
+	changed=$(sort "$log.before" "$log.after" | uniq -u | sed 's/^[^ ]* [^ ]* //' | sort -u)
 	[ -n "$changed" ] || exit 0
-	git --no-pager diff -- "$reached"
-	profiles=$(printf '%s\n' "$changed" | sed -n 's|.*/\([^/]*\)\.tsv$|\1|p' | sort -u | paste -s -d , -)
+	# No name has a space.
+	git --no-pager diff -- $changed
+	profiles=$(printf '%s\n' "$changed" | sed 's|.*/||; s|\.tsv$||' | sort -u | paste -s -d , -)
 	only="S4QL_PROFILES=$profiles "
 	# Its runs are no profiles.
 	[ "$2" != TestDifferential_defaults ] || only=
@@ -121,10 +127,10 @@ case $seeds in
 *[!0-9]*) usage "SEEDS is '$seeds', and not a number" ;;
 esac
 unset S4QL_TEST_SHARD
-parts=
+parts=${S4QL_PROFILES:+S4QL_PROFILES=$S4QL_PROFILES }
 if [ -n "$shard" ]; then
 	export S4QL_TEST_SHARD="$shard"
-	parts="S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }${S4QL_BUG_SHARE:+S4QL_BUG_SHARE=$S4QL_BUG_SHARE }"
+	parts="${parts}S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }${S4QL_BUG_SHARE:+S4QL_BUG_SHARE=$S4QL_BUG_SHARE }"
 fi
 late=^TestSimulation\$/with_writes_that_land_long_after
 # simulate runs TestSimulation of the core with the options that choose its workloads.

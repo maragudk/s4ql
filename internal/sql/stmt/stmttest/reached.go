@@ -26,7 +26,7 @@ func Recounting() bool {
 // Reached is what the runs of a test must reach: the kinds of outcome that are required, each with
 // a least number, in files that are written by hand, and how often each run reached each of them at
 // the last count, in files that [Reached.Check] writes. A run is a named set of sequences: those of
-// a [Profile], such as json, or those of a profile in an environment, such as hammer/json.
+// a [Profile], such as json, or those of a profile in an environment, such as busy/json.
 //
 // Each run has a file of counts of its own, and each profile one of the kinds that it alone is
 // required to reach, so that a change of what one profile draws changes the files of that profile,
@@ -34,7 +34,7 @@ func Recounting() bool {
 type Reached struct {
 	// Dir is the directory of the files, which holds nothing else.
 	//
-	// The file of the counts of a run is <run>.tsv, such as json.tsv or hammer/json.tsv. A row is what
+	// The file of the counts of a run is <run>.tsv, such as json.tsv or busy/json.tsv. A row is what
 	// the run reached, the least number that is required of it, and the kind. The least number is a
 	// third of what the run reached, rounded down; or = for a count that is pinned exactly; or - for a
 	// kind that the run reached once or twice, of which nothing is required, and which only adds to
@@ -42,7 +42,7 @@ type Reached struct {
 	//
 	// The files of the required kinds are shared.kinds, for kinds of any run, and <name>.kinds, for
 	// kinds of the runs that have the name as a part of theirs: json.kinds is for json, or for
-	// default/json and hammer/json, and turns.kinds for turns/json and turns/schema. A line is the
+	// calm/json and busy/json, and busy.kinds for busy/json and busy/schema. A line is the
 	// least number of what these runs reach of the kind together, a tab, and the kind. A line that
 	// begins with # is a comment, and says why a number is what it is. Each least number is 1 at least.
 	// Only a builder writes these files, so a least number of a total falls only by hand. A kind of
@@ -83,9 +83,13 @@ type reachedRow struct {
 
 // Test checks what the runs reached with [Reached.Check], or with [Reached.Least] if more is true,
 // for runs of more sequences than those of the files, and reports what fails to t. A recount says
-// which files it wrote.
+// which files it wrote, and writes none if t has failed before it.
 func (c Reached) Test(t testing.TB, runs map[string]map[string]int, more bool) {
 	t.Helper()
+	if !more && Recounting() && t.Failed() {
+		t.Errorf("no file of counts of %v is written, as the test has failed", c.Name)
+		return
+	}
 	check := c.Check
 	if more {
 		check = c.Least
@@ -115,9 +119,11 @@ func (c Reached) Test(t testing.TB, runs map[string]map[string]int, more bool) {
 //
 // A row whose least number is not what its count gives fails, and so does one of a kind that is
 // neither required nor exact. A kind whose runs reached it fewer than three times together fails, as
-// a third of that requires nothing, and so does a run without a row that requires something. A
+// a third of that requires nothing, and so does a run without a row that requires something, and one
+// that reaches a required kind three times without a row of it. If all runs ran, a run that reaches a
+// kind three times that is required of others alone fails too: the kind belongs in shared.kinds. A
 // recount fails where the check would after it, with the counts of the runs that did not run from
-// their files, and then writes nothing: a total that falls below its least number fails the check and
+// their files, and for a kind of others alone whichever runs ran, and then writes nothing: a total that falls below its least number fails the check and
 // the recount until a builder lowers the number by hand.
 func (c Reached) Check(runs map[string]map[string]int) ([]string, error) {
 	if Recounting() {
@@ -139,23 +145,7 @@ func (c Reached) Least(runs map[string]map[string]int) ([]string, error) {
 // profile that is added without a recount fails, and so do the files left over of one that is gone,
 // and two changes that each lower a part of a total.
 func (c Reached) Files() ([]string, error) {
-	var failures []string
-	err := filepath.WalkDir(c.Dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		name, err := filepath.Rel(c.Dir, path)
-		if err != nil {
-			return err
-		}
-		name = filepath.ToSlash(name)
-		run, counts := strings.CutSuffix(name, ".tsv")
-		of, kinds := strings.CutSuffix(name, ".kinds")
-		if known := counts && slices.Contains(c.Runs, run) || kinds && len(c.runsOf(of)) > 0; !known {
-			failures = append(failures, fmt.Sprintf("%v is of no run of %v: delete it, if its profile is gone", path, c.Name))
-		}
-		return nil
-	})
+	failures, err := c.Leftover()
 	if err != nil {
 		return nil, err
 	}
@@ -185,6 +175,29 @@ func (c Reached) Files() ([]string, error) {
 	return failures, nil
 }
 
+// Leftover gives each file of the directory that is of no run of the test, neither its counts nor
+// kinds that it is required to reach, as one is left over of a profile that is gone.
+func (c Reached) Leftover() ([]string, error) {
+	var failures []string
+	err := filepath.WalkDir(c.Dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		name, err := filepath.Rel(c.Dir, path)
+		if err != nil {
+			return err
+		}
+		name = filepath.ToSlash(name)
+		run, counts := strings.CutSuffix(name, ".tsv")
+		of, kinds := strings.CutSuffix(name, ".kinds")
+		if known := counts && slices.Contains(c.Runs, run) || kinds && len(c.runsOf(of)) > 0; !known {
+			failures = append(failures, fmt.Sprintf("%v is of no run of %v: delete it, if its profile is gone", path, c.Name))
+		}
+		return nil
+	})
+	return failures, err
+}
+
 func (c Reached) check(runs map[string]map[string]int, more bool) ([]string, error) {
 	ran := c.ran(runs)
 	if len(ran) != len(runs) || len(ran) == 0 {
@@ -206,6 +219,7 @@ func (c Reached) check(runs map[string]map[string]int, more bool) ([]string, err
 			continue
 		}
 		stored[run] = countsOf(rows)
+		required := requiredOf(run, scopes)
 		failures = append(failures, c.malformed(run, rows, scopes)...)
 		for _, row := range rows {
 			got := runs[run][row.kind]
@@ -217,17 +231,24 @@ func (c Reached) check(runs map[string]map[string]int, more bool) ([]string, err
 			}
 		}
 		for _, kind := range slices.Sorted(maps.Keys(runs[run])) {
-			if n := runs[run][kind]; !more && n != 0 && c.exact(kind) && stored[run][kind] == 0 {
+			switch n := runs[run][kind]; {
+			case more || stored[run][kind] != 0:
+			case n != 0 && c.exact(kind):
 				failures = append(failures, fmt.Sprintf("%v gives %q %v times, and %v pins none", run, kind, n, c.counts(run)))
+			case n >= 3 && required[kind]:
+				failures = append(failures, fmt.Sprintf("%v reaches %q %v times, and %v has no row of it, so nothing would tell if that stopped: write the file again with %v=1", run, kind, n, c.counts(run), RecountVariable))
 			}
 		}
+	}
+	if !more && len(ran) == len(c.Runs) {
+		failures = append(failures, c.misplaced(ran, runs, scopes)...)
 	}
 	if len(stored) < len(ran) {
 		return failures, nil
 	}
 	for _, env := range c.environments() {
 		if of := c.runsOf(env); !lacks(of, runs) {
-			failures = append(failures, c.thirds(env, of, scopes, stored, runs)...)
+			failures = append(failures, c.thirds(env, of, stored, runs)...)
 		}
 	}
 	for _, s := range scopes {
@@ -249,7 +270,11 @@ func (c Reached) recount(runs map[string]map[string]int) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var failures []string
+	all, err := c.scopes(c.Runs)
+	if err != nil {
+		return nil, err
+	}
+	failures := c.misplaced(ran, runs, all)
 	files := map[string]string{}
 	// counts are those of the runs, and of their files for the other runs of the same kinds.
 	counts := map[string]map[string]int{}
@@ -327,9 +352,30 @@ func (c Reached) requiresNothing(run string) string {
 	return fmt.Sprintf("the run %q of %v reaches no required kind three times and gives no exact kind, so nothing is required of it", run, c.Name)
 }
 
+// misplaced gives the kinds that one of the runs named reaches three times, of which a file of kinds that
+// is not for the run requires them of others alone, so that the run would have no row of them.
+func (c Reached) misplaced(ran []string, runs map[string]map[string]int, scopes []reachedScope) []string {
+	in := map[string]string{}
+	for _, s := range scopes {
+		for _, k := range s.kinds {
+			in[k.kind] = s.path
+		}
+	}
+	var failures []string
+	for _, run := range ran {
+		required := requiredOf(run, scopes)
+		for _, kind := range slices.Sorted(maps.Keys(runs[run])) {
+			if n := runs[run][kind]; n >= 3 && in[kind] != "" && !required[kind] {
+				failures = append(failures, fmt.Sprintf("%v reaches %q %v times, and %v requires it of other runs alone: move its line to %v.kinds, and write the counts of the run again with %v=1", run, kind, n, in[kind], sharedKinds, RecountVariable))
+			}
+		}
+	}
+	return failures
+}
+
 // thirds gives the kinds that the runs, those of the environment, reach together less often than a
 // third of what their files say together.
-func (c Reached) thirds(env string, of []string, scopes []reachedScope, stored, runs map[string]map[string]int) []string {
+func (c Reached) thirds(env string, of []string, stored, runs map[string]map[string]int) []string {
 	kinds := map[string]bool{}
 	for _, run := range of {
 		for kind := range stored[run] {

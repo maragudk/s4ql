@@ -529,8 +529,8 @@ func TestConn_tooBig(t *testing.T) {
 // of the log into an empty cache. The sequences run in parallel, as [runSequences] says.
 //
 // What each profile must reach, and the profiles together, is in
-// testdata/reached/TestConn_differential, as [TestDifferential] says of its files: among it the selects with WHERE that [pair.bothWays] reads
-// both ways and the updates and deletes that it changes both ways, also in a read-only transaction,
+// testdata/reached/TestConn_differential, as [TestDifferential] says of its files: among it the
+// selects with WHERE that [pair.bothWays] reads both ways and the updates and deletes that it changes both ways, also in a read-only transaction,
 // which refuses a change; the commits and the roll backs of a write transaction whose update or
 // delete changed rows, and of one with a create index or a drop index; the statements of slices 10,
 // 11, and 12, which [pair.reach] counts again by the kind of the transaction; and the texts of
@@ -627,7 +627,6 @@ func TestConn_differential(t *testing.T) {
 		noRecount(t)
 		return
 	}
-	checkReached(t, everyProfile(), runs, false)
 	if len(runs) == len(stmttest.Profiles) {
 		for _, kind := range []string{"update attempt to write a readonly database", "update with a parameter attempt to write a readonly database", "delete attempt to write a readonly database"} {
 			if total[kind] == 0 {
@@ -635,6 +634,7 @@ func TestConn_differential(t *testing.T) {
 			}
 		}
 	}
+	checkReached(t, everyProfile(), runs, false)
 }
 
 // txDifferential runs n statements of the sequence of seed, in transactions, as

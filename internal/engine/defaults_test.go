@@ -3582,8 +3582,8 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 // What the run reaches with the default flags is in testdata/reached/TestDifferential_defaults, by the
 // length limit, as for [TestDifferential]: each kind at least a third as often as when the counts were
 // written, the excuses exactly, and the totals at least the numbers of the kinds, which are written by
-// hand. After a change of the generator, S4QL_RECOUNT=1 writes the counts again. With more -defaultseeds, the run checks the least numbers
-// alone. With -defaultseed, the run replays -defaultseeds seeds from that one, and checks no count.
+// hand. After a change of the generator, S4QL_RECOUNT=1 writes the counts again. With more
+// -defaultseeds, the run checks the least numbers alone. With -defaultseed, the run replays -defaultseeds seeds from that one, and checks no count.
 //
 // The generated workload of stmttest, which [TestDifferential] runs, writes defaults too, in
 // sequences beside every other statement, but of a few nodes each, of literals that its rules
