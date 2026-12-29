@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"encoding/json/v2"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,6 +39,11 @@ func SaveRuns[M ~map[string]int](t testing.TB, shard testshard.Shard, share []*P
 	if dir == "" || t.Failed() {
 		return
 	}
+	for _, name := range []string{"test.run", "test.skip"} {
+		if f := flag.Lookup(name); f != nil && strings.Contains(f.Value.String(), "/") {
+			t.Fatalf("%v: -%v %v may leave a sequence out, so this is not what the shard reaches", SaveVariable, name, f.Value)
+		}
+	}
 	s := shardRuns{Test: t.Name(), Shard: shard.String(), Runs: map[string]map[string]int{}}
 	for _, p := range share {
 		s.Profiles = append(s.Profiles, p.Name)
@@ -66,6 +72,9 @@ func MergedRuns(t testing.TB) (map[string]map[string]int, bool) {
 	dir := os.Getenv(MergeVariable)
 	if dir == "" {
 		return nil, false
+	}
+	if shard := os.Getenv("S4QL_TEST_SHARD"); shard != "" {
+		t.Fatalf("%v: the shard %v would check its own profiles alone: unset S4QL_TEST_SHARD", MergeVariable, shard)
 	}
 	runs, err := mergeRuns(dir, t.Name())
 	if err != nil {

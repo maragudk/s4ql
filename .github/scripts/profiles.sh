@@ -335,6 +335,7 @@ shards() {
 			for (cell in n) total += sum[cell] + (cell != "" ? sum[cell] / n[cell] : 0)
 			shards = int(total / 2700); if (shards < total / 2700) shards++
 			if (shards > 150) shards = 150
+			if (shards < 1) shards = 1
 			print (shards < bugs ? shards : bugs) + 0
 		}' - "$tmp/run"
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -179,7 +180,7 @@ func (j job) declared(root string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range regexp.MustCompile(`(?m)^func ((?:Test|Fuzz)\w*)\(\w+ \*testing\.[TF]\)`).FindAllStringSubmatch(string(text), -1) {
+		for _, m := range regexp.MustCompile(`(?m)^func ((?:Test|Fuzz)[\pL\pN_]*)\([\pL\pN_]+ \*testing\.[TF]\)`).FindAllStringSubmatch(string(text), -1) {
 			names = append(names, m[1])
 		}
 	}
@@ -276,7 +277,7 @@ func (j job) list() (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	names := regexp.MustCompile(`(?m)^(Test|Fuzz|Example)\w*$`).FindAllString(out, -1)
+	names := regexp.MustCompile(`(?m)^(Test|Fuzz|Example)[\pL\pN_]*$`).FindAllString(out, -1)
 	if len(names) == 0 {
 		return "", nil, fmt.Errorf("the package %v has no tests", path)
 	}
@@ -319,7 +320,7 @@ func (j job) test(p part, path string, w io.Writer) error {
 		return fmt.Errorf("go test of %v ran no test", p.what)
 	}
 	_, _ = fmt.Fprintf(w, "%v%v, %v\n", timesOf, path, j.kind)
-	for _, t := range r.times.long(j.split) {
+	for _, t := range r.times.long(j.split, wholes(r.elapsed, j.cores())) {
 		_, _ = fmt.Fprintf(w, "--- PASS: %v (%.2fs)\n", t.name, t.seconds)
 	}
 	if took := time.Duration(r.seconds * float64(time.Second)); took > j.limit/2 {
@@ -384,19 +385,54 @@ type testTime struct {
 	seconds float64
 }
 
-// long gives the subtests of the tests of split, and the other tests of a second and more, the longest
-// first.
-func (t times) long(split []string) []testTime {
+// long gives the subtests of the tests of split, and the other tests, of which each took what whole says, if that is a
+// second and more, the longest first.
+func (t times) long(split []string, whole map[string]float64) []testTime {
 	var all []testTime
 	for name, of := range t {
 		test, _, sub := strings.Cut(name, "/")
-		if splits := slices.Contains(split, test); sub != splits || !sub && of.seconds() < 1 || of.group {
+		seconds := of.seconds()
+		if !sub {
+			seconds = whole[name]
+		}
+		if splits := slices.Contains(split, test); sub != splits || !sub && seconds < 1 || of.group {
 			continue
 		}
-		all = append(all, testTime{name, of.seconds()})
+		all = append(all, testTime{name, seconds})
 	}
 	slices.SortFunc(all, func(a, b testTime) int {
 		return cmp.Or(cmp.Compare(b.seconds, a.seconds), cmp.Compare(a.name, b.name))
 	})
 	return all
+}
+
+// wholes gives what each test takes that runs whole, from the times of the tests and subtests of a run by their names. The time
+// that go test gives for a test leaves out the one in which it waits for parallel subtests, so a test takes at least what its
+// subtests take together on that many cores.
+func wholes(elapsed map[string]float64, cores float64) map[string]float64 {
+	whole, subtests := map[string]float64{}, map[string]float64{}
+	names := slices.Collect(maps.Keys(elapsed))
+	// A subtest comes before the test that it is of.
+	slices.SortFunc(names, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	for _, name := range names {
+		parent := name
+		for i := strings.LastIndex(parent, "/"); i != -1; i = strings.LastIndex(parent, "/") {
+			// The name of a subtest may have a slash of its own.
+			if parent = parent[:i]; hasKey(elapsed, parent) {
+				break
+			}
+		}
+		if parent != name {
+			subtests[parent] += max(elapsed[name], subtests[name])
+		}
+		if !strings.Contains(name, "/") {
+			whole[name] = max(elapsed[name], subtests[name]/cores)
+		}
+	}
+	return whole
+}
+
+func hasKey(m map[string]float64, key string) bool {
+	_, ok := m[key]
+	return ok
 }

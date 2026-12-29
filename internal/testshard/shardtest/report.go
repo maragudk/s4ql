@@ -19,6 +19,8 @@ type event struct {
 // reported is what a go test said.
 type reported struct {
 	times times
+	// elapsed is the time of each test that passed, by its name, as go test gives it.
+	elapsed map[string]float64
 	// passed reports whether the package passed, none whether it ran no test, and seconds is the time
 	// of the package.
 	passed, none bool
@@ -30,7 +32,7 @@ type reported struct {
 // What a test printed that had not ended when the run did is printed too. A line that is no event is
 // printed as it is.
 func report(r io.Reader, w io.Writer) (reported, error) {
-	result := reported{times: times{}}
+	result := reported{times: times{}, elapsed: map[string]float64{}}
 	// shuffle is the line with the seed of the order of the tests, which replays a failure that depends on it.
 	shuffle := ""
 	// open are the tests that have not ended, in the order of their first line, and printed what they printed.
@@ -74,6 +76,7 @@ func report(r io.Reader, w io.Writer) (reported, error) {
 			case e.Action == "pass", e.Action == "skip":
 				end(e.Test, false)
 				result.times.add(e.Test, e.Elapsed)
+				result.elapsed[e.Test] = e.Elapsed
 			case e.Action == "fail":
 				end(e.Test, true)
 			}

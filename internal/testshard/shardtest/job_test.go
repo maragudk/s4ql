@@ -36,6 +36,9 @@ func TestJobs(t *testing.T) {
 		t.Run(j.name+" should have a matrix of as many shards in the workflow", func(t *testing.T) {
 			_, text, ok := strings.Cut(string(workflow), "\n  "+j.name+":\n")
 			is.True(t, ok)
+			if next := regexp.MustCompile(`\n  [a-z0-9-]+:\n`).FindStringIndex(text); next != nil {
+				text = text[:next[0]]
+			}
 			m := regexp.MustCompile(`\n        shard: \[([0-9, ]+)\]\n`).FindStringSubmatch(text)
 			is.True(t, m != nil)
 			var want []string
@@ -132,6 +135,17 @@ func TestTimes(t *testing.T) {
 		} {
 			of.add(name, seconds)
 		}
-		is.Equal(t, "[{TestRuns/cte 12} {TestBugs/a 7} {TestWhole 7} {TestBugs/b 2}]", fmt.Sprint(of.long([]string{"TestBugs", "TestRuns"})))
+		is.Equal(t, "[{TestRuns/cte 12} {TestBugs/a 7} {TestWhole 7} {TestBugs/b 2}]", fmt.Sprint(of.long([]string{"TestBugs", "TestRuns"}, map[string]float64{"TestWhole": 7, "TestShort": 0.4})))
+	})
+}
+
+func TestWholes(t *testing.T) {
+	t.Run("should count the parallel subtests of a test on the cores, at any depth, and those in a row once", func(t *testing.T) {
+		is.Equal(t, "map[TestDeep:80 TestParallel:15 TestRow:9 TestSlash:5]", fmt.Sprint(wholes(map[string]float64{
+			"TestRow": 9, "TestRow/a": 4, "TestRow/b": 5,
+			"TestParallel": 0.1, "TestParallel/a": 30, "TestParallel/b": 30,
+			"TestDeep": 0.1, "TestDeep/sequences": 0.2, "TestDeep/sequences/a": 160, "TestDeep/sequences/b": 160,
+			"TestSlash": 1, "TestSlash/a/b": 20,
+		}, 4)))
 	})
 }

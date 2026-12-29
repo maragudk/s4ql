@@ -159,7 +159,7 @@ func (o observed) write(pkg string, costs testshard.Costs) int {
 		if strings.Contains(name, "/") && costs[name] == nil {
 			continue
 		}
-		if !strings.Contains(name, "/") && (sum < float64(len(seconds)) || costs.Shared(name)) {
+		if !strings.Contains(name, "/") && (sum < float64(len(seconds)) || costs.Shared(key[1], name)) {
 			continue
 		}
 		if costs[name] == nil {

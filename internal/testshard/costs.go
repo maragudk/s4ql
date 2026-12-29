@@ -115,10 +115,10 @@ func (c Costs) Of(kind string, names []string) []float64 {
 	return seconds
 }
 
-// Shared reports whether the costs have subtests of the test, which the shards share out.
-func (c Costs) Shared(test string) bool {
-	for name := range c {
-		if strings.HasPrefix(name, test+"/") {
+// Shared reports whether the costs have subtests of the test for runs of the kind, whose shards share them out.
+func (c Costs) Shared(kind, test string) bool {
+	for name, of := range c {
+		if _, ok := of[kind]; ok && strings.HasPrefix(name, test+"/") {
 			return true
 		}
 	}

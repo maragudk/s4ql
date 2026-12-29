@@ -45,8 +45,9 @@ func TestMergedRuns(t *testing.T) {
 		}
 		return dir
 	}
-	merge := func(t *testing.T, dir string) (runs map[string]map[string]int, message string) {
+	merge := func(t *testing.T, dir, shard string) (runs map[string]map[string]int, message string) {
 		t.Helper()
+		t.Setenv("S4QL_TEST_SHARD", shard)
 		t.Setenv(stmttest.MergeVariable, dir)
 		f := &fatal{TB: t}
 		defer func() {
@@ -61,13 +62,18 @@ func TestMergedRuns(t *testing.T) {
 	}
 
 	t.Run("should give what the shards reached together", func(t *testing.T) {
-		runs, message := merge(t, save(t, 3))
+		runs, message := merge(t, save(t, 3), "")
 		is.Equal(t, "", message)
 		is.Equal(t, 2*len(stmttest.Profiles), len(runs))
 		for k, p := range stmttest.Profiles {
 			is.Equal(t, 1, runs[p.Name]["insert ok"])
 			is.Equal(t, k, runs["hammer/"+p.Name]["insert ok"])
 		}
+	})
+
+	t.Run("should fail in a shard, which would check its own profiles alone", func(t *testing.T) {
+		_, message := merge(t, save(t, 3), "1/3")
+		is.True(t, message != "")
 	})
 
 	t.Run("should give nothing without the variable", func(t *testing.T) {
@@ -108,7 +114,7 @@ func TestMergedRuns(t *testing.T) {
 		t.Run("should fail if "+name, func(t *testing.T) {
 			dir := save(t, 3)
 			change(t, dir)
-			_, message := merge(t, dir)
+			_, message := merge(t, dir, "")
 			is.True(t, message != "")
 		})
 	}
