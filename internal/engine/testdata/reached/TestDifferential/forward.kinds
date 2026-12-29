@@ -1,11 +1,11 @@
 # What the profile forward must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Answers that depend on the order of the rows, of the profile forward, and zeros of both signs in all profiles: a
 # third of what they reach.
 55	reached: forward: LIMIT that cuts a compound
 30	reached: forward: UNION ALL and UNION as a body
 114	reached: forward: UNION ALL as a body
-55	reached: forward: UNION ALL as a statement
 117	reached: forward: UNION as a body
 54	reached: forward: UNION as a statement
 9	reached: forward: a merged body under DISTINCT
@@ -19,7 +19,6 @@
 21	reached: forward: a streamed body under ORDER BY and LIMIT
 194	reached: forward: a streamed body under an aggregate
 25	reached: forward: a zero of the sign that SQLite gives on another path
-1	reached: forward: answer that another order changes: DISTINCT over a UNION
 3	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
 3	reached: forward: answer that another order changes: GROUP BY over a UNION
@@ -31,13 +30,12 @@
 8	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 7	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 5	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
-33	reached: forward: answer that another order changes: a window function over a UNION ALL
+9	reached: forward: answer that another order changes: a window function over a UNION ALL
 3	reached: forward: answer that another order changes: an aggregate over a UNION
 # Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 7 before.
 1	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
 2	reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
 12	reached: forward: answer that another order changes: no clause over a UNION
-18	reached: forward: answer that another order changes: no clause over a UNION ALL
 60	reached: forward: arm with DISTINCT
 61	reached: forward: arm with GROUP BY
 36	reached: forward: arm with a body
@@ -53,7 +51,6 @@
 384	reached: forward: body streamed
 312	reached: forward: compound of 2 arms
 59	reached: forward: compound of 3 arms
-54	reached: forward: compound whose rows can come in several orders
 25	reached: forward: compound with ORDER BY
 55	reached: forward: compound with ORDER BY and LIMIT
 290	reached: forward: compound with no ORDER BY
@@ -64,7 +61,6 @@
 70	reached: forward: duplicates that a UNION drops: none
 5	reached: forward: duplicates that a UNION drops: within an arm
 52	reached: forward: duplicates that a UNION drops: within an arm and across arms
-2	reached: forward: duplicates that a UNION drops: within an arm, with NULL
 18	reached: forward: error in a compound: 1/1: integer overflow
 11	reached: forward: error in a compound: s4ql: division by zero
 15	reached: forward: error in a compound: s4ql: real result that is not finite
@@ -83,7 +79,6 @@
 3	reached: forward: join of three tables or more in bodies of both kinds
 25	reached: forward: row that a correlated subquery leaves out
 2	reached: forward: rows before an error
-4	reached: forward: rows before the error of a compound
 33	reached: forward: scalar subquery in WHERE
 63	reached: forward: scalar subquery in the select list
 111	reached: forward: select of one table
@@ -108,7 +103,6 @@
 96	reached: forward: subquery with an aggregate
 26	reached: forward: zeros of both signs that a UNION merges: across arms
 32	reached: forward: zeros of both signs that a UNION merges: within an arm
-1	reached: forward: arm with no table
 6	reached: forward: bodies of both kinds under GROUP BY and LIMIT
 1	reached: forward: compound in an arm of another
 4	reached: forward: condition over a merged body: primary key

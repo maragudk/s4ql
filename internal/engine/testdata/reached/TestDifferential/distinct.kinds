@@ -1,4 +1,5 @@
 # What the profile distinct must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # SELECT DISTINCT, of the profile distinct: a third of what it reaches.
 30	reached: distinct: DISTINCT in EXISTS
@@ -21,7 +22,5 @@
 13	reached: distinct: row of a left join without a match equal to one with a match
 7	reached: distinct: rows before the error of a DISTINCT
 44	reached: distinct: scalar subquery with one row by its DISTINCT alone
-5	reached: distinct: ties backward
-3	reached: distinct: ties forward
 
 8	reached: distinct: a zero of the sign that SQLite gives on another path

@@ -1,4 +1,5 @@
 # What the profile bodyjoins must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Common table expressions and subqueries in FROM as tables of a join, of the profile bodyjoins: a third of what it reaches.
 6	reached: bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
@@ -7,7 +8,6 @@
 13	reached: bodyjoins: follows a refusal: join a body by a constant
 13	reached: bodyjoins: follows a refusal: name the subquery and join it by a constant
 12	reached: bodyjoins: follows a refusal: number the rows by the keys of both
-13	reached: bodyjoins: follows a refusal: order by the groups of the body too
 12	reached: bodyjoins: follows a refusal: show the key of the body and order by it
 9	reached: bodyjoins: follows a refusal: swap the tables of a RIGHT join
 13	reached: bodyjoins: follows a refusal: write a body of one row last, with ON
@@ -63,7 +63,6 @@
 13	reached: bodyjoins: refused: join a body by a constant
 13	reached: bodyjoins: refused: name the subquery and join it by a constant
 12	reached: bodyjoins: refused: number the rows by the keys of both
-13	reached: bodyjoins: refused: order by the groups of the body too
 13	reached: bodyjoins: refused: show the key of the body and order by it
 9	reached: bodyjoins: refused: swap the tables of a RIGHT join
 13	reached: bodyjoins: refused: write a body of one row last, with ON
