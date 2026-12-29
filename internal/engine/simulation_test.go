@@ -7926,7 +7926,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// longBeforeSum is of a sum that overflows over the rows that WHERE takes, and of a text that is too long on a row
 	// that an earlier condition leaves out.
 	const longBeforeSum = ": the engine gives 18/18: string or blob too big () and SQLite 1/1: integer overflow" + noDifference
-	// longRead is of a read whose text is too long on a row of the engine, and on none of SQLite's.
+	// longRead is of a statement that reads a row whose text is too long, which none of SQLite's rows shows.
 	const longRead = `: the engine gives "18/18: string or blob too big"` + invented
 	// operatorJSON is what the text of a select shows of a -> or ->> with another value or error, whichever it is: rows
 	// that SQLite does not have, before an error or without one, an error of the engine or of the text alone, or one
@@ -9386,7 +9386,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	anOrder, bothKinds := regexp.MustCompile(`(?i)\b(sum|avg|total)\([^)]* order by `), regexp.MustCompile(`\(case when `)
 	inAnOrder := map[string]*regexp.Regexp{overflowsAlone: anOrder, overflowsBeside: anOrder}
 	ofBoth := map[string]*regexp.Regexp{overflowsAlone: bothKinds, overflowsBeside: bothKinds}
-	// laterLong is of a statement that makes a text in a condition after its first.
+	// laterLong is of a statement that makes a text after an AND of its WHERE.
 	laterLong := regexp.MustCompile(` where [^"]* and [^"]*\|\|`)
 	// causes are the violations of a bug that others give too, by the text that is among its finds, with what the statement
 	// must hold for the bug to cause it.
@@ -9399,11 +9399,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"spoolFirstTerm": {"rows limited before ranking": regexp.MustCompile(` order by [^,]+, `)},
 		// A key to the columns whose UNIQUE is lost.
 		"renamedUniqueLost": {"that are not unique together (at offset ": regexp.MustCompile(` references p \(u\).* and the rule of foreign keys gives ""`)},
-		// The long text stands behind another condition.
+		// The long text stands after another condition.
 		"conditionsTurned": {longBeforeSum: laterLong},
 		"conditionsAll":    {longBeforeSum: laterLong},
-		// A read of the transaction that kept the rows, which SQLite answers.
-		"keepTooBig": {longRead: regexp.MustCompile(`, of the transaction \d+ \(write\).*; SQLite gives columns "`)},
+		// A select in a write transaction, which can hold the rows of the failed write, that makes a text and that
+		// SQLite answers without the length limit.
+		"keepTooBig": {longRead: regexp.MustCompile(`"select .*\|\|.*, of the transaction \d+ \(write\).*; SQLite gives columns "`)},
 		// The refusal at another offset, and not a select that runs.
 		"refusalShifted": {`"), and the rule is "SELECT `: regexp.MustCompile(`the engine gives not supported \("`)},
 		// The rows of a transaction that wrote the time.
