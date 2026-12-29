@@ -2846,8 +2846,6 @@ type compoundBugs struct {
 	unionLastNames bool
 	// unionTurned reads the arms from the last to the first.
 	unionTurned bool
-	// unionReadAhead reads every arm to its end before the first row of the first is given.
-	unionReadAhead bool
 	// unionErrorLost ends a compound, with success, at an error of an arm after the first.
 	unionErrorLost bool
 	// unionLimitPerArm takes the rows that the LIMIT says from each arm, and gives them all.
@@ -3100,8 +3098,6 @@ type joinedBugs struct {
 	joinedNullsMatch bool
 	// joinedLazy computes a held body when the join looks up the first row in it.
 	joinedLazy bool
-	// joinedTurned gives the rows that a lookup finds in a held body from the last to the first.
-	joinedTurned bool
 	// joinedUncharged charges the rows of a held body to no budget of the statement.
 	joinedUncharged bool
 }
@@ -3196,7 +3192,7 @@ func (h *heldBody) again(ctx context.Context) error {
 
 // planted reports whether [heldBody.misfound] gives the rows of the body.
 func (h *heldBody) planted() bool {
-	return h.how.bugs.joinedNullsMatch || h.how.bugs.joinedTurned || h.how.bugs.joinedWindowLate && h.number >= 0
+	return h.how.bugs.joinedNullsMatch || h.how.bugs.joinedWindowLate && h.number >= 0
 }
 
 // equalNulls puts one value of their type for the two NULLs of each equality of the lookup in row, whose first width columns are those before
@@ -3257,9 +3253,6 @@ func (h *heldBody) misfound(ctx context.Context, s *scan) iter.Seq2[[]*s4qlpb.Va
 				}
 			}
 			rows = append(rows, row)
-		}
-		if bugs.joinedTurned {
-			slices.Reverse(rows)
 		}
 		for _, row := range rows {
 			if !yield(row, nil) {
@@ -3326,7 +3319,6 @@ func (p *plantedArms) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 			slices.Reverse(order)
 		}
 		seen := map[string]bool{}
-		var ahead [][]*s4qlpb.Value
 		for i, arm := range order {
 			if p.bugs.unionWithinArms {
 				clear(seen)
@@ -3354,8 +3346,6 @@ func (p *plantedArms) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 				switch {
 				case p.by != nil && i == 0:
 					held = append(held, slices.Clone(row))
-				case p.bugs.unionReadAhead:
-					ahead = append(ahead, slices.Clone(row))
 				default:
 					if !yield(row, nil) {
 						return
@@ -3367,11 +3357,6 @@ func (p *plantedArms) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 				if !yield(row, nil) {
 					return
 				}
-			}
-		}
-		for _, row := range ahead {
-			if !yield(row, nil) {
-				return
 			}
 		}
 	}

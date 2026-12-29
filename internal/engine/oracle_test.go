@@ -108,14 +108,8 @@ func TestPair_rowsBeforeError(t *testing.T) {
 	} {
 		t.Run("should refuse a row before the error that SQLite does not have for "+test.src, func(t *testing.T) {
 			c := stmttest.Call{Src: test.src, Args: test.args, Query: true}
-			// A run that reads backward meets the error first, and each run draws a direction of its own.
 			p := newInventedPair(t)
-			for range 64 {
-				is.Equal(t, "", p.step(c))
-				if len(p.last.before) > 0 {
-					break
-				}
-			}
+			is.Equal(t, "", p.step(c))
 			is.EqualSlice(t, []string{"1"}, p.last.before)
 			for _, before := range [][]string{{"2"}, {"1", "1"}} {
 				p := newInventedPair(t)

@@ -265,9 +265,9 @@ type Query struct {
 // Left is set on the inner scan of a left join, and On then holds the conditions
 // of its ON, which decide which rows match. ON of an inner join filters as WHERE
 // does, so its conditions are in the [Filter] above, after those of WHERE.
-// Each scan reads its table forward or backward in the order of its primary key, or of the
+// Each scan reads its table in the order of its primary key, or of the
 // index that the engine reads it by for the conditions of a [Filter] and the columns of an [Order]
-// above it.
+// above it, and backward where that delivers the [Order].
 type Scan struct {
 	Table, Alias stmt.Name
 	Qualified    bool

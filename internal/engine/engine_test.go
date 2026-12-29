@@ -53,9 +53,9 @@ func manyColumns(n int) string {
 	return strings.Join(cs, ", ")
 }
 
-// forward is the options of an engine whose queries all read forward, which is the order of the key
-// for a query that reads by the primary key: for a test that writes its rows out by hand in that
-// order, since the engine otherwise draws for each query whether it reads forward or backward.
+// forward is the options of an engine whose reads and rows of RETURNING are all forward, which is the order of the key
+// for a statement that reads by the primary key: for a test that writes its rows out by hand in that
+// order, since the engine otherwise draws the order of the rows of each RETURNING.
 func forward() engine.Options {
 	var options engine.Options
 	options.Path(engine.Path{Forward: true})

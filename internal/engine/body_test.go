@@ -918,7 +918,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 // pathAnswers gives SQLite's answers for the select s with the text src when it reads the tables by another path than
 // the ones that its planner chose: each table, also that of a subquery, by its primary key or by one of its indexes,
 // every pair of them, the loops of the joins in the order of the text or in its own, and, if one has an index, what no path orders in
-// either direction. The orders of the engine's rows are among these. Each comes with its text, which gives that answer
+// either direction. The order of the engine's rows is among these. Each comes with its text, which gives that answer
 // until the next one.
 func pathAnswers(t testing.TB, o *oracle, src string, args []any, s *stmt.Select) iter.Seq2[string, answer] {
 	t.Helper()

@@ -1089,8 +1089,7 @@ func (o *oracle) columnNames(t testing.TB, src string) string {
 // listedExec judges the answer a of the instance i to the call c, through [engine.Conn.Exec], of a
 // select, flat, without subqueries, with the arguments args, which reads every row that it gives and
 // reports no access: as [pair.listedRows] does with the access of the same call through
-// [engine.Conn.Query] on i, which changes nothing, read forward or backward, either of which i may
-// draw for each call, or, where the access delivers an ORDER BY, in its one direction.
+// [engine.Conn.Query] on i, which changes nothing.
 //
 // An instance without a connection, which cannot run the call again, takes the model's access in place of the query's, where its engine reads by the rules' path; where
 // it forces another, an evaluation error must be one that SQLite's rows show, and a success is taken.
