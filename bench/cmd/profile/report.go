@@ -198,6 +198,9 @@ func readMeasured(dir, workload string) (*measured, error) {
 		if err := json.Unmarshal(text, f); err != nil {
 			return nil, fmt.Errorf("%v.json: %w", path, err)
 		}
+		if g := m.any(); g != nil && (g.Result.Commit != f.Result.Commit || g.Result.Scale != f.Result.Scale || g.Result.Seed != f.Result.Seed || g.Result.Go != f.Result.Go) {
+			return nil, fmt.Errorf("%v.json is of another commit, scale, seed, or version of Go than the other profiles of %v beside it", path, workload)
+		}
 		m.facts[kind] = f
 		if kind == kindWait {
 			continue
@@ -262,6 +265,19 @@ func systemOf(f *facts) string {
 	return "linux"
 }
 
+// median of the values, which is what the suite gives for the ratios of the repetitions.
+func median(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sorted := slices.Sorted(slices.Values(values))
+	middle := len(sorted) / 2
+	if len(sorted)%2 == 1 {
+		return sorted[middle]
+	}
+	return (sorted[middle-1] + sorted[middle]) / 2
+}
+
 func mean(values []float64) float64 {
 	if len(values) == 0 {
 		return 0
@@ -320,7 +336,7 @@ func (m *measured) write(w io.Writer, workload string) error {
 		results = c.Result.Workloads[0].Results
 		for _, r := range results {
 			ops = append(ops, r.Name)
-			counts[r.Name] = r.Count * c.Result.Repetitions
+			counts[r.Name] = r.Samples
 		}
 		if err := m.writeCPU(w, workload, c, results, counts); err != nil {
 			return err
@@ -355,9 +371,26 @@ func (m *measured) write(w io.Writer, workload string) error {
 func micro(ns float64) float64 { return ns / 1000 }
 
 func (m *measured) writeCPU(w io.Writer, workload string, f *facts, results []bench.OperationResult, counts map[string]int) error {
-	_, _ = fmt.Fprintf(w, "CPU, at %v samples for each second of CPU time, over %v repetitions; frames of C: %v.\nWall and CPU time are means for one operation, without the requests to the store and what their client used.\n\n", f.Rate, f.Result.Repetitions, f.FramesOfC)
+	_, _ = fmt.Fprintf(w, "CPU, at %v samples for each second of CPU time, over %v repetitions without their warm-up; frames of C: %v.\n", f.Rate, f.Result.Repetitions, f.FramesOfC)
+	_, _ = fmt.Fprint(w, "Wall and CPU time are means for one operation, without the requests to the store and what the goroutines of the operation used for them, which is the store CPU.\n",
+		"process: the CPU time that the system counted for the whole process meanwhile, also for the fake store, the collector in the background, and threads that looked for work, which no sample gives to an operation.\n\n")
+	sampled := int64(0)
+	for _, u := range m.cpu {
+		sampled += u.value
+	}
+	process := map[opKey]string{}
+	for _, c := range f.CPU {
+		process[c.Key] = fmt.Sprintf("%.1f", micro(float64(c.Time)/float64(c.Runs)))
+	}
+	// An operation without a sample used little, and not nothing.
+	cpu := func(value int64, u *use, n float64) string {
+		if u.samples == 0 {
+			return "-"
+		}
+		return fmt.Sprintf("%.1f", micro(float64(value)/n))
+	}
 	err := table(w, func(w io.Writer) {
-		_, _ = fmt.Fprint(w, "operation\tx SQLite\ts4ql wall µs\tCPU µs\tstore CPU µs\tsamples\tSQLite wall µs\tCPU µs\tsamples\t\n")
+		_, _ = fmt.Fprint(w, "operation\tx SQLite\ts4ql wall µs\tCPU µs\tstore CPU µs\tprocess µs\tsamples\tSQLite wall µs\tCPU µs\tprocess µs\tsamples\t\n")
 		for _, r := range results {
 			if r.S4QL == nil || r.SQLite == nil {
 				continue
@@ -367,9 +400,9 @@ func (m *measured) writeCPU(w io.Writer, workload string, f *facts, results []be
 			if a == nil || b == nil {
 				a, b = cmp.Or(a, newUse()), cmp.Or(b, newUse())
 			}
-			_, _ = fmt.Fprintf(w, "%v\t%.1f\t%.1f\t%.1f\t%.1f\t%v\t%.1f\t%.1f\t%v\t\n", r.Name, mean(r.Ratio),
-				micro(mean(r.S4QL.Mean)), micro(float64(a.without(groupStore))/n), micro(float64(a.groups[groupStore])/n), a.samples,
-				micro(mean(r.SQLite.Mean)), micro(float64(b.value)/n), b.samples)
+			_, _ = fmt.Fprintf(w, "%v\t%.1f\t%.1f\t%v\t%v\t%v\t%v\t%.1f\t%v\t%v\t%v\t\n", r.Name, median(r.Ratio),
+				micro(mean(r.S4QL.Mean)), cpu(a.without(groupStore), a, n), cpu(a.groups[groupStore], a, n), process[opKey{engines[0], workload + "/" + r.Name}], a.samples,
+				micro(mean(r.SQLite.Mean)), cpu(b.value, b, n), process[opKey{engines[1], workload + "/" + r.Name}], b.samples)
 		}
 	})
 	if err != nil {
@@ -406,15 +439,22 @@ func (m *measured) writeCPU(w io.Writer, workload string, f *facts, results []be
 			return err
 		}
 	}
+	_, _ = fmt.Fprintf(w, "All samples together are %v %% of the %.2f s of CPU time that the system counted.\n", share(sampled, int64(f.Whole)), time.Duration(f.Whole).Seconds())
 	if u := m.cpu[opKey{}]; u != nil {
-		_, _ = fmt.Fprintf(w, "Outside the operations, %.2f s of CPU time: the load, the pass that counts, the comparison of the answers, the fake store, and the collector in the background, which was %.2f s.\n\n",
-			time.Duration(u.value).Seconds(), time.Duration(u.groups[groupCollector]).Seconds())
+		_, _ = fmt.Fprintf(w, "Outside the operations, %.2f s: the copies of the databases, the warm-up, the comparison of the answers, the fake store, and what belongs to no goroutine of an operation. By what ran, in s:\n\n", time.Duration(u.value).Seconds())
+		return table(w, func(w io.Writer) {
+			for _, g := range groups {
+				if v := u.groups[g.name]; v > 0 {
+					_, _ = fmt.Fprintf(w, "%v\t%.2f\t\n", g.name, time.Duration(v).Seconds())
+				}
+			}
+		})
 	}
 	return nil
 }
 
 func writeWaits(w io.Writer, f *facts) error {
-	_, _ = fmt.Fprint(w, "Where the wall time of an operation goes, in µs, from an execution trace. The trace adds to every call of C, so take shares from it.\n",
+	_, _ = fmt.Fprint(w, "Where the wall time of an operation goes, in µs, from an execution trace. The trace adds to every call of C and to every hand-over, in go and in C, so all is longer than the wall time above, and the shares are rough.\n",
 		"go: a goroutine of the operation ran Go. C: none did, and one was in C or the kernel. ready: one could run and none did. idle: all waited.\n",
 		"files: the time in C that was in calls to the file system, and of it fsync. wakes: how often a goroutine of the operation was woken.\n\n")
 	return table(w, func(w io.Writer) {
@@ -446,7 +486,7 @@ func writeWaits(w io.Writer, f *facts) error {
 }
 
 func (m *measured) writeAllocs(w io.Writer, workload string, f *facts, ops []string) error {
-	_, _ = fmt.Fprintf(w, "Allocations in Go for one operation, each counted, over %v runs of the operation alone. The suite's own and those of the store and its client are left out of the totals. What SQLite allocates in C is not in here.\n\n", f.Alone)
+	_, _ = fmt.Fprintf(w, "Allocations in Go for one operation, each counted, over %v runs of the operation alone. The suite's own and those of the store and its client are left out of the totals. What SQLite allocates in C is not in here. Go puts objects without pointers of less than 16 bytes together, and a block of them counts once.\n\n", f.Alone)
 	return table(w, func(w io.Writer) {
 		_, _ = fmt.Fprint(w, "operation\ts4ql objects\tbytes\tSQLite objects\tbytes\t")
 		shown := []string{groupEngine, groupStmt, groupCore, groupBinding, groupOtherS4QL, groupDriver, groupOther, groupHarness, groupStore}

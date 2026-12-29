@@ -56,7 +56,7 @@ var groups = []struct{ name, holds string }{
 	{groupBinding, "s4ql's internal/sqlite in Go"},
 	{groupOtherS4QL, "the other packages of s4ql"},
 	{groupDriver, "database/sql, and the driver: s4ql's own package, or mattn's in Go"},
-	{groupCollector, "Go's garbage collector: marking, assists, sweeping, write barriers"},
+	{groupCollector, "Go's garbage collector: assists, sweeping, write barriers, and outside the operations its marking"},
 	{groupAllocate, "Go's allocator"},
 	{groupSchedule, "Go's scheduler, with channels, locks, and timers"},
 	{groupCrossing, "the way of a call from Go into C and back"},
@@ -97,8 +97,11 @@ func isStore(f frame) bool {
 	return !f.c && (within(pkg, module+"/internal/store", "github.com/aws", "net/http") || strings.HasPrefix(f.function, "net/http."))
 }
 
-func isRuntime(pkg string) bool {
-	return within(pkg, "runtime", "internal/runtime", "internal/abi", "internal/bytealg", "internal/cpu") && !within(pkg, "runtime/pprof", "runtime/trace")
+// isRuntime says whether the function of Go is one of the runtime. One without a package is: those are
+// local to its assembly, such as cmpbody, which compares texts, and gcWriteBarrier.
+func isRuntime(function string) bool {
+	pkg := packageOf(function)
+	return !strings.Contains(function, ".") || within(pkg, "runtime", "internal/runtime", "internal/abi", "internal/bytealg", "internal/cpu") && !within(pkg, "runtime/pprof", "runtime/trace")
 }
 
 // owner is the group of the first frame that belongs to code with an owner, so that the standard
@@ -133,7 +136,7 @@ func owner(frames []frame) string {
 
 // The functions of the runtime that say what a sample was for, wherever in its stack they are.
 var (
-	collecting = []string{"runtime.gcBgMarkWorker", "runtime.gcAssistAlloc", "runtime.gcStart", "runtime.gcMarkDone", "runtime.gcMarkTermination", "runtime.bgsweep", "runtime.bgscavenge", "runtime.deductSweepCredit", "runtime.wbBufFlush", "runtime.(*mspan).sweep", "runtime.(*sweepLocked).sweep", "runtime.gcWriteBarrier", "runtime.GC"}
+	collecting = []string{"runtime.gcBgMarkWorker", "runtime.gcAssistAlloc", "runtime.gcDrain", "runtime.gcStart", "runtime.gcMarkDone", "runtime.gcMarkTermination", "runtime.bgsweep", "runtime.bgscavenge", "runtime.deductSweepCredit", "runtime.wbBufFlush", "runtime.(*mspan).sweep", "runtime.(*sweepLocked).sweep", "runtime.gcWriteBarrier", "gcWriteBarrier", "runtime.GC"}
 	allocating = []string{"runtime.mallocgc", "runtime.newobject", "runtime.growslice", "runtime.makeslice", "runtime.(*mcache).refill"}
 	crossing   = []string{"runtime.cgocall", "runtime.cgocallbackg", "runtime.asmcgocall", "runtime.entersyscall", "runtime.exitsyscall", "runtime.cgoCheckPointer", "runtime.cgoCheckArg", "runtime.reentersyscall", "runtime.cgoCheckResult"}
 	scheduling = []string{
@@ -152,7 +155,7 @@ func isAny(f frame, names []string) bool {
 
 // onRuntime gives the frames of the runtime at the top of the stack, above the first other one.
 func onRuntime(frames []frame) []frame {
-	i := slices.IndexFunc(frames, func(f frame) bool { return f.function != kernelFrame && (f.c || !isRuntime(packageOf(f.function))) })
+	i := slices.IndexFunc(frames, func(f frame) bool { return f.function != kernelFrame && (f.c || !isRuntime(f.function)) })
 	if i < 0 {
 		return frames
 	}
@@ -180,7 +183,7 @@ func groupOf(frames []frame) string {
 		}
 		return groupCrossing
 	}
-	if !isRuntime(packageOf(leaf.function)) {
+	if !isRuntime(leaf.function) {
 		return owner(frames)
 	}
 	top := onRuntime(frames)
@@ -205,7 +208,7 @@ func isSQLite(function string) bool {
 // siteOf an allocation: the function that allocated, and with it the first function of an owner, if
 // the one that allocated is of the standard library or another module.
 func siteOf(frames []frame) string {
-	i := slices.IndexFunc(frames, func(f frame) bool { return !isRuntime(packageOf(f.function)) })
+	i := slices.IndexFunc(frames, func(f frame) bool { return !isRuntime(f.function) })
 	if i < 0 {
 		return "runtime"
 	}

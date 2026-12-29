@@ -38,7 +38,7 @@ cd bench && go run ./cmd/bench run -scale small -workloads ranges,aggregates -dr
 | `-out` | Where the result goes. The default is `results`. |
 | `-max-load` | The load average above which the run warns. The default is 1.5. |
 | `-dry-run` | Print the result and write no file, also with uncommitted changes. |
-| `-profile` | With `-dry-run`, write `cpu.pprof` and `allocs.pprof` of the run into this directory; the samples of the CPU have the labels `engine` and `operation`. The allocations slow the run, so take no times from it. On macOS, Go samples the CPU mostly where a call of C or of the system returns, so its shares are wrong there; `sample` of the system gives true ones. |
+| `-profile` | With `-dry-run`, write `cpu.pprof` and `allocs.pprof` of the run into this directory; the samples of the CPU have the labels `engine` and `operation`. The allocations slow the run, so take no times from it. On macOS, Go samples the CPU mostly where a call of C or of the system returns, so its shares are wrong there; use [`make bench-profile`](#profiles). |
 
 - **A result names the commit that it measured,** so a run refuses to start with uncommitted changes in the working tree, and writes nothing if the tree changed while it ran. Files in `bench/results` do not count as changes. To try a change before committing it, use `-dry-run`.
 - **A load average above `-max-load` at the start gives a warning,** and so does one above it by more than 2 at the end, since the run itself adds up to about that. The warning is on the terminal and at the top of the result. The run goes on, but do not compare its times. The build that `go run` does first can itself raise the load average: build with `go build ./...`, wait a minute or two, and then run.
@@ -96,6 +96,46 @@ The second table has the counts of s4ql's work, on average for one operation, an
 The counts are the same in every run of a commit with the same flags, but for `commit B` and `store B`. These vary by about a byte for each commit, because what a commit writes holds its time, and some times are longer than others.
 
 The `.json` holds more: the machine, the versions of Go and SQLite, the seed, the load average at the start and at the end, the mean and the ratio of each repetition, the store's `p99`, and the counts as totals. For each workload, `work` is a digest of its schema, its operations, their arguments, and every answer. Its times are in nanoseconds.
+
+## Profiles
+
+`make bench-profile` runs the workloads under Go's profilers in a Linux container, with Docker, and says where the CPU time, the allocations, and the waits of each operation go, on s4ql and on SQLite. Go's CPU profiler works better on Linux than on macOS, and Linux is where s4ql runs in production. From the root of the repository:
+
+```sh
+make bench-profile                                                      # every workload at the scale medium
+make bench-profile PROFILESCALE=small PROFILEWORKLOADS=ranges,cloakroom PROFILEFLAGS='-repetitions 3'
+```
+
+| Variable | What it sets |
+| --- | --- |
+| `PROFILESCALE` | The scale, as `-scale` of the suite. The default is `medium`. |
+| `PROFILEWORKLOADS` | The workloads, separated by commas. The default is all. |
+| `PROFILEFLAGS` | Flags of the command [`cmd/profile`](cmd/profile/main.go), such as `-repetitions`, `-operations`, `-rate`, and `-kinds cpu`. |
+| `PROFILEOUT` | The directory for the results. The default is `s4ql-profile` in the directory for temporary files. |
+| `PROFILECORES`, `PROFILEMEMORY` | In the environment: the cores of the container, `0-3` by default, and its memory, `4g`. |
+
+It prints the load average of the machine, not that of the container, and warns above 1.5 as the suite does. The shares of CPU time and the allocations of a run under load can still be used, and its times cannot.
+
+For each workload, three kinds of profile are taken, each in a process of its own so that none adds to another:
+
+- **`cpu`** is Go's CPU profile of the repetitions, at 500 samples for each second of CPU time, with the labels `engine` and `operation`, and both in `run`. The frames of SQLite's C are in it, between those of Go: `cmd/profile` gives Go a function that walks the frame pointers of C ([native_linux.go](cmd/profile/native_linux.go)), and SQLite is built with them, with the optimisation of a usual build. A sample that was taken in a call of the system has the frame `[kernel]` below it. What the kernel does there it does not say; `perf` does, but it has neither the labels nor the frames of Go above those of C.
+- **`wait`** is an execution trace of 2,000 operations. From it comes how much of the wall time of an operation some goroutine of it ran Go, was in C, could have run, or waited. The calls of C to the file system are counted and timed on the way.
+- **`allocs`** counts every allocation in Go of 200 runs of each operation by itself.
+
+The results are a `.pprof` for `cpu` and for `allocs`, a `.trace`, a `.json` with the facts of each run, and one summary for each workload, whose name has the date, the commit, and the scale. A summary kept for a note goes into `bench/results`; the other files stay out of the repository. To look further, such as at one operation:
+
+```sh
+go tool pprof -top -cum -tagfocus 'run=s4ql cloakroom/find' cloakroom-cpu.pprof
+go tool trace cloakroom-wait.trace
+```
+
+What to know when reading one:
+
+- **The databases are on the disk of Docker's virtual machine,** on a volume with the file system ext4, and not in a directory of macOS, whose files are many times slower from a container. A write of 4 KiB with an `fsync` takes about SYNCLINUX there and about SYNCMAC on the disk of the Mac, so the wall time of a write is not that of the suite on macOS. Each summary has the time that it measured.
+- **The store is a group of its own,** `store CPU`, and is in no share, as the suite leaves its requests out of its times.
+- **The collector in the background belongs to no operation,** since Go gives its goroutines no labels. A summary has its sum. What an operation pays itself, the assists and the sweeping, is in the group `collector`.
+- **The execution trace adds to every call of C,** about as much again as the call costs, so an operation takes longer in its table than under the suite.
+- **`go run ./cmd/profile run -out <directory>` in `bench` works on macOS too,** without the frames of C and the counts of the file calls.
 
 ## Comparing two results
 

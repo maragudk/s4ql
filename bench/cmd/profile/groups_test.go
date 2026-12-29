@@ -27,6 +27,8 @@ func TestGroupOf(t *testing.T) {
 		{"an allocation", []frame{g("runtime.nextFreeFast"), g("runtime.mallocgc"), g("runtime.newobject"), g("maragu.dev/s4ql/internal/engine.buildQuery")}, groupAllocate},
 		{"an assist in an allocation", []frame{g("runtime.scanobject"), g("runtime.gcAssistAlloc1"), g("runtime.mallocgc"), g("maragu.dev/s4ql/internal/engine.buildQuery")}, groupCollector},
 		{"a map", []frame{g("internal/runtime/maps.(*Map).getWithoutKey"), g("runtime.mapaccess1"), g("maragu.dev/s4ql/internal/engine.buildQuery")}, groupRuntime},
+		{"a comparison in assembly", []frame{g("cmpbody"), g("maragu.dev/s4ql/internal/engine.compare")}, groupRuntime},
+		{"a write barrier", []frame{g("gcWriteBarrier"), g("maragu.dev/s4ql/internal/engine.build.node")}, groupCollector},
 		{"the standard library for the engine", []frame{g("strings.ToLower"), g("maragu.dev/s4ql/internal/engine.buildQuery"), g("maragu.dev/s4ql.(*conn).QueryContext")}, groupEngine},
 		{"a function with a type of another package", []frame{g("slices.Index[go.shape.[]maragu.dev/s4ql/internal/engine.column]"), g("maragu.dev/s4ql/internal/core.(*Tx).Get")}, groupCore},
 		{"the messages for the core", []frame{g("maragu.dev/s4ql/internal/s4qlpb.Column_builder.Build"), g("maragu.dev/s4ql/internal/core.column.data")}, groupCore},

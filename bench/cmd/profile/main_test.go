@@ -29,6 +29,16 @@ func TestStart(t *testing.T) {
 		}
 	})
 
+	t.Run("should refuse to summarize the profiles of two commits as one", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, args := range [][]string{{"-kinds", "allocs", "-commit", "hat"}, {"-kinds", "wait", "-commit", "scarf"}} {
+			is.NotError(t, start(t.Context(), append([]string{
+				"run", "-out", dir, "-dir", t.TempDir(), "-one", "-scale", "tiny", "-workloads", "cloakroom", "-wait-operations", "100", "-alone", "1",
+			}, args...), io.Discard))
+		}
+		is.True(t, start(t.Context(), []string{"report", "-out", dir}, io.Discard) != nil)
+	})
+
 	t.Run("should take every kind of profile of a workload, and summarize them", func(t *testing.T) {
 		dir := t.TempDir()
 		for _, kind := range kinds {
@@ -42,7 +52,7 @@ func TestStart(t *testing.T) {
 		text, err := os.ReadFile(filepath.Join(dir, "cloakroom-wait.json"))
 		is.NotError(t, err)
 		is.NotError(t, json.Unmarshal(text, &f))
-		// Four operations on two engines, of 100 operations on each.
+		// Four operations on two engines, of 100 operations on each less the warm-up.
 		is.Equal(t, 8, len(f.Waits))
 		runs := map[string]int{}
 		for _, w := range f.Waits {
@@ -50,8 +60,8 @@ func TestStart(t *testing.T) {
 			isWrite := w.Key.Operation != "cloakroom/find"
 			is.Equal(t, isWrite && w.Key.Engine == "s4ql", w.Spans.Store > 0, w.Key.Operation)
 		}
-		is.Equal(t, 100, runs["s4ql"])
-		is.Equal(t, 100, runs["SQLite"])
+		is.Equal(t, 90, runs["s4ql"])
+		is.Equal(t, 90, runs["SQLite"])
 
 		found, err := filepath.Glob(filepath.Join(dir, "*-01234567-tiny-profile-*-cloakroom.txt"))
 		is.NotError(t, err)

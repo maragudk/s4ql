@@ -39,13 +39,13 @@ type Options struct {
 	// Dir for the databases of the run, on the disk that is measured. The run makes a directory in it
 	// and deletes it. The default is the system's directory for temporary files.
 	Dir string
-	// Label the goroutine that runs an operation in a repetition, for a CPU profile of the run, with the
-	// engine and the operation: "engine" is "s4ql" or "SQLite", and "operation" is
+	// Label the goroutine that runs an operation whose time is measured, for a CPU profile of the run, with
+	// the engine and the operation: "engine" is "s4ql" or "SQLite", and "operation" is
 	// "<workload>/<operation>". The pass that counts has no labels, since what it records is no work of
-	// an operation. The labels add a little to the times.
+	// an operation, and neither has the warm-up. The labels add a little to the times.
 	Label bool
-	// Observe each operation of a repetition, named as by Label: it is called before the operation, and
-	// what it gives after it, both outside its time. The default is none.
+	// Observe each operation whose time is measured, named as by Label: it is called before the operation,
+	// and what it gives after it, both outside its time. The default is none.
 	Observe func(engine, operation string) (done func())
 	// Clock that the times come from, monotonic. The default is the real one.
 	Clock func() time.Duration
@@ -399,7 +399,6 @@ func (x *passes) runS4QL(ctx context.Context, s *session, p pass, start, end int
 		}
 		cost.mu.Unlock()
 	}
-	x.unlabel(ctx)
 	return nil
 }
 
@@ -422,32 +421,30 @@ func (x *passes) runSQLite(ctx context.Context, s *session, p pass, start, end i
 			return x.failed(i, err)
 		}
 	}
-	x.unlabel(ctx)
 	return nil
 }
 
-// unlabel the goroutine, so that the work between two blocks belongs to no operation.
-func (x *passes) unlabel(ctx context.Context) {
-	if x.o.Label {
-		pprof.SetGoroutineLabels(ctx)
-	}
-}
-
 // observed gives ctx with the labels of operation i on the session, and sets them on the goroutine, with
-// [Options.Label], and otherwise ctx. It calls [Options.Observe], and gives what that gave.
+// [Options.Label], and otherwise ctx. It calls [Options.Observe]. What it gives beside ctx is to be called
+// after the operation, and takes the labels off the goroutine again, so that no operation has the
+// samples of what comes between two.
 func (x *passes) observed(ctx context.Context, s *session, i int) (context.Context, func()) {
-	if !x.o.Label && x.o.Observe == nil {
+	if !x.o.Label && x.o.Observe == nil || i < warmUp(len(x.stream)) {
 		return ctx, func() {}
 	}
-	name := x.plan.workload.name + "/" + x.plan.operations[x.stream[i].operation].name
-	if x.o.Label {
-		ctx = pprof.WithLabels(ctx, pprof.Labels("engine", s.name, "operation", name))
+	name, observed := x.plan.workload.name+"/"+x.plan.operations[x.stream[i].operation].name, func() {}
+	if x.o.Observe != nil {
+		observed = x.o.Observe(s.name, name)
+	}
+	if !x.o.Label {
+		return ctx, observed
+	}
+	labelled := pprof.WithLabels(ctx, pprof.Labels("engine", s.name, "operation", name))
+	pprof.SetGoroutineLabels(labelled)
+	return labelled, func() {
 		pprof.SetGoroutineLabels(ctx)
+		observed()
 	}
-	if x.o.Observe == nil {
-		return ctx, func() {}
-	}
-	return ctx, x.o.Observe(s.name, name)
 }
 
 func (x *passes) failed(i int, err error) error {

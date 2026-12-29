@@ -25,6 +25,7 @@ import (
 	"runtime/pprof"
 	rtrace "runtime/trace"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/pprof/profile"
@@ -81,10 +82,30 @@ type facts struct {
 	Rate int `json:"rate,omitzero"`
 	// FramesOfC says whether the CPU profile has the frames of C.
 	FramesOfC bool `json:"frames_of_c,omitzero"`
+	// CPU time that the system counted for the whole process while an operation ran, by operation, and Whole
+	// for all of the CPU profile.
+	CPU   []processCPU `json:"cpu,omitempty"`
+	Whole ns           `json:"whole_cpu_ns,omitzero"`
 	// Waits by operation, and the calls of C to the file system, of the wait run.
 	Waits []waits `json:"waits,omitempty"`
 	// Alone is how often each operation ran for the profile of the allocations.
 	Alone int `json:"alone,omitzero"`
+}
+
+// processCPU is the CPU time of the process in all runs of an operation on an engine. It has what a
+// profile cannot give to the operation, since Go takes the labels off a thread that looks for work.
+type processCPU struct {
+	Key  opKey `json:"key"`
+	Runs int   `json:"runs"`
+	Time ns    `json:"time_ns"`
+}
+
+// cpuTime of the process so far.
+func cpuTime() ns {
+	var u syscall.Rusage
+	// It cannot fail for the process itself.
+	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &u)
+	return ns(u.Utime.Nano() + u.Stime.Nano())
 }
 
 // waits of an operation on an engine, all together.
@@ -149,6 +170,16 @@ func run(ctx context.Context, args []string, w io.Writer) error {
 			return err
 		}
 		for _, name := range workloads {
+			// What an earlier run left there is not of this one.
+			old, err := filepath.Glob(filepath.Join(*out, name+"-*.json"))
+			if err != nil {
+				return err
+			}
+			for _, path := range old {
+				if err := os.Remove(path); err != nil {
+					return err
+				}
+			}
 			for _, kind := range wanted {
 				_, _ = fmt.Fprintf(w, "%v: %v\n", name, kind)
 				// The later flags win.
@@ -223,17 +254,38 @@ func takeCPU(ctx context.Context, o bench.Options, rate int, path string, f *fac
 	f.Rate = rate
 	o.Label = true
 	var raw bytes.Buffer
-	// StartCPUProfile sets a rate of 100, which the runtime refuses, with a line on the terminal, while one
-	// is set. The profile states the rate that holds.
-	runtime.SetCPUProfileRate(rate)
-	if err := pprof.StartCPUProfile(&raw); err != nil {
+	var begun, err error
+	var start ns
+	used := map[opKey]*processCPU{}
+	var keys []opKey
+	o.Observe = func(engine, operation string) func() {
+		k := opKey{engine, operation}
+		if used[k] == nil {
+			used[k] = &processCPU{Key: k}
+			keys = append(keys, k)
+		}
+		// The load and the pass that counts are not of interest.
+		if len(keys) == 1 && used[k].Runs == 0 {
+			start = cpuTime()
+			// StartCPUProfile sets a rate of 100, which the runtime refuses, with a line on the terminal, while
+			// one is set. The profile states the rate that holds.
+			runtime.SetCPUProfileRate(rate)
+			begun = pprof.StartCPUProfile(&raw)
+		}
+		before := cpuTime()
+		return func() {
+			used[k].Time += cpuTime() - before
+			used[k].Runs++
+		}
+	}
+	f.Result.Workloads, err = bench.Run(ctx, o)
+	f.Whole = cpuTime() - start
+	pprof.StopCPUProfile()
+	if err := errors.Join(err, begun); err != nil {
 		return err
 	}
-	var err error
-	f.Result.Workloads, err = bench.Run(ctx, o)
-	pprof.StopCPUProfile()
-	if err != nil {
-		return err
+	for _, k := range keys {
+		f.CPU = append(f.CPU, *used[k])
 	}
 	p, err := profile.Parse(&raw)
 	if err != nil {
@@ -250,7 +302,14 @@ func takeCPU(ctx context.Context, o bench.Options, rate int, path string, f *fac
 	return writeProfile(p, path)
 }
 
+// writeProfile with a third label, "run", which has both the engine and the operation, such as
+// "s4ql cloakroom/find", because pprof selects by one label at a time.
 func writeProfile(p *profile.Profile, path string) error {
+	for _, s := range p.Sample {
+		if engine := label(s, "engine"); engine != "" {
+			s.Label["run"] = []string{engine + " " + label(s, "operation")}
+		}
+	}
 	file, err := os.Create(path)
 	if err != nil {
 		return err
@@ -311,7 +370,8 @@ func takeWait(ctx context.Context, o bench.Options, path string, f *facts) error
 // takeAllocs profiles every allocation of each operation, which runs alone, with the engine and the
 // operation as labels.
 func takeAllocs(ctx context.Context, o bench.Options, count int, path string, f *facts) error {
-	runtime.MemProfileRate = 1
+	// A profile of every allocation makes one take many times as long, so the load goes without.
+	runtime.MemProfileRate = 0
 	f.Alone = count
 	snapshot := func() (*profile.Profile, error) {
 		// The profile holds what was allocated before the last collection but one.
@@ -329,7 +389,10 @@ func takeAllocs(ctx context.Context, o bench.Options, count int, path string, f 
 		if err != nil {
 			return err
 		}
-		if err := run(); err != nil {
+		runtime.MemProfileRate = 1
+		err = run()
+		runtime.MemProfileRate = 0
+		if err != nil {
 			return err
 		}
 		after, err := snapshot()

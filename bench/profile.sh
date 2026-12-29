@@ -19,8 +19,10 @@ commit=$(git rev-parse HEAD)
 [ -z "$(git status --porcelain -- . ':!bench/results')" ] || commit=changed
 if [ "$(uname)" = Darwin ]; then
 	load=$(sysctl -n vm.loadavg | awk '{ print $2 }')
+	machine="Docker on macOS $(sw_vers -productVersion), $(sysctl -n machdep.cpu.brand_string)"
 else
 	load=$(cut -d ' ' -f 1 /proc/loadavg)
+	machine="Docker on $(uname -sr)"
 fi
 
 docker run --rm --cpuset-cpus "$cores" --memory "$memory" \
@@ -30,7 +32,7 @@ docker run --rm --cpuset-cpus "$cores" --memory "$memory" \
 	-e CGO_CFLAGS="-O2 -g -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer" \
 	-w /src/bench "golang:$(sed -n 's/^go //p' go.mod)" sh -c '
 		go build -buildvcs=false -o /usr/local/bin/profile ./cmd/profile
-		limits="cores $1, memory $2, databases on $(df -T /work | awk "NR == 2 { print \$2 }")"
-		shift 2
+		limits="$3, cores $1, memory $2, databases on $(df -T /work | awk "NR == 2 { print \$2 }")"
+		shift 3
 		profile run -dir /work -out /out -container "$limits" "$@"
-	' sh "$cores" "$memory" -commit "$commit" -machine-load "$load" "$@"
+	' sh "$cores" "$memory" "$machine" -commit "$commit" -machine-load "$load" "$@"
