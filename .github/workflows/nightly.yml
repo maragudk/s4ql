@@ -150,7 +150,7 @@ jobs:
   # the seeds and counts how many find it, where CI stops at the fourth of at most 200, and its
   # control and its run without the bug run all the seeds too, where CI runs 10. Without the race
   # detector and the sanitizer, which slow the simulation down and change nothing in its trace, in
-  # shards by internal/testshard. The job planted-bugs decides whether it runs.
+  # shards by internal/testshard, from what each bug took. The job planted-bugs decides whether it runs.
   simulation-core:
     needs: planted-bugs
     if: ${{ !cancelled() && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
@@ -159,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
 
     steps:
       - uses: actions/checkout@v7
@@ -196,11 +196,11 @@ jobs:
 
   # TestSimulation_plantedBugs of the engine with S4QL_ENGINE_SIM_SEEDS, under which each planted bug
   # runs all the seeds, where CI stops at the second of at most 100 that finds it by its own
-  # violation. A shard has all bugs of a profile and workload, or a part of them where there are many,
-  # and its control runs their seeds once without a bug, for all of them. With 28 shards, half of them
-  # took under 51 minutes on 2026-12-28, but one passed the 150-minute timeout: its bugs take 1.5 times
-  # as long as those of another shard, on a runner of half the speed. A shard more costs less than a
-  # runner-minute. See docs/todo/ci.md.
+  # violation. A shard has all bugs of a profile and workload, or a part of them where they take long,
+  # and its control runs their seeds once without a bug, for all of them. The shards are made from what
+  # each bug took, and the seeds of a bug run on every core, so a shard should take about 40 minutes. The
+  # test fails in CI when the longest would take more than half of its limit on a slow runner: add a shard
+  # then, which costs less than a runner-minute. See docs/todo/ci.md.
   # The job planted-bugs decides whether it runs.
   simulation-engine:
     needs: planted-bugs
@@ -210,7 +210,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 
     steps:
       - uses: actions/checkout@v7
@@ -247,9 +247,9 @@ jobs:
   # replays it.
   #
   # TestDifferential and TestSimulation run in shards by profile: internal/testshard gives each
-  # profile to one shard by its place in stmttest.Profiles, so a new profile falls into a shard by
+  # profile to one shard by what it took, so a new profile falls into a shard by
   # itself, and TestProfileShare fails if one falls into none. A shard checks the least numbers of its
-  # own profiles, and CI's job sql-engine those of all profiles together. With -v, each shard logs the time
+  # own profiles, and CI's job reached those of all profiles together. With -v, each shard logs the time
   # of the sequences of each profile, which run in parallel, as that of one core. On 2026-12-23, before the profile joins, all profiles together took 23 minutes in
   # the differential test and 7 in the simulation. The longest of four shards should take about 11
   # and 2 minutes with joins, and about 14 and 3 with the six profiles after it: see docs/todo/ci.md.

@@ -185,8 +185,17 @@ func TestGet(t *testing.T) {
 // the cleanups on cleanUp.
 type recorder struct {
 	testing.TB
+	// name of the test, or that of TB for "".
+	name     string
 	errors   []string
 	cleanups []func()
+}
+
+func (r *recorder) Name() string {
+	if r.name != "" {
+		return r.name
+	}
+	return r.TB.Name()
 }
 
 func (r *recorder) Errorf(format string, args ...any) {

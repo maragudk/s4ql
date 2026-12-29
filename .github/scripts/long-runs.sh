@@ -20,8 +20,7 @@
 #	                                          all but defaults may run in shards by profile
 #
 # SEEDS, if set, is another number of seeds for the planted bugs and for simulation-core. bugs-engine passes
-# S4QL_BUG_PROFILES and S4QL_BUG_SHARE on, by which Premerge runs the bugs of some profiles, in smaller
-# shares: see TestSimulation_plantedBugs.
+# S4QL_BUG_PROFILES on, by which Premerge runs the bugs of some profiles: see TestSimulation_plantedBugs.
 #
 # A recount fails if it changes a file of counts: the files are then not those of the tree, as after a change of what
 # the profile of the file draws. The new files stay in place. Each profile has files of its own, so a shard
@@ -130,8 +129,10 @@ unset S4QL_TEST_SHARD
 parts=${S4QL_PROFILES:+S4QL_PROFILES=$S4QL_PROFILES }
 if [ -n "$shard" ]; then
 	export S4QL_TEST_SHARD="$shard"
-	parts="${parts}S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }${S4QL_BUG_SHARE:+S4QL_BUG_SHARE=$S4QL_BUG_SHARE }"
+	parts="${parts}S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }"
 fi
+# costs prints the line under which make test-costs finds what each planted bug of the package $1 took.
+costs() { [ "$seeds" != 1000 ] || echo "shardtest: times of maragu.dev/s4ql/internal/$1, night"; }
 late=^TestSimulation\$/with_writes_that_land_long_after
 # simulate runs TestSimulation of the core with the options that choose its workloads.
 simulate() { run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 "$@" -timeout 150m -v $core; }
@@ -143,8 +144,14 @@ simulation-core) simulate -run '^TestSimulation$' ;;
 # The two leave nothing out whatever late matches, as one skips what the other runs.
 simulation-core-late) simulate -run "$late" ;;
 simulation-core-rest) simulate -run '^TestSimulation$' -skip "$late" ;;
-bugs-core) run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $core ;;
-bugs-engine) run $engine env S4QL_ENGINE_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $engine ;;
+bugs-core)
+	costs core
+	run $core env S4QL_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $core
+	;;
+bugs-engine)
+	costs engine
+	run $engine env S4QL_ENGINE_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $engine
+	;;
 counts-differential) recount ./internal/engine TestDifferential ;;
 counts-defaults) recount ./internal/engine TestDifferential_defaults ;;
 counts-transactions) recount ./internal/engine TestConn_differential ;;

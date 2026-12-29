@@ -554,12 +554,24 @@ func TestConn_differential(t *testing.T) {
 	if slow() {
 		n = 1
 	}
+	costs, ok := profileCosts(t)
+	if !ok {
+		return
+	}
+	shard := testshard.Get(t)
+	share := stmttest.Chosen(t, profileShare(shard, costs, t.Name()))
+	merged, merging := stmttest.MergedRuns(t)
 	total := tally{}
 	runs := map[string]tally{}
 	var names []string
 	var seqs []sequenceRun
-	for _, p := range stmttest.Chosen(t, profileShare(testshard.Get(t))) {
+	for _, p := range share {
 		runs[p.Name], names = tally{}, append(names, p.Name)
+		if merging {
+			// What every shard reached, in place of a run of the sequences.
+			runs[p.Name] = merged[p.Name]
+			continue
+		}
 		times := uint64(1)
 		switch p {
 		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst:
@@ -635,6 +647,7 @@ func TestConn_differential(t *testing.T) {
 		}
 	}
 	checkReached(t, everyProfile(), runs, false)
+	stmttest.SaveRuns(t, shard, share, runs)
 }
 
 // txDifferential runs n statements of the sequence of seed, in transactions, as
