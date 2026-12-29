@@ -1205,7 +1205,7 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 	}
 	tx.leave(ctx)
 
-	k := &KeySet{tx: tx, t: t, by: by, temp: temp}
+	k := &KeySet{tx: tx, t: t, by: slices.Clone(by), temp: temp}
 	err = f(k)
 	k.gone = true
 	return cmp.Or(err, tx.dropKeys(ctx, temp, shape))

@@ -11,6 +11,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/sqlite"
+	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 )
 
 func TestOpenTempVFSAnchor(t *testing.T) {
@@ -227,6 +228,29 @@ func TestConn_Checkpoint(t *testing.T) {
 		for _, seen := range []string{"{false -1 -1} <nil>", "(code 6)"} {
 			is.True(t, strings.Contains(all, seen), "no checkpoint gave "+seen)
 		}
+	})
+
+	t.Run("should fail for a disk that fails its sync, and leave no failure for the next statement", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		defer func() { is.NotError(t, vfs.Close()) }()
+		c, err := sqlite.OpenVFS(filepath.Join(t.TempDir(), "a.db"), vfs.Name())
+		is.NotError(t, err)
+		defer func() { is.NotError(t, c.Close()) }()
+		is.NotError(t, c.Exec("pragma journal_mode = wal"))
+		is.NotError(t, c.Exec("create table t (a integer primary key) strict"))
+
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Sync, Files: faultvfs.WAL})
+		got, err := c.Checkpoint(sqlite.CheckpointPassive)
+		vfs.Fail(faultvfs.Fault{})
+		var e *sqlite.Error
+		is.True(t, errors.As(err, &e) && e.Code.Primary() == 10, fmt.Sprint(err))
+		is.Equal(t, sqlite.Checkpoint{}, got)
+
+		is.NotError(t, c.Exec("insert into t values (1)"))
+		got, err = c.Checkpoint(sqlite.CheckpointPassive)
+		is.NotError(t, err)
+		is.True(t, !got.Busy && got.Log > 0 && got.Copied == got.Log, fmt.Sprint(got))
 	})
 
 	t.Run("should refuse a closed connection", func(t *testing.T) {

@@ -646,7 +646,8 @@ func (t *table) led(positions []int) bool {
 
 // childSQL writes to q the statement of [Tx.child] for the child columns at positions, whose values are its first
 // parameters, and if at for the row with the primary key that the parameters after them hold. It names the
-// index, since SQLite can choose another that has some of the columns, and read its rows again for each child.
+// index that finds them, if there is one, since SQLite can choose another that has some of the columns, and
+// read its rows again for each child.
 func (t *table) childSQL(q *sqlText, positions []int, at bool) {
 	by, ok := t.primary, true
 	if at {

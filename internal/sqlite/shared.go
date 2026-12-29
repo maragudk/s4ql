@@ -10,7 +10,6 @@ import (
 
 // Result codes from https://sqlite.org/rescode.html that the shared helpers use.
 const (
-	codeBusy   = 5  // SQLITE_BUSY
 	codeMisuse = 21 // SQLITE_MISUSE
 	codeRange  = 25 // SQLITE_RANGE
 	codeIOErr  = 10 // SQLITE_IOERR
@@ -200,7 +199,8 @@ type Value struct {
 type CheckpointMode int
 
 const (
-	// CheckpointNoop copies nothing, takes no lock, and says how long the write-ahead log is.
+	// CheckpointNoop copies nothing, does not take the lock of a checkpoint, and says how long the write-ahead
+	// log is.
 	CheckpointNoop CheckpointMode = -1
 	// CheckpointPassive copies every frame that no reader may still need, and waits for nobody.
 	CheckpointPassive CheckpointMode = 0

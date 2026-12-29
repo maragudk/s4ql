@@ -122,8 +122,9 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 		_ = c.Close()
 		return nil, err
 	}
-	// The value of a parameter changes no plan of the core's statements, which name the index of a table that has
-	// several: see [table.scanSQL]. Without this, SQLite prepares a statement at rest again for a value of 0 or 1.
+	// The value of a parameter changes no plan of the core's statements: a scan names its index, as
+	// [table.scanSQL] says, and the others find a row by the primary key. Without this, SQLite prepares a statement
+	// at rest again for a value of 0 or 1.
 	if err := c.KeepPlans(); err != nil {
 		_ = c.Close()
 		return nil, err

@@ -345,7 +345,6 @@ const (
 	_ = uint(TypeNull-C.SQLITE_NULL) + uint(C.SQLITE_NULL-TypeNull)
 	_ = uint(CheckpointNoop-C.SQLITE_CHECKPOINT_NOOP) + uint(C.SQLITE_CHECKPOINT_NOOP-CheckpointNoop)
 	_ = uint(CheckpointPassive-C.SQLITE_CHECKPOINT_PASSIVE) + uint(C.SQLITE_CHECKPOINT_PASSIVE-CheckpointPassive)
-	_ = uint(codeBusy-C.SQLITE_BUSY) + uint(C.SQLITE_BUSY-codeBusy)
 	_ = uint(codeMisuse-C.SQLITE_MISUSE) + uint(C.SQLITE_MISUSE-codeMisuse)
 	_ = uint(codeRange-C.SQLITE_RANGE) + uint(C.SQLITE_RANGE-codeRange)
 )
@@ -564,8 +563,8 @@ func (c *Conn) NoCheckpointOnClose() error {
 // KeepPlans of the statements of the connection from now on, SQLITE_DBCONFIG_ENABLE_QPSG, SQLite's query
 // planner stability guarantee: SQLite plans a statement by its text alone, and not by the values of its
 // parameters too. Without it, SQLite prepares a statement again inside [Stmt.Step] when a parameter whose value
-// it looked at has changed: one that `=` compares with an indexed column, where the value was or is 0 or 1,
-// or the pattern of a LIKE or a GLOB. It fails with SQLITE_MISUSE on a closed connection.
+// it looked at has changed, such as one that `=` compares with a column, where the value was or is 0 or 1, the
+// pattern of a LIKE, or a LIMIT. It fails with SQLITE_MISUSE on a closed connection.
 func (c *Conn) KeepPlans() error {
 	if c.db == nil {
 		return errorFromConn(nil, C.SQLITE_MISUSE)
@@ -578,13 +577,18 @@ func (c *Conn) KeepPlans() error {
 
 // Checkpoint the write-ahead log of the database main in the mode, by sqlite3_wal_checkpoint_v2: what
 // `pragma main.wal_checkpoint` does and gives, without a statement, which SQLite would prepare again for each
-// run. It fails with SQLITE_LOCKED while the connection is in a transaction or has a statement open, and with
-// SQLITE_MISUSE on a closed connection.
+// run. The connection must have read the database before: until then, SQLite does not know that it has a
+// write-ahead log, and gives -1 for both numbers. It fails with SQLITE_LOCKED while the connection reads or writes
+// the database, in a transaction or in a statement that has not ended, as [Stmt.Step] does for a failure of the
+// disk that SQLite did not report, and with SQLITE_MISUSE on a closed connection.
 func (c *Conn) Checkpoint(mode CheckpointMode) (Checkpoint, error) {
 	if c.db == nil {
 		return Checkpoint{}, errorFromConn(nil, C.SQLITE_MISUSE)
 	}
 	r := C.s4ql_checkpoint(c.db, C.int(mode))
+	if err := unreported(c.temp, r.rc); err != nil {
+		return Checkpoint{}, err
+	}
 	// The pragma makes its row of these too: SQLITE_BUSY alone is an answer, and any other failure, such as
 	// the extended code SQLITE_BUSY_RECOVERY, an error.
 	if r.rc != C.SQLITE_OK && r.rc != C.SQLITE_BUSY {

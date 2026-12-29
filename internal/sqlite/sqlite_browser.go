@@ -51,6 +51,7 @@ import (
 const (
 	codeOK        = 0
 	codeNoMem     = 7
+	codeBusy      = 5
 	codeLocked    = 6
 	codeTooBig    = 18
 	codeTempLimit = codeTooBig | (0x534 << 8) // S4QL_TEMP_LIMIT in tempfile.h

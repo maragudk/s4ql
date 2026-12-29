@@ -473,7 +473,7 @@ func TestConn_Checkpoint_busy(t *testing.T) {
 		got, err := c.Checkpoint(sqlite.CheckpointPassive)
 		is.NotError(t, err)
 		is.Equal(t, sqlite.Checkpoint{Busy: true, Log: -1, Copied: -1}, got)
-		// It takes no lock.
+		// It does not take the lock of the checkpoint.
 		got, err = c.Checkpoint(sqlite.CheckpointNoop)
 		is.NotError(t, err)
 		is.True(t, !got.Busy && got.Log > 0, fmt.Sprint(got))

@@ -57,8 +57,8 @@ func TestSqlText(t *testing.T) {
 }
 
 func TestConn_prepareText(t *testing.T) {
-	// first gives the first value of the first row of the text.
-	first := func(t *testing.T, c *conn, q *sqlText) int64 {
+	// value gives the one value that the text selects.
+	value := func(t *testing.T, c *conn, q *sqlText) int64 {
 		t.Helper()
 		var v int64
 		is.NotError(t, c.queryText(q, func(s *sqlite.Stmt) error {
@@ -72,10 +72,10 @@ func TestConn_prepareText(t *testing.T) {
 		c := openText(t)
 		before := c.prepared
 		for range 2 {
-			is.Equal(t, int64(12), first(t, c, c.text().add("select 12")))
-			is.Equal(t, int64(13), first(t, c, c.text().add("select 13")))
-			is.Equal(t, int64(1), first(t, c, c.text().add("select 1")))
-			is.Equal(t, int64(123), first(t, c, c.text().add("select 123")))
+			is.Equal(t, int64(12), value(t, c, c.text().add("select 12")))
+			is.Equal(t, int64(13), value(t, c, c.text().add("select 13")))
+			is.Equal(t, int64(1), value(t, c, c.text().add("select 1")))
+			is.Equal(t, int64(123), value(t, c, c.text().add("select 123")))
 		}
 		is.Equal(t, 4, c.prepared-before)
 		is.NotError(t, c.exec("select 12"))
@@ -87,7 +87,7 @@ func TestConn_prepareText(t *testing.T) {
 		before := c.prepared
 		for range 2 {
 			is.NotError(t, c.queryText(c.text().add("select 1 union all select 2"), func(*sqlite.Stmt) error {
-				is.Equal(t, int64(34), first(t, c, c.text().add("select 34")))
+				is.Equal(t, int64(34), value(t, c, c.text().add("select 34")))
 				c.text().add("select 1 union all select 5")
 				return nil
 			}))
