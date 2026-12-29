@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -31,6 +32,17 @@ func TestJobs(t *testing.T) {
 			is.NotError(t, err)
 			t.Logf("the longest go test takes %v, and %v on a slow runner", longest, slow)
 			is.True(t, slow <= j.limit/2, fmt.Sprintf("the longest go test of the job %v takes %v, and up to %v on a slow runner, which is more than half of its limit of %v: add a shard to jobs in this directory and to the matrix in ci.yml, or shorten the test if it is one that takes this long", j.name, longest, slow, j.limit))
+		})
+
+		t.Run(j.name+" should give each shard a subtest of every test that it shares out", func(t *testing.T) {
+			for _, name := range j.shared() {
+				subtests := slices.DeleteFunc(slices.Collect(maps.Keys(costs)), func(other string) bool { return !strings.HasPrefix(other, name+"/") })
+				for i := 1; i <= j.shards; i++ {
+					shard, err := testshard.Parse(fmt.Sprintf("%v/%v", i, j.shards))
+					is.NotError(t, err)
+					is.True(t, slices.Contains(shard.HoldsByCost(costs, j.kind, subtests), true), fmt.Sprintf("the shard %v holds nothing of the %v subtests of %v: take a shard away, or give that test a job of its own", shard, len(subtests), name))
+				}
+			}
 		})
 
 		t.Run(j.name+" should have a matrix of as many shards in the workflow", func(t *testing.T) {

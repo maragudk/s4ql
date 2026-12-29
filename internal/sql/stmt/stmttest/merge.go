@@ -40,7 +40,7 @@ func SaveRuns[M ~map[string]int](t testing.TB, shard testshard.Shard, share []*P
 		return
 	}
 	for _, name := range []string{"test.run", "test.skip"} {
-		if f := flag.Lookup(name); f != nil && strings.Contains(f.Value.String(), "/") {
+		if f := flag.Lookup(name); f != nil && filtersSubtests(t.Name(), f.Value.String()) {
 			t.Fatalf("%v: -%v %v may leave a sequence out, so this is not what the shard reaches", SaveVariable, name, f.Value)
 		}
 	}
@@ -62,6 +62,12 @@ func SaveRuns[M ~map[string]int](t testing.TB, shard testshard.Shard, share []*P
 	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%v-%v-of-%v.json", fileName(t.Name()), i, n)), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// filtersSubtests reports whether the pattern of -run or -skip may leave out a subtest of the test. The part of a pattern
+// after as many slashes as the name has is for its subtests.
+func filtersSubtests(test, pattern string) bool {
+	return strings.Count(pattern, "/") > strings.Count(test, "/")
 }
 
 // MergedRuns gives the sums of what the shards of the test t reached, from the directory of

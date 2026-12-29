@@ -744,8 +744,9 @@ jobs:
         run: make test-browser-others BROWSERTIMEOUT=8m
 
   # The tests of the storage core in headless Chrome, which the runner image has. The job browser runs
-  # those of the other packages. Allow 8 minutes for each go test, of which a shard has two, and up to 3.5
-  # minutes for each start of Chromium, which also lists the tests first. The runner stops it 30 seconds later.
+  # those of the other packages. Each go test, of which a shard has three, has 8 minutes and up to 3.5 for
+  # its start of Chromium, which also lists the tests first. The runner stops it 30 seconds later. The job
+  # allows for one that runs out of time and two that take what they should.
   browser-test:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}

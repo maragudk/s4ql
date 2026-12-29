@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"iter"
 	"maps"
 	"os"
 	"os/exec"
@@ -34,7 +33,8 @@ type job struct {
 	// and run them in parallel, in groups of which each is a go test of its own. The planted bugs are
 	// a group alone, since one of them takes long and must not add to the others.
 	split [][]string
-	// seeded are the fuzz tests that share their seeds out by index, and run them one after another.
+	// seeded are the fuzz tests that share their seeds out by index, and run them one after another. The
+	// few inputs that such a test keeps in testdata/fuzz run in every shard.
 	// Where they are not given, they run whole, as every other test.
 	seeded []string
 	// skip are the tests that the job leaves out, since another runs them.
@@ -63,7 +63,8 @@ var (
 )
 
 // jobs in shards, by their name in the workflow CI. TestJobs fails when the longest go test of one
-// would take more than half of its limit on a slow runner: add a shard here and to the matrix then.
+// would take more than half of its limit on a slow runner: add a shard here and to the matrix then. A job has at most as many shards as each of the tests that it shares
+// out has subtests.
 var jobs = []job{
 	{name: "test-core", shards: 2, pkg: core, kind: "race", split: [][]string{{bugs}, {"TestSimulation"}}, flags: race, limit: 20 * time.Minute},
 	{name: "test-engine", shards: 7, pkg: engine, kind: "race", split: [][]string{{bugs}, generated}, seeded: seeded, flags: race, limit: 20 * time.Minute},
@@ -122,19 +123,6 @@ func (j job) parts(shard testshard.Shard, names []string, costs testshard.Costs)
 // shared are the names of the tests that every shard runs a share of the subtests of.
 func (j job) shared() []string { return slices.Concat(j.split...) }
 
-// sharedByGroup gives them with the index of their group in split.
-func (j job) sharedByGroup() iter.Seq2[int, string] {
-	return func(yield func(int, string) bool) {
-		for g, names := range j.split {
-			for _, name := range names {
-				if !yield(g, name) {
-					return
-				}
-			}
-		}
-	}
-}
-
 // pattern of -run that matches the names of the tests and no other.
 func pattern(names []string) string {
 	return "^(" + strings.Join(names, "|") + ")$"
@@ -152,26 +140,28 @@ func (j job) estimate(names []string, costs testshard.Costs) (longest, slow time
 		}
 		// The names of a group run one after another in one go test.
 		groups := make([]float64, len(j.split))
-		for g, name := range j.sharedByGroup() {
-			var subtests []string
-			for other := range costs {
-				if strings.HasPrefix(other, name+"/") {
-					subtests = append(subtests, other)
-				}
-			}
-			sum, one := 0.0, 0.0
-			seconds := costs.Of(j.kind, subtests)
-			for k, holds := range shard.HoldsByCost(costs, j.kind, subtests) {
-				if holds {
-					sum += seconds[k]
-					// A planted bug and a workload of the core run their seeds one after another, and a profile its
-					// sequences in parallel.
-					if name == bugs || j.pkg == core {
-						one = max(one, seconds[k])
+		for g, group := range j.split {
+			for _, name := range group {
+				var subtests []string
+				for other := range costs {
+					if strings.HasPrefix(other, name+"/") {
+						subtests = append(subtests, other)
 					}
 				}
+				sum, one := 0.0, 0.0
+				seconds := costs.Of(j.kind, subtests)
+				for k, holds := range shard.HoldsByCost(costs, j.kind, subtests) {
+					if holds {
+						sum += seconds[k]
+						// A planted bug and a workload of the core run their seeds one after another, and a profile its
+						// sequences in parallel.
+						if name == bugs || j.pkg == core {
+							one = max(one, seconds[k])
+						}
+					}
+				}
+				groups[g] += max(sum/j.cores(), one)
 			}
-			groups[g] += max(sum/j.cores(), one)
 		}
 		seeded := 0.0
 		for _, seconds := range costs.Of(j.kind, j.seeded) {

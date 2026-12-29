@@ -311,7 +311,7 @@ The reason for planted bugs is in [Conditions for keeping the design](../sim/REA
 - **The switches are for tests only.** The core tests set the field through `export_test.go`. The engine tests use `coretest.PlantReadSpool`, which supplies the internal test key, to reverse ties, drop directions after the first term, or evict the best candidate. A full tie between candidates is covered by `TestReadSpoolCandidates` because the engine supplies a total order.
 - **The cost is that the wrong branches are compiled into the package,** each behind a test of one boolean.
 
-`prefixWorkload` checks scans that visit each distinct value of the first key column forward and reverse the second column. The model sorts the rows directly in that order. With `prefixBounds`, the scan applies the closed bounds on the first column again to the second after pinning the first. With `prefixSkip`, an unbounded scan skips the first distinct value. Browser shards 2 and 3 run these checks, respectively.
+`prefixWorkload` checks scans that visit each distinct value of the first key column forward and reverse the second column. The model sorts the rows directly in that order. With `prefixBounds`, the scan applies the closed bounds on the first column again to the second after pinning the first. With `prefixSkip`, an unbounded scan skips the first distinct value.
 
 ## Events
 
