@@ -153,7 +153,7 @@ func TestTimes(t *testing.T) {
 
 func TestWholes(t *testing.T) {
 	t.Run("should count the parallel subtests of a test on the cores, at any depth, and those in a row once", func(t *testing.T) {
-		is.Equal(t, "map[TestDeep:80 TestParallel:15 TestRow:9 TestSlash:5]", fmt.Sprint(wholes(map[string]float64{
+		is.Equal(t, "map[TestDeep:160 TestParallel:30 TestRow:9 TestSlash:20]", fmt.Sprint(wholes(map[string]float64{
 			"TestRow": 9, "TestRow/a": 4, "TestRow/b": 5,
 			"TestParallel": 0.1, "TestParallel/a": 30, "TestParallel/b": 30,
 			"TestDeep": 0.1, "TestDeep/sequences": 0.2, "TestDeep/sequences/a": 160, "TestDeep/sequences/b": 160,

@@ -430,9 +430,9 @@ func (t times) long(split []string, whole map[string]float64) []testTime {
 
 // wholes gives what each test takes that runs whole, from the times of the tests and subtests of a run by their names. The time
 // that go test gives for a test leaves out the one in which it waits for parallel subtests, so a test takes at least what its
-// subtests take together on that many cores.
+// subtests take together on that many cores, and what the longest of them takes.
 func wholes(elapsed map[string]float64, cores float64) map[string]float64 {
-	whole, subtests := map[string]float64{}, map[string]float64{}
+	whole, subtests, longest := map[string]float64{}, map[string]float64{}, map[string]float64{}
 	names := slices.Collect(maps.Keys(elapsed))
 	// A subtest comes before the test that it is of.
 	slices.SortFunc(names, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
@@ -446,9 +446,10 @@ func wholes(elapsed map[string]float64, cores float64) map[string]float64 {
 		}
 		if parent != name {
 			subtests[parent] += max(elapsed[name], subtests[name])
+			longest[parent] = max(longest[parent], elapsed[name], longest[name])
 		}
 		if !strings.Contains(name, "/") {
-			whole[name] = max(elapsed[name], subtests[name]/cores)
+			whole[name] = max(elapsed[name], subtests[name]/cores, longest[name])
 		}
 	}
 	return whole

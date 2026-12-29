@@ -9609,17 +9609,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// bugs of a cell stay together where a shard has the time for them.
 		_, shards := shard.Numbers()
 		shares, seconds := nightShares(cells, costs.Of("night", names), shards)
-		weights := make([]int, len(shares))
-		for i := range shares {
-			weights[i] = max(1, int(seconds[i]))
-		}
-		for i, held := range shard.HoldsByWeight(weights) {
+		for i, held := range shard.HoldsByWeight(testshard.Weights(seconds)) {
 			for _, bug := range shares[i] {
 				holds[bug] = held
 			}
 		}
 	} else {
 		holds = shard.HoldsByCost(costs, testshard.Kind(), names)
+		testshard.CheckNight(t, "../..", "simulation-engine", func(shards int) []float64 {
+			_, seconds := nightShares(cells, costs.Of("night", names), shards)
+			return seconds
+		})
 	}
 	// seedsOf the cells of the shard are the most seeds of one of its bugs.
 	seedsOf := map[cell]uint64{}

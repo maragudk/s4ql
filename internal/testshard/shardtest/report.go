@@ -76,7 +76,8 @@ func report(r io.Reader, w io.Writer) (reported, error) {
 			case e.Action == "pass", e.Action == "skip":
 				end(e.Test, false)
 				result.times.add(e.Test, e.Elapsed)
-				result.elapsed[e.Test] = e.Elapsed
+				// Two packages of a directory may have a test of the name.
+				result.elapsed[e.Test] += e.Elapsed
 			case e.Action == "fail":
 				end(e.Test, true)
 			}

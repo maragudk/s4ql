@@ -2112,6 +2112,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return
 	}
 	holds := testshard.Get(t).HoldsByCost(costs, testshard.Kind(), names)
+	// A browser has no files of the repository.
+	if kind := testshard.Kind(); kind != "night" && kind != "browser" {
+		testshard.CheckNight(t, "../..", "simulation-core", func(int) []float64 { return costs.Of("night", names) })
+	}
 	for i, bug := range bugs {
 		if !holds[i] {
 			continue

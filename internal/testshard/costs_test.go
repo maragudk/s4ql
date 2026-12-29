@@ -3,6 +3,7 @@ package testshard_test
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -133,4 +134,31 @@ func TestKind(t *testing.T) {
 		t.Setenv("S4QL_ENGINE_SIM_SEEDS", "1000")
 		is.Equal(t, "night", testshard.Kind())
 	})
+}
+
+func TestCheckNight(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".github", "workflows")
+	is.NotError(t, os.MkdirAll(dir, 0o755))
+	is.NotError(t, os.WriteFile(filepath.Join(dir, "nightly.yml"), []byte("jobs:\n  other:\n        shard: [1]\n\n  bugs:\n    strategy:\n      matrix:\n        shard: [1, 2, 3]\n"), 0o644))
+
+	// A shard has 75 minutes on a slow runner, which are 12414 seconds of the four cores of one by the costs.
+	for _, test := range []struct {
+		name    string
+		seconds []float64
+		errors  int
+	}{
+		{"should pass where the longest shard takes under half of the limit", []float64{12000, 6000, 6000, 5000, 5000}, 0},
+		{"should fail where it takes more", []float64{12000, 6000, 6000, 6000, 6000, 1000}, 1},
+		{"should fail for one part that takes more alone", []float64{13000}, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := &recorder{TB: t}
+			testshard.CheckNight(r, root, "bugs", func(shards int) []float64 {
+				is.Equal(t, 3, shards)
+				return test.seconds
+			})
+			is.Equal(t, test.errors, len(r.errors), fmt.Sprint(r.errors))
+		})
+	}
 }

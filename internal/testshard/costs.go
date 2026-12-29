@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -150,6 +153,46 @@ func Weights(seconds []float64) []int {
 	return weights
 }
 
+// CheckNight fails t if one of the shards of the job of the workflow Nightly would take more than half of
+// the 150 minutes that .github/scripts/long-runs.sh gives a go test, on a runner as slow as the slowest
+// seen, which took 1.45 times the mean that the costs hold. root is the directory of the repository.
+// shares gives, for the number of shards, the seconds of each part of the work that one shard runs as a
+// whole. The seeds of all of them run on the four cores of the runner.
+func CheckNight(t testing.TB, root, job string, shares func(shards int) []float64) {
+	t.Helper()
+	workflow, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "nightly.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, text, _ := strings.Cut(string(workflow), "\n  "+job+":\n")
+	m := regexp.MustCompile(`\n        shard: \[([0-9, ]+)\]\n`).FindStringSubmatch(text)
+	if m == nil {
+		t.Fatalf("nightly.yml has no job %v in shards", job)
+	}
+	n := strings.Count(m[1], ",") + 1
+	minutes := longestOf(shares(n), n) / 4 / 60
+	slow := minutes * 1.45
+	t.Logf("the longest of the %v shards of the job %v of Nightly takes %.0f minutes by %v, and %.0f on a slow runner", n, job, minutes, CostsPath, slow)
+	if slow > 75 {
+		t.Errorf("the longest of the %v shards of the job %v of Nightly takes %.0f minutes on a slow runner, which is more than half of its limit of 150: add a shard to its matrix", n, job, slow)
+	}
+}
+
+// longestOf the n shards is the sum of the seconds that it holds by [Shard.HoldsByWeight].
+func longestOf(seconds []float64, n int) float64 {
+	most := 0.0
+	for i := 1; i <= n; i++ {
+		sum := 0.0
+		for k, holds := range (Shard{i: i, n: n}).HoldsByWeight(Weights(seconds)) {
+			if holds {
+				sum += seconds[k]
+			}
+		}
+		most = max(most, sum)
+	}
+	return most
+}
+
 // HoldsByCost reports for each of the names, those of the subtests of a test as the costs have them,
 // whether the shard holds it, by what each costs in a run of the kind: see [Kind]. The order of the
 // names does not matter.
@@ -196,6 +239,9 @@ func Name(test, subtest string) string {
 	return test + "/" + strings.ReplaceAll(subtest, " ", "_")
 }
 
+// writing the file of costs, which two tests of a package may do at the same time.
+var writing sync.Mutex
+
 // CheckCosts parses the text of [CostsPath] of the package of the test t, and fails t unless the
 // costs have a number for each of the subtests that its shards share out, in a run of each of the
 // kinds, and none of another subtest of t.
@@ -215,6 +261,8 @@ func CheckCosts(t testing.TB, text string, subtests []string, kinds ...string) (
 		names[i] = Name(test, subtest)
 	}
 	if os.Getenv(CostsVariable) == "1" {
+		writing.Lock()
+		defer writing.Unlock()
 		// The file on the disk, since another test of this run may have written it.
 		now, err := os.ReadFile(CostsPath)
 		if err != nil {
