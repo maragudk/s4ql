@@ -97,6 +97,8 @@ type Options struct {
 
 	// syncs says how SQLite syncs the cache to disk, which tests change: see [SyncOff].
 	syncs syncs
+	// definitions that the connections of the instance share.
+	definitions *definitions
 	// checkpointAfter is the number of frames in the write-ahead log from which the writer
 	// checkpoints the cache after a commit: see [DB.checkpoint]. The default is 1000.
 	checkpointAfter int
@@ -388,6 +390,7 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 		return nil, fmt.Errorf("open: the cache needs the path of a file, not %q", path)
 	}
 
+	options.definitions = &definitions{}
 	d := &DB{
 		host:        h,
 		store:       s,

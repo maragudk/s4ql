@@ -117,17 +117,20 @@ func (t *table) createIndex(ix *index) *s4qlpb.CreateIndex {
 	return ci.Build()
 }
 
-// createIndexes that describe the indexes of the table, in the order in which they were created. It
-// fails as [table.checkIndexed] does.
-func (t *table) createIndexes() ([]*s4qlpb.CreateIndex, error) {
+// indexMessages describe the indexes of the table t to a caller, in the order in which they were created:
+// those of [definitions], which nothing changes. It fails as [table.checkIndexed] does.
+func (c *conn) indexMessages(t *table) ([]*s4qlpb.CreateIndex, error) {
 	if err := t.checkIndexed(); err != nil {
 		return nil, err
 	}
-	cis := make([]*s4qlpb.CreateIndex, len(t.indexes))
-	for i, ix := range t.indexes {
-		cis[i] = t.createIndex(ix)
+	if t.indexMessages == nil {
+		cis := make([]*s4qlpb.CreateIndex, len(t.indexes))
+		for i, ix := range t.indexes {
+			cis[i] = c.definitions.index(t.createIndex(ix))
+		}
+		t.indexMessages = cis
 	}
-	return cis, nil
+	return t.indexMessages, nil
 }
 
 // newIndex of the table from the data of a create index, or an error that says which of its columns
@@ -537,7 +540,7 @@ func readIndexes(ctx context.Context, tx readTx, name string) ([]*s4qlpb.CreateI
 	if err != nil {
 		return nil, err
 	}
-	cis, err := t.createIndexes()
+	cis, err := tx.conn().indexMessages(t)
 	return cis, tx.fail(ctx, operation, err)
 }
 
@@ -559,7 +562,7 @@ func readIndex(ctx context.Context, tx readTx, name string) (*s4qlpb.CreateIndex
 }
 
 // Indexes of the table with the given name, as the transaction sees them, in the order in which
-// they were created, which is the same on every instance. It fails with an error that wraps
+// they were created, which is the same on every instance. The messages are shared, as [ReadTx.Table] says. It fails with an error that wraps
 // [ErrNoTable] if there is no such table.
 func (tx *Tx) Indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
 	return readIndexes(ctx, tx, name)
@@ -571,7 +574,7 @@ func (tx *Tx) Index(ctx context.Context, name string) (*s4qlpb.CreateIndex, erro
 }
 
 // Indexes of the table with the given name, in the order in which they were created, which is the
-// same on every instance. It fails with an error that wraps [ErrNoTable] if there is no such table.
+// same on every instance. The messages are shared, as [ReadTx.Table] says, and so is the slice. It fails with an error that wraps [ErrNoTable] if there is no such table.
 func (r *ReadTx) Indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
 	return readIndexes(ctx, r, name)
 }

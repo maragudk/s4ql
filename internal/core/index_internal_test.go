@@ -33,7 +33,7 @@ func TestTable_checkIndexed(t *testing.T) {
 				return err
 			},
 			"create indexes": func() error {
-				_, err := tb.createIndexes()
+				_, err := c.indexMessages(tb)
 				return err
 			},
 			"forget indexes": func() error {
@@ -71,7 +71,7 @@ func TestTable_checkIndexed(t *testing.T) {
 		ix, err := tb.index("i")
 		is.NotError(t, err)
 		is.True(t, ix == nil)
-		cis, err := tb.createIndexes()
+		cis, err := c.indexMessages(tb)
 		is.NotError(t, err)
 		is.Equal(t, 0, len(cis))
 		var q sqlText
