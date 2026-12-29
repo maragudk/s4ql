@@ -3446,28 +3446,9 @@ func (a anyTable) noSuchColumn(t testing.TB, open func(testing.TB) *db, src stri
 // checkMissing of the conditions where of src, with args, on the table: SQLite's error on the table
 // without the first column of the conditions that listed does not have, by the folds of their names,
 // and on the table without all of them. SQLite looks for the names of the conditions after those of
-// listed, and for those in the order of the text. It stops at a comparison whose column is missing.
-// It goes on after a test for NULL whose column is missing, as it does not stop the walk over the
-// conditions, and a later test for NULL whose column is missing replaces its message, until a
-// comparison stops it, whose column it then does not look for.
+// listed, and gives the one that [missingName] says.
 func (a anyTable) checkMissing(t testing.TB, open func(testing.TB) *db, src string, args []stmt.Value, where []stmt.Condition, listed map[string]bool) {
 	t.Helper()
-	reported := func(missing map[string]bool) stmt.Name {
-		var n stmt.Name
-		for _, c := range leaves(where) {
-			test := c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull
-			if n.Raw != "" && !test {
-				break
-			}
-			if missing[c.Column.Fold()] {
-				n = c.Column
-				if !test {
-					break
-				}
-			}
-		}
-		return n
-	}
 	first, all := map[string]bool{}, map[string]bool{}
 	for _, c := range leaves(where) {
 		if !listed[c.Column.Fold()] {
@@ -3478,9 +3459,63 @@ func (a anyTable) checkMissing(t testing.TB, open func(testing.TB) *db, src stri
 		}
 	}
 	if len(first) > 0 {
-		a.noSuchColumn(t, open, src, args, reported(first), first)
-		a.noSuchColumn(t, open, src, args, reported(all), all)
+		a.noSuchColumn(t, open, src, args, missingName(where, first), first)
+		a.noSuchColumn(t, open, src, args, missingName(where, all), all)
 	}
+}
+
+// missingName is the column that SQLite names in its error for the conditions where, each of which
+// tests a column against literals and parameters, on a table without the columns of missing, by their
+// folds, or the zero Name if the conditions name none of them. SQLite walks each operator before its
+// operands, and them in the order of the text. A missing column stops the walk, but not where it is
+// the operand of a test for NULL or an argument of a function: there the walk goes on after it, and
+// stops at the next operator, literal, or parameter, where an operator can be an AND or an OR in
+// parentheses, the AND of a later side of an OR, or the NOT of NOT LIKE. A test for NULL does not stop
+// it, and its missing column replaces the one before. Nor does LIKE, the function like(pattern, column,
+// escape): but the pattern stops the walk over its arguments, so its column is not looked for.
+func missingName(where []stmt.Condition, missing map[string]bool) stmt.Name {
+	var found stmt.Name
+	pending := func() bool { return found != (stmt.Name{}) }
+	// walk the conditions that AND joins, and report whether the walk goes on after them.
+	var walk func(conditions []stmt.Condition) bool
+	walk = func(conditions []stmt.Condition) bool {
+		for _, c := range conditions {
+			if c.Grouped && pending() {
+				return false
+			}
+			goesOn := false
+			switch c.Operator {
+			case stmt.OpOr:
+				for i, side := range c.Sides {
+					if pending() && (i == 0 || len(side) > 1) || !walk(side) {
+						return false
+					}
+				}
+				continue
+			case stmt.OpIsNull, stmt.OpIsNotNull:
+				goesOn = true
+			case stmt.OpLike:
+				if pending() {
+					continue
+				}
+				goesOn = true
+			default:
+				if pending() {
+					return false
+				}
+				goesOn = c.Operator == stmt.OpNotLike
+			}
+			if missing[c.Column.Fold()] {
+				found = c.Column
+				if !goesOn {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	walk(where)
+	return found
 }
 
 // checkWhere is [checkSelect] of a SELECT with WHERE, ORDER BY, or LIMIT. The value of each literal
@@ -4320,8 +4355,8 @@ func hasNestedAggregate(e stmt.Expression, inside bool) bool {
 	return false
 }
 
-// firstMissingColumn of a select without FROM: the first column that SQLite's resolver fails on,
-// keeping the pending-in-a-call and pending-in-IS-NULL rule.
+// firstMissingColumn of a select without FROM: the column that SQLite names in its error. Its walk over
+// each value goes on after a missing column in a call, a LIKE, or a test for NULL, as [missingName] says.
 func firstMissingColumn(results []stmt.ResultColumn) (stmt.Name, bool) {
 	var resolve func(stmt.Expression, **stmt.Name) (stmt.Name, bool)
 	resolve = func(e stmt.Expression, pending **stmt.Name) (stmt.Name, bool) {
@@ -4329,6 +4364,10 @@ func firstMissingColumn(results []stmt.ResultColumn) (stmt.Name, bool) {
 		case stmt.ExprColumn:
 			return e.Column, true
 		case stmt.ExprCall, stmt.ExprIsNull, stmt.ExprLike:
+			if e.Function.Cast() != 0 {
+				// CAST is an operator.
+				break
+			}
 			if e.Operator == stmt.OpNotLike && *pending != nil {
 				return **pending, true
 			}
@@ -7738,6 +7777,145 @@ func TestCreateTable_ColumnsError(t *testing.T) {
 	t.Run("should count the parameters of the defaults that are not constant", func(t *testing.T) {
 		is.Equal(t, 0, check("create table t (k int primary key, v int default (k), w int default (1 + 1)) strict, without rowid").Parameters())
 		is.Equal(t, 4, check("create table t (k int primary key default (?), v int default (? + ?), w int default (exists (select * from u where a = ?))) strict, without rowid").Parameters())
+	})
+}
+
+// checkNoSuchColumn requires that SQLite names the column want as missing when it prepares src on d, or finds every
+// name if want is the zero Name.
+func checkNoSuchColumn(t *testing.T, d *db, src string, want stmt.Name) {
+	t.Helper()
+	if _, _, err := d.run(src, nil); want == (stmt.Name{}) {
+		is.NotError(t, err, src)
+	} else {
+		sqliteError(t, src, err, 1, noSuchColumn(want))
+	}
+}
+
+func TestMissingName(t *testing.T) {
+	t.Run("should be the column that SQLite names, for each operator before and after a missing one", func(t *testing.T) {
+		d := open(t)
+		d.must("create table t (k int primary key)")
+		for _, c := range []struct{ where, want string }{
+			// The column of a test for NULL or of LIKE is replaced by that of a later test for NULL.
+			{"a is null and b is not null", "b"},
+			{"a like null and b is not null", "b"},
+			{"a not like 'x' and b is null", "b"},
+			{"a like 'x' or b is null", "b"},
+			{"a like 'x' and k like 'x' and b is null and k is null", "b"},
+			// LIKE does not stop the walk either, but its pattern comes before its column.
+			{"a is null and b like 'x'", "a"},
+			{"a like 'x' and b like 'x' escape 'y'", "a"},
+			{"a is null and b like 'x' and c is null", "c"},
+			// Any other operator stops the walk, also the NOT of NOT LIKE.
+			{"a like 'x' and b not like 'x'", "a"},
+			{"a like 'x' and b = 1", "a"},
+			{"a like 'x' and 1 < b", "a"},
+			{"a like 'x' and b in (1)", "a"},
+			{"a like 'x' and b in (1, 2)", "a"},
+			{"a like 'x' and b not in (1, 2)", "a"},
+			{"a like 'x' and k = 1 and b is null", "a"},
+			{"a = 1 and b is null", "a"},
+			{"a in (1, 2) and b is null", "a"},
+			{"a not in (1) and b is null", "a"},
+			// So does an AND or an OR that comes after it: in parentheses, or as a later side of an OR.
+			{"a is null and (b is null and c is null)", "a"},
+			{"a is null and (b is null or c is null)", "a"},
+			{"a is null or (b is null or c is null)", "a"},
+			{"a is null or b is null and c is null", "a"},
+			{"a is null and b is null or c is null", "c"},
+			{"(a is null and b is null) and (c is null)", "c"},
+		} {
+			src := "select * from t where " + c.where
+			o, s := verify(t, src)
+			is.Equal(t, supported, o, src)
+			missing := map[string]bool{"a": true, "b": true, "c": true}
+			is.Equal(t, c.want, missingName(s.(*stmt.Select).Where, missing).Value, src)
+			checkNoSuchColumn(t, d, src, stmt.Name{Value: c.want, Raw: c.want})
+		}
+	})
+
+	t.Run("should be the column that SQLite names, for three operators, joined and grouped in every way", func(t *testing.T) {
+		operators := []string{"%v is null", "%v is not null", "%v = 1", "1 < %v", "%v in (1)", "%v in (1, 2)", "%v not in (1)", "%v not in (1, 2)",
+			"%v like 'x'", "%v like 'x' escape 'y'", "%v not like 'x'"}
+		var shapes []string
+		for _, first := range []string{"and", "or"} {
+			for _, second := range []string{"and", "or"} {
+				shapes = append(shapes, "%v "+first+" %v "+second+" %v", "%v "+first+" (%v "+second+" %v)", "(%v "+first+" %v) "+second+" %v")
+			}
+		}
+		// A table that lacks each set of the three columns.
+		var tables []*db
+		var missing []map[string]bool
+		for set := range 8 {
+			columns, without := "k int primary key", map[string]bool{}
+			for i, c := range []string{"a", "b", "c"} {
+				if set&(1<<i) != 0 {
+					without[c] = true
+				} else {
+					columns += ", " + c + " int"
+				}
+			}
+			d := open(t)
+			d.must("create table t (" + columns + ")")
+			tables, missing = append(tables, d), append(missing, without)
+		}
+		for _, shape := range shapes {
+			for i := range len(operators) * len(operators) * len(operators) {
+				a, b, c := operators[i%len(operators)], operators[i/len(operators)%len(operators)], operators[i/len(operators)/len(operators)]
+				src := "select * from t where " + fmt.Sprintf(shape, fmt.Sprintf(a, "a"), fmt.Sprintf(b, "b"), fmt.Sprintf(c, "c"))
+				s, err := stmt.Check(src)
+				is.NotError(t, err, src)
+				for j, d := range tables {
+					checkNoSuchColumn(t, d, src, missingName(s.(*stmt.Select).Where, missing[j]))
+				}
+			}
+		}
+	})
+}
+
+func TestFirstMissingColumn(t *testing.T) {
+	t.Run("should be the column that SQLite names, for each operator with each two others as its operands", func(t *testing.T) {
+		operators := []string{"%v", "-%v", "%v + %v", "%v || %v", "%v = %v", "%v is null", "%v in (%v)", "%v in (1, %v)", "%v not in (%v)",
+			"%v not in (%v, %v)", "%v like %v", "%v like %v escape %v", "%v not like %v", "%v -> '$.a'", "lower(%v)", "coalesce(%v, %v)",
+			"nullif(%v, %v)", "max(%v, %v)", "substr(%v, 1, %v)", "cast(%v as text)", "case when %v is null then %v else %v end",
+			"case when %v is not null and %v = 1 then %v end", "case %v when %v then %v end", "iif(%v is null and %v is null, 1, %v)"}
+		fill := func(operator string, operand func() string) string {
+			for strings.Contains(operator, "%v") {
+				operator = strings.Replace(operator, "%v", operand(), 1)
+			}
+			return operator
+		}
+		d := open(t)
+		for _, outer := range operators {
+			checked := 0
+			for i := range 4 * len(operators) * len(operators) {
+				// The operands in parentheses or without, which not every operator takes, and with columns or calls of them.
+				format := []string{"%v", "(%v)"}[i%2]
+				leaf := []string{"c%v", "lower(c%v)"}[i/2%2]
+				inner := []string{operators[i/4%len(operators)], operators[i/4/len(operators)]}
+				columns, operands := 0, 0
+				src := "select " + fill(outer, func() string {
+					operands++
+					return fmt.Sprintf(format, fill(inner[operands%2], func() string {
+						columns++
+						return fmt.Sprintf(leaf, columns)
+					}))
+				})
+				s, err := stmt.Check(src)
+				if err != nil {
+					continue
+				}
+				results := s.(*stmt.Select).Results
+				for _, c := range s.(*stmt.Select).Columns {
+					results = append(results, stmt.ResultColumn{Column: c})
+				}
+				name, ok := firstMissingColumn(results)
+				is.True(t, ok, src)
+				checkNoSuchColumn(t, d, src, name)
+				checked++
+			}
+			is.True(t, checked > 0, outer)
+		}
 	})
 }
 
