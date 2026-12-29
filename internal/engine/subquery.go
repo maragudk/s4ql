@@ -910,7 +910,7 @@ func (s *subqueries) existsTypes(b build, in *inner) error {
 	never := expr.Env{Now: func() time.Time { return time.Time{} }, Random: func([]byte) {}}
 	for _, c := range in.project.Results {
 		if a, ok := c.Value.(*Arithmetic); ok {
-			bound, err := bindExpression(in.s.table, a.Expression, b.args, math.MaxInt, never)
+			bound, err := bindExpression(in.s.table, b.positions(in.s.table), a.Expression, b.args, math.MaxInt, never)
 			if err != nil {
 				return err
 			}

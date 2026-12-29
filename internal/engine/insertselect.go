@@ -99,14 +99,15 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	case n != len(p.Columns):
 		return nil, valuesForColumns(n, len(p.Columns))
 	}
+	rb := build{r: w, args: args, limit: limit, env: env, how: how, bugs: b}
+	var conflict *namedConflict
 	var set []int
-	var target uniqueSet
 	if p.Conflict != nil {
-		if set, target, err = conflictNames(ctx, w, t, p.Conflict, b); err != nil {
+		if conflict, err = rb.namedConflict(ctx, t, p.Conflict); err != nil {
 			return nil, err
 		}
+		set = conflict.positions
 	}
-	rb := build{r: w, args: args, limit: limit, env: env, how: how, bugs: b}
 	ret, err := buildReturning(ctx, rb, t, p.Returning)
 	if err != nil {
 		return nil, err
@@ -169,7 +170,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 			i.query.template[position] = null()
 		}
 	}
-	return i.sink(ctx, rb, p, set, target)
+	return i.sink(ctx, rb, p, conflict)
 }
 
 // readsCascaded refuses the select s of an insert into the table t whose DO UPDATE sets the columns at the positions set, if it reads

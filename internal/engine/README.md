@@ -353,6 +353,31 @@ A plan is a `*CreateTable`, a `*DropTable`, a `*CreateIndex`, a `*DropIndex`, an
 
 **Why a tree of iterators, and not a bytecode machine like SQLite's.** The lead recommended it on 2026-11-18, and Markus left the choice to the lead: "I'll trust your recommendation." Each operator is tested alone, a plan is data that tests can read, and the oracle stays rows and errors compared with SQLite, which does not change between SQLite's releases. A bytecode machine that mirrors SQLite's would give `EXPLAIN` as a second oracle and SQLite's order of checks more cheaply, but it ties the engine to an instruction set that SQLite says is not an interface. Where SQLite's order of checks or of errors is visible, the engine reproduces it on purpose, and the differential tests find the places. The plan is the seam: an executor of another kind can replace the operators behind it without touching the parser or the pass after it. The trade-offs are in [research/sql-front-end.md](../../docs/research/sql-front-end.md) §6.3.
 
+### What the runs of a text share
+
+The engine keeps the plans of the 256 texts that ran last, in at most 4 MiB (`plannedTexts` in `texts.go`). With each it keeps what the last run worked out from the text and the schema alone (`resolution` in `kept.go`), so that the next run does not work it out again.
+
+| Kept | What it depends on |
+| --- | --- |
+| The resolved names: the positions of the columns, the select list, the terms of the order, the conditions, the assignments, the unique sets | the text, the tables, and for the unique sets the indexes |
+| That the order of the statement is total, and the unique indexes that it needs for that | these, and the types of the arguments |
+| The index that serves a table, its direction, and whether it delivers the order; the lookups of a join | these, and the types of the arguments |
+
+- **A resolution is taken only where every table is the same.** It holds the messages of its tables and their indexes, each run looks these up in its own transaction, and the core gives one message for one definition. So another definition by this connection, another one, or another instance gives another message, inside a transaction too, and a rollback gives the old message again. Nothing has to be told that the schema changed.
+- **What depends on a value is computed at each run.** Of the arguments, the choices depend on their types alone, with NULL as a type, so a text keeps up to four choices, one for each combination of types that it ran with. An expression can give NULL for any type, such as `nullif(?, 1)`. So each run tests its own values first: a comparison with NULL reads no row, and such an access is never kept. The values that a scan looks up are those of the run.
+- **A refusal is not kept.** A select whose order can tie is refused anew at each run, by the schema of that run.
+- **A text whose tables take more than 128 KiB with its plan keeps no resolution.** The bytes of the others count towards the 4 MiB.
+- **These keep their plan alone:** a statement with a subquery, a CTE, a subquery in FROM, or a compound, a `distinct`, a window function, a random order, and `insert ... select`.
+
+`Engine.CheckTexts` builds every resolution and every choice again and compares, at the end of every differential sequence and simulation. `TestEngine_kept` counts how often a statement is resolved, and `TestEngine_keptState` runs a few texts between changes of the schema, on three connections, and compares each answer with SQLite's and with that of the same text read anew. Its planted bugs, in `TestEngine_keptState_plantedBugs`, are the only ones with which an engine keeps texts. `S4QL_ENGINE_SIM_SEEDS=1000` gives their rates.
+
+| Bug | What it does | Symptom | Seeds of 1,000 |
+| --- | --- | --- | --- |
+| `resolvedIndexKept` | takes a resolution though the indexes are others | a scan by a dropped index, or an answer where the text read anew is refused, since its order can tie | @@I |
+| `resolvedTableKept` | takes one though the table has got a column | rows without the column, or an insert of too few values | @@T |
+| `resolvedRolledBack` | takes one made since the last change of the schema, also after its rollback | an answer of the table inside the transaction | @@R |
+| `resolvedRefusal` | gives a refused text its refusal ever after | a refusal of an order that a unique index has made total | @@F |
+
 ## The storage interface
 
 The operators and the engine do not call the core. They call seven interfaces in `storage.go`:

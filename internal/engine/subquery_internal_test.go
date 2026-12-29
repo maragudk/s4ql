@@ -166,7 +166,7 @@ func TestSubqueries(t *testing.T) {
 			internal(t, want, s.types(build{}, &Subquery{Number: 1}, outer, c.outside, false, classAny))
 		}
 		// The same compared with an expression that the condition tests, k + 1.
-		_, err := bindExpression(outer, stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "k"}}, {Kind: stmt.ExprValue, Value: stmt.Integer(1)}}}, nil, 1000, expr.Env{})
+		_, err := bindExpression(outer, columnPositions(outer), stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "k"}}, {Kind: stmt.ExprValue, Value: stmt.Integer(1)}}}, nil, 1000, expr.Env{})
 		is.NotError(t, err)
 		for _, position := range []int{-1, 2} {
 			in.position = position

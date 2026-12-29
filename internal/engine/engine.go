@@ -594,6 +594,7 @@ func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan,
 		return nil, "", nil, err
 	}
 	if planned != nil && planned.plan != nil {
+		r.planned = planned
 		return planned.plan, planned.text, args, nil
 	}
 	p, text := planOf(s, src)
@@ -669,6 +670,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 	}
 	how := e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
+	how.kept = e.keptRunOf(ctx, r.planned, tx, args)
 	ctx = r.spool.Context(ctx)
 	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
@@ -743,6 +745,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		return failed, nil, err
 	}
 	r.rows = n
+	e.changed(p)
 	return Result{Changes: n, SetsChanges: setsChanges(p)}, returnedOf(s, order), nil
 }
 
@@ -1009,16 +1012,18 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 			r.end(ctx, err)
 		}
 	}()
-	q, err = q.resolved(ctx, tx, c.e.bugs.nameBugs)
-	if err != nil {
-		return nil, err
-	}
 	how := c.e.reading()
 	how.returns = true
+	how.kept = c.e.keptRunOf(ctx, r.planned, tx, args)
+	if how.kept.taken().sel == nil {
+		if q, err = q.resolved(ctx, tx, c.e.bugs.nameBugs); err != nil {
+			return nil, err
+		}
+	}
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	src, err := buildQuery(ctx, c.e.bugs.schemaReader(c.e, c.e.bugs.reader(tx), false), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
-	if err != nil {
+	if err = c.e.refused(r.planned, err); err != nil {
 		return nil, ofNames(err, r.names)
 	}
 	r.reads(tx, src)

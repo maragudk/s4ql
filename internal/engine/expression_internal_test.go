@@ -111,7 +111,7 @@ func TestExpressionClass(t *testing.T) {
 			s, err := stmt.Check("select * from t where k = " + src)
 			is.NotError(t, err, src)
 			e := s.(*stmt.Select).Where[0].Value.Expression
-			b, err := bindExpression(table, e, slices.Repeat(null, strings.Count(src, "?")), 1000, expr.Env{})
+			b, err := bindExpression(table, columnPositions(table), e, slices.Repeat(null, strings.Count(src, "?")), 1000, expr.Env{})
 			is.NotError(t, err, src)
 			is.Equal(t, want, expressionClass(e, b), src)
 		}
@@ -168,7 +168,7 @@ func TestCompareScalars(t *testing.T) {
 
 	t.Run("should give the blob of randomblob as a scalar of its bytes", func(t *testing.T) {
 		e := stmt.Expression{Kind: stmt.ExprCall, Function: stmt.FuncRandomblob, Operands: []stmt.Expression{{Kind: stmt.ExprValue, Value: stmt.Integer(3)}}}
-		b, err := bindExpression(newFake().with("t", []string{"k", "a"}).tables["t"].ct, e, nil, 1000, expr.Env{Random: func(p []byte) { copy(p, "abc") }})
+		b, err := bindExpression(newFake().with("t", []string{"k", "a"}).tables["t"].ct, nil, e, nil, 1000, expr.Env{Random: func(p []byte) { copy(p, "abc") }})
 		is.NotError(t, err)
 		v, err := b.Eval(nil)
 		is.NotError(t, err)
@@ -190,7 +190,7 @@ func TestBindExpression(t *testing.T) {
 			{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "a"}},
 			{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "b"}},
 		}}
-		_, err := bindExpression(table, e, nil, 1000, expr.Env{})
+		_, err := bindExpression(table, columnPositions(table), e, nil, 1000, expr.Env{})
 		is.Equal(t, "s4ql: internal error: an expression of the column b, which the table t does not have", err.Error())
 	})
 }

@@ -299,7 +299,7 @@ func bindAggregateExpression(e stmt.Expression, columns map[string]expr.Column, 
 	return &bound, nil
 }
 
-// bindExpression checks the expression e, whose every column the table t has, and binds it to the
+// bindExpression checks the expression e, whose every column the table t has, at the positions of, and binds it to the
 // arguments args, with the length limit of the database: the [expr.Bound], or "not supported" for the
 // first column, in the order of the text, of a type that its place does not take, and then for the
 // first such argument, as [expr.Check] and [expr.Program.Bind] refuse them: a TEXT or BLOB column, or
@@ -307,8 +307,7 @@ func bindAggregateExpression(e stmt.Expression, columns map[string]expr.Column, 
 // concatenation or a call of lower. A literal longer than the limit gives SQLite's `string or blob
 // too big`, as [fromExpr] says. A fault of the evaluator is an internal error. Every call of strftime
 // of e reads the time of the statement, which now gives, as [expr.Program.Bind] says.
-func bindExpression(t *s4qlpb.CreateTable, e stmt.Expression, args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
-	of := columnPositions(t)
+func bindExpression(t *s4qlpb.CreateTable, of map[string]int, e stmt.Expression, args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
 	columns := t.GetColumns()
 	program, err := expr.Check(e, func(name stmt.Name) (expr.Column, error) {
 		position, ok := of[name.Fold()]

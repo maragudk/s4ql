@@ -841,7 +841,7 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 			// The planted bug: IS NOT NULL as IS NULL.
 			e.Operator = stmt.OpIsNull
 		}
-		bound, err := bindExpression(t, e, b.args, b.limit, b.env)
+		bound, err := bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}
@@ -857,7 +857,7 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 	for i := range r.carried {
 		if c := &r.carried[i]; c.item == nil && c.constant == nil {
 			var err error
-			if c.bound, err = bindExpression(t, c.expression, b.args, b.limit, b.env); err != nil {
+			if c.bound, err = bindExpression(t, b.positions(t), c.expression, b.args, b.limit, b.env); err != nil {
 				return err
 			}
 		}
@@ -868,7 +868,7 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 // bindAggregate checks and binds each aggregate term of agg and each result expression of r in the
 // order of the text, recording the bound aggregate inputs in r.aggTerms.
 func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregate) error {
-	of := columnPositions(t)
+	of := b.positions(t)
 	var columns map[string]expr.Column
 	// The grouping terms that are columns, by the position of the column in the table.
 	terms := make(map[int]int, len(r.group))
@@ -1027,7 +1027,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		// The planted bug groupHavingLate keeps key predicates on the finished group, and inHavingEarly tests
 		// those with a subquery on the rows.
 		if len(r.group) > 0 && !e.HasAggregate() && !e.Random() && (!e.HasSet() || r.bugs.inHavingEarly) && (!r.bugs.groupHavingLate || !e.HasColumn()) {
-			bound, err := bindExpression(t, e, b.args, b.limit, b.env)
+			bound, err := bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
 			if err != nil {
 				return err
 			}
@@ -1109,7 +1109,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 		in.col = pos
 		s = expr.Slot{Position: slot, Type: exprTypeOfColumn(t.GetColumns()[pos].GetType())}
 	default:
-		bound, err := bindExpression(t, arg, b.args, b.limit, b.env)
+		bound, err := bindExpression(t, b.positions(t), arg, b.args, b.limit, b.env)
 		if err != nil {
 			return aggInput{}, expr.Slot{}, err
 		}

@@ -105,6 +105,9 @@ func (n Name) Fold() string {
 
 // asciiLower of s: s with A to Z in lower case and every other byte as it is.
 func asciiLower(s string) string {
+	if strings.IndexFunc(s, func(r rune) bool { return 'A' <= r && r <= 'Z' }) < 0 {
+		return s
+	}
 	b := []byte(s)
 	for i, c := range b {
 		if 'A' <= c && c <= 'Z' {

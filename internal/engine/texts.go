@@ -4,7 +4,10 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unsafe"
+
+	"google.golang.org/protobuf/proto"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -21,10 +24,12 @@ const (
 )
 
 // planned is a text of one select, insert, update, or delete that passed [stmt.Check] or [stmt.Split], with
-// its plan. Many statements use it, also at the same time, so nothing may change it or what it holds. It
-// comes from the text alone: the tables, the columns, and the indexes that the plan names are looked up in
+// its plan. Many statements use it, also at the same time, so nothing may change it or what it holds, but for its
+// resolution, which one takes the place of another. The plan
+// comes from the text alone: the tables, the columns, and the indexes that it names are looked up in
 // the transaction of each statement that runs it, and so are its arguments, its time, and its draws, so it
-// never goes stale, whatever becomes of the schema.
+// never goes stale, whatever becomes of the schema. The resolution comes from the schema too, and says from which:
+// see [resolution].
 type planned struct {
 	statement stmt.Statement
 	plan      Plan
@@ -34,9 +39,19 @@ type planned struct {
 	part stmt.Part
 	// used is the value of [plannedTexts.uses] at the last use.
 	used uint64
-	// bytes that the value takes with all that it holds, as [bytesLeft] counts them.
-	bytes int
+	// bytes that the value takes with all that it holds, as [bytesLeft] counts them, and resolved those of them
+	// that its resolution takes.
+	bytes, resolved int
+	// kept is whether the value is among those of [plannedTexts].
+	kept bool
+	// resolution of the last run that made one, or nil, and unkept whether none is to be made, since one took too
+	// many bytes.
+	resolution atomic.Pointer[resolution]
+	unkept     atomic.Bool
 }
+
+// messageType is that of the messages of the tables and the indexes, which bytesLeft measures by their fields.
+var messageType = reflect.TypeFor[proto.Message]()
 
 // bytesLeft of the bytes left after those that v points to or holds beside its own, or a negative number if
 // they are not enough, or if v holds something that has no size, such as a function. What v points to twice
@@ -56,6 +71,10 @@ func bytesLeft(v reflect.Value, left int, seen map[unsafe.Pointer]struct{}) int 
 		}
 		if _, ok := seen[v.UnsafePointer()]; !ok {
 			seen[v.UnsafePointer()] = struct{}{}
+			if v.Type().Implements(messageType) {
+				m := reflect.NewAt(v.Type().Elem(), v.UnsafePointer()).Interface().(proto.Message)
+				return left - messageBytes(m.ProtoReflect())
+			}
 			return bytesLeft(v.Elem(), left-int(v.Type().Elem().Size()), seen)
 		}
 	case reflect.Interface:
@@ -108,8 +127,8 @@ type plannedTexts struct {
 	uses  uint64
 	// bytes is the sum of [planned.bytes].
 	bytes int
-	// read counts the texts that were not here, and were read.
-	read uint64
+	// read counts the texts that were not here, and were read, and resolved the resolutions that runs left.
+	read, resolved uint64
 }
 
 // get what was kept for the text, or nil.
@@ -147,7 +166,19 @@ func (t *plannedTexts) keep(key plannedKey, p *planned) {
 	if t.byKey[key] != nil {
 		return
 	}
-	for len(t.byKey) >= maxTexts || t.bytes+p.bytes > maxTextsBytes {
+	t.makeRoom(maxTexts-1, maxTextsBytes-p.bytes)
+	if t.byKey == nil {
+		t.byKey = map[plannedKey]*planned{}
+	}
+	t.uses++
+	p.used, p.kept = t.uses, true
+	t.byKey[key] = p
+	t.bytes += p.bytes
+}
+
+// makeRoom leaves at most so many texts and so many bytes, those that were used last. The caller holds t.mu.
+func (t *plannedTexts) makeRoom(texts, bytes int) {
+	for len(t.byKey) > texts || t.bytes > bytes {
 		var oldest plannedKey
 		var least *planned
 		for key, p := range t.byKey {
@@ -157,19 +188,36 @@ func (t *plannedTexts) keep(key plannedKey, p *planned) {
 		}
 		delete(t.byKey, oldest)
 		t.bytes -= least.bytes
+		least.kept = false
 	}
-	if t.byKey == nil {
-		t.byKey = map[plannedKey]*planned{}
+}
+
+// resolve p, in place of the resolution that it has, unless res takes too many bytes beside its plan, in place of
+// the texts that were used least recently.
+func (t *plannedTexts) resolve(p *planned, res *resolution) {
+	left := bytesLeft(reflect.ValueOf(&res).Elem(), maxPlanBytes, map[unsafe.Pointer]struct{}{})
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !p.kept {
+		return
 	}
-	t.uses++
-	p.used = t.uses
-	t.byKey[key] = p
-	t.bytes += p.bytes
+	t.resolved++
+	plan := p.bytes - p.resolved
+	size := maxPlanBytes - left
+	if left < 0 || plan+size > maxPlanBytes {
+		p.unkept.Store(true)
+		res, size = nil, 0
+	}
+	p.resolution.Store(res)
+	t.bytes += size - p.resolved
+	p.resolved, p.bytes = size, plan+size
+	t.makeRoom(maxTexts, maxTextsBytes)
 }
 
 // keepsTexts reports whether an engine with the planted bugs b keeps the plans of texts. With a planted bug
-// it keeps none, since some change a statement or keep what they need by its plan.
+// it keeps none, since some change a statement or keep what they need by its plan, but for those of what it keeps.
 func (b bugs) keepsTexts() bool {
+	b.resolvedBugs = resolvedBugs{}
 	return b == (bugs{})
 }
 
