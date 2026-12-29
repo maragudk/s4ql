@@ -1,8 +1,8 @@
 # What subquery of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-1070	356	compared with SQLite
+1071	357	compared with SQLite
 7	2	delete attempt to write a readonly database
 6	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-110	=	excused: a value of another type than its column, checked against s4ql's rule
+109	=	excused: a value of another type than its column, checked against s4ql's rule
 5	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 15	=	excused: subquery that found a second row, which s4ql fails
 23	7	reached: LIMIT by an argument ok
@@ -27,24 +27,24 @@
 17	5	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 36	12	reached: insert with RETURNING through Query ok in a write transaction
 2	-	reached: joins: join in a write transaction after a change of rows
-149	49	reached: path that delivers the order
-154	51	reached: path that sorts
+577	192	reached: path that delivers the order
+539	179	reached: path that sorts
 180	60	reached: read both ways
 41	13	reached: read both ways in a read-only transaction
 8	2	reached: roll back of a transaction whose statement with RETURNING gave rows
 7	2	reached: roll back of a transaction whose update or delete changed rows
 7	2	reached: roll back of a transaction with a create index or a drop index
 3	1	reached: roll back of a transaction with an evaluation error
-71	23	reached: select read by the access that the model chooses
+72	24	reached: select read by the access that the model chooses
 12	4	reached: select with a subquery ok in a read-only transaction
-49	16	reached: select with a subquery ok in a write transaction
+50	16	reached: select with a subquery ok in a write transaction
 4	1	reached: select with a value on the left ok, no row found in a read-only transaction
 13	4	reached: select with a value on the left ok, no row found in a write transaction
 1	-	reached: select with a value on the left ok, rows found in a read-only transaction
 2	-	reached: select with a value on the left ok, rows found in a write transaction
 15	5	reached: subquery that gave ErrSubqueryRows
 210	70	reached: subquery whose value was NULL
-113	37	reached: subquery whose value was that of its one row
+114	38	reached: subquery whose value was that of its one row
 1	-	reached: update with RETURNING of the key that moves a row to another key
 22	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 70	23	reached: update with RETURNING through Query ok in a write transaction

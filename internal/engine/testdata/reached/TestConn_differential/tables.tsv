@@ -1,6 +1,11 @@
 # What tables of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-1158	386	compared with SQLite
+1105	368	compared with SQLite
 42	=	excused: a value of another type than its column, checked against s4ql's rule
-240	80	reached: select read by the access that the model chooses
-62	20	reached: select without ORDER BY whose rows came in the order of the key of its access
-88	29	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+35	11	reached: ORDER BY that gives rows in a write transaction after a change of rows
+12	4	reached: chosen every row, sorted
+44	14	reached: order: open: SELECT of more than one row without ORDER BY
+1	-	reached: order: open: SELECT with an ORDER BY that can tie
+8	2	reached: order: random: ok
+214	71	reached: path that delivers the order
+452	150	reached: path that sorts
+194	64	reached: select read by the access that the model chooses

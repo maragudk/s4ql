@@ -1,12 +1,14 @@
 # What exists of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-2367	789	compared with SQLite
+2350	783	compared with SQLite
 11	3	delete attempt to write a readonly database
 1	=	excused: a literal longer than the length limit, checked against s4ql's rule
-31	=	excused: a value of another type than its column, checked against s4ql's rule
+30	=	excused: a value of another type than its column, checked against s4ql's rule
 1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-57	19	reached: WHERE run by every path on a table with an index
+8	2	reached: ORDER BY that gives rows in a write transaction after a change of rows
+55	18	reached: WHERE run by every path on a table with an index
 112	37	reached: changed both ways
 37	12	reached: changed both ways in a read-only transaction
+1	-	reached: chosen every row, sorted
 3	1	reached: commit of a transaction whose update or delete changed rows
 63	21	reached: commit of a transaction with a create index or a drop index
 48	16	reached: create index attempt to write a readonly database
@@ -26,12 +28,14 @@
 40	13	reached: drop table if exists did its work in a write transaction
 8	2	reached: drop table if exists did nothing: no table of the name exists in a read-only transaction
 14	4	reached: drop table if exists did nothing: no table of the name exists in a write transaction
-89	29	reached: read both ways
-27	9	reached: read both ways in a read-only transaction
+14	4	reached: order: open: SELECT of more than one row without ORDER BY
+3	1	reached: order: random: ok
+241	80	reached: path that delivers the order
+433	144	reached: path that sorts
+84	28	reached: read both ways
+25	8	reached: read both ways in a read-only transaction
 1	-	reached: roll back of a transaction whose update or delete changed rows
 19	6	reached: roll back of a transaction with a create index or a drop index
-106	35	reached: select read by the access that the model chooses
-2	-	reached: select without ORDER BY whose rows came in the order of the key of its access
-6	2	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+90	30	reached: select read by the access that the model chooses
 6	2	update attempt to write a readonly database
 13	4	update with a parameter attempt to write a readonly database

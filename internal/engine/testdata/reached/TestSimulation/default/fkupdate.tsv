@@ -1,110 +1,110 @@
 # What default/fkupdate of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-486	162	NULL values in the log
-2117	705	SQLite's error
+454	151	NULL values in the log
+2107	702	SQLite's error
 48	16	close and open
-562	187	commits
-151	50	commits of more than one statement
-179	59	commits with a parameter
-1438	479	committed writes
+556	185	commits
+144	48	commits of more than one statement
+180	60	commits with a parameter
+1431	477	committed writes
 22	7	crash, then a copy of the cache
 18	6	crash, then an empty cache
 9	3	crash, then an empty cache, of a log with an index
 1	-	create index: 8/8: attempt to write a readonly database
-178	59	create index: ok
-12	4	deletes read by an index
+182	60	create index: ok
+11	3	deletes read by an index
 2	-	drop index: 1/1: no such index: …
 2	-	drop index: 8/8: attempt to write a readonly database
 4	1	drop index: ok
-128	42	failed: no lease
+126	42	failed: no lease
 4	1	failed: stopped
-56	18	failed: timeout
-41	13	fault: broken read
+54	18	failed: timeout
+43	14	fault: broken read
 21	7	fault: conflict
 15	5	fault: cut-off
-72	24	fault: lost request
-67	22	fault: lost response
-64	21	fault: no answer
+82	27	fault: lost request
+71	23	fault: lost response
+67	22	fault: no answer
 11	3	fault: outage
-160	53	fault: slow way
-5	1	fault: write applied after a crash
-21	7	fault: write applied after its caller gave up
+159	53	fault: slow way
+6	2	fault: write applied after a crash
+18	6	fault: write applied after its caller gave up
 66	22	fault: write stuck in the network
 1	-	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
-95	31	key updates: cascade into a primary key
-75	25	key updates: cascade into the table itself
-98	32	key updates: cascade of a key of several columns
+87	29	key updates: cascade into a primary key
+74	24	key updates: cascade into the table itself
+88	29	key updates: cascade of a key of several columns
 32	10	key updates: cascade onward from a child
-22	7	key updates: delete from a child that changes no row
-32	10	key updates: delete from a child that changes rows
-13	4	key updates: delete from a parent, with cascade and set null that changes no row
-3	1	key updates: delete from a parent, with cascade and set null that changes rows
-9	3	key updates: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
+17	5	key updates: delete from a child that changes no row
+34	11	key updates: delete from a child that changes rows
+17	5	key updates: delete from a parent, with cascade and set null that changes no row
+2	-	key updates: delete from a parent, with cascade and set null that changes rows
+8	2	key updates: delete from a parent, with cascade and set null whose actions delete rows and set others to NULL
 2	-	key updates: delete from a parent, with cascade and set null whose actions set rows to NULL
-32	10	key updates: delete from a parent, with cascade that changes no row
-24	8	key updates: delete from a parent, with cascade that changes rows
-12	4	key updates: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
+33	11	key updates: delete from a parent, with cascade that changes no row
+21	7	key updates: delete from a parent, with cascade that changes rows
+11	3	key updates: delete from a parent, with cascade that fails: 19/787: FOREIGN KEY constraint failed
 16	5	key updates: delete from a parent, with cascade whose actions delete rows
-26	8	key updates: delete from a parent, with no action that changes no row
-6	2	key updates: delete from a parent, with no action that changes rows
-16	5	key updates: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
-15	5	key updates: delete from a parent, with set null that changes no row
-9	3	key updates: delete from a parent, with set null that changes rows
-3	1	key updates: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
-8	2	key updates: delete from a parent, with set null whose actions set rows to NULL
+29	9	key updates: delete from a parent, with no action that changes no row
+8	2	key updates: delete from a parent, with no action that changes rows
+13	4	key updates: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
+19	6	key updates: delete from a parent, with set null that changes no row
+10	3	key updates: delete from a parent, with set null that changes rows
+2	-	key updates: delete from a parent, with set null that fails: 19/787: FOREIGN KEY constraint failed
+7	2	key updates: delete from a parent, with set null whose actions set rows to NULL
 9	3	key updates: delivered order
-68	22	key updates: do nothing into a child and parent of several rows that changes no row
-161	53	key updates: do nothing into a child and parent of several rows that changes rows
+70	23	key updates: do nothing into a child and parent of several rows that changes no row
+165	55	key updates: do nothing into a child and parent of several rows that changes rows
 25	8	key updates: do nothing into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
-35	11	key updates: do nothing into a child and parent that changes no row
-55	18	key updates: do nothing into a child and parent that changes rows
-6	2	key updates: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
-47	15	key updates: do nothing into a child of several rows that changes no row
-119	39	key updates: do nothing into a child of several rows that changes rows
-18	6	key updates: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
-5	1	key updates: do nothing into a child that changes rows
-31	10	key updates: do nothing into a parent of several rows that changes no row
-65	21	key updates: do nothing into a parent of several rows that changes rows
-25	8	key updates: do nothing into a parent that changes no row
-37	12	key updates: do nothing into a parent that changes rows
-6	2	key updates: inner join
+39	13	key updates: do nothing into a child and parent that changes no row
+54	18	key updates: do nothing into a child and parent that changes rows
+9	3	key updates: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+44	14	key updates: do nothing into a child of several rows that changes no row
+122	40	key updates: do nothing into a child of several rows that changes rows
+20	6	key updates: do nothing into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+4	1	key updates: do nothing into a child that changes rows
+32	10	key updates: do nothing into a parent of several rows that changes no row
+69	23	key updates: do nothing into a parent of several rows that changes rows
+26	8	key updates: do nothing into a parent that changes no row
+33	11	key updates: do nothing into a parent that changes rows
+7	2	key updates: inner join
 5	1	key updates: inner join in delivered order
 3	1	key updates: inner join of a table with itself
-2	-	key updates: inner join: a NULL that supplies the lookup
-5	1	key updates: inner join: lookup by the primary key
-77	25	key updates: insert into a child and parent of several rows that changes rows
+3	1	key updates: inner join: a NULL that supplies the lookup
+6	2	key updates: inner join: lookup by the primary key
+79	26	key updates: insert into a child and parent of several rows that changes rows
 12	4	key updates: insert into a child and parent of several rows that fails: 19/787: FOREIGN KEY constraint failed
-5	1	key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
-13	4	key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
+4	1	key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of a unique set
+12	4	key updates: insert into a child and parent of several rows that fails: UNIQUE constraint failed of the key
 10	3	key updates: insert into a child and parent that changes rows
-17	5	key updates: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+19	6	key updates: insert into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
 7	2	key updates: insert into a child and parent that fails: UNIQUE constraint failed of the key
 3	1	key updates: insert into a child of several rows that changes rows
-12	4	key updates: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
+13	4	key updates: insert into a child of several rows that fails: 19/787: FOREIGN KEY constraint failed
 7	2	key updates: insert into a child of several rows that fails: UNIQUE constraint failed of the key
-14	4	key updates: insert into a child that changes rows
+13	4	key updates: insert into a child that changes rows
 8	2	key updates: insert into a child that fails: 19/787: FOREIGN KEY constraint failed
-4	1	key updates: insert into a child that fails: UNIQUE constraint failed of the key
+3	1	key updates: insert into a child that fails: UNIQUE constraint failed of the key
 15	5	key updates: insert into a parent of several rows that changes rows
-4	1	key updates: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
+3	1	key updates: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
 13	4	key updates: insert into a parent that changes rows
 4	1	key updates: insert into a parent that fails: UNIQUE constraint failed of the key
-25	8	key updates: left join
+20	6	key updates: left join
 4	1	key updates: left join in delivered order
-6	2	key updates: left join of a table with itself
+5	1	key updates: left join of a table with itself
 5	1	key updates: left join that looks up by an index
-9	3	key updates: left join that looks up by every column of the key
-10	3	key updates: left join without a row
+7	2	key updates: left join that looks up by every column of the key
+7	2	key updates: left join without a row
 2	-	key updates: left join: a NULL that supplies the lookup
-13	4	key updates: left join: lookup by an index
-12	4	key updates: left join: lookup by the primary key
-17	5	key updates: left row with a match
-4	1	key updates: left row without a match
-9	3	key updates: lookup by two columns
+12	4	key updates: left join: lookup by an index
+8	2	key updates: left join: lookup by the primary key
+13	4	key updates: left row with a match
+5	1	key updates: left row without a match
+7	2	key updates: lookup by two columns
 4	1	key updates: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
-6	2	key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
+7	2	key updates: refused: DROP TABLE of a table that a FOREIGN KEY references
 26	8	key updates: refused: leave ON UPDATE RESTRICT out
 23	7	key updates: refused: leave ON UPDATE SET DEFAULT out
 21	7	key updates: refused: leave ON UPDATE SET NULL out
@@ -112,116 +112,118 @@
 23	7	key updates: refused: which does not exist
 18	6	key updates: refused: write the last ON UPDATE alone
 20	6	key updates: select by 1 of 2 columns of the key
-59	19	key updates: select by a key of one column
+58	19	key updates: select by a key of one column
 3	1	key updates: select by an index
-16	5	key updates: select by every row
-2	-	key updates: select in delivered order
-2	-	key updates: select in delivered order backward
-29	9	key updates: select with an aggregate
-29	9	key updates: select with rows
-39	13	key updates: select without a row
+10	3	key updates: select by every row
+7	2	key updates: select in delivered order
+1	-	key updates: select in delivered order backward
+31	10	key updates: select with an aggregate
+18	6	key updates: select with rows
+38	12	key updates: select without a row
 38	12	key updates: update of columns that are referenced that changes no row
-44	14	key updates: update of columns that are referenced that changes rows
-49	16	key updates: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
-37	12	key updates: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
+45	15	key updates: update of columns that are referenced that changes rows
+48	16	key updates: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
+36	12	key updates: update of columns that are referenced that fails: UNIQUE constraint failed of a unique set
 2	-	key updates: update of columns that are referenced that fails: UNIQUE constraint failed of the key
-285	95	key updates: update of columns that are referenced, with a cascade that changes no row
-136	45	key updates: update of columns that are referenced, with a cascade that changes rows
-79	26	key updates: update of columns that are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+291	97	key updates: update of columns that are referenced, with a cascade that changes no row
+132	44	key updates: update of columns that are referenced, with a cascade that changes rows
+83	27	key updates: update of columns that are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
 12	4	key updates: update of columns that are referenced, with a cascade that fails: NOT NULL constraint failed
 33	11	key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
-67	22	key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of the key
-182	60	key updates: update of columns that are referenced, with a cascade whose cascades change rows
+64	21	key updates: update of columns that are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+175	58	key updates: update of columns that are referenced, with a cascade whose cascades change rows
 4	1	key updates: update of columns that reference and are referenced that changes no row
-49	16	key updates: update of columns that reference and are referenced, with a cascade that changes no row
+53	17	key updates: update of columns that reference and are referenced, with a cascade that changes no row
 9	3	key updates: update of columns that reference and are referenced, with a cascade that changes rows
-58	19	key updates: update of columns that reference and are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
+57	19	key updates: update of columns that reference and are referenced, with a cascade that fails: 19/787: FOREIGN KEY constraint failed
 1	-	key updates: update of columns that reference and are referenced, with a cascade that fails: NOT NULL constraint failed
-9	3	key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
-17	5	key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of the key
+8	2	key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of a unique set
+16	5	key updates: update of columns that reference and are referenced, with a cascade that fails: UNIQUE constraint failed of the key
 8	2	key updates: update of columns that reference and are referenced, with a cascade whose cascades change rows
-37	12	key updates: update of columns that reference that changes no row
-85	28	key updates: update of columns that reference that changes rows
+34	11	key updates: update of columns that reference that changes no row
+86	28	key updates: update of columns that reference that changes rows
 9	3	key updates: update of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
 5	1	key updates: update of columns that reference that fails: UNIQUE constraint failed of the key
-26	8	key updates: update of no column of a key that changes no row
-47	15	key updates: update of no column of a key that changes rows
-6	2	key updates: update of no column of a key that fails: UNIQUE constraint failed of the key
-6	2	key updates: upsert of columns that are referenced, with a cascade that changes rows
+24	8	key updates: update of no column of a key that changes no row
+49	16	key updates: update of no column of a key that changes rows
+5	1	key updates: update of no column of a key that fails: UNIQUE constraint failed of the key
+5	1	key updates: upsert of columns that are referenced, with a cascade that changes rows
 4	1	key updates: upsert of columns that reference of several rows that changes rows
 5	1	key updates: upsert of columns that reference of several rows that fails: 19/787: FOREIGN KEY constraint failed
-5	1	key updates: upsert of columns that reference that changes rows
-8	2	key updates: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
+3	1	key updates: upsert of columns that reference that changes rows
+7	2	key updates: upsert of columns that reference that fails: 19/787: FOREIGN KEY constraint failed
 6	2	key updates: upsert of no column of a key of several rows that changes rows
-1	-	key updates: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
+2	-	key updates: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 8	2	key updates: upsert of no column of a key that changes rows
-1	-	key updates: upsert of no column of a key that fails: 19/787: FOREIGN KEY constraint failed
-645	215	not run
+637	212	not run
+10	3	order: open: SELECT of more than one row without ORDER BY
+1	-	order: open: SELECT with an ORDER BY that can tie
+2	-	order: random: ok
 41	13	pending
-104	34	query not read to its end
-188	62	read-only transactions
-52	17	refused for the type
+107	35	query not read to its end
+184	61	read-only transactions
+64	21	refused for the type
 30	10	replays of a log with an index
-1830	610	rows of several columns
+1837	612	rows of several columns
 4	1	selects read by an index
-23	7	selects with ORDER BY that gave rows
-48	16	selects with ORDER BY with SQLite's error
-140	46	skipped
-3549	1183	statements in a transaction
-449	149	statements of IF NOT EXISTS or IF EXISTS that did nothing
-338	112	statements of IF NOT EXISTS or IF EXISTS that did their work
+26	8	selects with ORDER BY that gave rows
+75	25	selects with ORDER BY with SQLite's error
+152	50	skipped
+3565	1188	statements in a transaction
+465	155	statements of IF NOT EXISTS or IF EXISTS that did nothing
+334	111	statements of IF NOT EXISTS or IF EXISTS that did their work
 42	14	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-638	212	statements on an engine that forces an index path
+676	225	statements on an engine that forces an index path
 300	100	statements that do nothing in a transaction, compared with SQLite
-149	49	statements that do nothing, compared with SQLite
-566	188	statements with RETURNING
-83	27	statements with RETURNING in a transaction whose rows are compared with SQLite
+165	55	statements that do nothing, compared with SQLite
+568	189	statements with RETURNING
+87	29	statements with RETURNING in a transaction whose rows are compared with SQLite
 22	7	statements with RETURNING of their own that gave rows
 1	-	statements with RETURNING of their own through Query that failed in their write transaction
 2	-	statements with RETURNING of their own through Query whose outcome is unknown
 22	7	statements with RETURNING of their own whose rows are compared with the log
-33	11	statements with RETURNING that gave rows in a transaction
-12	4	statements with RETURNING that gave rows in a transaction that was rolled back
-363	121	statements with RETURNING with SQLite's error
-972	324	statements with arithmetic
-587	195	statements with arithmetic with SQLite's error
-2510	836	succeeded
-226	75	texts of several statements in a transaction
-139	46	texts of several statements of their own
-43	14	texts of several statements that failed after a statement succeeded in a transaction
-42	14	texts of several statements that failed after a statement succeeded of their own
+29	9	statements with RETURNING that gave rows in a transaction
+13	4	statements with RETURNING that gave rows in a transaction that was rolled back
+361	120	statements with RETURNING with SQLite's error
+971	323	statements with arithmetic
+589	196	statements with arithmetic with SQLite's error
+2552	850	succeeded
+223	74	texts of several statements in a transaction
+145	48	texts of several statements of their own
+42	14	texts of several statements that failed after a statement succeeded in a transaction
+41	13	texts of several statements that failed after a statement succeeded of their own
 61	20	texts of several statements that failed after a statement succeeded, as SQLite's error
 15	5	texts of several statements that failed after a statement succeeded, as failed
-9	3	texts of several statements that failed after a statement succeeded, as unknown
-90	30	texts of several statements that failed at their first statement in a transaction
+7	2	texts of several statements that failed after a statement succeeded, as unknown
+88	29	texts of several statements that failed at their first statement in a transaction
 60	20	texts of several statements that failed at their first statement of their own
 93	31	texts of several statements that ran to their end in a transaction
-34	11	texts of several statements that ran to their end of their own
-34	11	texts of several statements with a commit of each of two statements or more
-19	6	texts of several statements with one commit
-459	153	transactions committed
-24	8	transactions not committed
-149	49	transactions rolled back
-9	3	transactions unknown
-26	8	unknown
-2575	858	updates and deletes
-541	180	updates and deletes in a transaction whose count of changes is compared with SQLite
-140	46	updates and deletes of their own whose count of changes is compared with SQLite
-217	72	updates and deletes that change no row, compared with SQLite
-442	147	updates and deletes that succeeded and changed rows
-1345	448	updates and deletes with SQLite's error
-61	20	updates read by an index
-115	38	updates with arithmetic that changed rows in a transaction
-60	20	updates with arithmetic that changed rows of their own
+41	13	texts of several statements that ran to their end of their own
+33	11	texts of several statements with a commit of each of two statements or more
+20	6	texts of several statements with one commit
+450	150	transactions committed
+26	8	transactions not committed
+159	53	transactions rolled back
+12	4	transactions unknown
+23	7	unknown
+2577	859	updates and deletes
+559	186	updates and deletes in a transaction whose count of changes is compared with SQLite
+149	49	updates and deletes of their own whose count of changes is compared with SQLite
+211	70	updates and deletes that change no row, compared with SQLite
+447	149	updates and deletes that succeeded and changed rows
+1337	445	updates and deletes with SQLite's error
+62	20	updates read by an index
+111	37	updates with arithmetic that changed rows in a transaction
+65	21	updates with arithmetic that changed rows of their own
 210	70	updates with arithmetic that succeeded in a transaction
-131	43	updates with arithmetic that succeeded of their own
-1125	375	upserts
-321	107	upserts in a transaction whose count of changes is compared with SQLite
-102	34	upserts of their own in the log, checked by the rules
-96	32	upserts of their own whose count of changes is compared with SQLite
-71	23	upserts that change no row, compared with SQLite
-305	101	upserts with DO NOTHING that succeeded and changed a row
-158	52	upserts with DO NOTHING that succeeded and changed no row
-27	9	upserts with DO UPDATE that succeeded and changed a row
-314	104	upserts with SQLite's error
-174	58	writes with arithmetic in the log
+132	44	updates with arithmetic that succeeded of their own
+1136	378	upserts
+319	106	upserts in a transaction whose count of changes is compared with SQLite
+100	33	upserts of their own in the log, checked by the rules
+95	31	upserts of their own whose count of changes is compared with SQLite
+88	29	upserts that change no row, compared with SQLite
+309	103	upserts with DO NOTHING that succeeded and changed a row
+169	56	upserts with DO NOTHING that succeeded and changed no row
+26	8	upserts with DO UPDATE that succeeded and changed a row
+313	104	upserts with SQLite's error
+168	56	writes with arithmetic in the log

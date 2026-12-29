@@ -1,5 +1,5 @@
 # What inlookup of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-12386	4128	compared with SQLite
+12368	4122	compared with SQLite
 5	1	delete attempt to write a readonly database
 56	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 5	=	excused: evaluation error that SQLite's result of its operator justifies
@@ -36,8 +36,8 @@
 155	51	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 5	1	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 3	1	reached: delete with RETURNING through Query ok in a write transaction
-2	-	reached: delete with RETURNING whose rows came in the order of the key
-2	-	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+1	-	reached: delete with RETURNING whose rows came in the order of the key
+3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
 16	5	reached: distinct: DISTINCT in a read-only transaction
 22	7	reached: distinct: DISTINCT in a write transaction
 28	9	reached: distinct: DISTINCT in a write transaction after a change of rows
@@ -65,9 +65,8 @@
 32	10	reached: inlookup: delete by several values of the primary key
 10	3	reached: inlookup: delete by several values of the primary key that fails
 32	10	reached: inlookup: delete whose IN looks nothing up
-7	2	reached: inlookup: groups that a key gives
+6	2	reached: inlookup: groups that a key gives
 6	2	reached: inlookup: groups that are sorted
-3	1	reached: inlookup: inner join in delivered order
 3	1	reached: inlookup: inner join in sorted order with LIMIT
 17	5	reached: inlookup: inner join that looks up by 1 of 2 columns of the key
 15	5	reached: inlookup: inner join that looks up by 1 of 2 columns of the key and a range
@@ -75,93 +74,92 @@
 4	1	reached: inlookup: inner join that looks up by 1 of 3 columns of the key and a range
 6	2	reached: inlookup: inner join that looks up by 2 of 3 columns of the key
 6	2	reached: inlookup: inner join that looks up by 2 of 3 columns of the key and a range
-10	3	reached: inlookup: inner join that looks up by a key of one column
+7	2	reached: inlookup: inner join that looks up by a key of one column
 35	11	reached: inlookup: inner join that looks up by every column of the key
 10	3	reached: inlookup: inner join with GROUP BY
 17	5	reached: inlookup: inner join with an aggregate
-9	3	reached: inlookup: inner join with rows
-53	17	reached: inlookup: inner join without a row
+7	2	reached: inlookup: inner join with rows
+50	16	reached: inlookup: inner join without a row
 7	2	reached: inlookup: inner join: several matches of one row by 1 of 2 columns of the key
 4	1	reached: inlookup: join by no value of the primary key
-7	2	reached: inlookup: join by one value of an index
-36	12	reached: inlookup: join by one value of the primary key
-15	5	reached: inlookup: join by several values of an index
-96	32	reached: inlookup: join by several values of the primary key
-20	6	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
-29	9	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+6	2	reached: inlookup: join by one value of an index
+34	11	reached: inlookup: join by one value of the primary key
+14	4	reached: inlookup: join by several values of an index
+94	31	reached: inlookup: join by several values of the primary key
+18	6	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+28	9	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
 4	1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key
 5	1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
 5	1	reached: inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
-19	6	reached: inlookup: join of 3 tables that looks up by a key of one column
-34	11	reached: inlookup: join of 3 tables that looks up by every column of the key
+17	5	reached: inlookup: join of 3 tables that looks up by a key of one column
+33	11	reached: inlookup: join of 3 tables that looks up by every column of the key
 8	2	reached: inlookup: join of 3 tables with GROUP BY
 11	3	reached: inlookup: join of 3 tables with an aggregate
-4	1	reached: inlookup: join of 3 tables with rows
-32	10	reached: inlookup: join of 3 tables without a row
+3	1	reached: inlookup: join of 3 tables with rows
+30	10	reached: inlookup: join of 3 tables without a row
 10	3	reached: inlookup: join of 3 tables: earlier rows without a match
-85	28	reached: inlookup: join whose IN looks nothing up
+84	28	reached: inlookup: join whose IN looks nothing up
 5	1	reached: inlookup: left join in sorted order
-6	2	reached: inlookup: left join that looks up by 1 of 2 columns of the key
+5	1	reached: inlookup: left join that looks up by 1 of 2 columns of the key
 7	2	reached: inlookup: left join that looks up by 1 of 2 columns of the key and a range
 3	1	reached: inlookup: left join that looks up by 1 of 3 columns of the key
 5	1	reached: inlookup: left join that looks up by a key of one column
 12	4	reached: inlookup: left join that looks up by every column of the key
 6	2	reached: inlookup: left join with GROUP BY
 4	1	reached: inlookup: left join with an aggregate
-3	1	reached: inlookup: left join with rows
 15	5	reached: inlookup: left join without a row
 11	3	reached: inlookup: left row without a match
-358	119	reached: inlookup: list with NULL
-586	195	reached: inlookup: list with a value twice
-586	195	reached: inlookup: list with its values out of order
-723	241	reached: inlookup: list with literals and arguments
-220	73	reached: inlookup: order delivered
-136	45	reached: inlookup: order delivered, descending first
+353	117	reached: inlookup: list with NULL
+580	193	reached: inlookup: list with a value twice
+582	194	reached: inlookup: list with its values out of order
+716	238	reached: inlookup: list with literals and arguments
+223	74	reached: inlookup: order delivered
+138	46	reached: inlookup: order delivered, descending first
 56	18	reached: inlookup: order delivered, descending first, with LIMIT
 68	22	reached: inlookup: order delivered, with LIMIT
-97	32	reached: inlookup: order sorted
-52	17	reached: inlookup: order sorted, descending first
+122	40	reached: inlookup: order sorted
+65	21	reached: inlookup: order sorted, descending first
 25	8	reached: inlookup: order sorted, descending first, with LIMIT
 25	8	reached: inlookup: order sorted, with LIMIT
 286	95	reached: inlookup: scan of every row that gives the same error
-1229	409	reached: inlookup: scan of every row that gives the same rows
+1211	403	reached: inlookup: scan of every row that gives the same rows
 42	14	reached: inlookup: select by 1 of 2 columns of the key
 42	14	reached: inlookup: select by 1 of 3 columns of the key
 4	1	reached: inlookup: select by 1 of 3 columns of the key and a range
 9	3	reached: inlookup: select by 2 of 3 columns of the key
-216	72	reached: inlookup: select by a key of one column
+215	71	reached: inlookup: select by a key of one column
 13	4	reached: inlookup: select by a range of the first column of the key
-181	60	reached: inlookup: select by an index
-9	3	reached: inlookup: select by an index and a range
-325	108	reached: inlookup: select by every row
-24	8	reached: inlookup: select by many values of the primary key
+177	59	reached: inlookup: select by an index
+8	2	reached: inlookup: select by an index and a range
+320	106	reached: inlookup: select by every row
+22	7	reached: inlookup: select by many values of the primary key
 26	8	reached: inlookup: select by no row
-7	2	reached: inlookup: select by no value of an index
+6	2	reached: inlookup: select by no value of an index
 9	3	reached: inlookup: select by no value of the primary key
 37	12	reached: inlookup: select by one value of an index
 111	37	reached: inlookup: select by one value of the primary key
 3	1	reached: inlookup: select by one value of the primary key that fails
-129	43	reached: inlookup: select by several values of an index
+128	42	reached: inlookup: select by several values of an index
 3	1	reached: inlookup: select by several values of an index that fails
-347	115	reached: inlookup: select by several values of the primary key
+346	115	reached: inlookup: select by several values of the primary key
 7	2	reached: inlookup: select by several values of the primary key that fails
-253	84	reached: inlookup: select in a read-only transaction
-220	73	reached: inlookup: select in a write transaction
-231	77	reached: inlookup: select in a write transaction after a change of rows
-117	39	reached: inlookup: select in delivered order
-81	27	reached: inlookup: select in delivered order backward
+250	83	reached: inlookup: select in a read-only transaction
+215	71	reached: inlookup: select in a write transaction
+226	75	reached: inlookup: select in a write transaction after a change of rows
+123	41	reached: inlookup: select in delivered order
+82	27	reached: inlookup: select in delivered order backward
 25	8	reached: inlookup: select in delivered order backward with LIMIT
 25	8	reached: inlookup: select in delivered order with LIMIT
-94	31	reached: inlookup: select in sorted order
+105	35	reached: inlookup: select in sorted order
 10	3	reached: inlookup: select in sorted order with LIMIT
 23	7	reached: inlookup: select that fails: s4ql: division by zero
 14	4	reached: inlookup: select that is empty before it reads
-305	101	reached: inlookup: select whose IN looks nothing up
+303	101	reached: inlookup: select whose IN looks nothing up
 38	12	reached: inlookup: select with GROUP BY
 39	13	reached: inlookup: select with an aggregate
-186	62	reached: inlookup: select with rows
+162	54	reached: inlookup: select with rows
 14	4	reached: inlookup: select with rows before its error
-239	79	reached: inlookup: select without a row
+235	78	reached: inlookup: select without a row
 3	1	reached: inlookup: update by no value of the primary key
 16	5	reached: inlookup: update by one value of the primary key
 7	2	reached: inlookup: update by one value of the primary key that fails
@@ -181,12 +179,17 @@
 92	30	reached: inlookup: update of the column of IN whose IN looks nothing up
 49	16	reached: inlookup: update whose IN looks nothing up
 2	-	reached: insert with RETURNING through Query ok in a write transaction
+10	3	reached: order: open: SELECT of more than one row without ORDER BY
+6	2	reached: order: open: SELECT with an ORDER BY that can tie
+2	-	reached: order: random: ok
+91	30	reached: path that delivers the order
+366	122	reached: path that sorts
 13	4	reached: roll back of a transaction whose statement with RETURNING gave rows
 21	7	reached: roll back of a transaction whose update or delete changed rows
 29	9	reached: roll back of a transaction with a create index or a drop index
 4	1	reached: roll back of a transaction with an evaluation error
-4	1	reached: rows: RETURNING in the order of the text
-3	1	reached: rows: RETURNING in the reverse of the order of the text
+5	1	reached: rows: RETURNING in the order of the text
+2	-	reached: rows: RETURNING in the reverse of the order of the text
 2	-	reached: rows: do nothing with RETURNING with parameters
 2	-	reached: rows: do nothing with RETURNING: ok
 2	-	reached: rows: do nothing with parameters
@@ -238,8 +241,8 @@
 3	1	reached: statement that succeeded in a write transaction after an evaluation error in it
 9	3	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 3	1	reached: update with RETURNING through Query ok in a write transaction
-9	3	reached: update with RETURNING whose rows came in the order of the key
-12	4	reached: update with RETURNING whose rows came in the reverse of the order of the key
+10	3	reached: update with RETURNING whose rows came in the order of the key
+11	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
 4	1	reached: upsert do update on a conflict in a write transaction ok
 767	255	reached: upsert in a read-only transaction attempt to write a readonly database
 3186	1062	reached: upsert on a conflict ok

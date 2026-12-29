@@ -1,0 +1,73 @@
+# What roworder of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+9160	3053	compared with SQLite
+48	16	delete attempt to write a readonly database
+859	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+34	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+49	=	excused: a value of another type than its column, checked against s4ql's rule
+37	12	reached: LIMIT that cuts
+29	9	reached: ORDER BY that gives rows in a write transaction after a change of rows
+320	106	reached: WHERE run by every path on a table with an index
+279	93	reached: changed both ways
+84	28	reached: changed both ways in a read-only transaction
+77	25	reached: chosen every row, sorted
+23	7	reached: commit of a transaction whose update or delete changed rows
+30	10	reached: commit of a transaction with a create index or a drop index
+13	4	reached: create index attempt to write a readonly database
+13	4	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+59	19	reached: create index if not exists did its work in a write transaction
+48	16	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+66	22	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+45	15	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+81	27	reached: create table if not exists did its work in a write transaction
+104	34	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+138	46	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+28	9	reached: groups: HAVING keeps all
+7	2	reached: groups: LIMIT cuts groups
+59	19	reached: groups: NULL key
+12	4	reached: groups: WHERE rejects an input
+10	3	reached: groups: after own writes
+6	2	reached: groups: aggregate LIMIT cuts groups
+18	6	reached: groups: aggregate and key order
+20	6	reached: groups: aggregate ascending
+13	4	reached: groups: aggregate order without LIMIT
+3	1	reached: groups: no result
+4	1	reached: groups: one result
+20	6	reached: groups: order by aggregate alias
+77	25	reached: groups: result alias
+73	24	reached: groups: several results
+16	5	reached: groups: shared NULL key
+53	17	reached: joins: inner join with GROUP BY
+102	34	reached: joins: join in a read-only transaction
+99	33	reached: joins: join in a write transaction
+59	19	reached: joins: join in a write transaction after a change of rows
+4	1	reached: joins: left row without a match
+101	33	reached: joins: refused by the rules: LIMIT
+79	26	reached: joins: refused by the rules: join without a lookup
+19	6	reached: joins: refused by the rules: left join without a lookup
+186	62	reached: order: open: SELECT of more than one row without ORDER BY
+1177	392	reached: order: open: SELECT with an ORDER BY that can tie
+83	27	reached: order: random: ok
+33	11	reached: order: random: ok, with a LIMIT
+454	151	reached: path that delivers the order
+1309	436	reached: path that sorts
+144	48	reached: read both ways
+37	12	reached: read both ways in a read-only transaction
+20	6	reached: roll back of a transaction whose update or delete changed rows
+9	3	reached: roll back of a transaction with a create index or a drop index
+260	86	reached: select read by the access that the model chooses
+35	11	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+2652	884	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+720	240	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+60	20	reached: several statements: a text in a read-only transaction
+79	26	reached: several statements: a text in a write transaction
+37	12	reached: several statements: commit of a read-only transaction in which a text failed
+4	1	reached: several statements: one commit of a text outside a transaction
+14	4	reached: several statements: roll back of a read-only transaction in which a text failed
+55	18	reached: several statements: stopped after a statement ran, in a read-only transaction
+55	18	reached: several statements: stopped at a middle statement: SQLite's error
+5	1	reached: several statements: stopped at the first statement: SQLite's error
+43	14	reached: upsert do update on a conflict in a write transaction ok
+494	164	reached: upsert in a read-only transaction attempt to write a readonly database
+2227	742	reached: upsert on a conflict ok
+1886	628	reached: upsert without a conflict ok
+27	9	update attempt to write a readonly database

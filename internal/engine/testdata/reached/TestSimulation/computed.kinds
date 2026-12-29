@@ -1,6 +1,0 @@
-# What the profile computed must reach, in its environments together: see stmttest.Reached.
-# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
-
-# The values that a statement computes as it runs: a default that is an expression, which an
-# insert that leaves its column out computes, and randomblob in SET and in WHERE, each a third of
-# its total on 2026-12-08.

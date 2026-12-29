@@ -3,7 +3,7 @@
 17	5	addcolumn no such table
 17	5	addcolumn not supported
 25	8	addcolumn ok
-10402	3467	compared with SQLite
+10347	3449	compared with SQLite
 169	56	delete attempt to write a readonly database
 438	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 99	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
@@ -84,19 +84,19 @@
 46	15	reached: foreign keys: insert into a parent that changes rows
 7	2	reached: foreign keys: insert into a parent that fails: UNIQUE constraint failed of a unique set
 7	2	reached: foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
-128	42	reached: foreign keys: left join
+107	35	reached: foreign keys: left join
 32	10	reached: foreign keys: left join in delivered order
-45	15	reached: foreign keys: left join of a table with itself
-24	8	reached: foreign keys: left join that looks up by a key of one column
-50	16	reached: foreign keys: left join that looks up by an index
-46	15	reached: foreign keys: left join that looks up by every column of the key
-87	29	reached: foreign keys: left join without a row
+36	12	reached: foreign keys: left join of a table with itself
+19	6	reached: foreign keys: left join that looks up by a key of one column
+43	14	reached: foreign keys: left join that looks up by an index
+41	13	reached: foreign keys: left join that looks up by every column of the key
+70	23	reached: foreign keys: left join without a row
 25	8	reached: foreign keys: left join: a NULL that supplies the lookup
-49	16	reached: foreign keys: left join: lookup by an index
-79	26	reached: foreign keys: left join: lookup by the primary key
-92	30	reached: foreign keys: left row with a match
+39	13	reached: foreign keys: left join: lookup by an index
+68	22	reached: foreign keys: left join: lookup by the primary key
+78	26	reached: foreign keys: left row with a match
 43	14	reached: foreign keys: left row without a match
-35	11	reached: foreign keys: lookup by two columns
+33	11	reached: foreign keys: lookup by two columns
 13	4	reached: foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
 31	10	reached: foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
 23	7	reached: foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
@@ -113,20 +113,20 @@
 53	17	reached: foreign keys: refused: which does not exist
 10	3	reached: foreign keys: refused: which the table firms does not have
 33	11	reached: foreign keys: refused: write NO ACTION for RESTRICT
-78	26	reached: foreign keys: select by 1 of 2 columns of the key
-286	95	reached: foreign keys: select by a key of one column
-31	10	reached: foreign keys: select by a range of the first column of the key
-34	11	reached: foreign keys: select by an index
-31	10	reached: foreign keys: select by every row
-245	81	reached: foreign keys: select in a read-only transaction
-128	42	reached: foreign keys: select in a write transaction
-203	67	reached: foreign keys: select in a write transaction after a change of rows
-14	4	reached: foreign keys: select in delivered order
-12	4	reached: foreign keys: select in delivered order backward
-7	2	reached: foreign keys: select in sorted order
+71	23	reached: foreign keys: select by 1 of 2 columns of the key
+283	94	reached: foreign keys: select by a key of one column
+29	9	reached: foreign keys: select by a range of the first column of the key
+33	11	reached: foreign keys: select by an index
+27	9	reached: foreign keys: select by every row
+228	76	reached: foreign keys: select in a read-only transaction
+117	39	reached: foreign keys: select in a write transaction
+187	62	reached: foreign keys: select in a write transaction after a change of rows
+27	9	reached: foreign keys: select in delivered order
+17	5	reached: foreign keys: select in delivered order backward
+19	6	reached: foreign keys: select in sorted order
 163	54	reached: foreign keys: select with an aggregate
-157	52	reached: foreign keys: select with rows
-112	37	reached: foreign keys: select without a row
+116	38	reached: foreign keys: select with rows
+106	35	reached: foreign keys: select without a row
 49	16	reached: foreign keys: update of columns that are referenced that changes no row
 24	8	reached: foreign keys: update of columns that are referenced that changes rows
 37	12	reached: foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed
@@ -148,6 +148,9 @@
 20	6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 6	2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 34	11	reached: foreign keys: upsert of no column of a key that changes rows
+44	14	reached: order: open: SELECT of more than one row without ORDER BY
+6	2	reached: order: open: SELECT with an ORDER BY that can tie
+5	1	reached: order: random: ok
 30	10	reached: roll back of a transaction whose statement with RETURNING gave rows
 65	21	reached: roll back of a transaction whose update or delete changed rows
 255	85	reached: several statements: a commit of each of two statements or more of a text outside a transaction

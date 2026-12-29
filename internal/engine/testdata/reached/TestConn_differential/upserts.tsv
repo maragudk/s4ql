@@ -1,14 +1,16 @@
 # What upserts of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-1144	381	compared with SQLite
+1108	369	compared with SQLite
 8	2	delete attempt to write a readonly database
 2	=	excused: a literal longer than the length limit, checked against s4ql's rule
 20	=	excused: a value of another type than its column, checked against s4ql's rule
 23	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
 11	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
 1	-	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
-69	23	reached: WHERE run by every path on a table with an index
+37	12	reached: ORDER BY that gives rows in a write transaction after a change of rows
+64	21	reached: WHERE run by every path on a table with an index
 125	41	reached: changed both ways
 40	13	reached: changed both ways in a read-only transaction
+11	3	reached: chosen every row, sorted
 13	4	reached: commit of a transaction whose statement with RETURNING gave rows
 12	4	reached: commit of a transaction whose update or delete changed rows
 9	3	reached: commit of a transaction with a create index or a drop index
@@ -31,15 +33,17 @@
 4	1	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
 13	4	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 19	6	reached: insert with RETURNING through Query ok in a write transaction
-100	33	reached: read both ways
-18	6	reached: read both ways in a read-only transaction
+31	10	reached: order: open: SELECT of more than one row without ORDER BY
+5	1	reached: order: random: ok
+274	91	reached: path that delivers the order
+561	187	reached: path that sorts
+84	28	reached: read both ways
+16	5	reached: read both ways in a read-only transaction
 12	4	reached: roll back of a transaction whose statement with RETURNING gave rows
 4	1	reached: roll back of a transaction whose update or delete changed rows
 6	2	reached: roll back of a transaction with a create index or a drop index
 2	-	reached: roll back of a transaction with an evaluation error
-146	48	reached: select read by the access that the model chooses
-23	7	reached: select without ORDER BY whose rows came in the order of the key of its access
-30	10	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+117	39	reached: select read by the access that the model chooses
 5	1	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 6	2	reached: update with RETURNING through Query ok in a write transaction
 2	-	reached: update with RETURNING whose rows came in the order of the key

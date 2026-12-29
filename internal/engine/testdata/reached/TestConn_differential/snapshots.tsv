@@ -3,14 +3,14 @@
 22	7	addcolumn duplicate column name
 83	27	addcolumn no such table
 308	102	addcolumn ok
-9347	3115	compared with SQLite
+9289	3096	compared with SQLite
 63	21	delete attempt to write a readonly database
 19	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
 64	21	reached: LIMIT that cuts
-147	49	reached: ORDER BY that gives rows in a write transaction after a change of rows
-232	77	reached: WHERE run by every path on a table with an index
+151	50	reached: ORDER BY that gives rows in a write transaction after a change of rows
+193	64	reached: WHERE run by every path on a table with an index
 46	15	reached: aggregates: ok in a write transaction after its own writes
-3	1	reached: chosen every row, sorted
+23	7	reached: chosen every row, sorted
 85	28	reached: commit of a transaction whose update or delete changed rows
 115	38	reached: commit of a transaction with a create index or a drop index
 143	47	reached: count(*): by full table scan
@@ -39,15 +39,16 @@
 238	79	reached: foreign keys: do nothing into a parent of several rows that changes rows
 43	14	reached: foreign keys: update of no column of a key that changes no row
 20	6	reached: foreign keys: update of no column of a key that changes rows
-469	156	reached: path that delivers the order
-1500	500	reached: path that sorts
-288	96	reached: read both ways
-82	27	reached: read both ways in a read-only transaction
+23	7	reached: order: open: SELECT of more than one row without ORDER BY
+32	10	reached: order: open: SELECT with an ORDER BY that can tie
+3	1	reached: order: random: ok
+412	137	reached: path that delivers the order
+1775	591	reached: path that sorts
+255	85	reached: read both ways
+72	24	reached: read both ways in a read-only transaction
 44	14	reached: roll back of a transaction whose update or delete changed rows
 50	16	reached: roll back of a transaction with a create index or a drop index
-937	312	reached: select read by the access that the model chooses
-22	7	reached: select without ORDER BY whose rows came in the order of the key of its access
-28	9	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+872	290	reached: select read by the access that the model chooses
 98	32	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 116	38	reached: several statements: a text in a read-only transaction
 157	52	reached: several statements: a text in a write transaction

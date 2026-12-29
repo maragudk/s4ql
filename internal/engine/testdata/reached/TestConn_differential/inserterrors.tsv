@@ -1,9 +1,11 @@
 # What inserterrors of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-6902	2300	compared with SQLite
+6838	2279	compared with SQLite
 298	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+43	14	reached: ORDER BY that gives rows in a write transaction after a change of rows
 515	171	reached: WHERE run by every path on a table with an index
 774	258	reached: changed both ways
 184	61	reached: changed both ways in a read-only transaction
+58	19	reached: chosen every row, sorted
 39	13	reached: commit of a transaction whose statement with RETURNING gave rows
 59	19	reached: commit of a transaction whose update or delete changed rows
 55	18	reached: create table if not exists attempt to write a readonly database in a read-only transaction
@@ -75,8 +77,12 @@
 1	-	reached: insert that leaves out a column with a default of integer ok in a write transaction
 3	1	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 1	-	reached: insert with RETURNING through Query ok in a write transaction
-245	81	reached: read both ways
-68	22	reached: read both ways in a read-only transaction
+56	18	reached: order: open: SELECT of more than one row without ORDER BY
+8	2	reached: order: random: ok
+807	269	reached: path that delivers the order
+2652	884	reached: path that sorts
+219	73	reached: read both ways
+56	18	reached: read both ways in a read-only transaction
 18	6	reached: roll back of a transaction whose statement with RETURNING gave rows
 29	9	reached: roll back of a transaction whose update or delete changed rows
 1	-	reached: rows: do update: fails on the first row: NOT NULL constraint failed
@@ -97,9 +103,7 @@
 1	-	reached: rows: insert in a write transaction: ok
 1	-	reached: rows: insert with parameters
 2	-	reached: rows: insert: ok
-360	120	reached: select read by the access that the model chooses
-94	31	reached: select without ORDER BY whose rows came in the order of the key of its access
-91	30	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+296	98	reached: select read by the access that the model chooses
 19	6	reached: upsert do update on a conflict in a write transaction ok
 57	19	reached: upsert in a read-only transaction attempt to write a readonly database
 56	18	reached: upsert on a conflict ok

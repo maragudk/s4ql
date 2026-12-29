@@ -1,6 +1,6 @@
 # What turns/addcolumn of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-1077	359	NULL values in the log
-338	112	SQLite's error
+1065	355	NULL values in the log
+342	114	SQLite's error
 11	3	addcolumn: column with DEFAULT NULL and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
 3	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: added
 1	-	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: duplicate column name
@@ -18,11 +18,11 @@
 5	1	addcolumn: column with a default of blob, on a table with rows: added
 1	-	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
 2	-	addcolumn: column with a default of blob, on a table without rows: added
-187	62	addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
+183	61	addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
 6	2	addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
 9	3	addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
 9	3	addcolumn: column with a default of integer, on a table with rows: added
-2	-	addcolumn: column with a default of integer, on a table with rows: duplicate column name
+3	1	addcolumn: column with a default of integer, on a table with rows: duplicate column name
 7	2	addcolumn: column with a default of integer, on a table without rows: added
 3	1	addcolumn: column with a default of integer, on a table without rows: duplicate column name
 7	2	addcolumn: column with a default of real and NOT NULL, on a table with rows: added
@@ -49,13 +49,13 @@
 22	7	addcolumn: column without a default and NOT NULL, on a table without rows: added
 9	3	addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
 1	-	addcolumn: column without a default, on a table with rows: Cannot add a PRIMARY KEY column
-29	9	addcolumn: column without a default, on a table with rows: added
+30	10	addcolumn: column without a default, on a table with rows: added
 5	1	addcolumn: column without a default, on a table with rows: duplicate column name
 1	-	addcolumn: column without a default, on a table without rows: Cannot add a PRIMARY KEY column
-18	6	addcolumn: column without a default, on a table without rows: added
+19	6	addcolumn: column without a default, on a table without rows: added
 7	2	addcolumn: column without a default, on a table without rows: duplicate column name
 8	2	addcolumn: createindex that names an added column: no such column
-17	5	addcolumn: createindex that names an added column: ok
+18	6	addcolumn: createindex that names an added column: ok
 12	4	addcolumn: delete that names an added column: no such column
 60	20	addcolumn: delete that names an added column: ok
 3	1	addcolumn: dropcolumn that names an added column: no such column
@@ -66,8 +66,8 @@
 4	1	addcolumn: insert that names an added column: UNIQUE constraint failed
 19	6	addcolumn: insert that names an added column: has no column named
 12	4	addcolumn: insert that names an added column: no such column
-54	18	addcolumn: insert that names an added column: ok
-21	7	addcolumn: insert that names an added column: values were supplied
+55	18	addcolumn: insert that names an added column: ok
+22	7	addcolumn: insert that names an added column: values were supplied
 4	1	addcolumn: refused: add the column without UNIQUE
 4	1	addcolumn: refused: check the values in the application
 6	2	addcolumn: refused: choose a name that is not reserved
@@ -75,28 +75,28 @@
 7	2	addcolumn: refused: make the table with NOT NULL
 6	2	addcolumn: refused: make the table without NOT NULL
 8	2	addcolumn: refused: put the comment after a semicolon
-3	1	addcolumn: refused: write the name without single quotes
-19	6	addcolumn: select that names an added column: no such column
-91	30	addcolumn: select that names an added column: ok
+4	1	addcolumn: refused: write the name without single quotes
+21	7	addcolumn: select that names an added column: no such column
+92	30	addcolumn: select that names an added column: ok
 27	9	addcolumn: update that names an added column: no such column
-85	28	addcolumn: update that names an added column: ok
+87	29	addcolumn: update that names an added column: ok
 1	-	aggregates: count(x) all NULL
 1	-	aggregates: count(x) blob
-4	1	aggregates: count(x) integer
+5	1	aggregates: count(x) integer
 13	4	aggregates: count(x) no rows
 3	1	aggregates: count(x) real
 6	2	aggregates: count(x) text
 1	-	aggregates: count(x) with NULL left out
 1	-	aggregates: max(x) all NULL
 1	-	aggregates: max(x) blob
-4	1	aggregates: max(x) integer
+5	1	aggregates: max(x) integer
 13	4	aggregates: max(x) no rows
 3	1	aggregates: max(x) real
 6	2	aggregates: max(x) text
 1	-	aggregates: max(x) with NULL left out
 1	-	aggregates: min(x) all NULL
 1	-	aggregates: min(x) blob
-4	1	aggregates: min(x) integer
+5	1	aggregates: min(x) integer
 13	4	aggregates: min(x) no rows
 3	1	aggregates: min(x) real
 6	2	aggregates: min(x) text
@@ -105,26 +105,27 @@
 3	1	aggregates: min/max winner in the middle
 2	-	aggregates: min/max winner last
 1	-	alterdrop: dropped: a column in the middle, on a table with rows
+1	-	alterdrop: dropped: a column in the middle, on a table without rows
 1	-	alterdrop: dropped: the last column, on a table with rows
 3	1	alterdrop: fails: no such column
 1	-	alterdrop: the name of a dropped column added again in a later commit
 3	1	columns dropped of its own that changes nothing, judged by the rules
-2	-	columns dropped of the log, judged by the rules
-1429	476	commits
-557	185	commits of an insert that computed a default expression
+3	1	columns dropped of the log, judged by the rules
+1426	475	commits
+554	184	commits of an insert that computed a default expression
 9	3	commits of more than one statement
-172	57	commits with a parameter
-1600	533	committed writes
-28	9	count(*) selects by full table scan
+173	57	commits with a parameter
+1598	532	committed writes
+29	9	count(*) selects by full table scan
 13	4	count(*) selects: 0 rows on an empty table
-15	5	count(*) selects: all rows without WHERE
+16	5	count(*) selects: all rows without WHERE
 8	2	create index: 1/1: no such column: …
 64	21	create index: ok
-59	19	create tables with a default expression in the log
-90	30	create tables with a default in the log
+61	20	create tables with a default expression in the log
+92	30	create tables with a default in the log
 5	1	deletes read by an index
-17	5	drop index: ok
-536	178	failed: no lease
+19	6	drop index: ok
+539	179	failed: no lease
 4	1	groups: NULL key
 20	6	groups: no result
 8	2	groups: one result
@@ -132,11 +133,13 @@
 3	1	groups: shared NULL key
 20	=	integrity checks after the replay
 40	=	integrity checks at the end
-4	1	refused for the type
+9	3	order: open: SELECT of more than one row without ORDER BY
+3	1	order: random: ok
+13	4	refused for the type
 15	5	replays of a log with an index
-925	308	rows of several columns
-14	4	rows: RETURNING in the order of the text
-11	3	rows: RETURNING in the reverse of the order of the text
+924	308	rows of several columns
+15	5	rows: RETURNING in the order of the text
+10	3	rows: RETURNING in the reverse of the order of the text
 1	-	rows: a default with randomblob for each row
 4	1	rows: do nothing that writes some of its rows
 2	-	rows: do nothing whose row meets an earlier one
@@ -164,7 +167,7 @@
 8	2	rows: fails before its rows: has no column named
 6	2	rows: fails before its rows: no such column
 2	-	rows: fails before its rows: not supported
-24	8	rows: fails before its rows: values were supplied
+25	8	rows: fails before its rows: values were supplied
 7	2	rows: insert with RETURNING with parameters
 3	1	rows: insert with RETURNING: fails on a later row
 8	2	rows: insert with RETURNING: fails on the first row
@@ -176,79 +179,79 @@
 6	2	rows: insert: fails on the first row
 10	3	rows: insert: fails on the first row: NOT NULL constraint failed
 12	4	rows: insert: ok
-157	52	selects read by an index
+130	43	selects read by an index
 10	3	selects with LIMIT that succeeded
-11	3	selects with ORDER BY that gave rows
-9	3	selects with ORDER BY with SQLite's error
-23	7	selects with WHERE in a transaction compared with SQLite
-5	1	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+530	176	selects with ORDER BY that gave rows
+19	6	selects with ORDER BY with SQLite's error
+22	7	selects with WHERE in a transaction compared with SQLite
+3	1	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 2	-	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 2	-	selects with WHERE in a transaction compared with SQLite, read by an index
-23	7	selects with WHERE in a transaction that give rows, compared with SQLite
-835	278	selects with WHERE of their own compared with SQLite
-290	96	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-127	42	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-151	50	selects with WHERE of their own compared with SQLite, read by an index
-788	262	selects with WHERE of their own that give rows, compared with SQLite
-48	16	skipped
-131	43	statements in a transaction
-104	34	statements of IF NOT EXISTS or IF EXISTS that did nothing
-114	38	statements of IF NOT EXISTS or IF EXISTS that did their work
+22	7	selects with WHERE in a transaction that give rows, compared with SQLite
+834	278	selects with WHERE of their own compared with SQLite
+286	95	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+126	42	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+122	40	selects with WHERE of their own compared with SQLite, read by an index
+790	263	selects with WHERE of their own that give rows, compared with SQLite
+58	19	skipped
+150	50	statements in a transaction
+106	35	statements of IF NOT EXISTS or IF EXISTS that did nothing
+115	38	statements of IF NOT EXISTS or IF EXISTS that did their work
 8	2	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 2	-	statements of the select list judged by the rules, listed: a select without FROM
-28	9	statements of the select list judged by the rules, listed: rows
+29	9	statements of the select list judged by the rules, listed: rows
 14	4	statements of the select list judged by the rules, select read by the access that the model chooses
-1061	353	statements on an engine that forces an index path
-78	26	statements read by the index that their engine forces
-104	34	statements that do nothing, compared with SQLite
-214	71	statements with RETURNING
+1064	354	statements on an engine that forces an index path
+64	21	statements read by the index that their engine forces
+106	35	statements that do nothing, compared with SQLite
+216	72	statements with RETURNING
 83	27	statements with RETURNING of their own that gave rows
 83	27	statements with RETURNING of their own whose rows are compared with the log
-73	24	statements with RETURNING with SQLite's error
-121	40	statements with arithmetic
+74	24	statements with RETURNING with SQLite's error
+118	39	statements with arithmetic
 10	3	statements with arithmetic with SQLite's error
-2790	930	succeeded
-23	7	transactions committed
-35	11	transactions not committed
+2794	931	succeeded
+22	7	transactions committed
+44	14	transactions not committed
 214	71	turns: commit following the other live instance
-9	3	turns: commit swap refused after takeover
-68	22	turns: incoming holder refused a read and a write during catch-up
-25	8	turns: insert after the other instance recreated the table
+10	3	turns: commit swap refused after takeover
+63	21	turns: incoming holder refused a read and a write during catch-up
+27	9	turns: insert after the other instance recreated the table
 214	71	turns: lease taken from a live holder
-71	23	turns: old holder renewed after a short cut
-23	7	turns: open write committed after renewal
-26	8	turns: open write lost across takeover
-9	3	turns: partition healed during catch-up
-14	4	turns: read after the other instance created an index
-3	1	turns: read after the other instance dropped an index
+69	23	turns: old holder renewed after a short cut
+22	7	turns: open write committed after renewal
+34	11	turns: open write lost across takeover
+10	3	turns: partition healed during catch-up
+12	4	turns: read after the other instance created an index
+4	1	turns: read after the other instance dropped an index
 5	1	turns: read after the other instance removed the table
-48	16	turns: read and write after renewal
-258	86	turns: spare refused a read
-162	54	turns: spare refused a read after healing
+47	15	turns: read and write after renewal
+257	85	turns: spare refused a read
+160	53	turns: spare refused a read after healing
 87	29	turns: spare refused a read: lease_expired_monotonic
-171	57	turns: spare refused a read: not_holder
-116	38	turns: spare refused a write
-42	14	turns: spare refused a write: lease_expired_monotonic
-74	24	turns: spare refused a write: not_holder
-68	22	turns: store fault fetching a commit during catch-up
-43	14	turns: takeover after a cut near expiry
-570	190	updates and deletes
-159	53	updates and deletes of their own whose count of changes is compared with SQLite
-161	53	updates and deletes that change no row, compared with SQLite
-159	53	updates and deletes that succeeded and changed rows
+170	56	turns: spare refused a read: not_holder
+122	40	turns: spare refused a write
+46	15	turns: spare refused a write: lease_expired_monotonic
+76	25	turns: spare refused a write: not_holder
+63	21	turns: store fault fetching a commit during catch-up
+42	14	turns: takeover after a cut near expiry
+578	192	updates and deletes
+157	52	updates and deletes of their own whose count of changes is compared with SQLite
+162	54	updates and deletes that change no row, compared with SQLite
+157	52	updates and deletes that succeeded and changed rows
 40	13	updates and deletes with SQLite's error
-6	2	updates read by an index
-85	28	updates with arithmetic that changed rows of their own
-111	37	updates with arithmetic that succeeded of their own
-159	53	upserts
+5	1	updates read by an index
+82	27	updates with arithmetic that changed rows of their own
+108	36	updates with arithmetic that succeeded of their own
+160	53	upserts
 2	-	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
-84	28	upserts of their own in the log, checked by the rules
-84	28	upserts of their own whose count of changes is compared with SQLite
+85	28	upserts of their own in the log, checked by the rules
+85	28	upserts of their own whose count of changes is compared with SQLite
 2	-	upserts refused by s4ql's rules
 1	-	upserts that change no row, compared with SQLite
 25	8	upserts with DO NOTHING that succeeded and changed a row
 1	-	upserts with DO NOTHING that succeeded and changed no row
-59	19	upserts with DO UPDATE that succeeded and changed a row
+60	20	upserts with DO UPDATE that succeeded and changed a row
 72	24	upserts with SQLite's error
-1944	648	values of a default in the log
-85	28	writes with arithmetic in the log
+1846	615	values of a default in the log
+82	27	writes with arithmetic in the log

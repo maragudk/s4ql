@@ -1,7 +1,7 @@
 # What windows of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5952	1984	compared with SQLite
-297	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-180	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+5870	1956	compared with SQLite
+287	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+170	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 1	-	reached: ORDER BY that gives rows in a write transaction after a change of rows
 60	20	reached: WHERE run by every path on a table with an index
 33	11	reached: arithmetic: table read back after an evaluation error in a write transaction
@@ -20,18 +20,17 @@
 41	13	reached: create table if not exists did its work in a write transaction
 36	12	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 63	21	reached: create table if not exists did nothing: a table of the name exists in a write transaction
-4	1	reached: groups: NULL key
+3	1	reached: groups: NULL key
+4	1	reached: groups: ORDER BY key alias
 1	-	reached: groups: after own writes
-1	-	reached: groups: composite index backward
-2	-	reached: groups: composite index forward
-5	1	reached: groups: several results
-3	1	reached: groups: shared NULL key
-1	-	reached: groups: sort backward
-1	-	reached: groups: sort forward
-1	-	reached: groups: sort inside a group
+4	1	reached: groups: several results
+2	-	reached: groups: shared NULL key
 1	-	reached: groups: text keys differing only in case
-5	1	reached: path that delivers the order
-101	33	reached: path that sorts
+40	13	reached: order: open: SELECT of more than one row without ORDER BY
+29	9	reached: order: open: SELECT with an ORDER BY that can tie
+11	3	reached: order: random: ok
+58	19	reached: path that delivers the order
+239	79	reached: path that sorts
 18	6	reached: read both ways
 5	1	reached: read both ways in a read-only transaction
 3	1	reached: roll back of a transaction whose update or delete changed rows
@@ -52,42 +51,42 @@
 811	270	reached: upsert on a conflict ok
 1366	455	reached: upsert without a conflict ok
 50	16	reached: windows: LIMIT 0
-421	140	reached: windows: NULL in the ORDER BY of a window
+406	135	reached: windows: NULL in the ORDER BY of a window
 29	9	reached: windows: a merged body under a window function
 3	1	reached: windows: a merged body under a window function and LIMIT
-17	5	reached: windows: a streamed body under DISTINCT
+16	5	reached: windows: a streamed body under DISTINCT
 8	2	reached: windows: a streamed body under DISTINCT and LIMIT
 16	5	reached: windows: a streamed body under GROUP BY
 18	6	reached: windows: a streamed body under GROUP BY and LIMIT
-165	55	reached: windows: a streamed body under ORDER BY
+236	78	reached: windows: a streamed body under ORDER BY
 163	54	reached: windows: a streamed body under ORDER BY and LIMIT
-67	22	reached: windows: a streamed body under a window function
+65	21	reached: windows: a streamed body under a window function
 25	8	reached: windows: a streamed body under a window function and LIMIT
 3	1	reached: windows: a streamed body under a window function over GROUP BY
 6	2	reached: windows: a streamed body under a window function over GROUP BY and LIMIT
 24	8	reached: windows: a streamed body under an aggregate
-100	33	reached: windows: a streamed body under no clause
+3	1	reached: windows: a streamed body under no clause
 32	10	reached: windows: body merged
-683	227	reached: windows: body streamed
-226	75	reached: windows: condition on the number of a row in its partition
+646	215	reached: windows: body streamed
+213	71	reached: windows: condition on the number of a row in its partition
 9	3	reached: windows: condition over a merged body: full scan
 7	2	reached: windows: condition over a merged body: index
 15	5	reached: windows: condition that drops rows of a streamed body with GROUP BY
-52	17	reached: windows: condition that drops rows of a streamed body with a window function
-9	3	reached: windows: condition that drops rows of a streamed body with a window function and LIMIT
-3	1	reached: windows: condition that drops rows of a streamed body with a window function over GROUP BY
-115	38	reached: windows: count beside a number
-85	28	reached: windows: count of rows that the LIMIT leaves out
-43	14	reached: windows: count(*) over () over a left join
-276	92	reached: windows: count(*) over () over a table
-30	10	reached: windows: count(*) over () over an inner join
+165	55	reached: windows: condition that drops rows of a streamed body with a window function
+14	4	reached: windows: condition that drops rows of a streamed body with a window function and LIMIT
+4	1	reached: windows: condition that drops rows of a streamed body with a window function over GROUP BY
+108	36	reached: windows: count beside a number
+89	29	reached: windows: count of rows that the LIMIT leaves out
+41	13	reached: windows: count(*) over () over a left join
+265	88	reached: windows: count(*) over () over a table
+27	9	reached: windows: count(*) over () over an inner join
 24	8	reached: windows: count(*) over () over groups of a left join
-115	38	reached: windows: count(*) over () over groups of a table
+111	37	reached: windows: count(*) over () over groups of a table
 16	5	reached: windows: count(*) over () over groups of an inner join
 12	4	reached: windows: error of a streamed body: s4ql: division by zero
-19	6	reached: windows: error of a streamed body: s4ql: integer overflow
+18	6	reached: windows: error of a streamed body: s4ql: integer overflow
 10	3	reached: windows: follows a refusal: compute with the number around it
-6	2	reached: windows: follows a refusal: drop the duplicates around a count
+5	1	reached: windows: follows a refusal: drop the duplicates around a count
 7	2	reached: windows: follows a refusal: end the ORDER BY of a LIMIT with the key
 6	2	reached: windows: follows a refusal: end the ORDER BY of a LIMIT with the rest of the key
 5	1	reached: windows: follows a refusal: end the ORDER BY of a window over a body with its key
@@ -106,10 +105,10 @@
 15	5	reached: windows: follows a refusal: put NULL last with a term
 6	2	reached: windows: follows a refusal: run a subquery of IN with a number first
 15	5	reached: windows: follows a refusal: write the window in OVER
-164	54	reached: windows: one window function twice
-219	73	reached: windows: partition of NULL with several rows
-473	157	reached: windows: partitions of several rows
-14	4	reached: windows: refused by the rules: LIMIT under an ORDER BY that can tie
+160	53	reached: windows: one window function twice
+204	68	reached: windows: partition of NULL with several rows
+443	147	reached: windows: partitions of several rows
+10	3	reached: windows: refused by the rules: LIMIT under an ORDER BY that can tie
 19	6	reached: windows: refused by the rules: row_number over a body whose rows can tie
 24	8	reached: windows: refused by the rules: row_number under an ORDER BY that can tie
 15	5	reached: windows: refused: compute a running sum in the application
@@ -117,7 +116,6 @@
 13	4	reached: windows: refused: compute with the number around it
 9	3	reached: windows: refused: drop the duplicates around a count
 8	2	reached: windows: refused: end the ORDER BY of a LIMIT with the key
-6	2	reached: windows: refused: end the ORDER BY of a LIMIT with the rest of the key
 5	1	reached: windows: refused: end the ORDER BY of a window over a body with its key
 9	3	reached: windows: refused: end the ORDER BY of the window with every column of the keys
 5	1	reached: windows: refused: end the ORDER BY of the window with the key
@@ -135,41 +133,36 @@
 7	2	reached: windows: refused: run a subquery of IN with a number first
 7	2	reached: windows: refused: select an aggregate over a partition with GROUP BY
 16	5	reached: windows: refused: write the window in OVER
-120	40	reached: windows: row_number over a left join
-744	248	reached: windows: row_number over a table
-77	25	reached: windows: row_number over an inner join
-3	1	reached: windows: rows before the error of a streamed body
-5	1	reached: windows: rows before the error of a window function
-129	43	reached: windows: rows in the order of a number
-25	8	reached: windows: rows in the order of the position of a number
-91	30	reached: windows: rows that tie in the ORDER BY
-37	12	reached: windows: rows that tie in the order of a streamed body
-206	68	reached: windows: rows without an ORDER BY
-150	50	reached: windows: select over a body in a read-only transaction
-199	66	reached: windows: select over a body in a write transaction
-51	17	reached: windows: select over a body in a write transaction after a change of rows
-573	191	reached: windows: selects in a chain: 2
-71	23	reached: windows: selects in a chain: 3
-255	85	reached: windows: several windows
-216	72	reached: windows: streamed body in a drawn direction
+114	38	reached: windows: row_number over a left join
+719	239	reached: windows: row_number over a table
+72	24	reached: windows: row_number over an inner join
+6	2	reached: windows: rows before the error of a window function
+153	51	reached: windows: rows in the order of a number
+52	17	reached: windows: rows in the order of the position of a number
+145	48	reached: windows: select over a body in a read-only transaction
+190	63	reached: windows: select over a body in a write transaction
+47	15	reached: windows: select over a body in a write transaction after a change of rows
+552	184	reached: windows: selects in a chain: 2
+63	21	reached: windows: selects in a chain: 3
+240	80	reached: windows: several windows
 18	6	reached: windows: streamed body that is not run
-92	30	reached: windows: streamed body with GROUP BY
-71	23	reached: windows: streamed body with ORDER BY and LIMIT
-486	162	reached: windows: streamed body with a window function
-21	7	reached: windows: streamed body with a window function and LIMIT
-13	4	reached: windows: streamed body with a window function over GROUP BY
+90	30	reached: windows: streamed body with GROUP BY
+63	21	reached: windows: streamed body with ORDER BY and LIMIT
+462	154	reached: windows: streamed body with a window function
+19	6	reached: windows: streamed body with a window function and LIMIT
+12	4	reached: windows: streamed body with a window function over GROUP BY
 91	30	reached: windows: total of a body whose rows a LIMIT leaves out
-453	151	reached: windows: window by an expression
-113	37	reached: windows: window function beside a *
-285	95	reached: windows: window function in a read-only transaction
-418	139	reached: windows: window function in a write transaction
-127	42	reached: windows: window function in a write transaction after a change of rows
-169	56	reached: windows: window function over no row
+430	143	reached: windows: window by an expression
+108	36	reached: windows: window function beside a *
+275	91	reached: windows: window function in a read-only transaction
+401	133	reached: windows: window function in a write transaction
+123	41	reached: windows: window function in a write transaction after a change of rows
+162	54	reached: windows: window function over no row
 5	1	reached: windows: window function that fails: 1/1: integer overflow
-43	14	reached: windows: window function that fails: s4ql: division by zero
-15	5	reached: windows: window function that fails: s4ql: integer overflow
-319	106	reached: windows: window function with LIMIT
-807	269	reached: windows: window in another order than that of the scan
-616	205	reached: windows: window whose first term ties
-612	204	reached: windows: window with a descending term
+40	13	reached: windows: window function that fails: s4ql: division by zero
+14	4	reached: windows: window function that fails: s4ql: integer overflow
+323	107	reached: windows: window function with LIMIT
+774	258	reached: windows: window in another order than that of the scan
+594	198	reached: windows: window whose first term ties
+587	195	reached: windows: window with a descending term
 8	2	update with a parameter attempt to write a readonly database

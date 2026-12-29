@@ -1,32 +1,37 @@
 # What hammer/tables of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-13	4	NULL values in the log
-783	261	SQLite's error
-146	48	commits
-27	9	commits of more than one statement
-53	17	commits with a parameter
-181	60	committed writes
-46	15	failed: no lease
-115	38	failed: timeout
+17	5	NULL values in the log
+810	270	SQLite's error
+166	55	commits
+28	9	commits of more than one statement
+58	19	commits with a parameter
+201	67	committed writes
+34	11	failed: no lease
+114	38	failed: timeout
+1	-	fault: broken read
 9	3	fault: conflict
-3	1	fault: cut-off
-7	2	fault: lost request
-7	2	fault: lost response
-18	6	fault: no answer
-3	1	fault: outage
-15	5	fault: slow way
+2	-	fault: cut-off
+10	3	fault: lost request
+2	-	fault: lost response
+10	3	fault: no answer
+1	-	fault: outage
+14	4	fault: slow way
 2	-	fault: write applied after its caller gave up
-30	10	fault: write stuck in the network
+18	6	fault: write stuck in the network
 8	=	integrity checks after the replay
 8	=	integrity checks at the end
-60	20	query not read to its end
-60	20	read-only transactions
-41	13	refused for the type
-65	21	rows of several columns
-41	13	skipped
-790	263	statements in a transaction
-504	168	succeeded
-125	41	transactions committed
-11	3	transactions not committed
-51	17	transactions rolled back
+44	14	order: open: SELECT of more than one row without ORDER BY
+5	1	order: random: ok
+53	17	query not read to its end
+59	19	read-only transactions
+84	28	refused for the type
+68	22	rows of several columns
+98	32	selects with ORDER BY that gave rows
+90	30	selects with ORDER BY with SQLite's error
+84	28	skipped
+792	264	statements in a transaction
+463	154	succeeded
+135	45	transactions committed
+8	2	transactions not committed
+45	15	transactions rolled back
 2	-	transactions unknown
-9	3	unknown
+6	2	unknown

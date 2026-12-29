@@ -1,13 +1,13 @@
 # What json of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-4541	1513	compared with SQLite
+4405	1468	compared with SQLite
 30	10	delete attempt to write a readonly database
-747	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-186	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-164	=	excused: evaluation error that SQLite's result of its operator justifies
+739	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+141	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+155	=	excused: evaluation error that SQLite's result of its operator justifies
 1	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
 101	33	reached: LIMIT that cuts
-54	18	reached: ORDER BY that gives rows in a write transaction after a change of rows
-16	5	reached: WHERE run by every path on a table with an index
+94	31	reached: ORDER BY that gives rows in a write transaction after a change of rows
+15	5	reached: WHERE run by every path on a table with an index
 2	-	reached: aggregates: count(x) all NULL
 3	1	reached: aggregates: count(x) no rows
 4	1	reached: aggregates: count(x) text
@@ -32,16 +32,14 @@
 9	3	reached: aggregates: sum integer
 4	1	reached: aggregates: sum no rows
 7	2	reached: aggregates: sum with NULL left out
-370	123	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-427	142	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-155	51	reached: arithmetic: evaluation error in a write transaction
-775	258	reached: arithmetic: expression compared with a plain value, ok
-1	-	reached: arithmetic: s4ql: real result that is not finite in WHERE
-1	-	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
+353	117	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+402	134	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+149	49	reached: arithmetic: evaluation error in a write transaction
+732	244	reached: arithmetic: expression compared with a plain value, ok
 58	19	reached: arithmetic: select with LIMIT that failed on a row
 55	18	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 8	2	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
-365	121	reached: arithmetic: table read back after an evaluation error in a write transaction
+351	117	reached: arithmetic: table read back after an evaluation error in a write transaction
 14	4	reached: arithmetic: update that sets a column from itself that changed rows
 580	193	reached: changed both ways
 146	48	reached: changed both ways in a read-only transaction
@@ -68,54 +66,51 @@
 33	11	reached: exact write errors: the first failure by the rules of order, due and given
 3	1	reached: groups: NULL aggregate HAVING rejects a group
 24	8	reached: groups: NULL expression key
-3	1	reached: groups: NULL key
-1	-	reached: groups: after own writes
-11	3	reached: groups: aggregate HAVING on expression groups
+2	-	reached: groups: NULL key
+2	-	reached: groups: ORDER BY key alias
+10	3	reached: groups: aggregate HAVING on expression groups
 2	-	reached: groups: aggregate HAVING on ranked column groups
-13	4	reached: groups: aggregate HAVING rejects a group
+12	4	reached: groups: aggregate HAVING rejects a group
 4	1	reached: groups: aggregate and key order
 8	2	reached: groups: aggregate ascending
 1	-	reached: groups: aggregate descending
 9	3	reached: groups: aggregate order without LIMIT
-2	-	reached: groups: composite index backward
 6	2	reached: groups: expression ordered by aggregate
-17	5	reached: groups: expression total order
-10	3	reached: groups: expression unordered
+26	8	reached: groups: expression total order
 1	-	reached: groups: no result
-31	10	reached: groups: one expression
+30	10	reached: groups: one expression
 9	3	reached: groups: order by aggregate alias
-15	5	reached: groups: order by expression key
-6	2	reached: groups: result alias
-6	2	reached: groups: several results
-2	-	reached: groups: sort backward
-2	-	reached: groups: sort inside a group
-2379	793	reached: json: ->
-1395	465	reached: json: ->> in a cast as INTEGER
-750	250	reached: json: ->> in a cast as REAL
-1644	548	reached: json: ->> in a cast as TEXT
-430	143	reached: json: ->> tested for NULL
-440	146	reached: json: a document within a string of another
+6	2	reached: groups: order by expression alias
+18	6	reached: groups: order by expression key
+5	1	reached: groups: result alias
+5	1	reached: groups: several results
+2327	775	reached: json: ->
+1367	455	reached: json: ->> in a cast as INTEGER
+727	242	reached: json: ->> in a cast as REAL
+1596	532	reached: json: ->> in a cast as TEXT
+407	135	reached: json: ->> tested for NULL
+424	141	reached: json: a document within a string of another
 107	35	reached: json: an operator in DO UPDATE
-80	26	reached: json: an operator in GROUP BY
+78	26	reached: json: an operator in GROUP BY
 18	6	reached: json: an operator in HAVING
-246	82	reached: json: an operator in ON
-383	127	reached: json: an operator in ORDER BY
+223	74	reached: json: an operator in ON
+497	165	reached: json: an operator in ORDER BY
 328	109	reached: json: an operator in SET
 105	35	reached: json: an operator in VALUES
-1809	603	reached: json: an operator in WHERE
-347	115	reached: json: an operator in an aggregate
-3175	1058	reached: json: an operator in the select list
+1722	574	reached: json: an operator in WHERE
+344	114	reached: json: an operator in an aggregate
+3002	1000	reached: json: an operator in the select list
 218	72	reached: json: error of ->
-69	23	reached: json: error of ->> in a cast as INTEGER
-46	15	reached: json: error of ->> in a cast as REAL
-196	65	reached: json: error of ->> in a cast as TEXT
-357	119	reached: json: error of the document of ->>
-219	73	reached: json: error: JSON value of another type than its CAST
-162	54	reached: json: error: document that is JSON5 and no JSON
-149	49	reached: json: error: document with a name twice in one object
-100	33	reached: json: error: document with an unpaired surrogate
-128	42	reached: json: error: document with the character NUL in a name
-6	2	reached: json: error: real result that is not finite
+67	22	reached: json: error of ->> in a cast as INTEGER
+48	16	reached: json: error of ->> in a cast as REAL
+190	63	reached: json: error of ->> in a cast as TEXT
+344	114	reached: json: error of the document of ->>
+205	68	reached: json: error: JSON value of another type than its CAST
+152	50	reached: json: error: document that is JSON5 and no JSON
+135	45	reached: json: error: document with a name twice in one object
+90	30	reached: json: error: document with an unpaired surrogate
+121	40	reached: json: error: document with the character NUL in a name
+5	1	reached: json: error: real result that is not finite
 15	5	reached: json: follows a refusal: -> after ->
 15	5	reached: json: follows a refusal: -> after ->>
 23	7	reached: json: follows a refusal: -> as a condition
@@ -170,11 +165,16 @@
 35	11	reached: json: refused: json_extract tested for NULL
 22	7	reached: json: refused: json_set
 22	7	reached: json: refused: json_type
-761	253	reached: read both ways
-195	65	reached: read both ways in a read-only transaction
+200	66	reached: order: open: SELECT of more than one row without ORDER BY
+10	3	reached: order: open: SELECT with an ORDER BY that can tie
+42	14	reached: order: random: ok
+53	17	reached: path that delivers the order
+90	30	reached: path that sorts
+721	240	reached: read both ways
+181	60	reached: read both ways in a read-only transaction
 21	7	reached: roll back of a transaction whose update or delete changed rows
 9	3	reached: roll back of a transaction with a create index or a drop index
-45	15	reached: roll back of a transaction with an evaluation error
+44	14	reached: roll back of a transaction with an evaluation error
 20	6	reached: rows: do nothing that writes some of its rows
 390	130	reached: rows: do nothing: ok
 69	23	reached: rows: fails before its rows: attempt to write a readonly database
@@ -183,10 +183,8 @@
 26	8	reached: rows: insert in a read-only transaction: no such table
 4	1	reached: rows: insert in a write transaction: no such table
 194	64	reached: rows: insert in a write transaction: ok
-2330	776	reached: select read by the access that the model chooses
-1738	579	reached: select with arithmetic read by the access that the model chooses
-37	12	reached: select without ORDER BY whose rows came in the order of the key of its access
-33	11	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+2176	725	reached: select read by the access that the model chooses
+1625	541	reached: select with arithmetic read by the access that the model chooses
 22	7	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 230	76	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 46	15	reached: several statements: a text in a read-only transaction
@@ -198,7 +196,7 @@
 42	14	reached: several statements: stopped after a statement ran, in a read-only transaction
 42	14	reached: several statements: stopped at a middle statement: SQLite's error
 4	1	reached: several statements: stopped at the first statement: SQLite's error
-81	27	reached: statement that succeeded in a write transaction after an evaluation error in it
+78	26	reached: statement that succeeded in a write transaction after an evaluation error in it
 69	23	reached: upsert do update on a conflict in a write transaction ok
 73	24	reached: upsert in a read-only transaction attempt to write a readonly database
 128	42	reached: upsert on a conflict ok

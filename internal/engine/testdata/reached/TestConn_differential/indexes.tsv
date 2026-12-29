@@ -1,23 +1,26 @@
 # What indexes of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-1167	389	compared with SQLite
+1135	378	compared with SQLite
 6	2	delete attempt to write a readonly database
 2	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 1	=	excused: a literal longer than the length limit, checked against s4ql's rule
 31	=	excused: a value of another type than its column, checked against s4ql's rule
 1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-168	56	reached: WHERE run by every path on a table with an index
+27	9	reached: ORDER BY that gives rows in a write transaction after a change of rows
+159	53	reached: WHERE run by every path on a table with an index
 151	50	reached: changed both ways
 31	10	reached: changed both ways in a read-only transaction
 15	5	reached: commit of a transaction whose update or delete changed rows
 19	6	reached: commit of a transaction with a create index or a drop index
 18	6	reached: create index attempt to write a readonly database
 5	1	reached: drop index attempt to write a readonly database
-215	71	reached: read both ways
-58	19	reached: read both ways in a read-only transaction
+28	9	reached: order: open: SELECT of more than one row without ORDER BY
+4	1	reached: order: random: ok
+446	148	reached: path that delivers the order
+777	259	reached: path that sorts
+197	65	reached: read both ways
+55	18	reached: read both ways in a read-only transaction
 5	1	reached: roll back of a transaction whose update or delete changed rows
 8	2	reached: roll back of a transaction with a create index or a drop index
-192	64	reached: select read by the access that the model chooses
-18	6	reached: select without ORDER BY whose rows came in the order of the key of its access
-27	9	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+164	54	reached: select read by the access that the model chooses
 4	1	update attempt to write a readonly database
 14	4	update with a parameter attempt to write a readonly database

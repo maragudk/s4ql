@@ -1,160 +1,161 @@
 # What hammer/countdistinct of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-289	96	NULL values in the log
-2590	863	SQLite's error
-27	9	aggregates: subquery in DELETE
-37	12	aggregates: subquery in UPDATE
+297	99	NULL values in the log
+2574	858	SQLite's error
+34	11	aggregates: subquery in DELETE
+42	14	aggregates: subquery in UPDATE
 9	3	aggregates: subquery in a write transaction after its own writes
-5	1	aggregates: subquery with empty inner result
-6	2	aggregates: subquery with index used by outer access
+9	3	aggregates: subquery with empty inner result
+3	1	aggregates: subquery with index used by outer access
 7	2	budget: one copy of the texts of a count(distinct x)
 7	2	budget: repeated text of a count(distinct x)
 7	2	budget: repeated text of one of two count(distinct x)
 7	2	budget: two copies of the texts of a count(distinct x)
 7	2	budget: two copies of the texts of a count(distinct x) in groups
 7	2	budget: write after refusal
-471	157	commits
-64	21	commits of more than one statement
-136	45	commits with a parameter
-2183	727	committed writes
-207	69	count(*) selects that failed with an evaluation error
-70	23	countdistinct: LIMIT 0
-484	161	countdistinct: NULL that does not count
-311	103	countdistinct: count(distinct x) in HAVING
-450	150	countdistinct: count(distinct x) in a scalar subquery
-940	313	countdistinct: count(distinct x) of duplicates beside another aggregate
-108	36	countdistinct: count(distinct x) over a left join
-52	17	countdistinct: count(distinct x) over a left join: duplicate dropped
-776	258	countdistinct: count(distinct x) over a table
-370	123	countdistinct: count(distinct x) over a table: duplicate dropped
-70	23	countdistinct: count(distinct x) over an inner join
+506	168	commits
+67	22	commits of more than one statement
+146	48	commits with a parameter
+2341	780	committed writes
+196	65	count(*) selects that failed with an evaluation error
+57	19	countdistinct: LIMIT 0
+474	158	countdistinct: NULL that does not count
+294	98	countdistinct: count(distinct x) in HAVING
+449	149	countdistinct: count(distinct x) in a scalar subquery
+915	305	countdistinct: count(distinct x) of duplicates beside another aggregate
+113	37	countdistinct: count(distinct x) over a left join
+62	20	countdistinct: count(distinct x) over a left join: duplicate dropped
+823	274	countdistinct: count(distinct x) over a table
+393	131	countdistinct: count(distinct x) over a table: duplicate dropped
+69	23	countdistinct: count(distinct x) over an inner join
 35	11	countdistinct: count(distinct x) over an inner join: duplicate dropped
-176	58	countdistinct: count(distinct x) over groups of a left join
-65	21	countdistinct: count(distinct x) over groups of a left join: duplicate dropped
-1175	391	countdistinct: count(distinct x) over groups of a table
-435	145	countdistinct: count(distinct x) over groups of a table: duplicate dropped
-110	36	countdistinct: count(distinct x) over groups of an inner join
-43	14	countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
-176	58	countdistinct: count(distinct x) that fails: s4ql: division by zero
-32	10	countdistinct: count(distinct x) that fails: s4ql: integer overflow
-119	39	countdistinct: duplicate after more than five values
-459	153	countdistinct: duplicate apart from its like
-142	47	countdistinct: duplicate with a zero of the other sign
-18	6	countdistinct: follows a refusal: leave out DISTINCT before a count
-33	11	countdistinct: follows a refusal: leave out DISTINCT before a count of groups
+160	53	countdistinct: count(distinct x) over groups of a left join
+58	19	countdistinct: count(distinct x) over groups of a left join: duplicate dropped
+1110	370	countdistinct: count(distinct x) over groups of a table
+384	128	countdistinct: count(distinct x) over groups of a table: duplicate dropped
+106	35	countdistinct: count(distinct x) over groups of an inner join
+38	12	countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
+165	55	countdistinct: count(distinct x) that fails: s4ql: division by zero
+33	11	countdistinct: count(distinct x) that fails: s4ql: integer overflow
+129	43	countdistinct: duplicate after more than five values
+475	158	countdistinct: duplicate apart from its like
+143	47	countdistinct: duplicate with a zero of the other sign
+20	6	countdistinct: follows a refusal: leave out DISTINCT before a count
+29	9	countdistinct: follows a refusal: leave out DISTINCT before a count of groups
 23	7	countdistinct: follows a refusal: leave out DISTINCT in min and max
-115	38	countdistinct: groups in delivered order
-471	157	countdistinct: groups in sorted order
-181	60	countdistinct: groups in the order of an aggregate
-375	125	countdistinct: groups with LIMIT
-406	135	countdistinct: groups with different counts
-84	28	countdistinct: refused by the rules: join without a lookup
-92	30	countdistinct: refused by the rules: left join without a lookup
-45	15	countdistinct: refused: add the values
-41	13	countdistinct: refused: add the values of total
-39	13	countdistinct: refused: average the values of a group
+93	31	countdistinct: groups in delivered order
+460	153	countdistinct: groups in sorted order
+196	65	countdistinct: groups in the order of an aggregate
+369	123	countdistinct: groups with LIMIT
+369	123	countdistinct: groups with different counts
+83	27	countdistinct: refused by the rules: join without a lookup
+78	26	countdistinct: refused by the rules: left join without a lookup
+46	15	countdistinct: refused: add the values
+42	14	countdistinct: refused: add the values of total
+40	13	countdistinct: refused: average the values of a group
 41	13	countdistinct: refused: join the values
-35	11	countdistinct: refused: leave out DISTINCT before a count
-51	17	countdistinct: refused: leave out DISTINCT before a count of groups
-37	12	countdistinct: refused: leave out DISTINCT in min and max
-29	9	countdistinct: rows before the error of a count(distinct x)
-482	160	countdistinct: several count(distinct x)
-99	33	countdistinct: value of another count(distinct x)
-418	139	countdistinct: value of the group before
+36	12	countdistinct: refused: leave out DISTINCT before a count
+52	17	countdistinct: refused: leave out DISTINCT before a count of groups
+40	13	countdistinct: refused: leave out DISTINCT in min and max
+28	9	countdistinct: rows before the error of a count(distinct x)
+480	160	countdistinct: several count(distinct x)
+89	29	countdistinct: value of another count(distinct x)
+365	121	countdistinct: value of the group before
 64	21	create index: 1/1: no such table: …
-21	7	create index: 8/8: attempt to write a readonly database
-384	128	create index: ok
-79	26	distinct: DISTINCT over a table
-34	11	distinct: DISTINCT over a table: duplicates dropped
-4	1	distinct: delivered backward
-3	1	distinct: delivered forward
-9	3	distinct: delivered order
-21	7	distinct: duplicate apart from its first row
+23	7	create index: 8/8: attempt to write a readonly database
+409	136	create index: ok
+82	27	distinct: DISTINCT over a table
+39	13	distinct: DISTINCT over a table: duplicates dropped
+11	3	distinct: delivered order
+24	8	distinct: duplicate apart from its first row
 22	7	distinct: duplicate next to its first row
-12	4	distinct: duplicate with a NULL
-9	3	distinct: duplicate with a NULL beside a value
-21	7	distinct: follows a refusal: add the values
-18	6	distinct: follows a refusal: add the values of total
-22	7	distinct: follows a refusal: average the values of a group
-18	6	distinct: follows a refusal: join the values
+10	3	distinct: duplicate with a NULL
+5	1	distinct: duplicate with a NULL beside a value
+20	6	distinct: follows a refusal: add the values
+26	8	distinct: follows a refusal: add the values of total
+21	7	distinct: follows a refusal: average the values of a group
+15	5	distinct: follows a refusal: join the values
 28	9	distinct: rows that differ in the last column alone
-25	8	distinct: sorted order
-30	10	drop index: 1/1: no such index: …
-89	29	drop index: ok
-124	41	failed: no lease
-366	122	failed: timeout
-13	4	fault: conflict
-9	3	fault: cut-off
-21	7	fault: lost request
-29	9	fault: lost response
-27	9	fault: no answer
-3	1	fault: outage
-60	20	fault: slow way
+28	9	distinct: sorted order
+28	9	drop index: 1/1: no such index: …
+92	30	drop index: ok
+128	42	failed: no lease
+360	120	failed: timeout
+21	7	fault: conflict
+8	2	fault: cut-off
+23	7	fault: lost request
+31	10	fault: lost response
+26	8	fault: no answer
+5	1	fault: outage
+68	22	fault: slow way
 13	4	fault: write applied after its caller gave up
-38	12	fault: write stuck in the network
+54	18	fault: write stuck in the network
 89	29	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after the replay
 40	=	integrity checks at the end
-3066	1022	not run
-863	287	query not read to its end
-306	102	read-only transactions
-176	58	refused for the type
-30	10	replays of a log with an index
-713	237	rows of several columns
-418	139	selects read by an index
+2905	968	not run
+68	22	order: open: SELECT of more than one row without ORDER BY
+14	4	order: open: SELECT with an ORDER BY that can tie
+13	4	order: random: ok
+884	294	query not read to its end
+322	107	read-only transactions
+244	81	refused for the type
+27	9	replays of a log with an index
+751	250	rows of several columns
+414	138	selects read by an index
 596	198	selects with LIMIT that succeeded
-395	131	selects with ORDER BY that gave rows
-649	216	selects with ORDER BY with SQLite's error
-57	19	selects with arithmetic that succeeded in a transaction
-50	16	selects with arithmetic that succeeded of their own
-673	224	skipped
-7198	2399	statements in a transaction
-584	194	statements of IF NOT EXISTS or IF EXISTS that did nothing
-277	92	statements of IF NOT EXISTS or IF EXISTS that did their work
-107	35	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-64	21	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
-23	7	statements of the select list of their own in the log, checked by the rules
-331	110	statements that do nothing in a transaction, compared with SQLite
-253	84	statements that do nothing, compared with SQLite
-267	89	statements with arithmetic
-3	1	statements with arithmetic refused for its types in a transaction
-6	2	statements with arithmetic refused for its types of their own
-36	12	statements with arithmetic that failed: s4ql: division by zero in a transaction
+609	203	selects with ORDER BY that gave rows
+934	311	selects with ORDER BY with SQLite's error
+55	18	selects with arithmetic that succeeded in a transaction
+47	15	selects with arithmetic that succeeded of their own
+739	246	skipped
+7396	2465	statements in a transaction
+610	203	statements of IF NOT EXISTS or IF EXISTS that did nothing
+288	96	statements of IF NOT EXISTS or IF EXISTS that did their work
+108	36	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+78	26	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
+27	9	statements of the select list of their own in the log, checked by the rules
+336	112	statements that do nothing in a transaction, compared with SQLite
+274	91	statements that do nothing, compared with SQLite
+266	88	statements with arithmetic
+6	2	statements with arithmetic refused for its types in a transaction
+3	1	statements with arithmetic refused for its types of their own
+32	10	statements with arithmetic that failed: s4ql: division by zero in a transaction
 22	7	statements with arithmetic that failed: s4ql: division by zero of their own
-6	2	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-3	1	statements with arithmetic that failed: s4ql: integer overflow of their own
+8	2	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+5	1	statements with arithmetic that failed: s4ql: integer overflow of their own
 79	26	statements with arithmetic with SQLite's error
-6804	2268	succeeded
-146	48	texts of several statements in a transaction
+7051	2350	succeeded
+148	49	texts of several statements in a transaction
 118	39	texts of several statements of their own
-36	12	texts of several statements that failed after a statement succeeded in a transaction
-92	30	texts of several statements that failed after a statement succeeded of their own
-36	12	texts of several statements that failed after a statement succeeded, as SQLite's error
-82	27	texts of several statements that failed after a statement succeeded, as failed
-10	3	texts of several statements that failed after a statement succeeded, as unknown
-18	6	texts of several statements that failed at their first statement in a transaction
-11	3	texts of several statements that failed at their first statement of their own
-92	30	texts of several statements that ran to their end in a transaction
-15	5	texts of several statements that ran to their end of their own
-30	10	texts of several statements with a commit of each of two statements or more
-25	8	texts of several statements with one commit
+35	11	texts of several statements that failed after a statement succeeded in a transaction
+90	30	texts of several statements that failed after a statement succeeded of their own
+35	11	texts of several statements that failed after a statement succeeded, as SQLite's error
+81	27	texts of several statements that failed after a statement succeeded, as failed
+9	3	texts of several statements that failed after a statement succeeded, as unknown
+17	5	texts of several statements that failed at their first statement in a transaction
+10	3	texts of several statements that failed at their first statement of their own
+96	32	texts of several statements that ran to their end in a transaction
+18	6	texts of several statements that ran to their end of their own
+32	10	texts of several statements with a commit of each of two statements or more
+26	8	texts of several statements with one commit
 18	6	texts with aggregate that s4ql does not support
-676	225	transactions committed
-17	5	transactions not committed
-252	84	transactions rolled back
-10	3	transactions unknown
-28	9	unknown
-393	131	updates and deletes
-102	34	updates and deletes in a transaction whose count of changes is compared with SQLite
-46	15	updates and deletes of their own whose count of changes is compared with SQLite
-55	18	updates and deletes that change no row, compared with SQLite
-106	35	updates and deletes that succeeded and changed rows
-133	44	updates and deletes with SQLite's error
-6	2	updates read by an index
-6256	2085	upserts
-1952	650	upserts in a transaction whose count of changes is compared with SQLite
-109	36	upserts of their own in the log, checked by the rules
-106	35	upserts of their own whose count of changes is compared with SQLite
-444	148	upserts that change no row, compared with SQLite
-1069	356	upserts with DO NOTHING that succeeded and changed a row
-1433	477	upserts with DO NOTHING that succeeded and changed no row
-757	252	upserts with SQLite's error
+708	236	transactions committed
+16	5	transactions not committed
+257	85	transactions rolled back
+14	4	transactions unknown
+30	10	unknown
+400	133	updates and deletes
+107	35	updates and deletes in a transaction whose count of changes is compared with SQLite
+57	19	updates and deletes of their own whose count of changes is compared with SQLite
+56	18	updates and deletes that change no row, compared with SQLite
+116	38	updates and deletes that succeeded and changed rows
+127	42	updates and deletes with SQLite's error
+4	1	updates read by an index
+6292	2097	upserts
+2036	678	upserts in a transaction whose count of changes is compared with SQLite
+120	40	upserts of their own in the log, checked by the rules
+117	39	upserts of their own whose count of changes is compared with SQLite
+526	175	upserts that change no row, compared with SQLite
+1120	373	upserts with DO NOTHING that succeeded and changed a row
+1559	519	upserts with DO NOTHING that succeeded and changed no row
+747	249	upserts with SQLite's error

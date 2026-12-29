@@ -1,21 +1,27 @@
 # What arguments of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-729	243	compared with SQLite
+713	237	compared with SQLite
 3	1	delete attempt to write a readonly database
 147	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-40	=	excused: a value of another type than its column, checked against s4ql's rule
+39	=	excused: a value of another type than its column, checked against s4ql's rule
 5	=	excused: already exists after the start of a table, accepted
-112	=	excused: an argument that no column holds, checked against s4ql's rule
+109	=	excused: an argument that no column holds, checked against s4ql's rule
 172	=	excused: the wrong number of arguments, checked against s4ql's rule
+7	2	reached: ORDER BY that gives rows in a write transaction after a change of rows
 131	43	reached: changed both ways
 23	7	reached: changed both ways in a read-only transaction
+5	1	reached: chosen every row, sorted
 6	2	reached: commit of a transaction whose update or delete changed rows
 1	-	reached: create table if not exists did its work in a write transaction
 4	1	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 3	1	reached: drop table if exists attempt to write a readonly database in a read-only transaction
 3	1	reached: drop table if exists did its work in a write transaction
 1	-	reached: drop table if exists did nothing: no table of the name exists in a write transaction
-186	62	reached: read both ways
-39	13	reached: read both ways in a read-only transaction
+14	4	reached: order: open: SELECT of more than one row without ORDER BY
+2	-	reached: order: random: ok
+198	66	reached: path that delivers the order
+301	100	reached: path that sorts
+169	56	reached: read both ways
+33	11	reached: read both ways in a read-only transaction
 2	-	reached: roll back of a transaction whose update or delete changed rows
 1	-	reached: rows: fails before its rows: attempt to write a readonly database
 6	2	reached: rows: fails before its rows: has no column named
@@ -27,7 +33,5 @@
 1	-	reached: rows: insert in a write transaction: not supported
 1	-	reached: rows: insert: fails on the first row
 1	-	reached: rows: insert: fails on the first row: NOT NULL constraint failed
-83	27	reached: select read by the access that the model chooses
-5	1	reached: select without ORDER BY whose rows came in the order of the key of its access
-3	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+68	22	reached: select read by the access that the model chooses
 8	2	update with a parameter attempt to write a readonly database

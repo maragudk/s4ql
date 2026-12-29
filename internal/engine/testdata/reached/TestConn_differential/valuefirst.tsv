@@ -1,32 +1,35 @@
 # What valuefirst of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-2013	671	compared with SQLite
+1979	659	compared with SQLite
 17	5	delete attempt to write a readonly database
-1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 1	=	excused: a literal longer than the length limit, checked against s4ql's rule
-74	=	excused: a value of another type than its column, checked against s4ql's rule
-88	=	excused: an argument that no column holds, checked against s4ql's rule
+73	=	excused: a value of another type than its column, checked against s4ql's rule
+86	=	excused: an argument that no column holds, checked against s4ql's rule
 2	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 222	=	excused: the wrong number of arguments, checked against s4ql's rule
-225	75	reached: WHERE run by every path on a table with an index
+7	2	reached: ORDER BY that gives rows in a write transaction after a change of rows
+215	71	reached: WHERE run by every path on a table with an index
 548	182	reached: changed both ways
 132	44	reached: changed both ways in a read-only transaction
+2	-	reached: chosen every row, sorted
 23	7	reached: commit of a transaction whose update or delete changed rows
 23	7	reached: commit of a transaction with a create index or a drop index
 21	7	reached: create index attempt to write a readonly database
 12	4	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
 10	3	reached: delete with a value on the left ok, rows changed in a write transaction
 8	2	reached: drop index attempt to write a readonly database
-581	193	reached: read both ways
-151	50	reached: read both ways in a read-only transaction
+27	9	reached: order: open: SELECT of more than one row without ORDER BY
+6	2	reached: order: random: ok
+639	213	reached: path that delivers the order
+1135	378	reached: path that sorts
+544	181	reached: read both ways
+146	48	reached: read both ways in a read-only transaction
 10	3	reached: roll back of a transaction whose update or delete changed rows
 12	4	reached: roll back of a transaction with a create index or a drop index
-199	66	reached: select read by the access that the model chooses
-23	7	reached: select with a value on the left ok, no row found in a read-only transaction
-46	15	reached: select with a value on the left ok, no row found in a write transaction
+168	56	reached: select read by the access that the model chooses
+20	6	reached: select with a value on the left ok, no row found in a read-only transaction
+39	13	reached: select with a value on the left ok, no row found in a write transaction
 2	-	reached: select with a value on the left ok, rows found in a read-only transaction
-11	3	reached: select with a value on the left ok, rows found in a write transaction
-4	1	reached: select without ORDER BY whose rows came in the order of the key of its access
-2	-	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+10	3	reached: select with a value on the left ok, rows found in a write transaction
 13	4	reached: update with a value on the left a value of another type in a write transaction
 22	7	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
 6	2	reached: update with a value on the left ok, rows changed in a write transaction

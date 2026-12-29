@@ -1,163 +1,167 @@
 # What default/snapshots of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-2364	788	NULL values in the log
-1773	591	SQLite's error
-4	1	aggregates: ok in a write transaction after its own writes
-48	16	close and open
-868	289	commits
-95	31	commits of an insert that computed a default expression
-203	67	commits of more than one statement
-412	137	commits with a parameter
-1532	510	committed writes
-24	8	count(*) selects by full table scan
-4	1	count(*) selects in a read-only transaction
-4	1	count(*) selects in a write transaction after its own writes
-7	2	count(*) selects: 0 rows on an empty table
-17	5	count(*) selects: all rows without WHERE
-22	7	crash, then a copy of the cache
-18	6	crash, then an empty cache
-10	3	crash, then an empty cache, of a log with an index
-39	13	create index: 1/1: index … already exists
-25	8	create index: 1/1: no such column: …
-90	30	create index: 1/1: no such table: …
-22	7	create index: 8/8: attempt to write a readonly database
-484	161	create index: ok
+2221	740	NULL values in the log
+1730	576	SQLite's error
+7	2	aggregates: ok in a write transaction after its own writes
+49	16	close and open
+867	289	commits
+88	29	commits of an insert that computed a default expression
+207	69	commits of more than one statement
+408	136	commits with a parameter
+1536	512	committed writes
+29	9	count(*) selects by full table scan
+1	-	count(*) selects in a read-only transaction
+7	2	count(*) selects in a write transaction after its own writes
+9	3	count(*) selects: 0 rows on an empty table
+20	6	count(*) selects: all rows without WHERE
+21	7	crash, then a copy of the cache
+19	6	crash, then an empty cache
+11	3	crash, then an empty cache, of a log with an index
+37	12	create index: 1/1: index … already exists
+30	10	create index: 1/1: no such column: …
+88	29	create index: 1/1: no such table: …
+23	7	create index: 8/8: attempt to write a readonly database
+487	162	create index: ok
 40	13	create tables with a default expression in the log
-135	45	create tables with a default in the log
-4	1	drop index: 8/8: attempt to write a readonly database
-165	55	drop index: ok
-144	48	failed: no lease
+133	44	create tables with a default in the log
+2	-	drop index: 8/8: attempt to write a readonly database
+158	52	drop index: ok
+152	50	failed: no lease
 6	2	failed: stopped
-78	26	failed: timeout
-39	13	fault: broken read
-24	8	fault: conflict
-17	5	fault: cut-off
-91	30	fault: lost request
-85	28	fault: lost response
-58	19	fault: no answer
-11	3	fault: outage
-181	60	fault: slow way
+77	25	failed: timeout
+42	14	fault: broken read
+39	13	fault: conflict
+18	6	fault: cut-off
+85	28	fault: lost request
+88	29	fault: lost response
+64	21	fault: no answer
+10	3	fault: outage
+197	65	fault: slow way
 7	2	fault: write applied after a crash
-28	9	fault: write applied after its caller gave up
-68	22	fault: write stuck in the network
-22	7	foreign keys: delete from a child that changes no row
+31	10	fault: write applied after its caller gave up
+74	24	fault: write stuck in the network
+25	8	foreign keys: delete from a child that changes no row
 4	1	foreign keys: delete from a child that changes rows
 2	-	foreign keys: delete from a parent, with cascade and set null that changes no row
 3	1	foreign keys: delete from a parent, with cascade and set null that changes rows
-1	-	foreign keys: delete from a parent, with cascade and set null whose actions set rows to NULL
 16	5	foreign keys: delete from a parent, with cascade that changes no row
 6	2	foreign keys: delete from a parent, with cascade that changes rows
-25	8	foreign keys: delete from a parent, with no action that changes no row
-4	1	foreign keys: delete from a parent, with no action that changes rows
+24	8	foreign keys: delete from a parent, with no action that changes no row
+5	1	foreign keys: delete from a parent, with no action that changes rows
 1	-	foreign keys: delete from a parent, with no action that fails: 19/787: FOREIGN KEY constraint failed
-21	7	foreign keys: delete from a parent, with set null that changes no row
-4	1	foreign keys: delete from a parent, with set null that changes rows
-8	2	foreign keys: do nothing into a child and parent that changes no row
-89	29	foreign keys: do nothing into a child and parent that changes rows
-76	25	foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
+26	8	foreign keys: delete from a parent, with set null that changes no row
+6	2	foreign keys: delete from a parent, with set null that changes rows
+10	3	foreign keys: do nothing into a child and parent that changes no row
+96	32	foreign keys: do nothing into a child and parent that changes rows
+77	25	foreign keys: do nothing into a child and parent that fails: 19/787: FOREIGN KEY constraint failed
 2	-	foreign keys: do nothing into a child that changes no row
-50	16	foreign keys: do nothing into a child that changes rows
-28	9	foreign keys: do nothing into a child that fails: 19/787: FOREIGN KEY constraint failed
-13	4	foreign keys: do nothing into a parent of several rows that changes no row
-123	41	foreign keys: do nothing into a parent of several rows that changes rows
-32	10	foreign keys: update of no column of a key that changes no row
+49	16	foreign keys: do nothing into a child that changes rows
+26	8	foreign keys: do nothing into a child that fails: 19/787: FOREIGN KEY constraint failed
+18	6	foreign keys: do nothing into a parent of several rows that changes no row
+127	42	foreign keys: do nothing into a parent of several rows that changes rows
+34	11	foreign keys: update of no column of a key that changes no row
 19	6	foreign keys: update of no column of a key that changes rows
-22	7	indexes dropped while the rows of a query that read by them were open
+14	4	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after a crash
 38	=	integrity checks after a load of a snapshot
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
-348	116	not run
+329	109	not run
+6	2	order: open: SELECT of more than one row without ORDER BY
+15	5	order: open: SELECT with an ORDER BY that can tie
+1	-	order: random: ok
 53	17	pending
-93	31	query not read to its end
-182	60	read-only transactions
+92	30	query not read to its end
+176	58	read-only transactions
+21	7	refused for the type
 36	12	replays of a log with an index
-3598	1199	rows of several columns
-91	30	selects read by an index
-39	13	selects with LIMIT that succeeded
-92	30	selects with ORDER BY that gave rows
-134	44	selects with ORDER BY with SQLite's error
-110	36	selects with WHERE in a transaction compared with SQLite
-14	4	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-13	4	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-23	7	selects with WHERE in a transaction compared with SQLite, read by an index
-24	8	selects with WHERE in a transaction that give rows, compared with SQLite
-45	15	selects with WHERE of their own compared with SQLite
+3804	1268	rows of several columns
+49	16	selects read by an index
+41	13	selects with LIMIT that succeeded
+104	34	selects with ORDER BY that gave rows
+149	49	selects with ORDER BY with SQLite's error
+101	33	selects with WHERE in a transaction compared with SQLite
+13	4	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+12	4	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+19	6	selects with WHERE in a transaction compared with SQLite, read by an index
+20	6	selects with WHERE in a transaction that give rows, compared with SQLite
+43	14	selects with WHERE of their own compared with SQLite
 3	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-8	2	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-10	3	selects with WHERE of their own compared with SQLite, read by an index
-12	4	selects with WHERE of their own that give rows, compared with SQLite
-410	136	snapshots: UNIQUE after the key
-194	64	snapshots: UNIQUE before the key
-52	17	snapshots: a commit whose snapshot two caches gave
-433	144	snapshots: a default that is a constant
-337	112	snapshots: a default that is computed
-257	85	snapshots: a foreign key after the columns
-313	104	snapshots: a foreign key on its column
-253	84	snapshots: a foreign key to its own table
-166	55	snapshots: a foreign key with cascade
-219	73	snapshots: a foreign key with no_action
-279	93	snapshots: a foreign key with set_null
-355	118	snapshots: a key in another order than its columns
-380	126	snapshots: a key of several columns
-393	131	snapshots: a row with NULL
-437	145	snapshots: a table
-203	67	snapshots: a table in several parts
-390	130	snapshots: a table without rows
-156	52	snapshots: a unique index
-271	90	snapshots: an added column of a table with rows
-377	125	snapshots: an index that is not unique
-350	116	snapshots: an index with DESC
-11	3	snapshots: crash, then a cache that a snapshot is loaded into
-263	87	snapshots: indexes in another order than their names
-3521	1173	statements in a transaction
-972	324	statements of IF NOT EXISTS or IF EXISTS that did nothing
-634	211	statements of IF NOT EXISTS or IF EXISTS that did their work
-96	32	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-24	8	statements of the select list judged by the rules, listed: rows
+9	3	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+8	2	selects with WHERE of their own compared with SQLite, read by an index
+14	4	selects with WHERE of their own that give rows, compared with SQLite
+21	7	skipped
+416	138	snapshots: UNIQUE after the key
+201	67	snapshots: UNIQUE before the key
+51	17	snapshots: a commit whose snapshot two caches gave
+434	144	snapshots: a default that is a constant
+341	113	snapshots: a default that is computed
+258	86	snapshots: a foreign key after the columns
+325	108	snapshots: a foreign key on its column
+257	85	snapshots: a foreign key to its own table
+170	56	snapshots: a foreign key with cascade
+227	75	snapshots: a foreign key with no_action
+280	93	snapshots: a foreign key with set_null
+359	119	snapshots: a key in another order than its columns
+386	128	snapshots: a key of several columns
+395	131	snapshots: a row with NULL
+438	146	snapshots: a table
+208	69	snapshots: a table in several parts
+396	132	snapshots: a table without rows
+138	46	snapshots: a unique index
+277	92	snapshots: an added column of a table with rows
+381	127	snapshots: an index that is not unique
+360	120	snapshots: an index with DESC
+12	4	snapshots: crash, then a cache that a snapshot is loaded into
+271	90	snapshots: indexes in another order than their names
+3520	1173	statements in a transaction
+994	331	statements of IF NOT EXISTS or IF EXISTS that did nothing
+617	205	statements of IF NOT EXISTS or IF EXISTS that did their work
+97	32	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+29	9	statements of the select list judged by the rules, listed: rows
 16	5	statements of the select list judged by the rules, select read by the access that the model chooses
-592	197	statements on an engine that forces an index path
-662	220	statements that do nothing in a transaction, compared with SQLite
-310	103	statements that do nothing, compared with SQLite
+627	209	statements on an engine that forces an index path
+681	227	statements that do nothing in a transaction, compared with SQLite
+313	104	statements that do nothing, compared with SQLite
 115	38	statements with arithmetic
 48	16	statements with arithmetic with SQLite's error
-3323	1107	succeeded
-137	45	texts of several statements in a transaction
-107	35	texts of several statements of their own
-11	3	texts of several statements that failed after a statement succeeded in a transaction
-33	11	texts of several statements that failed after a statement succeeded of their own
-11	3	texts of several statements that failed after a statement succeeded, as SQLite's error
-21	7	texts of several statements that failed after a statement succeeded, as failed
-12	4	texts of several statements that failed after a statement succeeded, as unknown
-8	2	texts of several statements that failed at their first statement in a transaction
+3337	1112	succeeded
+136	45	texts of several statements in a transaction
+106	35	texts of several statements of their own
+10	3	texts of several statements that failed after a statement succeeded in a transaction
+32	10	texts of several statements that failed after a statement succeeded of their own
+10	3	texts of several statements that failed after a statement succeeded, as SQLite's error
+18	6	texts of several statements that failed after a statement succeeded, as failed
+14	4	texts of several statements that failed after a statement succeeded, as unknown
+7	2	texts of several statements that failed at their first statement in a transaction
 28	9	texts of several statements that failed at their first statement of their own
-118	39	texts of several statements that ran to their end in a transaction
+119	39	texts of several statements that ran to their end in a transaction
 43	14	texts of several statements that ran to their end of their own
 1	-	texts of several statements whose call did not return after a statement succeeded
 37	12	texts of several statements with a commit of each of two statements or more
-16	5	texts of several statements with one commit
-471	157	transactions committed
-17	5	transactions not committed
-156	52	transactions rolled back
-16	5	transactions unknown
-51	17	unknown
-698	232	updates and deletes
-239	79	updates and deletes in a transaction whose count of changes is compared with SQLite
+17	5	texts of several statements with one commit
+474	158	transactions committed
+18	6	transactions not committed
+158	52	transactions rolled back
+18	6	transactions unknown
+60	20	unknown
+700	233	updates and deletes
+250	83	updates and deletes in a transaction whose count of changes is compared with SQLite
 42	14	updates and deletes of their own whose count of changes is compared with SQLite
-88	29	updates and deletes that change no row, compared with SQLite
-148	49	updates and deletes that succeeded and changed rows
-311	103	updates and deletes with SQLite's error
+90	30	updates and deletes that change no row, compared with SQLite
+152	50	updates and deletes that succeeded and changed rows
+296	98	updates and deletes with SQLite's error
 18	6	updates with arithmetic that changed rows in a transaction
-8	2	updates with arithmetic that changed rows of their own
-42	14	updates with arithmetic that succeeded in a transaction
-23	7	updates with arithmetic that succeeded of their own
-1758	586	upserts
-462	154	upserts in a transaction whose count of changes is compared with SQLite
-240	80	upserts of their own in the log, checked by the rules
-229	76	upserts of their own whose count of changes is compared with SQLite
-48	16	upserts that change no row, compared with SQLite
-600	200	upserts with DO NOTHING that succeeded and changed a row
-105	35	upserts with DO NOTHING that succeeded and changed no row
-34	11	upserts with DO UPDATE that succeeded and changed a row
-881	293	upserts with SQLite's error
-2388	796	values of a default in the log
+9	3	updates with arithmetic that changed rows of their own
+43	14	updates with arithmetic that succeeded in a transaction
+22	7	updates with arithmetic that succeeded of their own
+1766	588	upserts
+491	163	upserts in a transaction whose count of changes is compared with SQLite
+238	79	upserts of their own in the log, checked by the rules
+228	76	upserts of their own whose count of changes is compared with SQLite
+44	14	upserts that change no row, compared with SQLite
+619	206	upserts with DO NOTHING that succeeded and changed a row
+108	36	upserts with DO NOTHING that succeeded and changed no row
+36	12	upserts with DO UPDATE that succeeded and changed a row
+857	285	upserts with SQLite's error
+2520	840	values of a default in the log
 32	10	writes with arithmetic in the log
