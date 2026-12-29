@@ -30,6 +30,7 @@ func TestExpression_Window(t *testing.T) {
 		is.Equal(t, stmt.WindowRowNumber, number.Window.Function)
 		is.Equal(t, 2, number.Window.Partitions)
 		is.EqualSlice(t, []bool{true, false, false}, number.Descending)
+		is.Equal(t, 0, len(number.CallOrder()))
 		is.Equal(t, 5, len(number.Operands))
 		is.Equal(t, 2, len(number.PartitionBy()))
 		is.Equal(t, 3, len(number.OrderBy()))

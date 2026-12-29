@@ -37,7 +37,7 @@ func (f WindowFunction) String() string {
 }
 
 // Window of an [ExprWindow], whose operands are the terms of PARTITION BY and then those of ORDER BY.
-// Each is a deterministic expression with a column.
+// Each is a deterministic expression with a column. [Expression.Descending] has the directions of ORDER BY.
 type Window struct {
 	Function WindowFunction
 	// Partitions is the number of the operands that are terms of PARTITION BY.

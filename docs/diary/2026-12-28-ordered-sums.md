@@ -219,3 +219,55 @@ The four texts in the table of `TestSimulation_plantedBugs`.
 ### Future work
 
 None.
+
+## Step 6: An expression no larger than on `main`
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** CI fails 2 of 61 checks on the head: lint (`QF1001: could apply De Morgan's law`), and asan, "conditions of NOT EXISTS: 20795 bytes each, more than 20000". Find what the branch added to the allocation of a condition of `not exists` (compare with `main`: measure the same figure there and here, without the sanitizer too), and why a condition costs about 20 KB at all. If the branch's new analysis allocates per condition what it could compute once or not at all for a subquery without an aggregate, remove that: the bound is there to catch exactly this. Raise the bound only if the growth is necessary.
+**Interpretation:** Find the growth, remove it, and leave the bound.
+**Inferred intent:** The branch passes CI, and other statements do not pay for the order of a sum.
+
+### What I did
+
+Measured `TestCheck/should_allocate_for_a_long_statement...` on `main` and on the branch, and profiled the allocations of the `not exists` statement on both.
+
+| Bytes per part, plain / under the sanitizer | `main` | Branch before | Branch after | Bound |
+|---|---|---|---|---|
+| rows | 1041 / 1214 | 1073 / 1246 | 1041 / 1214 | 1450 |
+| columns | 1342 / 1763 | 1366 / 1787 | 1342 / 1763 | 1850 |
+| values of an IN | 945 / 1107 | 969 / 1131 | 945 / 1107 | 1300 |
+| values of an IN in the select list | 1289 / 1451 | 1337 / 1499 | 1289 / 1451 | 1700 |
+| conditions of NOT EXISTS | 14788 / 18424 | 17007 / 20795 | 14788 / 18424 | 20000 |
+
+### Why
+
+No analysis allocated anything. The new field `Descending []bool` made every `stmt.Expression` 24 bytes larger, 368 bytes for 344. A `stmt.Condition` holds its expressions by value, so it grew from 1288 to 1360 bytes, and a `stmt.Select` from 1368 to 1416. `stmt.Window` had a field of the same meaning in every expression already, so `stmt.Expression.Descending` now serves both, and `stmt.Window` has none.
+
+### What worked
+
+The sizes, and with them all ten figures, are those of `main` again.
+
+### What didn't work
+
+Nothing failed.
+
+### What I learned
+
+A condition of `not exists` costs 15 KB because of its size and of slices that grow without a known length. Each is a select and two conditions of over 1 KB, and as the list of the subqueries and that of the conditions grow to 900, `append` allocates three to four times what they hold in the end.
+
+### What was tricky
+
+`stmt.Expression.CallOrder` read a nil `Descending` as "no order in the call". It asks for an aggregate now, since a window has the field too.
+
+The review by Claude Opus and codex `gpt-6.3-astra` found no fault in the code. Both found that `/internal/sql/stmt/README.md` still gave `Descending` to `Window`, and that no test held `CallOrder` to an aggregate. Both are fixed.
+
+### What warrants review
+
+Every reader of `stmt.Expression.Descending`.
+
+### Future work
+
+The bound is 9 % above what the sanitizer gives on `main`, so the next field of an expression can pass it. A count of the conditions before they are read would save the copies.

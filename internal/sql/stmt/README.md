@@ -1117,7 +1117,7 @@ count(*) OVER ()
 row_number() OVER ([PARTITION BY term [, term]...] ORDER BY term [ASC | DESC] [, term [ASC | DESC]]...)
 ```
 
-- **The tree.** Each is an `ExprWindow`, whose `Window` has three fields. `Function` is `WindowCount` or `WindowRowNumber`. `Partitions` is the number of terms of PARTITION BY, and `Descending` says for each term of ORDER BY whether it has DESC. The `Operands` are the terms of PARTITION BY and then those of ORDER BY, which `Expression.PartitionBy()` and `Expression.OrderBy()` give. A `WindowCount` has none.
+- **The tree.** Each is an `ExprWindow`, whose `Window` has two fields. `Function` is `WindowCount` or `WindowRowNumber`, and `Partitions` is the number of terms of PARTITION BY. `Expression.Descending`, which the call of an aggregate uses too, says for each term of ORDER BY whether it has DESC. The `Operands` are the terms of PARTITION BY and then those of ORDER BY, which `Expression.PartitionBy()` and `Expression.OrderBy()` give. A `WindowCount` has none.
 - **A term** is a deterministic expression with a column: a column alone, or any expression that a term of GROUP BY can be. SQLite reads an integer there as a constant and not as the position of a result column.
 - **The place.** An `ExprWindow` is the whole value of a `ResultColumn`, never an operand. `count(*) over ()` can stand in a select with GROUP BY, and `row_number()` cannot. Each can have an alias, and ORDER BY can name the alias of a `row_number()`. `ResultColumn.Text` names one without an alias.
 - **The names** may be bare or in double quotes, in any ASCII case.
