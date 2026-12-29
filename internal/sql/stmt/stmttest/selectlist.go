@@ -65,7 +65,9 @@ func selectListRefusals(table string, columns []TableColumn, s stmt.Statement, a
 			if o.Result > 0 {
 				e = sel.Results[o.Result-1].Value.Expression
 			}
-			refusals = append(refusals, severalIn("ORDER BY", e, columns, args)...)
+			if !readsJoined(sel, e) {
+				refusals = append(refusals, severalIn("ORDER BY", e, columns, args)...)
+			}
 			if e.Kind == stmt.ExprSubquery && several(termSide(stmt.Term{Subquery: e.Subquery}, columns, subs, args, columnsOf).class) {
 				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: values of several types in ORDER BY (at offset %v)", e.Span.Start))
 			}
@@ -145,6 +147,18 @@ func existsOf(s stmt.Statement) []int {
 		}
 	}
 	return numbers
+}
+
+// readsJoined reports whether the expression e of the select s names a column of another item of its FROM than the first, whose columns
+// alone the rules of one table know.
+func readsJoined(s *stmt.Select, e stmt.Expression) bool {
+	first := s.Table
+	if s.Alias.Raw != "" {
+		first = s.Alias
+	}
+	return len(s.Joins) > 0 && slices.ContainsFunc(expressionNames(e), func(n stmt.Name) bool {
+		return n.Qualifier != "" && (stmt.Name{Value: n.Qualifier}).Fold() != first.Fold()
+	})
 }
 
 // setsOf gives the numbers of the subqueries of IN of the statement s.

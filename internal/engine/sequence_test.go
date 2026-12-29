@@ -21,8 +21,8 @@ type openOrder struct {
 	refusal string
 	// random is whether the select asks for a random order.
 	random bool
-	// limited is whether it has a LIMIT, whose refusal has another text.
-	limited bool
+	// limited is whether it has a LIMIT, whose refusal has another text, and nested whether it reads a body that reads a body.
+	limited, nested bool
 	// unknown is an error for a select that the model does not hold, all of which s4ql refuses for something else.
 	unknown error
 }
@@ -36,7 +36,7 @@ func (o *oracle) opened(t testing.TB, src string, args []any) (openOrder, bool) 
 	if err != nil || !isSelect || len(args) != s.Parameters() || o.prepare(t, src) != nil {
 		return openOrder{}, false
 	}
-	open := openOrder{sel: sel, random: sel.Random, limited: sel.Limited()}
+	open := openOrder{sel: sel, random: sel.Random, limited: sel.Limited(), nested: stmttest.ReadsNested(sel)}
 	if open.random {
 		return open, true
 	}
@@ -114,7 +114,8 @@ func rowFails(err string) bool {
 // judge the answer got to the select of c, whose order is o. It gives what is wrong, and whether there is nothing else to check: s4ql
 // refuses the select for its order, or it asks for a random one, whose rows are compared with SQLite's as a multiset.
 //
-// The rule of the engine and the model decide alike.
+// The rule of the engine and the model decide alike, but for a select over a body that reads another body, where the engine can refuse
+// what the model tells apart: it knows less of what a body around a join keeps. There a refusal is counted.
 func (open openOrder) judge(t testing.TB, o *oracle, c stmttest.Call, got answer, count func(kind string)) (failure string, done bool) {
 	t.Helper()
 	fail := func(format string, args ...any) (string, bool) {
@@ -161,6 +162,9 @@ func (open openOrder) judge(t testing.TB, o *oracle, c stmttest.Call, got answer
 			return fail("the engine gives %v in a random order, and SQLite %v", got, want)
 		}
 		count("order: random: " + map[bool]string{true: "ok", false: "fails"}[got.err == ""])
+		return "", true
+	case open.refusal == "" && opens(got) && open.nested:
+		count("order: open: refused over a body of bodies whose rows the model tells apart")
 		return "", true
 	case open.refusal == "" && opens(got):
 		return fail("the engine refuses it (%q), and by the model its rows have one order", got.message)

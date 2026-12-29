@@ -45,6 +45,22 @@ func OpenRefusal(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any)
 	return fmt.Sprintf("%v (at offset %v)", OpenTied, at), nil
 }
 
+// ReadsNested reports whether the select s reads a common table expression or a subquery in FROM that reads another.
+func ReadsNested(s *stmt.Select) bool {
+	return slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool {
+		if b == nil {
+			return false
+		}
+		of := []*stmt.Select{b.Select}
+		for _, a := range b.Arms {
+			of = append(of, a.Select)
+		}
+		return slices.ContainsFunc(of, func(q *stmt.Select) bool {
+			return slices.ContainsFunc(q.Bodies(), func(in *stmt.Body) bool { return in != nil })
+		})
+	})
+}
+
 // Tied reports whether two rows that the select s gives can be equal in every term of its ORDER BY and still differ, by its text and
 // the tables that it reads alone. It is a model of the rule of the engine, and has it in another way: as dependencies between
 // columns, which a list of rules adds to until no rule adds more. An error is a statement that it does not hold.

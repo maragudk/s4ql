@@ -1343,12 +1343,12 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || opens(a.answer) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.q.Profile().JudgedByText() || r.modelled(s) || r.returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s) || r.q.Profile() == stmttest.Nested) {
+			stmttest.OrderRefusal(a.answer.message) || opens(a.answer) || ordersMoved(s, a.answer) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.q.Profile().JudgedByText() || r.modelled(s) || r.returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s) || r.q.Profile() == stmttest.Nested) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
 			// tie, or of a select whose rows have more than one order, after all of those, which [run.verify] checks against SQLite on the state that it saw,
-			// by [typeRule], or of the types of arithmetic, which it checks by [run.arithmetic], or any
+			// by [typeRule], or of an order that names a column twice, by [run.orderedTwice], or of the types of arithmetic, which it checks by [run.arithmetic], or any
 			// refusal of an upsert, which it checks against [stmttest.UpsertRefusals] by [run.upsert], or of
 			// an insert with expressions in VALUES, which it checks by [run.insertValues], or
 			// of a statement of the select list, which it checks by [run.listed], or of a join or a
@@ -4034,6 +4034,12 @@ func (r *run) verify(ctx context.Context) {
 		}
 		for _, a := range refused[k] {
 			o.at(a)
+			if s, _ := stmt.Check(a.src); ordersMoved(s, a.answer) {
+				if failure := r.orderedTwice(o, a, s.(*stmt.Select)); failure != "" {
+					r.violate(ctx, "the statement %v, %q, at commit %v %v", a.id, a.src, k, failure)
+				}
+				continue
+			}
 			if failure, done := r.sums(o, a); done {
 				if failure != "" {
 					r.violate(ctx, "the statement %v, %q, at commit %v: %v", a.id, a.src, k, failure)
@@ -4375,6 +4381,36 @@ func (r *run) keyed(s stmt.Statement) bool {
 	return false
 }
 
+// ordersMoved reports whether a is the refusal of an order of s that names a column twice, where the table tells which: s is a select
+// of every column of one table, by the number of one and the name of another. The generator writes these for the table that its
+// statements lead to, and those of another caller can have moved its columns since.
+func ordersMoved(s stmt.Statement, a answer) bool {
+	sel, ok := s.(*stmt.Select)
+	return ok && strings.HasPrefix(a.message, "s4ql: not supported: column named twice in ORDER BY (at offset ") && len(sel.Joins) == 0 && !sel.Compound &&
+		slices.ContainsFunc(sel.OrderBy, func(c stmt.OrderColumn) bool { return c.Position > 0 }) &&
+		slices.ContainsFunc(sel.OrderBy, func(c stmt.OrderColumn) bool { return c.Position == 0 && c.Result == 0 && c.Name.Raw != "" })
+}
+
+// orderedTwice checks the refusal of the attempt a of s, of which [ordersMoved] is true, on the database of o, the state that it saw. It
+// gives what is wrong, or "".
+func (r *run) orderedTwice(o *oracle, a *attempt, s *stmt.Select) string {
+	r.t.Helper()
+	columns := o.joinTable(r.t, s.Table).Columns
+	seen := map[int]bool{}
+	for _, c := range s.OrderBy {
+		at := c.Position - 1
+		if c.Position == 0 {
+			at = slices.IndexFunc(columns, func(of stmttest.TableColumn) bool { return stmt.Name{Value: of.Name}.Fold() == c.Name.Fold() })
+		}
+		if seen[at] {
+			r.event("orders that name a column twice since its table changed, checked by the rules")
+			return ""
+		}
+		seen[at] = true
+	}
+	return fmt.Sprintf("is refused with %q, and its order names no column of %v twice", a.answer.message, columns)
+}
+
 // keyRefusal checks the refusal of the attempt a of s, a statement on the schema, against [stmttest.KeyRefusal] on
 // the database of o, the state that it saw. It gives what is wrong, or "".
 func (r *run) keyRefusal(o *oracle, a *attempt, s stmt.Statement) string {
@@ -4529,6 +4565,12 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			s, _ := stmt.Check(a.src)
 			if failure := r.errorPlace(o, a); failure != "" {
 				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+			}
+			if s, _ := stmt.Check(a.src); ordersMoved(s, a.answer) {
+				if failure := r.orderedTwice(o, a, s.(*stmt.Select)); failure != "" {
+					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v, %v", a.id, a.src, tx.id, kind, at, failure)
+				}
+				continue
 			}
 			if failure, done := r.sums(o, a); done {
 				if failure != "" {
@@ -9264,7 +9306,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Each step of the rule taken too far.
 		{"sequenceCompared", defaultWorkload, "default", stmttest.RowOrder, append(slices.Clone(openRuns), `refuses the join with "join without a lookup on marks`)},
 		{"sequenceLeftFree", defaultWorkload, "default", stmttest.Joins3, openRuns},
-		{"sequenceGroupPart", defaultWorkload, "default", stmttest.Aggregates, openRuns},
+		{"sequenceGroupPart", defaultWorkload, "default", stmttest.Aggregates, append(slices.Clone(openRuns), `, and the rules ["s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column`)},
 		{"sequenceZeros", defaultWorkload, "default", stmttest.RowOrder, openRuns},
 		{"sequenceTwice", defaultWorkload, "default", stmttest.RowOrder, openRuns},
 		{"numberAlone", defaultWorkload, "default", stmttest.RowOrder, openRuns},

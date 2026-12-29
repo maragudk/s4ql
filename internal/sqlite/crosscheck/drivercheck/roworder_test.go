@@ -40,6 +40,8 @@ func (p *pair) rowOrder(src string, c call, runs [][]any, got outcome, o runner)
 			return fail("the model of its order fails: %v", err)
 		case err != nil:
 			return "", false
+		case r.opens() && refusal == "" && stmttest.ReadsNested(sel):
+			p.y.reached("order: open: refused over a body of bodies whose rows the model tells apart")
 		case r.opens() && r.err != "s4ql: not supported: "+refusal:
 			return fail("the rule %q", refusal)
 		case !r.opens() && refusal != "" && !sel.Limited() && r.failed == "":
