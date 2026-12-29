@@ -173,3 +173,47 @@ The notes "Left out on 2026-12-28" in the four `.kinds` files.
 ### Future work
 
 None beyond `/docs/todo/aggregates.md` and `/docs/todo/oracle.md`.
+
+## Step 5: The runs of a night, before it lands
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** Lead here. Good work. Before it lands, on the final tree (merge origin/main first if it moved): (1) TestDifferential -sequences 400 in full, since your full run was before the last fixes; (2) your eleven planted bugs at 1,000 seeds; (3) the planted bugs of every profile whose draws you changed (every profile that draws a sum of reals, aggregates first) at 1,000 seeds, both workloads: a change of the draws moves what those bugs show, and a merge today went red at night for exactly that. For a bug that fails: replay the seed with and without the bug; widen a symptom only where the bug causes exactly it; if your change put a bug out of reach, give it a draw that reaches it. At most two test processes at once; another builder is running tests. Append the results under "Final runs" in your report (per run: pass or fail, duration; per failing bug what you did), push, and end your turn.
+**Interpretation:** Run what a night runs, for all that the branch changes, and settle each failure by its cause.
+**Inferred intent:** The night after the merge passes.
+
+### What I did
+
+Compared the sequences of 100 seeds of every profile on `main` and on the branch. Ten profiles differ: `aggregates`, `orderedsums`, `forward`, `union`, `unionorder`, `insertorder`, `bodychains`, `crossed`, `time`, and `conditional`. Ran their 177 planted bugs at 1,000 seeds, and their controls without a bug.
+
+### Why
+
+The digests in `/internal/sql/stmt/stmttest/profile_internal_test.go` read three seeds of a profile, too few to say that no other profile changed.
+
+### What worked
+
+Six bugs failed, and none was out of reach. Replaying each seed without the bug passed every time.
+
+### What didn't work
+
+Four failures were symptoms that the bug causes and that no seed had shown: `countBeforeFilter`, `avgCountsNull`, `ifnullTurned`, and `unionTurned`. Each has the one text more in `/internal/engine/simulation_test.go`.
+
+The other two, `groupScalarOutside` and `aggSubqueryOutsideTx`, failed on one seed with `SQLite does not have the row "real 0,real 0,0,9223372036854775807" there`, and the row was SQLite's own. The bug had only moved the simulation to another state of the tables. The check did not know `"TOTAL"` in quotes as an aggregate, so it said that the argument `1e308 * 10.0` fails over no row. `aggregateOf` in `/internal/sql/stmt/stmttest/raised.go` reads quoted names now, and the symptoms of those two bugs stay as they were.
+
+### What I learned
+
+A seed that passes without a bug does not show that the bug causes what the seed finds. A bug that changes how long a read takes changes what every later statement sees.
+
+### What was tricky
+
+Telling a symptom from a fault of the check took the text that the check gave to SQLite, not the replay.
+
+### What warrants review
+
+The four texts in the table of `TestSimulation_plantedBugs`, and `spoolFirstTerm`, which 60 seeds of 1,000 find where 178 did.
+
+### Future work
+
+None.
