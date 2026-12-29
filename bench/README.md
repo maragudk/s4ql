@@ -122,9 +122,10 @@ For each workload, three kinds of profile are taken, each in a process of its ow
 - **`wait`** is an execution trace of 2,000 operations. From it comes how much of the wall time of an operation some goroutine of it ran Go, was in C, could have run, or waited. The calls of C to the file system are counted and timed on the way.
 - **`allocs`** counts every allocation in Go of up to 200 runs of each operation by itself.
 
-The results are a `.pprof` for `cpu` and for `allocs`, a `.trace`, a `.json` with the facts of each run, and one summary for each workload, whose name has the date, the commit, and the scale. A summary kept for a note goes into `bench/results`; the other files stay out of the repository. To look further, such as at one operation:
+The results are a `.pprof` for `cpu` and for `allocs`, a `.trace`, a `.json` with the facts of each run, and one summary for each workload, whose name has the date, the commit, and the scale. A summary kept for a note goes into `bench/results`; the other files stay out of the repository. To look further, such as at one operation, or at the share of some functions in every operation:
 
 ```sh
+(cd bench && go run ./cmd/profile share -out <directory> 'names=^engine.buildQuery$' 'pages=^pread64$')
 go tool pprof -top -cum -tagfocus 'run=s4ql cloakroom/find' cloakroom-cpu.pprof
 go tool trace cloakroom-wait.trace
 ```
