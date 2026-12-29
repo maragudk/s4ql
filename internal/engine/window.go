@@ -163,7 +163,7 @@ func (r *resultList) addWindow(e stmt.Expression, t *s4qlpb.CreateTable) *window
 func (w *window) bind(b build, t *s4qlpb.CreateTable) error {
 	of := columnPositions(t)
 	for i, e := range w.expression.Operands {
-		k := sortKey{descending: i >= w.expression.Window.Partitions && w.expression.Window.Descending[i-w.expression.Window.Partitions]}
+		k := sortKey{descending: i >= w.expression.Window.Partitions && w.expression.Descending[i-w.expression.Window.Partitions]}
 		var class class
 		if e.Kind == stmt.ExprColumn {
 			k.position = of[e.Column.Fold()]

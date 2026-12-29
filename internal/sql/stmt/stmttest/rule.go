@@ -867,7 +867,7 @@ func ExpressionText(e stmt.Expression, args []any) (string, []any) {
 				partitions = append(partitions, term)
 				continue
 			}
-			if e.Window.Descending[i-e.Window.Partitions] {
+			if e.Descending[i-e.Window.Partitions] {
 				term += " desc"
 			}
 			orders = append(orders, term)

@@ -877,9 +877,10 @@ type Expression struct {
 	Operands []Expression
 	// Window of [ExprWindow], and the zero Window for every other kind.
 	Window Window
-	// Descending reports for each term of the ORDER BY in the call of an aggregate that [Aggregate.Adds] whether it says
-	// DESC, as in sum(x order by y desc). The terms are the operands after the argument, each a deterministic
-	// expression with a column. Nil without an ORDER BY, and for every other kind.
+	// Descending reports for each term of an ORDER BY whether it says DESC: of that in the call of an aggregate that
+	// [Aggregate.Adds], as in sum(x order by y desc), whose terms are the operands after the argument, each a
+	// deterministic expression with a column, or of that of the window of [ExprWindow]. Nil without an ORDER BY, and
+	// for every other kind. One field serves both, since every node of a statement pays for the size of an Expression.
 	Descending []bool
 	// Span of the node in the text, from its first token to the end of its last, without parentheses
 	// around the node itself and with those around its operands. That of a literal holds its sign.
@@ -1204,7 +1205,7 @@ func (f Function) String() string {
 
 // CallOrder gives the terms of the ORDER BY in the call of the [ExprAggregate] e, or none.
 func (e Expression) CallOrder() []Expression {
-	if e.Descending == nil {
+	if e.Kind != ExprAggregate || e.Descending == nil {
 		return nil
 	}
 	return e.Operands[1:]
@@ -1395,7 +1396,7 @@ func (e Expression) HasSet() bool {
 func (e Expression) Equal(other Expression) bool {
 	if e.Kind != other.Kind || e.Parameter != other.Parameter || e.Function != other.Function ||
 		e.Aggregate != other.Aggregate || e.Operator != other.Operator || e.Subquery != other.Subquery ||
-		len(e.Operands) != len(other.Operands) || !e.Window.equal(other.Window) || !slices.Equal(e.Descending, other.Descending) {
+		len(e.Operands) != len(other.Operands) || e.Window != other.Window || !slices.Equal(e.Descending, other.Descending) {
 		return false
 	}
 	switch e.Kind {

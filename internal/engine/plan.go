@@ -1493,7 +1493,7 @@ func formatArithmetic(e stmt.Expression) string {
 		if by := e.PartitionBy(); len(by) > 0 {
 			over = "partition by " + list(by, ", ") + " " + over
 		}
-		return fmt.Sprint(e.Window.Function, "() over (", over+formatTerms(e.OrderBy(), e.Window.Descending), ")")
+		return fmt.Sprint(e.Window.Function, "() over (", over+formatTerms(e.OrderBy(), e.Descending), ")")
 	case stmt.ExprCompare:
 		return fmt.Sprint("(", formatArithmetic(e.Operands[0]), " ", e.Operator, " ", formatArithmetic(e.Operands[1]), ")")
 	case stmt.ExprIsNull:

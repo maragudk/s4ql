@@ -914,7 +914,7 @@ func windowText(e stmt.Expression, text func(stmt.Expression) string) string {
 	}
 	for i, x := range e.OrderBy() {
 		order = append(order, text(x))
-		if e.Window.Descending[i] {
+		if e.Descending[i] {
 			order[i] += " desc"
 		}
 	}
@@ -6358,7 +6358,7 @@ func sameType(typ stmt.Type, v stmt.Value) bool {
 func checkWindow(t testing.TB, src string, end, parameters *int, e stmt.Expression) []stmt.Name {
 	t.Helper()
 	sp, w := e.Span, e.Window
-	if e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 || w.Partitions > len(e.Operands) || len(e.OrderBy()) != len(w.Descending) {
+	if e.Value != nil || e.Parameter != 0 || e.Column != (stmt.Name{}) || e.Function != 0 || w.Partitions > len(e.Operands) || len(e.OrderBy()) != len(e.Descending) {
 		t.Fatalf("%q: the window function %+v", src, e)
 	}
 	// between gives the texts of the tokens of src from start to end.
@@ -6378,7 +6378,7 @@ func checkWindow(t testing.TB, src string, end, parameters *int, e stmt.Expressi
 		*end = sp.End
 		return nil
 	}
-	if w.Function != stmt.WindowRowNumber || len(w.Descending) == 0 {
+	if w.Function != stmt.WindowRowNumber || len(e.Descending) == 0 {
 		t.Fatalf("%q: the window function %+v", src, e)
 	}
 	var names []stmt.Name
@@ -6406,7 +6406,7 @@ func checkWindow(t testing.TB, src string, end, parameters *int, e stmt.Expressi
 		default:
 			want += " , ?"
 		}
-		if i >= w.Partitions && w.Descending[i-w.Partitions] {
+		if i >= w.Partitions && e.Descending[i-w.Partitions] {
 			want += " desc"
 		}
 	}
@@ -6435,8 +6435,11 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 	if e.Kind != stmt.ExprAggregate && (e.Aggregate != 0 || e.Name != (stmt.Name{})) {
 		t.Fatalf("%q: the expression %v with the aggregate %v %+v", src, e.Kind, e.Aggregate, e.Name)
 	}
-	if e.Kind != stmt.ExprWindow && (e.Window.Function != 0 || e.Window.Partitions != 0 || e.Window.Descending != nil) {
+	if e.Kind != stmt.ExprWindow && e.Window != (stmt.Window{}) {
 		t.Fatalf("%q: the expression %v with the window %+v", src, e.Kind, e.Window)
+	}
+	if e.Kind != stmt.ExprWindow && e.Kind != stmt.ExprAggregate && e.Descending != nil {
+		t.Fatalf("%q: the expression %v with an order %v", src, e.Kind, e.Descending)
 	}
 	if e.Kind != stmt.ExprCompare && e.Kind != stmt.ExprIsNull && e.Kind != stmt.ExprIn && e.Kind != stmt.ExprLike && e.Operator != 0 || e.Subquery != 0 {
 		t.Fatalf("%q: the expression %v with the operator %v and the subquery %v", src, e.Kind, e.Operator, e.Subquery)

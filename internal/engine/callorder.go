@@ -190,7 +190,7 @@ func (b build) readsBeside(t *s4qlpb.CreateTable, of map[string]int, terms []stm
 // canBeReal reports whether a value of the argument can be a real. The planted bug mixed takes one that can be an integer
 // too for one that cannot.
 func (a aggInput) canBeReal(mixed bool) bool {
-	return a.typ != expr.TypeInteger && a.typ != expr.TypeNull && !(mixed && a.typ == expr.TypeNumber)
+	return a.typ != expr.TypeInteger && a.typ != expr.TypeNull && (!mixed || a.typ != expr.TypeNumber)
 }
 
 // orderedSums holds the values that the sums, averages, and totals of an [aggregate] add in the order of their calls, for the

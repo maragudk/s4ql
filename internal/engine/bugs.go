@@ -3508,7 +3508,7 @@ func plantWindowBody(in, l *level, bugs bugs) {
 				where = append(where, c)
 				continue
 			case bugs.bodyNumberOnce && w.Kind == stmt.ExprWindow && w.Window.Partitions > 0:
-				w.Window.Descending = append(make([]bool, w.Window.Partitions), w.Window.Descending...)
+				w.Descending = append(make([]bool, w.Window.Partitions), w.Descending...)
 				w.Window.Partitions = 0
 				body.Results[at].Value.Expression = w
 			}

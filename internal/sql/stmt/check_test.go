@@ -1598,7 +1598,7 @@ var checkCases = []checkCase{
 	{name: "row_number with every clause", src: "select k, Row_Number() over (partition by a, b + ? order by c desc, k asc) as n from t",
 		want: &stmt.Select{Span: stmt.Span{Start: 0, End: 86}, Table: name("t", "t", 85), Results: []stmt.ResultColumn{
 			{Column: name("k", "k", 7)},
-			{Value: ex(stmt.Expression{Kind: stmt.ExprWindow, Window: stmt.Window{Function: stmt.WindowRowNumber, Partitions: 2, Descending: []bool{true, false}}, Operands: []stmt.Expression{
+			{Value: ex(stmt.Expression{Kind: stmt.ExprWindow, Window: stmt.Window{Function: stmt.WindowRowNumber, Partitions: 2}, Descending: []bool{true, false}, Operands: []stmt.Expression{
 				ec("a", 42), eop(stmt.ExprAdd, 45, 50, ec("b", 45), ep(1, 49)), ec("c", 60), ec("k", 68),
 			}, Span: stmt.Span{Start: 10, End: 74}}, 10, 74), Alias: name("n", "n", 78)}}}},
 	{name: "max with OVER", src: "select max(a) over () from t", err: "s4ql: not supported: aggregate over a window (at offset 7)"},

@@ -42,8 +42,6 @@ type Window struct {
 	Function WindowFunction
 	// Partitions is the number of the operands that are terms of PARTITION BY.
 	Partitions int
-	// Descending reports for each term of ORDER BY whether it says DESC.
-	Descending []bool
 }
 
 // PartitionBy gives the terms of PARTITION BY of the [ExprWindow] e, or none.
@@ -54,11 +52,6 @@ func (e Expression) PartitionBy() []Expression {
 // OrderBy gives the terms of ORDER BY of the [ExprWindow] e, or none.
 func (e Expression) OrderBy() []Expression {
 	return e.Operands[e.Window.Partitions:]
-}
-
-// equal reports whether w and other have one function and divide and order their operands alike.
-func (w Window) equal(other Window) bool {
-	return w.Function == other.Function && w.Partitions == other.Partitions && slices.Equal(w.Descending, other.Descending)
 }
 
 // isWindowName reports whether name, in ASCII lower case, is a function of SQLite that takes OVER and
@@ -421,6 +414,7 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 	r.take(c.Over.Over)
 	r.take(c.Over.LParen)
 	var terms []Expression
+	var descending []bool
 	if o := c.Over.Window; o != nil && w.Function == WindowRowNumber {
 		r.accept(o)
 		if o.Partition.Present() {
@@ -449,11 +443,11 @@ func (r *recognizer) window(core *ast.SimpleSelect, exists bool, c *ast.FuncCall
 			if term.Nulls.Present() && r.isNext(term.Nulls) {
 				r.reject("NULLS FIRST or NULLS LAST in a window")
 			}
-			w.Descending = append(w.Descending, term.Order.Kind == token.Desc)
+			descending = append(descending, term.Order.Kind == token.Desc)
 		}
 	}
 	r.take(c.Over.RParen)
-	return Expression{Kind: ExprWindow, Window: w, Operands: terms, Span: spanOf(c)}
+	return Expression{Kind: ExprWindow, Window: w, Operands: terms, Descending: descending, Span: spanOf(c)}
 }
 
 // aggregateInWindow refuses a window with an aggregate in a select without GROUP BY, which can be its only one.
