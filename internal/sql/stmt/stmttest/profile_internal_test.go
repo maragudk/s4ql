@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -12,6 +13,70 @@ import (
 
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
+
+func TestProfilesNamed(t *testing.T) {
+	t.Run("should give the profiles that the text names, and every profile for no text", func(t *testing.T) {
+		ps, err := ProfilesNamed("windows,cte")
+		is.NotError(t, err)
+		is.EqualSlice(t, []*Profile{Windows, CTE}, ps)
+
+		ps, err = ProfilesNamed("")
+		is.NotError(t, err)
+		is.EqualSlice(t, Profiles, ps)
+	})
+
+	for _, names := range []string{"window", "windows,", "windows, cte", ","} {
+		t.Run(fmt.Sprintf("should refuse %q", names), func(t *testing.T) {
+			_, err := ProfilesNamed(names)
+			is.True(t, err != nil)
+		})
+	}
+}
+
+// fatal is a t of which only a fatal failure is seen.
+type fatal struct {
+	testing.TB
+	failure string
+}
+
+func (f *fatal) Helper() {}
+
+func (f *fatal) Fatalf(format string, args ...any) {
+	f.failure = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+func TestChosen(t *testing.T) {
+	// chosen gives what Chosen gives, or how it fails, with S4QL_PROFILES set to names.
+	chosen := func(t *testing.T, names string, ps ...*Profile) (given []*Profile, failure string) {
+		t.Helper()
+		t.Setenv(ProfilesVariable, names)
+		f := &fatal{}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			given = Chosen(f, ps)
+		}()
+		<-done
+		return given, f.failure
+	}
+
+	t.Run("should give those of the profiles that S4QL_PROFILES names, in their order, or all without it", func(t *testing.T) {
+		ps, failure := chosen(t, "windows,json,cte", CTE, Like, Windows)
+		is.Equal(t, "", failure)
+		is.EqualSlice(t, []*Profile{CTE, Windows}, ps)
+		ps, failure = chosen(t, "", CTE, Like)
+		is.Equal(t, "", failure)
+		is.EqualSlice(t, []*Profile{CTE, Like}, ps)
+	})
+
+	t.Run("should fail for a name that no profile has, and if none of the profiles is left", func(t *testing.T) {
+		_, failure := chosen(t, "window", CTE, Windows)
+		is.Equal(t, `S4QL_PROFILES: no profile has the name "window"`, failure)
+		_, failure = chosen(t, "json", CTE, Windows)
+		is.True(t, strings.Contains(failure, "none of these profiles is in this run"), failure)
+	})
+}
 
 func TestProfileOf(t *testing.T) {
 	t.Run("should give each profile the seeds of its slot, and the mixed profile those of a slot that no profile has", func(t *testing.T) {
@@ -200,7 +265,7 @@ func TestNewSequence(t *testing.T) {
 	// other: a profile that has the area off draws nothing from it, and the test below runs each
 	// profile with streams that panic for the areas that it has off. So a digest that changes says
 	// which profiles a change reaches, and whose least numbers in testdata/reached are to be
-	// recounted, with S4QL_RECOUNT=1.
+	// recounted: make recount PROFILES=<those>.
 	t.Run("should give each profile the sequences that its digest pins, which change only with the areas that the profile has on", func(t *testing.T) {
 		want := map[string]string{
 			"orderedsums": "d3fa6fd847270778", "limittext": "e32ff33a26c63634", "mixed": "6d9184e29ffa7be3", "tables": "29ebcd8aa183db68", "where": "4bda84f3f43b104a", "changes": "e9ff49a7282d4cf7", "crossed": "40ac54833c69be8e", "unionorder": "a6183ef87988671b", "insertorder": "eb8640531803e00a", "bodychains": "37fe2df103d8f4f0", "ordered": "cb4aff7d041f3eb8",

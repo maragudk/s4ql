@@ -1,0 +1,58 @@
+# What unionorder of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+5760	1920	compared with SQLite
+709	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+39	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+66	22	reached: SET with literal integer ok, rows changed
+60	20	reached: SET with literal real ok, rows changed
+307	102	reached: WHERE run by every path
+131	43	reached: adding: overflows in another order than SQLite's
+206	68	reached: arithmetic with a column in SET of a update, ok
+175	58	reached: arithmetic: update that sets a column from itself that changed rows
+513	171	reached: changed both ways
+146	48	reached: chosen a get
+161	53	reached: chosen the primary key with 0 pinned and a range
+120	40	reached: create index if not exists did its work
+145	48	reached: create index if not exists did nothing: an index of the name exists
+120	40	reached: create index of 2 columns ok
+120	40	reached: create index of a column of type INT ok
+120	40	reached: create index of a column of type TEXT ok
+120	40	reached: create index ok
+360	120	reached: create table if not exists did its work
+454	151	reached: create table if not exists did nothing: a table of the name exists
+120	40	reached: create table of 2 columns ok
+120	40	reached: create table of 3 columns ok
+240	80	reached: create table of mixed types ok
+360	120	reached: create table of which no column takes NULL ok
+360	120	reached: create table with the key at 0 ok
+360	120	reached: create table with two columns of a type ok
+161	53	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+161	53	reached: delete that changes some rows of a table
+161	53	reached: delete with WHERE ok, rows changed
+206	68	reached: exact write errors: an update or a delete judged by the rules of order
+614	204	reached: path backward
+614	204	reached: path forward
+614	204	reached: path of every row
+322	107	reached: path of the primary key with 0 pinned and a range
+292	97	reached: path of the primary key with 1 pinned
+335	111	reached: plan of the cache checked
+144	48	reached: replay of indexes into an empty cache
+133	44	reached: restart with indexes in the cache
+140	46	reached: rows: do nothing that writes some of its rows
+777	259	reached: rows: do nothing: ok
+284	94	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+217	72	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
+27	9	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
+351	117	reached: unionorder: body of a UNION and a UNION ALL: refused
+532	177	reached: unionorder: body of a UNION and a UNION ALL: rows
+667	222	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+209	69	reached: unionorder: body of a join of a UNION ALL with a sum: rows
+59	19	reached: unionorder: body of a join of a UNION ALL: rows
+405	135	reached: unionorder: groups of a repeated term: rows
+250	83	reached: unionorder: groups of a repeated term: too big
+141	47	reached: unionorder: statement of a UNION and a UNION ALL: refused
+199	66	reached: unionorder: statement of a UNION and a UNION ALL: rows
+126	42	reached: update WHERE that reads a get of one key ok, rows changed
+20	6	reached: update that changes no row of a table with rows
+126	42	reached: update that changes some rows of a table
+20	6	reached: update with WHERE ok, no row found
+126	42	reached: update with WHERE ok, rows changed

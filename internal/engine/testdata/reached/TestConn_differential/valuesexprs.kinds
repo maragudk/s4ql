@@ -1,0 +1,56 @@
+# What the profile valuesexprs must reach: see stmttest.Reached.
+
+# Inserts with expressions in VALUES, of the profile valuesexprs: a third of what it reaches.
+29	reached: values: a later row fails: evaluation error
+340	reached: values: computed: *
+48	reached: values: computed: /
+74	reached: values: computed: hex
+153	reached: values: computed: randomblob
+12	reached: values: computed: strftime
+167	reached: values: computed: the current time
+1	reached: values: do nothing of one row: evaluation error of a default
+1	reached: values: do nothing of one row: refused
+10	reached: values: do nothing of several rows: evaluation error
+2	reached: values: do nothing of several rows: evaluation error of a default
+6	reached: values: do nothing of several rows: refused
+2	reached: values: do nothing with RETURNING of one row: refused
+4	reached: values: do nothing with RETURNING of several rows: evaluation error
+2	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
+4	reached: values: do nothing with RETURNING of several rows: refused
+3	reached: values: do update of one row: evaluation error
+2	reached: values: do update of one row: evaluation error of a default
+6	reached: values: do update of one row: refused
+14	reached: values: do update of several rows: evaluation error
+3	reached: values: do update of several rows: evaluation error of a default
+13	reached: values: do update of several rows: refused
+4	reached: values: do update with RETURNING of one row: evaluation error
+2	reached: values: do update with RETURNING of one row: evaluation error of a default
+9	reached: values: do update with RETURNING of several rows: evaluation error
+2	reached: values: do update with RETURNING of several rows: evaluation error of a default
+11	reached: values: do update with RETURNING of several rows: refused
+13	reached: values: evaluation error: division by zero
+43	reached: values: evaluation error: integer overflow
+7	reached: values: evaluation error: length of randomblob that is NULL or below 1
+13	reached: values: evaluation error: real result that is not finite
+4	reached: values: insert of one row: evaluation error
+3	reached: values: insert of one row: evaluation error of a default
+2	reached: values: insert of one row: refused
+14	reached: values: insert of several rows: evaluation error
+5	reached: values: insert of several rows: evaluation error of a default
+9	reached: values: insert of several rows: refused
+1	reached: values: insert with RETURNING of one row: evaluation error
+2	reached: values: insert with RETURNING of one row: evaluation error of a default
+4	reached: values: insert with RETURNING of one row: refused
+7	reached: values: insert with RETURNING of several rows: evaluation error
+1	reached: values: insert with RETURNING of several rows: evaluation error of a default
+10	reached: values: insert with RETURNING of several rows: refused
+8	reached: values: refused: compute a function in the application
+11	reached: values: refused: compute an operator in the application
+9	reached: values: refused: compute an or in the application
+8	reached: values: refused: leave the parentheses out
+7	reached: values: refused: leave the sign out
+6	reached: values: refused: name a column in place of DEFAULT VALUES
+10	reached: values: refused: run the subquery of a value on its own
+8	reached: values: refused: write 1 for true
+8	reached: values: refused: write a hex literal as a decimal
+18	reached: values: the first row fails: evaluation error

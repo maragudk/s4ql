@@ -1,0 +1,72 @@
+# What the profile like must reach: see stmttest.Reached.
+
+# Conditions with LIKE, of the profile like: a third of what it reaches.
+8	reached: like: NULL that like leaves out, in ON of a left join
+4	reached: like: NULL that like leaves out, in ON of an inner join
+4	reached: like: NULL that not like leaves out, in ON of a left join
+3	reached: like: NULL that not like leaves out, in ON of an inner join
+4	reached: like: follows a refusal: give the value of a subquery as an argument
+6	reached: like: follows a refusal: leave COLLATE out
+6	reached: like: follows a refusal: write LIKE as a condition of its own
+7	reached: like: follows a refusal: write LIKE for GLOB
+6	reached: like: follows a refusal: write NOT LIKE
+5	reached: like: follows a refusal: write the operator for the function
+8	reached: like: follows a refusal: write the range of a prefix
+7	reached: like: delete with like
+2	reached: like: delete with like and RETURNING
+47	reached: like: delete with like that changes no row
+18	reached: like: escape as a literal: NULL
+2	reached: like: escape as a literal: number
+225	reached: like: escape as a literal: text
+59	reached: like: escape of a column of text
+8	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+5	reached: like: like between values that is NULL
+42	reached: like: like between values that is false
+49	reached: like: like between values that is true
+31	reached: like: like in GROUP BY
+94	reached: like: like in HAVING
+69	reached: like: like in ON of a left join
+50	reached: like: like in ON of an inner join
+130	reached: like: like in the select list
+21	reached: like: like over both tables
+22	reached: like: pattern as a literal: NULL
+11	reached: like: pattern as a literal: number
+15	reached: like: pattern as an argument: NULL
+12	reached: like: pattern as an argument: blob
+29	reached: like: pattern as an argument: number
+8	reached: like: pattern of a column of blob
+9	reached: like: pattern of a column of int
+9	reached: like: pattern of a column of real
+251	reached: like: pattern of a column of text
+8	reached: like: refused by the rules: left join without a lookup
+5	reached: like: refused: give the value of a subquery as an argument
+7	reached: like: refused: leave COLLATE out
+7	reached: like: refused: write LIKE as a condition of its own
+8	reached: like: refused: write LIKE for GLOB
+7	reached: like: refused: write NOT LIKE
+7	reached: like: refused: write the operator for the function
+8	reached: like: refused: write the range of a prefix
+11	reached: like: row that like alone leaves out, in ON of a left join
+9	reached: like: row that like alone leaves out, in ON of an inner join
+4	reached: like: row that like lets through, in ON of a left join
+6	reached: like: row that like lets through, in ON of an inner join
+6	reached: like: row that not like alone leaves out, in ON of a left join
+4	reached: like: row that not like alone leaves out, in ON of an inner join
+9	reached: like: row that not like lets through, in ON of a left join
+4	reached: like: row that not like lets through, in ON of an inner join
+2	reached: like: tested value as a literal: NULL
+12	reached: like: tested value as a literal: number
+110	reached: like: tested value as a literal: text
+1	reached: like: tested value as an argument: NULL
+2	reached: like: tested value as an argument: blob
+2	reached: like: tested value as an argument: number
+23	reached: like: tested value as an argument: text
+21	reached: like: tested value of a column of blob
+41	reached: like: tested value of a column of int
+9	reached: like: tested value of a column of real
+155	reached: like: tested value that is computed
+40	reached: like: update with like
+12	reached: like: update with like and RETURNING
+71	reached: like: update with like that changes no row
+10	reached: like: update with like that computes a value
+3	reached: like: update with like that fails

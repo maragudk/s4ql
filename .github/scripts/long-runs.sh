@@ -15,16 +15,19 @@
 #	sh long-runs.sh simulation-core-rest      every other workload of it
 #	sh long-runs.sh bugs-core i/n             the planted bugs of the core
 #	sh long-runs.sh bugs-engine i/n           the planted bugs of the engine
-#	sh long-runs.sh counts-<run>              a recount of the files in testdata/reached, for the runs
-#	                                          differential, defaults, transactions, simulation, and driver
+#	sh long-runs.sh counts-<run> [i/n]        a recount of the files in testdata/reached, for the runs
+#	                                          differential, defaults, transactions, simulation, and driver;
+#	                                          all but defaults may run in shards by profile
 #
 # SEEDS, if set, is another number of seeds for the planted bugs and for simulation-core. bugs-engine passes
 # S4QL_BUG_PROFILES and S4QL_BUG_SHARE on, by which Premerge runs the bugs of some profiles, in smaller
 # shares: see TestSimulation_plantedBugs.
 #
-# A recount fails if it changes a file: the files are then not those of the tree, as after a change of the
-# generator, or after a merge of two of them that git took for no conflict. The new files stay in place.
-# No night runs it, and CI checks most numbers against a third alone.
+# A recount fails if it changes a file of counts: the files are then not those of the tree, as after a change of what
+# the profile of the file draws. The new files stay in place. Each profile has files of its own, so a shard
+# checks those of its profiles alone, as does a run with S4QL_PROFILES, which names profiles joined by commas:
+# make recount writes them without this check. No night runs a recount, and CI checks most numbers against a
+# third alone.
 #
 # A run that fails adds what failed to the summary of the job, with the command that replays each seed: see
 # failures.sh. The tests are in long-runs_test.sh; run make test-changes.
@@ -56,12 +59,13 @@ differential | simulation | bugs-core | bugs-engine)
 	# internal/testshard refuses a shard that is not i/n, but takes none for all.
 	[ -n "$shard" ] || usage "$what needs a shard, such as 1/4"
 	;;
+counts-differential | counts-transactions | counts-simulation | counts-driver) ;;
 defaults | simulation-core* | counts-*) [ -z "$shard" ] || usage "$what has no shards" ;;
 *) usage "no run is named '$what'" ;;
 esac
 
 log=$(mktemp) || exit 1
-trap 'rm -f "$log" "$log.status"' EXIT
+trap 'rm -f "$log" "$log.status" "$log.before" "$log.after"' EXIT
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 
 # run the command after the package $1, and exit with its status if it fails. failures.sh names it, with the settings
@@ -84,27 +88,37 @@ run() {
 	exit "$status"
 }
 
+# sums prints the sum, the size, and the name of each file of counts in the directory $1.
+sums() { find "$1" -name '*.tsv' -exec cksum {} +; }
+
 # recount the test $2 of the package $1, in the module at $3 if that is another, and fail if that changes a file.
 recount() {
 	before=${3:+cd $3 && }
 	cd "${3:-.}" || exit 1
-	# The one file that the recount writes: another run in the same checkout may have changed its own.
-	reached=$1/testdata/reached/$2.tsv
+	# The one directory that the recount writes: another run in the same checkout may have changed its own.
+	reached=$1/testdata/reached/$2
 	git ls-files --error-unmatch "$reached" >/dev/null || exit 1
+	sums "$reached" >"$log.before" || exit 1
 	run "$1" env S4QL_RECOUNT=1 go test -count=1 -timeout 20m -run "^$2\$" "$1"
-	changed=$(git status --porcelain -- "$reached") || exit 1
+	sums "$reached" >"$log.after" || exit 1
+	changed=$(sort "$log.before" "$log.after" | uniq -u | sed 's/^[^ ]* [^ ]* //' | sort -u)
 	[ -n "$changed" ] || exit 0
-	git --no-pager diff -- "$reached"
+	# No name has a space.
+	git --no-pager diff -- $changed
+	profiles=$(printf '%s\n' "$changed" | sed 's|.*/||; s|\.tsv$||' | sort -u | paste -s -d , -)
+	only="S4QL_PROFILES=$profiles "
+	# Its runs are no profiles.
+	[ "$2" != TestDifferential_defaults ] || only=
 	{
-		echo "### $what"
+		echo "### $what${shard:+ $shard}"
 		echo
-		echo "The file of counts is not that of this tree. Commit the one in the artifact of this job, or write it again with"
-		echo "\`${before}S4QL_RECOUNT=1 go test -count=1 -run '^$2\$' $1\`."
+		echo "These files of counts are not those of this tree. Commit the ones in the artifact of this job, or write them again"
+		echo "with \`${before}S4QL_RECOUNT=1 ${only}go test -count=1 -run '^$2\$' $1\`."
 		echo
-		git diff --stat -- "$reached" | sed 's/^/    /'
+		printf '%s\n' "$changed" | sed 's/^/    /'
 		echo
 	} >>"$summary"
-	echo "long-runs: $reached is not that of this tree" >&2
+	echo "long-runs: files of $reached are not those of this tree: $profiles" >&2
 	exit 1
 }
 
@@ -113,10 +127,10 @@ case $seeds in
 *[!0-9]*) usage "SEEDS is '$seeds', and not a number" ;;
 esac
 unset S4QL_TEST_SHARD
-parts=
+parts=${S4QL_PROFILES:+S4QL_PROFILES=$S4QL_PROFILES }
 if [ -n "$shard" ]; then
 	export S4QL_TEST_SHARD="$shard"
-	parts="S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }${S4QL_BUG_SHARE:+S4QL_BUG_SHARE=$S4QL_BUG_SHARE }"
+	parts="${parts}S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }${S4QL_BUG_SHARE:+S4QL_BUG_SHARE=$S4QL_BUG_SHARE }"
 fi
 late=^TestSimulation\$/with_writes_that_land_long_after
 # simulate runs TestSimulation of the core with the options that choose its workloads.

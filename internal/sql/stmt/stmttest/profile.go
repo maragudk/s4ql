@@ -1,8 +1,13 @@
 package stmttest
 
 import (
+	"fmt"
 	"hash/fnv"
 	"math/bits"
+	"os"
+	"slices"
+	"strings"
+	"testing"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -898,6 +903,47 @@ var Profiles = func() []*Profile {
 	}
 	return ps
 }()
+
+// ProfilesVariable is the environment variable that limits a generated test to some profiles, by their
+// names joined by commas: S4QL_PROFILES=json,windows. See [Chosen].
+const ProfilesVariable = "S4QL_PROFILES"
+
+// ProfilesNamed gives the profiles that names lists, joined by commas, or every profile for "". A name that no
+// profile has is an error, so that a typo cannot leave a profile out.
+func ProfilesNamed(names string) ([]*Profile, error) {
+	if names == "" {
+		return Profiles, nil
+	}
+	var ps []*Profile
+	for name := range strings.SplitSeq(names, ",") {
+		i := slices.IndexFunc(Profiles, func(p *Profile) bool { return p.Name == name })
+		if i == -1 {
+			return nil, fmt.Errorf("no profile has the name %q", name)
+		}
+		ps = append(ps, Profiles[i])
+	}
+	return ps, nil
+}
+
+// Chosen gives those of the profiles that [ProfilesVariable] names, or all if it is not set. It fails
+// t for a name that no profile has, and if none is left, so that the test cannot run nothing.
+func Chosen(t testing.TB, ps []*Profile) []*Profile {
+	t.Helper()
+	named, err := ProfilesNamed(os.Getenv(ProfilesVariable))
+	if err != nil {
+		t.Fatalf("%v: %v", ProfilesVariable, err)
+	}
+	var chosen []*Profile
+	for _, p := range ps {
+		if slices.Contains(named, p) {
+			chosen = append(chosen, p)
+		}
+	}
+	if len(chosen) == 0 {
+		t.Fatalf("%v is %q, and none of these profiles is in this run", ProfilesVariable, os.Getenv(ProfilesVariable))
+	}
+	return chosen
+}
 
 // weights of the kinds of statement of a [Profile]: create table, insert, select, drop table,
 // update, delete, create index, and drop index.

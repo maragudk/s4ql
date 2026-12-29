@@ -1,0 +1,396 @@
+# What hammer/limittext of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+576	192	NULL values in the log
+8986	2995	SQLite's error
+547	182	commits
+104	34	commits of more than one statement
+27	9	commits with a parameter
+3221	1073	committed writes
+39	13	create index: 1/1: no such table: …
+6	2	create index: 8/8: attempt to write a readonly database
+207	69	create index: ok
+9	3	deletes with subqueries that changed rows in a transaction
+7	2	deletes with subqueries that changed rows of their own
+54	18	deletes with subqueries that succeeded
+23	7	deletes with subqueries that succeeded in a transaction
+31	10	deletes with subqueries that succeeded of their own
+126	42	deletes with subqueries with SQLite's error
+1	-	drop index: 1/1: no such index: …
+19	6	drop index: ok
+276	92	failed: no lease
+613	204	failed: timeout
+4	1	fault: broken read
+9	3	fault: conflict
+8	2	fault: cut-off
+34	11	fault: lost request
+32	10	fault: lost response
+18	6	fault: no answer
+4	1	fault: outage
+66	22	fault: slow way
+18	6	fault: write applied after its caller gave up
+50	16	fault: write stuck in the network
+18	6	indexes dropped while the rows of a query that read by them were open
+90	=	integrity checks after the replay
+90	=	integrity checks at the end
+44	14	limittext: DISTINCT over a left join
+12	4	limittext: DISTINCT over a left join: duplicates dropped
+276	92	limittext: DISTINCT over a table
+28	9	limittext: DISTINCT over a table: duplicates dropped
+51	17	limittext: DISTINCT over an inner join
+11	3	limittext: EXISTS in WHERE
+79	26	limittext: EXISTS: no value of a row
+123	41	limittext: IN in WHERE
+57	19	limittext: LIMIT 0
+6	2	limittext: NOT EXISTS in WHERE
+49	16	limittext: a merged body under DISTINCT and LIMIT
+52	17	limittext: a merged body under LIMIT alone
+106	35	limittext: a merged body under ORDER BY and LIMIT
+24	8	limittext: a streamed body under DISTINCT and LIMIT
+26	8	limittext: a streamed body under LIMIT alone
+65	21	limittext: a streamed body under ORDER BY and LIMIT
+496	165	limittext: a subquery with ORDER BY and LIMIT
+77	25	limittext: an order of a DISTINCT that needs a unique index
+106	35	limittext: an order of a join that needs a unique index
+18	6	limittext: an order of a join that needs several unique indexes
+179	59	limittext: an order of a select over a body that needs a unique index
+22	7	limittext: an order of a select over a body that needs several unique indexes
+306	102	limittext: an order of a select that needs a unique index
+95	31	limittext: an order of a window function that needs a unique index
+207	69	limittext: body merged
+115	38	limittext: body streamed
+33	11	limittext: body: a pin of a key
+89	29	limittext: body: a pin of a part of a key
+69	23	limittext: body: a pin of a part of a unique set
+121	40	limittext: body: a pin of a unique set
+118	39	limittext: body: an order
+25	8	limittext: condition over a merged body: full scan
+76	25	limittext: condition over a merged body: index
+50	16	limittext: condition over a merged body: primary key
+16	5	limittext: condition that drops rows of a streamed body with a window function
+96	32	limittext: correlated subquery: a column of the statement around it
+100	33	limittext: correlated subquery: a list
+19	6	limittext: correlated subquery: a pin of a key
+70	23	limittext: correlated subquery: a pin of a part of a key
+21	7	limittext: correlated subquery: a pin of a part of a unique set
+50	16	limittext: correlated subquery: a pin of a unique set
+56	18	limittext: correlated subquery: an order
+30	10	limittext: count of rows that the LIMIT leaves out
+157	52	limittext: count(*) over () over a table
+137	45	limittext: delete with in
+52	17	limittext: delete with in that changes no row
+20	6	limittext: delete with in that the rules refuse
+4	1	limittext: delivered order with LIMIT
+159	53	limittext: distinct: a list
+48	16	limittext: distinct: a pin of a key
+112	37	limittext: distinct: a pin of a part of a key
+27	9	limittext: distinct: a pin of a part of a unique set
+75	25	limittext: distinct: a pin of a unique set
+62	20	limittext: distinct: an order
+21	7	limittext: duplicate apart from its first row
+24	8	limittext: duplicate in sorted order after as many rows as the LIMIT
+28	9	limittext: duplicate next to its first row
+15	5	limittext: duplicate with a NULL
+12	4	limittext: duplicate with a NULL beside a value
+7	2	limittext: duplicate with a zero of the other sign
+58	19	limittext: follows a refusal: body: add the rest of a key or a unique set to the order
+7	2	limittext: follows a refusal: body: compare with = in place of IN
+8	2	limittext: follows a refusal: body: compare with = in place of a range
+10	3	limittext: follows a refusal: body: pin around the body in place of in it
+32	10	limittext: follows a refusal: body: pin outside of an OR
+27	9	limittext: follows a refusal: correlated subquery: add the rest of a key or a unique set to the order
+20	6	limittext: follows a refusal: correlated subquery: pin outside of an OR
+62	20	limittext: follows a refusal: distinct: add the rest of a key or a unique set to the order
+11	3	limittext: follows a refusal: distinct: compare with = in place of IN
+11	3	limittext: follows a refusal: distinct: compare with a value in place of a column
+9	3	limittext: follows a refusal: distinct: list no REAL
+12	4	limittext: follows a refusal: distinct: list what the order or a condition decides
+24	8	limittext: follows a refusal: distinct: pin outside of an OR
+119	39	limittext: follows a refusal: groups: order by every group
+60	20	limittext: follows a refusal: join: add the rest of a key or a unique set to the order
+16	5	limittext: follows a refusal: join: compare with = in place of IN
+4	1	limittext: follows a refusal: join: compare with = in place of IS NULL
+7	2	limittext: follows a refusal: join: compare with = in place of a range
+18	6	limittext: follows a refusal: join: compare with a value in place of a column
+42	14	limittext: follows a refusal: join: list no REAL
+8	2	limittext: follows a refusal: join: list what the order or a condition decides
+8	2	limittext: follows a refusal: join: pin in WHERE in place of the ON of a left join
+28	9	limittext: follows a refusal: join: pin outside of an OR
+14	4	limittext: follows a refusal: number: add the rest of a key or a unique set to the order
+10	3	limittext: follows a refusal: number: compare with = in place of a range
+5	1	limittext: follows a refusal: number: compare with a value in place of a column
+16	5	limittext: follows a refusal: number: pin outside of an OR
+192	64	limittext: follows a refusal: select: add the rest of a key or a unique set to the order
+26	8	limittext: follows a refusal: select: compare with = in place of IN
+24	8	limittext: follows a refusal: select: compare with = in place of a range
+13	4	limittext: follows a refusal: select: compare with a value in place of a column
+52	17	limittext: follows a refusal: select: list no REAL
+40	13	limittext: follows a refusal: select: list what the order or a condition decides
+88	29	limittext: follows a refusal: select: pin outside of an OR
+22	7	limittext: follows a refusal: subquery of IN: add the rest of a key or a unique set to the order
+6	2	limittext: follows a refusal: subquery of IN: pin outside of an OR
+10	3	limittext: follows a refusal: subquery: add the rest of a key or a unique set to the order
+15	5	limittext: follows a refusal: subquery: pin outside of an OR
+26	8	limittext: follows a refusal: window: add the rest of a key or a unique set to the order
+19	6	limittext: follows a refusal: window: pin outside of an OR
+9	3	limittext: in beside or
+102	34	limittext: in in a select of one table
+21	7	limittext: in in delivered order
+52	17	limittext: inner join in sorted order with LIMIT
+34	11	limittext: inner join that is empty before it reads
+35	11	limittext: inner join that looks up by 1 of 3 columns of the key
+52	17	limittext: inner join that looks up by 2 of 3 columns of the key
+40	13	limittext: inner join that looks up by a key of one column
+120	40	limittext: inner join that looks up by an index
+25	8	limittext: inner join that looks up by every column of the key
+40	13	limittext: inner join with rows
+180	60	limittext: inner join without a row
+271	90	limittext: join: a list
+96	32	limittext: join: a pin of a key
+118	39	limittext: join: a pin of a part of a key
+37	12	limittext: join: a pin of a part of a unique set
+97	32	limittext: join: a pin of a unique set
+52	17	limittext: join: an order
+47	15	limittext: left join in sorted order with LIMIT
+20	6	limittext: left join that is empty before it reads
+42	14	limittext: left join that looks up by 1 of 3 columns of the key
+39	13	limittext: left join that looks up by 2 of 3 columns of the key
+79	26	limittext: left join that looks up by an index
+33	11	limittext: left join with rows
+80	26	limittext: left join without a row
+20	6	limittext: number: a pin of a key
+80	26	limittext: number: a pin of a part of a key
+17	5	limittext: number: a pin of a part of a unique set
+35	11	limittext: number: a pin of a unique set
+39	13	limittext: number: an order
+17	5	limittext: or beside the access full_scan
+18	6	limittext: or in WHERE
+5	1	limittext: or in a select of an inner join
+36	12	limittext: or in a select of one table
+22	7	limittext: or in a subquery
+6	2	limittext: or in sorted order
+11	3	limittext: or with a LIMIT that ends it
+388	129	limittext: refused by the rules: LIMIT
+183	61	limittext: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+69	23	limittext: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
+288	96	limittext: refused by the rules: LIMIT over a body whose rows can tie
+412	137	limittext: refused by the rules: LIMIT under an ORDER BY that can tie
+419	139	limittext: refused by the rules: LIMIT without ORDER BY
+68	22	limittext: refused by the rules: row_number under an ORDER BY that can tie
+75	25	limittext: refused: body: add the rest of a key or a unique set to the order
+11	3	limittext: refused: body: compare with = in place of IN
+7	2	limittext: refused: body: compare with = in place of IS NULL
+15	5	limittext: refused: body: compare with = in place of a range
+10	3	limittext: refused: body: compare with a value in place of a column
+17	5	limittext: refused: body: pin around the body in place of in it
+41	13	limittext: refused: body: pin outside of an OR
+43	14	limittext: refused: correlated subquery: add the rest of a key or a unique set to the order
+8	2	limittext: refused: correlated subquery: compare with = in place of IN
+8	2	limittext: refused: correlated subquery: list what the order or a condition decides
+29	9	limittext: refused: correlated subquery: pin outside of an OR
+78	26	limittext: refused: distinct: add the rest of a key or a unique set to the order
+11	3	limittext: refused: distinct: compare with = in place of IN
+8	2	limittext: refused: distinct: compare with = in place of IS NULL
+9	3	limittext: refused: distinct: compare with = in place of a range
+12	4	limittext: refused: distinct: compare with a value in place of a column
+16	5	limittext: refused: distinct: list no REAL
+15	5	limittext: refused: distinct: list what the order or a condition decides
+37	12	limittext: refused: distinct: pin outside of an OR
+163	54	limittext: refused: groups: order by every group
+83	27	limittext: refused: join: add the rest of a key or a unique set to the order
+22	7	limittext: refused: join: compare with = in place of IN
+8	2	limittext: refused: join: compare with = in place of IS NULL
+11	3	limittext: refused: join: compare with = in place of a range
+21	7	limittext: refused: join: compare with a value in place of a column
+52	17	limittext: refused: join: list no REAL
+11	3	limittext: refused: join: list what the order or a condition decides
+13	4	limittext: refused: join: pin in WHERE in place of the ON of a left join
+45	15	limittext: refused: join: pin outside of an OR
+20	6	limittext: refused: number: add the rest of a key or a unique set to the order
+11	3	limittext: refused: number: compare with = in place of a range
+8	2	limittext: refused: number: compare with a value in place of a column
+21	7	limittext: refused: number: pin outside of an OR
+237	79	limittext: refused: select: add the rest of a key or a unique set to the order
+36	12	limittext: refused: select: compare with = in place of IN
+12	4	limittext: refused: select: compare with = in place of IS NULL
+37	12	limittext: refused: select: compare with = in place of a range
+16	5	limittext: refused: select: compare with a value in place of a column
+69	23	limittext: refused: select: list no REAL
+54	18	limittext: refused: select: list what the order or a condition decides
+116	38	limittext: refused: select: pin outside of an OR
+32	10	limittext: refused: subquery of IN: add the rest of a key or a unique set to the order
+14	4	limittext: refused: subquery of IN: pin outside of an OR
+16	5	limittext: refused: subquery: add the rest of a key or a unique set to the order
+19	6	limittext: refused: subquery: pin outside of an OR
+38	12	limittext: refused: window: add the rest of a key or a unique set to the order
+7	2	limittext: refused: window: compare with = in place of IN
+5	1	limittext: refused: window: compare with = in place of a range
+10	3	limittext: refused: window: compare with a value in place of a column
+30	10	limittext: refused: window: pin outside of an OR
+26	8	limittext: row that IN beside no value leaves out
+55	18	limittext: row that IN beside values leaves out
+41	13	limittext: row that IN beside values lets through
+41	13	limittext: row that a correlated subquery leaves out
+140	46	limittext: row_number over a table
+20	6	limittext: rows that differ in the last column alone
+171	57	limittext: rows without an ORDER BY
+109	36	limittext: scalar subquery in the select list
+208	69	limittext: select by 1 of 3 columns of the key
+33	11	limittext: select by 2 of 3 columns of the key
+354	118	limittext: select by a key of one column
+281	93	limittext: select by an index
+56	18	limittext: select by every column of the key
+415	138	limittext: select by every row
+53	17	limittext: select by no row
+154	51	limittext: select in delivered order
+17	5	limittext: select in delivered order backward with LIMIT
+66	22	limittext: select in delivered order with LIMIT
+210	70	limittext: select in sorted order with LIMIT
+164	54	limittext: select of one table
+118	39	limittext: select that is empty before it reads
+119	39	limittext: select with GROUP BY
+337	112	limittext: select with rows
+500	166	limittext: select without a row
+435	145	limittext: select: a list
+155	51	limittext: select: a pin of a key
+289	96	limittext: select: a pin of a part of a key
+79	26	limittext: select: a pin of a part of a unique set
+203	67	limittext: select: a pin of a unique set
+297	99	limittext: select: an order
+322	107	limittext: selects in a chain: 2
+37	12	limittext: sorted order with LIMIT
+5	1	limittext: streamed body that is not run
+115	38	limittext: streamed body with a window function
+109	36	limittext: subquery of IN: a list
+21	7	limittext: subquery of IN: a pin of a key
+51	17	limittext: subquery of IN: a pin of a part of a key
+18	6	limittext: subquery of IN: a pin of a part of a unique set
+28	9	limittext: subquery of IN: a pin of a unique set
+41	13	limittext: subquery of IN: an order
+89	29	limittext: subquery that differs from row to row
+28	9	limittext: subquery that names two columns
+164	54	limittext: subquery with ORDER BY and LIMIT
+7	2	limittext: subquery with a NULL
+65	21	limittext: subquery with a value twice
+136	45	limittext: subquery without a row
+66	22	limittext: subquery without a row for a row
+74	24	limittext: subquery: a list
+12	4	limittext: subquery: a pin of a key
+44	14	limittext: subquery: a pin of a part of a key
+12	4	limittext: subquery: a pin of a part of a unique set
+22	7	limittext: subquery: a pin of a unique set
+32	10	limittext: subquery: an order
+57	19	limittext: total of a body whose rows a LIMIT leaves out
+113	37	limittext: update with in
+92	30	limittext: update with in that changes no row
+27	9	limittext: update with in that the rules refuse
+115	38	limittext: window function over no row
+141	47	limittext: window function with LIMIT
+25	8	limittext: window in another order than that of the scan
+20	6	limittext: window whose first term ties
+20	6	limittext: window with a descending term
+25	8	limittext: window: a pin of a key
+95	31	limittext: window: a pin of a part of a key
+21	7	limittext: window: a pin of a part of a unique set
+34	11	limittext: window: a pin of a unique set
+48	16	limittext: window: an order
+6	2	limittext: write in a read-only transaction
+74	24	limittext: write in a write transaction
+46	15	limittext: write of its own that changes nothing
+24	8	limittext: write of its own that fails
+30	10	limittext: write of the log
+261	87	limittext: write of the log before a transaction
+3922	1307	not run
+1095	365	query not read to its end
+690	230	read-only transactions
+2081	693	refused for the type
+41	13	replays of a log with an index
+877	292	rows of several columns
+189	63	selects over a body in a read-only transaction compared with SQLite
+477	159	selects over a body in a write transaction compared with SQLite
+458	152	selects over a body of their own compared with SQLite
+132	44	selects over a body of their own refused or failed, checked by the rules
+903	301	selects read by an index
+1119	373	selects refused for a LIMIT whose ORDER BY can tie
+1041	347	selects with LIMIT and without ORDER BY with SQLite's error
+3427	1142	selects with LIMIT that succeeded
+886	295	selects with ORDER BY that gave rows
+4571	1523	selects with ORDER BY with SQLite's error
+222	74	selects with arithmetic that succeeded in a transaction
+148	49	selects with arithmetic that succeeded of their own
+324	108	selects with subqueries that gave rows
+11	3	selects with subqueries that gave rows in a read-only transaction after a write was committed
+704	234	selects with subqueries that succeeded
+418	139	selects with subqueries that succeeded in a transaction
+286	95	selects with subqueries that succeeded of their own
+219	73	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+134	44	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+19	6	selects with subqueries that the engine computed in a read-only transaction after a write was committed
+999	333	selects with subqueries with SQLite's error
+2081	693	skipped
+13054	4351	statements in a transaction
+450	150	statements of IF NOT EXISTS or IF EXISTS that did nothing
+256	85	statements of IF NOT EXISTS or IF EXISTS that did their work
+74	24	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+241	80	statements that do nothing in a transaction, compared with SQLite
+209	69	statements that do nothing, compared with SQLite
+774	258	statements with a value on the left
+218	72	statements with a value on the left read by a key or an index
+77	25	statements with a value on the left that found rows
+363	121	statements with a value on the left with SQLite's error
+1062	354	statements with arithmetic
+78	26	statements with arithmetic refused for its types in a transaction
+64	21	statements with arithmetic refused for its types of their own
+543	181	statements with arithmetic with SQLite's error
+2565	855	statements with subqueries
+35	11	statements with subqueries in a transaction whose values are checked against SQLite's
+20	6	statements with subqueries of the log whose values are checked against SQLite's
+18	6	statements with subqueries of their own whose values are checked against SQLite's
+12	4	statements with subqueries that failed: no lease
+67	22	statements with subqueries that failed: timeout
+466	155	statements with subqueries that succeeded, whose subqueries the engine did not compute
+12	4	subqueries in a transaction: subquery whose value was NULL
+23	7	subqueries in a transaction: subquery whose value was that of its one row
+3	1	subqueries of the log: subquery whose value was NULL
+17	5	subqueries of the log: subquery whose value was that of its one row
+10	3	subqueries of their own: subquery whose value was NULL
+8	2	subqueries of their own: subquery whose value was that of its one row
+9073	3024	succeeded
+157	52	texts of several statements in a transaction
+125	41	texts of several statements of their own
+30	10	texts of several statements that failed after a statement succeeded in a transaction
+95	31	texts of several statements that failed after a statement succeeded of their own
+30	10	texts of several statements that failed after a statement succeeded, as SQLite's error
+84	28	texts of several statements that failed after a statement succeeded, as failed
+11	3	texts of several statements that failed after a statement succeeded, as unknown
+25	8	texts of several statements that failed at their first statement in a transaction
+16	5	texts of several statements that failed at their first statement of their own
+102	34	texts of several statements that ran to their end in a transaction
+14	4	texts of several statements that ran to their end of their own
+32	10	texts of several statements with a commit of each of two statements or more
+25	8	texts of several statements with one commit
+1630	543	transactions committed
+10	3	transactions not committed
+571	190	transactions rolled back
+9	3	transactions unknown
+42	14	unknown
+1189	396	updates and deletes
+158	52	updates and deletes in a transaction whose count of changes is compared with SQLite
+46	15	updates and deletes of their own whose count of changes is compared with SQLite
+68	22	updates and deletes that change no row, compared with SQLite
+144	48	updates and deletes that succeeded and changed rows
+623	207	updates and deletes with SQLite's error
+22	7	updates with subqueries that changed rows in a transaction
+9	3	updates with subqueries that changed rows of their own
+118	39	updates with subqueries that succeeded
+69	23	updates with subqueries that succeeded in a transaction
+49	16	updates with subqueries that succeeded of their own
+35	11	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+22	7	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+228	76	updates with subqueries with SQLite's error
+9814	3271	upserts
+2769	923	upserts in a transaction whose count of changes is compared with SQLite
+188	62	upserts of their own in the log, checked by the rules
+178	59	upserts of their own whose count of changes is compared with SQLite
+613	204	upserts that change no row, compared with SQLite
+1147	382	upserts with DO NOTHING that succeeded and changed a row
+2413	804	upserts with DO NOTHING that succeeded and changed no row
+2088	696	upserts with SQLite's error

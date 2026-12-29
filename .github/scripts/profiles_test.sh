@@ -43,7 +43,7 @@ die() {
 	exit 1
 }
 
-mkdir -p "$repo/internal/engine/testdata/reached" "$repo/$stmttest" "$repo/internal/core" "$repo/internal/expr" "$repo/docs" || die
+mkdir -p "$repo/internal/engine/testdata/reached/TestSimulation/hammer" "$repo/$stmttest" "$repo/internal/core" "$repo/internal/expr" "$repo/docs" || die
 g init -q --template= || die
 cat >"$repo/$stmttest/profile.go" <<'GO'
 var (
@@ -145,7 +145,8 @@ printf '// It draws the calls of [Profile.Likes].\n' >"$repo/$stmttest/sequence.
 printf 'package stmttest\n' >"$repo/$stmttest/windowmodel.go"
 printf 'package stmttest\n' >"$repo/$stmttest/shared.go"
 printf 'package stmttest\n' >"$repo/$stmttest/joinmodel.go"
-printf 'hammer/json\ta\t1\nhammer/like\ta\t1\nhammer/gone\ta\t1\n' >"$repo/internal/engine/testdata/reached/TestSimulation.tsv"
+for name in json like gone; do echo a >"$repo/internal/engine/testdata/reached/TestSimulation/hammer/$name.tsv"; done
+echo a >"$repo/internal/engine/testdata/reached/TestSimulation/json.kinds"
 for file in internal/core/core.go internal/core/README.md internal/expr/expr.go docs/a.md; do echo a >"$repo/$file"; done
 g add -A && g commit -q -m start || die
 base=$(g rev-parse HEAD) || die
@@ -230,8 +231,11 @@ choose 'a shared file of the generator' "echo b >>$stmttest/shared.go" "$none" '
 choose 'a test of the generator' "echo b >>$stmttest/windowmodel_test.go" "$none"
 
 # The counts.
-choose 'the counts of a profile' "edit internal/engine/testdata/reached/TestSimulation.tsv 'hammer.json	a	1' 'hammer\\/json	a	2'" "$json"
-choose 'the counts of a profile that does not exist' "edit internal/engine/testdata/reached/TestSimulation.tsv 'hammer.gone	a	1' 'hammer\\/gone	a	2'" "$none"
+choose 'the counts of a profile' 'echo b >>internal/engine/testdata/reached/TestSimulation/hammer/json.tsv' "$json"
+choose 'the counts of a profile that does not exist' 'echo b >>internal/engine/testdata/reached/TestSimulation/hammer/gone.tsv' "$none"
+choose 'the least numbers of a profile' 'echo b >>internal/engine/testdata/reached/TestSimulation/json.kinds' "$none"
+choose 'the counts of a profile in another test' 'mkdir internal/engine/testdata/reached/TestDifferential; echo b >internal/engine/testdata/reached/TestDifferential/json.tsv' "$none"
+choose 'counts that are new for a profile, as in another environment' 'mkdir internal/engine/testdata/reached/TestSimulation/idle; echo b >internal/engine/testdata/reached/TestSimulation/idle/json.tsv' "$none"
 
 # The core, and other files.
 choose 'the core' 'echo b >>internal/core/core.go' 'profiles=none share=3 engine=[] core=[1,2,3,4,5,6,7,8,9,10,11,12]'

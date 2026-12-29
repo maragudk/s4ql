@@ -1,0 +1,7 @@
+# What the profile arithmetic must reach: see stmttest.Reached.
+
+# The generated checks of arithmetic, of 2026-11-25: a third of the total that day of every kind of
+# arithmetic that a run reaches three times, by where an expression is, whether it has a column,
+# and the outcome, and of the cases of pair.reachOfArithmetic.
+1	reached: arithmetic without a column in WHERE of a delete, an evaluation error: s4ql: real result that is not finite
+4	reached: arithmetic without a column in a subquery of a delete, not supported

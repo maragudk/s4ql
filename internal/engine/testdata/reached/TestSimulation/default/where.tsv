@@ -1,0 +1,43 @@
+# What default/where of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+2	-	NULL values in the log
+259	86	SQLite's error
+9	3	close and open
+67	22	commits
+10	3	commits of more than one statement
+28	9	commits with a parameter
+76	25	committed writes
+5	1	crash, then a copy of the cache
+1	-	crash, then an empty cache
+22	7	failed: no lease
+4	1	failed: timeout
+7	2	fault: broken read
+6	2	fault: cut-off
+10	3	fault: lost request
+9	3	fault: lost response
+15	5	fault: no answer
+2	-	fault: outage
+22	7	fault: slow way
+3	1	fault: write applied after its caller gave up
+5	1	fault: write stuck in the network
+6	=	integrity checks after a crash
+6	=	integrity checks after the replay
+12	=	integrity checks at the end
+6	2	pending
+36	12	query not read to its end
+24	8	read-only transactions
+31	10	refused for the type
+24	8	rows of several columns
+78	26	selects with WHERE in a transaction compared with SQLite
+21	7	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+7	2	selects with WHERE in a transaction that give rows, compared with SQLite
+58	19	selects with WHERE of their own compared with SQLite
+14	4	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+10	3	selects with WHERE of their own that give rows, compared with SQLite
+31	10	skipped
+296	98	statements in a transaction
+228	76	succeeded
+56	18	transactions committed
+2	-	transactions not committed
+13	4	transactions rolled back
+3	1	transactions unknown
+4	1	unknown

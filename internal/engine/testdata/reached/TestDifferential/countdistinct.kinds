@@ -1,0 +1,44 @@
+# What the profile countdistinct must reach: see stmttest.Reached.
+
+# count(distinct x), of the profile countdistinct: a third of what it reaches.
+11	reached: countdistinct: LIMIT 0
+4	reached: countdistinct: follows a refusal: leave out DISTINCT before a count
+4	reached: countdistinct: follows a refusal: leave out DISTINCT before a count of groups
+3	reached: countdistinct: follows a refusal: leave out DISTINCT in min and max
+60	reached: countdistinct: count(distinct x) in HAVING
+94	reached: countdistinct: count(distinct x) in a scalar subquery
+295	reached: countdistinct: count(distinct x) of duplicates beside another aggregate
+27	reached: countdistinct: count(distinct x) over a left join
+20	reached: countdistinct: count(distinct x) over a left join: duplicate dropped
+21	reached: countdistinct: count(distinct x) over an inner join
+12	reached: countdistinct: count(distinct x) over an inner join: duplicate dropped
+40	reached: countdistinct: count(distinct x) over groups of a left join
+29	reached: countdistinct: count(distinct x) over groups of a left join: duplicate dropped
+225	reached: countdistinct: count(distinct x) over groups of a table
+128	reached: countdistinct: count(distinct x) over groups of a table: duplicate dropped
+28	reached: countdistinct: count(distinct x) over groups of an inner join
+13	reached: countdistinct: count(distinct x) over groups of an inner join: duplicate dropped
+29	reached: countdistinct: count(distinct x) that fails: s4ql: division by zero
+9	reached: countdistinct: count(distinct x) that fails: s4ql: integer overflow
+48	reached: countdistinct: duplicate after more than five values
+48	reached: countdistinct: duplicate with a zero of the other sign
+55	reached: countdistinct: groups in delivered order
+55	reached: countdistinct: groups in sorted order
+44	reached: countdistinct: groups in the order of an aggregate
+73	reached: countdistinct: groups with LIMIT
+124	reached: countdistinct: groups with different counts
+4	reached: countdistinct: refused: add the values
+5	reached: countdistinct: refused: add the values of total
+2	reached: countdistinct: refused: average the values of a group
+2	reached: countdistinct: refused: join the values
+4	reached: countdistinct: refused: leave out DISTINCT before a count
+4	reached: countdistinct: refused: leave out DISTINCT before a count of groups
+3	reached: countdistinct: refused: leave out DISTINCT in min and max
+4	reached: countdistinct: rows before the error of a count(distinct x)
+87	reached: countdistinct: several count(distinct x)
+24	reached: countdistinct: value of another count(distinct x)
+128	reached: countdistinct: value of the group before
+4	reached: distinct: follows a refusal: add the values
+5	reached: distinct: follows a refusal: add the values of total
+2	reached: distinct: follows a refusal: average the values of a group
+2	reached: distinct: follows a refusal: join the values

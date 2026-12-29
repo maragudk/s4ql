@@ -1,0 +1,10 @@
+# What the profile mixed must reach: see stmttest.Reached.
+
+# The workload of text, of 2026-11-26: a third of the total that day of every kind of text that a run
+# reaches three times, by where a text is, whether it has a column, and the outcome; each refusal of
+# the types of text; each operator at the edge of the length limit, one byte short of it, and one byte
+# over it, by the outcome; and the constants of text that serve the access, and the cases of
+# pair.reachOfText. An edge counts only a length that the generator wrote a text for
+# (stmttest.Call.TextEdges), and goqite's id only its own form, of a blob of 16 bytes; their numbers
+# are a third of their totals after that change, of the same day.
+1	reached: text with a column in SET of a update, wrong number of arguments

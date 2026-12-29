@@ -1,0 +1,244 @@
+# What correlated of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+599	199	begin ok
+10	3	beside a write transaction: select ok with rows
+459	153	call begin
+25	8	call begin in a transaction
+6	2	call begin read-only in a transaction
+2959	986	call exec
+445	148	call exec with arguments
+1227	409	call prepare, exec
+578	192	call prepare, exec several times
+84	28	call prepare, exec several times with arguments
+191	63	call prepare, exec with arguments
+708	236	call prepare, query
+103	34	call prepare, query with arguments
+1211	403	call query
+683	227	call query row
+116	38	call query row with arguments
+182	60	call query with arguments
+10918	3639	compared with SQLite
+24	8	createindex attempt to write a readonly database
+74	24	createindex no such table
+553	184	createindex ok
+464	154	createtable ok
+218	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+30	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+10	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+160	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+149	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+84	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+419	139	insert no such table
+2241	747	insert ok
+20	6	insert with a parameter no such table
+219	73	insert with a parameter ok
+158	52	other not supported
+122	40	reached: NULL argument into a column that takes NULL ok
+171	57	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+1470	490	reached: NULL literal into a column that takes NULL ok
+47	15	reached: SET with argument nil ok, no row found
+12	4	reached: argument NULL as *[]uint8
+10	3	reached: argument NULL as *float64
+8	2	reached: argument NULL as *int64
+17	5	reached: argument NULL as *sql.NullString
+15	5	reached: argument NULL as *string
+18	6	reached: argument NULL as sql.NullFloat64
+8	2	reached: argument NULL as sql.NullInt64
+18	6	reached: argument NULL as sql.NullString
+11	3	reached: argument NULL as sql.Null[[]uint8]
+815	271	reached: argument int64
+22	7	reached: argument nil
+39	13	reached: correlated: EXISTS in ON of a left join
+21	7	reached: correlated: EXISTS in ON of an inner join
+203	67	reached: correlated: EXISTS in WHERE
+5	1	reached: correlated: EXISTS in an OR of ON of a left join
+4	1	reached: correlated: EXISTS in an OR of ON of an inner join
+56	18	reached: correlated: EXISTS in an OR of WHERE
+23	7	reached: correlated: IN in ON of a left join
+11	3	reached: correlated: IN in ON of an inner join
+143	47	reached: correlated: IN in WHERE
+35	11	reached: correlated: IN in an OR of WHERE
+28	9	reached: correlated: NOT EXISTS in ON of a left join
+16	5	reached: correlated: NOT EXISTS in ON of an inner join
+154	51	reached: correlated: NOT EXISTS in WHERE
+6	2	reached: correlated: NOT EXISTS in an OR of ON of a left join
+6	2	reached: correlated: NOT EXISTS in an OR of ON of an inner join
+45	15	reached: correlated: NOT EXISTS in an OR of WHERE
+20	6	reached: correlated: NOT IN in ON of a left join
+13	4	reached: correlated: NOT IN in ON of an inner join
+140	46	reached: correlated: NOT IN in WHERE
+6	2	reached: correlated: NOT IN in an OR of ON of a left join
+6	2	reached: correlated: NOT IN in an OR of ON of an inner join
+37	12	reached: correlated: NOT IN in an OR of WHERE
+13	4	reached: correlated: beside an error: s4ql: division by zero
+9	3	reached: correlated: beside an error: s4ql: integer overflow
+5	1	reached: correlated: beside an error: s4ql: subquery used as a value gave more than one row
+119	39	reached: correlated: delete with a correlated subquery
+31	10	reached: correlated: delete with a correlated subquery and RETURNING
+209	69	reached: correlated: delete with a correlated subquery that changes no row
+8	2	reached: correlated: delete with a correlated subquery that fails
+373	124	reached: correlated: first row of a join
+18	6	reached: correlated: follows a refusal: compute in the subquery of SET
+26	8	reached: correlated: follows a refusal: compute with the alias of a subquery in FROM
+21	7	reached: correlated: follows a refusal: leave out a column of the statement in ORDER BY
+24	8	reached: correlated: follows a refusal: run the outer of two levels for each row
+21	7	reached: correlated: follows a refusal: select the subquery with an alias and order by it
+15	5	reached: correlated: follows a refusal: select the values first and write CASE
+18	6	reached: correlated: follows a refusal: write DISTINCT over a subquery in FROM
+13	4	reached: correlated: follows a refusal: write EXISTS in HAVING as WHERE over a subquery in FROM
+18	6	reached: correlated: follows a refusal: write HAVING as WHERE over a subquery in FROM
+14	4	reached: correlated: follows a refusal: write IN for EXISTS of a join
+15	5	reached: correlated: follows a refusal: write NOT IN for NOT EXISTS of a join
+17	5	reached: correlated: follows a refusal: write the expression of the alias
+15	5	reached: correlated: follows a refusal: write the first row for DISTINCT of a column of the statement
+17	5	reached: correlated: follows a refusal: write the groups as a subquery in FROM
+112	37	reached: correlated: order by the value of a correlated subquery
+12	4	reached: correlated: refused by the rules: join without a lookup
+4	1	reached: correlated: refused by the rules: left join without a lookup
+27	9	reached: correlated: refused: compute in the subquery of SET
+21	7	reached: correlated: refused: compute with the alias of a subquery in FROM
+24	8	reached: correlated: refused: leave out a column of the statement in ORDER BY
+19	6	reached: correlated: refused: run the outer of two levels for each row
+23	7	reached: correlated: refused: select the subquery with an alias and order by it
+12	4	reached: correlated: refused: select the values first and write CASE
+19	6	reached: correlated: refused: write DISTINCT over a subquery in FROM
+20	6	reached: correlated: refused: write EXISTS in HAVING as WHERE over a subquery in FROM
+22	7	reached: correlated: refused: write HAVING as WHERE over a subquery in FROM
+20	6	reached: correlated: refused: write IN for EXISTS of a join
+18	6	reached: correlated: refused: write NOT IN for NOT EXISTS of a join
+19	6	reached: correlated: refused: write the expression of the alias
+16	5	reached: correlated: refused: write the first row for DISTINCT of a column of the statement
+17	5	reached: correlated: refused: write the groups as a subquery in FROM
+446	148	reached: correlated: row that a correlated subquery leaves out
+10	3	reached: correlated: rows before an error
+34	11	reached: correlated: scalar subquery in ON of a left join
+29	9	reached: correlated: scalar subquery in ON of an inner join
+244	81	reached: correlated: scalar subquery in WHERE
+4	1	reached: correlated: scalar subquery in an OR of ON of a left join
+8	2	reached: correlated: scalar subquery in an OR of ON of an inner join
+73	24	reached: correlated: scalar subquery in an OR of WHERE
+732	244	reached: correlated: scalar subquery in the select list
+376	125	reached: correlated: select beyond the model
+78	26	reached: correlated: select of a join of three tables
+198	66	reached: correlated: select of a left join
+133	44	reached: correlated: select of an inner join
+1256	418	reached: correlated: select of one table
+1434	478	reached: correlated: subquery for a NULL of the statement
+77	25	reached: correlated: subquery of a join
+1689	563	reached: correlated: subquery of the table of the statement
+1395	465	reached: correlated: subquery plain
+2269	756	reached: correlated: subquery that differs from row to row
+581	193	reached: correlated: subquery that gives a NULL
+31	10	reached: correlated: subquery that names columns of two tables
+668	222	reached: correlated: subquery that names two columns
+77	25	reached: correlated: subquery with DISTINCT
+127	42	reached: correlated: subquery with GROUP BY
+674	224	reached: correlated: subquery with ORDER BY and LIMIT
+967	322	reached: correlated: subquery with an aggregate
+1956	652	reached: correlated: subquery without a row for a row
+44	14	reached: correlated: under LIMIT 0
+233	77	reached: correlated: update with a correlated subquery
+65	21	reached: correlated: update with a correlated subquery and RETURNING
+287	95	reached: correlated: update with a correlated subquery in SET
+227	75	reached: correlated: update with a correlated subquery that changes no row
+188	62	reached: correlated: update with a correlated subquery that computes a value
+10	3	reached: correlated: update with a correlated subquery that fails
+91	30	reached: correlated: write in a read-only transaction
+16	5	reached: create index if not exists attempt to write a readonly database
+473	157	reached: create index if not exists did its work
+58	19	reached: create index if not exists no such table
+4	1	reached: create table if not exists attempt to write a readonly database
+350	116	reached: create table if not exists did its work
+29	9	reached: delete WHERE that reads a get of one key ok, rows changed
+8	2	reached: delete with WHERE attempt to write a readonly database
+52	17	reached: delete with WHERE ok, no row found
+29	9	reached: delete with WHERE ok, rows changed
+306	102	reached: insert into INT attempt to write a readonly database
+2460	820	reached: insert into INT ok
+306	102	reached: insert without a list attempt to write a readonly database
+2460	820	reached: insert without a list ok
+647	215	reached: listed: SQLite's error when it prepares the text
+148	49	reached: listed: a prepared statement run again
+377	125	reached: listed: in a read-only transaction
+861	287	reached: listed: in a write transaction
+19	6	reached: listed: refused by the rules
+7646	2548	reached: literal integer
+1496	498	reached: literal null
+4629	1543	reached: literal text
+18	6	reached: select of names ok
+16	5	reached: several statements through prepare, exec not supported
+6	2	reached: several statements through prepare, exec several times not supported
+28	9	reached: several statements: 5 statements failed
+139	46	reached: several statements: 5 statements ok
+473	157	reached: several statements: createindex that ran
+322	107	reached: several statements: createtable that ran
+28	9	reached: several statements: failed
+22	7	reached: several statements: failed after a statement ran: attempt to write a readonly database
+1835	611	reached: several statements: insert that ran
+139	46	reached: several statements: ok
+167	55	reached: several statements: statements that depend on each other first
+206	68	reached: several statements: update that ran
+2	-	reached: table read back after an evaluation error of an update or a delete, in a transaction
+13	4	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+1509	503	reached: table read back after an update or a delete
+313	104	reached: update WHERE that reads a get of one key ok, rows changed
+53	17	reached: update with WHERE attempt to write a readonly database
+164	54	reached: update with WHERE ok, no row found
+332	110	reached: update with WHERE ok, rows changed
+100	33	reached: upsert do nothing on a conflict ok
+1892	630	reached: upsert do nothing without a conflict ok
+239	79	reached: upsert in a read-only transaction attempt to write a readonly database
+468	156	reached: upsert prepared and run again ok
+196	65	read-only transaction begin ok
+64	21	read-only transaction commit ok on a pinned connection
+72	24	read-only transaction commit ok through the pool
+27	9	read-only transaction rollback ok on a pinned connection
+33	11	read-only transaction rollback ok through the pool
+68	22	read-only transaction: call prepare outside, exec in the transaction
+33	11	read-only transaction: call prepare outside, query in the transaction
+11	3	read-only transaction: call prepare, exec several times with arguments
+4	1	read-only transaction: createtable attempt to write a readonly database
+287	95	read-only transaction: insert attempt to write a readonly database
+68	22	read-only transaction: insert no such table
+19	6	read-only transaction: insert with a parameter attempt to write a readonly database
+12	4	read-only transaction: insert with a parameter while rows are open
+28	9	read-only transaction: reached: several statements: failed
+81	27	read-only transaction: rows left open
+104	34	read-only transaction: select ok with rows
+129	43	select no rows
+421	140	select no such table
+1778	592	select ok
+1009	336	select ok with rows
+403	134	write transaction begin ok
+37	12	write transaction commit ok after a create table
+84	28	write transaction commit ok after a failed call
+31	10	write transaction commit ok after a statement with RETURNING
+118	39	write transaction commit ok after an insert
+119	39	write transaction commit ok on a pinned connection
+153	51	write transaction commit ok through the pool
+20	6	write transaction commit ok while rows are open
+15	5	write transaction rollback ok after a create table
+54	18	write transaction rollback ok after a failed call
+12	4	write transaction rollback ok after a statement with RETURNING
+45	15	write transaction rollback ok after an insert
+61	20	write transaction rollback ok on a pinned connection
+70	23	write transaction rollback ok through the pool
+18	6	write transaction rollback ok while rows are open
+108	36	write transaction: call exec with arguments
+24	8	write transaction: call prepare outside, exec in the transaction with arguments
+13	4	write transaction: call prepare outside, query in the transaction with arguments
+24	8	write transaction: call prepare, exec several times with arguments
+45	15	write transaction: call prepare, exec with arguments
+13	4	write transaction: call prepare, query with arguments
+41	13	write transaction: call query beside the transaction
+22	7	write transaction: call query row with arguments
+7	2	write transaction: call query with arguments
+410	136	write transaction: call query, rows left open
+19	6	write transaction: createtable ok
+121	40	write transaction: insert no such table
+536	178	write transaction: insert ok
+62	20	write transaction: insert with a parameter ok
+41	13	write transaction: reached: several statements: ok
+152	50	write transaction: rows left open
+14	4	write transaction: rows of RETURNING left open
+96	32	write transaction: select ok with rows after a write of the transaction
+62	20	write transaction: select while rows are open

@@ -1,0 +1,107 @@
+# What the profile aggregates must reach: see stmttest.Reached.
+
+# count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
+# 2026-12-16; two count(*) bucket floors lowered on 2026-12-17 when the aggregates profile expanded
+# to also generate count(x), min(x), max(x), expressions over aggregates, and aggregate scalar
+# subqueries.
+7	reached: count(*): ok through Exec
+5	reached: count(*): evaluation error
+1	reached: count(*): SQLite misuse of aggregate in WHERE
+2	reached: count(*): refused for alias in WHERE
+2	reached: count(*): refused for second aggregate in WHERE
+3	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
+
+# count(x), min(x), max(x), expressions over aggregates, values beside them, aggregate scalar
+# subqueries, and their refusals and misuse, each a third of its total on 2026-12-17.
+21	reached: aggregates: value beside aggregate
+6	reached: aggregates: evaluation error in argument
+9	reached: aggregates: evaluation error over results
+2	reached: aggregates: refused for competing subquery errors in WHERE
+4	reached: aggregates: SQLite misuse of aliased aggregate
+6	reached: aggregates: SQLite nested aggregate misuse
+
+# Sums, averages, and real expressions in extrema, after comparison.
+15	reached: aggregates: sum non-finite result
+27	reached: aggregates: sum by primary key get
+24	reached: aggregates: sum subquery in SELECT
+9	reached: aggregates: sum subquery in UPDATE
+11	reached: aggregates: sum subquery in DELETE
+4	reached: aggregates: sum subquery after own writes
+7	reached: aggregates: avg all NULL
+14	reached: aggregates: avg non-finite result
+29	reached: aggregates: avg by primary key get
+22	reached: aggregates: avg subquery in SELECT
+12	reached: aggregates: avg subquery in UPDATE
+7	reached: aggregates: avg subquery in DELETE
+4	reached: aggregates: avg subquery after own writes
+29	reached: aggregates: sum integer overflow
+# Left out on 2026-12-28, when a sum of integers without an order began to overflow where any order does: no path decides it any more.
+#   reached: aggregates: sum fits but reverse overflows
+#   reached: aggregates: avg continues after integer overflow
+100	reached: aggregates: sum real bits differ in reverse
+27	reached: aggregates: min tied signed zeros
+27	reached: aggregates: max tied signed zeros
+
+# On 2026-12-20 the spooled filters, order terms, and limits were recounted at one third
+# of the cases where SQLite confirms the condition, including ties on preceding terms.
+26	reached: groups: HAVING NOT IN
+16	reached: groups: HAVING prevents overflow
+27	reached: groups: LIMIT 0 skips failing HAVING
+50	reached: groups: NULL HAVING comparison
+19	reached: groups: aggregate LIMIT 0
+38	reached: groups: later term displaces a group
+32	reached: groups: both signs of zero
+10	reached: groups: covering index backward
+6	reached: groups: covering index forward
+13	reached: groups: enumerate prefixes
+29	reached: groups: error after earlier rows
+21	reached: groups: expression HAVING prevents overflow
+32	reached: groups: extremum chooses representative
+21	reached: groups: first input key error
+6	reached: groups: index with primary key backward
+6	reached: groups: index with primary key forward
+27	reached: groups: key and aggregate expression
+41	reached: groups: key concatenation
+29	reached: groups: key only
+41	reached: groups: key strftime
+30	reached: groups: order by aggregate expression
+23	reached: groups: order-sensitive sum
+43	reached: groups: partial ORDER BY index backward
+46	reached: groups: partial ORDER BY index forward
+11	reached: groups: partial ORDER BY pin and range backward
+15	reached: groups: partial ORDER BY pin and range forward
+12	reached: groups: partial ORDER BY pin backward
+13	reached: groups: partial ORDER BY pin forward
+24	reached: groups: partial ORDER BY range backward
+20	reached: groups: partial ORDER BY range forward
+14	reached: groups: partial ORDER BY sort forward
+28	reached: groups: point miss
+7	reached: groups: primary key backward
+7	reached: groups: primary key forward
+15	reached: groups: ranked expression scalar in DELETE
+23	reached: groups: ranked expression scalar in SELECT
+19	reached: groups: ranked expression scalar in UPDATE
+30	reached: groups: refused alias
+43	reached: groups: refused bare column
+32	reached: groups: refused constant
+32	reached: groups: refused position
+34	reached: groups: refused randomblob
+17	reached: groups: scalar in DELETE ErrSubqueryRows
+4	reached: groups: scalar in DELETE ErrSubqueryRows after own writes
+14	reached: groups: scalar in DELETE one group
+1	reached: groups: scalar in DELETE one group after own writes
+14	reached: groups: scalar in SELECT ErrSubqueryRows
+4	reached: groups: scalar in SELECT ErrSubqueryRows after own writes
+39	reached: groups: scalar in SELECT one group
+4	reached: groups: scalar in SELECT one group after own writes
+15	reached: groups: scalar in UPDATE ErrSubqueryRows
+2	reached: groups: scalar in UPDATE ErrSubqueryRows after own writes
+17	reached: groups: scalar in UPDATE one group
+2	reached: groups: scalar in UPDATE one group after own writes
+
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+123	reached: names: GROUP BY a column before an alias
+6	reached: names: ORDER BY a position after *
+23	reached: names: ORDER BY a position of a column of *
+6	reached: names: ORDER BY an alias after *

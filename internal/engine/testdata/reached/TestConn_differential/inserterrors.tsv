@@ -1,0 +1,155 @@
+# What inserterrors of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+6902	2300	compared with SQLite
+298	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+515	171	reached: WHERE run by every path on a table with an index
+774	258	reached: changed both ways
+184	61	reached: changed both ways in a read-only transaction
+39	13	reached: commit of a transaction whose statement with RETURNING gave rows
+59	19	reached: commit of a transaction whose update or delete changed rows
+55	18	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+101	33	reached: create table if not exists did its work in a write transaction
+78	26	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+149	49	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+34	11	reached: drop table if exists attempt to write a readonly database in a read-only transaction
+48	16	reached: drop table if exists did its work in a write transaction
+36	12	reached: drop table if exists did nothing: no table of the name exists in a read-only transaction
+59	19	reached: drop table if exists did nothing: no table of the name exists in a write transaction
+250	83	reached: insert errors: NOT NULL constraint failed, of a text without an error
+48	16	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
+6	2	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong name in RETURNING
+224	74	reached: insert errors: UNIQUE constraint failed, of a text without an error
+16	5	reached: insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
+32	10	reached: insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
+72	24	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
+76	25	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong conflict target
+26	8	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
+78	26	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
+61	20	reached: insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
+516	172	reached: insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
+742	247	reached: insert errors: an insert without an error
+363	121	reached: insert errors: attempt to write a readonly database, of a text without an error
+48	16	reached: insert errors: follows a refusal: leave OR FAIL out beside DO UPDATE
+48	16	reached: insert errors: follows a refusal: leave OR IGNORE out beside DO UPDATE
+43	14	reached: insert errors: follows a refusal: leave OR IGNORE out for DO NOTHING without columns
+47	15	reached: insert errors: follows a refusal: leave OR REPLACE out
+42	14	reached: insert errors: follows a refusal: write INSERT for REPLACE
+99	33	reached: insert errors: has no column named, of a text with a name in VALUES
+520	173	reached: insert errors: has no column named, of a text with a wrong column in the list
+71	23	reached: insert errors: has no column named, of a text with a wrong conflict target
+22	7	reached: insert errors: has no column named, of a text with a wrong name in DO UPDATE
+58	19	reached: insert errors: has no column named, of a text with a wrong name in RETURNING
+67	22	reached: insert errors: has no column named, of a text with another number of values than columns
+51	17	reached: insert errors: has no column named, of a text with rows of other numbers of values
+409	136	reached: insert errors: no such column, of a text with a name in VALUES
+223	74	reached: insert errors: no such column, of a text with a wrong conflict target
+89	29	reached: insert errors: no such column, of a text with a wrong name in DO UPDATE
+198	66	reached: insert errors: no such column, of a text with a wrong name in RETURNING
+51	17	reached: insert errors: no such column, of a text with another number of values than columns
+63	21	reached: insert errors: no such column, of a text with rows of other numbers of values
+173	57	reached: insert errors: no such table, of a text with a name in VALUES
+441	147	reached: insert errors: no such table, of a text with a table that is not there
+143	47	reached: insert errors: no such table, of a text with a wrong column in the list
+118	39	reached: insert errors: no such table, of a text with a wrong conflict target
+43	14	reached: insert errors: no such table, of a text with a wrong name in DO UPDATE
+95	31	reached: insert errors: no such table, of a text with a wrong name in RETURNING
+100	33	reached: insert errors: no such table, of a text with another number of values than columns
+77	25	reached: insert errors: no such table, of a text with rows of other numbers of values
+208	69	reached: insert errors: no such table, of a text without an error
+68	22	reached: insert errors: refused: leave OR FAIL out beside DO UPDATE
+59	19	reached: insert errors: refused: leave OR IGNORE out beside DO UPDATE
+55	18	reached: insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
+59	19	reached: insert errors: refused: leave OR REPLACE out
+57	19	reached: insert errors: refused: write INSERT for REPLACE
+58	19	reached: insert errors: too many columns in result set, of a text with a first row of more than 2000 values
+7	2	reached: insert errors: too many columns in result set, of a text with a wrong column in the list
+9	3	reached: insert errors: too many columns in result set, of a text with a wrong conflict target
+58	19	reached: insert errors: too many columns in result set, of a text with another number of values than columns
+22	7	reached: insert errors: too many columns in result set, of a text with rows of other numbers of values
+27	9	reached: insert errors: values for, of a text with a wrong conflict target
+8	2	reached: insert errors: values for, of a text with a wrong name in DO UPDATE
+17	5	reached: insert errors: values for, of a text with a wrong name in RETURNING
+156	52	reached: insert errors: values for, of a text with another number of values than columns
+11	3	reached: insert errors: values were supplied, of a text with a wrong conflict target
+8	2	reached: insert errors: values were supplied, of a text with a wrong name in RETURNING
+57	19	reached: insert errors: values were supplied, of a text with another number of values than columns
+1	-	reached: insert that leaves out a column with a default of integer ok in a write transaction
+3	1	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+1	-	reached: insert with RETURNING through Query ok in a write transaction
+245	81	reached: read both ways
+68	22	reached: read both ways in a read-only transaction
+18	6	reached: roll back of a transaction whose statement with RETURNING gave rows
+29	9	reached: roll back of a transaction whose update or delete changed rows
+1	-	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+4	1	reached: rows: fails before its rows:  values for 
+11	3	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms
+2	-	reached: rows: fails before its rows: attempt to write a readonly database
+4	1	reached: rows: fails before its rows: has no column named
+3	1	reached: rows: fails before its rows: no such column
+13	4	reached: rows: fails before its rows: no such table
+1	-	reached: rows: fails before its rows: values were supplied
+1	-	reached: rows: insert in a read-only transaction:  values for 
+4	1	reached: rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
+2	-	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+4	1	reached: rows: insert in a read-only transaction: no such table
+6	2	reached: rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
+2	-	reached: rows: insert in a write transaction: NOT NULL constraint failed
+6	2	reached: rows: insert in a write transaction: no such table
+1	-	reached: rows: insert in a write transaction: ok
+1	-	reached: rows: insert with parameters
+2	-	reached: rows: insert: ok
+360	120	reached: select read by the access that the model chooses
+94	31	reached: select without ORDER BY whose rows came in the order of the key of its access
+91	30	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+19	6	reached: upsert do update on a conflict in a write transaction ok
+57	19	reached: upsert in a read-only transaction attempt to write a readonly database
+56	18	reached: upsert on a conflict ok
+179	59	reached: upsert without a conflict ok
+12	4	reached: values: NULL of an expression for a column with a default
+46	15	reached: values: NULL of an expression for a column without a default
+38	12	reached: values: a later row fails: NOT NULL constraint failed
+119	39	reached: values: a later row fails: UNIQUE constraint failed
+302	100	reached: values: a read-only transaction
+8	2	reached: values: a row that meets an earlier row of its statement
+158	52	reached: values: a row without an expression beside one with one
+552	184	reached: values: computed key
+573	191	reached: values: computed: +
+758	252	reached: values: computed: a parameter in an expression
+84	28	reached: values: computed: lower
+94	31	reached: values: computed: ||
+8	2	reached: values: do nothing of one row: NOT NULL constraint failed
+15	5	reached: values: do nothing of one row: ok
+14	4	reached: values: do nothing of several rows: NOT NULL constraint failed
+134	44	reached: values: do nothing of several rows: ok
+2	-	reached: values: do nothing with RETURNING of one row: NOT NULL constraint failed
+6	2	reached: values: do nothing with RETURNING of one row: ok
+9	3	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+12	4	reached: values: do nothing with RETURNING of several rows: ok
+3	1	reached: values: do update of one row: NOT NULL constraint failed
+13	4	reached: values: do update of one row: ok
+16	5	reached: values: do update of several rows: NOT NULL constraint failed
+33	11	reached: values: do update of several rows: ok
+5	1	reached: values: do update with RETURNING of one row: ok
+5	1	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
+11	3	reached: values: do update with RETURNING of several rows: ok
+6	2	reached: values: excluded.c of a computed value
+246	82	reached: values: insert in a write transaction: fails
+248	82	reached: values: insert in a write transaction: ok
+24	8	reached: values: insert of one row: NOT NULL constraint failed
+13	4	reached: values: insert of one row: UNIQUE constraint failed
+55	18	reached: values: insert of one row: ok
+104	34	reached: values: insert of several rows: NOT NULL constraint failed
+127	42	reached: values: insert of several rows: UNIQUE constraint failed
+131	43	reached: values: insert of several rows: ok
+10	3	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
+5	1	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+21	7	reached: values: insert with RETURNING of one row: ok
+45	15	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
+43	14	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+59	19	reached: values: insert with RETURNING of several rows: ok
+147	49	reached: values: names:  values for 
+505	168	reached: values: names: 1/1: all VALUES must have the same number of terms
+508	169	reached: values: names: has no column named
+747	249	reached: values: names: no such column
+855	285	reached: values: names: no such table
+155	51	reached: values: the first row fails: NOT NULL constraint failed
+79	26	reached: values: the first row fails: UNIQUE constraint failed

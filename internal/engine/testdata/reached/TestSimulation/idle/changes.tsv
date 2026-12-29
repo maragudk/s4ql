@@ -1,0 +1,52 @@
+# What idle/changes of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1	-	NULL values in the log
+168	56	SQLite's error
+12	4	close and open
+19	6	commits
+8	2	commits of more than one statement
+11	3	commits with a parameter
+34	11	committed writes
+2	-	crash, then a copy of the cache
+6	2	crash, then an empty cache
+54	18	failed: no lease
+40	13	failed: stopped
+118	39	failed: timeout
+7	2	fault: broken read
+5	1	fault: conflict
+2	-	fault: cut-off
+11	3	fault: lost request
+8	2	fault: lost response
+103	34	fault: no answer
+1	-	fault: outage
+40	13	fault: slow way
+2	-	fault: write applied after a crash
+6	2	fault: write applied after its caller gave up
+121	40	fault: write stuck in the network
+8	=	integrity checks after a crash
+8	=	integrity checks after the replay
+16	=	integrity checks at the end
+9	3	kept transactions ended for the lease
+3	1	pending
+8	2	query not read to its end
+17	5	read-only transactions
+8	2	refused for the type
+22	7	rows of several columns
+10	3	selects with WHERE in a transaction compared with SQLite
+4	1	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+10	3	selects with WHERE of their own compared with SQLite
+3	1	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+8	2	skipped
+228	76	statements in a transaction
+97	32	succeeded
+19	6	transactions committed
+9	3	transactions ended for the lease
+2	-	transactions not committed
+28	9	transactions rolled back
+1	-	transactions unknown
+1	-	unknown
+188	62	updates and deletes
+29	9	updates and deletes in a transaction whose count of changes is compared with SQLite
+1	-	updates and deletes of their own whose count of changes is compared with SQLite
+4	1	updates and deletes that change no row, compared with SQLite
+10	3	updates and deletes that succeeded and changed rows
+60	20	updates and deletes with SQLite's error

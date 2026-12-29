@@ -1,0 +1,26 @@
+# What the profile orderedsums must reach: see stmttest.Reached.
+
+# The order of a sum, of the profile orderedsums, and of the sums of every profile: a third of what they reach.
+25	reached: orderedsums: HAVING: ran
+13	reached: orderedsums: HAVING: refused
+54	reached: orderedsums: HAVING: rows
+3	reached: orderedsums: ORDER BY: 1/1: integer overflow
+8	reached: orderedsums: ORDER BY: refused
+71	reached: orderedsums: ORDER BY: rows
+2	reached: orderedsums: all rows of a body: 1/1: integer overflow
+62	reached: orderedsums: all rows of a body: rows
+53	reached: orderedsums: all rows of a join: rows
+3	reached: orderedsums: all rows: 1/1: integer overflow
+58	reached: orderedsums: all rows: rows
+2	reached: orderedsums: beside a window function: 1/1: integer overflow
+71	reached: orderedsums: beside a window function: rows
+1	reached: orderedsums: groups of a body: 1/1: integer overflow
+28	reached: orderedsums: groups of a body: rows
+2	reached: orderedsums: groups of a join: 1/1: integer overflow
+29	reached: orderedsums: groups of a join: rows
+2	reached: orderedsums: groups: 1/1: integer overflow
+2	reached: orderedsums: groups: refused
+70	reached: orderedsums: groups: rows
+2	reached: orderedsums: subquery: 1/1: integer overflow
+4	reached: orderedsums: subquery: refused
+61	reached: orderedsums: subquery: rows

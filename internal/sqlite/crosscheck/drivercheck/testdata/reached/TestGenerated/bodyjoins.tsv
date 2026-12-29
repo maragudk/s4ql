@@ -1,0 +1,203 @@
+# What bodyjoins of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+422	140	begin ok
+17	5	beside a write transaction: select ok with rows
+319	106	call begin
+19	6	call begin in a transaction
+8	2	call begin read-only in a transaction
+1672	557	call exec
+173	57	call exec with arguments
+614	204	call prepare, exec
+315	105	call prepare, exec several times
+36	12	call prepare, exec several times with arguments
+72	24	call prepare, exec with arguments
+746	248	call prepare, query
+137	45	call prepare, query with arguments
+1291	430	call query
+766	255	call query row
+141	47	call query row with arguments
+248	82	call query with arguments
+8221	2740	compared with SQLite
+12	4	createindex attempt to write a readonly database
+64	21	createindex no such table
+432	144	createindex ok
+311	103	createtable ok
+108	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+23	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+139	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+347	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+11	3	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+57	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+247	82	insert no such table
+1510	503	insert ok
+16	5	insert with a parameter no such table
+112	37	insert with a parameter ok
+70	23	other not supported
+87	29	reached: NULL argument into a column that takes NULL ok
+71	23	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+655	218	reached: NULL literal into a column that takes NULL ok
+26	8	reached: SET with argument nil ok, no row found
+12	4	reached: argument NULL as *[]uint8
+11	3	reached: argument NULL as *float64
+20	6	reached: argument NULL as *int64
+9	3	reached: argument NULL as *sql.NullString
+9	3	reached: argument NULL as *string
+11	3	reached: argument NULL as sql.NullFloat64
+8	2	reached: argument NULL as sql.NullInt64
+5	1	reached: argument NULL as sql.NullString
+10	3	reached: argument NULL as sql.Null[[]uint8]
+478	159	reached: argument int64
+11	3	reached: argument nil
+111	37	reached: argument string
+117	39	reached: bodyjoins: LIMIT on a join of a body
+109	36	reached: bodyjoins: body held with DISTINCT
+79	26	reached: bodyjoins: body held with DISTINCT on the right of a left join
+324	108	reached: bodyjoins: body held with GROUP BY
+184	61	reached: bodyjoins: body held with GROUP BY on the right of a left join
+94	31	reached: bodyjoins: body held with LIMIT
+76	25	reached: bodyjoins: body held with LIMIT on the right of a left join
+26	8	reached: bodyjoins: body held with a body in it
+20	6	reached: bodyjoins: body held with a body in it on the right of a left join
+55	18	reached: bodyjoins: body held with a compound
+46	15	reached: bodyjoins: body held with a compound on the right of a left join
+48	16	reached: bodyjoins: body held with a value
+41	13	reached: bodyjoins: body held with a value on the right of a left join
+141	47	reached: bodyjoins: body held with a window function
+104	34	reached: bodyjoins: body held with a window function on the right of a left join
+102	34	reached: bodyjoins: body held with an aggregate
+49	16	reached: bodyjoins: body held with an aggregate on the right of a left join
+25	8	reached: bodyjoins: body held with no table
+13	4	reached: bodyjoins: body held with no table on the right of a left join
+148	49	reached: bodyjoins: body merged
+36	12	reached: bodyjoins: body merged on the right of a left join
+318	106	reached: bodyjoins: body merged with a condition
+114	38	reached: bodyjoins: body merged with a condition on the right of a left join
+126	42	reached: bodyjoins: body read more than once
+27	9	reached: bodyjoins: body read more than once with rows
+43	14	reached: bodyjoins: body streamed with DISTINCT
+136	45	reached: bodyjoins: body streamed with GROUP BY
+45	15	reached: bodyjoins: body streamed with LIMIT
+24	8	reached: bodyjoins: body streamed with a body in it
+59	19	reached: bodyjoins: body streamed with a compound
+24	8	reached: bodyjoins: body streamed with a value
+62	20	reached: bodyjoins: body streamed with a window function
+61	20	reached: bodyjoins: body streamed with an aggregate
+8	2	reached: bodyjoins: body streamed with no table
+527	175	reached: bodyjoins: compared with SQLite's rows alone
+21	7	reached: bodyjoins: error of a body that the join does not compute
+19	6	reached: bodyjoins: error of a held body
+8	2	reached: bodyjoins: error of the join of a body
+482	160	reached: bodyjoins: first row of a join of a body
+40	13	reached: bodyjoins: follows a refusal: join a body by a constant
+31	10	reached: bodyjoins: follows a refusal: name the subquery and join it by a constant
+33	11	reached: bodyjoins: follows a refusal: order by the groups of the body too
+31	10	reached: bodyjoins: follows a refusal: show the key of the body and order by it
+26	8	reached: bodyjoins: follows a refusal: swap the tables of a RIGHT join
+40	13	reached: bodyjoins: follows a refusal: write a body of one row last, with ON
+315	105	reached: bodyjoins: groups of a join of a body
+65	21	reached: bodyjoins: held body of one row without a condition that finds it
+136	45	reached: bodyjoins: held rows that several columns find
+263	87	reached: bodyjoins: join of a body in delivered order
+576	192	reached: bodyjoins: join of a body in sorted order
+181	60	reached: bodyjoins: join of a body that reads nothing
+506	168	reached: bodyjoins: join of three items or more
+130	43	reached: bodyjoins: numbered rows joined to a table
+75	25	reached: bodyjoins: refused by the rules: LIMIT
+116	38	reached: bodyjoins: refused by the rules: join without a lookup
+81	27	reached: bodyjoins: refused by the rules: left join without a lookup
+727	242	reached: bodyjoins: rows of a join with a body that is held
+300	100	reached: bodyjoins: rows of a join with a body that is merged
+205	68	reached: bodyjoins: rows of a join with a body that is streamed
+322	107	reached: bodyjoins: unmatched rows of a left join of a body that is held
+68	22	reached: bodyjoins: unmatched rows of a left join of a body that is merged
+75	25	reached: bodyjoins: unmatched rows of a left join of a table after a body
+11	3	reached: create index if not exists attempt to write a readonly database
+351	117	reached: create index if not exists did its work
+50	16	reached: create index if not exists no such table
+1	-	reached: create table if not exists attempt to write a readonly database
+264	88	reached: create table if not exists did its work
+30	10	reached: delete WHERE that reads a get of one key ok, rows changed
+3	1	reached: delete with WHERE attempt to write a readonly database
+47	15	reached: delete with WHERE ok, no row found
+30	10	reached: delete with WHERE ok, rows changed
+214	71	reached: insert into INT attempt to write a readonly database
+1622	540	reached: insert into INT ok
+214	71	reached: insert without a list attempt to write a readonly database
+1622	540	reached: insert without a list ok
+494	164	reached: listed: SQLite's error when it prepares the text
+344	114	reached: listed: in a read-only transaction
+629	209	reached: listed: in a write transaction
+5250	1750	reached: literal integer
+678	226	reached: literal null
+1272	424	reached: literal text
+16	5	reached: several statements through prepare, exec not supported
+4	1	reached: several statements through prepare, exec several times not supported
+18	6	reached: several statements: 5 statements failed
+123	41	reached: several statements: 5 statements ok
+418	139	reached: several statements: createindex that ran
+281	93	reached: several statements: createtable that ran
+18	6	reached: several statements: failed
+18	6	reached: several statements: failed after a statement ran: attempt to write a readonly database
+1387	462	reached: several statements: insert that ran
+123	41	reached: several statements: ok
+141	47	reached: several statements: statements that depend on each other first
+157	52	reached: table read back after an update or a delete
+38	12	reached: update WHERE that reads a get of one key ok, rows changed
+14	4	reached: update with WHERE attempt to write a readonly database
+60	20	reached: update with WHERE ok, no row found
+38	12	reached: update with WHERE ok, rows changed
+44	14	reached: upsert do nothing on a conflict ok
+1268	422	reached: upsert do nothing without a conflict ok
+168	56	reached: upsert in a read-only transaction attempt to write a readonly database
+310	103	reached: upsert prepared and run again ok
+138	46	read-only transaction begin ok
+43	14	read-only transaction commit ok on a pinned connection
+57	19	read-only transaction commit ok through the pool
+18	6	read-only transaction rollback ok on a pinned connection
+20	6	read-only transaction rollback ok through the pool
+34	11	read-only transaction: call prepare outside, exec in the transaction
+31	10	read-only transaction: call prepare outside, query in the transaction
+3	1	read-only transaction: call prepare, exec several times with arguments
+1	-	read-only transaction: createtable attempt to write a readonly database
+195	65	read-only transaction: insert attempt to write a readonly database
+22	7	read-only transaction: insert no such table
+19	6	read-only transaction: insert with a parameter attempt to write a readonly database
+1	-	read-only transaction: insert with a parameter while rows are open
+18	6	read-only transaction: reached: several statements: failed
+76	25	read-only transaction: rows left open
+99	33	read-only transaction: select ok with rows
+188	62	select no rows
+382	127	select no such table
+1849	616	select ok
+911	303	select ok with rows
+284	94	write transaction begin ok
+16	5	write transaction commit ok after a create table
+73	24	write transaction commit ok after a failed call
+59	19	write transaction commit ok after an insert
+85	28	write transaction commit ok on a pinned connection
+101	33	write transaction commit ok through the pool
+24	8	write transaction commit ok while rows are open
+14	4	write transaction rollback ok after a create table
+44	14	write transaction rollback ok after a failed call
+39	13	write transaction rollback ok after an insert
+49	16	write transaction rollback ok on a pinned connection
+49	16	write transaction rollback ok through the pool
+13	4	write transaction rollback ok while rows are open
+35	11	write transaction: call exec with arguments
+10	3	write transaction: call prepare outside, exec in the transaction with arguments
+25	8	write transaction: call prepare outside, query in the transaction with arguments
+6	2	write transaction: call prepare, exec several times with arguments
+17	5	write transaction: call prepare, exec with arguments
+15	5	write transaction: call prepare, query with arguments
+37	12	write transaction: call query beside the transaction
+7	2	write transaction: call query row with arguments
+12	4	write transaction: call query with arguments
+386	128	write transaction: call query, rows left open
+10	3	write transaction: createtable ok
+83	27	write transaction: insert no such table
+391	130	write transaction: insert ok
+27	9	write transaction: insert with a parameter ok
+23	7	write transaction: reached: several statements: ok
+137	45	write transaction: rows left open
+71	23	write transaction: select ok with rows after a write of the transaction
+68	22	write transaction: select while rows are open

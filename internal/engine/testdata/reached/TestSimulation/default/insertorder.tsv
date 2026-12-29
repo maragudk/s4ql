@@ -1,0 +1,114 @@
+# What default/insertorder of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1345	448	SQLite's error
+11	3	adding: not supported where the order of a sum of reals is open
+48	16	close and open
+480	160	commits
+90	30	commits of more than one statement
+992	330	committed writes
+28	9	crash, then a copy of the cache
+12	4	crash, then an empty cache
+3	1	crash, then an empty cache, of a log with an index
+6	2	create index: 1/1: no such table: …
+1	-	create index: 8/8: attempt to write a readonly database
+16	5	create index: ok
+145	48	failed: no lease
+10	3	failed: stopped
+40	13	failed: timeout
+33	11	fault: broken read
+20	6	fault: conflict
+18	6	fault: cut-off
+79	26	fault: lost request
+68	22	fault: lost response
+49	16	fault: no answer
+7	2	fault: outage
+152	50	fault: slow way
+5	1	fault: write applied after a crash
+16	5	fault: write applied after its caller gave up
+36	12	fault: write stuck in the network
+9	3	insertorder: body of a compound: rows
+19	6	insertorder: body with DISTINCT: rows
+13	4	insertorder: body with GROUP BY: ran
+44	14	insertorder: body with GROUP BY: rows
+17	5	insertorder: body with a row_number: ran
+35	11	insertorder: body with a row_number: rows
+18	6	insertorder: insert of a UNION ALL: ran
+8	2	insertorder: insert of a UNION ALL: refused
+15	5	insertorder: insert of a UNION and a UNION ALL: refused
+15	5	insertorder: insert of a UNION, ordered: 8/8: attempt to write a readonly database
+38	12	insertorder: insert of a UNION, ordered: ran
+19	6	insertorder: insert of a UNION, ordered: rows
+30	10	insertorder: insert of a UNION: ran
+13	4	insertorder: insert of a table, ordered: 8/8: attempt to write a readonly database
+50	16	insertorder: insert of a table, ordered: ran
+15	5	insertorder: insert of a table, ordered: refused
+20	6	insertorder: insert of a table, ordered: rows
+16	5	insertorder: insert of a table: 8/8: attempt to write a readonly database
+25	8	insertorder: insert of a table: ran
+73	24	insertorder: insert of a table: refused
+9	3	insertorder: insert of a table: rows
+341	113	insertorder: read: ran
+196	65	insertorder: read: rows
+40	=	integrity checks after a crash
+40	=	integrity checks after the replay
+80	=	integrity checks at the end
+37	12	pending
+245	81	query not read to its end
+137	45	read-only transactions
+166	55	refused for the type
+10	3	replays of a log with an index
+636	212	rows of several columns
+13	4	rows: do nothing that writes some of its rows
+103	34	rows: do nothing: ok
+28	9	rows: fails before its rows: attempt to write a readonly database
+44	14	rows: fails before its rows: no such table
+28	9	rows: insert in a read-only transaction: attempt to write a readonly database
+11	3	rows: insert in a read-only transaction: no such table
+18	6	rows: insert in a write transaction: no such table
+56	18	rows: insert in a write transaction: ok
+1	-	selects read by an index
+110	36	selects with ORDER BY that gave rows
+190	63	selects with ORDER BY with SQLite's error
+166	55	skipped
+2125	708	statements in a transaction
+163	54	statements of IF NOT EXISTS or IF EXISTS that did nothing
+168	56	statements of IF NOT EXISTS or IF EXISTS that did their work
+23	7	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+100	33	statements that do nothing in a transaction, compared with SQLite
+63	21	statements that do nothing, compared with SQLite
+412	137	statements with RETURNING
+35	11	statements with RETURNING of their own that gave rows
+3	1	statements with RETURNING of their own through Query that failed in their write transaction
+1	-	statements with RETURNING of their own through Query whose outcome is unknown
+24	8	statements with RETURNING that gave rows in a transaction
+11	3	statements with RETURNING that gave rows in a transaction that was rolled back
+220	73	statements with RETURNING with SQLite's error
+72	24	statements with arithmetic
+30	10	statements with arithmetic with SQLite's error
+2131	710	succeeded
+368	122	transactions committed
+15	5	transactions not committed
+127	42	transactions rolled back
+5	1	transactions unknown
+19	6	unknown
+994	331	updates and deletes
+334	111	updates and deletes in a transaction whose count of changes is compared with SQLite
+93	31	updates and deletes of their own whose count of changes is compared with SQLite
+156	52	updates and deletes that change no row, compared with SQLite
+239	79	updates and deletes that succeeded and changed rows
+364	121	updates and deletes with SQLite's error
+13	4	updates with arithmetic that changed rows in a transaction
+9	3	updates with arithmetic that changed rows of their own
+22	7	updates with arithmetic that succeeded in a transaction
+19	6	updates with arithmetic that succeeded of their own
+1214	404	upserts
+110	36	upserts in a transaction whose count of changes is compared with SQLite
+77	25	upserts of their own in the log, checked by the rules
+75	25	upserts of their own whose count of changes is compared with SQLite
+111	37	upserts refused by s4ql's rules
+20	6	upserts that change no row, compared with SQLite
+228	76	upserts with DO NOTHING that succeeded and changed a row
+59	19	upserts with DO NOTHING that succeeded and changed no row
+122	40	upserts with DO UPDATE that succeeded and changed a row
+31	10	upserts with DO UPDATE that succeeded and changed no row
+582	194	upserts with SQLite's error
+18	6	writes with arithmetic in the log
