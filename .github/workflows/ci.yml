@@ -36,15 +36,22 @@ env:
 jobs:
   # Decides what the change touches, so that the other jobs run only where it needs them: with code,
   # every job runs; with documents only, none; with the site and documents only, the jobs site and
-  # bombadil alone.
-  # The rule is an allowlist of paths that are not code, in .github/scripts/changes.sh, and when the
-  # decision cannot be made, such as for a forced push, everything runs. The other jobs skip only on
-  # an output of exactly 'false', and run with !cancelled() even when this job fails, so that a
-  # failure here runs everything rather than nothing. The whole history is fetched, so that the base
-  # of a pull request and the commit before a push are in the checkout.
+  # bombadil alone. The rule is an allowlist of paths that are not code, in .github/scripts/changes.sh.
+  # No job runs either for a push to main that merges a pull request whose head has the same tree, if
+  # every check on that head passed: that tree is tested. The rule is in .github/scripts/tested.sh.
+  # When a decision cannot be made, such as for a forced push, everything runs. The summary of the
+  # run says what was decided and why. The other jobs skip only on an output of exactly 'false', and
+  # run with !cancelled() even when this job fails, so that a failure here runs everything rather
+  # than nothing. The whole history is fetched, so that the base of a pull request and the commit
+  # before a push are in the checkout.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      statuses: read
     outputs:
       code: ${{ steps.decide.outputs.code }}
       site: ${{ steps.decide.outputs.site }}
@@ -55,14 +62,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # The two commands of make test-changes: the rule of this job, and that of the nightly's planted
-      # bugs, which uses it. The job has no Go set up, and make would run go env when it reads
-      # the Makefile, which may download the toolchain that go.mod names.
-      - name: Test the rule
-        run: sh .github/scripts/changes_test.sh
-
-      - name: Test the rule of the nightly's planted bugs
-        run: sh .github/scripts/planted-bugs_test.sh
+      # What make test-changes runs: the tests of the rules of this job, and of the scripts of the
+      # workflows Nightly and Premerge. The job has no Go set up, and make would run go env when it
+      # reads the Makefile, which may download the toolchain that go.mod names.
+      - name: Test the rules
+        run: for test in .github/scripts/*_test.sh; do sh "$test" || exit 1; done
 
       # A pull request is compared with its base, and a push with the commit before it, which takes
       # in all the commits of the push.
@@ -74,10 +78,13 @@ jobs:
           BEFORE: ${{ github.event.before }}
           FORCED: ${{ github.event.forced }}
           HEAD: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sh .github/scripts/changes.sh event >"$RUNNER_TEMP/changes"
+          sh .github/scripts/tested.sh >"$RUNNER_TEMP/changes"
           cat "$RUNNER_TEMP/changes"
           cat "$RUNNER_TEMP/changes" >>"$GITHUB_OUTPUT"
+          sed -n 's/^summary=//p' "$RUNNER_TEMP/changes" >>"$GITHUB_STEP_SUMMARY"
 
   # golangci-lint over the library, as the reusable lint workflow of maragudk/workflows does, which
   # this job was before, inline so that it has a timeout and a build cache. As there, it does not run
