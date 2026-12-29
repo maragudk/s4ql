@@ -3,3 +3,5 @@
 /.playwright-cli/
 /.impeccable/reference/
 /site/simulator/engine/
+/bench/**/*.pprof
+/bench/**/*.trace

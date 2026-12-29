@@ -39,10 +39,14 @@ type Options struct {
 	// Dir for the databases of the run, on the disk that is measured. The run makes a directory in it
 	// and deletes it. The default is the system's directory for temporary files.
 	Dir string
-	// Label the goroutine that runs an operation, for a CPU profile of the run, with the engine and the
-	// operation: "engine" is "s4ql" or "SQLite", and "operation" is "<workload>/<operation>". The labels
-	// add a little to the times.
+	// Label the goroutine that runs an operation in a repetition, for a CPU profile of the run, with the
+	// engine and the operation: "engine" is "s4ql" or "SQLite", and "operation" is
+	// "<workload>/<operation>". The pass that counts has no labels, since what it records is no work of
+	// an operation. The labels add a little to the times.
 	Label bool
+	// Observe each operation of a repetition, named as by Label: it is called before the operation, and
+	// what it gives after it, both outside its time. The default is none.
+	Observe func(engine, operation string) (done func())
 	// Clock that the times come from, monotonic. The default is the real one.
 	Clock func() time.Duration
 	// Progress of the run, a line for each step, which never names a time. The default is none.
@@ -298,6 +302,9 @@ type pass struct {
 	counts []Counts
 }
 
+// counted says that the pass counts, and does not measure.
+func (p pass) counted() bool { return p.counts != nil }
+
 // run the stream once on both engines, comparing every answer, and at the end the tables and what
 // the generator checks. With count, it counts, and otherwise it measures. number is that of the
 // repetition, from 0.
@@ -372,11 +379,15 @@ func (x *passes) runS4QL(ctx context.Context, s *session, p pass, start, end int
 		var cost spent
 		// Neither driver has to watch a context that cannot end.
 		opCtx := withSpent(context.WithoutCancel(ctx), &cost)
-		opCtx = x.labelled(opCtx, s, i)
+		done := func() {}
+		if !p.counted() {
+			opCtx, done = x.observed(opCtx, s, i)
+		}
 		prepared, calls := sqlite.Prepared(), runtime.NumCgoCall()
 		before := x.o.Clock()
 		err := x.stream[i].task(opCtx, s)
 		p.s4ql[i] = x.o.Clock() - before
+		done()
 		if err != nil {
 			return x.failed(i, err)
 		}
@@ -399,10 +410,14 @@ func (x *passes) runSQLite(ctx context.Context, s *session, p pass, start, end i
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		opCtx := x.labelled(opCtx, s, i)
+		opCtx, done := opCtx, func() {}
+		if !p.counted() {
+			opCtx, done = x.observed(opCtx, s, i)
+		}
 		before := x.o.Clock()
 		err := x.stream[i].task(opCtx, s)
 		p.sqlite[i] = x.o.Clock() - before
+		done()
 		if err != nil {
 			return x.failed(i, err)
 		}
@@ -418,15 +433,21 @@ func (x *passes) unlabel(ctx context.Context) {
 	}
 }
 
-// labelled gives ctx with the labels of operation i on the session, and sets them on the goroutine, with
-// [Options.Label], and otherwise ctx.
-func (x *passes) labelled(ctx context.Context, s *session, i int) context.Context {
-	if !x.o.Label {
-		return ctx
+// observed gives ctx with the labels of operation i on the session, and sets them on the goroutine, with
+// [Options.Label], and otherwise ctx. It calls [Options.Observe], and gives what that gave.
+func (x *passes) observed(ctx context.Context, s *session, i int) (context.Context, func()) {
+	if !x.o.Label && x.o.Observe == nil {
+		return ctx, func() {}
 	}
-	ctx = pprof.WithLabels(ctx, pprof.Labels("engine", s.name, "operation", x.plan.workload.name+"/"+x.plan.operations[x.stream[i].operation].name))
-	pprof.SetGoroutineLabels(ctx)
-	return ctx
+	name := x.plan.workload.name + "/" + x.plan.operations[x.stream[i].operation].name
+	if x.o.Label {
+		ctx = pprof.WithLabels(ctx, pprof.Labels("engine", s.name, "operation", name))
+		pprof.SetGoroutineLabels(ctx)
+	}
+	if x.o.Observe == nil {
+		return ctx, func() {}
+	}
+	return ctx, x.o.Observe(s.name, name)
 }
 
 func (x *passes) failed(i int, err error) error {

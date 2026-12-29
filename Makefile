@@ -17,6 +17,18 @@ BENCHFLAGS ?= -scale medium
 bench:
 	cd $(BENCH) && go run ./cmd/bench run $(BENCHFLAGS)
 
+# bench-profile runs the workloads PROFILEWORKLOADS, or all, of the suite in BENCH at PROFILESCALE under
+# Go's profilers in a Linux container, one after another, and writes the profiles and a summary of each
+# workload into PROFILEOUT. PROFILEFLAGS go to the command, such as PROFILEFLAGS='-repetitions 3'. See
+# the section "Profiles" of bench/README.md.
+PROFILESCALE ?= medium
+PROFILEWORKLOADS ?=
+PROFILEFLAGS ?=
+PROFILEOUT ?= $(or $(TMPDIR),/tmp)/s4ql-profile
+.PHONY: bench-profile
+bench-profile:
+	PROFILEOUT='$(PROFILEOUT)' sh $(BENCH)/profile.sh -scale $(PROFILESCALE) -workloads '$(PROFILEWORKLOADS)' $(PROFILEFLAGS)
+
 .PHONY: cover
 cover:
 	go tool cover -html cover.out
