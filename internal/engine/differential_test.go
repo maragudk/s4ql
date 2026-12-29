@@ -6371,7 +6371,9 @@ func TestDifferential_plantedBugs(t *testing.T) {
 		// LIMIT ties no two rows. The other bugs of slice 13 are found by that failure too: on
 		// 2026-11-30, after the order under a LIMIT was made total, turnMixed by 12 of 30, 1 of them by
 		// its own, limitFirst by 6 of 12, all by its own, ascendLast by 4 of 9, 2 by its own, and
-		// skipGap by 13 of 30, 2 by its own, the same in each of three runs.
+		// skipGap by 13 of 30, 2 by its own, the same in each of three runs. Since 2026-12-29, when the
+		// rows of every select are compared in their order, 14 of 30, 5 by its own, 5 of 9, all by its own,
+		// and 13 of 30, 2 by its own.
 		// A bug that changes the choice of an access is found by [pair.checkAccess] too, where the rows
 		// that it gives are SQLite's, and a bug of the sort by the path that [pair.everyPath] forces;
 		// for lastIndexWins, which changes nothing but the choice, its own is that of
@@ -6383,10 +6385,10 @@ func TestDifferential_plantedBugs(t *testing.T) {
 	}{
 		{"pinByPlace", stmttest.Indexes, 7, nil, 0},
 		{"unturnedBound", stmttest.ValueFirst, 5, nil, 0},
-		{"turnMixed", stmttest.Order, 1, []string{"where SQLite has the rows", "and the model chooses", "the select gives the rows", "the engine gives the rows [\""}, 0},
+		{"turnMixed", stmttest.Order, 1, []string{"the engine gives the rows [\"", "where SQLite has the rows", "and the model chooses", "the select gives the rows"}, 0},
 		{"limitFirst", stmttest.Order, 2, []string{"the engine gives the rows [\"", "where SQLite has the rows", "the select gives the rows"}, 12},
-		{"ascendLast", stmttest.Order, 1, []string{"where SQLite has the rows", "the engine gives the rows [\""}, 9},
-		{"skipGap", stmttest.Order, 1, []string{"where SQLite has the rows", "and the model chooses", "the select gives the rows", "the engine gives the rows [\""}, 0},
+		{"ascendLast", stmttest.Order, 1, []string{"the engine gives the rows [\"", "where SQLite has the rows"}, 9},
+		{"skipGap", stmttest.Order, 1, []string{"the engine gives the rows [\"", "where SQLite has the rows", "and the model chooses", "the select gives the rows"}, 0},
 		{"lastIndexWins", stmttest.Order, 2, []string{"and the model chooses"}, 12},
 		{"oldValues", stmttest.Returning, 7, []string{"\nand SQLite\n"}, 0},
 		{"deleteNone", stmttest.Returning, 5, []string{"\nand SQLite\n"}, 0},
