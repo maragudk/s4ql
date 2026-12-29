@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"maragu.dev/s4ql/internal/testshard"
@@ -52,7 +53,7 @@ func SaveRuns[M ~map[string]int](t testing.TB, shard testshard.Shard, share []*P
 		t.Fatal(err)
 	}
 	i, n := shard.Numbers()
-	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%v-%v-of-%v.json", t.Name(), i, n)), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%v-%v-of-%v.json", fileName(t.Name()), i, n)), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -73,8 +74,11 @@ func MergedRuns(t testing.TB) (map[string]map[string]int, bool) {
 	return runs, true
 }
 
+// fileName is the name of a test without the slashes of a subtest.
+func fileName(test string) string { return strings.ReplaceAll(test, "/", "_") }
+
 func mergeRuns(dir, test string) (map[string]map[string]int, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, test+"-*-of-*.json"))
+	paths, err := filepath.Glob(filepath.Join(dir, fileName(test)+"-*-of-*.json"))
 	if err != nil {
 		return nil, err
 	}

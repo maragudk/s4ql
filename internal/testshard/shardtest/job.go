@@ -84,6 +84,8 @@ type part struct {
 // together run every test but those of skip once, and those of split and seeded once in each shard.
 // It gives the tests that the shard runs whole, too.
 func (j job) parts(shard testshard.Shard, names []string, costs testshard.Costs) (parts []part, whole []string, err error) {
+	// A package and its external tests may both have a test of a name, and -run runs both.
+	names = slices.Compact(slices.Sorted(slices.Values(names)))
 	shared := slices.Concat(j.split, j.seeded)
 	named := slices.Concat(shared, j.skip)
 	for i, name := range named {
@@ -95,7 +97,7 @@ func (j job) parts(shard testshard.Shard, names []string, costs testshard.Costs)
 		}
 	}
 	parts = []part{{what: "a share of " + strings.Join(shared, ", "), run: pattern(shared), shard: shard.String()}}
-	others := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return slices.Contains(named, name) })
+	others := slices.DeleteFunc(names, func(name string) bool { return slices.Contains(named, name) })
 	for i, holds := range shard.HoldsByCost(costs, j.kind, others) {
 		if holds {
 			whole = append(whole, others[i])
@@ -332,6 +334,8 @@ type timed struct {
 	// whole is the time of the test itself, and parts the sum of those of its seeds or sequences, of which
 	// each ran on a core of its own.
 	whole, parts float64
+	// group reports whether the subtest is a group of sequences, whose times are those of its sequences.
+	group bool
 }
 
 func (t *timed) seconds() float64 { return cmp.Or(t.parts, t.whole) }
@@ -343,6 +347,15 @@ func (t times) add(name string, seconds float64) {
 	parts := strings.Split(name, "/")
 	n := len(parts)
 	part := false
+	timedOf := func(name string) *timed {
+		if t[name] == nil {
+			t[name] = &timed{}
+		}
+		return t[name]
+	}
+	if n >= 2 && slices.Contains(parts[1:], "sequences") {
+		timedOf(parts[0] + "/" + parts[1]).group = true
+	}
 	switch {
 	case n >= 3 && parts[n-2] == "sequences":
 		if i := strings.LastIndex(parts[n-1], "-"); i > 0 {
@@ -353,13 +366,10 @@ func (t times) add(name string, seconds float64) {
 	case n > 2:
 		return
 	}
-	if t[name] == nil {
-		t[name] = &timed{}
-	}
 	if part {
-		t[name].parts += seconds
+		timedOf(name).parts += seconds
 	} else {
-		t[name].whole += seconds
+		timedOf(name).whole += seconds
 	}
 }
 
@@ -375,11 +385,7 @@ func (t times) long(split []string) []testTime {
 	var all []testTime
 	for name, of := range t {
 		test, _, sub := strings.Cut(name, "/")
-		switch splits := slices.Contains(split, test); {
-		case sub && !splits, !sub && splits, !sub && of.seconds() < 1:
-			continue
-		case sub && of.parts == 0 && (strings.HasSuffix(name, "/sequences") || hasRuns(t, test)):
-			// A group of sequences, whose times are those of its sequences.
+		if splits := slices.Contains(split, test); sub != splits || !sub && of.seconds() < 1 || of.group {
 			continue
 		}
 		all = append(all, testTime{name, of.seconds()})
@@ -388,14 +394,4 @@ func (t times) long(split []string) []testTime {
 		return cmp.Or(cmp.Compare(b.seconds, a.seconds), cmp.Compare(a.name, b.name))
 	})
 	return all
-}
-
-// hasRuns reports whether subtests of the test have parts, so that one without parts is a group of them.
-func hasRuns(t times, test string) bool {
-	for name, of := range t {
-		if of.parts > 0 && strings.HasPrefix(name, test+"/") {
-			return true
-		}
-	}
-	return false
 }

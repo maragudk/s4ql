@@ -150,7 +150,7 @@ jobs:
   # the seeds and counts how many find it, where CI stops at the fourth of at most 200, and its
   # control and its run without the bug run all the seeds too, where CI runs 10. Without the race
   # detector and the sanitizer, which slow the simulation down and change nothing in its trace, in
-  # shards by internal/testshard. The job planted-bugs decides whether it runs.
+  # shards by internal/testshard, from what each bug took. The job planted-bugs decides whether it runs.
   simulation-core:
     needs: planted-bugs
     if: ${{ !cancelled() && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
@@ -196,11 +196,10 @@ jobs:
 
   # TestSimulation_plantedBugs of the engine with S4QL_ENGINE_SIM_SEEDS, under which each planted bug
   # runs all the seeds, where CI stops at the second of at most 100 that finds it by its own
-  # violation. A shard has all bugs of a profile and workload, or a part of them where there are many,
-  # and its control runs their seeds once without a bug, for all of them. With 28 shards, half of them
-  # took under 51 minutes on 2026-12-28, but one passed the 150-minute timeout: its bugs take 1.5 times
-  # as long as those of another shard, on a runner of half the speed. A shard more costs less than a
-  # runner-minute. See docs/todo/ci.md.
+  # violation. A shard has all bugs of a profile and workload, or a part of them where they take long,
+  # and its control runs their seeds once without a bug, for all of them. The shards are made from what
+  # each bug took, and the seeds of a bug run on every core, so a shard should take about 40 minutes. A
+  # shard more costs less than a runner-minute. See docs/todo/ci.md.
   # The job planted-bugs decides whether it runs.
   simulation-engine:
     needs: planted-bugs

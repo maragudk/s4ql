@@ -19,8 +19,7 @@
 #	                                          differential, defaults, transactions, simulation, and driver
 #
 # SEEDS, if set, is another number of seeds for the planted bugs and for simulation-core. bugs-engine passes
-# S4QL_BUG_PROFILES and S4QL_BUG_SHARE on, by which Premerge runs the bugs of some profiles, in smaller
-# shares: see TestSimulation_plantedBugs.
+# S4QL_BUG_PROFILES on, by which Premerge runs the bugs of some profiles: see TestSimulation_plantedBugs.
 #
 # A recount fails if it changes a file: the files are then not those of the tree, as after a change of the
 # generator, or after a merge of two of them that git took for no conflict. The new files stay in place.
@@ -116,7 +115,7 @@ unset S4QL_TEST_SHARD
 parts=
 if [ -n "$shard" ]; then
 	export S4QL_TEST_SHARD="$shard"
-	parts="S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }${S4QL_BUG_SHARE:+S4QL_BUG_SHARE=$S4QL_BUG_SHARE }"
+	parts="S4QL_TEST_SHARD=$shard ${S4QL_BUG_PROFILES:+S4QL_BUG_PROFILES=$S4QL_BUG_PROFILES }"
 fi
 late=^TestSimulation\$/with_writes_that_land_long_after
 # simulate runs TestSimulation of the core with the options that choose its workloads.

@@ -4,8 +4,8 @@
 #
 #	profiles=...: the profiles of stmttest.Profiles whose planted bugs of the engine run, joined by commas,
 #	or all, or none.
-#	share=...: the most bugs of a share of a shard, S4QL_BUG_SHARE of TestSimulation_plantedBugs.
-#	engine=[1,2,...]: the shards of the planted bugs of the engine, and [] for none.
+#	engine=[1,2,...]: the shards of the planted bugs of the engine, and [] for none. Their number follows from what
+#	the bugs took, in the column night of testdata/costs.tsv, so that each shard ends in about the same time.
 #	core=[1,2,...]: the shards of the planted bugs of the core, and [] for none.
 #	summary=...: the decision and its reasons, in Markdown.
 #
@@ -317,38 +317,46 @@ none) ;;
 	;;
 esac
 
-# The shares of the bugs of a profile and workload, as nightShares of the test gives them out: with at most the given
-# number of bugs in each. A shard for each share is the most that there can be, as one without a bug fails. The test
-# also splits the bugs of a workload whose controls differ, as those of forward do, and then a shard has two shares.
-shares() {
-	cut -f 1 "$tmp/chosen" | sort -u >"$tmp/names"
-	awk -F '\t' -v most="$1" '
-		FILENAME == ARGV[1] { chosen[$1] = 1; next }
-		FILENAME == ARGV[2] { name[$1] = $2; next }
-		name[$1] in chosen { n[$1 "/" $3]++ }
-		END { for (cell in n) total += int((n[cell] + most - 1) / most); print total + 0 }' "$tmp/names" "$tmp/definitions" "$tmp/entries"
+# shards prints the number of shards for the planted bugs in $tmp/run, a line for each with its workload and profile, a tab,
+# and its name, by what each took in the night by the file of costs $1. A bug, or a control, runs its seeds on the four
+# cores of a runner, beside those of the others. So a shard with bugs of 2,700 s ends in about 12 minutes, and on a slow
+# runner in under 20. Each workload and profile has a control, which counts as the mean of its bugs; those of
+# the core, with no workload here, have theirs in their own time. A bug without a number counts as 600 s. There are no more shards than bugs, as one without a bug fails. See docs/todo/ci.md.
+shards() {
+	at "$head" "$1" | awk -F '\t' '
+		FILENAME == ARGV[1] {
+			if ($1 == "name") { for (i = 1; i <= NF; i++) if ($i == "night") night = i }
+			else if (sub(/^TestSimulation_plantedBugs\//, "", $1) && $night != "-") took[$1] = $night
+			next
+		}
+		{ seconds = $2 in took ? took[$2] : 600; bugs++; n[$1]++; sum[$1] += seconds }
+		END {
+			for (cell in n) total += sum[cell] + (cell != "" ? sum[cell] / n[cell] : 0)
+			shards = int(total / 2700); if (shards < total / 2700) shards++
+			print (shards < bugs ? shards : bugs) + 0
+		}' - "$tmp/run"
 }
 
 # matrix prints the numbers from 1 to $1 as a list in JSON.
 matrix() { awk -v n="$1" 'BEGIN { printf "["; for (i = 1; i <= n; i++) printf "%s%d", (i > 1 ? "," : ""), i; print "]" }'; }
 
-# A bug, and the control of a share, runs its 1,000 seeds on one core, in 4 to 20 minutes, and a runner has four. So a share
-# of 3 bugs ends with its slowest one. Past the 60 jobs that the account runs at once, more jobs end no sooner and cost more, so a share
-# then has 7, and there are at most 100 shards. See docs/todo/ci.md.
-share=3
-shards=$(shares $share)
-if [ "$shards" -gt 60 ]; then
-	share=7
-	shards=$(shares $share)
-	[ "$shards" -le 100 ] || shards=100
-fi
+cut -f 1 "$tmp/chosen" | sort -u >"$tmp/names"
+awk -F '\t' '
+	FILENAME == ARGV[1] { chosen[$1] = 1; next }
+	FILENAME == ARGV[2] { name[$1] = $2; next }
+	name[$1] in chosen { bug = $4; sub(/^[^"]*"/, "", bug); sub(/".*/, "", bug); gsub(/ /, "_", bug); print $1 "/" $3 "\t" bug }' "$tmp/names" "$tmp/definitions" "$tmp/entries" >"$tmp/run"
+bugs=$(awk 'END { print NR }' "$tmp/run")
+shards=$(shards internal/engine/testdata/costs.tsv)
 coreshards=0
-[ "$core" = false ] || coreshards=12
+if [ "$core" = true ]; then
+	at "$head" internal/core/testdata/costs.tsv | awk -F '\t' 'sub(/^TestSimulation_plantedBugs\//, "", $1) { print "\t" $1 }' >"$tmp/run"
+	coreshards=$(shards internal/core/testdata/costs.tsv)
+	[ "$coreshards" != 0 ] || fail 'the tree has no costs of the planted bugs of the core'
+fi
 
 profiles=$(paste -s -d , "$tmp/names")
 [ -n "$profiles" ] || profiles=none
 [ "$wanted" != all ] || profiles=all
-bugs=$(awk -F '\t' 'FILENAME == ARGV[1] { chosen[$1] = 1; next } FILENAME == ARGV[2] { name[$1] = $2; next } name[$1] in chosen { n++ } END { print n + 0 }' "$tmp/names" "$tmp/definitions" "$tmp/entries")
 why=$(sort -u "$tmp/chosen" | awk -F '\t' '{ if ($1 != last) printf "%s%s (%s", (last == "" ? "" : "), "), $1, $2; else printf ", %s", $2; last = $1 } END { if (last != "") printf ")" }')
 [ "$wanted" != all ] || why='every profile'
 summary="Planted bugs of the engine: $bugs in $shards shards${why:+, of $why}. Those of the core: $([ "$core" = true ] && echo "all, in $coreshards shards" || echo none)."
@@ -356,7 +364,6 @@ summary="Planted bugs of the engine: $bugs in $shards shards${why:+, of $why}. T
 
 [ ! -e "$tmp/failed" ] || exit 1
 echo "profiles=$profiles"
-echo "share=$share"
 echo "engine=$(matrix "$shards")"
 echo "core=$(matrix "$coreshards")"
 echo "summary=$summary"

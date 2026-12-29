@@ -43,7 +43,7 @@ die() {
 	exit 1
 }
 
-mkdir -p "$repo/internal/engine/testdata/reached" "$repo/$stmttest" "$repo/internal/core" "$repo/internal/expr" "$repo/docs" || die
+mkdir -p "$repo/internal/engine/testdata/reached" "$repo/$stmttest" "$repo/internal/core/testdata" "$repo/internal/expr" "$repo/docs" || die
 g init -q --template= || die
 cat >"$repo/$stmttest/profile.go" <<'GO'
 var (
@@ -146,12 +146,18 @@ printf 'package stmttest\n' >"$repo/$stmttest/windowmodel.go"
 printf 'package stmttest\n' >"$repo/$stmttest/shared.go"
 printf 'package stmttest\n' >"$repo/$stmttest/joinmodel.go"
 printf 'hammer/json\ta\t1\nhammer/like\ta\t1\nhammer/gone\ta\t1\n' >"$repo/internal/engine/testdata/reached/TestSimulation.tsv"
+# What the bugs took: windowNever has no number, and likeAll no row.
+printf 'name\trace\tnight\nTestDifferential/json\t9000\t-\n' >"$repo/internal/engine/testdata/costs.tsv"
+for row in skipRow:100 keepRow_of_mixed:100 keepRow_of_windows:1200 windowLate:1200 windowEarly:1200 windowNever:- windowAlways:300 jsonComma:2700; do
+	printf 'TestSimulation_plantedBugs/%s\t9000\t%s\n' "${row%:*}" "${row#*:}" >>"$repo/internal/engine/testdata/costs.tsv"
+done
+printf 'name\trace\tnight\nTestSimulation/full\t9000\t9000\nTestSimulation_plantedBugs/a_b\t9000\t3000\nTestSimulation_plantedBugs/c,_d\t9000\t3000\nTestSimulation_plantedBugs/e\t9000\t-\n' >"$repo/internal/core/testdata/costs.tsv"
 for file in internal/core/core.go internal/core/README.md internal/expr/expr.go docs/a.md; do echo a >"$repo/$file"; done
 g add -A && g commit -q -m start || die
 base=$(g rev-parse HEAD) || die
 
 # choose checks the lines after the command $2 changed the tree, against the pattern $3 of profiles, core, and the
-# numbers of shares and shards, for the case named in $1. $4 is WANTED. $5 is a file that the summary must name, or
+# numbers of shards, for the case named in $1. $4 is WANTED. $5 is a file that the summary must name, or
 # nothing where it must name none.
 choose() {
 	count=$((count + 1))
@@ -177,11 +183,11 @@ edit() { sed "s/$2/$3/" "$1" >"$dir/edited" && cat "$dir/edited" >"$1"; }
 
 sim=internal/engine/simulation_test.go
 faults=internal/engine/bugs.go
-none='profiles=none share=3 engine=[] core=[]'
-mixed='profiles=mixed share=3 engine=[1] core=[]'
-windows='profiles=windows share=3 engine=[1,2,3] core=[]'
-like='profiles=like share=3 engine=[1] core=[]'
-json='profiles=json share=3 engine=[1] core=[]'
+none='profiles=none engine=[] core=[]'
+mixed='profiles=mixed engine=[1] core=[]'
+windows='profiles=windows engine=[1,2,3] core=[]'
+like='profiles=like engine=[1] core=[]'
+json='profiles=json engine=[1] core=[]'
 
 choose 'nothing' : "$none"
 choose 'a document' 'echo b >>docs/a.md' "$none"
@@ -198,7 +204,7 @@ choose 'the fault that a bug stands for' "edit $faults 'return expr.FaultLikeAll
 choose 'a function of the bugs without a planted bug' "edit $faults 'next()' 'next(1)'" "$none" '' "\`$faults\`"
 choose 'a function that asks for a method of the bugs' 'edit internal/engine/order.go "a()" "a(1)"' "$windows"
 choose 'a function with the fault of a planted bug' 'edit internal/expr/json.go "a()" "a(1)"' "$json"
-choose 'a function of the core with a planted bug of the engine' 'edit internal/core/spool.go "a()" "a(1)"' "${mixed%core=*}core=[1,2,3,4,5,6,7,8,9,10,11,12]"
+choose 'a function of the core with a planted bug of the engine' 'edit internal/core/spool.go "a()" "a(1)"' "${mixed%core=*}core=[1,2,3]"
 choose 'a condition of the test on the profile of a bug' "printf 'var _ = b.profile == stmttest.Like\n' >>$sim" "$like"
 choose 'a list of profiles in the test' "printf 'var _ = []*Profile{stmttest.Like, stmttest.JSON}\n' >>$sim" "$none" '' "\`$sim\`"
 choose 'another condition of the test on the profile of a bug' "printf 'var _ = b.profile != stmttest.Like\n' >>$sim" "$like"
@@ -212,8 +218,8 @@ choose 'the way that bugs are planted, without a name' 'echo "var x = 1" >intern
 choose 'a symptom of a planted bug' "edit $sim '\"a\"' '\"b\"'" "$mixed"
 choose 'a symptom on a line below the name of its bug' "edit $sim '\"a row\"' '\"b\"'" "$mixed"
 choose 'a new planted bug' "edit $sim '^.*likeAll.*' '&@		{\"likeNone\", hammer, \"replay\", stmttest.Like, nil},'; tr @ '\n' <$sim >x; mv x $sim" "$like"
-choose 'a planted bug that is gone' "grep -v likeAll $sim >x; mv x $sim" 'profiles=like share=3 engine=[] core=[]'
-choose 'a planted bug with another profile' "edit $sim 'stmttest.Like' 'stmttest.JSON'" 'profiles=json,like share=3 engine=[1] core=[]'
+choose 'a planted bug that is gone' "grep -v likeAll $sim >x; mv x $sim" 'profiles=like engine=[] core=[]'
+choose 'a planted bug with another profile' "edit $sim 'stmttest.Like' 'stmttest.JSON'" 'profiles=json,like engine=[1,2] core=[]'
 choose 'a comment in the list of the planted bugs' "edit $sim 'The bugs of mixed' 'Bugs'" "$none" '' "\`$sim\`"
 choose 'a bug named elsewhere in the test' "printf 'var _ = \"windowLate\"\n' >>$sim" "$windows"
 
@@ -225,7 +231,7 @@ choose 'the file that draws the calls of most profiles' "echo b >>$stmttest/sequ
 choose 'the file that draws the calls of a profile, gone' "rm $stmttest/likes.go" "$like"
 choose 'a file that draws the calls of no profile' "echo b >>$stmttest/other.go" "$none" '' "\`$stmttest/other.go\`"
 choose 'the file of a model' "echo b >>$stmttest/windowmodel.go" "$windows"
-choose 'the file of a model of two profiles' "echo b >>$stmttest/joinmodel.go" 'profiles=joins,joins3 share=3 engine=[] core=[]'
+choose 'the file of a model of two profiles' "echo b >>$stmttest/joinmodel.go" 'profiles=joins,joins3 engine=[] core=[]'
 choose 'a shared file of the generator' "echo b >>$stmttest/shared.go" "$none" '' "\`$stmttest/shared.go\`"
 choose 'a test of the generator' "echo b >>$stmttest/windowmodel_test.go" "$none"
 
@@ -234,25 +240,26 @@ choose 'the counts of a profile' "edit internal/engine/testdata/reached/TestSimu
 choose 'the counts of a profile that does not exist' "edit internal/engine/testdata/reached/TestSimulation.tsv 'hammer.gone	a	1' 'hammer\\/gone	a	2'" "$none"
 
 # The core, and other files.
-choose 'the core' 'echo b >>internal/core/core.go' 'profiles=none share=3 engine=[] core=[1,2,3,4,5,6,7,8,9,10,11,12]'
-choose 'the test data of the core' 'mkdir -p internal/format/testdata; echo b >internal/format/testdata/a.bin' 'profiles=none share=3 engine=[] core=[1,2,3,4,5,6,7,8,9,10,11,12]'
+choose 'the core' 'echo b >>internal/core/core.go' 'profiles=none engine=[] core=[1,2,3]'
+choose 'the test data of the core' 'mkdir -p internal/format/testdata; echo b >internal/format/testdata/a.bin' 'profiles=none engine=[] core=[1,2,3]'
 choose 'a document of the core' 'echo b >>internal/core/README.md' "$none"
 choose 'the cross-checks' 'mkdir -p internal/sqlite/crosscheck; echo b >internal/sqlite/crosscheck/a.go' "$none"
 choose 'expressions' 'echo b >>internal/expr/expr.go' "$none" '' '`internal/expr/expr.go`'
 
 # What is asked for.
-choose 'auto' 'echo b >>internal/core/core.go' 'profiles=none share=3 engine=[] core=[1,2,3,4,5,6,7,8,9,10,11,12]' auto
+choose 'auto' 'echo b >>internal/core/core.go' 'profiles=none engine=[] core=[1,2,3]' auto
 choose 'none, for a change that has some' 'echo b >>internal/core/core.go' "$none" none
-choose 'all' : 'profiles=all share=3 engine=[1,2,3,4,5,6] core=[1,2,3,4,5,6,7,8,9,10,11,12]' all
-choose 'names' : 'profiles=json,windows share=3 engine=[1,2,3,4] core=[]' windows,json
-choose 'a name and the core' : 'profiles=like share=3 engine=[1] core=[1,2,3,4,5,6,7,8,9,10,11,12]' core,like
+choose 'all' : 'profiles=all engine=[1,2,3,4,5] core=[1,2,3]' all
+choose 'names' : 'profiles=json,windows engine=[1,2,3,4,5] core=[]' windows,json
+choose 'a name and the core' : 'profiles=like engine=[1] core=[1,2,3]' core,like
 choose 'a name, for a change that has others' 'echo b >>internal/core/core.go' "$like" like
-choose 'a name beside the rule' 'echo b >>internal/core/core.go' 'profiles=like share=3 engine=[1] core=[1,2,3,4,5,6,7,8,9,10,11,12]' auto,like
-choose 'a profile without a planted bug' : 'profiles=empty share=3 engine=[] core=[]' empty
+choose 'a name beside the rule' 'echo b >>internal/core/core.go' 'profiles=like engine=[1] core=[1,2,3]' auto,like
+choose 'a profile without a planted bug' : 'profiles=empty engine=[] core=[]' empty
 
+# 200 bugs of 600 s, one of 2,700 s, and a control of about 610 s.
 many=$(awk 'BEGIN { for (i = 0; i < 200; i++) printf "		{\"many%d\", hammer, \"replay\", stmttest.JSON, nil},@", i }')
-choose 'more shards than run at once' "edit $sim '^.*likeAll.*' '&@$many'; tr @ '\n' <$sim >x; mv x $sim" \
-	"profiles=json share=7 engine=[$(awk 'BEGIN { for (i = 1; i <= 29; i++) printf "%s%d", (i > 1 ? "," : ""), i }')] core=[]"
+choose 'more bugs than a shard has the time for' "edit $sim '^.*likeAll.*' '&@$many'; tr @ '\n' <$sim >x; mv x $sim" \
+	"profiles=json engine=[$(awk 'BEGIN { for (i = 1; i <= 46; i++) printf "%s%d", (i > 1 ? "," : ""), i }')] core=[]"
 
 refuse 'an unknown name' windows,window "no profile has the name 'window'"
 for names in , windows, ,windows windows,,like 'windows, like' ' '; do refuse "the names '$names'" "$names" 'has an empty name or a space'; done

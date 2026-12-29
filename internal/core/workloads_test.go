@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -836,7 +837,17 @@ func init() {
 	}
 }
 
-func (y *tally) add(seed uint64, s simulation) {
+// marks counts the lines of the trace that contain each marker.
+func (s simulation) marks() map[string]int {
+	marks := map[string]int{}
+	for name, marker := range markers {
+		marks[name] = s.count(marker)
+	}
+	return marks
+}
+
+// add the simulation of the seed, whose markers are marks.
+func (y *tally) add(seed uint64, s simulation, marks map[string]int) {
 	if y.events == nil {
 		y.events, y.trace, y.landings, y.landingSeeds = map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
 	}
@@ -867,8 +878,8 @@ func (y *tally) add(seed uint64, s simulation) {
 	for kind, n := range o.events {
 		y.events[kind] += n
 	}
-	for name, marker := range markers {
-		y.trace[name] += s.count(marker)
+	for name, n := range marks {
+		y.trace[name] += n
 	}
 	for kind, n := range o.landings {
 		y.landings[kind] += n
@@ -876,7 +887,7 @@ func (y *tally) add(seed uint64, s simulation) {
 			y.landingSeeds[kind]++
 		}
 	}
-	if o.serveAfter > y.serveAfter {
+	if o.serveAfter > y.serveAfter || o.serveAfter == y.serveAfter && seed < y.slowest {
 		y.serveAfter, y.slowest = o.serveAfter, seed
 	}
 }
@@ -997,7 +1008,7 @@ func TestSimulation(t *testing.T) {
 				}
 				hashes[first.hash()] = true
 				all.Write([]byte(first.hash()))
-				y.add(seed, first)
+				y.add(seed, first, first.marks())
 			}
 			elapsed := time.Since(start)
 			t.Logf("%v seeds, each run twice: %v pairs differed; %v distinct traces", n, differing, len(hashes))
@@ -2094,86 +2105,139 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		t.Run(bug.subtest(), func(t *testing.T) {
 			t.Parallel()
 			is.True(t, bug.workload.options.Planted(), "the workload has no planted bug")
-			n := seeds(t, 200)
+			n, few := seeds(t, 200), seeds(t, 10)
+			clean := bug.workload
+			clean.options = clean.options.Unplanted()
+			var y tally
+			var mu sync.Mutex
+			// outcome is what a seed finds with the bug, without the bug, and without what the bug needs. The traces of
+			// all seeds are too long to keep.
+			type outcome struct {
+				violations, clean, control []string
+				panicked                   bool
+				hash                       string
+			}
+			run := func(t *testing.T, seed uint64) outcome {
+				t.Helper()
+				s := simulate(t, seed, bug.workload)
+				marks := s.marks()
+				mu.Lock()
+				y.add(seed, s, marks)
+				mu.Unlock()
+				o := outcome{violations: s.violations(), panicked: s.panicked()}
+				if len(o.violations) > 0 {
+					o.hash = s.hash()
+				}
+				return o
+			}
+			// The seeds of a night all run, so they run in parallel, and are judged in their order. Those that find the bug
+			// run without it in the same process, as in CI.
+			var outcomes []outcome
+			if counting {
+				outcomes = testshard.Seeds(t, n, func(t *testing.T, seed uint64) outcome {
+					o := run(t, seed)
+					if seed < few || len(o.violations) > 0 {
+						o.clean = simulate(t, seed, clean).violations()
+					}
+					if seed < few && bug.control != nil {
+						o.control = simulate(t, seed, *bug.control).violations()
+					}
+					return o
+				})
+			}
 			var found []uint64
 			var ran uint64
-			var y tally
 			symptoms := map[string]int{}
 			for seed := range n {
 				if !counting && len(found) == 4 {
 					break
 				}
 				ran++
-				first := simulate(t, seed, bug.workload)
-				y.add(seed, first)
-				if len(first.violations()) == 0 {
+				var first outcome
+				if counting {
+					first = outcomes[seed]
+				} else {
+					first = run(t, seed)
+				}
+				if len(first.violations) == 0 {
 					continue
 				}
 				found = append(found, seed)
 				var known bool
 				for _, symptom := range bug.symptoms {
-					if slices.ContainsFunc(first.violations(), func(v string) bool { return strings.Contains(v, symptom) }) {
+					if slices.ContainsFunc(first.violations, func(v string) bool { return strings.Contains(v, symptom) }) {
 						symptoms[symptom]++
 						known = true
 					}
 				}
 				// A panic is never what a bug is planted to cause, whatever else the seed found.
-				is.True(t, !first.panicked(), fmt.Sprintf("seed %v panicked with the bug: %v\nreplay it with: %v", seed, first.violations(), replayCommand(seed, "-bug", bug.bug)))
-				is.True(t, known, fmt.Sprintf("seed %v found something else: %v\nreplay it with: %v", seed, first.violations(), replayCommand(seed, "-bug", bug.bug)))
+				is.True(t, !first.panicked, fmt.Sprintf("seed %v panicked with the bug: %v\nreplay it with: %v", seed, first.violations, replayCommand(seed, "-bug", bug.bug)))
+				is.True(t, known, fmt.Sprintf("seed %v found something else: %v\nreplay it with: %v", seed, first.violations, replayCommand(seed, "-bug", bug.bug)))
 				if len(found) > 2 {
 					continue
 				}
 				// The same seed finds the same violations at the same place in the same trace.
+				var lines []string
 				for range 2 {
 					again := simulate(t, seed, bug.workload)
 					rerun := fmt.Sprint("seed ", seed, " gave another trace when run again; replay it with: ", replayCommand(seed, "-bug", bug.bug))
-					is.Equal(t, first.hash(), again.hash(), rerun)
-					is.EqualSlice(t, first.violations(), again.violations(), rerun)
+					is.Equal(t, first.hash, again.hash(), rerun)
+					is.EqualSlice(t, first.violations, again.violations(), rerun)
+					lines = again.lines
 				}
 				if len(found) == 1 {
-					at := max(0, slices.IndexFunc(first.lines, func(line string) bool { return strings.Contains(line, "VIOLATION") }))
-					t.Logf("seed %v, rerun twice with the same trace of %v lines; its first violation: %v", seed, len(first.lines), first.lines[at])
+					at := max(0, slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, "VIOLATION") }))
+					t.Logf("seed %v, rerun twice with the same trace of %v lines; its first violation: %v", seed, len(lines), lines[at])
 				}
 			}
 			t.Logf("%v of %v seeds found the bug; the first are %v; by symptom: %v", len(found), ran, found[:min(len(found), 10)], sorted(symptoms))
 			if counting {
 				y.log(t, bug.workload)
 			}
-			n = seeds(t, 10)
 			if bug.control != nil {
 				is.True(t, bug.control.options.Planted(), "the control has no planted bug")
 				var controlFound int
-				for seed := range n {
-					if v := simulate(t, seed, *bug.control).violations(); len(v) > 0 {
+				for seed := range few {
+					var v []string
+					if counting {
+						v = outcomes[seed].control
+					} else {
+						v = simulate(t, seed, *bug.control).violations()
+					}
+					if len(v) > 0 {
 						controlFound++
 						t.Errorf("seed %v found the bug without what it needs: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-bug", bug.bug, "-control"))
 					}
 				}
-				t.Logf("%v of %v seeds found the bug without what it needs", controlFound, n)
+				t.Logf("%v of %v seeds found the bug without what it needs", controlFound, few)
 			}
 			// The workload of a bug reaches what the full workload seldom does, so it must also find
 			// nothing in a core without bugs: not in the first seeds, and not in any seed that found the
 			// bug, so that what such a seed found is the bug's doing, and not something else whose text
 			// happens to hold a symptom of the bug.
-			clean := bug.workload
-			clean.options = clean.options.Unplanted()
 			var cleanSeeds []uint64
-			for seed := range n {
+			for seed := range few {
 				cleanSeeds = append(cleanSeeds, seed)
 			}
 			for _, seed := range found {
-				if seed >= n {
+				if seed >= few {
 					cleanSeeds = append(cleanSeeds, seed)
 				}
 			}
 			var cleanFound int
 			for _, seed := range cleanSeeds {
-				if v := simulate(t, seed, clean).violations(); len(v) > 0 {
+				var v []string
+				if counting {
+					v = outcomes[seed].clean
+				} else {
+					v = simulate(t, seed, clean).violations()
+				}
+				if len(v) > 0 {
 					cleanFound++
 					t.Errorf("seed %v found something without the bug: %v\nreplay it with: %v", seed, v, replayCommand(seed, "-bug", bug.bug, "-clean"))
 				}
 			}
-			t.Logf("%v of %v seeds found something without the bug: the first %v, and every other seed that found the bug", cleanFound, len(cleanSeeds), n)
+			t.Logf("%v of %v seeds found something without the bug: the first %v, and every other seed that found the bug", cleanFound, len(cleanSeeds), few)
 			switch {
 			case !counting:
 				is.Equal(t, 4, len(found), fmt.Sprintf("%v seeds did not find the bug four times", ran))
