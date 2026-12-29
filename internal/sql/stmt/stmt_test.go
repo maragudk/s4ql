@@ -1225,13 +1225,19 @@ func havingText(e stmt.Expression, subqueries []stmt.Select, expression func(stm
 	return joinConditions(e.Kind.String(), list, func(i int) bool { return e.Operands[i].Grouped })
 }
 
+// byPosition reports whether only the position of its result column can write the term key of a GROUP BY or an
+// ORDER BY that stands for one: a second ? would be another parameter, and a value without a column, which is no
+// term of its own, has no expression if it is a literal or a parameter alone.
+func byPosition(key stmt.Expression) bool {
+	return !key.PerRow() || slices.ContainsFunc(nodesOf(key), func(e stmt.Expression) bool { return e.Kind == stmt.ExprParameter })
+}
+
 func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 	var text string
 	if len(s.GroupBy) > 0 {
 		var keys []string
 		for i, key := range s.GroupBy {
-			if !key.Present() {
-				// The position of a value or a parameter, beside a term for which SQLite gives an error, has no expression.
+			if byPosition(key) && s.GroupResults[i] > 0 {
 				keys = append(keys, fmt.Sprint(s.GroupResults[i]))
 				continue
 			}
@@ -1531,11 +1537,10 @@ func withGroups(s stmt.Statement) (stmt.Statement, bool) {
 		if err != nil || q.AliasedGroups() && slices.ContainsFunc(resolved.GroupBy, stmt.Expression.HasAggregate) {
 			return nil, false
 		}
-		// The alias of a literal or a parameter, beside a term for which SQLite gives an error, has no expression.
-		// The canonical text writes it as the position of its result column.
+		// The canonical text can write an alias as the position of its result column.
 		results := slices.Clone(resolved.GroupResults)
 		for i, e := range resolved.GroupBy {
-			if !e.Present() && results[i] == 0 {
+			if byPosition(e) && results[i] == 0 && q.GroupBy[i].Kind == stmt.ExprColumn {
 				results[i] = 1 + slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Alias.Fold() == q.GroupBy[i].Column.Fold() })
 			}
 		}
@@ -3981,7 +3986,7 @@ func checkResults(t testing.TB, open func(testing.TB) *db, src string, s *stmt.S
 			by = fmt.Sprint(at + 1)
 		} else if r := s.Results[max(c.Result-1, 0)]; isPosition(c) && r.Column.Raw != "" {
 			by = quote(a.name) + "." + quote(r.Column.Value)
-		} else if isPosition(c) && r.Value.Expression.Present() && r.Value.Expression.Kind != stmt.ExprExists && r.Value.Expression.Kind != stmt.ExprSubquery && !r.Value.Expression.Random() && r.Value.Expression.PerRow() {
+		} else if isPosition(c) && r.Value.Expression.Present() && r.Value.Expression.Kind != stmt.ExprExists && r.Value.Expression.Kind != stmt.ExprSubquery && !r.Value.Expression.Random() && !byPosition(r.Value.Expression) {
 			by = parenthesized(r.Value.Expression)
 		} else if c.Result > 0 {
 			ordinal := 1
