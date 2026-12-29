@@ -1644,6 +1644,6 @@
 299	reached: adding: refused
 9	reached: adding: refused, where no model says whether the order can tie
 4	reached: chosen an index with 1 pinned and a range, delivered forward
-1000	reached: order: open: SELECT of more than one row without ORDER BY
-500	reached: order: open: SELECT with an ORDER BY that can tie
-400	reached: order: random: ok
+1457	reached: order: open: SELECT of more than one row without ORDER BY
+684	reached: order: open: SELECT with an ORDER BY that can tie
+484	reached: order: random: ok

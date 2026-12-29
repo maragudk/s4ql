@@ -795,6 +795,6 @@
 # The order of a sum, of the profile orderedsums, and of the sums of every profile: a third of what they reach.
 273	adding: not supported where the order of a sum of reals is open
 56	joins: delivered order
-300	order: open: SELECT of more than one row without ORDER BY
-150	order: open: SELECT with an ORDER BY that can tie
-100	order: random: ok
+2423	order: open: SELECT of more than one row without ORDER BY
+808	order: open: SELECT with an ORDER BY that can tie
+616	order: random: ok

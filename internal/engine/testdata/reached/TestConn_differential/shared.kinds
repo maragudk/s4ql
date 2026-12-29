@@ -829,6 +829,6 @@
 12	reached: adding: refused, where no model says whether the order can tie
 20	reached: groups: ORDER BY key alias
 31	reached: in: in in sorted order
-1700	reached: order: open: SELECT of more than one row without ORDER BY
-900	reached: order: open: SELECT with an ORDER BY that can tie
-680	reached: order: random: ok
+1742	reached: order: open: SELECT of more than one row without ORDER BY
+902	reached: order: open: SELECT with an ORDER BY that can tie
+671	reached: order: random: ok
