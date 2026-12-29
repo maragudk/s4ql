@@ -1077,7 +1077,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 			return aggInput{}, expr.Slot{}, internalError("count(*) with an argument")
 		}
 		return aggInput{agg: stmt.AggCountStar, col: -1}, expr.Slot{Position: slot, Type: expr.TypeInteger}, nil
-	case stmt.AggCount, stmt.AggCountDistinct, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg:
+	case stmt.AggCount, stmt.AggCountDistinct, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
 		if !at.Argument.Present() {
 			return aggInput{}, expr.Slot{}, internalError("aggregate %v without an argument", at.Aggregate)
 		}
@@ -1119,19 +1119,27 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 	switch at.Aggregate {
 	case stmt.AggCount, stmt.AggCountDistinct:
 		s = expr.Slot{Position: slot, Type: expr.TypeInteger}
-	case stmt.AggSum, stmt.AggAvg:
+	case stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
 		typ, _ := s.Values()
 		if typ == expr.TypeMixed {
 			return aggInput{}, expr.Slot{}, severalIn(at.Aggregate.String(), at.Span.Start)
 		}
 		if typ == expr.TypeText || typ == expr.TypeBlob {
 			in := " in sum"
-			if at.Aggregate == stmt.AggAvg {
+			switch at.Aggregate {
+			case stmt.AggAvg:
 				in = " in avg"
+			case stmt.AggTotal:
+				in = " in total"
 			}
 			return aggInput{}, expr.Slot{}, &stmt.NotSupportedError{What: typ.String() + in, Offset: at.Span.Start}
 		}
-		if at.Aggregate == stmt.AggAvg {
+		in.typ = typ
+		var err error
+		if in.order, err = bindCallOrder(b, t, of, at); err != nil {
+			return aggInput{}, expr.Slot{}, err
+		}
+		if at.Aggregate != stmt.AggSum {
 			s = expr.Slot{Position: slot, Type: expr.TypeReal}
 		}
 	case stmt.AggMin, stmt.AggMax:

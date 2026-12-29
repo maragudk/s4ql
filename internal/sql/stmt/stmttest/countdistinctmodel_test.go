@@ -58,7 +58,7 @@ func TestCountDistinctModel_Judge(t *testing.T) {
 		{name: "should give the error of a result before that of a term of ORDER BY", src: "select g, 6 / (count(*) - 2) from a group by g order by 7 / (count(distinct h) - 2), g", err: "s4ql: division by zero in / (at offset 10)"},
 		{name: "should give the error of a term of ORDER BY that is a result after the other results", src: "select g, 7 / (count(distinct h) - 2), 6 / (count(*) - 2) from a group by g order by 7 / (count(distinct h) - 2), g", err: "s4ql: division by zero in / (at offset 39)"},
 		{name: "should fail on a sum that overflows, also where a later value brings it back", src: "select count(distinct g), sum(h) from b where g = 40", err: "1/1: integer overflow"},
-		{name: "should average values whose sum overflows", src: "select count(distinct g), avg(h) from b where g = 40", rows: "1,3.0744573456182584e+18", spooled: 1},
+		{name: "should fail on an average whose sum overflows in some order of its values", src: "select count(distinct g), avg(h) from b where g = 40", err: "1/1: integer overflow"},
 		{name: "should compute the first of two equal results before the one that ORDER BY names", src: "select 6 / count(distinct g / (h - h)) as a, 6 / count(distinct g / (h - h)) as b from a where g is null group by g order by b, g", err: "s4ql: division by zero in / (at offset 7)"},
 		{name: "should fail on a real that is not finite", src: "select count(distinct h * 1e308 * 10) from a", err: "s4ql: real result that is not finite in * (at offset 22)"},
 		{name: "should divide NULL by zero", src: "select count(distinct g / (h - h)) from a where g is null", rows: "0"},

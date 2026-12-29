@@ -115,7 +115,7 @@ func TestEngine_function(t *testing.T) {
 			{"select substr(s, 1, 1), count(*), max(length(s)) from t group by substr(s, 1, 1) order by substr(s, 1, 1)", nil},
 			{"select cast(r as integer) as c, count(*) from t group by cast(r as integer) order by c", nil},
 			{"select typeof(s), count(*) from t group by typeof(s) having length(typeof(s)) = 4 order by typeof(s)", nil},
-			{"select sum(length(s)), min(upper(s)), max(cast(k as text)), count(substr(b, 1)), avg(abs(r)), sum(cast(s as real)), sum(abs(n)), max(substr(b, 1, 1)) from t", nil},
+			{"select sum(length(s)), min(upper(s)), max(cast(k as text)), count(substr(b, 1)), avg(abs(r) order by k), sum(cast(s as real) order by k desc), sum(abs(n)), max(substr(b, 1, 1)) from t", nil},
 			{"select length(max(s)), upper(min(s)), abs(sum(n)), round(avg(n), 1), max(max(n), 3), cast(count(*) as text) from t", nil},
 			{"select distinct length(s), typeof(b) from t order by length(s), typeof(b)", nil},
 			{"select count(distinct length(s)), count(distinct typeof(i)) from t", nil},

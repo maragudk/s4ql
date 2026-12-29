@@ -1609,9 +1609,9 @@ func TestPair_selectList(t *testing.T) {
 		}
 	})
 	for _, src := range []string{
-		"select sum(i) from t",
-		"select k from t where k < (select sum(i) from t)",
-		"delete from t where k < (select sum(i) from t) returning k",
+		"select sum(i order by k desc) from t",
+		"select k from t where k < (select sum(i order by k desc) from t)",
+		"delete from t where k < (select sum(i order by k desc) from t) returning k",
 	} {
 		t.Run("should keep the aggregate order when leaving rows open for "+src, func(t *testing.T) {
 			p := newPair(t, newWorld(t), true, tally{})

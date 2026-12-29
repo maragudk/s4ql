@@ -686,10 +686,7 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			stmttest.CountAnswer(s, failure, reached)
 		}
 	}
-	lower := strings.ToLower(src)
-	// The sums of the profile Forward depend on the order of the rows, which its models follow.
-	followed := p.forward && (strings.Contains(lower, "sum(") || strings.Contains(lower, "avg("))
-	if r.failed == "" && !followed {
+	if r.failed == "" {
 		if why := p.textRows(src, c, args, r, o); why != "" {
 			return why
 		}
@@ -924,13 +921,9 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 			return failure
 		}
 	}
-	// A sum over a join with a UNION ALL fails where some order of its rows does.
-	overflows := stmttest.SumsJoined(leaves, func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }) &&
-		p.trial(o, stmttest.SplitSums(firstStatement(src)), args) == stmttest.GivenOverflow
-	if overflows && r.failed == "" && (c != callQueryRow || r.err == "no rows") {
-		return "a sum of it overflows in some order of its rows"
-	}
-	if overflows && (r.failed == at || r.failed == before) && r.err == stmttest.GivenOverflow {
+	// A sum whose ORDER BY in the call leaves rows tied fails where some order of them does.
+	_, tied := p.openSums(src, s, args, o)
+	if len(tied) > 0 && (r.failed == at || r.failed == before) && r.err == stmttest.GivenOverflow && p.trial(o, stmttest.AnyOrder(firstStatement(src), tied), args) == r.err {
 		if p.trial(o, firstStatement(src), args) != r.err {
 			p.y.excused(excusedLike)
 		}
@@ -979,7 +972,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		form := stmttest.RaisedForm{Sorted: true, Windowed: !all, Quiet: func(text string) bool { return p.trial(o, text, args) != "" }}
 		for _, text := range raised.Demands(form) {
 			failure := p.trial(o, text, args)
-			if failure == stmttest.GivenOverflow && raised.Raised(failure) == "" && stmttest.ReadsBody(s) && p.trial(o, firstStatement(src), args) == "" {
+			if failure == stmttest.GivenOverflow && raised.Raised(failure) == "" && len(tied) > 0 && stmttest.ReadsBody(s) && p.trial(o, firstStatement(src), args) == "" {
 				// A body can give its rows in another order in this text than in the statement, whose sum does not overflow.
 				continue
 			}
@@ -1042,12 +1035,12 @@ func (p *pair) strayRows(src string, raised *stmttest.Raised, args []any, r outc
 		return all
 	}
 	want := run(tb, o, callQuery, text, [][]any{stmttest.Used(text, args)}, mattnText)
-	if want.err == stmttest.GivenOverflow && sel != nil && sel.Body != nil && stmttest.AddsUpAll(sel) && len(r.before) == 0 && p.trial(o, firstStatement(src), args) == "" {
+	if _, tied := p.openSums(src, sel, args, o); want.err == stmttest.GivenOverflow && len(tied) > 0 && sel.Body != nil && stmttest.AddsUpAll(sel) && len(r.before) == 0 && p.trial(o, firstStatement(src), args) == "" {
 		// The body gives its rows in another order in the text than in the statement, whose sum does not overflow. SQLite's own row is
 		// what the one of s4ql is compared with next.
 		return ""
 	}
-	if want.err == stmttest.GivenOverflow && sel != nil && !stmttest.AddsUpAll(sel) {
+	if want.err == stmttest.GivenOverflow && !stmttest.AddsUpAll(sel) {
 		// A group or an arm has a sum that overflows, whose row s4ql can reach after others.
 		form.Totals = true
 		if text, keys = raised.Keyed(form); text == "" {

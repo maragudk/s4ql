@@ -611,7 +611,7 @@ func canBeReal(e stmt.Expression, args []any, column func(n stmt.Name) bool) boo
 	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide, stmt.ExprCase:
 		return slices.ContainsFunc(e.Operands, operand)
 	case stmt.ExprAggregate:
-		return e.Aggregate == stmt.AggAvg || !slices.Contains([]stmt.Aggregate{stmt.AggCount, stmt.AggCountStar, stmt.AggCountDistinct}, e.Aggregate) && slices.ContainsFunc(e.Operands, operand)
+		return e.Aggregate == stmt.AggAvg || e.Aggregate == stmt.AggTotal || !slices.Contains([]stmt.Aggregate{stmt.AggCount, stmt.AggCountStar, stmt.AggCountDistinct}, e.Aggregate) && operand(e.Operands[0])
 	case stmt.ExprCall:
 		switch e.Function {
 		case stmt.FuncCastReal, stmt.FuncRound, stmt.FuncJulianday:
@@ -1562,35 +1562,8 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 	if g.staged >= 0 {
 		columns = columns[1:]
 	}
-	if ranked {
-		complete := rows[:0:0]
-		for i, gr := range groups {
-			if stop == "" || ends || i < len(groups)-1 {
-				complete = append(complete, gr.rows...)
-			}
-		}
-		source, err := literalRows(columns, complete)
-		if err != nil {
-			return err
-		}
-		src := "select " + list + " from " + source + " group by " + strings.Join(names, ", ") + clause("having", having) + " order by " + strings.Join(by, ", ")
-		if m.limit >= 0 {
-			src += fmt.Sprint(" limit ", m.limit)
-		}
-		given, err := b.query(src, nil)
-		if err != nil {
-			return fail(joinError(err), false)
-		}
-		if stop == "" || ends {
-			out.rows = given
-			if stop != "" {
-				out.rows = nil
-				return fail(stop, ended)
-			}
-			return b.gave(out)
-		}
-	} else if !streams {
-		// The rows are sorted, and those of a group stay in the order in which they came.
+	// arrange the groups by the terms, whose rows are sorted, and those of a group stay in the order in which they came.
+	arrange := func(by []string) error {
 		var each []string
 		for _, gr := range groups {
 			each = append(each, gr.rows[0])
@@ -1612,6 +1585,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 			sorted = append(sorted, groups[n])
 		}
 		groups = sorted
+		return nil
 	}
 	// Which row's zero SQLite shows of a term depends on the clauses as they are written, so each query for the rows
 	// of one group has both.
@@ -1622,13 +1596,73 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 	if n := len(m.q.OrderBy); n > 0 && !ranked {
 		sorted = " order by " + strings.Join(by[:n], ", ")
 	}
-	for i, gr := range groups {
+	alone := func(gr group) ([]string, error) {
 		source, err := literalRows(columns, gr.rows)
+		if err != nil {
+			return nil, err
+		}
+		return b.query("select "+list+" from "+source+one+clause("having", append(slices.Clone(having), "count(*) >= 0"))+sorted, nil)
+	}
+	if ranked {
+		complete := rows[:0:0]
+		for i, gr := range groups {
+			if stop == "" || ends || i < len(groups)-1 {
+				complete = append(complete, gr.rows...)
+			}
+		}
+		source, err := literalRows(columns, complete)
 		if err != nil {
 			return err
 		}
+		src := "select " + list + " from " + source + " group by " + strings.Join(names, ", ") + clause("having", having) + " order by " + strings.Join(by, ", ")
+		if m.limit >= 0 {
+			src += fmt.Sprint(" limit ", m.limit)
+		}
+		given, err := b.query(src, nil)
+		if err != nil {
+			// The groups fail in the order in which s4ql reads them, where the terms of GROUP BY have the directions of ORDER BY.
+			if !streams {
+				terms := by[:0:0]
+				for i, term := range by {
+					if i >= len(g.sel.OrderBy) || g.sel.OrderBy[i].Group > 0 {
+						terms = append(terms, term)
+					}
+				}
+				if err := arrange(terms); err != nil {
+					return err
+				}
+			}
+			for i, gr := range groups {
+				if stop != "" && !ends && i == len(groups)-1 {
+					break
+				}
+				if _, first := alone(gr); first != nil {
+					err = first
+					break
+				}
+			}
+			return fail(joinError(err), false)
+		}
+		if stop == "" || ends {
+			out.rows = given
+			if stop != "" {
+				out.rows = nil
+				return fail(stop, ended)
+			}
+			return b.gave(out)
+		}
+	} else if !streams {
+		if err := arrange(by); err != nil {
+			return err
+		}
+	}
+	for i, gr := range groups {
 		if stop != "" && !ends && i == len(groups)-1 {
 			// The scan fails before the group is whole.
+			source, err := literalRows(columns, gr.rows)
+			if err != nil {
+				return err
+			}
 			failure, err := b.fails(calls, source, nil)
 			if err == nil && failure == "" {
 				failure = stop
@@ -1638,7 +1672,7 @@ func (b *BodyModel) group(g *bodySegment, m *JoinModel, list, from string, where
 		if ranked {
 			continue
 		}
-		row, err := b.query("select "+list+" from "+source+one+clause("having", append(slices.Clone(having), "count(*) >= 0"))+sorted, nil)
+		row, err := alone(gr)
 		if err != nil {
 			return fail(joinError(err), false)
 		}

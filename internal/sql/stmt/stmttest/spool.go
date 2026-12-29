@@ -86,6 +86,7 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 			return r, err
 		}
 		reversed := strings.Replace(sql, " order by "+read+" limit -1", " order by "+termsSQL(cols, p.Key, 0)+" limit -1", 1)
+		reversed = strings.Replace(reversed, "sum(r order by k)", "sum(r order by k desc)", 1)
 		reverse, err := query(reversed, nil)
 		if err != nil {
 			return r, err
@@ -95,13 +96,35 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 		r.Sensitive = first[3] != last[3]
 	}
 	if p.Computed && len(q.Having) > 0 && strings.Contains(sql, "sum(i)") {
-		_, err := query("select sum(i) from "+input+" group by "+src[q.GroupBy[0].Span.Start:q.GroupBy[0].Span.End], nil)
+		_, err := query(AnyOrder("select sum(i) from "+input+" group by "+src[q.GroupBy[0].Span.Start:q.GroupBy[0].Span.End], nil), nil)
 		if err != nil && err.Error() != "1/1: integer overflow" {
 			return r, err
 		}
 		r.Saved = err != nil
 	}
 	return r, nil
+}
+
+// withoutLimit gives sql, a select whose list and table are its first headLen bytes, without its LIMIT, and without its
+// ORDER BY either. An ORDER BY or a LIMIT in parentheses belongs to a call or to a subquery.
+func withoutLimit(sql string, headLen int) (whole, unordered string) {
+	unordered = sql
+	depth := 0
+	for _, t := range token.Tokens(sql[headLen:]) {
+		switch {
+		case t.Kind == token.LP:
+			depth++
+		case t.Kind == token.RP:
+			depth--
+		case depth > 0:
+		case t.Kind == token.Order:
+			unordered = sql[:headLen+t.Offset]
+		case t.Kind == token.Limit:
+			whole = sql[:headLen+t.Offset]
+			return whole, unordered[:min(len(unordered), len(whole))]
+		}
+	}
+	return sql, unordered
 }
 
 // spoolResults looks for the first group whose result columns fail, in sql, the select of the groups in the order in
@@ -112,17 +135,7 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 // best so far.
 func (r *GroupResult) spoolResults(p GroupPlan, src string, q *stmt.Select, cols []TableColumn, sql string, headLen int, query groupQuery) error {
 	rest, keys := resultExpressions(q), []stmt.Expression(nil)
-	// whole is sql without its LIMIT, and unordered is it without its ORDER BY either.
-	whole, unordered := sql, sql
-	for _, t := range token.Tokens(sql[headLen:]) {
-		if t.Kind == token.Order && unordered == sql {
-			unordered = sql[:headLen+t.Offset]
-		}
-		if t.Kind == token.Limit {
-			whole = sql[:headLen+t.Offset]
-			break
-		}
-	}
+	whole, unordered := withoutLimit(sql, headLen)
 	var terms []string
 	if p.Ranked {
 		for _, o := range q.OrderBy {
@@ -509,7 +522,7 @@ func spoolSequence(r Rand, last int) []Call {
 			shuffle(r, order)
 		}
 		agg := choose("count(*)", "max(k)", "min(v)", "sum(k)")
-		list = append(list, agg+" as score", "sum(r)")
+		list = append(list, agg+" as score", choose("sum(r order by k)", "sum(r order by v desc, k)", "total(r order by k desc)"))
 		where := choose("", "", " where k >= 3", " where g >= 1", " where h is not null", " where v >= -2")
 		tail := where + " group by " + strings.Join(group, ", ")
 		if !t.predicate {
@@ -550,7 +563,7 @@ func spoolSequence(r Rand, last int) []Call {
 	// The six rows of g have both signs of zero, an order-sensitive
 	// sum and a maximum on a different row from the first input.
 	zero := choose("v", "r") + " * 0.0"
-	add("select " + zero + ", " + zero + ", max(k), sum(r) from batches where k <= 6 group by " + zero)
+	add("select " + zero + ", " + zero + ", max(k), sum(r order by k) from batches where k <= 6 group by " + zero)
 	add("select " + arithmetic + ", sum(i) from batches group by " + arithmetic + " having " + arithmetic + " is null" + choose("", " and count(*) > 0"))
 	for _, ref := range groupRefusals {
 		calls = append(calls, Call{Src: ref.sql, Query: true, Supported: strings.HasPrefix(ref.kind, "alias")})

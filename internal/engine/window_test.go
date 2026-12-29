@@ -489,7 +489,7 @@ func TestEngine_windowBody(t *testing.T) {
 				"select min(z) from (select x.z from (select z, "+n+" from q) as x join q on q.k = x.n where q.v < 9)",
 			)
 			d.i.e.SetSeed(1)
-			for _, src := range []string{"select sum(v) from (select v, " + n + " from q)", "select sum(v) from (select v, " + n + " from q) where n > 1"} {
+			for _, src := range []string{"select min(v * 0.0) from (select v, " + n + " from q)", "select min(v * 0.0) from (select v, " + n + " from q) where n > 1"} {
 				got, want := d.i.query(src), d.o.runAsWritten(t, src)
 				is.Equal(t, want.String(), got.String(), src)
 			}
@@ -1285,12 +1285,8 @@ func judgeWindow(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got a
 		return fail("the model of window functions fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case got.err == "" && text.err == "1/1: integer overflow" && s.GroupBy != nil && o.sumsWhole(t, c.Src, args, got):
-		// The running total of a group can overflow in the order in which SQLite reads its rows for the
-		// text, and not in that of the access, for which the model has computed it.
-		if count != nil {
-			count("an overflow of a sum in SQLite's order of the rows alone")
-		}
+	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s) && o.sumsWhole(t, c.Src, args, got):
+		// SQLite sums groups that the LIMIT leaves out.
 	case got.err == "" && c.Query && (text.err != "" || text.String() != got.String() || m.Total() && !slices.Equal(text.rows, got.rows)):
 		return fail("%v", againstText(got, text))
 	}
@@ -1366,7 +1362,7 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	if want = p.o.unlimited(t, c.Src, args...); got.err != "" || want.err != "" || !c.Query {
 		return ""
 	}
-	if !slices.Equal(rows(got), rows(want)) && (zeros.Results == nil || !sameButZeros(zeros.Results, ordered, got.rows, want.rows) || !otherZero(t, p.o, c.Src, args, s, got, want)) && ordersOtherwise(t, p.o, c.Src, args, s, got) == "" {
+	if !slices.Equal(rows(got), rows(want)) && (zeros.Results == nil || !sameButZeros(zeros.Results, ordered, got.rows, want.rows) || !otherZero(t, p.o, c.Src, args, s, got, want)) {
 		return fmt.Sprintf("%q with %#v: the engine gives %v %q, and SQLite %v %q", c.Src, c.Args, got, got.rows, want, want.rows)
 	}
 	return ""

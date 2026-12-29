@@ -115,8 +115,8 @@ func TestEngine_body(t *testing.T) {
 			"with x as (select p.a, count(c.k) as n, max(q.k) as m from p left join c on c.p = p.k left join p as q on q.k = c.k group by p.a) select n, m from x where a = 1 or n = 0 order by a",
 			"with x as (select distinct c.v, q.a from p join c on c.p = p.k join p as q on q.k = p.k) select count(distinct a), v from x group by v order by v",
 			"with x as (select a, count(*) as n from p group by a) select * from x where n > (select n from one) and exists (select * from c)",
-			"with x as (select a, sum(r) as r, min(s) as s, max(b) as b from p group by a) select * from x where s = 'x'",
-			"with x as (select a, sum(r) as r, min(s) as s, max(b) as b from p group by a) select r, lower(s), hex(b), a from x order by r desc, a",
+			"with x as (select a, sum(r order by k) as r, min(s) as s, max(b) as b from p group by a) select * from x where s = 'x'",
+			"with x as (select a, sum(r order by k) as r, min(s) as s, max(b) as b from p group by a) select r, lower(s), hex(b), a from x order by r desc, a",
 			"with x as (select k from p order by k limit 0) select count(*), max(k) from x",
 			"with x as (select k from p order by k limit 0) select * from x",
 			"with x as (select a, count(*) as n from p group by a) select * from x where 1 = 2",
@@ -205,7 +205,7 @@ func TestEngine_bodyForms(t *testing.T) {
 		{"select k, coalesce(w, k) + 1 as z from (select k, nullif(a, 1) as w from p) as x order by z, k", true},
 		{"select w, count(*) from (select case a when 1 then 'x' else 'y' end as w from p) as x group by w", true},
 		{"select distinct w from (select iif(a = 1, k, null) as w from p) as x", true},
-		{"select sum(w) from (select coalesce(r, 0.5) as w from p) as x", true},
+		{"select sum(w order by w) from (select coalesce(r, 0.5) as w from p) as x", true},
 		{"select k from (select k, a > 1 as w from p) as x where case when w = 1 then 1 else 0 end = 1", false},
 		{"select case when w = 1 then k else 0 end from (select k, a > 1 as w from p) as x", false},
 		{"select k from (select k, coalesce(null, 1) as w from p) as x where w = 1", false},
@@ -251,10 +251,16 @@ func TestEngine_bodySeveralTypes(t *testing.T) {
 				"select n, m, k from BODY order by k", "select * from BODY order by k", "select n + 1, -n, n * k from BODY order by k", "select n + 0.5 as z, k from BODY order by z, k",
 				"select k from BODY where n is null order by k", "select k from BODY where n is not null and m is not null order by k", "select k from BODY where n is null or k = 1 order by k",
 				"select k, coalesce(n, 'none'), case when k > 2 then m else n end from BODY order by k",
-				"select sum(n), avg(n), count(n), count(m) from BODY", "select i, count(n), sum(n) from BODY group by i order by i",
+				"select sum(n order by BY), avg(n order by BY desc), count(n), count(m) from BODY", "select i, count(n), sum(n order by BY) from BODY group by i order by i",
 				"with y as (select k, n, m from BODY) select n, m from y order by k",
 			} {
-				src = strings.ReplaceAll(src, "BODY", body.src)
+				// The rows of a join are those of two keys.
+				key := "k"
+				if strings.Contains(body.src, " as y") {
+					key = "k + 0, j, k"
+				}
+				src = strings.ReplaceAll(strings.ReplaceAll(src, "BODY", body.src), "BY desc", key+" desc")
+				src = strings.ReplaceAll(src, " by BY", " by "+key)
 				r := d.run(src)
 				r.ok()
 				is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
@@ -1012,23 +1018,10 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s) && o.sumsWhole(t, c.Src, args, got):
 		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
 		// over a table.
-	case got.err == "" && text.err == "1/1: integer overflow" && sumsOtherwise(t, o, c.Src, args, s, got):
-		// The running total of a sum overflows in one order of the rows and not in another, and the engine
-		// and SQLite may choose two. The model has the rows of the engine's order.
 	case got.err == "" && c.Query && text.String() != got.String():
 		if otherZero(t, o, c.Src, args, s, got, text) {
 			if count != nil {
 				count(otherZeroKind)
-			}
-			break
-		}
-		kind := ""
-		if o.reals {
-			kind = ordersOtherwise(t, o, c.Src, args, s, got)
-		}
-		if kind != "" {
-			if count != nil {
-				count(kind)
 			}
 			break
 		}
@@ -1310,7 +1303,7 @@ func TestOtherZero(t *testing.T) {
 
 func TestJudgeText_sum(t *testing.T) {
 	d := newDuo(t, 0, "create table f (k int primary key, g int, x real) strict, without rowid", "insert into f values (1, 1, 1e16), (2, 1, 1.0), (3, 1, -1e16), (4, 1, 3.0), (5, 1, 0.001), (6, 2, 2.0)")
-	const src = "select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g order by g"
+	const src = "select g, sum(x order by x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g order by g"
 	got, want := d.i.query(src), d.o.run(t, src)
 	is.Equal(t, want.String(), got.String())
 	is.Equal(t, 2, len(got.rows))
@@ -1321,8 +1314,8 @@ func TestJudgeText_sum(t *testing.T) {
 	is.True(t, judgeText(t, d.o, c, stmtOf(src), got) != "", "should find rows in another order than that of ORDER BY beside a sum")
 
 	for _, src := range []string{
-		"select g * 1.0 as h, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by 1 order by 1",
-		"select g * 1.0 as h, sum(x) as s from (select a.g, a.x, row_number() over (order by a.k desc, b.k) as n from f as a join f as b on b.k = a.k) group by 1 order by 1",
+		"select g * 1.0 as h, sum(x order by x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by 1 order by 1",
+		"select g * 1.0 as h, sum(x order by x) as s from (select a.g, a.x, row_number() over (order by a.k desc, b.k) as n from f as a join f as b on b.k = a.k) group by 1 order by 1",
 	} {
 		got := d.i.query(src)
 		is.Equal(t, 2, len(got.rows))
@@ -1336,7 +1329,7 @@ func TestJudgeText_sum(t *testing.T) {
 	}
 
 	t.Run("should find rows in another order of a key before a sum", func(t *testing.T) {
-		const src = "select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g order by g, s"
+		const src = "select g, sum(x order by x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g order by g, s"
 		got := d.i.query(src)
 		is.Equal(t, 2, len(got.rows))
 		c := stmttest.Call{Src: src, Query: true}
@@ -1346,8 +1339,8 @@ func TestJudgeText_sum(t *testing.T) {
 	})
 
 	for _, src := range []string{
-		"select g, s from (select g, sum(x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g) order by g",
-		"select g, sum(x) as s, sum(g) as sg from (select g, x, row_number() over (order by k desc) as n from f) group by g order by 3 desc",
+		"select g, s from (select g, sum(x order by x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g) order by g",
+		"select g, sum(x order by x) as s, sum(g) as sg from (select g, x, row_number() over (order by k desc) as n from f) group by g order by 3 desc",
 		"select g, max(x) as m from (select a.g, a.x, row_number() over (order by a.k desc, b.k) as n from f as a join f as b on b.k = a.k) group by g having sum(n) > 0 order by g",
 	} {
 		got := d.i.query(src)
@@ -1379,15 +1372,15 @@ func TestJudgeText_sumOfWindow(t *testing.T) {
 		// wrong rows, the first those of a sum in the order of the table.
 		wrong [][]string
 	}{
-		{"a LIMIT keeps another group", "select g, sum(x) as s from " + numbered + " group by g order by s desc, g limit 1", [][]string{{"1,real 1"}, {"1,real 0.75"}, {"2,real 0"}}},
-		{"a LIMIT keeps another group of a join", "select g, sum(x) as s from " + joined + " group by g order by s desc, g limit 1", [][]string{{"1,real 1"}, {"1,real 0.75"}, {"2,real 0"}}},
-		{"a LIMIT keeps another group of a left join", "select g, sum(x) as s from " + left + " group by g order by s desc, g limit 1", [][]string{{"1,real 1"}, {"1,real 0.75"}, {"2,real 0"}}},
-		{"a key of an integer orders the groups by the sum", "select g, sum(x) as s from " + numbered + " group by g order by sum(x) < 0.75 desc, g", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1", "2,real 0.5"}}},
-		{"a key of an integer orders the groups of a join by the sum", "select g, sum(x) as s from " + joined + " group by g order by sum(x) < 0.75 desc, g", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1", "2,real 0.5"}}},
-		{"a real stands beside the sum of a body", "select g, z, s from (select g, max(x) as z, sum(x) as s from " + numbered + " group by g) order by g", [][]string{{"1,real 1e+100,real 1", "2,real 0.5,real 0.5"}, {"1,real 1e+99,real 1", "2,real 0.5,real 0.5"}}},
-		{"the key of an ORDER BY adds to the sum of a body that no path orders", "select g, s + 0.0 as z from (select g, sum(x) as s from " + nested + " group by g) order by z", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1"}, {"2,real 0.5", "3,real 1"}}},
-		{"the key of an ORDER BY is another real than the sum of a body that no path orders", "select g, s from (select g, max(x) as z, sum(x) as s from " + nested + " group by g) order by z desc", [][]string{{"1,real 1", "2,real 0.5"}, {"2,real 0.5", "1,real 1"}}},
-		{"a real stands beside the sum of a body that no path orders", "with y as (select g, max(x) as z, sum(x) as s from " + nested + " group by g) select g, z + 0.0, s from y order by g", [][]string{{"1,real 1e+100,real 1", "2,real 0.5,real 0.5"}, {"1,real 1e+99,real 1", "2,real 0.5,real 0.5"}}},
+		{"a LIMIT keeps another group", "select g, sum(x order by x) as s from " + numbered + " group by g order by s desc, g limit 1", [][]string{{"1,real 1"}, {"1,real 0.75"}, {"2,real 0"}}},
+		{"a LIMIT keeps another group of a join", "select g, sum(x order by x) as s from " + joined + " group by g order by s desc, g limit 1", [][]string{{"1,real 1"}, {"1,real 0.75"}, {"2,real 0"}}},
+		{"a LIMIT keeps another group of a left join", "select g, sum(x order by x) as s from " + left + " group by g order by s desc, g limit 1", [][]string{{"1,real 1"}, {"1,real 0.75"}, {"2,real 0"}}},
+		{"a key of an integer orders the groups by the sum", "select g, sum(x order by x) as s from " + numbered + " group by g order by sum(x order by x) < 0.75 desc, g", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1", "2,real 0.5"}}},
+		{"a key of an integer orders the groups of a join by the sum", "select g, sum(x order by x) as s from " + joined + " group by g order by sum(x order by x) < 0.75 desc, g", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1", "2,real 0.5"}}},
+		{"a real stands beside the sum of a body", "select g, z, s from (select g, max(x) as z, sum(x order by x) as s from " + numbered + " group by g) order by g", [][]string{{"1,real 1e+100,real 1", "2,real 0.5,real 0.5"}, {"1,real 1e+99,real 1", "2,real 0.5,real 0.5"}}},
+		{"the key of an ORDER BY adds to the sum of a body that no path orders", "select g, s + 0.0 as z from (select g, sum(x order by x) as s from " + nested + " group by g) order by z", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1"}, {"2,real 0.5", "3,real 1"}}},
+		{"the key of an ORDER BY is another real than the sum of a body that no path orders", "select g, s from (select g, max(x) as z, sum(x order by x) as s from " + nested + " group by g) order by z desc", [][]string{{"1,real 1", "2,real 0.5"}, {"2,real 0.5", "1,real 1"}}},
+		{"a real stands beside the sum of a body that no path orders", "with y as (select g, max(x) as z, sum(x order by x) as s from " + nested + " group by g) select g, z + 0.0, s from y order by g", [][]string{{"1,real 1e+100,real 1", "2,real 0.5,real 0.5"}, {"1,real 1e+99,real 1", "2,real 0.5,real 0.5"}}},
 	} {
 		t.Run("should give SQLite's rows, and take no others, where "+test.name, func(t *testing.T) {
 			got := d.i.query(test.src)
@@ -1407,7 +1400,7 @@ func TestJudgeText_sumOfWindow(t *testing.T) {
 func TestJudgeText_sumOverflow(t *testing.T) {
 	d := newDuo(t, 0, "create table p (k int primary key, g int, n int, r real) strict, without rowid",
 		"insert into p values (1, 1, 9007199254740993, 0.5), (2, 1, 9007199254740992, 0.25), (3, 2, -5, 1.0), (4, 3, 9223372036854775807, 1.0), (5, 3, 1, 1.0), (6, 4, 1, 1.0)")
-	const src = "select g + 0 as h, sum(n), sum(r) from p group by g + 0 order by g + 0"
+	const src = "select g + 0 as h, sum(n), sum(r order by k) from p group by g + 0 order by g + 0"
 	c := stmttest.Call{Src: src, Query: true}
 	got := d.i.query(src)
 	is.Equal(t, "1/1: integer overflow", got.err)
@@ -1530,12 +1523,12 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select z, m from (select r * 0.0 as z, max(k) as m from t group by r * 0.0 union all select 5.0, 1) order by m desc",
 			"select cast(a as real) as x, max(k) as k from t group by x union select r, k from t",
 			"select abs(r) as x, max(k) from t group by x union select 5.0, 1",
-			"select total, max(latest) from (select total, latest, 'x' as kind from (select g, max(k) as latest, sum(r) as total from t group by g)) group by total",
+			"select total, max(latest) from (select total, latest, 'x' as kind from (select g, max(k) as latest, sum(r order by k) as total from t group by g)) group by total",
 			"select -(r * 0.0) as x, max(k) from t group by x union select 5.0, 1",
 			"select r - 1.0 as x, max(k) from t group by x union select 5.0, 1",
 			"select r * 0.0 - 1 as x, max(k) from t group by x union select 5.0, 1",
 			"select x, min(a), max(k), min(b), x from (select k, k as a, k as b, r * 0.0 - 2 as x from t) group by x",
-			"select z, max(k) from (select z, k, 1 as one from (select g, max(k) as k, sum(r * -0.0) as z from t group by g)) group by z",
+			"select z, max(k) from (select z, k, 1 as one from (select g, max(k) as k, sum(r * -0.0 order by k) as z from t group by g)) group by z",
 			"select k = null, max(k) from t group by k = null union select 5, 1",
 			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0",
 		} {
@@ -1544,127 +1537,12 @@ func TestEngine_groupOfBody(t *testing.T) {
 	})
 }
 
-// otherSumKind counts the sums that SQLite gives to the bit on another path.
-const otherSumKind = "a sum that SQLite gives on another path"
-
-// ordersOtherwise gives why the engine's answer got for the select s with the text src, which sums, is not SQLite's
-// answer text, or "" where it should be: SQLite gives got to the bit on one of [pathAnswers].
-func ordersOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) string {
-	t.Helper()
-	if lower := strings.ToLower(src); !strings.Contains(lower, "sum(") && !strings.Contains(lower, "avg(") {
-		return ""
-	}
-	if sumsOtherwise(t, o, src, args, s, got) {
-		return otherSumKind
-	}
-	return ""
-}
-
-func TestOrdersOtherwise(t *testing.T) {
-	o := newOracle(t)
-	for _, src := range []string{
-		"create table t (k int primary key, r real not null) strict, without rowid",
-		"insert into t values (1, 1e100), (2, 0.5), (3, -1e100)",
-	} {
-		is.Equal(t, "", o.run(t, src).err, src)
-	}
-	for _, test := range []struct {
-		name, src, row, expected string
-	}{
-		{"should refuse a real that the order of a window decides, in which s4ql has the rows too", "select count(*), sum(n), SUM(r) from (select a.k, b.r, row_number() over (order by b.r, a.k) as n from t as a join t as b on b.k = a.k join t as c on c.k = a.k)", "3,6,real 0.25", ""},
-		{"should refuse a real over the window of a join that no order of its loops gives", "select count(*), sum(n), SUM(r) from (select a.k, b.r, row_number() over (order by b.r, a.k) as n from t as a join t as b on b.k = a.k)", "3,6,real 0.25", ""},
-		{"should refuse another count beside a real over a window", "select count(*), sum(n), sum(r) from (select a.k, b.r, row_number() over (order by b.r, a.k) as n from t as a join t as b on b.k = a.k)", "2,6,real 0.25", ""},
-		{"should refuse another sum of integers over a window", "select count(*), sum(n) from (select k, row_number() over (order by k) as n from t)", "3,7", ""},
-		{"should refuse another real of a body with a LIMIT", "select sum(n), max(r) from (select k, r, row_number() over (order by k) as n from t order by k limit 3)", "6,real 0.25", ""},
-		{"should refuse a real over a window of a named body", "with q as (select k, r from t) select sum(r) from (select r, row_number() over (order by k desc) as n from q)", "real 0.25", ""},
-		{"should refuse a real that no order of the table gives", "select sum(r) from (select r, row_number() over (order by r) as n from t)", "real 0.25", ""},
-		{"should refuse another real over a window that orders nothing", "select sum(r) from (select r, count(*) over () as n from t)", "real 0.25", ""},
-		{"should refuse another real without a window", "select sum(r) from (select distinct k, r from t)", "real 0.25", ""},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			text := o.run(t, test.src)
-			is.Equal(t, "", text.err)
-			got := text
-			got.rows = []string{test.row}
-			is.Equal(t, test.expected, ordersOtherwise(t, o, test.src, nil, stmtOf(test.src).(*stmt.Select), got))
-		})
-	}
-}
-
-// SQLite makes an inner join of a left join whose rows of NULLs a later condition drops, and reads its tables in an
-// order of its own then, also before a cross join.
-func TestOrdersOtherwise_leftJoin(t *testing.T) {
-	o := newOracle(t)
-	for _, src := range []string{
-		"create table a (k int primary key, g int) strict, without rowid",
-		"create index a_g on a (g)",
-		"create table b (k int primary key, g int, r real) strict, without rowid",
-		"create index b_g on b (g, k desc)",
-		"insert into a values (1, null), (2, 1), (3, 1), (4, 1)",
-		"insert into b values (1, 1, 1e308), (2, 1, -1e308)",
-	} {
-		is.Equal(t, "", o.run(t, src).err, src)
-	}
-	for _, src := range []string{
-		"select avg(b.r) from a as a left join b as b on b.g = a.g join a as c on c.k = b.k where a.g = 1",
-		"select avg(q.r) from (select b.r from a as a left join b as b on b.g = a.g where a.g = 1 and (b.k + 1) * 2 > 0) as q",
-	} {
-		s := stmtOf(src).(*stmt.Select)
-		text := o.run(t, src)
-		is.Equal(t, "real -Inf", strings.Join(text.rows, ","), src)
-		got := text
-		got.rows = []string{"real 0"}
-		is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, src, nil, s, got), src)
-		got.rows = []string{"real 0.5"}
-		is.Equal(t, "", ordersOtherwise(t, o, src, nil, s, got), src)
-	}
-}
-
 func TestKeepLeft(t *testing.T) {
 	t.Run("should write the columns of a left join in a call, and leave a literal that looks like one", func(t *testing.T) {
 		src := "select sum(r) from (select 'x, b.g, it''s from ' as s, b.r from a as a left join b as b on b.g = a.g where b.g > 0 and a.s = 'b.g') as q"
 		want := "select sum(r) from (select 'x, b.g, it''s from ' as s, coalesce(b.r, null) as r from a as a left join b as b on b.g = a.g where coalesce(b.g, null) > 0 and a.s = 'b.g') as q"
 		is.Equal(t, want, keepLeft(src))
 	})
-}
-
-// The condition that drops the rows of NULLs can also stand around the body that has the left join, on a name that the
-// body gives the column.
-func TestOrdersOtherwise_leftJoinInBody(t *testing.T) {
-	o := newOracle(t)
-	for _, src := range []string{
-		"create table a (k int primary key, g int) strict, without rowid",
-		"create index a_g on a (g)",
-		"create table b (k int primary key, g int, r real) strict, without rowid",
-		"create index b_g on b (g)",
-		"insert into a values (0, 1), (1, null), (2, 1), (4, 1), (5, 2), (7, 1)",
-		"insert into b values (0, 1, -2e10), (1, 2, -2e10), (2, 1, 1e100), (3, 1, -1e100), (4, 1, 0.3)",
-		"create table c (k int primary key, g int, i int) strict, without rowid",
-		"create index c_g on c (g)",
-		"insert into c values (0, 1, 9223372036854775807), (1, 1, -9223372036854775807)",
-	} {
-		is.Equal(t, "", o.run(t, src).err, src)
-	}
-	// The order of SQLite's inner join adds the largest integer of each row of a first, and overflows.
-	overflows := "select sum(i) as n from (select b.i, b.g from a as a left join c as b on b.g = a.g) as q where g = 1"
-	is.Equal(t, "1/1: integer overflow", o.run(t, overflows).err)
-	is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, overflows, nil, stmtOf(overflows).(*stmt.Select),
-		answer{columns: columnsOf(t, o, overflows), rows: []string{"0"}}))
-	for _, src := range []string{
-		"select sum(r) from (select k, g, r from (select a.k, b.g, b.r from a as a left join b as b on b.g = a.g) as q1) as q2 where g = 1 group by g",
-		"with q as (select b.r, b.g from a as a left join b as b on b.g = a.g) select sum(r) from q where g = 1 group by g",
-		"select sum(r) from (select b.r, b.g as n from a as a left join b as b on b.g = a.g) as q where n = 1 group by n",
-		"select g, sum(r) from (select b.r, b.g from a as a left join b as b on b.g = a.g) as q where g = 1 group by g",
-	} {
-		s := stmtOf(src).(*stmt.Select)
-		text := o.run(t, src)
-		is.True(t, len(text.rows) == 1 && strings.HasSuffix(text.rows[0], "real 0"), src)
-		got := text
-		got.rows = []string{strings.Replace(text.rows[0], "real 0", "real -7.999999999879999e+10", 1)}
-		is.Equal(t, "a sum that SQLite gives on another path", ordersOtherwise(t, o, src, nil, s, got), src)
-		got.rows = []string{strings.Replace(text.rows[0], "real 0", "real 0.5", 1)}
-		is.Equal(t, "", ordersOtherwise(t, o, src, nil, s, got), src)
-	}
 }
 
 // judgeDraws compares the answer got of the engine to the call c of the select s, whose aggregates call randomblob,
@@ -1728,7 +1606,7 @@ func TestOracle_sumsWhole(t *testing.T) {
 		is.Equal(t, "", o.run(t, src).err)
 	}
 	// SQLite sorts the groups by g after it has summed them.
-	const src = "select g, sum(h), sum(r), sum(h + ?) from t group by g order by g + 0 limit 1"
+	const src = "select g, sum(h), sum(r order by k), sum(h + ?) from t group by g order by g + 0 limit 1"
 	for _, c := range []struct {
 		name string
 		rows []string
@@ -1743,17 +1621,6 @@ func TestOracle_sumsWhole(t *testing.T) {
 			is.Equal(t, c.want, o.sumsWhole(t, src, []any{int64(1)}, answer{rows: c.rows}))
 		})
 	}
-}
-
-// sumsOtherwise reports whether SQLite gives the answer got for the text src of the select s on one of [pathAnswers].
-func sumsOtherwise(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) bool {
-	t.Helper()
-	for _, a := range pathAnswers(t, o, src, args, s) {
-		if a.String() == got.String() {
-			return true
-		}
-	}
-	return false
 }
 
 // sums reports whether the expression e calls sum.
@@ -1830,22 +1697,20 @@ func TestPair_checkBody(t *testing.T) {
 }
 
 func TestPair_checkBodyModel(t *testing.T) {
-	t.Run("should take the rows of a sum whose running total overflows only in the order that SQLite chooses, and hold them to SQLite's in another order", func(t *testing.T) {
+	t.Run("should take the overflow of a sum in an order that is not that of SQLite's plan, and nothing else", func(t *testing.T) {
 		p := newPair(t, newInstance(t, engine.Options{}), tally{})
 		p.bodies = true
-		is.Equal(t, "", p.step(stmttest.Call{Src: "create table w (k int primary key, g int, h int not null, s text) strict, without rowid"}))
-		is.Equal(t, "", p.step(stmttest.Call{Src: "create index w_g on w (g desc, h)"}))
-		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into w values (1, 2, -1, 'b'), (2, 2, 2, null), (3, 3, 0, 'a'), (4, 1, -1, 'a'), (5, null, 2, null), (6, 2, 9223372036854775807, null)"}))
-		const src = "with x as (select sum(h) as n from (select * from w where (6 / g > 1 or g < 1 and k >= 2) and h <> 0)) select n from x"
-		is.Equal(t, "1/1: integer overflow", p.o.run(t, src).err)
-		c := stmttest.Call{Src: src, Query: true, Supported: true}
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table w (k int primary key, h int not null) strict, without rowid"}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into w values (1, 9223372036854775807), (2, -1), (3, 1)"}))
+		c := stmttest.Call{Src: "with x as (select sum(h) as n from (select * from w where h <> 0)) select n from x", Query: true, Supported: true}
+		p.o.planned = true
+		is.EqualSlice(t, []string{"9223372036854775807"}, p.o.run(t, c.Src).rows)
+		p.o.planned = false
 		is.Equal(t, "", p.step(c))
-		s, err := stmt.Check(src)
-		is.NotError(t, err)
-		innermost := s.(*stmt.Select).Body.Select.Body.Select
-		got := answer{columns: "n ", rows: []string{"9223372036854775807"}}
-		is.True(t, sumsOtherwise(t, p.o, src, nil, innermost, got))
-		got.rows = []string{"9223372036854775806"}
-		is.True(t, !sumsOtherwise(t, p.o, src, nil, innermost, got), "other rows")
+		is.Equal(t, "1/1: integer overflow", p.last.err)
+		p.i.overlay = func(_ string, a answer) answer {
+			return answer{columns: "n ", rows: []string{"9223372036854775807"}}
+		}
+		is.True(t, p.step(c) != "")
 	})
 }

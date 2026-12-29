@@ -112,6 +112,23 @@ func TestBodyModel_Outcome_group(t *testing.T) {
 	}
 }
 
+func TestBodyModel_Outcome_rankedGroups(t *testing.T) {
+	const src = "select g, count(*) from (select k, g, h from a) as x group by %v having 6 / (max(k) - 2) > -9 and 6 / (max(k) - 4) > -9 order by count(*), %v"
+	for _, test := range []struct{ name, group, by, operator string }{
+		{"should fail first in the last group of an index that the ORDER BY turns", "g", "g desc", "6 / (max(k) - 2)"},
+		{"should fail first in the first group of an index", "g", "g", "6 / (max(k) - 4)"},
+		{"should fail first in the last of sorted groups that the ORDER BY turns", "g + 0", "g + 0 desc", "6 / (max(k) - 2)"},
+		{"should fail first in the first of sorted groups", "g + 0", "g + 0", "6 / (max(k) - 4)"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			src := strings.Replace(fmt.Sprintf(src, test.group, test.by), "select g", "select "+test.group, 1)
+			got, _, err := planBody(t, src).Outcome(nil)
+			is.NotError(t, err)
+			is.True(t, strings.HasSuffix(got.Err, fmt.Sprintf("(at offset %v)", strings.Index(src, test.operator))), got.Err)
+		})
+	}
+}
+
 func TestBodyModel_Result(t *testing.T) {
 	for _, test := range []struct {
 		name, src string

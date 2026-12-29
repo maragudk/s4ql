@@ -70,7 +70,7 @@ Two answers were not those of any path of SQLite's: what a body of such a compou
 
 ### Known differences from SQLite
 
-- **`integer overflow` where SQLite has a sum.** `select sum(v) from (select x.v from p join (select 1 as a, 5000000000000000000 as v union all select 1, -5000000000000000000 union all select 2, 5000000000000000000) as x on x.a = p.k union all select -1)`, where `p` has the keys 1 and 2, fails in s4ql and not in SQLite, whose order keeps the total small. It is the difference `joined-total` of the registry. Since 2026-12-28 it holds behind a `distinct` too, also where an `order by` of the body fixes the order in which the `sum` adds: `select sum(v) from (select distinct x.v from t as p join (... union all ...) as x on x.k = p.k order by x.v limit 9)`. A `sum` of reals over such a body is refused.
+- **`integer overflow` where SQLite has a sum.** `select sum(v) from (select x.v from p join (select 1 as a, 5000000000000000000 as v union all select 1, -5000000000000000000 union all select 2, 5000000000000000000) as x on x.a = p.k union all select -1)`, where `p` has the keys 1 and 2, fails in s4ql and not in SQLite, whose order keeps the total small. It is the difference `sum-any-order` of the registry, which holds for every `sum` of integers without an `order by` in its call [since 2026-12-28](aggregates.md#the-order-of-a-sum-2026-12-28).
 
 ### Checks
 

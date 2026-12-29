@@ -283,6 +283,12 @@ type oracle struct {
 	y tally
 	// unknown is what [oracle.disagrees] says of the last answer that a model judged.
 	unknown string
+	// planned has a sum of integers overflow in SQLite's order of the rows alone, and not in any as [stmttest.AnyOrder]
+	// writes it.
+	planned bool
+	// tied are the offsets of the sums of the text tiedIn whose ORDER BY in the call can tie: see [oracle.sumsOf].
+	tied   map[int]bool
+	tiedIn string
 }
 
 // ranStatement is a statement that an [oracle] ran, with its arguments and the time of its clock.
@@ -476,7 +482,8 @@ func (o *oracle) restore(t testing.TB) {
 	o.setChanges(t, changes)
 }
 
-// step is [oracle.runAsWritten] without the restoring of a transaction.
+// step is [oracle.runAsWritten] without the restoring of a transaction. A sum of integers whose order nothing settles
+// overflows where it does in some order of its rows, unless planned is set.
 func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 	t.Helper()
 	s, _, err := o.c.PrepareFirst(src)
@@ -485,6 +492,21 @@ func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 	}
 	if s == nil {
 		return answer{err: "no statement"}
+	}
+	var columns []string
+	for i := range s.ColumnCount() {
+		columns = append(columns, s.ColumnName(i)+" "+s.ColumnDeclType(i))
+	}
+	tied := o.tied
+	if src != o.tiedIn {
+		tied = nil
+	}
+	if text := stmttest.AnyOrder(src, tied); !o.planned && text != src {
+		// The text can have too many columns or parameters then, and runs as it is.
+		if summed, _, err := o.c.PrepareFirst(text); err == nil {
+			_ = s.Finalize()
+			s = summed
+		}
 	}
 	defer func() { _ = s.Finalize() }()
 	for j, a := range args {
@@ -506,10 +528,6 @@ func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 		if err != nil {
 			return sqliteAnswer(t, err)
 		}
-	}
-	var columns []string
-	for i := range s.ColumnCount() {
-		columns = append(columns, s.ColumnName(i)+" "+s.ColumnDeclType(i))
 	}
 	a.columns = strings.Join(columns, ", ")
 	for {
@@ -2277,6 +2295,12 @@ func (p *pair) step(c stmttest.Call) string {
 			return compared(p.checkRename(c, s))
 		}
 	}
+	rules, adds := p.o.sumsOf(p.t, c.Src, c.Args)
+	if adds {
+		if failure, done := p.checkSums(c, rules); done {
+			return failure
+		}
+	}
 	if p.foreigns && (c.Query || c.Statements == 0) {
 		s, _ := stmt.Check(c.Src)
 		if _, ok := s.(*stmt.Select); !ok {
@@ -2318,6 +2342,12 @@ func (p *pair) step(c stmttest.Call) string {
 	if failure == "" && p.last.err == "not supported" && len(p.last.before) > 0 {
 		failure = fmt.Sprintf("%q with %#v: the engine refuses it after the rows %q", c.Src, c.Args, p.last.before)
 	}
+	if failure == "" && adds && c.Query {
+		s, _ := stmt.Check(c.Src)
+		if failure = p.o.tiedSums(p.t, c.Src, s, oracleArgs(c.Args), rules.tied, p.last); failure == "" {
+			p.o.bySums(p.t, c.Src, oracleArgs(c.Args), rules, p.last, p.count)
+		}
+	}
 	if failure == "" && walk != nil {
 		failure = p.checkWalk(c, walk)
 	}
@@ -2327,6 +2357,15 @@ func (p *pair) step(c stmttest.Call) string {
 	}
 	if p.orders && failure == "" {
 		failure = orderedReached(c, p.last, p.count)
+	}
+	if judged, done := rules.judge(c.Src, c.Args, p.last); adds && done {
+		// No model says whether the order can tie, and the ones of the statement know no such refusal.
+		return judged
+	}
+	if s, _ := stmt.Check(c.Src); adds && c.Query && failure == "" {
+		if _, ok := s.(*stmt.Select); ok {
+			failure = p.o.sumsMove(p.t, c.Src, oracleArgs(c.Args), p.last)
+		}
 	}
 	return compared(failure)
 }
@@ -5966,7 +6005,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Forward:
 		// Include an answer that another order of the rows changes, over each kind of body.
 		n *= 4
-	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.Ordered:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.Ordered:
 		// Include each form of a body, and of an arm, under each form of select, and each error in each form.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:

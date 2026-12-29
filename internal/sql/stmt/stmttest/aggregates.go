@@ -44,9 +44,9 @@ var AggregateRefused = []string{
 	"select min(all %[2]v) from %[1]v",                                               // ALL in a call
 	"select count(*) filter (where %[2]v is not null) from %[1]v",                    // FILTER clause
 	"select count(*) over () from %[1]v",                                             // count(*) over (), which runs
-	"select total(%[2]v) from %[1]v",                                                 // aggregate other than count, min, max, sum, or avg
-	"select group_concat(%[2]v) from %[1]v",                                          // aggregate other than count, min, max, sum, or avg
-	"select string_agg(%[2]v, ',') from %[1]v",                                       // aggregate other than count, min, max, sum, or avg
+	"select max(%[2]v order by %[2]v) from %[1]v",                                    // ORDER BY clause
+	"select group_concat(%[2]v) from %[1]v",                                          // aggregate other than count, min, max, sum, avg, or total
+	"select string_agg(%[2]v, ',') from %[1]v",                                       // aggregate other than count, min, max, sum, avg, or total
 	"select * from %[1]v where exists (select count(*) from %[1]v)",                  // aggregate in a subquery
 	"select * from %[1]v where %[2]v = (select %[2]v from %[1]v where count(*) > 0)", // aggregate in a subquery
 	"select * from %[1]v where exists (select * from %[1]v where count(*) > 0)",      // aggregate in a subquery
@@ -109,19 +109,24 @@ func sumSequence(r Rand) []Call {
 	setup.Src = text.String()
 	calls = append(calls, setup, setup)
 	lists := []string{
-		"sum(r), avg(r), avg(i), min(r * 0.0), max(r * 0.0)",
+		"sum(r order by k), avg(r order by j, k), avg(i order by k desc), min(r * 0.0), max(r * 0.0)",
 		// An average of small integers has a fraction, which that of i is too large for.
 		"avg(k), avg(j - 1) where k > 1",
 		"avg(k + g), sum(k)",
 		"sum(i)",
-		"sum(r), avg(i), sum(i) - 1, min(r * 0.0), max(r * 0.0) where g = 1",
-		"sum(r), avg(r), avg(i) where g = 1 and j <= 0",
+		"avg(i)",
+		"total(i)",
+		"sum(r order by k desc), avg(i order by k desc), sum(i order by k desc) - 1, min(r * 0.0), max(r * 0.0) where g = 1",
+		"sum(r order by r desc), avg(r order by i, k desc), total(r order by k) where g = 1 and j <= 0",
 		"sum(9223372036854775807)",
 		"sum(1e308)",
 		"avg(1e308)",
-		"sum(i), avg(r) where k < 0",
+		"sum(i), avg(r order by k) where k < 0",
 		"sum(i), avg(r) where k = 1",
-		"sum(i), avg(r) where k >= 3",
+		"sum(r) where g = 1",
+		"total(r order by g) where k > 0",
+		"avg(r order by k * 0, k), total(i order by k desc)",
+		"sum(i), avg(r order by r) where k >= 3",
 		"sum(i), avg(r) where k = null",
 	}
 	shuffle(r, lists)
@@ -136,14 +141,14 @@ func sumSequence(r Rand) []Call {
 	// Revisit both orders after the shuffled queries, giving writes time
 	// to commit. Keep the overflowing sum separate from the real result.
 	calls = append(calls,
-		Call{Src: "select sum(r), avg(r), min(r * 0.0), max(r * 0.0) from totals where k >= 0", Query: true, Supported: true},
-		Call{Src: "select sum(i), sum(r) from totals where g = 1 and j <= 0", Query: true, Supported: true},
+		Call{Src: "select sum(r order by k), avg(r order by k desc), min(r * 0.0), max(r * 0.0) from totals where k >= 0", Query: true, Supported: true},
+		Call{Src: "select sum(i order by k desc), sum(r order by k desc) from totals where g = 1 and j <= 0", Query: true, Supported: true},
 		Call{Src: "select sum(i) from totals where k >= 0", Query: true, Supported: true},
 		Call{Src: "select avg(k), avg(k * 3) from totals where j <= 0", Query: true, Supported: true},
 	)
 	for _, prefix := range []string{"select k from totals", "update totals set g = 1", "delete from totals"} {
-		for _, fn := range []string{"sum", "avg"} {
-			src := prefix + " where r < (select " + fn + "(r) from totals where g = 1)"
+		for _, fn := range []string{"sum", "avg", "total"} {
+			src := prefix + " where r < (select " + fn + "(r order by k) from totals where g = 1)"
 			calls = append(calls, Call{Src: src, Query: strings.HasPrefix(src, "select"), Supported: true})
 		}
 	}
@@ -365,15 +370,15 @@ func (q *Sequence) aggregateResults(table stmt.Name) []stmt.ResultColumn {
 func (q *Sequence) singleAggregate(r Rand, table stmt.Name, shape []stmt.Column, allowFault, allowRandom bool) aggTerm {
 	if allowFault && q.fault(r, areaAggregates, 36) {
 		// Nested aggregate: SQLite prepare-time `misuse of aggregate function <Name>()`.
-		outer := []stmt.Aggregate{stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg}[r.IntN(5)]
+		outer := []stmt.Aggregate{stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg, stmt.AggTotal}[r.IntN(6)]
 		inner := q.misusedAggregateExpr(r, shape, "")
 		class := classInteger
-		if outer == stmt.AggAvg {
+		if outer == stmt.AggAvg || outer == stmt.AggTotal {
 			class = classReal
 		}
 		return aggTerm{expr: aggregateNode(outer, "", inner), class: class}
 	}
-	agg := []stmt.Aggregate{stmt.AggCountStar, stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg}[r.IntN(6)]
+	agg := []stmt.Aggregate{stmt.AggCountStar, stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg, stmt.AggTotal}[r.IntN(7)]
 	if agg == stmt.AggCountStar {
 		return aggTerm{expr: countStarNode(""), class: classInteger}
 	}
@@ -382,10 +387,38 @@ func (q *Sequence) singleAggregate(r Rand, table stmt.Name, shape []stmt.Column,
 	switch agg {
 	case stmt.AggCount:
 		outClass = classInteger
-	case stmt.AggAvg:
+	case stmt.AggAvg, stmt.AggTotal:
 		outClass = classReal
 	}
-	return aggTerm{expr: aggregateNode(agg, "", arg), class: outClass, random: random}
+	e := aggregateNode(agg, "", arg)
+	if agg.Adds() && class == classReal {
+		e = q.orderedCall(r, e, shape)
+	}
+	return aggTerm{expr: e, class: outClass, random: random}
+}
+
+// orderedCall gives the sum, avg, or total e of reals an ORDER BY in the call by columns of shape, and one in eight none or one that
+// may tie.
+func (q *Sequence) orderedCall(r Rand, e stmt.Expression, shape []stmt.Column) stmt.Expression {
+	by := func(c stmt.Column) {
+		e.Operands = append(e.Operands, columnNode(q.spell(r, c.Name.Value)))
+		e.Descending = append(e.Descending, r.IntN(2) == 0)
+	}
+	k := r.IntN(16)
+	if k == 0 {
+		return e
+	}
+	if k%3 == 1 {
+		by(shape[r.IntN(len(shape))])
+	}
+	if k > 1 {
+		for _, c := range shape {
+			if c.PrimaryKey {
+				by(c)
+			}
+		}
+	}
+	return e
 }
 
 // aggregateArg builds the argument expression of count(x), min(x), max(x), sum(x), or avg(x) over table's shape,
@@ -394,7 +427,7 @@ func (q *Sequence) aggregateArg(r Rand, table stmt.Name, shape []stmt.Column, ag
 	if allowFault && q.fault(r, areaAggregates, 48) {
 		return columnNode(q.missing(r, shape)), classInteger, false
 	}
-	if agg == stmt.AggSum || agg == stmt.AggAvg {
+	if agg.Adds() {
 		// Long text and blobs force a parameter, so the refusal comes at binding.
 		numeric := append(q.columnsOf(shape, classInteger), q.columnsOf(shape, classReal)...)
 		switch k := r.IntN(12); {
@@ -950,7 +983,7 @@ func (q *Sequence) subqueryAggregateExpr(r Rand, innerName stmt.Name, outerShape
 		}
 		if len(correlated) > 0 {
 			oc := correlated[r.IntN(len(correlated))]
-			agg := []stmt.Aggregate{stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg}[r.IntN(5)]
+			agg := []stmt.Aggregate{stmt.AggCount, stmt.AggMin, stmt.AggMax, stmt.AggSum, stmt.AggAvg, stmt.AggTotal}[r.IntN(6)]
 			return aggregateNode(agg, "", columnNode(q.spell(r, oc.Name.Value)))
 		}
 	}
@@ -968,7 +1001,7 @@ func (q *Sequence) subqueryAggregateExpr(r Rand, innerName stmt.Name, outerShape
 	if (wantClass == classInteger || wantClass == classReal) && r.IntN(3) == 0 {
 		agg := stmt.AggSum
 		if wantClass == classReal && r.IntN(3) != 0 {
-			agg = stmt.AggAvg
+			agg = []stmt.Aggregate{stmt.AggAvg, stmt.AggAvg, stmt.AggTotal}[r.IntN(3)]
 			cols = append(cols, q.columnsOf(innerShape, classInteger)...)
 		}
 		arg := valueNode(q.small(r, wantClass))
@@ -980,6 +1013,9 @@ func (q *Sequence) subqueryAggregateExpr(r Rand, innerName stmt.Name, outerShape
 			}
 		}
 		base := aggregateNode(agg, "", arg)
+		if wantClass == classReal {
+			base = q.orderedCall(r, base, innerShape)
+		}
 		if r.IntN(4) == 0 {
 			return operatorNode(stmt.ExprAdd, base, valueNode(q.small(r, wantClass)))
 		}
@@ -1300,6 +1336,8 @@ func HasAggregateIn(s stmt.Statement) bool {
 // AggregateCall is one distinct outermost one-argument aggregate call across a select list,
 // matching the order of [AggregateTerms].
 type AggregateCall struct {
+	// Call is the whole call, with its ORDER BY.
+	Call      stmt.Expression
 	Span      stmt.Span
 	Aggregate stmt.Aggregate
 	Arg       stmt.Expression
@@ -1325,8 +1363,8 @@ func AggregateCalls(results []stmt.ResultColumn) (calls []AggregateCall, hasCoun
 			case stmt.AggCountStar:
 				hasCountStar = true
 			default:
-				if len(e.Operands) == 1 {
-					calls = append(calls, AggregateCall{Span: e.Span, Aggregate: e.Aggregate, Arg: e.Operands[0]})
+				if len(e.Operands) > 0 {
+					calls = append(calls, AggregateCall{Call: e, Span: e.Span, Aggregate: e.Aggregate, Arg: e.Operands[0]})
 				}
 			}
 			return
@@ -1402,14 +1440,14 @@ func AggregateFailure(results []stmt.ResultColumn, args []any, input string, bou
 		}
 	}
 	for _, c := range calls {
-		if c.Aggregate != stmt.AggSum && c.Aggregate != stmt.AggAvg {
+		if !c.Aggregate.Adds() {
 			continue
 		}
-		arg, params := ExpressionText(c.Arg, args)
-		rows, err := query("select "+c.Aggregate.String()+"("+arg+")"+input, slices.Concat(params, bound))
+		call, params := ExpressionText(c.Call, args)
+		rows, err := query(AnyOrder("select "+call+input, nil), slices.Concat(params, bound))
 		f := Failure{Op: stmt.ExprAggregate, Aggregate: c.Aggregate, Offset: c.Span.Start, End: c.Span.End}
 		if err != nil {
-			if c.Aggregate != stmt.AggSum || err.Error() != "1/1: integer overflow" {
+			if err.Error() != "1/1: integer overflow" {
 				return nil, err
 			}
 			f.Kind = expr.ErrOverflow
@@ -1648,7 +1686,7 @@ func AggregateKinds(results []stmt.ResultColumn, matched, total int64, hasWhere 
 
 // NumericKinds classifies the arguments of a compared aggregate result.
 // Ask SQLite about the opposite order too, using the exact values read by
-// the ordered walk. The integer check uses an unbounded running total.
+// the ordered walk.
 func NumericKinds(results []stmt.ResultColumn, perRow [][]any, access Access, wrote bool, query func(string, []any) ([]string, error)) ([]string, error) {
 	var kinds []string
 	add := func(name string) {
@@ -1660,19 +1698,16 @@ func NumericKinds(results []stmt.ResultColumn, perRow [][]any, access Access, wr
 	calls, _, _, _, _ := AggregateCalls(results)
 	for col, c := range calls {
 		fn := c.Aggregate.String()
-		if c.Aggregate == stmt.AggSum || c.Aggregate == stmt.AggAvg {
+		if c.Aggregate.Adds() {
 			add(fn + " by " + AggregateAccessKind(access))
 			if wrote {
 				add(fn + " after own writes")
 			}
 		}
-		var ints []int64
 		var reals []any
 		var pos, neg bool
 		for _, row := range perRow {
 			switch v := row[col].(type) {
-			case int64:
-				ints = append(ints, v)
 			case float64:
 				reals = append(reals, v)
 				if v == 0 {
@@ -1688,7 +1723,7 @@ func NumericKinds(results []stmt.ResultColumn, perRow [][]any, access Access, wr
 		// of a sum. Only credit those bits in a result of their own.
 		direct := slices.ContainsFunc(results, func(r stmt.ResultColumn) bool {
 			e := r.Value.Expression
-			return e.Kind == stmt.ExprAggregate && e.Aggregate == c.Aggregate && e.Operands[0].Equal(c.Arg)
+			return e.Kind == stmt.ExprAggregate && e.Equal(c.Call)
 		})
 		switch c.Aggregate {
 		case stmt.AggMin, stmt.AggMax:
@@ -1703,15 +1738,7 @@ func NumericKinds(results []stmt.ResultColumn, perRow [][]any, access Access, wr
 					add(fn + " tied signed zeros")
 				}
 			}
-		case stmt.AggAvg:
-			if runningOverflow(ints) {
-				add("avg continues after integer overflow")
-			}
 		case stmt.AggSum:
-			slices.Reverse(ints)
-			if runningOverflow(ints) {
-				add("sum fits but reverse overflows")
-			}
 			if direct && len(reals) > 2 {
 				var rows []string
 				for i := range reals {
@@ -1749,17 +1776,6 @@ func NumericKinds(results []stmt.ResultColumn, perRow [][]any, access Access, wr
 	return kinds, nil
 }
 
-func runningOverflow(values []int64) bool {
-	var total, term big.Int
-	for _, v := range values {
-		total.Add(&total, term.SetInt64(v))
-		if !total.IsInt64() {
-			return true
-		}
-	}
-	return false
-}
-
 // NumericSubqueryKinds names the numeric aggregates of a compared statement.
 func NumericSubqueryKinds(s stmt.Statement, wrote bool) []string {
 	var kind string
@@ -1778,7 +1794,7 @@ func NumericSubqueryKinds(s stmt.Statement, wrote bool) []string {
 	for _, q := range subs {
 		calls, _, _, _, _ := AggregateCalls(q.Results)
 		for _, c := range calls {
-			if c.Aggregate != stmt.AggSum && c.Aggregate != stmt.AggAvg {
+			if !c.Aggregate.Adds() {
 				continue
 			}
 			prefix := "aggregates: " + c.Aggregate.String() + " subquery "
@@ -1796,7 +1812,7 @@ func NumericSubqueryKinds(s stmt.Statement, wrote bool) []string {
 // AggregateFailureKind names a compared error from finalization.
 func AggregateFailureKind(f Failure) string {
 	if f.Kind == expr.ErrOverflow {
-		return "aggregates: sum integer overflow"
+		return "aggregates: " + f.Aggregate.String() + " integer overflow"
 	}
 	return "aggregates: " + f.Aggregate.String() + " non-finite result"
 }

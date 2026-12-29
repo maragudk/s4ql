@@ -175,7 +175,7 @@ func (d *CountDistinctModel) holds() error {
 				refuse("%w", err)
 			}
 		case stmt.ExprAggregate:
-			// A sum of reals depends on the order, and a tie of two zeros on the access.
+			// A sum of reals depends on the order in its call, and a tie of two zeros on the access.
 			if a := e.Aggregate; a != stmt.AggCount && a != stmt.AggCountStar && a != stmt.AggCountDistinct && e.Operands[0].Kind != stmt.ExprColumn &&
 				(!d.chooses || a != stmt.AggMin && a != stmt.AggMax || computesReal(e, d.visits.tables)) {
 				refuse("%v of an expression", a)
@@ -696,6 +696,9 @@ func (g *countDistinctGroup) aggregate(e stmt.Expression, i int) (any, error) {
 		return int64(len(values)), nil
 	}
 	if len(values) == 0 {
+		if e.Aggregate == stmt.AggTotal {
+			return 0.0, nil
+		}
 		return nil, nil
 	}
 	switch e.Aggregate {
@@ -704,21 +707,30 @@ func (g *countDistinctGroup) aggregate(e stmt.Expression, i int) (any, error) {
 	case stmt.AggMax:
 		return slices.MaxFunc(values, compareDistinct), nil
 	}
-	sum := new(big.Int)
+	// Some order of the values reaches the sum of those above 0, and another that of those below.
+	above, below := new(big.Int), new(big.Int)
 	for _, v := range values {
 		n, ok := v.(int64)
 		if !ok {
 			return nil, fmt.Errorf("%v of %T", e.Aggregate, v)
 		}
-		if sum.Add(sum, big.NewInt(n)); e.Aggregate == stmt.AggSum && !sum.IsInt64() {
-			return nil, modelFailure("1/1: integer overflow")
+		if n > 0 {
+			above.Add(above, big.NewInt(n))
+		} else {
+			below.Add(below, big.NewInt(n))
 		}
 	}
-	if e.Aggregate == stmt.AggAvg {
-		total, _ := new(big.Float).SetInt(sum).Float64()
-		return total / float64(len(values)), nil
+	if !above.IsInt64() || !below.IsInt64() {
+		return nil, modelFailure("1/1: integer overflow")
 	}
-	return sum.Int64(), nil
+	sum := above.Int64() + below.Int64()
+	switch e.Aggregate {
+	case stmt.AggAvg:
+		return float64(sum) / float64(len(values)), nil
+	case stmt.AggTotal:
+		return float64(sum), nil
+	}
+	return sum, nil
 }
 
 // countDistinctOutcome is what the statement gives by the model.

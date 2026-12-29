@@ -811,6 +811,9 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 	}
 	for _, term := range a.Aggregates {
 		need(term.Argument)
+		for _, e := range term.Order {
+			need(e)
+		}
 	}
 	for i, pos := range g.extra {
 		g.restore[pos] = len(g.keys) + i
@@ -849,7 +852,7 @@ func (b build) groupedRows(src source) *aggregate {
 	r := b.list
 	g := r.inputs
 	if g == nil {
-		return b.countingDistinct(b.level.ordering(r.aggregate(src, b.how.bugs)))
+		return b.orderingSums(b.countingDistinct(r.aggregate(src, b.how.bugs)))
 	}
 	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit
 	if b.joined && b.how.bugs.joinUncharged {
@@ -874,7 +877,7 @@ func (b build) groupedRows(src source) *aggregate {
 		// The planted bug adds a descending arrival number to the key.
 		g.dirs = append(g.dirs, true)
 	}
-	a := b.countingDistinct(b.level.ordering(r.aggregate(g, b.how.bugs)))
+	a := b.orderingSums(b.countingDistinct(r.aggregate(g, b.how.bugs)))
 	if g.carried != nil {
 		a.inputs = g
 	}

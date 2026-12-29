@@ -14,7 +14,7 @@ import (
 
 // The order of the rows of a select that another select reads.
 //
-// It shows where the select around it adds the rows up, or gives one of several that are equal, which can be 0.0 or -0.0. The
+// It shows where the select around it gives one of several that are equal, which can be 0.0 or -0.0. The
 // readings are settled there, as [reading.settle] says, and the rows then come in the order that SQLite gives them, where no
 // index of a table can change that:
 //
@@ -334,8 +334,7 @@ func (l *level) readsOrder(a *Aggregate) bool {
 	}
 	return a.Extremum > 0 && slices.ContainsFunc(a.GroupBy, func(e stmt.Expression) bool { return !exact(e) }) ||
 		slices.ContainsFunc(a.Aggregates, func(t AggregateTerm) bool {
-			extreme := t.Aggregate == stmt.AggMin || t.Aggregate == stmt.AggMax
-			return t.readsOrder() && (!extreme || !exact(t.Argument))
+			return t.readsOrder() && !exact(t.Argument)
 		})
 }
 
@@ -409,9 +408,10 @@ func (l *level) leads(item int) bool {
 	}
 }
 
-// readsOrder reports whether the aggregate depends on the order of the rows that it takes up.
+// readsOrder reports whether the aggregate depends on the order of the rows that it takes up. What adds them does not: see
+// callorder.go.
 func (t AggregateTerm) readsOrder() bool {
-	return t.Aggregate != stmt.AggCountStar && t.Aggregate != stmt.AggCount && t.Aggregate != stmt.AggCountDistinct
+	return t.Aggregate == stmt.AggMin || t.Aggregate == stmt.AggMax
 }
 
 // sortedGroups gives the order of the groups of the level where SQLite sorts them, by the terms of agg, of which the text has written.

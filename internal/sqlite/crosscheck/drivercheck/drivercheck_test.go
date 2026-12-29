@@ -1931,10 +1931,10 @@ func newDirectedPair(tb testing.TB, w *world, pinned bool, directions *uint64, y
 	// The name is no URI, whose path would end at a '#' of the name of the test. Both databases are
 	// opened through the VFS of the clock.
 	vfs := "vfs=" + p.clock.vfs.Name()
-	p.sqlite, err = sql.Open("sqlite3", filepath.Join(tb.TempDir(), "oracle.db")+"?_txlock=immediate&_foreign_keys=1&"+vfs)
+	p.sqlite, err = sql.Open(anyOrderDriver, filepath.Join(tb.TempDir(), "oracle.db")+"?_txlock=immediate&_foreign_keys=1&"+vfs)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { is.NotError(tb, p.sqlite.Close()) })
-	p.empty, err = sql.Open("sqlite3", ":memory:?"+vfs)
+	p.empty, err = sql.Open(anyOrderDriver, ":memory:?"+vfs)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { is.NotError(tb, p.empty.Close()) })
 	p.s, p.o = p.s4ql, p.sqlite
@@ -2749,6 +2749,9 @@ func (p *pair) orderedReached(src string, got outcome) {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	if failure, decided := p.sumsRefused(src, c, runs, got, o); decided {
+		return failure
+	}
 	if s, err := stmt.Check(src); err == nil && s != nil {
 		if failure, decided := p.keyRefused(src, c, s, runs, got, o); decided {
 			return failure
@@ -8932,7 +8935,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Forward:
 		// Include an answer that another order of the rows changes, over each kind of body.
 		return 250
-	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.Ordered:
+	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.Ordered:
 		// Include each error, and each statement that follows a refusal.
 		return 150
 	}
@@ -10059,7 +10062,7 @@ func TestSeveral(t *testing.T) {
 					is.Equal(t, "affected "+strings.TrimPrefix(test.mattn[strings.LastIndex(test.mattn, "changes() "):], "changes() "), got)
 				}
 			} else {
-				scratch, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "scratch.db"))
+				scratch, err := sql.Open(anyOrderDriver, filepath.Join(t.TempDir(), "scratch.db"))
 				is.NotError(t, err)
 				defer func() { is.NotError(t, scratch.Close()) }()
 				scratch.SetMaxOpenConns(1)

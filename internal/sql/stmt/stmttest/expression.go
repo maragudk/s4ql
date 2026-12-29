@@ -511,7 +511,7 @@ func (g *Generator) givenExcluded(e stmt.Expression) stmt.Expression {
 	return stmt.Expression{Kind: stmt.ExprExcluded, Table: table, Column: column, Span: stmt.Span{Start: table.Offset, End: g.b.Len()}}
 }
 
-// givenAggregate writes the aggregate call e — count(*), count(x), count(distinct x), min(x), max(x), sum(x), or avg(x) — by the raw
+// givenAggregate writes the aggregate call e — count(*), count(x), count(distinct x), min(x), max(x), sum(x), avg(x), or total(x), with the ORDER BY in the call — by the raw
 // text of its name in e.Name or a random case and optional double-quoting of the aggregate's name
 // where e.Name.Raw is empty, with optional gaps around its parentheses and argument.
 func (g *Generator) givenAggregate(e stmt.Expression, args []any) (stmt.Expression, []any) {
@@ -548,13 +548,32 @@ func (g *Generator) givenAggregate(e stmt.Expression, args []any) (stmt.Expressi
 		var arg stmt.Expression
 		arg, args = g.givenAggregateArg(e.Operands[0], args)
 		operands = []stmt.Expression{arg}
+		for i, o := range e.CallOrder() {
+			if i == 0 {
+				g.gap(true)
+				g.keyword("order")
+				g.gap(true)
+				g.keyword("by")
+				g.gap(true)
+			} else {
+				g.gap(false)
+				g.punct(",")
+				g.gap(false)
+			}
+			g.open = false
+			o, args = g.given(o, 0, false, args)
+			if operands = append(operands, o); e.Descending[i] {
+				g.gap(true)
+				g.keyword("desc")
+			}
+		}
 	}
 	g.gap(false)
 	g.punct(")")
-	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: e.Aggregate, Name: name, Operands: operands, Span: stmt.Span{Start: start, End: g.b.Len()}}, args
+	return stmt.Expression{Kind: stmt.ExprAggregate, Aggregate: e.Aggregate, Name: name, Operands: operands, Descending: e.Descending, Span: stmt.Span{Start: start, End: g.b.Len()}}, args
 }
 
-// givenAggregateArg writes the argument e of count(x), min(x), max(x), sum(x), or avg(x): a plain value of any
+// givenAggregateArg writes the argument e of count(x), min(x), max(x), sum(x), avg(x), or total(x): a plain value of any
 // type (including NULL, text, and blob) as a literal or a ?, keeping long text and blobs as ?; or
 // any expression as [Generator.given] writes it, without outer parentheses.
 func (g *Generator) givenAggregateArg(e stmt.Expression, args []any) (stmt.Expression, []any) {

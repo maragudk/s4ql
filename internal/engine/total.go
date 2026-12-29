@@ -361,6 +361,9 @@ func (b build) totalSubqueries(ctx context.Context) error {
 			continue
 		}
 		b.list, b.pins, b.shown = in.list, b.how.bugs.pinsOf(in.conditions), []int{in.position}
+		if err := b.orderSums(ctx, in.s, in.list, in.agg, true); err != nil {
+			return err
+		}
 		if in.stands && !b.how.bugs.tiedStandIn {
 			// A column of the statement around the subquery has one value for its run, by rule 2.
 			b.shown = []int{}

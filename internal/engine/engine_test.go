@@ -1698,17 +1698,12 @@ func TestEngine_forward(t *testing.T) {
 		// err is the error of s4ql where SQLite has none, or nil for SQLite's answer.
 		err error
 	}{
-		{"should add the reals of a UNION forward", "select sum(r) from (select k, r from t where g = 1 union select k, r from t where k > 100)", nil},
-		{"should add the integers of a DISTINCT forward", "select sum(i) from (select distinct k, i from t)", nil},
-		{"should add the reals of a UNION ALL forward", "select sum(r) from (select k, r from u union all select k, r from u where k > 100)", expr.ErrNotFinite},
-		{"should average the reals of a UNION forward", "select avg(r), sum(r) from (select k, r from t union select 7, 0.5)", nil},
-		{"should add the rows of a body of a body forward", "select sum(i) from (select i from (select distinct k, i from t) where k > 0)", nil},
-		{"should add the groups of a body forward", "select sum(n) from (select k, sum(i) as n from t group by k)", nil},
-		{"should add the rows of a window function forward", "select sum(i) from (select i, row_number() over (order by k) as n from t)", nil},
-		{"should add the rows of a UNION ALL under a condition forward", "select sum(x) from (select k, i as x from t union all select k, 0 from u) where x <> 0", nil},
-		{"should add the rows of each group of a body forward", "select g, sum(i) from (select distinct k, g, i from t) group by g", nil},
-		{"should add the rows of a group for a HAVING forward", "select g from (select distinct k, g, i from t) group by g having sum(i) > 0", nil},
-		{"should add the rows of a group for an ORDER BY forward", "select g from (select distinct k, g, i from t) group by g order by sum(i)", nil},
+		{"should add the reals of a UNION in the order of the call", "select sum(r order by k, r), avg(r order by k desc, r) from (select k, r from t union select 7, 0.5)", nil},
+		{"should add the reals of a UNION ALL in the order of the call", "select sum(r order by r), avg(r order by r desc) from (select k, r from t union all select k, r from t where k < 3)", nil},
+		{"should add the rows of a window function in the order of the call", "select sum(r order by k desc) from (select k, r, row_number() over (order by k) as n from t)", nil},
+		{"should add the rows of each group of a body in the order of the call", "select g, sum(r order by k desc) from (select distinct k, g, r from t) group by g", nil},
+		{"should add the rows of a group for a HAVING in the order of the call", "select g from (select distinct k, g, r from t) group by g having sum(r order by k) < 0.0", nil},
+		{"should add the rows of a group for an ORDER BY in the order of the call", "select g from (select distinct k, g, i from t) group by g order by sum(i order by k desc)", nil},
 		{"should keep the first of two equal zeros in a max of a body", "select max(z), min(z) from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
 		{"should keep the first of two equal zeros in a group of a body", "select z, count(*) from (select distinct k, (h - 1) * -0.0 as z from t) group by z", nil},
 		{"should keep the first of two equal zeros in a DISTINCT of a body", "select distinct z from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
@@ -1751,11 +1746,11 @@ func TestEngine_forward(t *testing.T) {
 		})
 	}
 
-	// The running total passes the largest integer in the order of the primary key, and not in that of i or the reverse. The
-	// order of the rows of the body is that of SQLite.
+	// The first row is one of 0.0 in the order of the primary key, and one of -0.0 in that of i or the reverse. The
+	// order of the rows of the body is that of SQLite. Some order of the integers overflows.
 	for _, tc := range []struct {
-		body      string
-		overflows bool
+		body    string
+		forward bool
 	}{
 		{"select k, i, count(*) over () as n from f", true},
 		{"select i, row_number() over (order by k desc) as n from f", false},
@@ -1767,27 +1762,28 @@ func TestEngine_forward(t *testing.T) {
 		{"select a.i from f a join f b on b.k = a.k union select i from f", false},
 		{"select a.i, count(*) as n from f a join f b on b.k = a.k group by a.i", false},
 	} {
-		t.Run("should give an integer overflow in the sum of "+tc.body+" on every run or on none", func(t *testing.T) {
+		t.Run("should give the zero of the first row of "+tc.body+", and an integer overflow of its sum, on every run", func(t *testing.T) {
 			d := newDuo(t, 0, "create table f (k int primary key, i int, r real) strict, without rowid",
 				"insert into f values (1, 9223372036854775807, 0.0), (2, 1, -0.0), (3, -1, 1.0)")
-			want := d.o.run(t, "select sum(i) from ("+tc.body+")")
-			is.Equal(t, tc.overflows, want.err != "")
-			for _, src := range []string{"select sum(i) from (" + tc.body + ") as x", "with x as (" + tc.body + ") select sum(i) from x"} {
+			want := d.o.run(t, "select min(i * 0.0) from ("+tc.body+")")
+			is.EqualSlice(t, []string{map[bool]string{true: "real 0", false: "real -0"}[tc.forward]}, want.rows)
+			for _, src := range []string{"select min(i * 0.0) from (" + tc.body + ") as x", "with x as (" + tc.body + ") select min(i * 0.0) from x"} {
 				for seed := range uint64(40) {
 					d.i.e.SetSeed(seed)
 					got := d.i.queryValues(src, nil)
 					is.Equal(t, want.err, got.err, src)
 					is.EqualSlice(t, want.rows, got.rows, src)
+					is.Equal(t, "1/1: integer overflow", d.i.queryValues(strings.Replace(src, "min(i * 0.0)", "sum(i)", 1), nil).err, src)
 				}
 			}
 		})
 	}
 
-	t.Run("should add the rows of a body in another order for an ORDER BY with a LIMIT of more rows than there are", func(t *testing.T) {
+	t.Run("should read the rows of a body in another order for an ORDER BY with a LIMIT of more rows than there are", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
-		const ordered = "select sum(r) from (select k, r from t order by k desc"
+		const ordered = "select min(r * 0.0) from (select k, r from t order by k desc"
 		want := d.o.run(t, ordered+")").String()
-		is.True(t, want != d.o.run(t, "select sum(r) from (select k, r from t)").String())
+		is.True(t, want != d.o.run(t, "select min(r * 0.0) from (select k, r from t)").String())
 		is.Equal(t, "not supported", d.i.query(ordered+")").err)
 		for seed := range uint64(40) {
 			d.i.e.SetSeed(seed)
