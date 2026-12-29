@@ -900,7 +900,6 @@ var plantable = map[string]func(b *bugs){
 	"meetsInKey":            func(b *bugs) { b.meetsInKey = true },
 	"meetsUnmoved":          func(b *bugs) { b.meetsUnmoved = true },
 	"meetsZeroSame":         func(b *bugs) { b.meetsZeroSame = true },
-	"meetsArmsSame":         func(b *bugs) { b.meetsArmsSame = true },
 	"mergedDrawn":           func(b *bugs) { b.mergedDrawn = true },
 	"mergedDescends":        func(b *bugs) { b.mergedDescends = true },
 	"windowNullsLast":       func(b *bugs) { b.windowNullsLast = true },

@@ -277,8 +277,8 @@ type Scan struct {
 }
 
 // Order gives the rows of Source in the order of Columns, of the ORDER BY of a select: by the first,
-// and among rows that are equal in it by the next. Rows of a returned select are never
-// equal in all of them, as [build.stated] checks. It says what the order is, and not how the rows get into it: the
+// and among rows that are equal in it by the next. Rows of a statement that are
+// equal in all of them show the same, as [build.stated] checks. It says what the order is, and not how the rows get into it: the
 // engine reads them in that order by the primary key or by an index where one holds them so, and
 // has them sorted otherwise.
 type Order struct {

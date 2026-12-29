@@ -97,4 +97,4 @@ It writes each row as its `select` gives it, so the order is that of the `select
 ### Checks
 
 - **By hand:** `TestEngine_insertSelectCascaded` and `TestEngine_insertSelectOfArms`, against SQLite.
-- **The profile `bodychains`** draws both, and `stmttest.CascadeRefusals` and `stmttest.MeetRefusal` judge them. The planted bugs are `selectedCascaded` and `meetsArmsSame`.
+- **The profile `bodychains`** draws both, and `stmttest.CascadeRefusals` and `stmttest.MeetRefusal` judge them. The planted bug is `selectedCascaded`.

@@ -85,7 +85,7 @@ The holes that this search and the generated checks found in the test of the rul
 
 ## What the draw left behind
 
-- **Gone:** the direction of a plain read and of tied rows, the scan that reversed a part of a key (`IndexScan.ReverseFrom` and `ReverseTo`), and the models, planted bugs, and floors that existed for them. `unionReadAhead`, `joinedTurned`, and `nestedKeysMerged` went too: with every order total, a `select` no longer shows them.
+- **Gone:** the direction of a plain read and of tied rows, the scan that reversed a part of a key (`IndexScan.ReverseFrom` and `ReverseTo`), and the models, planted bugs, and floors that existed for them. `unionReadAhead`, `joinedTurned`, and `nestedKeysMerged` went too: with every order total, a `select` no longer shows them. So did `meetsArmsSame`, which only the draw showed, and a hand test holds what it broke (`TestEngine_insertSelectOfArms`).
 - **`returning` still draws its direction,** and the checks compare its rows as before. Its rows and those of `order by random()` are the only ones that the checks sort before they compare.
 - **The rules that follow SQLite's order stay:** through ordered bodies, for the zero that a group shows, and for `insert ... select`.
 - **A forced direction of the tests stays** (`engine.Path`). Every generated `select` runs again with each scan turned, and must give the same rows in the same order: an answer that depends on the direction is a hole in the rule.

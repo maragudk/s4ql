@@ -389,7 +389,7 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 	if b.level.alike {
 		// The columns tell the rows of a UNION ALL apart but for those that are the same, and the numbers of these differ, or the signs of
 		// their zeros. A DISTINCT leaves one of the latter.
-		zeros := d == nil && !b.how.bugs.meetsZeroSame && !b.how.bugs.meetsArmsSame
+		zeros := d == nil && !b.how.bugs.meetsZeroSame
 		for k, it := range r.items {
 			numbered := it.window != nil && it.window.expression.Window.Function == stmt.WindowRowNumber
 			signed := it.plain == nil && b.level.meets.reals[k] && b.level.gives(k)

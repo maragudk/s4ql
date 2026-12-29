@@ -585,9 +585,6 @@ type bugs struct {
 	meetsUnmoved bool
 	// meetsZeroSame takes two rows that differ in the sign of a zero for the same row, so that their order decides nothing.
 	meetsZeroSame bool
-	// meetsArmsSame takes two rows of a UNION ALL that its columns do not tell apart for the same row, also where they differ in the sign
-	// of a zero.
-	meetsArmsSame bool
 	// mergedDrawn inserts the rows of a UNION with ON CONFLICT in the order of their arms, and not ascending.
 	mergedDrawn bool
 	// mergedDescends inserts them descending by the columns that the ORDER BY does not have.

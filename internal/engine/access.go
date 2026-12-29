@@ -684,7 +684,7 @@ func (p path) place(o orderBy, t *s4qlpb.CreateTable, key []core.KeyColumn, cond
 // A subquery of the statement, scalar or of EXISTS, and a body read by a reading of their own, which
 // [reading.inner] and [reading.ofBody] give.
 type reading struct {
-	// returns is whether it is that of a query whose rows the caller gets, which its ORDER BY has to put in one sequence: see
+	// returns is whether it is that of a query whose rows are those of the statement, which its ORDER BY has to put in one sequence: see
 	// [build.stated].
 	returns bool
 	usage   *core.SpoolUsage

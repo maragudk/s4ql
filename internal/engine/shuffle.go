@@ -11,8 +11,8 @@ import (
 // shuffle is the random order of ORDER BY random(): a sort of the rows by a random integer of the host for each. Two rows that draw
 // the same integer, one time in 2^64, come in the order in which the engine reads them.
 //
-// SQLite computes random() for each row that it sorts, and so the rows are any permutation of those of the select. A LIMIT takes the
-// first of them once each is computed, so an error in any row is that of the statement.
+// SQLite computes random() for each row that it sorts, and so the rows are any permutation of those of the select. Here every row is
+// computed before a LIMIT takes the first of them, so an error in any row is that of the statement, whichever rows come first.
 type shuffle struct {
 	how    reading
 	random func() uint64

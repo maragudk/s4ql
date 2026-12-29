@@ -328,8 +328,8 @@ func (c *Conn) begin(ctx context.Context) (writeTx, error) {
 // an expression and with "not supported" for a value that is not NULL and is of another type than its
 // column. It gives the rows of the table for which every condition is true, with SQLite's
 // comparisons; a comparison with NULL is never true. The rows come in the order of the key of the
-// access that the engine chooses for the conditions, the primary key or an index. A select that gives
-// its rows to a caller has an ORDER BY that leaves no two of them tied, or is refused.
+// access that the engine chooses for the conditions, the primary key or an index. A select whose
+// rows are those of the statement has an ORDER BY that puts them in one sequence, or is refused.
 //
 // An update and a delete change the rows that a select with their WHERE would give, each once, in
 // the order of the key, and count each, also a row whose values an update does not change. They
