@@ -117,6 +117,9 @@ func summarize(p plan, rows int, all []drawn, counted pass, measured []pass) Wor
 	return result
 }
 
+// warmUp is the number of operations at the start of a repetition of n whose times are thrown away.
+func warmUp(n int) int { return n / 10 }
+
 // measure the times of the operations that of picks into one.
 func measure(one *OperationResult, all []drawn, counted pass, measured []pass, of func(drawn) bool) {
 	var s4, store, lite samples
@@ -126,7 +129,7 @@ func measure(one *OperationResult, all []drawn, counted pass, measured []pass, o
 		lite.next()
 		// The times of the first tenth of each repetition are thrown away, as those of a warm-up. Its
 		// answers are compared all the same.
-		for i := len(all) / 10; i < len(all); i++ {
+		for i := warmUp(len(all)); i < len(all); i++ {
 			if !of(all[i]) {
 				continue
 			}

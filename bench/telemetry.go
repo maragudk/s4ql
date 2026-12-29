@@ -2,6 +2,7 @@ package bench
 
 import (
 	"context"
+	rtrace "runtime/trace"
 	"strings"
 	"sync"
 	"time"
@@ -102,6 +103,14 @@ type tracer struct {
 	*tracing
 }
 
+// TraceStore is the category of the two messages that a run writes into an execution trace of the
+// process for each request to the store that an operation waits for, TraceBegin and TraceEnd.
+const (
+	TraceStore = "store"
+	TraceBegin = "begin"
+	TraceEnd   = "end"
+)
+
 // storeSpans is the prefix of the names of the spans of requests to the store.
 const storeSpans = "s3."
 
@@ -114,6 +123,7 @@ func (t *tracer) Start(ctx context.Context, name string, _ ...trace.SpanStartOpt
 		s := &countingSpan{name: name, spent: spent, attrs: map[attribute.Key]attribute.Value{}}
 		return trace.ContextWithSpan(ctx, s), s
 	case strings.HasPrefix(name, storeSpans):
+		rtrace.Log(ctx, TraceStore, TraceBegin)
 		return ctx, &timingSpan{spent: spent, now: t.now, start: t.now()}
 	default:
 		return ctx, noop.Span{}
@@ -129,6 +139,7 @@ type timingSpan struct {
 }
 
 func (s *timingSpan) End(...trace.SpanEndOption) {
+	rtrace.Log(context.Background(), TraceStore, TraceEnd)
 	d := s.now() - s.start
 	s.spent.mu.Lock()
 	defer s.spent.mu.Unlock()
