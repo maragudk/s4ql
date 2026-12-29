@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	_ "embed"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -8656,6 +8657,11 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	p.close()
 }
 
+// costsText is the file of what the tests of this package take: see [testshard.Costs].
+//
+//go:embed testdata/costs.tsv
+var costsText string
+
 // TestGenerated runs sequences of each profile of [stmttest.Profiles], of the generator that the
 // engine's differential test uses, through each call, with their arguments, on both sides, and
 // requires the same outcomes and the same tables.
@@ -8668,22 +8674,36 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 // often as the number before it in TestGenerated.kinds, which is written by hand, so that a recount
 // cannot lower a floor.
 //
-// With S4QL_TEST_SHARD, it runs only the profiles whose place in [stmttest.Profiles] is in the
-// shard, and checks the least numbers of their rows, and not the totals over all profiles, the
-// exact counts, and the kinds that any profile must reach once. See [testshard].
+// With S4QL_TEST_SHARD, it runs only the profiles that the shard holds by what they cost, and
+// checks the least numbers of their rows, and not the totals over all profiles, the exact counts,
+// and the kinds that any profile must reach once. See [testshard]. A run with
+// [stmttest.MergeVariable] checks these for the shards together.
 func TestGenerated(t *testing.T) {
 	const length = 48
 	w := newWorld(t)
 	total := tally{}
 	runs := map[string]map[string]int{}
 	var names []string
+	var all, costNames []string
+	for _, p := range stmttest.Profiles {
+		all, costNames = append(all, p.Name), append(costNames, testshard.Name(t.Name(), p.Name))
+	}
+	costs, ok := testshard.CheckCosts(t, costsText, all, "race", "asan")
+	if !ok {
+		return
+	}
 	shard := testshard.Get(t)
 	var share []*stmttest.Profile
-	for i, p := range stmttest.Profiles {
-		if shard.Holds(i) {
+	for i, holds := range shard.HoldsByCost(costs, testshard.Kind(), costNames) {
+		if p := stmttest.Profiles[i]; holds {
 			share = append(share, p)
 			runs[p.Name], names = tally{}, append(names, p.Name)
 		}
+	}
+	merged, merging := stmttest.MergedRuns(t)
+	if merging {
+		// What every shard reached, in place of a run of the sequences.
+		runs = merged
 	}
 	// Each sequence runs on a pair of its own and draws from its own seed, so the sequences run in
 	// parallel subtests, named by the profile and the number of the sequence in it, such as
@@ -8707,6 +8727,9 @@ func TestGenerated(t *testing.T) {
 		})
 	}
 	t.Run("sequences", func(t *testing.T) {
+		if merging {
+			return
+		}
 		for _, p := range share {
 			for k := range generatedOf(p) {
 				sequence(t, p, k, true)
@@ -8754,6 +8777,7 @@ func TestGenerated(t *testing.T) {
 				t.Error(failure)
 			}
 		}
+		stmttest.SaveRuns(t, shard, share, runs)
 		return
 	}
 	// The excuse of a refusal of a LIMIT by s4ql's rule is pinned exactly for each profile, which a

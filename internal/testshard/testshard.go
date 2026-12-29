@@ -95,17 +95,23 @@ func (s Shard) HoldsByWeight(weights []int) []bool {
 		order[i] = i
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(weights[b], weights[a]) })
-	loads := make([]int, max(s.n, 1))
+	i, n := s.Numbers()
+	loads := make([]int, n)
 	holds := make([]bool, len(weights))
-	for _, i := range order {
+	for _, k := range order {
 		lightest := slices.Index(loads, slices.Min(loads))
-		loads[lightest] += weights[i]
-		holds[i] = lightest == max(s.i, 1)-1
-		if holds[i] && s.held != nil {
+		loads[lightest] += weights[k]
+		holds[k] = lightest == i-1
+		if holds[k] && s.held != nil {
 			s.held.Store(true)
 		}
 	}
 	return holds
+}
+
+// Numbers i and n of the shard, from 1.
+func (s Shard) Numbers() (i, n int) {
+	return max(s.i, 1), max(s.n, 1)
 }
 
 // String of the shard, as i/n.

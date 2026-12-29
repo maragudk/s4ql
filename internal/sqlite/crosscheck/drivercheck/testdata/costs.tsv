@@ -1,0 +1,70 @@
+# What each long test of this package, and each subtest that shards share out, took in CI, in
+# seconds of one core, by kind of run: see internal/testshard. Written from the logs of runs with
+#
+#	go run ./internal/testshard/shardtest costs <run>...
+#
+# S4QL_COSTS=1 go test -run '^<test>$' adds an estimate for each subtest that has none, and removes
+# the rows of those that are gone. A - is no number: no run of the kind that was read has it.
+name	race	asan	plain	browser	night
+TestGenerated/addcolumn	1.0	1.0	-	-	-
+TestGenerated/aggregates	1.0	1.0	-	-	-
+TestGenerated/alterdrop	1.0	1.0	-	-	-
+TestGenerated/alterrename	1.0	1.0	-	-	-
+TestGenerated/arguments	1.0	1.0	-	-	-
+TestGenerated/arithmetic	1.0	1.0	-	-	-
+TestGenerated/bodyanswers	1.0	1.0	-	-	-
+TestGenerated/bodychains	1.0	1.0	-	-	-
+TestGenerated/bodyjoins	1.0	1.0	-	-	-
+TestGenerated/changes	1.0	1.0	-	-	-
+TestGenerated/computed	1.0	1.0	-	-	-
+TestGenerated/conditional	1.0	1.0	-	-	-
+TestGenerated/correlated	1.0	1.0	-	-	-
+TestGenerated/countdistinct	1.0	1.0	-	-	-
+TestGenerated/crossed	1.0	1.0	-	-	-
+TestGenerated/cte	1.0	1.0	-	-	-
+TestGenerated/defaults	1.0	1.0	-	-	-
+TestGenerated/distinct	1.0	1.0	-	-	-
+TestGenerated/exists	1.0	1.0	-	-	-
+TestGenerated/fkupdate	1.0	1.0	-	-	-
+TestGenerated/foreignkeys	1.0	1.0	-	-	-
+TestGenerated/forward	1.0	1.0	-	-	-
+TestGenerated/indexes	1.0	1.0	-	-	-
+TestGenerated/inlookup	1.0	1.0	-	-	-
+TestGenerated/inserterrors	1.0	1.0	-	-	-
+TestGenerated/insertorder	1.0	1.0	-	-	-
+TestGenerated/inserts	1.0	1.0	-	-	-
+TestGenerated/insertselect	1.0	1.0	-	-	-
+TestGenerated/insubquery	1.0	1.0	-	-	-
+TestGenerated/joins	1.0	1.0	-	-	-
+TestGenerated/joins3	1.0	1.0	-	-	-
+TestGenerated/json	1.0	1.0	-	-	-
+TestGenerated/keys	1.0	1.0	-	-	-
+TestGenerated/like	1.0	1.0	-	-	-
+TestGenerated/limittext	1.0	1.0	-	-	-
+TestGenerated/mixed	1.0	1.0	-	-	-
+TestGenerated/nested	1.0	1.0	-	-	-
+TestGenerated/or	1.0	1.0	-	-	-
+TestGenerated/order	1.0	1.0	-	-	-
+TestGenerated/ordered	1.0	1.0	-	-	-
+TestGenerated/params	1.0	1.0	-	-	-
+TestGenerated/returning	1.0	1.0	-	-	-
+TestGenerated/returningexprs	1.0	1.0	-	-	-
+TestGenerated/schema	1.0	1.0	-	-	-
+TestGenerated/selectlist	1.0	1.0	-	-	-
+TestGenerated/several	1.0	1.0	-	-	-
+TestGenerated/snapshots	1.0	1.0	-	-	-
+TestGenerated/subquery	1.0	1.0	-	-	-
+TestGenerated/tables	1.0	1.0	-	-	-
+TestGenerated/textfns	1.0	1.0	-	-	-
+TestGenerated/textfunctions	1.0	1.0	-	-	-
+TestGenerated/time	1.0	1.0	-	-	-
+TestGenerated/transactions	1.0	1.0	-	-	-
+TestGenerated/union	1.0	1.0	-	-	-
+TestGenerated/unionorder	1.0	1.0	-	-	-
+TestGenerated/unique	1.0	1.0	-	-	-
+TestGenerated/uniqueorder	1.0	1.0	-	-	-
+TestGenerated/upserts	1.0	1.0	-	-	-
+TestGenerated/valuefirst	1.0	1.0	-	-	-
+TestGenerated/valuesexprs	1.0	1.0	-	-	-
+TestGenerated/where	1.0	1.0	-	-	-
+TestGenerated/windows	1.0	1.0	-	-	-

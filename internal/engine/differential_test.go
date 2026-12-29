@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	_ "embed"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -5981,18 +5982,36 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	return uint64(n)
 }
 
-// profileShare gives the profiles of [stmttest.Profiles] that the shard holds, in order: those whose
-// place in the list, from 0, is in the shard, as [testshard.Shard.Holds] says. So a profile that is
-// added to the list is in exactly one shard of each number of shards, without a list of names that
-// could leave it out.
-func profileShare(shard testshard.Shard) []*stmttest.Profile {
-	var share []*stmttest.Profile
+// costsText is the file of what the tests of this package take: see [testshard.Costs].
+//
+//go:embed testdata/costs.tsv
+var costsText string
+
+// profileShare gives the profiles of [stmttest.Profiles] that the shard holds for the test, in order,
+// by what the profile takes in the test, as [testshard.Shard.HoldsByCost] says. So a profile that is
+// added to the list is in exactly one shard of each number of shards.
+func profileShare(shard testshard.Shard, costs testshard.Costs, test string) []*stmttest.Profile {
+	names := make([]string, len(stmttest.Profiles))
 	for i, p := range stmttest.Profiles {
-		if shard.Holds(i) {
-			share = append(share, p)
+		names[i] = testshard.Name(test, p.Name)
+	}
+	var share []*stmttest.Profile
+	// The jobs in shards run the generated tests without the race detector and the sanitizer. At the
+	// sizes of a night each profile takes more in the same proportion.
+	for i, holds := range shard.HoldsByCost(costs, "plain", names) {
+		if holds {
+			share = append(share, stmttest.Profiles[i])
 		}
 	}
 	return share
+}
+
+// profileCosts are the costs of the profiles in the test t, or false if the run only writes them: see
+// [testshard.CheckCosts].
+func profileCosts(t *testing.T) (testshard.Costs, bool) {
+	t.Helper()
+	names := strings.Split(profileNames(stmttest.Profiles), ", ")
+	return testshard.CheckCosts(t, costsText, names, "plain")
 }
 
 // profileNames gives the names of the profiles, in order, joined by a comma.
@@ -6005,13 +6024,15 @@ func profileNames(ps []*stmttest.Profile) string {
 }
 
 func TestProfileShare(t *testing.T) {
+	costs, err := testshard.ParseCosts(costsText)
+	is.NotError(t, err)
 	t.Run("should give each profile to exactly one shard, for any number of shards up to that of the profiles", func(t *testing.T) {
 		for n := 1; n <= len(stmttest.Profiles); n++ {
 			shards := map[*stmttest.Profile]int{}
 			for i := 1; i <= n; i++ {
 				shard, err := testshard.Parse(fmt.Sprintf("%v/%v", i, n))
 				is.NotError(t, err)
-				share := profileShare(shard)
+				share := profileShare(shard, costs, "TestDifferential")
 				is.True(t, len(share) > 0, fmt.Sprintf("the shard %v holds no profile", shard))
 				for _, p := range share {
 					shards[p]++
@@ -6025,7 +6046,7 @@ func TestProfileShare(t *testing.T) {
 	})
 
 	t.Run("should give every profile without a shard", func(t *testing.T) {
-		is.EqualSlice(t, stmttest.Profiles, profileShare(testshard.Shard{}))
+		is.EqualSlice(t, stmttest.Profiles, profileShare(testshard.Shard{}, costs, "TestDifferential"))
 	})
 }
 
@@ -6173,11 +6194,16 @@ func runSequences(t *testing.T, seqs []sequenceRun, runs map[string]tally, seque
 // many of each profile, those of the full run among them, and checks the least numbers alone.
 //
 // With S4QL_TEST_SHARD, it runs only the profiles of that shard, as [profileShare] gives them, and
-// checks the least numbers of their rows, and not the totals over all profiles. See [testshard].
+// checks the least numbers of their rows, and not the totals over all profiles. See [testshard]. A
+// run with [stmttest.MergeVariable] checks these for the shards together.
 //
 // The sequences run in parallel, as [runSequences] says. A run in which a sequence failed checks no
 // count.
 func TestDifferential(t *testing.T) {
+	costs, ok := profileCosts(t)
+	if !ok {
+		return
+	}
 	replayed := flagSet("seed")
 	n := *sequences
 	if slow() && !replayed {
@@ -6195,12 +6221,20 @@ func TestDifferential(t *testing.T) {
 		}
 		seqs = append(seqs, sequenceRun{run: p.Name, seed: s})
 	}
-	if replayed {
+	shard := testshard.Get(t)
+	share := profileShare(shard, costs, t.Name())
+	merged, merging := stmttest.MergedRuns(t)
+	switch {
+	case replayed:
 		for s := range uint64(n) {
 			add(stmttest.ProfileOf(*seed+s), *seed+s)
 		}
-	} else {
-		share := profileShare(testshard.Get(t))
+	case merging:
+		// What every shard reached, in place of a run of the sequences.
+		for _, p := range stmttest.Profiles {
+			runs[p.Name], names = merged[p.Name], append(names, p.Name)
+		}
+	default:
 		sharded = len(share) < len(stmttest.Profiles)
 		for _, p := range share {
 			for k := range sequencesOf(p, n) {
@@ -6237,6 +6271,9 @@ func TestDifferential(t *testing.T) {
 			counts[name] = y
 		}
 		checkShare(t, stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv"}, names, counts)
+		if atDefault("sequences") {
+			stmttest.SaveRuns(t, shard, share, runs)
+		}
 	case full && atDefault("sequences"):
 		checkReached(t, doc, names, runs, false)
 		if total["excused: "+excusedLong] == 0 {

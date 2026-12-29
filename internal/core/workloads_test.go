@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"flag"
 	"fmt"
 	"maps"
@@ -2047,6 +2048,20 @@ func disking(kinds ...string) workload {
 	return w
 }
 
+// costsText is the file of what the tests of this package take: see [testshard.Costs].
+//
+//go:embed testdata/costs.tsv
+var costsText string
+
+// subtest is the name of the subtest of the bug.
+func (b plantedBug) subtest() string {
+	name := "should find " + b.name + " with some seed and again on every rerun of it"
+	if b.control != nil {
+		name += ", and never without what it needs"
+	}
+	return name + ", and nothing without the bug"
+}
+
 // TestSimulation_plantedBugs runs the workload of each bug until four seeds have found the bug,
 // from at most 200 seeds, and its control for 10 seeds. It runs the same workload without the bug
 // for 10 seeds, and for every seed that found the bug. With S4QL_SIM_SEEDS set, all three run that
@@ -2055,23 +2070,28 @@ func disking(kinds ...string) workload {
 func TestSimulation_plantedBugs(t *testing.T) {
 	t.Parallel()
 	_, counting := os.LookupEnv("S4QL_SIM_SEEDS")
-	shard := testshard.Get(t)
-	for i, bug := range plantedBugs {
-		if !shard.Holds(i) {
-			continue
-		}
+	var all, names []string
+	var bugs []plantedBug
+	for _, bug := range plantedBugs {
+		all = append(all, bug.subtest())
 		// Without a small page cache, a statement never writes the cache, a scan of a write
 		// transaction almost never reads it, and replay almost never reads it outside a catch-up
 		// after a reopen, so such a bug has no subtest in a build without the PRAGMA.
 		if bug.smallCache && !pageCachePragma {
 			continue
 		}
-		name := "should find " + bug.name + " with some seed and again on every rerun of it"
-		if bug.control != nil {
-			name += ", and never without what it needs"
+		bugs, names = append(bugs, bug), append(names, testshard.Name(t.Name(), bug.subtest()))
+	}
+	costs, ok := testshard.CheckCosts(t, costsText, all, "race", "asan", "browser", "night")
+	if !ok {
+		return
+	}
+	holds := testshard.Get(t).HoldsByCost(costs, testshard.Kind(), names)
+	for i, bug := range bugs {
+		if !holds[i] {
+			continue
 		}
-		name += ", and nothing without the bug"
-		t.Run(name, func(t *testing.T) {
+		t.Run(bug.subtest(), func(t *testing.T) {
 			t.Parallel()
 			is.True(t, bug.workload.options.Planted(), "the workload has no planted bug")
 			n := seeds(t, 200)

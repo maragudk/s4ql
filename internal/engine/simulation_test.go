@@ -6828,7 +6828,13 @@ func TestSimulation(t *testing.T) {
 			t.Fatalf("no environment runs the profile %v", p.Name)
 		}
 	}
-	share := profileShare(testshard.Get(t))
+	costs, ok := profileCosts(t)
+	if !ok {
+		return
+	}
+	shard := testshard.Get(t)
+	share := profileShare(shard, costs, t.Name())
+	merged, merging := stmttest.MergedRuns(t)
 	sharded := len(share) < len(stmttest.Profiles)
 	holds := func(c simCell) bool { return slices.Contains(share, c.profile) }
 	runs := map[string]map[string]int{}
@@ -6845,6 +6851,17 @@ func TestSimulation(t *testing.T) {
 		for _, cell := range c.cells {
 			name := c.name + "/" + cell.profile.Name
 			runs[name], names = map[string]int{}, append(names, name)
+		}
+		if merging {
+			// What every shard reached, in place of a run of the seeds.
+			for name := range runs {
+				if name == c.name || strings.HasPrefix(name, c.name+"/") {
+					runs[name] = merged[name]
+				}
+			}
+			ran = append(ran, c.name)
+			checkLeases(t, c, runs[c.name])
+			continue
 		}
 		if !slices.ContainsFunc(c.cells, holds) {
 			continue
@@ -6909,9 +6926,7 @@ func TestSimulation(t *testing.T) {
 			if slow() || !whole {
 				return
 			}
-			if share := float64(counts["failed: no lease"]) / float64(counts["statements"]); share > c.noLease {
-				t.Errorf("%v seeds refuse %v of %v statements for want of the lease, %.2f of them, and at most %v were expected: most statements must reach a transaction", seeds, counts["failed: no lease"], counts["statements"], share, c.noLease)
-			}
+			checkLeases(t, c, counts)
 		})
 	}
 	// A grouped scalar after a write can be rare in both environments.
@@ -6942,6 +6957,10 @@ func TestSimulation(t *testing.T) {
 		return
 	case sharded:
 		checkShare(t, reached, checked, runs)
+		if os.Getenv("S4QL_ENGINE_SIM_SEEDS") == "" {
+			delete(runs, "all/aggregates")
+			stmttest.SaveRuns(t, shard, share, runs)
+		}
 		return
 	case len(ran) < len(simEnvironments):
 		noRecount(t)
@@ -6961,6 +6980,15 @@ func TestSimulation(t *testing.T) {
 	is.NotError(t, err)
 	for _, failure := range failures {
 		t.Error(failure)
+	}
+}
+
+// checkLeases checks that the seeds of the environment refuse no more of the statements for want of
+// the lease than its share noLease, by the counts of what they reach.
+func checkLeases(t *testing.T, c simEnvironment, counts map[string]int) {
+	t.Helper()
+	if share := float64(counts["failed: no lease"]) / float64(counts["statements"]); !(share <= c.noLease) {
+		t.Errorf("the seeds of %v refuse %v of %v statements for want of the lease, %.2f of them, and at most %v were expected: most statements must reach a transaction", c.name, counts["failed: no lease"], counts["statements"], share, c.noLease)
 	}
 }
 
@@ -9406,6 +9434,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			return c.Position != 0 || c.Result > 0 && s.Results[c.Result-1].Value.Expression.Window.Function == stmt.WindowRowNumber
 		})
 	}
+	all := make([]string, len(bugs))
+	for i, b := range bugs {
+		all[i] = b.name
+	}
+	costs, ok := testshard.CheckCosts(t, costsText, all, "race", "asan", "night")
+	if !ok {
+		return
+	}
 	profiles, err := bugProfiles(os.Getenv("S4QL_BUG_PROFILES"))
 	is.NotError(t, err)
 	kept := bugs[:0]
@@ -9440,6 +9476,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		cells = append(cells, cell{controlOf(b.w, b.finds), b.profile, b.replay})
 	}
 	shard := testshard.Get(t)
+	names := make([]string, len(bugs))
+	for i, b := range bugs {
+		names[i] = testshard.Name(t.Name(), b.name)
+	}
 	holds := make([]bool, len(bugs))
 	if night {
 		// Every shard that has a bug of a cell runs the control of the cell, which costs about as much as one bug. The bugs
@@ -9461,9 +9501,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			}
 		}
 	} else {
-		for i := range bugs {
-			holds[i] = shard.Holds(i)
-		}
+		holds = shard.HoldsByCost(costs, testshard.Kind(), names)
 	}
 	// seedsOf the cells of the shard are the most seeds of one of its bugs.
 	seedsOf := map[cell]uint64{}
@@ -9510,10 +9548,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// A bug that runs on another profile too has the name of that behind its own.
 		bug, _, _ := strings.Cut(b.name, " of ")
 		t.Run(b.name, func(t *testing.T) {
-			if night {
-				// A simulation runs on one core, and a night's seeds of each bug take minutes.
-				t.Parallel()
-			}
+			// A simulation runs on one core.
+			t.Parallel()
 			w := *b.w
 			w.bugs = []string{bug}
 			control := cells[i].w

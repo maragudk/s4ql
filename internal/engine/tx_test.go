@@ -27,6 +27,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store/simstore"
+	"maragu.dev/s4ql/internal/testshard"
 )
 
 // txStep is a statement of a transaction in a pinned test, with its arguments and the answer that
@@ -537,6 +538,8 @@ func TestConn_tooBig(t *testing.T) {
 // several statements in one Exec, which [pair.several] judges, in both kinds of transactions. After
 // the end of each transaction, the commits of the instance and of the other instance, with their
 // annotations, must be the same, as [pair.sameLog] says.
+//
+// With S4QL_TEST_SHARD, it runs only the profiles of that shard, as [TestDifferential] does.
 func TestConn_differential(t *testing.T) {
 	// So many sequences of each profile, and twice as many of the mixed profile and of the profiles
 	// of the clauses of slice 10, the defaults, and the values on the left, whose statements this test
@@ -551,12 +554,24 @@ func TestConn_differential(t *testing.T) {
 	if slow() {
 		n = 1
 	}
+	costs, ok := profileCosts(t)
+	if !ok {
+		return
+	}
+	shard := testshard.Get(t)
+	share := profileShare(shard, costs, t.Name())
+	merged, merging := stmttest.MergedRuns(t)
 	total := tally{}
 	runs := map[string]tally{}
 	var names []string
 	var seqs []sequenceRun
-	for _, p := range stmttest.Profiles {
+	for _, p := range share {
 		runs[p.Name], names = tally{}, append(names, p.Name)
+		if merging {
+			// What every shard reached, in place of a run of the sequences.
+			runs[p.Name] = merged[p.Name]
+			continue
+		}
 		times := uint64(1)
 		switch p {
 		case stmttest.Mixed, stmttest.Exists, stmttest.Defaults, stmttest.ValueFirst:
@@ -620,9 +635,18 @@ func TestConn_differential(t *testing.T) {
 		// A sequence that failed counted only some of its statements, so no count is checked or written.
 		return
 	}
-	if slow() {
+	switch {
+	case slow():
 		noRecount(t)
-	} else {
+	case len(share) < len(stmttest.Profiles):
+		path := filepath.Join("testdata", "reached", t.Name())
+		counts := map[string]map[string]int{}
+		for name, y := range runs {
+			counts[name] = y
+		}
+		checkShare(t, stmttest.Reached{Kinds: path + ".kinds", Counts: path + ".tsv"}, names, counts)
+		stmttest.SaveRuns(t, shard, share, runs)
+	default:
 		checkReached(t, "What each profile of TestConn_differential of the engine reaches in its full run.", names, runs, false)
 		for _, kind := range []string{"update attempt to write a readonly database", "update with a parameter attempt to write a readonly database", "delete attempt to write a readonly database"} {
 			if total[kind] == 0 {
