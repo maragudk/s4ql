@@ -1,4 +1,5 @@
 # What the profile cte must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches.
 4	budget: input spool of a body
@@ -15,7 +16,6 @@
 40	cte: a merged body under ORDER BY
 47	cte: a merged body under ORDER BY and LIMIT
 19	cte: a merged body under an aggregate
-25	cte: a merged body under no clause
 34	cte: a streamed body under DISTINCT
 41	cte: a streamed body under DISTINCT and LIMIT
 102	cte: a streamed body under GROUP BY
@@ -73,12 +73,10 @@
 17	cte: refused: run the parts of a compound alone
 15	cte: refused: run the subquery alone
 11	cte: refused: show the key of the body
-12	cte: rows that tie in the order of a streamed body
 487	cte: selects in a chain: 2
 336	cte: selects in a chain: 3
 102	cte: selects in a chain: 4
 # Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 53.
-17	cte: streamed body in a drawn direction
 160	cte: streamed body that is not run
 81	cte: streamed body with DISTINCT
 76	cte: streamed body with DISTINCT and LIMIT

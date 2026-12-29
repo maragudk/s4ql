@@ -1,4 +1,5 @@
 # What the profile union must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Compounds with UNION ALL and UNION, of the profile union: a third of what it reaches.
 6	budget: UNION ALL that keeps nothing
@@ -53,7 +54,6 @@
 325	union: compound of 3 arms
 136	union: compound of 4 arms
 90	union: compound that is not run
-405	union: compound whose rows can come in several orders
 176	union: compound with ORDER BY
 301	union: compound with ORDER BY and LIMIT
 829	union: compound with no ORDER BY
@@ -67,7 +67,7 @@
 36	union: duplicates that a UNION drops: within an arm, with NULL
 108	union: error in a compound: s4ql: division by zero
 22	union: error of the last arm of a UNION
-58	union: integers and reals in a column of a compound
+17	union: integers and reals in a column of a compound
 10	union: refused by the rules: join without a lookup on notes
 9	union: refused by the rules: left join without a lookup on notes
 10	union: refused by the rules: left join without a lookup on tags
@@ -84,7 +84,6 @@
 10	union: refused: write one type for UNION
 5	union: refused: write one type in a body
 5	union: refused: write one type in an arm of a body
-59	union: rows before the error of a compound
 67	union: select over a compound with DISTINCT
 143	union: select over a compound with GROUP BY
 57	union: select over a compound with ORDER BY and LIMIT

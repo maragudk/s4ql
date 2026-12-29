@@ -1,4 +1,5 @@
 # What the profile like must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Conditions with LIKE, of the profile like: a third of what it reaches.
 8	like: NULL that like leaves out, in ON of a left join
@@ -45,8 +46,6 @@
 49	like: like in sorted order
 153	like: like in the select list
 23	like: like over both tables
-36	like: like read backward
-33	like: like read forward
 28	like: like with a LIMIT that ends it
 437	like: not like
 30	like: pattern as a literal: NULL

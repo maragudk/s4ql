@@ -1,6 +1,6 @@
 # What foreignkeys of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 41	13	addcolumn ok
-8920	2973	compared with SQLite
+8884	2961	compared with SQLite
 354	=	excused: a statement that s4ql refuses for a foreign key, checked against its rule
 154	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
 23	7	insert values were supplied
@@ -79,19 +79,19 @@
 9	3	reached: foreign keys: insert into a parent of several rows that fails: UNIQUE constraint failed of the key
 32	10	reached: foreign keys: insert into a parent that changes rows
 6	2	reached: foreign keys: insert into a parent that fails: UNIQUE constraint failed of the key
-108	36	reached: foreign keys: left join
+99	33	reached: foreign keys: left join
 30	10	reached: foreign keys: left join in delivered order
-50	16	reached: foreign keys: left join of a table with itself
-19	6	reached: foreign keys: left join that looks up by a key of one column
-43	14	reached: foreign keys: left join that looks up by an index
-41	13	reached: foreign keys: left join that looks up by every column of the key
-73	24	reached: foreign keys: left join without a row
+47	15	reached: foreign keys: left join of a table with itself
+16	5	reached: foreign keys: left join that looks up by a key of one column
+42	14	reached: foreign keys: left join that looks up by an index
+38	12	reached: foreign keys: left join that looks up by every column of the key
+66	22	reached: foreign keys: left join without a row
 22	7	reached: foreign keys: left join: a NULL that supplies the lookup
-42	14	reached: foreign keys: left join: lookup by an index
-66	22	reached: foreign keys: left join: lookup by the primary key
-96	32	reached: foreign keys: left row with a match
+38	12	reached: foreign keys: left join: lookup by an index
+61	20	reached: foreign keys: left join: lookup by the primary key
+88	29	reached: foreign keys: left row with a match
 45	15	reached: foreign keys: left row without a match
-31	10	reached: foreign keys: lookup by two columns
+28	9	reached: foreign keys: lookup by two columns
 31	10	reached: foreign keys: refused: DROP INDEX of the unique index of the columns that a FOREIGN KEY
 29	9	reached: foreign keys: refused: DROP TABLE of a table that a FOREIGN KEY references
 16	5	reached: foreign keys: refused: leave DEFERRABLE INITIALLY DEFERRED out
@@ -109,17 +109,17 @@
 10	3	reached: foreign keys: refused: which the table firms does not have
 6	2	reached: foreign keys: refused: which the table units does not have
 13	4	reached: foreign keys: refused: write NO ACTION for RESTRICT
-72	24	reached: foreign keys: select by 1 of 2 columns of the key
-257	85	reached: foreign keys: select by a key of one column
-18	6	reached: foreign keys: select by a range of the first column of the key
-24	8	reached: foreign keys: select by an index
-33	11	reached: foreign keys: select by every row
-16	5	reached: foreign keys: select in delivered order
-6	2	reached: foreign keys: select in delivered order backward
-6	2	reached: foreign keys: select in sorted order
+69	23	reached: foreign keys: select by 1 of 2 columns of the key
+243	81	reached: foreign keys: select by a key of one column
+17	5	reached: foreign keys: select by a range of the first column of the key
+26	8	reached: foreign keys: select by an index
+30	10	reached: foreign keys: select by every row
+34	11	reached: foreign keys: select in delivered order
+14	4	reached: foreign keys: select in delivered order backward
+18	6	reached: foreign keys: select in sorted order
 143	47	reached: foreign keys: select with an aggregate
-150	50	reached: foreign keys: select with rows
-87	29	reached: foreign keys: select without a row
+98	32	reached: foreign keys: select with rows
+81	27	reached: foreign keys: select without a row
 50	16	reached: foreign keys: update of columns that are referenced that changes no row
 36	12	reached: foreign keys: update of columns that are referenced that changes rows
 37	12	reached: foreign keys: update of columns that are referenced that fails: 19/787: FOREIGN KEY constraint failed

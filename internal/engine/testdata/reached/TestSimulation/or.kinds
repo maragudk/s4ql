@@ -1,4 +1,5 @@
 # What the profile or must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Conditions with OR, of the profile or: a third of what it reaches.
 9	or: follows a refusal: write OR as a condition of its own
@@ -31,8 +32,6 @@
 43	or: or in delivered order
 51	or: or in sorted order
 152	or: or over both tables
-41	or: or read backward
-46	or: or read forward
 19	or: or with a LIMIT that ends it
 57	or: refused by the rules: join without a lookup
 52	or: refused by the rules: left join without a lookup

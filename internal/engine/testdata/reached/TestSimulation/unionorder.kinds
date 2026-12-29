@@ -1,4 +1,5 @@
 # What the profile unionorder must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # The order of a UNION beside a UNION ALL, of the profile unionorder: a third of what it reaches.
 21	unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
@@ -16,5 +17,5 @@
 11	unionorder: groups of a repeated term: rows
 57	unionorder: groups of a repeated term: too big
 5	unionorder: statement of a UNION and a UNION ALL: ran
-22	unionorder: statement of a UNION and a UNION ALL: refused
+2	unionorder: statement of a UNION and a UNION ALL: refused
 21	unionorder: statement of a UNION and a UNION ALL: rows

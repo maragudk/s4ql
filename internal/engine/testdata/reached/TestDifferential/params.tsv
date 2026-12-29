@@ -25,18 +25,18 @@
 37	12	reached: LIMIT under an ORDER BY that holds the key ok
 1	-	reached: LIMIT with an argument that is NULL not supported
 1	-	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
-613	204	reached: ORDER BY ascending ok
-59	19	reached: ORDER BY descending ok
-672	224	reached: ORDER BY of 1 columns ok
-672	224	reached: ORDER BY of a column of type INT ok
-6	2	reached: ORDER BY of a column that the WHERE pins ok
-210	70	reached: ORDER BY run by every path
+640	213	reached: ORDER BY ascending ok
+93	31	reached: ORDER BY descending ok
+733	244	reached: ORDER BY of 1 columns ok
+733	244	reached: ORDER BY of a column of type INT ok
+9	3	reached: ORDER BY of a column that the WHERE pins ok
+272	90	reached: ORDER BY run by every path
 210	70	reached: ORDER BY without WHERE ok
 1	-	reached: SET with a value of another type a value of another type
 24	8	reached: SET with argument int64 ok, rows changed
 1	-	reached: SET with argument nil ok, rows changed
 19	6	reached: SET with argument string ok, rows changed
-42	14	reached: WHERE run by a sample of its paths
+59	19	reached: WHERE run by a sample of its paths
 62	20	reached: WHERE run by every path
 62	20	reached: WHERE run by every path on a table with an index
 161	53	reached: WHERE that gives every row of a table with rows
@@ -73,20 +73,19 @@
 13	4	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
 53	17	reached: arithmetic: update that sets a column from itself that changed rows
 91	30	reached: changed both ways
-3	1	reached: chosen a get
-6	2	reached: chosen a get, delivered forward
-17	5	reached: chosen an index with 0 pinned and a range
-24	8	reached: chosen an index with 1 pinned
-5	1	reached: chosen an index with 1 pinned and a range
-8	2	reached: chosen an index with 1 pinned, delivered forward
-13	4	reached: chosen every row
-22	7	reached: chosen every row, delivered backward
-218	72	reached: chosen every row, delivered forward
-5	1	reached: chosen no row
-3	1	reached: chosen no row, delivered forward
-12	4	reached: chosen the primary key with 0 pinned and a range
-5	1	reached: chosen the primary key with 0 pinned and a range, delivered backward
-10	3	reached: chosen the primary key with 0 pinned and a range, delivered forward
+9	3	reached: chosen a get, delivered forward
+9	3	reached: chosen an index with 0 pinned and a range
+11	3	reached: chosen an index with 1 pinned
+1	-	reached: chosen an index with 1 pinned and a range, delivered forward
+17	5	reached: chosen an index with 1 pinned, delivered forward
+7	2	reached: chosen every row
+24	8	reached: chosen every row, delivered backward
+222	74	reached: chosen every row, delivered forward
+1	-	reached: chosen no row
+7	2	reached: chosen no row, delivered forward
+7	2	reached: chosen the primary key with 0 pinned and a range
+9	3	reached: chosen the primary key with 0 pinned and a range, delivered backward
+11	3	reached: chosen the primary key with 0 pinned and a range, delivered forward
 18	6	reached: comparison with argument empty string ok
 481	160	reached: comparison with argument int64 ok
 7	2	reached: comparison with argument nil ok
@@ -146,9 +145,8 @@
 66	22	reached: like: like in WHERE
 12	4	reached: like: like in a select of an inner join
 53	17	reached: like: like in a select of one table
-18	6	reached: like: like in delivered order
+21	7	reached: like: like in delivered order
 1	-	reached: like: like in sorted order
-3	1	reached: like: like read backward
 5	1	reached: like: like with a LIMIT that ends it
 66	22	reached: like: pattern that is computed
 21	7	reached: like: row that like alone leaves out, in WHERE
@@ -165,9 +163,8 @@
 66	22	reached: or: or in WHERE
 10	3	reached: or: or in a select of an inner join
 55	18	reached: or: or in a select of one table
-11	3	reached: or: or in delivered order
-1	-	reached: or: or read backward
-2	-	reached: or: or read forward
+13	4	reached: or: or in delivered order
+1	-	reached: or: or in sorted order
 1	-	reached: or: or with a LIMIT that ends it
 19	6	reached: or: row that a later side alone lets through
 43	14	reached: or: row that no side lets through, in WHERE
@@ -238,19 +235,18 @@
 48	16	reached: params: wrong arguments: no argument of a name
 99	33	reached: params: wrong arguments: one argument too many
 180	60	reached: params: wrong arguments: too few arguments
-457	152	reached: path backward
-631	210	reached: path forward
-402	134	reached: path of an index with 0 pinned
-22	7	reached: path of an index with 0 pinned and a range
-19	6	reached: path of an index with 1 pinned
-1	-	reached: path of an index with 1 pinned and a range
-599	199	reached: path of every row
-12	4	reached: path of the primary key with 0 pinned and a range
-4	1	reached: path of the primary key with 1 pinned
-172	57	reached: path that delivers the order
-6	2	reached: path that reads no row
-668	222	reached: path that sorts
-299	99	reached: plan of the cache checked
+443	147	reached: path backward
+645	215	reached: path forward
+398	132	reached: path of an index with 0 pinned
+20	6	reached: path of an index with 0 pinned and a range
+22	7	reached: path of an index with 1 pinned
+610	203	reached: path of every row
+19	6	reached: path of the primary key with 0 pinned and a range
+2	-	reached: path of the primary key with 1 pinned
+234	78	reached: path that delivers the order
+3	1	reached: path that reads no row
+854	284	reached: path that sorts
+302	100	reached: plan of the cache checked
 124	41	reached: read both ways
 130	43	reached: replay of indexes into an empty cache
 107	35	reached: restart with indexes in the cache
@@ -279,8 +275,8 @@
 28	9	reached: returning: update that returns several rows
 83	27	reached: returning: value
 133	44	reached: returning: value alone
-1	-	reached: rows: RETURNING in the order of the text
-4	1	reached: rows: RETURNING in the reverse of the order of the text
+3	1	reached: rows: RETURNING in the order of the text
+2	-	reached: rows: RETURNING in the reverse of the order of the text
 8	2	reached: rows: do nothing that writes some of its rows
 11	3	reached: rows: do nothing with RETURNING that writes some of its rows
 11	3	reached: rows: do nothing with RETURNING with parameters
@@ -311,8 +307,6 @@
 61	20	reached: select of names ok
 450	150	reached: select read by the access that the model chooses
 135	45	reached: select with arithmetic read by the access that the model chooses
-5	1	reached: select without ORDER BY whose rows came in the order of the key of its access
-4	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
 28	9	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 28	9	reached: several statements: a last statement with RETURNING that ran
 24	8	reached: several statements: a last statement with RETURNING that ran, after another count of changes

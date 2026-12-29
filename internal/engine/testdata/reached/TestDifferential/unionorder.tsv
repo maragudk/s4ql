@@ -1,11 +1,13 @@
 # What unionorder of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5760	1920	compared with SQLite
-709	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-39	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+5377	1792	compared with SQLite
+565	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+32	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+307	102	reached: ORDER BY run by every path
 66	22	reached: SET with literal integer ok, rows changed
 60	20	reached: SET with literal real ok, rows changed
+161	53	reached: WHERE run by a sample of its paths
 307	102	reached: WHERE run by every path
-131	43	reached: adding: overflows in another order than SQLite's
+129	43	reached: adding: overflows in another order than SQLite's
 206	68	reached: arithmetic with a column in SET of a update, ok
 175	58	reached: arithmetic: update that sets a column from itself that changed rows
 513	171	reached: changed both ways
@@ -29,28 +31,30 @@
 161	53	reached: delete that changes some rows of a table
 161	53	reached: delete with WHERE ok, rows changed
 206	68	reached: exact write errors: an update or a delete judged by the rules of order
-614	204	reached: path backward
-614	204	reached: path forward
-614	204	reached: path of every row
-322	107	reached: path of the primary key with 0 pinned and a range
-292	97	reached: path of the primary key with 1 pinned
-335	111	reached: plan of the cache checked
+370	123	reached: path backward
+858	286	reached: path forward
+756	252	reached: path of every row
+326	108	reached: path of the primary key with 0 pinned and a range
+146	48	reached: path of the primary key with 1 pinned
+497	165	reached: path that delivers the order
+731	243	reached: path that sorts
+340	113	reached: plan of the cache checked
 144	48	reached: replay of indexes into an empty cache
 133	44	reached: restart with indexes in the cache
 140	46	reached: rows: do nothing that writes some of its rows
 777	259	reached: rows: do nothing: ok
-284	94	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
-217	72	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
-27	9	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
-351	117	reached: unionorder: body of a UNION and a UNION ALL: refused
-532	177	reached: unionorder: body of a UNION and a UNION ALL: rows
-667	222	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
-209	69	reached: unionorder: body of a join of a UNION ALL with a sum: rows
+271	90	reached: unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+215	71	reached: unionorder: body of a UNION and a UNION ALL with a sum: refused
+25	8	reached: unionorder: body of a UNION and a UNION ALL with a sum: rows
+332	110	reached: unionorder: body of a UNION and a UNION ALL: refused
+359	119	reached: unionorder: body of a UNION and a UNION ALL: rows
+651	217	reached: unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+208	69	reached: unionorder: body of a join of a UNION ALL with a sum: rows
 59	19	reached: unionorder: body of a join of a UNION ALL: rows
-405	135	reached: unionorder: groups of a repeated term: rows
-250	83	reached: unionorder: groups of a repeated term: too big
-141	47	reached: unionorder: statement of a UNION and a UNION ALL: refused
-199	66	reached: unionorder: statement of a UNION and a UNION ALL: rows
+396	132	reached: unionorder: groups of a repeated term: rows
+245	81	reached: unionorder: groups of a repeated term: too big
+18	6	reached: unionorder: statement of a UNION and a UNION ALL: refused
+179	59	reached: unionorder: statement of a UNION and a UNION ALL: rows
 126	42	reached: update WHERE that reads a get of one key ok, rows changed
 20	6	reached: update that changes no row of a table with rows
 126	42	reached: update that changes some rows of a table

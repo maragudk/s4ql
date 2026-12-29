@@ -1,0 +1,4 @@
+# What the profile roworder must reach: see stmttest.Reached.
+
+# A random order under a LIMIT: a third of what it reaches.
+3	order: random: ok, with a LIMIT

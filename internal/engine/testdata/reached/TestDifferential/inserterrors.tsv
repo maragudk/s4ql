@@ -1,27 +1,41 @@
 # What inserterrors of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5536	1845	compared with SQLite
+5488	1829	compared with SQLite
 224	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 13	4	insert  values for 
 32	10	insert NOT NULL constraint failed
 3	1	insert values were supplied
 188	62	insert with a parameter UNIQUE constraint failed
 263	87	insert with a parameter ok
-114	38	reached: > on another column ok
+95	31	reached: > on another column ok
 1	-	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
 1	-	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
 1	-	reached: NULL literal into a column that takes NULL ok
+157	52	reached: ORDER BY ascending ok
+78	26	reached: ORDER BY descending ok
+223	74	reached: ORDER BY of 1 columns ok
+6	2	reached: ORDER BY of 2 columns ok
+266	88	reached: ORDER BY of a column of type INT ok
+137	45	reached: ORDER BY of a column of type TEXT ok
+106	35	reached: ORDER BY of a column that takes NULL ok
+36	12	reached: ORDER BY of mixed directions ok
+26	8	reached: ORDER BY over rows with NULL in its columns
+789	263	reached: ORDER BY run by every path
+176	58	reached: ORDER BY without WHERE ok
 406	135	reached: WHERE run by a sample of its paths
-632	210	reached: WHERE run by every path
+613	204	reached: WHERE run by every path
 406	135	reached: WHERE run by every path on a table with an index
-11	3	reached: WHERE that gives every row of a table with rows
-6	2	reached: WHERE that gives no row of a table with rows
-10	3	reached: WHERE that gives some rows of a table
-114	38	reached: WHERE that reads a scan of every row ok
+9	3	reached: WHERE that gives every row of a table with rows
+5	1	reached: WHERE that gives no row of a table with rows
+7	2	reached: WHERE that gives some rows of a table
+95	31	reached: WHERE that reads a scan of every row ok
 9	3	reached: argument int64
 608	202	reached: changed both ways
-226	75	reached: chosen every row
+112	37	reached: chosen every row
+77	25	reached: chosen every row, delivered backward
+146	48	reached: chosen every row, delivered forward
+48	16	reached: chosen every row, sorted
 406	135	reached: chosen the primary key with 0 pinned and a range
-114	38	reached: comparison with argument int64 ok
+95	31	reached: comparison with argument int64 ok
 296	98	reached: create table if not exists did its work
 401	133	reached: create table if not exists did nothing: a table of the name exists
 176	58	reached: create table of 2 columns ok
@@ -127,13 +141,15 @@
 38	12	reached: literal integer
 7	2	reached: literal null
 21	7	reached: literal text
-1037	345	reached: path backward
-1039	346	reached: path forward
-568	189	reached: path of an index with 0 pinned
-986	328	reached: path of every row
-522	174	reached: path of the primary key with 0 pinned and a range
-667	222	reached: plan of the cache checked
-203	67	reached: read both ways
+1189	396	reached: path backward
+1754	584	reached: path forward
+686	228	reached: path of an index with 0 pinned
+1641	547	reached: path of every row
+616	205	reached: path of the primary key with 0 pinned and a range
+714	238	reached: path that delivers the order
+2229	743	reached: path that sorts
+900	300	reached: plan of the cache checked
+184	61	reached: read both ways
 149	49	reached: replay of indexes into an empty cache
 155	51	reached: restart with indexes in the cache
 1	-	reached: rows: RETURNING in the order of the text
@@ -150,11 +166,9 @@
 3	1	reached: rows: insert: fails on the first row
 5	1	reached: rows: insert: fails on the first row: NOT NULL constraint failed
 3	1	reached: rows: insert: ok
-127	42	reached: select * with NULL ok
-114	38	reached: select of names ok
-319	106	reached: select read by the access that the model chooses
-96	32	reached: select without ORDER BY whose rows came in the order of the key of its access
-107	35	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+108	36	reached: select * with NULL ok
+95	31	reached: select of names ok
+271	90	reached: select read by the access that the model chooses
 27	9	reached: upsert do nothing on a conflict ok
 59	19	reached: upsert do nothing without a conflict ok
 40	13	reached: upsert do update on a conflict ok

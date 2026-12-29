@@ -1,4 +1,5 @@
 # What the profile bodyanswers must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # The computed columns of a body, and the aggregates of randomblob over one, of the profile bodyanswers: a third of what it reaches.
 73	reached: answers: a merged body under GROUP BY
@@ -8,7 +9,6 @@
 334	reached: answers: a merged body under a window function and LIMIT
 345	reached: answers: a merged body under a window function over GROUP BY
 79	reached: answers: a merged body under a window function over GROUP BY and LIMIT
-39	reached: answers: a merged body under no clause
 1760	reached: answers: body merged
 8	reached: answers: compound select in a read-only transaction
 6	reached: answers: compound select in a write transaction
@@ -16,7 +16,6 @@
 18	reached: answers: computed columns under a HAVING: 1/1: integer overflow
 178	reached: answers: computed columns under a HAVING: no error
 11	reached: answers: computed columns under a HAVING: s4ql: division by zero
-1	reached: answers: computed columns under a HAVING: s4ql: integer overflow
 43	reached: answers: computed columns under a LIMIT: 1/1: integer overflow
 338	reached: answers: computed columns under a LIMIT: no error
 67	reached: answers: computed columns under a LIMIT: not supported
@@ -67,7 +66,7 @@
 174	reached: answers: error over a merged body: 1/1: integer overflow
 101	reached: answers: error over a merged body: s4ql: division by zero
 25	reached: answers: error over a merged body: s4ql: integer overflow
-34	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
+11	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
 81	reached: answers: refused by the rules: row_number over a body whose rows can tie
 98	reached: answers: refused: two aggregates of randomblob that SQLite computes once
 383	reached: answers: select over a body in a read-only transaction

@@ -1,5 +1,5 @@
 # What keys of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-6999	2333	compared with SQLite
+6960	2320	compared with SQLite
 139	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 38	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 1	-	insert NOT NULL constraint failed
@@ -11,6 +11,7 @@
 6	2	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 4	1	reached: NULL literal into a column that takes NULL ok
 3	1	reached: NULL literal into the key NOT NULL constraint failed
+230	76	reached: ORDER BY run by every path
 4	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 2	-	reached: SET of NULL for a column that does not take it ok, no row found
 4	1	reached: SET of the key NOT NULL constraint failed
@@ -22,7 +23,7 @@
 30	10	reached: SET with literal integer ok, rows changed
 17	5	reached: SET with literal null ok, rows changed
 1	-	reached: SET with literal text ok, rows changed
-158	52	reached: WHERE run by a sample of its paths
+206	68	reached: WHERE run by a sample of its paths
 230	76	reached: WHERE run by every path
 118	39	reached: WHERE run by every path on a table with an index
 68	22	reached: WHERE with a value on the left run by every path
@@ -140,73 +141,73 @@
 10	3	reached: keys: follows a refusal: create an index
 5	1	reached: keys: follows a refusal: order by the whole key
 12	4	reached: keys: follows a refusal: write the tables in the other order
-10	3	reached: keys: groups that a key gives
-10	3	reached: keys: groups that are sorted
-16	5	reached: keys: inner join in delivered order
+4	1	reached: keys: groups that a key gives
+11	3	reached: keys: groups that are sorted
+10	3	reached: keys: inner join in delivered order
 7	2	reached: keys: inner join in delivered order backward
 5	1	reached: keys: inner join in delivered order with LIMIT
-50	16	reached: keys: inner join in sorted order
+63	21	reached: keys: inner join in sorted order
 3	1	reached: keys: inner join that is empty before it reads
 22	7	reached: keys: inner join that looks up by 1 of 2 columns of the key
-33	11	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
-14	4	reached: keys: inner join that looks up by 1 of 3 columns of the key
+30	10	reached: keys: inner join that looks up by 1 of 2 columns of the key and a range
+12	4	reached: keys: inner join that looks up by 1 of 3 columns of the key
 7	2	reached: keys: inner join that looks up by 1 of 3 columns of the key and a range
-11	3	reached: keys: inner join that looks up by 2 of 3 columns of the key
+10	3	reached: keys: inner join that looks up by 2 of 3 columns of the key
 7	2	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
 36	12	reached: keys: inner join that looks up by a key of one column
 12	4	reached: keys: inner join that looks up by an index
-59	19	reached: keys: inner join that looks up by every column of the key
+56	18	reached: keys: inner join that looks up by every column of the key
 30	10	reached: keys: inner join with GROUP BY
 24	8	reached: keys: inner join with an aggregate
-27	9	reached: keys: inner join with rows
-39	13	reached: keys: inner join without a row
+13	4	reached: keys: inner join with rows
+37	12	reached: keys: inner join without a row
 12	4	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key
-17	5	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
-11	3	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
+15	5	reached: keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+9	3	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key
 3	1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
-5	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+4	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
 12	4	reached: keys: inner join: several matches of one row by an index
 51	17	reached: keys: insert that changes rows
 12	4	reached: keys: insert that fails: NOT NULL constraint failed
 43	14	reached: keys: insert that fails: UNIQUE constraint failed
-12	4	reached: keys: join of 3 tables in delivered order
-5	1	reached: keys: join of 3 tables in delivered order backward
+6	2	reached: keys: join of 3 tables in delivered order
+4	1	reached: keys: join of 3 tables in delivered order backward
 3	1	reached: keys: join of 3 tables in delivered order with LIMIT
-19	6	reached: keys: join of 3 tables in sorted order
+28	9	reached: keys: join of 3 tables in sorted order
 3	1	reached: keys: join of 3 tables in sorted order with LIMIT
 7	2	reached: keys: join of 3 tables that is empty before it reads
-43	14	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
-56	18	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+40	13	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key
+51	17	reached: keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
 9	3	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key
-6	2	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
-4	1	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
-13	4	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
-35	11	reached: keys: join of 3 tables that looks up by a key of one column
-90	30	reached: keys: join of 3 tables that looks up by every column of the key
+5	1	reached: keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+3	1	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key
+12	4	reached: keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+32	10	reached: keys: join of 3 tables that looks up by a key of one column
+88	29	reached: keys: join of 3 tables that looks up by every column of the key
 13	4	reached: keys: join of 3 tables with GROUP BY
 18	6	reached: keys: join of 3 tables with an aggregate
-20	6	reached: keys: join of 3 tables with rows
-35	11	reached: keys: join of 3 tables without a row
-53	17	reached: keys: join of 3 tables: earlier rows without a match
-23	7	reached: keys: left join in delivered order
-10	3	reached: keys: left join in sorted order
+11	3	reached: keys: join of 3 tables with rows
+34	11	reached: keys: join of 3 tables without a row
+49	16	reached: keys: join of 3 tables: earlier rows without a match
+20	6	reached: keys: left join in delivered order
+17	5	reached: keys: left join in sorted order
 5	1	reached: keys: left join in sorted order with LIMIT
 3	1	reached: keys: left join that is empty before it reads
 15	5	reached: keys: left join that looks up by 1 of 2 columns of the key
-12	4	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
+11	3	reached: keys: left join that looks up by 1 of 2 columns of the key and a range
 3	1	reached: keys: left join that looks up by 1 of 3 columns of the key
 6	2	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
 4	1	reached: keys: left join that looks up by 2 of 3 columns of the key
 3	1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
-17	5	reached: keys: left join that looks up by a key of one column
-30	10	reached: keys: left join that looks up by every column of the key
+16	5	reached: keys: left join that looks up by a key of one column
+27	9	reached: keys: left join that looks up by every column of the key
 7	2	reached: keys: left join with GROUP BY
 20	6	reached: keys: left join with an aggregate
-17	5	reached: keys: left join with rows
+8	2	reached: keys: left join with rows
 4	1	reached: keys: left join without a row
 9	3	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
 3	1	reached: keys: left join: several matches of one row by 1 of 2 columns of the key and a range
-53	17	reached: keys: left row without a match
+48	16	reached: keys: left row without a match
 10	3	reached: keys: refused by the rules: LIMIT under an ORDER BY that can tie
 5	1	reached: keys: refused by the rules: LIMIT without ORDER BY
 21	7	reached: keys: refused by the rules: join without a lookup
@@ -219,30 +220,30 @@
 11	3	reached: keys: refused: write ON CONFLICT in the INSERT
 15	5	reached: keys: refused: write one PRIMARY KEY
 11	3	reached: keys: refused: write the tables in the other order
-52	17	reached: keys: select by 1 of 2 columns of the key
-34	11	reached: keys: select by 1 of 2 columns of the key and a range
+50	16	reached: keys: select by 1 of 2 columns of the key
+33	11	reached: keys: select by 1 of 2 columns of the key and a range
 44	14	reached: keys: select by 1 of 3 columns of the key
-19	6	reached: keys: select by 1 of 3 columns of the key and a range
+16	5	reached: keys: select by 1 of 3 columns of the key and a range
 11	3	reached: keys: select by 2 of 3 columns of the key
 25	8	reached: keys: select by 2 of 3 columns of the key and a range
-28	9	reached: keys: select by a range of the first column of the key
-24	8	reached: keys: select by an index
+27	9	reached: keys: select by a range of the first column of the key
+20	6	reached: keys: select by an index
 4	1	reached: keys: select by an index and a range
 72	24	reached: keys: select by every column of the key
-172	57	reached: keys: select by every row
-63	21	reached: keys: select in delivered order
-24	8	reached: keys: select in delivered order backward
+166	55	reached: keys: select by every row
+62	20	reached: keys: select in delivered order
+25	8	reached: keys: select in delivered order backward
 7	2	reached: keys: select in delivered order backward with LIMIT
 28	9	reached: keys: select in delivered order with LIMIT
-47	15	reached: keys: select in sorted order
+63	21	reached: keys: select in sorted order
 3	1	reached: keys: select in sorted order with LIMIT
 19	6	reached: keys: select that fails: s4ql: division by zero
 18	6	reached: keys: select that is empty before it reads
-38	12	reached: keys: select with GROUP BY
+36	12	reached: keys: select with GROUP BY
 51	17	reached: keys: select with an aggregate
-114	38	reached: keys: select with rows
+89	29	reached: keys: select with rows
 13	4	reached: keys: select with rows before its error
-91	30	reached: keys: select without a row
+90	30	reached: keys: select without a row
 28	9	reached: keys: update of 1 of 2 columns of the key that changes no row
 15	5	reached: keys: update of 1 of 2 columns of the key that changes rows
 3	1	reached: keys: update of 1 of 2 columns of the key that fails: NOT NULL constraint failed
@@ -265,29 +266,30 @@
 67	22	reached: literal integer
 14	4	reached: literal null
 31	10	reached: literal text
-440	146	reached: path backward
-450	150	reached: path forward
+308	102	reached: path backward
+592	197	reached: path forward
 55	18	reached: path of an index of a descending column
-27	9	reached: path of an index that holds every column
-129	43	reached: path of an index with 0 pinned
-15	5	reached: path of an index with 0 pinned and a range
-2	-	reached: path of an index with 0 pinned and a range of a WHERE with a value on the left
-19	6	reached: path of an index with 1 pinned
-3	1	reached: path of an index with 1 pinned and a range
-6	2	reached: path of an index with 2 pinned
-2	-	reached: path of an index with 2 pinned and a range
-1	-	reached: path of an index with 3 pinned
-322	107	reached: path of every row
+23	7	reached: path of an index that holds every column
+118	39	reached: path of an index with 0 pinned
+16	5	reached: path of an index with 0 pinned and a range
+1	-	reached: path of an index with 0 pinned and a range of a WHERE with a value on the left
+15	5	reached: path of an index with 1 pinned
+4	1	reached: path of an index with 1 pinned and a range
+9	3	reached: path of an index with 2 pinned
+2	-	reached: path of an index with 3 pinned
+359	119	reached: path of every row
 25	8	reached: path of the primary key with 0 pinned and a range
 2	-	reached: path of the primary key with 0 pinned and a range of a WHERE with a value on the left
-143	47	reached: path of the primary key with 1 pinned
-7	2	reached: path with a pin of NULL
-3	1	reached: path with a range on a descending column
-275	91	reached: plan of the cache checked
+163	54	reached: path of the primary key with 1 pinned
+265	88	reached: path that delivers the order
+635	211	reached: path that sorts
+8	2	reached: path with a pin of NULL
+2	-	reached: path with a range on a descending column
+279	93	reached: plan of the cache checked
 109	36	reached: replay of indexes into an empty cache
 109	36	reached: restart with indexes in the cache
-13	4	reached: rows: RETURNING in the order of the text
-6	2	reached: rows: RETURNING in the reverse of the order of the text
+7	2	reached: rows: RETURNING in the order of the text
+12	4	reached: rows: RETURNING in the reverse of the order of the text
 8	2	reached: rows: do nothing that writes some of its rows
 2	-	reached: rows: do nothing with RETURNING that writes some of its rows
 5	1	reached: rows: do nothing with RETURNING with parameters
@@ -350,8 +352,8 @@
 12	4	reached: update with RETURNING that sets the key ok
 3	1	reached: update with RETURNING through Query UNIQUE constraint failed
 25	8	reached: update with RETURNING through Query ok
-7	2	reached: update with RETURNING whose rows came in the order of the key
-8	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+9	3	reached: update with RETURNING whose rows came in the order of the key
+6	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
 3	1	reached: update with WHERE NOT NULL constraint failed
 17	5	reached: update with WHERE UNIQUE constraint failed
 56	18	reached: update with WHERE ok, no row found

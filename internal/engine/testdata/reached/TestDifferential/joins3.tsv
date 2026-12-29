@@ -1,7 +1,8 @@
 # What joins3 of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-8201	2733	compared with SQLite
-648	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-138	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+8083	2694	compared with SQLite
+586	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+128	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+155	51	reached: ORDER BY run by every path
 81	27	reached: SET with argument int64 ok, rows changed
 26	8	reached: SET with argument nil ok, rows changed
 146	48	reached: WHERE run by a sample of its paths
@@ -34,75 +35,67 @@
 14	4	reached: drop index if exists did its work
 14	4	reached: drop index ok
 503	167	reached: exact write errors: an update or a delete judged by the rules of order
-107	35	reached: joins: chain emptied by a condition
-805	268	reached: joins: chain of 3 tables
-187	62	reached: joins: chain of 4 tables
-89	29	reached: joins: chain of five or more tables
+93	31	reached: joins: chain emptied by a condition
+743	247	reached: joins: chain of 3 tables
+174	58	reached: joins: chain of 4 tables
+79	26	reached: joins: chain of five or more tables
 10	3	reached: joins: chain that fails: 1/1: integer overflow
-11	3	reached: joins: chain that fails: 18/18: string or blob too big
-24	8	reached: joins: chain that fails: s4ql: division by zero
+12	4	reached: joins: chain that fails: 18/18: string or blob too big
+21	7	reached: joins: chain that fails: s4ql: division by zero
 26	8	reached: joins: chain that fails: s4ql: integer overflow
-231	77	reached: joins: chain with GROUP BY
-674	224	reached: joins: chain with a table more than once
+210	70	reached: joins: chain with GROUP BY
+614	204	reached: joins: chain with a table more than once
 68	22	reached: joins: chain with an aggregate
 19	6	reached: joins: chain: LIMIT 0
-255	85	reached: joins: chain: ON of inner join with a condition on the tables before it alone
-203	67	reached: joins: chain: ON of left join with a condition on the tables before it alone
-262	87	reached: joins: chain: WHERE on a table in the middle
-339	113	reached: joins: chain: a row of NULLs that a later join meets
-57	19	reached: joins: chain: a row of NULLs that inner join gives a match
-126	42	reached: joins: chain: a row of NULLs that inner join removes
-172	57	reached: joins: chain: a row of NULLs that left join gives NULLs again
-55	18	reached: joins: chain: a row of NULLs that left join gives a match
+233	77	reached: joins: chain: ON of inner join with a condition on the tables before it alone
+184	61	reached: joins: chain: ON of left join with a condition on the tables before it alone
+239	79	reached: joins: chain: WHERE on a table in the middle
+301	100	reached: joins: chain: a row of NULLs that a later join meets
+54	18	reached: joins: chain: a row of NULLs that inner join gives a match
+113	37	reached: joins: chain: a row of NULLs that inner join removes
+144	48	reached: joins: chain: a row of NULLs that left join gives NULLs again
+53	17	reached: joins: chain: a row of NULLs that left join gives a match
 8	2	reached: joins: chain: condition between values in a later ON that is NULL
-10	3	reached: joins: chain: condition between values in a later ON that is false
-31	10	reached: joins: chain: condition between values in a later ON that is true
-116	38	reached: joins: chain: condition on three tables
-21	7	reached: joins: chain: delivered order
-34	11	reached: joins: chain: delivered order of every key
+8	2	reached: joins: chain: condition between values in a later ON that is false
+28	9	reached: joins: chain: condition between values in a later ON that is true
+104	34	reached: joins: chain: condition on three tables
+34	11	reached: joins: chain: delivered order
+41	13	reached: joins: chain: delivered order of every key
 13	4	reached: joins: chain: delivered order of every key with LIMIT
-12	4	reached: joins: chain: delivered order of some keys
-61	20	reached: joins: chain: first table backward
-51	17	reached: joins: chain: first table forward
-380	126	reached: joins: chain: inner join after inner join
-350	116	reached: joins: chain: inner join after left join
-354	118	reached: joins: chain: inner join after the first with a match
-545	181	reached: joins: chain: inner join with a lookup by an index
-768	256	reached: joins: chain: inner join with a lookup by the primary key
-48	16	reached: joins: chain: later tables in one direction
-64	21	reached: joins: chain: later tables in two directions
-411	137	reached: joins: chain: left join after inner join
-329	109	reached: joins: chain: left join after left join
-381	127	reached: joins: chain: left join after the first with a match
-354	118	reached: joins: chain: left join after the first without a match
-553	184	reached: joins: chain: left join with a lookup by an index
-685	228	reached: joins: chain: left join with a lookup by the primary key
-477	159	reached: joins: chain: lookup by a column of a table before the last one
-64	21	reached: joins: chain: lookup by a condition outside its own ON
-222	74	reached: joins: chain: lookup by a constant after the first join
-20	6	reached: joins: chain: lookup by columns of two tables
-27	9	reached: joins: chain: names: HAVING a grouping term in another writing for a join
-37	12	reached: joins: chain: names: ORDER BY a grouping term in another writing for a join
-89	29	reached: joins: chain: names: ORDER BY a position
+7	2	reached: joins: chain: delivered order of some keys
+347	115	reached: joins: chain: inner join after inner join
+326	108	reached: joins: chain: inner join after left join
+334	111	reached: joins: chain: inner join after the first with a match
+483	161	reached: joins: chain: inner join with a lookup by an index
+728	242	reached: joins: chain: inner join with a lookup by the primary key
+379	126	reached: joins: chain: left join after inner join
+300	100	reached: joins: chain: left join after left join
+360	120	reached: joins: chain: left join after the first with a match
+319	106	reached: joins: chain: left join after the first without a match
+495	165	reached: joins: chain: left join with a lookup by an index
+642	214	reached: joins: chain: left join with a lookup by the primary key
+455	151	reached: joins: chain: lookup by a column of a table before the last one
+59	19	reached: joins: chain: lookup by a condition outside its own ON
+208	69	reached: joins: chain: lookup by a constant after the first join
+18	6	reached: joins: chain: lookup by columns of two tables
+23	7	reached: joins: chain: names: HAVING a grouping term in another writing for a join
+35	11	reached: joins: chain: names: ORDER BY a grouping term in another writing for a join
+111	37	reached: joins: chain: names: ORDER BY a position
 15	5	reached: joins: chain: names: ORDER BY a position after *
 11	3	reached: joins: chain: names: ORDER BY a position of a column of *
-26	8	reached: joins: chain: names: ORDER BY a position of an expression
+41	13	reached: joins: chain: names: ORDER BY a position of an expression
 8	2	reached: joins: chain: names: error: a missing name in ON
 19	6	reached: joins: chain: names: error: a missing name in WHERE
 12	4	reached: joins: chain: names: error: a missing name in the select list
 24	8	reached: joins: chain: names: error: an ambiguous name in WHERE
 14	4	reached: joins: chain: names: error: an ambiguous name in the select list
-77	25	reached: joins: chain: names: the select list a grouping term in another writing for a join
-17	5	reached: joins: chain: rows before its error
-57	19	reached: joins: chain: second table backward
-55	18	reached: joins: chain: second table forward
-111	37	reached: joins: chain: several matches of one row of a table in the middle
-103	34	reached: joins: chain: sorted order
-19	6	reached: joins: chain: sorted order with LIMIT
-63	21	reached: joins: chain: third table backward
-49	16	reached: joins: chain: third table forward
+64	21	reached: joins: chain: names: the select list a grouping term in another writing for a join
+8	2	reached: joins: chain: rows before its error
+102	34	reached: joins: chain: several matches of one row of a table in the middle
+204	68	reached: joins: chain: sorted order
+21	7	reached: joins: chain: sorted order with LIMIT
 11	3	reached: joins: error before any row: s4ql: division by zero
-7	2	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
+5	1	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
 22	7	reached: joins: follows a refusal: chain: compare the key with a column alone
 8	2	reached: joins: follows a refusal: chain: join the first tables alone
 9	3	reached: joins: follows a refusal: chain: join the later table first
@@ -116,32 +109,33 @@
 11	3	reached: joins: follows a refusal: chain: write the tables without parentheses
 15	5	reached: joins: follows a refusal: create an index
 8	2	reached: joins: follows a refusal: group by the column of each table
-5	1	reached: joins: refused by the rules: LIMIT
+1	-	reached: joins: refused by the rules: LIMIT
 19	6	reached: joins: refused by the rules: ON
 9	3	reached: joins: refused by the rules: ON of a left join
-107	35	reached: joins: refused by the rules: join without a lookup
-154	51	reached: joins: refused by the rules: left join without a lookup
+99	33	reached: joins: refused by the rules: join without a lookup
+134	44	reached: joins: refused by the rules: left join without a lookup
 10	3	reached: joins: refused: a column of the other table
 9	3	reached: joins: refused: a term of GROUP BY twice
 16	5	reached: joins: refused: chain: RIGHT join
-22	7	reached: joins: refused: chain: compare the key with a column alone
-15	5	reached: joins: refused: chain: create an index
+19	6	reached: joins: refused: chain: compare the key with a column alone
+11	3	reached: joins: refused: chain: create an index
 8	2	reached: joins: refused: chain: join the first tables alone
 9	3	reached: joins: refused: chain: join the later table first
 6	2	reached: joins: refused: chain: join the later table of an inner ON first
 13	4	reached: joins: refused: chain: move the condition into WHERE
-22	7	reached: joins: refused: chain: move the equality of WHERE into ON, or write JOIN
+19	6	reached: joins: refused: chain: move the equality of WHERE into ON, or write JOIN
 21	7	reached: joins: refused: chain: move the equality of a later ON into its own, or write JOIN
-5	1	reached: joins: refused: chain: order by every key
-8	2	reached: joins: refused: chain: pin the first column of a key
-16	5	reached: joins: refused: chain: write the first two tables in the other order
+7	2	reached: joins: refused: chain: pin the first column of a key
+15	5	reached: joins: refused: chain: write the first two tables in the other order
 12	4	reached: joins: refused: chain: write the tables without parentheses
-292	97	reached: path backward
-328	109	reached: path forward
-117	39	reached: path of an index of a descending column
-282	94	reached: path of an index with 0 pinned
-178	59	reached: path of every row
-160	53	reached: path of the primary key with 1 pinned
+160	53	reached: path backward
+460	153	reached: path forward
+133	44	reached: path of an index of a descending column
+342	114	reached: path of an index with 0 pinned
+198	66	reached: path of every row
+80	26	reached: path of the primary key with 1 pinned
+269	89	reached: path that delivers the order
+351	117	reached: path that sorts
 158	52	reached: plan of the cache checked
 144	48	reached: replay of indexes into an empty cache
 160	53	reached: restart with indexes in the cache

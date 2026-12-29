@@ -9082,7 +9082,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderAnyTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderFirstTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderPartShown", defaultWorkload, "default", stmttest.UniqueOrder, slices.Concat([]string{`, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY" at offset `,
+		{"orderPartShown", defaultWorkload, "default", stmttest.UniqueOrder, slices.Concat([]string{openRuns[1], `, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY" at offset `,
 			`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window" at offset `}, ties)},
 		{"orderDistinctAny", defaultWorkload, "default", stmttest.UniqueOrder, append([]string{openRuns[1]}, ties...)},
 		// The next one refuses a window whose rows cannot tie, and the last one forgets an index in the event.

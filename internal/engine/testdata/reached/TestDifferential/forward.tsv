@@ -1,6 +1,7 @@
 # What forward of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-10796	3598	compared with SQLite
-600	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+10301	3433	compared with SQLite
+586	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+323	107	reached: ORDER BY run by every path
 84	28	reached: SET with literal integer ok, rows changed
 20	6	reached: SET with literal null ok, rows changed
 86	28	reached: SET with literal real ok, rows changed
@@ -8,8 +9,9 @@
 323	107	reached: WHERE run by every path
 323	107	reached: WHERE run by every path on a table with an index
 22	7	reached: adding: fits in the order of the call, and overflows in another
-69	23	reached: adding: overflows in another order than SQLite's
-127	42	reached: adding: refused
+67	22	reached: adding: overflows in another order than SQLite's
+88	29	reached: adding: refused
+38	12	reached: adding: refused, where no model says whether the order can tie
 323	107	reached: changed both ways
 220	73	reached: chosen a get
 103	34	reached: chosen a get of a table of several indexes
@@ -33,121 +35,116 @@
 94	31	reached: delete that changes some rows of a table
 74	24	reached: delete with WHERE ok, no row found
 94	31	reached: delete with WHERE ok, rows changed
-186	62	reached: forward: LIMIT that cuts a compound
-44	14	reached: forward: UNION ALL and UNION as a body
-440	146	reached: forward: UNION ALL as a body
-198	66	reached: forward: UNION ALL as a statement
-478	159	reached: forward: UNION as a body
-278	92	reached: forward: UNION as a statement
-26	8	reached: forward: a merged body under DISTINCT
-222	74	reached: forward: a merged body under GROUP BY
+139	46	reached: forward: LIMIT that cuts a compound
+39	13	reached: forward: UNION ALL and UNION as a body
+179	59	reached: forward: UNION ALL as a body
+558	186	reached: forward: UNION as a body
+292	97	reached: forward: UNION as a statement
+21	7	reached: forward: a merged body under DISTINCT
+193	64	reached: forward: a merged body under GROUP BY
 28	9	reached: forward: a merged body under GROUP BY and LIMIT
 181	60	reached: forward: a merged body under ORDER BY and LIMIT
 369	123	reached: forward: a merged body under an aggregate
-91	30	reached: forward: a streamed body under DISTINCT
-306	102	reached: forward: a streamed body under GROUP BY
+72	24	reached: forward: a streamed body under DISTINCT
+284	94	reached: forward: a streamed body under GROUP BY
 139	46	reached: forward: a streamed body under GROUP BY and LIMIT
 148	49	reached: forward: a streamed body under ORDER BY and LIMIT
 630	210	reached: forward: a streamed body under an aggregate
-85	28	reached: forward: a zero of the sign that SQLite gives on another path
-8	2	reached: forward: answer that another order changes: DISTINCT over a UNION
-10	3	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
+44	14	reached: forward: a zero of the sign that SQLite gives on another path
+7	2	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
 3	1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
 5	1	reached: forward: answer that another order changes: GROUP BY over a UNION
 24	8	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 29	9	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 18	6	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
-96	32	reached: forward: answer that another order changes: a window function over a UNION ALL
+14	4	reached: forward: answer that another order changes: a window function over a UNION ALL
 5	1	reached: forward: answer that another order changes: an aggregate over a UNION
 5	1	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
 4	1	reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
-51	17	reached: forward: answer that another order changes: no clause over a UNION
-57	19	reached: forward: answer that another order changes: no clause over a UNION ALL
-281	93	reached: forward: arm with DISTINCT
-213	71	reached: forward: arm with GROUP BY
-139	46	reached: forward: arm with a body
-78	26	reached: forward: arm with a join
-41	13	reached: forward: arm with a join of three tables
-2272	757	reached: forward: arm with no clause
-18	6	reached: forward: arm with no table
-53	17	reached: forward: beside an error: 1/1: integer overflow
-30	10	reached: forward: beside an error: s4ql: real result that is not finite
-15	5	reached: forward: bodies of both kinds under DISTINCT
-71	23	reached: forward: bodies of both kinds under GROUP BY
+53	17	reached: forward: answer that another order changes: no clause over a UNION
+261	87	reached: forward: arm with DISTINCT
+169	56	reached: forward: arm with GROUP BY
+121	40	reached: forward: arm with a body
+71	23	reached: forward: arm with a join
+35	11	reached: forward: arm with a join of three tables
+1624	541	reached: forward: arm with no clause
+49	16	reached: forward: beside an error: 1/1: integer overflow
+26	8	reached: forward: beside an error: s4ql: real result that is not finite
+14	4	reached: forward: bodies of both kinds under DISTINCT
+65	21	reached: forward: bodies of both kinds under GROUP BY
 30	10	reached: forward: bodies of both kinds under GROUP BY and LIMIT
 62	20	reached: forward: bodies of both kinds under an aggregate
-397	132	reached: forward: body merged
-1710	570	reached: forward: body streamed
-65	21	reached: forward: compound in an arm of another
-1344	448	reached: forward: compound of 2 arms
-94	31	reached: forward: compound of 3 arms
-258	86	reached: forward: compound whose rows can come in several orders
-101	33	reached: forward: compound with ORDER BY
-189	63	reached: forward: compound with ORDER BY and LIMIT
-1148	382	reached: forward: compound with no ORDER BY
+381	127	reached: forward: body merged
+1662	554	reached: forward: body streamed
+57	19	reached: forward: compound in an arm of another
+987	329	reached: forward: compound of 2 arms
+81	27	reached: forward: compound of 3 arms
+152	50	reached: forward: compound with ORDER BY
+140	46	reached: forward: compound with ORDER BY and LIMIT
+776	258	reached: forward: compound with no ORDER BY
 6	2	reached: forward: condition on the number of a row in its partition
-200	66	reached: forward: condition over a compound
+182	60	reached: forward: condition over a compound
 10	3	reached: forward: condition over a merged body: primary key
-67	22	reached: forward: duplicates that a UNION drops: across arms
-265	88	reached: forward: duplicates that a UNION drops: across arms, with NULL
-246	82	reached: forward: duplicates that a UNION drops: none
-15	5	reached: forward: duplicates that a UNION drops: within an arm
-197	65	reached: forward: duplicates that a UNION drops: within an arm and across arms
-4	1	reached: forward: duplicates that a UNION drops: within an arm, with NULL
-122	40	reached: forward: error in a compound: 1/1: integer overflow
+61	20	reached: forward: duplicates that a UNION drops: across arms
+244	81	reached: forward: duplicates that a UNION drops: across arms, with NULL
+217	72	reached: forward: duplicates that a UNION drops: none
+21	7	reached: forward: duplicates that a UNION drops: within an arm
+338	112	reached: forward: duplicates that a UNION drops: within an arm and across arms
+115	38	reached: forward: error in a compound: 1/1: integer overflow
 55	18	reached: forward: error in a compound: s4ql: division by zero
-61	20	reached: forward: error in a compound: s4ql: real result that is not finite
+60	20	reached: forward: error in a compound: s4ql: real result that is not finite
 5	1	reached: forward: error of a streamed body: 1/1: integer overflow
 21	7	reached: forward: error of a streamed body: s4ql: real result that is not finite
-30	10	reached: forward: error of the last arm of a UNION
+25	8	reached: forward: error of the last arm of a UNION
 12	4	reached: forward: error over a merged body: 1/1: integer overflow
 6	2	reached: forward: error over a merged body: s4ql: real result that is not finite
-125	41	reached: forward: error over a streamed body: 1/1: integer overflow
+122	40	reached: forward: error over a streamed body: 1/1: integer overflow
 39	13	reached: forward: error over a streamed body: s4ql: division by zero
-91	30	reached: forward: error over a streamed body: s4ql: real result that is not finite
-33	11	reached: forward: error without a body: 1/1: integer overflow
+89	29	reached: forward: error over a streamed body: s4ql: real result that is not finite
+30	10	reached: forward: error without a body: 1/1: integer overflow
 76	25	reached: forward: error without a body: s4ql: division by zero
-34	11	reached: forward: error without a body: s4ql: real result that is not finite
+33	11	reached: forward: error without a body: s4ql: real result that is not finite
 8	2	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
 9	3	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
-29	9	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
-135	45	reached: forward: join of three tables or more in a merged body
-32	10	reached: forward: join of three tables or more in a streamed body
+27	9	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
+128	42	reached: forward: join of three tables or more in a merged body
+30	10	reached: forward: join of three tables or more in a streamed body
 4	1	reached: forward: join of three tables or more in bodies of both kinds
-33	11	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
-80	26	reached: forward: row that a correlated subquery leaves out
-17	5	reached: forward: rows before an error
-9	3	reached: forward: rows before the error of a compound
-101	33	reached: forward: scalar subquery in WHERE
-198	66	reached: forward: scalar subquery in the select list
-382	127	reached: forward: select of one table
-110	36	reached: forward: select over a compound with DISTINCT
-293	97	reached: forward: select over a compound with GROUP BY
+14	4	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
+66	22	reached: forward: row that a correlated subquery leaves out
+13	4	reached: forward: rows before an error
+82	27	reached: forward: scalar subquery in WHERE
+187	62	reached: forward: scalar subquery in the select list
+344	114	reached: forward: select of one table
+23	7	reached: forward: select over a compound with DISTINCT
+278	92	reached: forward: select over a compound with GROUP BY
 106	35	reached: forward: select over a compound with ORDER BY and LIMIT
 212	70	reached: forward: select over a compound with an aggregate
-241	80	reached: forward: select over a compound with no clause
-4154	1384	reached: forward: select run again in each direction
-654	218	reached: forward: selects in a chain: 1
-1265	421	reached: forward: selects in a chain: 2
-403	134	reached: forward: selects in a chain: 3
+157	52	reached: forward: select over a compound with no clause
+3662	1220	reached: forward: select run again in each direction
+626	208	reached: forward: selects in a chain: 1
+1217	405	reached: forward: selects in a chain: 2
+395	131	reached: forward: selects in a chain: 3
 12	4	reached: forward: selects in a chain: 4
-899	299	reached: forward: streamed body with DISTINCT
-349	116	reached: forward: streamed body with GROUP BY
-161	53	reached: forward: streamed body with ORDER BY and LIMIT
-287	95	reached: forward: streamed body with a window function
-127	42	reached: forward: subquery for a NULL of the statement
-172	57	reached: forward: subquery of the table of the statement
-261	87	reached: forward: subquery that differs from row to row
-154	51	reached: forward: subquery that gives a NULL
-299	99	reached: forward: subquery with an aggregate
-101	33	reached: forward: zeros of both signs that a UNION merges: across arms
-124	41	reached: forward: zeros of both signs that a UNION merges: within an arm
-658	219	reached: path backward
-634	211	reached: path forward
-288	96	reached: path of an index of a descending column
-502	167	reached: path of an index with 0 pinned
-406	135	reached: path of every row
-384	128	reached: path of the primary key with 1 pinned
+875	291	reached: forward: streamed body with DISTINCT
+334	111	reached: forward: streamed body with GROUP BY
+157	52	reached: forward: streamed body with ORDER BY and LIMIT
+282	94	reached: forward: streamed body with a window function
+112	37	reached: forward: subquery for a NULL of the statement
+153	51	reached: forward: subquery of the table of the statement
+234	78	reached: forward: subquery that differs from row to row
+137	45	reached: forward: subquery that gives a NULL
+269	89	reached: forward: subquery with an aggregate
+162	54	reached: forward: zeros of both signs that a UNION merges: across arms
+201	67	reached: forward: zeros of both signs that a UNION merges: within an arm
+376	125	reached: path backward
+916	305	reached: path forward
+365	121	reached: path of an index of a descending column
+624	208	reached: path of an index with 0 pinned
+494	164	reached: path of every row
+174	58	reached: path of the primary key with 1 pinned
+548	182	reached: path that delivers the order
+744	248	reached: path that sorts
 300	100	reached: plan of the cache checked
 185	61	reached: replay of indexes into an empty cache
 189	63	reached: restart with indexes in the cache

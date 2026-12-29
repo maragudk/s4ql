@@ -1,4 +1,5 @@
 # What the profile unique must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Constraints of uniqueness and unique indexes, of the profile unique: a third of what it reaches.
 4	reached: unique: follows a refusal: add the key to the ORDER BY of a unique column
@@ -76,7 +77,6 @@
 6	reached: unique: left join in delivered order
 1	reached: unique: left join in sorted order
 17	reached: unique: left join that looks up by an index
-9	reached: unique: left join with rows
 1	reached: unique: left join without a row
 7	reached: unique: left join: a NULL that supplies the lookup
 12	reached: unique: left join: lookup by an index
@@ -85,12 +85,7 @@
 6	reached: unique: left row with a match
 28	reached: unique: left row without a match
 7	reached: unique: lookup by two columns
-1	reached: unique: loops backward and backward
-2	reached: unique: loops backward and forward
-1	reached: unique: loops forward and backward
-1	reached: unique: loops forward and forward
 4	reached: unique: refused by the rules: LIMIT under an ORDER BY that can tie
-1	reached: unique: refused by the rules: left join without a lookup
 4	reached: unique: refused: add the key to the ORDER BY of a unique column
 6	reached: unique: refused: leave DESC out of a UNIQUE
 7	reached: unique: refused: leave UNIQUE out on the key

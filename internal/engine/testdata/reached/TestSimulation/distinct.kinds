@@ -1,4 +1,5 @@
 # What the profile distinct must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # SELECT DISTINCT, of the profile distinct: a third of what it reaches.
 8	budget: repeated text of a DISTINCT
@@ -33,7 +34,5 @@
 19	distinct: refused: order by the whole list
 17	distinct: row of a left join without a match equal to one with a match
 63	distinct: scalar subquery with one row by its DISTINCT alone
-8	distinct: ties backward
-6	distinct: ties forward
 
 8	distinct: a zero of the sign that SQLite gives on another path

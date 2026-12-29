@@ -1,14 +1,15 @@
 # What distinct of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5137	1712	compared with SQLite
-254	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-348	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+5050	1683	compared with SQLite
+250	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+337	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 6	2	reached: = on another column ok
 7	2	reached: > on another column ok
 1	-	reached: IS NOT NULL on another column ok
+115	38	reached: ORDER BY run by every path
 27	9	reached: SET with argument int64 ok, rows changed
 25	8	reached: SET with argument nil ok, rows changed
 22	7	reached: SET with argument string ok, rows changed
-105	35	reached: WHERE run by a sample of its paths
+108	36	reached: WHERE run by a sample of its paths
 115	38	reached: WHERE run by every path
 115	38	reached: WHERE run by every path on a table with an index
 14	4	reached: WHERE that gives some rows of a table
@@ -56,35 +57,33 @@
 41	13	reached: delete with WHERE ok, rows changed
 22	7	reached: delete with a subquery through Exec ok
 3	1	reached: delete with a subquery whose text ran before ok
-91	30	reached: distinct: DISTINCT in EXISTS
-244	81	reached: distinct: DISTINCT in a scalar subquery
-213	71	reached: distinct: DISTINCT over a left join
-156	52	reached: distinct: DISTINCT over a left join: duplicates dropped
-1237	412	reached: distinct: DISTINCT over a table
-678	226	reached: distinct: DISTINCT over a table: duplicates dropped
-144	48	reached: distinct: DISTINCT over an inner join
-103	34	reached: distinct: DISTINCT over an inner join: duplicates dropped
-60	20	reached: distinct: DISTINCT that fails after a duplicate
-97	32	reached: distinct: DISTINCT that fails: s4ql: division by zero
-20	6	reached: distinct: DISTINCT that fails: s4ql: integer overflow
-69	23	reached: distinct: LIMIT 0
-25	8	reached: distinct: a zero of the sign that SQLite gives on another path
-41	13	reached: distinct: delivered backward
-34	11	reached: distinct: delivered forward
-235	78	reached: distinct: delivered order
+82	27	reached: distinct: DISTINCT in EXISTS
+231	77	reached: distinct: DISTINCT in a scalar subquery
+201	67	reached: distinct: DISTINCT over a left join
+146	48	reached: distinct: DISTINCT over a left join: duplicates dropped
+1170	390	reached: distinct: DISTINCT over a table
+631	210	reached: distinct: DISTINCT over a table: duplicates dropped
+138	46	reached: distinct: DISTINCT over an inner join
+100	33	reached: distinct: DISTINCT over an inner join: duplicates dropped
+59	19	reached: distinct: DISTINCT that fails after a duplicate
+93	31	reached: distinct: DISTINCT that fails: s4ql: division by zero
+19	6	reached: distinct: DISTINCT that fails: s4ql: integer overflow
+70	23	reached: distinct: LIMIT 0
+21	7	reached: distinct: a zero of the sign that SQLite gives on another path
+215	71	reached: distinct: delivered order
 42	14	reached: distinct: delivered order with LIMIT
-448	149	reached: distinct: duplicate apart from its first row
-115	38	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
-902	300	reached: distinct: duplicate next to its first row
-281	93	reached: distinct: duplicate with a NULL
-163	54	reached: distinct: duplicate with a NULL beside a value
-129	43	reached: distinct: duplicate with a zero of the other sign
+417	139	reached: distinct: duplicate apart from its first row
+116	38	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
+845	281	reached: distinct: duplicate next to its first row
+259	86	reached: distinct: duplicate with a NULL
+148	49	reached: distinct: duplicate with a NULL beside a value
+115	38	reached: distinct: duplicate with a zero of the other sign
 55	18	reached: distinct: error before any row: s4ql: subquery used as a value gave more than one row
 20	6	reached: distinct: follows a refusal: add the key to the order
 15	5	reached: distinct: follows a refusal: add the rest to the order
 23	7	reached: distinct: follows a refusal: add the term to the list
 17	5	reached: distinct: follows a refusal: order by the whole list
-37	12	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
+35	11	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
 17	5	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
 41	13	reached: distinct: refused by the rules: ORDER BY outside the list
 20	6	reached: distinct: refused: add the key to the order
@@ -95,42 +94,39 @@
 29	9	reached: distinct: refused: leave out DISTINCT beside an aggregate
 18	6	reached: distinct: refused: leave out DISTINCT beside randomblob
 17	5	reached: distinct: refused: order by the whole list
-39	13	reached: distinct: row of a left join without a match equal to one with a match
-20	6	reached: distinct: rows before the error of a DISTINCT
-345	115	reached: distinct: rows that differ in the last column alone
-133	44	reached: distinct: scalar subquery with one row by its DISTINCT alone
-442	147	reached: distinct: sorted order
+37	12	reached: distinct: row of a left join without a match equal to one with a match
+13	4	reached: distinct: rows before the error of a DISTINCT
+320	106	reached: distinct: rows that differ in the last column alone
+124	41	reached: distinct: scalar subquery with one row by its DISTINCT alone
+403	134	reached: distinct: sorted order
 158	52	reached: distinct: sorted order with LIMIT
-15	5	reached: distinct: ties backward
-10	3	reached: distinct: ties forward
-8	2	reached: groups: NULL key
-9	3	reached: groups: WHERE rejects an input
+5	1	reached: groups: NULL key
+9	3	reached: groups: ORDER BY key alias
+10	3	reached: groups: WHERE rejects an input
+10	3	reached: groups: aggregate and key order
 12	4	reached: groups: aggregate ascending
-12	4	reached: groups: aggregate order without LIMIT
-3	1	reached: groups: aggregate tie backward
-9	3	reached: groups: aggregate tie forward
-5	1	reached: groups: ascending index forward
-1	-	reached: groups: composite index backward
-2	-	reached: groups: composite index forward
+1	-	reached: groups: aggregate descending
+13	4	reached: groups: aggregate order without LIMIT
 1	-	reached: groups: one result
 12	4	reached: groups: order by aggregate
-16	5	reached: groups: several results
-5	1	reached: groups: shared NULL key
-4	1	reached: groups: sort backward
-4	1	reached: groups: sort forward
-1	-	reached: groups: sort inside a group
-3	1	reached: groups: text keys differing only in case
+1	-	reached: groups: order by aggregate alias
+12	4	reached: groups: several results
+4	1	reached: groups: shared NULL key
+2	-	reached: groups: text keys differing only in case
 80	26	reached: listed: rows
-223	74	reached: path backward
-237	79	reached: path forward
-73	24	reached: path of an index of a descending column
-208	69	reached: path of an index with 0 pinned
-12	4	reached: path of an index with 1 pinned
-121	40	reached: path of every row
-16	5	reached: path of the primary key with 0 pinned and a range
-89	29	reached: path of the primary key with 1 pinned
-14	4	reached: path that reads no row
-119	39	reached: plan of the cache checked
+150	50	reached: path backward
+310	103	reached: path forward
+78	26	reached: path of an index of a descending column
+228	76	reached: path of an index with 0 pinned
+18	6	reached: path of an index with 1 pinned
+2	-	reached: path of an index with 1 pinned and a range
+153	51	reached: path of every row
+19	6	reached: path of the primary key with 0 pinned and a range
+33	11	reached: path of the primary key with 1 pinned
+173	57	reached: path that delivers the order
+7	2	reached: path that reads no row
+287	95	reached: path that sorts
+123	41	reached: plan of the cache checked
 101	33	reached: replay of indexes into an empty cache
 76	25	reached: restart with indexes in the cache
 80	26	reached: select read by the access that the model chooses

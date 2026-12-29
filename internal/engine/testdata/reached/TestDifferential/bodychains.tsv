@@ -1,35 +1,36 @@
 # What bodychains of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-8694	2898	compared with SQLite
-1172	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+8598	2866	compared with SQLite
+1250	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 972	324	reached: ORDER BY ascending ok
 972	324	reached: ORDER BY of 1 columns ok
 972	324	reached: ORDER BY of a column of type INT ok
-972	324	reached: ORDER BY run by every path
+1235	411	reached: ORDER BY run by every path
 972	324	reached: ORDER BY without WHERE ok
 64	21	reached: SET with literal integer ok, rows changed
 48	16	reached: SET with literal real ok, rows changed
+125	41	reached: WHERE run by a sample of its paths
 263	87	reached: WHERE run by every path
-38	12	reached: adding: overflows in another order than SQLite's
-91	30	reached: adding: refused
+39	13	reached: adding: overflows in another order than SQLite's
+87	29	reached: adding: refused
 29	9	reached: adding: refused, where no model says whether the order can tie
 143	47	reached: arithmetic with a column in SET of a update, ok
 115	38	reached: arithmetic: update that sets a column from itself that changed rows
-381	127	reached: bodychains: read: ran
-591	197	reached: bodychains: read: rows
-87	29	reached: bodychains: select over 2 bodies: 1/1: integer overflow
-156	52	reached: bodychains: select over 2 bodies: refused
-316	105	reached: bodychains: select over 2 bodies: rows
-67	22	reached: bodychains: select over 3 bodies: 1/1: integer overflow
-593	197	reached: bodychains: select over 3 bodies: refused
-272	90	reached: bodychains: select over 3 bodies: rows
-49	16	reached: bodychains: select over 4 bodies: 1/1: integer overflow
-185	61	reached: bodychains: select over 4 bodies: refused
-305	101	reached: bodychains: select over 4 bodies: rows
+391	130	reached: bodychains: read: ran
+581	193	reached: bodychains: read: rows
+85	28	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+194	64	reached: bodychains: select over 2 bodies: refused
+258	86	reached: bodychains: select over 2 bodies: rows
+59	19	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+614	204	reached: bodychains: select over 3 bodies: refused
+231	77	reached: bodychains: select over 3 bodies: rows
+45	15	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+194	64	reached: bodychains: select over 4 bodies: refused
+270	90	reached: bodychains: select over 4 bodies: rows
 18	6	reached: bodychains: select over 5 bodies: 1/1: integer overflow
-134	44	reached: bodychains: select over 5 bodies: refused
-57	19	reached: bodychains: select over 5 bodies: rows
-104	34	reached: bodychains: select over more bodies: refused
-18	6	reached: bodychains: select over more bodies: rows
+139	46	reached: bodychains: select over 5 bodies: refused
+39	13	reached: bodychains: select over 5 bodies: rows
+109	36	reached: bodychains: select over more bodies: refused
+11	3	reached: bodychains: select over more bodies: rows
 406	135	reached: changed both ways
 102	34	reached: chosen a get
 36	12	reached: chosen every row
@@ -44,21 +45,21 @@
 600	200	reached: create table with the key at 0 ok
 600	200	reached: create table with two columns of a type ok
 125	41	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-819	273	reached: delete that changes every row of a table with rows
+809	269	reached: delete that changes every row of a table with rows
 125	41	reached: delete that changes some rows of a table
 125	41	reached: delete with WHERE ok, rows changed
-613	204	reached: delete without WHERE ok, no row found
-819	273	reached: delete without WHERE ok, rows changed
+623	207	reached: delete without WHERE ok, no row found
+809	269	reached: delete without WHERE ok, rows changed
 143	47	reached: exact write errors: an update or a delete judged by the rules of order
-1554	518	reached: path backward
-2487	829	reached: path forward
-237	79	reached: path of an index with 0 pinned
-3350	1116	reached: path of every row
+1371	457	reached: path backward
+2706	902	reached: path forward
+242	80	reached: path of an index with 0 pinned
+3483	1161	reached: path of every row
 250	83	reached: path of the primary key with 0 pinned and a range
-204	68	reached: path of the primary key with 1 pinned
-940	313	reached: path that delivers the order
-2121	707	reached: path that sorts
-1277	425	reached: plan of the cache checked
+102	34	reached: path of the primary key with 1 pinned
+1346	448	reached: path that delivers the order
+2731	910	reached: path that sorts
+1263	421	reached: plan of the cache checked
 149	49	reached: replay of indexes into an empty cache
 128	42	reached: restart with indexes in the cache
 120	40	reached: rows: do nothing that writes some of its rows

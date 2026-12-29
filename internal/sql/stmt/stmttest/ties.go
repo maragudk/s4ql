@@ -1092,18 +1092,29 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 		return false, err
 	}
 	if s.GroupBy != nil {
+		told := true
 		for g, e := range s.GroupBy {
 			switch {
 			case groups[g], l.constant(e):
 			case e.Kind == stmt.ExprColumn:
 				at, err := l.place(e.Column)
-				if err != nil || !f.known[at] {
+				if err != nil {
 					return true, err
 				}
+				told = told && f.known[at]
 			default:
-				if ok, err := f.computes(e); err != nil || !ok {
+				ok, err := f.computes(e)
+				if err != nil {
 					return true, err
 				}
+				told = told && ok
+			}
+		}
+		// Groups that tie can still show the same: values of the statement, and what the order names, but for the two zeros.
+		for i, r := range l.list {
+			named := r.kind != 0 && r.kind&tieReal == 0 && slices.ContainsFunc(l.terms, func(t tieTerm) bool { return t.result == i })
+			if !told && !r.fixed && !named && r.value.Window.Function != stmt.WindowCount {
+				return true, nil
 			}
 		}
 		return false, nil

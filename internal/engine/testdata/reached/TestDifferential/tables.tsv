@@ -1,5 +1,5 @@
 # What tables of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-1749	583	compared with SQLite
+1684	561	compared with SQLite
 7	2	createtable duplicate column name
 171	=	excused: a value of another type than its column, checked against s4ql's rule
 26	8	insert  values for 
@@ -19,6 +19,22 @@
 8	2	reached: NULL literal into a column that takes NULL a value of another type
 12	4	reached: NULL literal into a column that takes NULL ok
 39	13	reached: NULL literal into the key NOT NULL constraint failed
+214	71	reached: ORDER BY ascending ok
+106	35	reached: ORDER BY descending ok
+315	105	reached: ORDER BY of 1 columns ok
+11	3	reached: ORDER BY of 2 columns ok
+6	2	reached: ORDER BY of 3 columns ok
+50	16	reached: ORDER BY of a column of type BLOB ok
+77	25	reached: ORDER BY of a column of type INT ok
+117	39	reached: ORDER BY of a column of type INTEGER ok
+46	15	reached: ORDER BY of a column of type REAL ok
+65	21	reached: ORDER BY of a column of type TEXT ok
+9	3	reached: ORDER BY of a column that takes NULL ok
+1	-	reached: ORDER BY of a column that the table does not have no such column
+12	4	reached: ORDER BY of mixed directions ok
+1	-	reached: ORDER BY over rows with NULL in its columns
+332	110	reached: ORDER BY run by every path
+332	110	reached: ORDER BY without WHERE ok
 67	22	reached: argument []uint8
 17	5	reached: argument empty []byte
 7	2	reached: argument empty string
@@ -27,6 +43,9 @@
 317	105	reached: argument int64
 48	16	reached: argument nil
 68	22	reached: argument string
+103	34	reached: chosen every row, delivered backward
+210	70	reached: chosen every row, delivered forward
+19	6	reached: chosen every row, sorted
 59	19	reached: create table of 1 columns ok
 43	14	reached: create table of 2 columns ok
 35	11	reached: create table of 3 columns ok
@@ -87,17 +106,21 @@
 11	3	reached: literal real -0.0
 115	38	reached: literal text
 28	9	reached: long value
-86	28	reached: select * of 1 columns ok
-73	24	reached: select * of 2 columns ok
-56	18	reached: select * of 3 columns ok
+435	145	reached: path backward
+542	180	reached: path forward
+977	325	reached: path of every row
+313	104	reached: path that delivers the order
+664	221	reached: path that sorts
+331	110	reached: plan of the cache checked
+75	25	reached: select * of 1 columns ok
+65	21	reached: select * of 2 columns ok
+43	14	reached: select * of 3 columns ok
 9	3	reached: select * with NULL ok
 15	5	reached: select of a name in double quotes that the table does not have no such column
 10	3	reached: select of a name that the table does not have no such column
-118	39	reached: select of a name twice ok
-37	12	reached: select of names in another order ok
-183	61	reached: select of names ok
-6	2	reached: select of names with NULL ok
-357	119	reached: select read by the access that the model chooses
-105	35	reached: select without ORDER BY whose rows came in the order of the key of its access
-92	30	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-25	8	select no such column
+95	31	reached: select of a name twice ok
+30	10	reached: select of names in another order ok
+149	49	reached: select of names ok
+5	1	reached: select of names with NULL ok
+296	98	reached: select read by the access that the model chooses
+26	8	select no such column

@@ -1,12 +1,12 @@
 # What textfunctions of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-3044	1014	compared with SQLite
+3012	1004	compared with SQLite
 2	-	createtable duplicate column name
 3	=	excused: a literal longer than the length limit, checked against s4ql's rule
 251	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-87	=	excused: a value of another type than its column, checked against s4ql's rule
+83	=	excused: a value of another type than its column, checked against s4ql's rule
 7	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 15	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-413	=	excused: arithmetic refused by the rule of exact types
+398	=	excused: arithmetic refused by the rule of exact types
 17	=	excused: evaluation error that SQLite's result of its operator justifies
 1	=	excused: scalar subquery with a text too long, which the engine computes and SQLite does not
 9	=	excused: subquery that found a second row, which s4ql fails
@@ -17,36 +17,36 @@
 23	7	insert with a parameter UNIQUE constraint failed
 45	15	insert with a parameter not supported
 354	118	insert with a parameter ok
-12	4	reached: != on another column ok
+10	3	reached: != on another column ok
 1	-	reached: != on the key a value of another type
 4	1	reached: != on the key ok
-12	4	reached: < on another column ok
+13	4	reached: < on another column ok
 5	1	reached: < on the key a value of another type
-15	5	reached: < on the key ok
+16	5	reached: < on the key ok
 5	1	reached: <= on another column ok
 10	3	reached: <= on the key ok
-37	12	reached: = on another column ok
+32	10	reached: = on another column ok
 17	5	reached: = on the key ok
-5	1	reached: > on another column ok
+4	1	reached: > on another column ok
 1	-	reached: > on the key a value of another type
-11	3	reached: > on the key ok
+12	4	reached: > on the key ok
 13	4	reached: >= on another column ok
 2	-	reached: >= on the key a value of another type
-17	5	reached: >= on the key ok
+18	6	reached: >= on the key ok
 8	2	reached: IS NOT NULL on another column ok
-7	2	reached: IS NOT NULL on the key ok
-19	6	reached: IS NULL on another column ok
-14	4	reached: IS NULL on the key ok
-10	3	reached: LIMIT 0
-16	5	reached: LIMIT above the number of rows
-21	7	reached: LIMIT by an argument ok
+8	2	reached: IS NOT NULL on the key ok
+17	5	reached: IS NULL on another column ok
+13	4	reached: IS NULL on the key ok
+11	3	reached: LIMIT 0
+17	5	reached: LIMIT above the number of rows
+22	7	reached: LIMIT by an argument ok
 5	1	reached: LIMIT of the number of rows
-79	26	reached: LIMIT run by every path
+83	27	reached: LIMIT run by every path
 5	1	reached: LIMIT that cuts
-3	1	reached: LIMIT under an ORDER BY that can tie not supported
-80	26	reached: LIMIT under an ORDER BY that holds the key ok
+1	-	reached: LIMIT under an ORDER BY that can tie not supported
+84	28	reached: LIMIT under an ORDER BY that holds the key ok
 1	-	reached: LIMIT with an argument that is a blob not supported
-4	1	reached: LIMIT without ORDER BY not supported
+2	-	reached: LIMIT without ORDER BY not supported
 4	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 3	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 1	-	reached: NULL argument into a column that takes NULL a value of another type
@@ -56,23 +56,23 @@
 4	1	reached: NULL literal into a column that takes NULL a value of another type
 57	19	reached: NULL literal into a column that takes NULL ok
 1	-	reached: NULL literal into the key NOT NULL constraint failed
-52	17	reached: ORDER BY ascending ok
-41	13	reached: ORDER BY descending ok
-80	26	reached: ORDER BY of 1 columns ok
-19	6	reached: ORDER BY of 2 columns ok
-13	4	reached: ORDER BY of 3 columns ok
-24	8	reached: ORDER BY of a column of type BLOB ok
-27	9	reached: ORDER BY of a column of type INT ok
-17	5	reached: ORDER BY of a column of type INTEGER ok
-21	7	reached: ORDER BY of a column of type REAL ok
-68	22	reached: ORDER BY of a column of type TEXT ok
-30	10	reached: ORDER BY of a column that takes NULL ok
-19	6	reached: ORDER BY of a column that the WHERE pins ok
+107	35	reached: ORDER BY ascending ok
+67	22	reached: ORDER BY descending ok
+152	50	reached: ORDER BY of 1 columns ok
+21	7	reached: ORDER BY of 2 columns ok
+24	8	reached: ORDER BY of 3 columns ok
+37	12	reached: ORDER BY of a column of type BLOB ok
+50	16	reached: ORDER BY of a column of type INT ok
+28	9	reached: ORDER BY of a column of type INTEGER ok
+31	10	reached: ORDER BY of a column of type REAL ok
+120	40	reached: ORDER BY of a column of type TEXT ok
+41	13	reached: ORDER BY of a column that takes NULL ok
+18	6	reached: ORDER BY of a column that the WHERE pins ok
 3	1	reached: ORDER BY of a column that the table does not have no such column
-19	6	reached: ORDER BY of mixed directions ok
-3	1	reached: ORDER BY over rows with NULL in its columns
-112	37	reached: ORDER BY run by every path
-50	16	reached: ORDER BY without WHERE ok
+23	7	reached: ORDER BY of mixed directions ok
+7	2	reached: ORDER BY over rows with NULL in its columns
+365	121	reached: ORDER BY run by every path
+93	31	reached: ORDER BY without WHERE ok
 5	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 13	4	reached: SET of NULL for a column that does not take it ok, no row found
 3	1	reached: SET of a column in double quotes that the table does not have no such column
@@ -95,20 +95,20 @@
 2	-	reached: SET with literal real -0.0 ok, rows changed
 13	4	reached: SET with literal real ok, rows changed
 15	5	reached: SET with literal text ok, rows changed
-96	32	reached: WHERE run by a sample of its paths
-273	91	reached: WHERE run by every path
-114	38	reached: WHERE run by every path on a table with an index
-6	2	reached: WHERE that gives every row of a table with rows
-51	17	reached: WHERE that gives no row of a table with rows
+122	40	reached: WHERE run by a sample of its paths
+272	90	reached: WHERE run by every path
+112	37	reached: WHERE run by every path on a table with an index
+7	2	reached: WHERE that gives every row of a table with rows
+49	16	reached: WHERE that gives no row of a table with rows
 8	2	reached: WHERE that gives some rows of a table
 12	4	reached: WHERE that reads a get of one key ok
-5	1	reached: WHERE that reads a scan between two bounds ok
+6	2	reached: WHERE that reads a scan between two bounds ok
 3	1	reached: WHERE that reads a scan between two bounds that hold no key ok
 10	3	reached: WHERE that reads a scan from a lower bound ok
-49	16	reached: WHERE that reads a scan of every row ok
+48	16	reached: WHERE that reads a scan of every row ok
 10	3	reached: WHERE that reads a scan to an upper bound ok
-26	8	reached: WHERE that reads no row ok
-36	12	reached: WHERE that tests a column more than once ok
+25	8	reached: WHERE that reads no row ok
+35	11	reached: WHERE that tests a column more than once ok
 2	-	reached: WHERE with a column in double quotes that the table does not have no such column
 1	-	reached: WHERE with a column that the table does not have in a comparison, alone no such column
 1	-	reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, after other conditions no such column
@@ -127,7 +127,7 @@
 169	56	reached: argument int64
 39	13	reached: argument nil
 287	95	reached: argument string
-229	76	reached: arithmetic of a select whose due errors the model's access decides
+200	66	reached: arithmetic of a select whose due errors the model's access decides
 2	-	reached: arithmetic with a column in SET of a update, NOT NULL constraint failed
 1	-	reached: arithmetic with a column in SET of a update, UNIQUE constraint failed
 3	1	reached: arithmetic with a column in SET of a update, an evaluation error: s4ql: integer overflow
@@ -139,12 +139,11 @@
 1	-	reached: arithmetic with a column in WHERE of a delete, an evaluation error: s4ql: division by zero
 1	-	reached: arithmetic with a column in WHERE of a delete, not supported
 9	3	reached: arithmetic with a column in WHERE of a delete, ok
-7	2	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
-1	-	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
+8	2	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
 11	3	reached: arithmetic with a column in WHERE of a select, no such column
 12	4	reached: arithmetic with a column in WHERE of a select, no such table
-26	8	reached: arithmetic with a column in WHERE of a select, not supported
-41	13	reached: arithmetic with a column in WHERE of a select, ok
+23	7	reached: arithmetic with a column in WHERE of a select, not supported
+38	12	reached: arithmetic with a column in WHERE of a select, ok
 1	-	reached: arithmetic with a column in WHERE of a update, an evaluation error: s4ql: integer overflow
 1	-	reached: arithmetic with a column in WHERE of a update, no such column
 6	2	reached: arithmetic with a column in WHERE of a update, no such table
@@ -164,8 +163,8 @@
 1	-	reached: arithmetic without a column in WHERE of a select, an evaluation error: s4ql: integer overflow
 6	2	reached: arithmetic without a column in WHERE of a select, no such column
 4	1	reached: arithmetic without a column in WHERE of a select, no such table
-13	4	reached: arithmetic without a column in WHERE of a select, not supported
-27	9	reached: arithmetic without a column in WHERE of a select, ok
+11	3	reached: arithmetic without a column in WHERE of a select, not supported
+24	8	reached: arithmetic without a column in WHERE of a select, ok
 1	-	reached: arithmetic without a column in WHERE of a update, an evaluation error: s4ql: integer overflow
 1	-	reached: arithmetic without a column in WHERE of a update, no such table
 1	-	reached: arithmetic without a column in WHERE of a update, not supported
@@ -173,31 +172,31 @@
 4	1	reached: arithmetic without a column in a subquery of a select, no such table
 2	-	reached: arithmetic without a column in a subquery of a select, not supported
 3	1	reached: arithmetic without a column in a subquery of a update, not supported
-23	7	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-40	13	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-3	1	reached: arithmetic: constant expression that serves a bound of the key
+19	6	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+33	11	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+2	-	reached: arithmetic: constant expression that serves a bound of the key
 6	2	reached: arithmetic: constant expression that serves a get of one key
 2	-	reached: arithmetic: constant expression that serves the pins of an index
-193	64	reached: arithmetic: expression compared with a plain value, ok
-150	50	reached: arithmetic: expression compared with a subquery, ok
+182	60	reached: arithmetic: expression compared with a plain value, ok
+144	48	reached: arithmetic: expression compared with a subquery, ok
 9	3	reached: arithmetic: refused a plain value compared with an expression
-22	7	reached: arithmetic: refused a subquery compared with an expression
+21	7	reached: arithmetic: refused a subquery compared with an expression
 2	-	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
 2	-	reached: arithmetic: refused an expression of type null for a TEXT or BLOB column
 1	-	reached: arithmetic: s4ql: division by zero in SET
 1	-	reached: arithmetic: s4ql: division by zero in SET of an expression without a column
-8	2	reached: arithmetic: s4ql: division by zero in WHERE
+9	3	reached: arithmetic: s4ql: division by zero in WHERE
 8	2	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+1	-	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
 4	1	reached: arithmetic: s4ql: integer overflow in SET
 2	-	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
 2	-	reached: arithmetic: s4ql: integer overflow in SET of an expression without a column
-3	1	reached: arithmetic: s4ql: integer overflow in WHERE
-1	-	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+2	-	reached: arithmetic: s4ql: integer overflow in WHERE
 2	-	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
 1	-	reached: arithmetic: s4ql: real result that is not finite in SET
 1	-	reached: arithmetic: s4ql: real result that is not finite in SET of an expression without a column
 6	2	reached: arithmetic: select with LIMIT that failed on a row
-89	29	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+96	32	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
 14	4	reached: arithmetic: update that computes its key from its row that changed rows
 6	2	reached: arithmetic: update that copies another column alone that changed rows
 75	25	reached: arithmetic: update that sets a column from itself that changed rows
@@ -206,41 +205,39 @@
 70	23	reached: chosen a get
 12	4	reached: chosen a get of a table of several indexes
 6	2	reached: chosen a get, delivered forward
-4	1	reached: chosen an index with 0 pinned and a range
+2	-	reached: chosen an index with 0 pinned and a range
 2	-	reached: chosen an index with 0 pinned, delivered forward
-5	1	reached: chosen an index with 1 pinned
-4	1	reached: chosen an index with 1 pinned and a range
-1	-	reached: chosen an index with 1 pinned of a table of several indexes
-2	-	reached: chosen an index with 1 pinned, delivered forward
-6	2	reached: chosen an index with 2 pinned
-27	9	reached: chosen every row
+2	-	reached: chosen an index with 1 pinned
+2	-	reached: chosen an index with 1 pinned and a range
+4	1	reached: chosen an index with 1 pinned, delivered forward
+4	1	reached: chosen an index with 2 pinned
+17	5	reached: chosen every row
 1	-	reached: chosen every row of a table of several indexes
 1	-	reached: chosen every row of a table of several indexes, sorted
-21	7	reached: chosen every row, delivered backward
-21	7	reached: chosen every row, delivered forward
-19	6	reached: chosen every row, sorted
-37	12	reached: chosen no row
-12	4	reached: chosen no row, delivered forward
-35	11	reached: chosen the primary key with 0 pinned and a range
-1	-	reached: chosen the primary key with 0 pinned and a range by a value on the left
-6	2	reached: chosen the primary key with 0 pinned and a range, delivered backward
-2	-	reached: chosen the primary key with 0 pinned and a range, delivered forward
+36	12	reached: chosen every row, delivered backward
+49	16	reached: chosen every row, delivered forward
+26	8	reached: chosen every row, sorted
+30	10	reached: chosen no row
+18	6	reached: chosen no row, delivered forward
+23	7	reached: chosen the primary key with 0 pinned and a range
+8	2	reached: chosen the primary key with 0 pinned and a range, delivered backward
+13	4	reached: chosen the primary key with 0 pinned and a range, delivered forward
 2	-	reached: chosen the primary key with 0 pinned and a range, sorted
 4	1	reached: comparison with argument []uint8 ok
 2	-	reached: comparison with argument empty []byte ok
-4	1	reached: comparison with argument empty string ok
+3	1	reached: comparison with argument empty string ok
 6	2	reached: comparison with argument float64 ok
-19	6	reached: comparison with argument int64 ok
+18	6	reached: comparison with argument int64 ok
 14	4	reached: comparison with argument nil ok
-8	2	reached: comparison with argument string ok
-10	3	reached: comparison with literal blob ok
+9	3	reached: comparison with argument string ok
+11	3	reached: comparison with literal blob ok
 3	1	reached: comparison with literal empty blob ok
 8	2	reached: comparison with literal empty text ok
-39	13	reached: comparison with literal integer ok
+37	12	reached: comparison with literal integer ok
 1	-	reached: comparison with literal null ok
-4	1	reached: comparison with literal real -0.0 ok
-12	4	reached: comparison with literal real ok
-24	8	reached: comparison with literal text ok
+3	1	reached: comparison with literal real -0.0 ok
+13	4	reached: comparison with literal real ok
+22	7	reached: comparison with literal text ok
 48	16	reached: create index already exists
 6	2	reached: create index no such column
 13	4	reached: create index no such table
@@ -304,10 +301,9 @@
 1	-	reached: delete with a value on the left ok, rows changed
 15	5	reached: delete without WHERE ok, no row found
 27	9	reached: delete without WHERE ok, rows changed
-3	1	reached: delivered select whose rows that tie came in the order of the key of its access
 47	15	reached: drop index no such index
 27	9	reached: drop index ok
-19	6	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+18	6	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
 10	3	reached: exact write errors: a text with a column too long, due and given
 15	5	reached: exact write errors: a text without a column too long, due and given
 353	117	reached: exact write errors: an update or a delete judged by the rules of order
@@ -377,51 +373,48 @@
 9	3	reached: literal real -0.0
 599	199	reached: literal text
 70	23	reached: long value
-599	199	reached: path backward
-583	194	reached: path forward
-147	49	reached: path of an index of a descending column
-188	62	reached: path of an index that holds every column
-175	58	reached: path of an index with 0 pinned
-15	5	reached: path of an index with 0 pinned and a range
-36	12	reached: path of an index with 1 pinned
-6	2	reached: path of an index with 1 pinned and a range
+411	137	reached: path backward
+864	288	reached: path forward
+151	50	reached: path of an index of a descending column
+198	66	reached: path of an index that holds every column
+198	66	reached: path of an index with 0 pinned
+12	4	reached: path of an index with 0 pinned and a range
+33	11	reached: path of an index with 1 pinned
+5	1	reached: path of an index with 1 pinned and a range
 9	3	reached: path of an index with 2 pinned
-1	-	reached: path of an index with 2 pinned and a range
-614	204	reached: path of every row
-97	32	reached: path of the primary key with 0 pinned and a range
+2	-	reached: path of an index with 2 pinned and a range
+1	-	reached: path of an index with 3 pinned
+800	266	reached: path of every row
+96	32	reached: path of the primary key with 0 pinned and a range
 2	-	reached: path of the primary key with 0 pinned and a range of a WHERE with a value on the left
-137	45	reached: path of the primary key with 1 pinned
-100	33	reached: path that delivers the order
-92	30	reached: path that reads no row
-284	94	reached: path that sorts
+67	22	reached: path of the primary key with 1 pinned
+467	155	reached: path that delivers the order
+52	17	reached: path that reads no row
+808	269	reached: path that sorts
 11	3	reached: path with a pin of NULL
 7	2	reached: path with a range on a descending column
-313	104	reached: plan of the cache checked
-869	289	reached: read both ways
+380	126	reached: plan of the cache checked
+822	274	reached: read both ways
 63	21	reached: replay of indexes into an empty cache
 51	17	reached: restart with indexes in the cache
 1	-	reached: returning: call of lower
 1	-	reached: returning: delete that returns a row
 1	-	reached: returning: delete that returns no row
-124	41	reached: select * of 3 columns ok
-21	7	reached: select * with NULL ok
+120	40	reached: select * of 3 columns ok
+20	6	reached: select * with NULL ok
 2	-	reached: select of a name that the table does not have no such column
 52	17	reached: select of a name twice ok
 24	8	reached: select of names in another order ok
 87	29	reached: select of names ok
-8	2	reached: select of names with NULL ok
-187	62	reached: select read by the access that the model chooses
+9	3	reached: select of names with NULL ok
+185	61	reached: select read by the access that the model chooses
 1	-	reached: select with a subquery refused: compared with the column
 1	-	reached: select with a subquery through Exec not supported
 2	-	reached: select with a subquery through Exec ok
 12	4	reached: select with a subquery through Query ok
 5	1	reached: select with a value on the left ok, no row found
-357	119	reached: select with arithmetic read by the access that the model chooses
+335	111	reached: select with arithmetic read by the access that the model chooses
 1	-	reached: select with two subqueries ok
-18	6	reached: select without ORDER BY whose rows came in the order of the key of its access
-19	6	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
-1	-	reached: sorted select whose rows that tie came in the order of the primary key
-1	-	reached: sorted select whose rows that tie came in the reverse of the order of the primary key
 2	-	reached: subquery of another table in a delete
 1	-	reached: subquery of another table in a update
 5	1	reached: subquery of the table of the statement in a delete
@@ -454,7 +447,7 @@
 2	-	reached: subquery whose ORDER BY decides the first of several rows in a delete
 1	-	reached: subquery whose ORDER BY decides the first of several rows in a select
 1	-	reached: subquery whose order an index delivers
-126	42	reached: subquery whose value was NULL
+120	40	reached: subquery whose value was NULL
 72	24	reached: subquery whose value was that of its one row
 1	-	reached: subquery whose value was the NULL of a row
 2	-	reached: subquery with LIMIT 0
@@ -476,9 +469,9 @@
 6	2	reached: text with a column in WHERE of a select, 1/1: row value misused
 29	9	reached: text with a column in WHERE of a select, no such column
 42	14	reached: text with a column in WHERE of a select, no such table
-172	57	reached: text with a column in WHERE of a select, not supported
-226	75	reached: text with a column in WHERE of a select, ok
-50	16	reached: text with a column in WHERE of a select, string or blob too big
+165	55	reached: text with a column in WHERE of a select, not supported
+205	68	reached: text with a column in WHERE of a select, ok
+47	15	reached: text with a column in WHERE of a select, string or blob too big
 9	3	reached: text with a column in WHERE of a update, 1/1: sub-select returns 3 columns - expected 1
 17	5	reached: text with a column in WHERE of a update, no such column
 25	8	reached: text with a column in WHERE of a update, no such table
@@ -489,7 +482,7 @@
 8	2	reached: text with a column in a subquery of a select, no such column
 5	1	reached: text with a column in a subquery of a select, no such table
 11	3	reached: text with a column in a subquery of a select, not supported
-18	6	reached: text with a column in a subquery of a select, ok
+14	4	reached: text with a column in a subquery of a select, ok
 3	1	reached: text with a column in a subquery of a select, string or blob too big
 4	1	reached: text with a column in a subquery of a update, no such column
 8	2	reached: text with a column in a subquery of a update, no such table
@@ -508,9 +501,9 @@
 64	21	reached: text without a column in WHERE of a delete, ok
 23	7	reached: text without a column in WHERE of a select, no such column
 26	8	reached: text without a column in WHERE of a select, no such table
-60	20	reached: text without a column in WHERE of a select, not supported
-263	87	reached: text without a column in WHERE of a select, ok
-26	8	reached: text without a column in WHERE of a select, string or blob too big
+54	18	reached: text without a column in WHERE of a select, not supported
+243	81	reached: text without a column in WHERE of a select, ok
+24	8	reached: text without a column in WHERE of a select, string or blob too big
 3	1	reached: text without a column in WHERE of a update, UNIQUE constraint failed
 5	1	reached: text without a column in WHERE of a update, no such column
 9	3	reached: text without a column in WHERE of a update, no such table
@@ -520,30 +513,30 @@
 4	1	reached: text without a column in a subquery of a delete, ok
 3	1	reached: text without a column in a subquery of a select, no such table
 7	2	reached: text without a column in a subquery of a select, not supported
-13	4	reached: text without a column in a subquery of a select, ok
+9	3	reached: text without a column in a subquery of a select, ok
 6	2	reached: text without a column in a subquery of a update, no such table
 16	5	reached: text without a column in a subquery of a update, not supported
 12	4	reached: text without a column in a subquery of a update, ok
 10	3	reached: text without a column in a subquery of a update, string or blob too big
-53	17	reached: text: NULL as an argument in a text, ok
-95	31	reached: text: a blob in hex, ok
-171	57	reached: text: a text that is not ASCII in a text, ok
-156	52	reached: text: a text that runs again, ok
+52	17	reached: text: NULL as an argument in a text, ok
+86	28	reached: text: a blob in hex, ok
+166	55	reached: text: a text that is not ASCII in a text, ok
+126	42	reached: text: a text that runs again, ok
 15	5	reached: text: constant text that makes the access read no row
-10	3	reached: text: constant text that serves a bound of an index
-37	12	reached: text: constant text that serves a bound of the key
+9	3	reached: text: constant text that serves a bound of an index
+33	11	reached: text: constant text that serves a bound of the key
 58	19	reached: text: constant text that serves a get of one key
-15	5	reached: text: goqite's id, 'm_' || lower(hex(?)), ok
+14	4	reached: text: goqite's id, 'm_' || lower(hex(?)), ok
 5	1	reached: text: hex at the length limit, ok
-5	1	reached: text: hex one byte over the length limit, string or blob too big
-4	1	reached: text: hex one byte short of the length limit, ok
-8	2	reached: text: lower at the length limit, ok
+3	1	reached: text: hex one byte over the length limit, string or blob too big
+3	1	reached: text: hex one byte short of the length limit, ok
+7	2	reached: text: lower at the length limit, ok
 3	1	reached: text: lower at the length limit, string or blob too big
 11	3	reached: text: lower one byte over the length limit, string or blob too big
 5	1	reached: text: lower one byte short of the length limit, ok
-24	8	reached: text: refused a BLOB column in a concatenation
+23	7	reached: text: refused a BLOB column in a concatenation
 11	3	reached: text: refused a BLOB column in lower
-58	19	reached: text: refused a column of a number in a concatenation
+56	18	reached: text: refused a column of a number in a concatenation
 61	20	reached: text: refused a column of a number in hex
 5	1	reached: text: refused a column of a number in lower
 8	2	reached: text: refused a plain value of another type compared with text
@@ -553,14 +546,14 @@
 7	2	reached: text: refused an argument that is a number in a concatenation
 3	1	reached: text: refused an argument that is a number in hex
 8	2	reached: text: refused an argument that is a number in lower
-39	13	reached: text: refused text compared with a column of a number or a blob
+38	12	reached: text: refused text compared with a column of a number or a blob
 87	29	reached: text: refused text set for a column of a number or a blob
-27	9	reached: text: text beside arithmetic in one statement, ok
-267	89	reached: text: the empty text in a text, ok
-230	76	reached: text: the key compared with a text, ok
+25	8	reached: text: text beside arithmetic in one statement, ok
+248	82	reached: text: the empty text in a text, ok
+217	72	reached: text: the key compared with a text, ok
 7	2	reached: text: || at the length limit, ok
 5	1	reached: text: || at the length limit, string or blob too big
-11	3	reached: text: || one byte over the length limit, string or blob too big
+10	3	reached: text: || one byte over the length limit, string or blob too big
 9	3	reached: text: || one byte short of the length limit, ok
 6	2	reached: text: || one byte short of the length limit, string or blob too big
 15	5	reached: update WHERE that reads a get of one key ok, rows changed
@@ -590,8 +583,8 @@
 5	1	reached: update with RETURNING that sets the key ok
 3	1	reached: update with RETURNING through Exec ok
 40	13	reached: update with RETURNING through Query ok
-7	2	reached: update with RETURNING whose rows came in the order of the key
-9	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
+10	3	reached: update with RETURNING whose rows came in the order of the key
+6	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
 3	1	reached: update with WHERE NOT NULL constraint failed
 1	-	reached: update with WHERE UNIQUE constraint failed
 2	-	reached: update with WHERE no such column

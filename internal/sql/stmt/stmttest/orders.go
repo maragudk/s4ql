@@ -137,7 +137,7 @@ func (t *JoinTable) index(name string, unique bool, columns []stmt.Name) {
 // call gives c with an order for each select of its text whose rows are open, and notes its statements.
 func (o *orders) call(r Rand, c Call) Call {
 	parts, _ := stmt.Split(c.Src)
-	keep := c.Typed != nil || strings.Contains(c.Form, "LIMIT") || strings.Contains(c.Form, "ORDER BY")
+	keep := c.Typed != nil || strings.Contains(c.Form, "LIMIT") || strings.Contains(c.Form, "ORDER BY") || c.Form == "column named twice in GROUP BY"
 	src, end := "", 0
 	o.form = c.Form
 	for _, p := range parts {

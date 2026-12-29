@@ -1,4 +1,5 @@
 # What the profile limittext must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Limits that the text decides, of the profile limittext: a third of what it reaches.
 7	limittext: DISTINCT over a left join
@@ -201,7 +202,6 @@
 3	limittext: row that a correlated subquery leaves out
 33	limittext: row_number over a table
 5	limittext: rows that differ in the last column alone
-39	limittext: rows without an ORDER BY
 14	limittext: scalar subquery in the select list
 41	limittext: select by 1 of 3 columns of the key
 4	limittext: select by 2 of 3 columns of the key
@@ -213,7 +213,6 @@
 32	limittext: select in delivered order
 4	limittext: select in delivered order backward with LIMIT
 13	limittext: select in delivered order with LIMIT
-1	limittext: select in sorted order
 39	limittext: select in sorted order with LIMIT
 18	limittext: select of one table
 30	limittext: select that is empty before it reads
