@@ -393,7 +393,7 @@ func (i *insert) compute(row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 			if i.plantedForms != nil {
 				e = i.plantedForms(e)
 			}
-			if bound.Bound, err = bindExpression(i.table, e, nil, i.limit, i.env); err != nil {
+			if bound.Bound, err = bindExpression(i.table, columnPositions(i.table), e, nil, i.limit, i.env); err != nil {
 				return nil, i.defaultError(position, err)
 			}
 			bound.nullable = givesNull(e)

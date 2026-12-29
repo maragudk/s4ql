@@ -94,7 +94,7 @@ func (b build) likeTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) erro
 	c.matcher = b.env.Matcher()
 	if fc.Expression.Present() {
 		var err error
-		if c.test, err = bindExpression(t, fc.Expression, b.args, b.limit, b.env); err != nil {
+		if c.test, err = bindExpression(t, b.positions(t), fc.Expression, b.args, b.limit, b.env); err != nil {
 			return err
 		}
 	}

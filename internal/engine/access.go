@@ -706,6 +706,8 @@ type reading struct {
 	// outside is the reader of the newest state that is committed, which the subqueries of a statement
 	// in a transaction read with the planted bug outsideTx, or nil.
 	outside reader
+	// kept is what the statement takes from the runs of its text before, or nil. A subquery and a body take nothing.
+	kept *keptRun
 	// aggSubOutside is the reader of the newest state that is committed, which aggregate scalar
 	// subqueries in a write transaction read with aggSubqueryOutsideTx, or only grouped ones with
 	// groupScalarOutside. Otherwise it is nil.

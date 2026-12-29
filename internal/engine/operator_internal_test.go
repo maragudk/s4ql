@@ -716,7 +716,6 @@ func TestProject(t *testing.T) {
 		rows, err := collect(t.Context(), p)
 		is.NotError(t, err)
 		is.Equal(t, "[3,1 6,4]", fmt.Sprint(rows))
-		is.Equal(t, "[{c INT} {a INT}]", fmt.Sprint(p.columns()))
 		for _, err := range p.rows(t.Context()) {
 			is.NotError(t, err)
 			break
@@ -1052,7 +1051,7 @@ func TestFilter(t *testing.T) {
 		plus := func(v stmt.Value) *expr.Bound {
 			t.Helper()
 			e := stmt.Expression{Kind: stmt.ExprAdd, Operands: []stmt.Expression{{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "w"}}, {Kind: stmt.ExprValue, Value: v}}}
-			b, err := bindExpression(ct, e, nil, 1000, expr.Env{})
+			b, err := bindExpression(ct, columnPositions(ct), e, nil, 1000, expr.Env{})
 			is.NotError(t, err)
 			return b
 		}

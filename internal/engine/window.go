@@ -168,7 +168,7 @@ func (w *window) bind(b build, t *s4qlpb.CreateTable) error {
 			// A column of a body can have values of several types.
 			class = columnClass(t.GetColumns()[k.position].GetType())
 		} else {
-			bound, err := bindExpression(t, e, b.args, b.limit, b.env)
+			bound, err := bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
 			if err != nil {
 				return err
 			}
@@ -204,7 +204,7 @@ func (r *resultList) windowTerms() error {
 // those of a body where the level streams them.
 func (b build) orderWindows(ctx context.Context, s *scan) error {
 	r := b.list
-	if r == nil {
+	if r == nil || len(r.windows) == 0 {
 		return nil
 	}
 	t := s.table

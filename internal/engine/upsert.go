@@ -165,6 +165,27 @@ func sameColumns(a, b []int) bool {
 	return len(a) == len(b) && !slices.ContainsFunc(a, func(position int) bool { return !slices.Contains(b, position) })
 }
 
+// namedConflict of the clause c of an upsert into the table t, whose names [conflictNames] checks.
+func (b build) namedConflict(ctx context.Context, t *s4qlpb.CreateTable, c *Conflict) (*namedConflict, error) {
+	n := &namedConflict{}
+	var err error
+	if n.positions, n.target, err = conflictNames(ctx, b.r, t, c, b.bugs); err != nil || c.Action == stmt.DoNothing {
+		return n, err
+	}
+	n.both = combinedTable(t)
+	n.of = columnPositions(n.both)
+	n.set = make([]Assignment, len(c.Set))
+	for i, a := range c.Set {
+		n.set[i] = Assignment{Column: a.Column, Value: combinedValue(a.Value)}
+	}
+	if c.Where != nil {
+		n.filter = &Filter{Source: &Scan{Table: stmt.Name{Value: t.GetTable()}}, Conditions: combinedConditions(c.Where)}
+		b.bugs, b.subs, b.agg = bugs{}, nil, nil
+		n.conditions, err = b.walk(ctx, n.filter, n.both, nil)
+	}
+	return n, err
+}
+
 // doUpdate of the clause c of an upsert into the table t, whose names and SET column positions
 // [conflictNames] checked, in the transaction of w: the [update] that sets the columns of SET in a
 // row of the combined table of t, and the [filter] of the conditions of WHERE on such a row, or nil
@@ -180,26 +201,14 @@ func sameColumns(a, b []int) bool {
 // [readOnly] transaction, SQLite refuses the write before it looks at a value, so the expressions
 // are neither checked nor computed there, and the update and the filter are built only for their
 // lengths.
-func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *Conflict, positions []int, row func() error) (*update, *filter, error) {
-	both := combinedTable(t)
-	of := columnPositions(both)
-	set := make([]Assignment, len(c.Set))
-	for i, a := range c.Set {
-		set[i] = Assignment{Column: a.Column, Value: combinedValue(a.Value)}
-	}
-	u, err := b.newUpdate(w, both, primaryKey(t), positions, set, nil)
+func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c *namedConflict, row func() error) (*update, *filter, error) {
+	both, of, set, f, conditions := c.both, c.of, c.set, c.filter, c.conditions
+	u, err := b.newUpdate(w, both, primaryKey(t), c.positions, set, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	var f *Filter
-	var conditions []condition
 	s := &scan{table: both}
-	if c.Where != nil {
-		f = &Filter{Source: &Scan{Table: stmt.Name{Value: t.GetTable()}}, Conditions: combinedConditions(c.Where)}
-		if conditions, err = b.walk(ctx, f, both, nil); err != nil {
-			return nil, nil, err
-		}
+	if f != nil {
 		if err := b.values(f, conditions); err != nil {
 			return nil, nil, err
 		}
@@ -288,7 +297,7 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	}
 	slices.SortStableFunc(parts, func(a, b stmt.Expression) int { return cmp.Compare(a.Span.Start, b.Span.Start) })
 	for _, e := range parts {
-		bound, err := bindExpression(both, e, b.args, b.limit, b.env)
+		bound, err := bindExpression(both, b.positions(both), e, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}

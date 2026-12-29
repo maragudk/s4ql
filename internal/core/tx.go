@@ -1498,7 +1498,8 @@ func (tx *Tx) spoolFailed(ctx context.Context, err error) error {
 	return err
 }
 
-// Table with the given name, as the transaction sees it, or an error that wraps [ErrNoTable].
+// Table with the given name, as the transaction sees it, or an error that wraps [ErrNoTable]. The
+// message is shared, as [ReadTx.Table] says.
 func (tx *Tx) Table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
 	return readTable(ctx, tx, name)
 }

@@ -52,7 +52,7 @@ func bindCallOrder(b build, t *s4qlpb.CreateTable, of map[string]int, at Aggrega
 			}
 			k.position, class = position, columnClass(t.GetColumns()[position].GetType())
 		} else {
-			bound, err := bindExpression(t, e, b.args, b.limit, b.env)
+			bound, err := bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
 			if err != nil {
 				return callOrder{}, err
 			}
@@ -75,7 +75,7 @@ func (b build) orderSums(ctx context.Context, s *scan, list *resultList, agg *Ag
 		// In a read-only transaction, the values of a SET are not bound: SQLite refuses the write before it looks at them.
 		return nil
 	}
-	of := columnPositions(s.table)
+	of := b.positions(s.table)
 	for i, t := range agg.Aggregates {
 		if !t.Aggregate.Adds() {
 			continue
@@ -164,7 +164,7 @@ func (b build) readsBeside(t *s4qlpb.CreateTable, of map[string]int, terms []stm
 		if term.Kind == stmt.ExprColumn || !resolvedExpression(term, of).Equal(whole) {
 			continue
 		}
-		bound, err := bindExpression(t, term, b.args, b.limit, b.env)
+		bound, err := bindExpression(t, b.positions(t), term, b.args, b.limit, b.env)
 		if err != nil {
 			return nil, err
 		}

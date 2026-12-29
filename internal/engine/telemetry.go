@@ -375,6 +375,8 @@ type report struct {
 	sets []closer
 	// ordered are the unique indexes that make an order of the statement total, as [attrOrderUnique] says.
 	ordered []string
+	// planned is the text of the statement as the engine keeps it, or nil.
+	planned *planned
 	e       *Engine
 	start   time.Duration
 	// moment of the statement, which the report carries, since every path of a statement has the

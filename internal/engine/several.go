@@ -241,6 +241,7 @@ func (c *Conn) execPart(ctx context.Context, src string, p stmt.Part, planned *p
 		return Result{}, err
 	}
 	if planned != nil {
+		r.planned = planned
 		return c.execPlan(ctx, r, planned.plan, planned.text, args)
 	}
 	plan, text := planOf(p.Statement, src)

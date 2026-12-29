@@ -497,6 +497,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	order := c.e.order(p)
 	how := c.e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
+	how.kept = c.e.keptRunOf(ctx, r.planned, w, args)
 	ctx = r.spool.Context(ctx)
 	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
 		// The planted bug: subqueries (or aggregate subqueries) read the newest committed state on a
@@ -572,6 +573,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	}
 	t.writes++
 	r.rows = n
+	c.e.changed(p)
 	return Result{Changes: n, SetsChanges: setsChanges(p)}, returnedOf(s, order), nil
 }
 
@@ -585,13 +587,16 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 		return nil, err
 	}
 	rd := t.reader()
-	q, err := q.resolved(ctx, rd, c.e.bugs.nameBugs)
-	if err != nil {
-		r.end(ctx, err)
-		return nil, err
-	}
 	how := c.e.reading()
 	how.returns = true
+	how.kept = c.e.keptRunOf(ctx, r.planned, rd, args)
+	if how.kept.taken().sel == nil {
+		var err error
+		if q, err = q.resolved(ctx, rd, c.e.bugs.nameBugs); err != nil {
+			r.end(ctx, err)
+			return nil, err
+		}
+	}
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	ctx = r.spool.Context(ctx)
 	var endTx interface{ end(context.Context) error } = inTx{}
@@ -637,12 +642,13 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 	}()
 	c.plantTime(r)
 	src, err := buildQuery(ctx, c.e.bugs.schemaReader(c.e, c.e.bugs.reader(rd), t.write != nil), q, args, c.e.db.lengthLimit(), r.moment.env(), how)
-	if err != nil {
+	if err = c.e.refused(r.planned, err); err != nil {
 		err = ofNames(err, r.names)
 		r.end(ctx, err)
 		return nil, err
 	}
 	r.reads(rd, src)
+	r.planned = nil
 	rows := &Rows{ctx: ctx, tx: endTx, src: src, columns: src.columns(), report: r, write: t.write, unsigned: c.e.bugs.zeroSignLost}
 	built = true
 	c.rows = rows

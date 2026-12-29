@@ -198,7 +198,7 @@ func (r *returning) bind(b build, writes bool) error {
 			}
 		}
 		if err := r.eachEarly(it.arithmetic.Expression, func(e stmt.Expression) error {
-			bound, err := bindExpression(r.table, e, b.args, b.limit, b.env)
+			bound, err := bindExpression(r.table, b.positions(r.table), e, b.args, b.limit, b.env)
 			r.first = append(r.first, bound)
 			return err
 		}); err != nil {

@@ -207,6 +207,8 @@ func (v *values) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 type project struct {
 	src       source
 	positions []int
+	// named are the columns of the rows.
+	named []Column
 }
 
 func (p *project) scanned() *scan {
@@ -214,12 +216,7 @@ func (p *project) scanned() *scan {
 }
 
 func (p *project) columns() []Column {
-	all := p.src.columns()
-	cs := make([]Column, len(p.positions))
-	for i, position := range p.positions {
-		cs[i] = all[position]
-	}
-	return cs
+	return p.named
 }
 
 func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
@@ -1856,7 +1853,7 @@ func (i *insert) run(ctx context.Context) (n int64, err error) {
 
 // sink of the plan p, whose insert is i, with the build b, once every name and every length of p is checked: i itself,
 // or an [upsert] of its rows into the unique columns target with the columns at set of DO UPDATE.
-func (i *insert) sink(ctx context.Context, b build, p *Insert, set []int, target uniqueSet) (sink, error) {
+func (i *insert) sink(ctx context.Context, b build, p *Insert, c *namedConflict) (sink, error) {
 	if b.bugs.defaultKept {
 		i.keepDefaults = b.how.e
 	}
@@ -1880,7 +1877,7 @@ func (i *insert) sink(ctx context.Context, b build, p *Insert, set []int, target
 	if p.Conflict == nil {
 		return i, bind()
 	}
-	u := &upsert{insert: *i, target: target, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b.bugs}
+	u := &upsert{insert: *i, target: c.target, nothing: p.Conflict.Action == stmt.DoNothing, bugs: b.bugs}
 	if !u.nothing {
 		// The rows that the upsert proposes: their types, those of RETURNING, and then the expressions
 		// and the defaults of the first, which SQLite computes before the parts of DO UPDATE too.
@@ -1900,10 +1897,10 @@ func (i *insert) sink(ctx context.Context, b build, p *Insert, set []int, target
 		update := b
 		update.bugs = bugs{partsOnConflict: b.bugs.partsOnConflict}
 		var err error
-		if u.set, u.where, err = update.doUpdate(ctx, i.w, i.table, p.Conflict, set, row); err != nil {
+		if u.set, u.where, err = update.doUpdate(ctx, i.w, i.table, c, row); err != nil {
 			return nil, err
 		}
-		if u.set.cascades, err = newCascades(ctx, i.w, i.table, set, b.bugs.foreignKeyBugs); err != nil {
+		if u.set.cascades, err = newCascades(ctx, i.w, i.table, c.positions, b.bugs.foreignKeyBugs); err != nil {
 			return nil, err
 		}
 		return u, nil
@@ -2619,9 +2616,22 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	if q.WithError != nil {
 		return nil, q.WithError
 	}
+	if sel := how.kept.taken().sel; sel != nil {
+		b := build{r: r, args: args, limit: limit, env: env, how: how, unread: q.Unread, at: q.At}
+		b.env.Set = b.boundSet
+		src, err := b.selected(ctx, sel.clone(r))
+		if err == nil {
+			how.kept.keep()
+		}
+		return src, err
+	}
 	q, err := q.resolved(ctx, r, how.bugs.nameBugs)
 	if err != nil {
 		return nil, err
+	}
+	if q.bodies() != nil || q.Subqueries != nil || q.Random {
+		// Each select of the statement has an access of its own.
+		how.kept = nil
 	}
 	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries).plant(how.bugs), unread: q.Unread, at: q.At}
 	b.env.Set = b.boundSet
@@ -2633,6 +2643,9 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 		src, err = b.buildBodies(ctx, q)
 	} else {
 		src, err = b.node(ctx, q.Root)
+	}
+	if err == nil {
+		how.kept.keep()
 	}
 	if err == nil && q.Random {
 		if q, ok := src.(*named); ok {
@@ -2831,6 +2844,7 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		if n.Distinct || b.level != nil {
 			n = n.listed()
 		}
+		from := src.(*scan)
 		if n.Results != nil {
 			list, err := newResultList(ctx, b, n, src.(*scan).table, nil)
 			if err != nil {
@@ -2845,57 +2859,47 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 				b.order.distinct.extended = src.(*scan).join.extended()
 			}
 			b.subs.outerAliases(list.aliases)
-			rows, err := b.ordered(ctx, src.(*scan), f, o, l)
-			if err != nil {
-				return nil, err
-			}
-			if !n.Distinct && (agg != nil || !list.windowed()) && (list.spooling() || src.(*scan).join != nil && src.(*scan).join.first().outer.access.order == sorted || src.(*scan).streams && src.(*scan).access.order == sorted) {
-				return rows, nil
-			}
-			return &resultRows{src: rows, list: list}, nil
-		}
-		p := &project{}
-		columns := src.columns()
-		switch {
-		case n.Star:
-			for i := range columns {
-				p.positions = append(p.positions, i)
-			}
-		case len(n.Columns) == 0:
-			return nil, internalError("a projection of no columns")
-		default:
-			// SQLite resolves the names of the select list in their order, once it has found the table.
-			of := columnPositions(src.(*scan).table)
-			for _, name := range n.Columns {
-				position, ok := of[name.Fold()]
-				if !ok {
-					return nil, missingColumn(of, name)
+		} else {
+			var positions []int
+			switch {
+			case n.Star:
+				for i := range from.table.GetColumns() {
+					positions = append(positions, i)
 				}
-				p.positions = append(p.positions, position)
+			case len(n.Columns) == 0:
+				return nil, internalError("a projection of no columns")
+			default:
+				// SQLite resolves the names of the select list in their order, once it has found the table.
+				of := columnPositions(from.table)
+				for _, name := range n.Columns {
+					position, ok := of[name.Fold()]
+					if !ok {
+						return nil, missingColumn(of, name)
+					}
+					positions = append(positions, position)
+				}
 			}
+			b.typed(from.table, nil, positions)
+			b.shown = positions
 		}
-		b.typed(src.(*scan).table, nil, p.positions)
-		b.shown = p.positions
-		if p.src, err = b.ordered(ctx, src.(*scan), f, o, l); err != nil {
+		sel, err := b.named(ctx, from, f, o, l)
+		if err != nil {
 			return nil, err
 		}
-		return p, nil
+		if err := b.keepNames(ctx, table, sel); err != nil {
+			return nil, err
+		}
+		return b.selected(ctx, sel)
 	}
 	return nil, internalError("a query of a node of type %T", n)
 }
 
-// ordered rows of the scan s of a query, whose select list is resolved: the rows that pass the
-// filter f, in the order of o, and the first of them that l says; each of the three is nil for a
-// query without its clause. It makes the checks of [buildQuery] after those of the names of the
-// select list, in their order: the names of the conditions and then of the ORDER BY, s4ql's
-// refusals of a name of the conditions (an alias, then a correlated name, whichever comes first in
-// the text), the lengths of the select list, of the values of the conditions, and of the argument
-// of the LIMIT, the types of the select list, of the values of the conditions, and of the argument
-// of the LIMIT, and the order under the LIMIT of each subquery and then of the select, as
-// [build.totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY, and the
-// LIMIT. An aggregate sort uses [spooledGroups]. A non-aggregate sort by
-// the alias of an expression uses [spooledRows].
-func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Limit) (source, error) {
+// named select over the scan s of a query, whose select list is resolved, with the filter f, the ORDER BY o,
+// and the LIMIT l, each of which is nil for a query without its clause. It makes the checks of [buildQuery]
+// after those of the names of the select list that depend on the text and the schema alone, in their order: the
+// names of the conditions and then of the ORDER BY, and s4ql's refusals of a name of the conditions (an alias,
+// then a correlated name, whichever comes first in the text).
+func (b build) named(ctx context.Context, s *scan, f *Filter, o *Order, l *Limit) (*namedSelect, error) {
 	var conditions []condition
 	if f != nil {
 		b.aggRefusal = b.subs.listedAggregate()
@@ -3024,6 +3028,30 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if b.level.reached(stagePrepared, s.table, b.list) {
 		return nil, errStage
 	}
+	var columns []Column
+	if b.list == nil {
+		all := s.columns()
+		for _, position := range b.shown {
+			columns = append(columns, all[position])
+		}
+	}
+	return &namedSelect{
+		scan: s, filter: f, order: o, limit: l, drawn: drawn, agg: b.agg, list: b.list, shown: b.shown, columns: columns, by: b.order, joined: b.joined,
+		conditions: conditions, total: total, keys: keys,
+	}, nil
+}
+
+// ordered rows of the select sel: those that pass its filter, in its order, and the first of them that its LIMIT
+// says. It makes the checks of [buildQuery] after those of [build.named], in their order: the lengths of the
+// select list, of the values of the conditions, and of the argument
+// of the LIMIT, the types of the select list, of the values of the conditions, and of the argument
+// of the LIMIT, and the order under the LIMIT of each subquery and then of the select, as
+// [build.totalOrder] says. Last it gives the scan its access, for the conditions, the ORDER BY, and the
+// LIMIT. An aggregate sort uses [spooledGroups]. A non-aggregate sort by
+// the alias of an expression uses [spooledRows].
+func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
+	s, f, o, l, drawn := sel.scan, sel.filter, sel.order, sel.limit, sel.drawn
+	conditions, total, keys, d := sel.conditions, sel.total, sel.keys, sel.by.distinct
 	if err := b.unreadLengths(); err != nil {
 		return nil, err
 	}
@@ -3068,7 +3096,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	if err := b.types(f, s, conditions); err != nil {
 		return nil, err
 	}
-	b.pins = b.how.bugs.pinsOf(conditions)
+	if b.agg != nil || !b.how.kept.chosen().ordered {
+		b.pins = b.how.bugs.pinsOf(conditions)
+	}
 	var n int64
 	if counted != nil {
 		var err error
@@ -3093,7 +3123,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 			return nil, &stmt.NotSupportedError{What: "more than 999 sort keys over a CTE or a subquery in FROM", Offset: 0}
 		}
 	}
-	if err := b.stated(ctx, s, conditions, d, o, total, l); err != nil {
+	if err := b.statedOnce(ctx, s, conditions, d, o, total, l); err != nil {
 		return nil, err
 	}
 	if b.level.compound() {
@@ -3132,7 +3162,7 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 	var places []place
 	if s.join != nil {
 		var err error
-		if places, err = s.join.plan(ctx, s.table, f, conditions, b.order, keys); err != nil {
+		if places, err = b.planOnce(ctx, s, f, conditions, keys); err != nil {
 			return nil, err
 		}
 	}
@@ -4037,7 +4067,7 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 		if arithmetic != nil && arithmetic.Expression.Kind == stmt.ExprColumn && !fc.Expression.Present() {
 			// A column compared with a column alone, of the same class, compares them as SQLite does,
 			// with no conversion and no evaluator.
-			pair, ok := columnPositions(s.table)[arithmetic.Expression.Column.Fold()]
+			pair, ok := b.positions(s.table)[arithmetic.Expression.Column.Fold()]
 			if !ok {
 				return internalError("a condition of the column %v, which the table %v does not have", arithmetic.Expression.Column.Value, s.table.GetTable())
 			}
@@ -4142,7 +4172,7 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 func (b build) side(e Expr, t *s4qlpb.CreateTable, c *condition, constant **expr.Bound) (class, string, error) {
 	switch e := e.(type) {
 	case *Arithmetic:
-		bound, err := bindExpression(t, e.Expression, b.args, b.limit, b.env)
+		bound, err := bindExpression(t, b.positions(t), e.Expression, b.args, b.limit, b.env)
 		if err != nil {
 			return 0, "", err
 		}
@@ -4153,7 +4183,7 @@ func (b build) side(e Expr, t *s4qlpb.CreateTable, c *condition, constant **expr
 		}
 		class := expressionClass(e.Expression, bound)
 		if e.Expression.Kind == stmt.ExprColumn {
-			position, ok := columnPositions(t)[e.Expression.Column.Fold()]
+			position, ok := b.positions(t)[e.Expression.Column.Fold()]
 			if !ok {
 				return 0, "", internalError("a condition of the column %v, which the table %v does not have", e.Expression.Column.Value, t.GetTable())
 			}
@@ -4178,7 +4208,7 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 		if value == nil {
 			return nil
 		}
-		bound, err := bindExpression(t, value.Expression, b.args, b.limit, b.env)
+		bound, err := bindExpression(t, b.positions(t), value.Expression, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}
@@ -4197,7 +4227,7 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 		}
 	}
 	if fc.Expression.Present() {
-		if c.test, err = bindExpression(t, fc.Expression, b.args, b.limit, b.env); err != nil {
+		if c.test, err = bindExpression(t, b.positions(t), fc.Expression, b.args, b.limit, b.env); err != nil {
 			return err
 		}
 	}
@@ -4274,6 +4304,9 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 		return o.sort(t, access{none: true}), nil
 	}
 	conditions = bounds(b.how.bugs.serving(conditions))
+	if kept := b.how.kept.chosen().access; kept != nil && !never(t, conditions) {
+		return kept.access(t, conditions)
+	}
 	// rules is what the rules choose for: the statement without its ORDER BY, for a path that sorts.
 	rules := o
 	if p.sort {
@@ -4291,8 +4324,11 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 		case err != nil:
 			return access{}, err
 		case a.none, a.point != nil, p.sort && a.wholeKeys(t):
-			return o.sort(t, a), nil
+			a = o.sort(t, a)
+			b.keepAccess(t, nil, a)
+			return a, nil
 		case a.wholeKeys(t):
+			b.keepAccess(t, nil, a)
 			return a, nil
 		}
 	}
@@ -4323,6 +4359,9 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 		}
 	}
 	a, err := chooseAccess(t, indexes, conditions, rules, b.how.bugs)
+	if err == nil {
+		b.keepAccess(t, indexes, a)
+	}
 	if err != nil || !p.sort {
 		return a, err
 	}
@@ -4488,6 +4527,15 @@ func insertTarget(ctx context.Context, w writer, p *Insert, b bugs, how reading,
 // For CREATE INDEX, DROP INDEX, and the forms of ALTER TABLE, see [buildCreateIndex],
 // [buildDropIndex], [buildAddColumn], [buildDropColumn], [buildRenameColumn], and [buildRenameTable].
 func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
+	s, err := buildSinkOf(ctx, w, p, args, b, limit, env, how)
+	if err == nil {
+		how.kept.keep()
+	}
+	return s, err
+}
+
+// buildSinkOf is [buildSink], but for what the run leaves for the next.
+func buildSinkOf(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bugs, limit int, env expr.Env, how reading) (sink, error) {
 	_, updates := p.(*Update)
 	if b.renamed != nil {
 		// The planted bugs of a rename.
@@ -4620,14 +4668,19 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if len(v.Rows) == 0 {
 			return nil, internalError("an insert of no rows")
 		}
-		rows := rowsError(v, b)
-		if rows != nil && !b.insertTableFirst {
-			return nil, rows
+		kept := how.kept.taken().insert.clone()
+		if kept == nil {
+			rows := rowsError(v, b)
+			if rows != nil && !b.insertTableFirst {
+				return nil, rows
+			}
+			kept = &namedInsert{}
+			var err error
+			if kept.table, kept.key, kept.positions, kept.named, kept.missing, err = insertTarget(ctx, w, p, b, how, rows); err != nil {
+				return nil, err
+			}
 		}
-		t, key, positions, named, missing, err := insertTarget(ctx, w, p, b, how, rows)
-		if err != nil {
-			return nil, err
-		}
+		t, key, positions, named, missing := kept.table, kept.key, kept.positions, kept.named, kept.missing
 		width := len(t.GetColumns())
 		if missing != nil && b.insertListLast {
 			return nil, missing
@@ -4643,8 +4696,10 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if count != nil && missing == nil && b.insertCountFirst {
 			return nil, count
 		}
-		if err := valueNames(v, b); err != nil {
-			return nil, err
+		if !kept.done {
+			if err := valueNames(v, b); err != nil {
+				return nil, err
+			}
 		}
 		if missing != nil {
 			return nil, missing
@@ -4657,30 +4712,35 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		if count != nil {
 			return nil, count
 		}
-		if p.Columns == nil {
+		if positions == nil {
 			positions = make([]int, width)
 			for i := range positions {
 				positions[i] = i
 			}
+			kept.positions = positions
 		}
 		if b.insertReturningFirst {
 			if _, err := buildReturning(ctx, build{r: w, args: args, limit: limit, env: env, how: how, bugs: b}, t, p.Returning); err != nil {
 				return nil, err
 			}
 		}
-		var conflictPositions []int
-		var target uniqueSet
-		if p.Conflict != nil {
+		rb := build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, unread: p.Unread}
+		if !kept.done {
 			var err error
-			if conflictPositions, target, err = conflictNames(ctx, w, t, p.Conflict, b); err != nil {
+			if p.Conflict != nil {
+				if kept.conflict, err = rb.namedConflict(ctx, t, p.Conflict); err != nil {
+					return nil, err
+				}
+			}
+			if kept.ret, err = buildReturning(ctx, rb, t, p.Returning); err != nil {
+				return nil, err
+			}
+			kept.done = true
+			if err := how.kept.name(ctx, w, resolution{insert: kept.clone()}, resolvedTable{name: p.Table.Value, table: t, indexed: p.Conflict != nil}); err != nil {
 				return nil, err
 			}
 		}
-		rb := build{r: w, args: args, limit: limit, env: env, how: how, bugs: b, unread: p.Unread}
-		ret, err := buildReturning(ctx, rb, t, p.Returning)
-		if err != nil {
-			return nil, err
-		}
+		ret := kept.ret
 		src, exprs, err := buildValues(v, args, positions, t.GetColumns())
 		if err != nil {
 			return nil, err
@@ -4751,13 +4811,13 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 		}
 		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, positions: positions, args: args, defaults: defaults, readFirst: len(src.data) > 1 && p.Returning != nil, limit: limit, env: env, ret: ret, planted: b.rowBugs, keyBugs: b.keyBugs, skipUnique: b.skipUnique, convertReal: b.convertReal,
 			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
-		return i.sink(ctx, rb, p, conflictPositions, target)
+		return i.sink(ctx, rb, p, kept.conflict)
 	}
 	return nil, internalError("a plan of type %T", p)
 }
 
 // change is the sink of an UPDATE, if isUpdate, with the assignments set, or of a DELETE, that
-// changes the rows of source, a [*Scan], or a [*Filter] of one, in the transaction of w. It fails with
+// changes the rows of from, a [*Scan], or a [*Filter] of one, in the transaction of w. It fails with
 // SQLite's errors in SQLite's order: for a table that does not exist; for a column of the SET that
 // the table does not have, the first in the order of the text, with the value of its name and
 // nothing about quotes, as SQLite's update itself gives it; for a column of the WHERE, as
@@ -4777,65 +4837,17 @@ func buildSink(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b bu
 // is refused after RETURNING, and a subquery whose LIMIT is not under a total order after the types
 // of the WHERE, as [build.totalOrder] says. Its value is computed before the change reads or changes a row, as
 // [build.compute] says, so it is computed from the rows as they are before the statement.
-func (b build) change(ctx context.Context, w writer, source Node, set []Assignment, returning *Returning, isUpdate bool) (sink, error) {
-	f, filtered := source.(*Filter)
-	inner := source
-	if filtered {
-		inner = f.Source
-	}
-	if _, ok := inner.(*Scan); !ok {
-		return nil, internalError("a change of the rows of a node of type %T", inner)
-	}
-	src, err := b.node(ctx, inner)
-	if err != nil {
-		return nil, err
-	}
-	s := src.(*scan)
-	t := s.table
-	key := primaryKey(t)
-	if len(key) == 0 || slices.Max(key) >= len(t.GetColumns()) {
-		return nil, internalError("a change of a table of %v columns with the key %v", len(t.GetColumns()), key)
-	}
-	of := columnPositions(t)
-	b.subs.from(t)
-	positions, err := checkSetNames(t, of, set, func(sub *Subquery) error {
-		in, err := b.subs.at(sub, nil)
-		if err != nil {
-			return err
-		}
-		in.value = sub
-		return b.subs.names(ctx, b, in)
-	})
-	if err != nil {
-		return nil, err
-	}
-	var conditions []condition
-	if filtered {
-		if _, conditions, err = b.conditions(ctx, f, s); err != nil {
+func (b build) change(ctx context.Context, w writer, from Node, set []Assignment, returning *Returning, isUpdate bool) (sink, error) {
+	f, filtered := from.(*Filter)
+	c := b.how.kept.taken().change.clone(b.r)
+	if c == nil {
+		var err error
+		if c, err = b.namedChange(ctx, from, set, returning); err != nil {
 			return nil, err
 		}
 	}
-	if b.subs != nil {
-		if b.subs.outerAggregates() {
-			return nil, b.refusedNames()
-		}
-		if err := b.subs.aggregateMisuse(f, true); err != nil {
-			return nil, err
-		}
-		if err := b.subs.widths(f, set); err != nil {
-			return nil, err
-		}
-		if b.subs.mayMisuseAggregate() {
-			return nil, b.refusedNames()
-		}
-	}
-	ret, err := buildReturning(ctx, b, t, returning)
-	if err != nil {
-		return nil, err
-	}
-	if err := b.refusedNames(); err != nil {
-		return nil, err
-	}
+	s, t, key, of, positions, conditions, ret := c.scan, c.scan.table, c.key, c.of, c.positions, c.conditions, c.ret
+	var src source = s
 	cascades, err := newCascades(ctx, w, t, positions, b.bugs.foreignKeyBugs)
 	if err != nil {
 		return nil, err
@@ -4849,13 +4861,8 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 	}
 	u.cascades = cascades
 	u.draws = draws(set, f) || b.subs.draws()
-	// In a read-only transaction the update changes no row, whose unique values could meet another's.
+	u.unique = c.unique
 	_, lookups := w.(readOnly)
-	if isUpdate && !lookups {
-		if u.unique, err = uniqueSets(ctx, w, t); err != nil {
-			return nil, err
-		}
-	}
 	if filtered {
 		if err := b.values(f, conditions); err != nil {
 			return nil, err
@@ -4936,6 +4943,87 @@ func (b build) change(ctx context.Context, w writer, source Node, set []Assignme
 		return nil, err
 	}
 	return u, nil
+}
+
+// namedChange of the rows of from with the assignments set and the RETURNING returning, as [build.change] has them: the first of
+// its checks, up to those of the lengths of the values, all of which depend on the text and the schema alone.
+func (b build) namedChange(ctx context.Context, from Node, set []Assignment, returning *Returning) (*namedChange, error) {
+	f, filtered := from.(*Filter)
+	inner := from
+	if filtered {
+		inner = f.Source
+	}
+	if _, ok := inner.(*Scan); !ok {
+		return nil, internalError("a change of the rows of a node of type %T", inner)
+	}
+	src, err := b.node(ctx, inner)
+	if err != nil {
+		return nil, err
+	}
+	s := src.(*scan)
+	t := s.table
+	key := primaryKey(t)
+	if len(key) == 0 || slices.Max(key) >= len(t.GetColumns()) {
+		return nil, internalError("a change of a table of %v columns with the key %v", len(t.GetColumns()), key)
+	}
+	of := columnPositions(t)
+	b.subs.from(t)
+	positions, err := checkSetNames(t, of, set, func(sub *Subquery) error {
+		in, err := b.subs.at(sub, nil)
+		if err != nil {
+			return err
+		}
+		in.value = sub
+		return b.subs.names(ctx, b, in)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var conditions []condition
+	if filtered {
+		if _, conditions, err = b.conditions(ctx, f, s); err != nil {
+			return nil, err
+		}
+	}
+	if b.subs != nil {
+		if b.subs.outerAggregates() {
+			return nil, b.refusedNames()
+		}
+		if err := b.subs.aggregateMisuse(f, true); err != nil {
+			return nil, err
+		}
+		if err := b.subs.widths(f, set); err != nil {
+			return nil, err
+		}
+		if b.subs.mayMisuseAggregate() {
+			return nil, b.refusedNames()
+		}
+	}
+	ret, err := buildReturning(ctx, b, t, returning)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.refusedNames(); err != nil {
+		return nil, err
+	}
+	c := &namedChange{scan: s, key: key, of: of, positions: positions, conditions: conditions, ret: ret}
+	// In a read-only transaction the update changes no row, whose unique values could meet another's.
+	if _, lookups := b.r.(readOnly); len(set) > 0 && !lookups {
+		if c.unique, err = uniqueSets(ctx, b.r, t); err != nil {
+			return nil, err
+		}
+	}
+	if b.how.kept != nil && b.subs == nil {
+		raw := t
+		if inner.(*Scan).Qualified {
+			// The table of the scan has the columns with its name before theirs.
+			raw = nil
+		}
+		if err := b.how.kept.name(ctx, b.r, resolution{change: c.clone(nil)}, resolvedTable{name: inner.(*Scan).Table.Value, table: raw, indexed: true}); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
 }
 
 // checkSetNames resolves the column names of set against the table t whose columns are in of, in
@@ -5058,7 +5146,7 @@ func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value,
 			u.copied[i] = position
 			continue
 		}
-		bound, err := bindExpression(u.table, arithmetic.Expression, args, limit, env)
+		bound, err := bindExpression(u.table, of, arithmetic.Expression, args, limit, env)
 		if err != nil {
 			return err
 		}
@@ -5067,7 +5155,7 @@ func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value,
 	if u.bugs.timePerRow {
 		u.rebind = func(i int) (err error) {
 			env.Now = u.wall
-			u.computed[i], err = bindExpression(u.table, u.exprs[i].(*Arithmetic).Expression, args, limit, env)
+			u.computed[i], err = bindExpression(u.table, of, u.exprs[i].(*Arithmetic).Expression, args, limit, env)
 			return err
 		}
 	}

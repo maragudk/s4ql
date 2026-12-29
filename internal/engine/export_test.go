@@ -2,12 +2,14 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"maps"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -47,11 +49,23 @@ func (e *Engine) TextsKept() (int, int) {
 	return len(e.texts.byKey), e.texts.bytes
 }
 
+// TextsResolved is the number of resolutions that runs of the texts have left.
+func (e *Engine) TextsResolved() uint64 {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	return e.texts.resolved
+}
+
 // TextsSize is the number of bytes that what the engine keeps of its texts takes, each allocation once.
 func (e *Engine) TextsSize() int {
 	e.texts.mu.Lock()
 	defer e.texts.mu.Unlock()
-	return sizeOf(map[unsafe.Pointer]bool{}, reflect.ValueOf(slices.Collect(maps.Values(e.texts.byKey))))
+	seen := map[unsafe.Pointer]bool{}
+	n := sizeOf(seen, reflect.ValueOf(slices.Collect(maps.Values(e.texts.byKey))))
+	for _, p := range e.texts.byKey {
+		n += sizeOf(seen, reflect.ValueOf(p.resolution.Load()))
+	}
+	return n
 }
 
 // ForgetTexts gives up what the engine keeps of its texts.
@@ -92,7 +106,10 @@ func sizeOf(seen map[unsafe.Pointer]bool, v reflect.Value) int {
 	case reflect.Struct:
 		n := 0
 		for i := range v.NumField() {
-			n += sizeOf(seen, v.Field(i))
+			// Every message shares what its state points to, the description of its type.
+			if !strings.HasPrefix(v.Type().Field(i).Type.PkgPath(), "google.golang.org/protobuf/") {
+				n += sizeOf(seen, v.Field(i))
+			}
 		}
 		return n
 	case reflect.Array:
@@ -142,9 +159,127 @@ func (e *Engine) CheckTexts() error {
 		if text != p.text || !reflect.DeepEqual(s, p.statement) || !reflect.DeepEqual(plan, p.plan) || !reflect.DeepEqual(part, p.part) {
 			return fmt.Errorf("a run changed what is kept of the text %q", key.src)
 		}
+		if err := e.checkResolution(p); err != nil {
+			return fmt.Errorf("the text %q: %w", key.src, err)
+		}
 	}
 	return nil
 }
+
+// TextsHaveResolution reports whether the engine keeps a resolution of the text for the runs of [Conn.Query].
+func (e *Engine) TextsHaveResolution(src string) bool {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	p := e.texts.byKey[plannedKey{src: src}]
+	return p != nil && p.resolution.Load() != nil
+}
+
+// checkResolution gives an error for a resolution of the text that is not what its tables give when its statement is built on
+// them again.
+func (e *Engine) checkResolution(of *planned) error {
+	res := of.resolution.Load()
+	if res == nil {
+		return nil
+	}
+	if of.bytes > maxPlanBytes || of.resolved > of.bytes {
+		return fmt.Errorf("a resolution of %v bytes of %v", of.resolved, of.bytes)
+	}
+	ctx, tables := context.Background(), resolvedTables{tables: res.tables}
+	if !res.holds(ctx, tables) {
+		return errors.New("two names of one table that stand for two")
+	}
+	if len(res.choices) > maxChoices {
+		return fmt.Errorf("%v choices", len(res.choices))
+	}
+	for i := range max(1, len(res.choices)) {
+		args := make([]*s4qlpb.Value, of.statement.Parameters())
+		for n := range args {
+			args[n] = null()
+		}
+		if len(res.choices) > 0 {
+			for n, kind := range res.choices[i].types {
+				args[n] = valueOf(kind)
+			}
+		}
+		k := &keptRun{e: &Engine{}, planned: &planned{}, types: typesOf(args)}
+		how := reading{e: e, bugs: e.bugs, kept: k, usage: &core.SpoolUsage{}, sets: &[]closer{}, ordered: &[]string{}}
+		var err error
+		if q, ok := of.plan.(*Query); ok {
+			how.returns = true
+			_, err = buildQuery(ctx, tables, q, args, e.db.lengthLimit(), expr.Env{}, how)
+		} else {
+			_, err = buildSinkOf(ctx, tables, of.plan, args, bugs{}, e.db.lengthLimit(), expr.Env{}, how)
+		}
+		if k.named == nil {
+			return fmt.Errorf("a resolution that cannot be made again: %w", err)
+		}
+		// The size also has every message look its type up, which a comparison would see.
+		bytesLeft(reflect.ValueOf(k.named), math.MaxInt, map[unsafe.Pointer]struct{}{})
+		named := *k.named
+		named.choices = res.choices
+		if !reflect.DeepEqual(&named, res) {
+			return fmt.Errorf("a run changed the names that are kept: %+v, and not %+v", res, &named)
+		}
+		if k.made == nil || len(res.choices) == 0 {
+			continue
+		}
+		bytesLeft(reflect.ValueOf(k.made), math.MaxInt, map[unsafe.Pointer]struct{}{})
+		// The run that left the choice can have failed or read no row before it had all of it.
+		was, made := *res.choices[i], *k.made
+		if !was.ordered || !made.ordered {
+			was.ordered, was.needs, made.ordered, made.needs = false, nil, false, nil
+		}
+		if was.loops == nil || made.loops == nil {
+			was.places, was.loops, made.places, made.loops = nil, nil, nil, nil
+		}
+		if was.access == nil || made.access == nil {
+			was.access, made.access = nil, nil
+		}
+		if !reflect.DeepEqual(was, made) {
+			return fmt.Errorf("a run changed the choice that is kept: %+v, and not %+v", was, made)
+		}
+	}
+	return nil
+}
+
+// valueOf the type, as [typesOf] gives it.
+func valueOf(kind byte) *s4qlpb.Value {
+	for _, v := range []*s4qlpb.Value{
+		s4qlpb.Value_builder{Integer: new(int64(1))}.Build(), s4qlpb.Value_builder{Real: new(1.5)}.Build(),
+		s4qlpb.Value_builder{Text: new("a")}.Build(), s4qlpb.Value_builder{Blob: []byte("a")}.Build(),
+	} {
+		if byte(v.WhichKind()) == kind {
+			return v
+		}
+	}
+	return null()
+}
+
+// resolvedTables is a transaction that has the tables and no row.
+type resolvedTables struct {
+	writer
+	tables []resolvedTable
+}
+
+func (t resolvedTables) table(_ context.Context, name string) (*s4qlpb.CreateTable, error) {
+	for _, r := range t.tables {
+		if fold(r.name) == fold(name) {
+			return r.table, nil
+		}
+	}
+	return nil, nil
+}
+
+func (t resolvedTables) indexes(_ context.Context, name string) ([]*s4qlpb.CreateIndex, error) {
+	for _, r := range t.tables {
+		if fold(r.name) == fold(name) || fold(r.table.GetTable()) == fold(name) {
+			return r.indexes, nil
+		}
+	}
+	return nil, nil
+}
+
+func (resolvedTables) references(context.Context, string) ([]core.Reference, error) { return nil, nil }
 
 // PlantAny plants the bugs with the names in o that [Options.Plant] knows, and leaves out the others.
 func (o *Options) PlantAny(names []string) {
@@ -1184,6 +1319,10 @@ var plantable = map[string]func(b *bugs){
 	"schemaKeyListed":         func(b *bugs) { b.schemaKeyListed = true },
 	"schemaOutside":           func(b *bugs) { b.schemaOutside = true },
 	"schemaRolledBack":        func(b *bugs) { b.schemaRolledBack = true },
+	"resolvedIndexKept":       func(b *bugs) { b.resolvedIndexKept = true },
+	"resolvedTableKept":       func(b *bugs) { b.resolvedTableKept = true },
+	"resolvedRolledBack":      func(b *bugs) { b.resolvedRolledBack = true },
+	"resolvedRefusal":         func(b *bugs) { b.resolvedRefusal = true },
 	"schemaStale":             func(b *bugs) { b.schemaStale = true },
 	"schemaBoundOpen":         func(b *bugs) { b.schemaBoundOpen = true },
 	"schemaOrderFirst":        func(b *bugs) { b.schemaOrderFirst = true },

@@ -7,6 +7,8 @@ import (
 	"iter"
 	"slices"
 
+	"google.golang.org/protobuf/proto"
+
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite"
@@ -460,9 +462,10 @@ func readTable(ctx context.Context, tx readTx, name string) (*s4qlpb.CreateTable
 	if err != nil {
 		return nil, err
 	}
-	ct := t.createTable()
+	ct := tx.conn().message(t)
 	if at := t.position(tx.conn().lost[fold(name)]); at >= 0 {
 		// The planted bug dropDefaultLost.
+		ct = proto.CloneOf(ct)
 		ct.GetColumns()[at].ClearDefault()
 	}
 	return ct, nil
@@ -550,7 +553,8 @@ func readGet(ctx context.Context, tx readTx, name string, key []*s4qlpb.Value) (
 	return row, tx.fail(ctx, operation, err)
 }
 
-// Table with the given name, or an error that wraps [ErrNoTable].
+// Table with the given name, or an error that wraps [ErrNoTable]. Every transaction of the instance that
+// sees the same definition of the table gives the same message, so the caller changes only a copy of it.
 func (r *ReadTx) Table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {
 	return readTable(ctx, r, name)
 }

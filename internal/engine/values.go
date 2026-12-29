@@ -138,7 +138,7 @@ func (i *insert) bindValues() error {
 
 // bindValue of the expression e, which has no column, under the length limit, with env.
 func (i *insert) bindValue(e stmt.Expression, limit int, env expr.Env) (*expr.Bound, error) {
-	return bindExpression(nil, e, i.args, limit, env)
+	return bindExpression(nil, nil, e, i.args, limit, env)
 }
 
 // isTooBig reports whether err is SQLite's `string or blob too big`.

@@ -62,6 +62,8 @@ type conn struct {
 	// keyTables counts those that were made: see [conn.takeKeys].
 	free      []freeKeys
 	keyTables int
+	// definitions gives the messages of tables and indexes of the connections.
+	definitions *definitions
 	// limit is SQLite's limit on the connection for the length of a text, a blob, and a row.
 	limit int
 	// bugs planted in the instance of the connection: a copy of those of its [Options], which no
@@ -102,7 +104,7 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 	if err != nil {
 		return nil, err
 	}
-	cn := &conn{c: c, stmts: map[string]*cacheStmt{}, tables: map[string]*table{}, schema: unknownSchema, limit: options.LengthLimit, bugs: options.bugs}
+	cn := &conn{c: c, stmts: map[string]*cacheStmt{}, tables: map[string]*table{}, schema: unknownSchema, definitions: options.definitions, limit: options.LengthLimit, bugs: options.bugs}
 	cn.spoolLimit = options.SpoolLimit
 	cn.fallback = sqlite.NewTempBudget(options.SpoolLimit)
 	if options.progressPeriod != 0 {
@@ -902,6 +904,10 @@ type table struct {
 	indexes []*index
 	// primary is the name that SQLite gives the index of the primary key.
 	primary string
+	// message and indexMessages describe the table and its indexes, once [conn.message] and
+	// [conn.indexMessages] have made them.
+	message       *s4qlpb.CreateTable
+	indexMessages []*s4qlpb.CreateIndex
 }
 
 // checkIndexed is nil for a table whose indexes [conn.loadIndexes] has read, as [conn.lookUp] gives
@@ -961,6 +967,14 @@ func (t *table) createTable() *s4qlpb.CreateTable {
 		ct.ForeignKeys = append(ct.ForeignKeys, k.data(false))
 	}
 	return ct.Build()
+}
+
+// message that describes the table t: that of [definitions], which nothing changes.
+func (c *conn) message(t *table) *s4qlpb.CreateTable {
+	if t.message == nil {
+		t.message = c.definitions.table(t.createTable())
+	}
+	return t.message
 }
 
 // newColumn from the data of a column of a table, with a copy of its default.

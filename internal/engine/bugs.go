@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -716,6 +717,7 @@ type bugs struct {
 	setBugs
 	lateralBugs
 	schemaBugs
+	resolvedBugs
 	returningBugs
 	valueBugs
 	uniqueBugs
@@ -1941,6 +1943,89 @@ type setBugs struct {
 	inErrorLost bool
 	// inHavingEarly tests a condition of HAVING with IN of a subquery on each row, and not on each group.
 	inHavingEarly bool
+}
+
+// resolvedBugs are the planted bugs of what the runs of a text share: see [resolution]. An engine with them alone keeps texts.
+type resolvedBugs struct {
+	// resolvedIndexKept takes a resolution though the indexes of a table are others than those that it was made from.
+	resolvedIndexKept bool
+	// resolvedTableKept takes one though a table has got more columns after those that it had.
+	resolvedTableKept bool
+	// resolvedRolledBack takes one made since the engine changed the schema last, also where a rollback has taken that change
+	// back, or where the transaction with it is another one that is open. A table has lost no column since.
+	resolvedRolledBack bool
+	// resolvedRefusal gives a select that was refused the same refusal ever after.
+	resolvedRefusal bool
+}
+
+// keptChanges is the key of the number of changes of the schema in [Engine.kept], keptResolution that of the number of them
+// before a resolution was made, and keptRefusal that of the refusal of a text.
+type (
+	keptChanges    struct{}
+	keptResolution struct{ *resolution }
+	keptRefusal    struct{ *planned }
+)
+
+// changed counts the plan p, which succeeded, if it changes the schema.
+func (e *Engine) changed(p Plan) {
+	if e.bugs.resolvedRolledBack && !setsChanges(p) {
+		n, _ := e.kept.LoadOrStore(keptChanges{}, new(atomic.Int64))
+		n.(*atomic.Int64).Add(1)
+	}
+}
+
+// changes counted by [Engine.changed].
+func (e *Engine) changes() int64 {
+	n, ok := e.kept.Load(keptChanges{})
+	if !ok {
+		return 0
+	}
+	return n.(*atomic.Int64).Load()
+}
+
+// taken reports whether the resolution holds in the transaction of r, or a planted bug takes it all the same.
+func (e *Engine) taken(ctx context.Context, res *resolution, r reader) bool {
+	if e.bugs.resolvedBugs == (resolvedBugs{}) {
+		return res.holds(ctx, r)
+	}
+	if e.bugs.resolvedRolledBack {
+		at, ok := e.kept.Load(keptResolution{res})
+		return ok && at == e.changes() && !slices.ContainsFunc(res.tables, func(t resolvedTable) bool {
+			// The engine would read a column that the rows do not have.
+			table, err := r.table(ctx, t.name)
+			return err == nil && table != nil && len(table.GetColumns()) < len(t.table.GetColumns())
+		}) || res.holds(ctx, r)
+	}
+	as := *res
+	as.tables = slices.Clone(res.tables)
+	for i := range as.tables {
+		t := &as.tables[i]
+		if e.bugs.resolvedTableKept {
+			table, err := r.table(ctx, t.name)
+			was := t.table.GetColumns()
+			if err == nil && table != nil && len(table.GetColumns()) > len(was) && slices.EqualFunc(was, table.GetColumns()[:len(was)], func(a, b *s4qlpb.Column) bool { return proto.Equal(a, b) }) {
+				t.table = table
+			}
+		}
+		if e.bugs.resolvedIndexKept {
+			t.indexed = false
+		}
+	}
+	return as.holds(ctx, r)
+}
+
+// refused gives the refusal err of the select p, or the one that it had before with the planted bug resolvedRefusal.
+func (e *Engine) refused(p *planned, err error) error {
+	if e == nil || !e.bugs.resolvedRefusal || p == nil {
+		return err
+	}
+	if _, refused := err.(*stmt.NotSupportedError); refused {
+		e.kept.Store(keptRefusal{p}, err)
+	}
+	if was, ok := e.kept.Load(keptRefusal{p}); ok {
+		return was.(error)
+	}
+	return err
 }
 
 // schemaBugs are the planted bugs of sqlite_master, each of which changes what a query reads of it.
@@ -4318,7 +4403,7 @@ func (b bugs) timeFormsOf(s stmt.Statement) {
 // reads the time: the planted bug timeDefaultFrozen.
 func frozenTime(e stmt.Expression, limit int, env expr.Env) (stmt.Expression, error) {
 	if e.Kind == stmt.ExprCall && e.Function.Current() {
-		bound, err := bindExpression(&s4qlpb.CreateTable{}, e, nil, limit, env)
+		bound, err := bindExpression(&s4qlpb.CreateTable{}, nil, e, nil, limit, env)
 		if err != nil {
 			return e, err
 		}

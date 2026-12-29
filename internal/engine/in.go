@@ -74,7 +74,7 @@ func (b build) atStart(in *inner) error {
 			if !ok || !hasConcat(a.Expression) || !plain(a.Expression) {
 				continue
 			}
-			bound, err := bindExpression(in.s.table, a.Expression, b.args, b.limit, b.env)
+			bound, err := bindExpression(in.s.table, b.positions(in.s.table), a.Expression, b.args, b.limit, b.env)
 			if errors.Is(err, stmt.ErrNotSupported) {
 				// The build of the subquery has given it.
 				continue
