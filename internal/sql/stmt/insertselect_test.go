@@ -104,6 +104,7 @@ func TestCheck_insertSelect(t *testing.T) {
 			{"insert into t select 1 /* one */ ; -- two", "select 1 /* one */ ; -- two", "1 /* one */"},
 			{"insert into t select 2, 1 /* one */ -- two\n on conflict do nothing -- three", "select 2, 1 /* one */ -- two\n;", "1 /* one */ -- two"},
 			{"insert into t select 1 /* one */ returning * /* two */", "select 1 /* one */;", "1 /* one */"},
+			{"insert into t select 1 \ufeff/* one */;", "select 1 \ufeff/* one */;", "1 \ufeff/* one */"},
 			{"insert into t select 1 as a /* one */", "select 1 as a /* one */", "a"},
 			{"insert into t select 1 from u /* one */", "select 1 from (select 2) /* one */", "1"},
 			{"with u as (select 1) insert into t select 1 /* one */ from u /* two */", "with u as (select 1) select 1 /* one */ from u /* two */", "1 /* one */"},
@@ -190,14 +191,7 @@ func selectAlone(src string, s *stmt.Insert) (text string, always, ok bool) {
 			b[i] = ' '
 		}
 	}
-	end := len(b)
-	for _, tk := range token.Tokens(src[s.Select.Span.End:]) {
-		if tk.Kind != token.Space && tk.Kind != token.Comment {
-			end = s.Select.Span.End + tk.Offset
-			break
-		}
-	}
-	blank(end, len(b))
+	blank(nextToken(src, s.Select.Span.End), len(b))
 	depth, inserted, last := 0, -1, token.Token{}
 	withs := 0
 	for _, tk := range token.Tokens(src[:s.Select.Span.End]) {

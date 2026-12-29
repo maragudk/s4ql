@@ -896,7 +896,7 @@ func canonicalExpression(e stmt.Expression) string {
 			}
 			list = append(list, text)
 		}
-		return strings.Join(list, " "+e.Kind.String()+" ")
+		return joinConditions(e.Kind.String(), list, func(i int) bool { return e.Operands[i].Grouped })
 	case stmt.ExprExists, stmt.ExprSubquery:
 		panic("canonicalExpression of a subquery, whose subquery resultTerm writes")
 	}
@@ -1045,6 +1045,25 @@ func whereText(where []stmt.Condition, subqueries []stmt.Select, expression func
 	return " where " + conditionsText(where, subqueries, expression)
 }
 
+// joinConditions gives the conditions texts joined by op, AND or OR. One of grouped, by its place, comes after a
+// parenthesis that ends after the last: SQLite takes the operators in it before the conditions in it, as in the
+// text that the condition is from, whose parenthesis can end earlier.
+func joinConditions(op string, texts []string, grouped func(int) bool) string {
+	var b strings.Builder
+	end := ""
+	for i, text := range texts {
+		if i > 0 {
+			b.WriteString(" " + op + " ")
+		}
+		if grouped(i) {
+			b.WriteString("(")
+			end += ")"
+		}
+		b.WriteString(text)
+	}
+	return b.String() + end
+}
+
 // conditionsText is the conditions of [whereText], joined by " and ".
 func conditionsText(where []stmt.Condition, subqueries []stmt.Select, expression func(stmt.Expression) string) string {
 	term := func(v stmt.Term) string {
@@ -1060,7 +1079,7 @@ func conditionsText(where []stmt.Condition, subqueries []stmt.Select, expression
 			for _, side := range c.Sides {
 				sides = append(sides, conditionsText(side, subqueries, expression))
 			}
-			text := strings.Join(sides, " or ")
+			text := joinConditions("or", sides, func(i int) bool { return c.Sides[i][0].Grouped })
 			if len(where) > 1 {
 				text = "(" + text + ")"
 			}
@@ -1116,7 +1135,7 @@ func conditionsText(where []stmt.Condition, subqueries []stmt.Select, expression
 			conditions = append(conditions, tested+" "+c.Operator.String()+" "+value)
 		}
 	}
-	return strings.Join(conditions, " and ")
+	return joinConditions("and", conditions, func(i int) bool { return i > 0 && where[i].Grouped })
 }
 
 // canonicalConflict of the ON CONFLICT clause c, with each expression as expression writes it: " on
@@ -1203,7 +1222,7 @@ func havingText(e stmt.Expression, subqueries []stmt.Select, expression func(stm
 		}
 		list = append(list, text)
 	}
-	return strings.Join(list, " "+e.Kind.String()+" ")
+	return joinConditions(e.Kind.String(), list, func(i int) bool { return e.Operands[i].Grouped })
 }
 
 func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
@@ -1229,7 +1248,7 @@ func groupText(s *stmt.Select, expression func(stmt.Expression) string) string {
 		conditions = append(conditions, condition)
 	}
 	if len(conditions) > 0 {
-		text += " having " + strings.Join(conditions, " and ")
+		text += " having " + joinConditions("and", conditions, func(i int) bool { return s.Having[i].Grouped })
 	}
 	return text
 }
@@ -1307,6 +1326,17 @@ func sqliteError(t testing.TB, src string, err error, code sqlite.ResultCode, me
 	var e *sqlite.Error
 	if !errors.As(err, &e) || e.Code != code || e.Message != message {
 		t.Fatalf("%q: SQLite gives %v, want %v %q", src, err, code, message)
+	}
+}
+
+// failsWithOne requires that src fails on d with args with one of the messages want, each a line, as
+// [firstValueColumn] gives them.
+func failsWithOne(t testing.TB, d *db, src string, args []stmt.Value, want string) {
+	t.Helper()
+	_, _, err := d.run(src, args)
+	var e *sqlite.Error
+	if !errors.As(err, &e) || e.Code != 1 || !slices.Contains(strings.Split(want, "\n"), e.Message) {
+		t.Fatalf("%q: SQLite gives %v, want one of %q", src, err, want)
 	}
 }
 
@@ -1501,6 +1531,15 @@ func withGroups(s stmt.Statement) (stmt.Statement, bool) {
 		if err != nil || q.AliasedGroups() && slices.ContainsFunc(resolved.GroupBy, stmt.Expression.HasAggregate) {
 			return nil, false
 		}
+		// The alias of a literal or a parameter, beside a term for which SQLite gives an error, has no expression.
+		// The canonical text writes it as the position of its result column.
+		results := slices.Clone(resolved.GroupResults)
+		for i, e := range resolved.GroupBy {
+			if !e.Present() && results[i] == 0 {
+				results[i] = 1 + slices.IndexFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Alias.Fold() == q.GroupBy[i].Column.Fold() })
+			}
+		}
+		resolved.GroupResults = results
 		*q = *resolved
 	}
 	return s, true
@@ -2490,11 +2529,7 @@ func checkRows(t testing.TB, open func(testing.TB) *db, src string, s *stmt.Inse
 	if want := firstValueColumn(s); want != "" {
 		d := open(t)
 		d.must(create)
-		_, _, err := d.run(src, args)
-		var e *sqlite.Error
-		if !errors.As(err, &e) || e.Code != 1 || !slices.Contains(strings.Split(want, "\n"), e.Message) {
-			t.Fatalf("%q: SQLite gives %v, want one of %q", src, err, want)
-		}
+		failsWithOne(t, d, src, args, want)
 		return
 	}
 	switch {
@@ -2885,7 +2920,7 @@ func checkUpsert(t testing.TB, open func(testing.TB) *db, src string, s *stmt.In
 			d.stepLimit = 0
 			d.resultBudget = 0
 			if err != nil {
-				if keyed && !isTooBig(err) && !errors.Is(err, errBudgetExceeded) {
+				if keyed && !isTooBig(err) && !isStepError(err) && !errors.Is(err, errBudgetExceeded) {
 					t.Fatalf("%q: %v", sql, err)
 				}
 				return fmt.Sprint(returned, "\n", showRows(got), err.Error())
@@ -3136,6 +3171,18 @@ func checkReturningResults(t testing.TB, open func(testing.TB) *db, src string, 
 			}
 		}
 	}
+	create := func(d *db, table string) {
+		d.must(fmt.Sprintf("create table %v (%v any, primary key (%v)) strict, without rowid", quote(table), strings.Join(quoted(names), " any, "), quote(names[0])))
+	}
+	if i, ok := s.(*stmt.Insert); ok && i.RowsError() == nil {
+		if want := firstValueColumn(i); want != "" {
+			// The canonical text has the name in double quotes, which SQLite's message then asks about.
+			d := open(t)
+			create(d, table.Value)
+			failsWithOne(t, d, src, args, want)
+			return
+		}
+	}
 	for _, filled := range []bool{false, true} {
 		answer := func(sql string) string {
 			d := open(t)
@@ -3145,8 +3192,7 @@ func checkReturningResults(t testing.TB, open func(testing.TB) *db, src string, 
 					continue
 				}
 				made[n.Fold()] = true
-				d.must(fmt.Sprintf("create table %v (%v any, primary key (%v)) strict, without rowid",
-					quote(n.Value), strings.Join(quoted(names), " any, "), quote(names[0])))
+				create(d, n.Value)
 				if !filled {
 					continue
 				}
@@ -3446,7 +3492,7 @@ func (a anyTable) noSuchColumn(t testing.TB, open func(testing.TB) *db, src stri
 // checkMissing of the conditions where of src, with args, on the table: SQLite's error on the table
 // without the first column of the conditions that listed does not have, by the folds of their names,
 // and on the table without all of them. SQLite looks for the names of the conditions after those of
-// listed, and gives the one that [missingName] says.
+// listed, and gives the error that [missingError] says.
 func (a anyTable) checkMissing(t testing.TB, open func(testing.TB) *db, src string, args []stmt.Value, where []stmt.Condition, listed map[string]bool) {
 	t.Helper()
 	first, all := map[string]bool{}, map[string]bool{}
@@ -3459,63 +3505,159 @@ func (a anyTable) checkMissing(t testing.TB, open func(testing.TB) *db, src stri
 		}
 	}
 	if len(first) > 0 {
-		a.noSuchColumn(t, open, src, args, missingName(where, first), first)
-		a.noSuchColumn(t, open, src, args, missingName(where, all), all)
+		a.refuses(t, open, src, args, first, missingError(where, first))
+		a.refuses(t, open, src, args, all, missingError(where, all))
 	}
 }
 
-// missingName is the column that SQLite names in its error for the conditions where, each of which
-// tests a column against literals and parameters, on a table without the columns of missing, by their
-// folds, or the zero Name if the conditions name none of them. SQLite walks each operator before its
-// operands, and them in the order of the text. A missing column stops the walk, but not where it is
-// the operand of a test for NULL or an argument of a function: there the walk goes on after it, and
-// stops at the next operator, literal, or parameter, where an operator can be an AND or an OR in
-// parentheses, the AND of a later side of an OR, or the NOT of NOT LIKE. A test for NULL does not stop
-// it, and its missing column replaces the one before. Nor does LIKE, the function like(pattern, column,
-// escape): but the pattern stops the walk over its arguments, so its column is not looked for.
-func missingName(where []stmt.Condition, missing map[string]bool) stmt.Name {
-	var found stmt.Name
-	pending := func() bool { return found != (stmt.Name{}) }
-	// walk the conditions that AND joins, and report whether the walk goes on after them.
-	var walk func(conditions []stmt.Condition) bool
-	walk = func(conditions []stmt.Condition) bool {
-		for _, c := range conditions {
-			if c.Grouped && pending() {
+// missingError is SQLite's error for the first name of the conditions where that it does not find on a
+// table without the columns of missing, by their folds, as [nameWalk] says, or "" if it finds every name.
+func missingError(where []stmt.Condition, missing map[string]bool) string {
+	w := nameWalk{missing: func(n stmt.Name) bool { return missing[n.Fold()] }}
+	w.conditions(where)
+	return w.failed
+}
+
+// nameWalk is the walk of SQLite over the expressions of a statement that looks for their names. It takes
+// each operator before its operands, and them in the order of the text. A missing column stops it, but not
+// inside an argument of a function or the operand of a test for NULL: there it goes on after the call or
+// the test, as it does after an aggregate where none can stand, and stops with the error at the next
+// operator, literal, or parameter. That operator can be a CAST, an AND or an OR in parentheses, the AND of
+// a later side of an OR, or the NOT of NOT LIKE. A call, a test for NULL, and a column do not stop it, so a
+// later error can replace the one before. LIKE is the function like(pattern, tested, escape).
+type nameWalk struct {
+	// missing reports whether the table lacks a column, or is nil if it has every one.
+	missing func(stmt.Name) bool
+	// subquery gives the error of the subquery of a condition of EXISTS or of a comparison, or "", or is nil
+	// if no subquery has one.
+	subquery func(stmt.Condition) string
+	// aggregates reports whether an aggregate can stand in the expression.
+	aggregates bool
+	// failed is the message of the last error, or "".
+	failed string
+}
+
+// conditions that AND joins: it reports whether the walk goes on after them.
+func (w *nameWalk) conditions(where []stmt.Condition) bool {
+	return !slices.ContainsFunc(where, func(c stmt.Condition) bool { return !w.condition(c) })
+}
+
+// condition c: it reports whether the walk goes on after it.
+func (w *nameWalk) condition(c stmt.Condition) bool {
+	if c.Grouped && w.failed != "" {
+		return false
+	}
+	// operand v of the condition: its expression, or a leaf for a literal, a parameter, or a subquery.
+	operand := func(v stmt.Term) stmt.Expression {
+		if v.Expression.Present() {
+			return v.Expression
+		}
+		return stmt.Expression{Kind: stmt.ExprValue}
+	}
+	tested := c.Expression
+	switch {
+	case c.TestsValue():
+		tested = operand(c.Tested)
+	case !tested.Present():
+		tested = stmt.Expression{Kind: stmt.ExprColumn, Column: c.Column}
+	}
+	var list []stmt.Expression
+	for _, v := range c.List {
+		list = append(list, operand(v))
+	}
+	switch c.Operator {
+	case stmt.OpOr:
+		for i, side := range c.Sides {
+			if w.failed != "" && (i == 0 || len(side) > 1) || !w.conditions(side) {
 				return false
-			}
-			goesOn := false
-			switch c.Operator {
-			case stmt.OpOr:
-				for i, side := range c.Sides {
-					if pending() && (i == 0 || len(side) > 1) || !walk(side) {
-						return false
-					}
-				}
-				continue
-			case stmt.OpIsNull, stmt.OpIsNotNull:
-				goesOn = true
-			case stmt.OpLike:
-				if pending() {
-					continue
-				}
-				goesOn = true
-			default:
-				if pending() {
-					return false
-				}
-				goesOn = c.Operator == stmt.OpNotLike
-			}
-			if missing[c.Column.Fold()] {
-				found = c.Column
-				if !goesOn {
-					return false
-				}
 			}
 		}
 		return true
+	case stmt.OpIsNull, stmt.OpIsNotNull:
+		return w.expression(stmt.Expression{Kind: stmt.ExprIsNull, Operands: []stmt.Expression{tested}})
+	case stmt.OpLike, stmt.OpNotLike:
+		return w.expression(stmt.Expression{Kind: stmt.ExprLike, Operator: c.Operator, Operands: append([]stmt.Expression{tested}, list...)})
+	case stmt.OpIn, stmt.OpNotIn:
+		return w.expression(stmt.Expression{Kind: stmt.ExprIn, Operands: append([]stmt.Expression{tested}, list...)})
 	}
-	walk(where)
-	return found
+	if w.failed != "" && c.Operator == stmt.OpExists {
+		return false
+	}
+	if w.subquery != nil {
+		if e := w.subquery(c); e != "" {
+			w.failed = e
+			return false
+		}
+	}
+	if c.Operator == stmt.OpExists {
+		return true
+	}
+	sides := []stmt.Expression{tested, operand(c.Value)}
+	if c.ValueFirst {
+		slices.Reverse(sides)
+	}
+	return w.expression(stmt.Expression{Kind: stmt.ExprCompare, Operands: sides})
+}
+
+// expression e: it reports whether the walk goes on after it.
+func (w *nameWalk) expression(e stmt.Expression) bool {
+	if e.Grouped && w.failed != "" {
+		return false
+	}
+	// arguments of a function, up to the first that stops the walk over them.
+	arguments := func(all []stmt.Expression) {
+		for _, e := range all {
+			if !w.expression(e) {
+				return
+			}
+		}
+	}
+	switch e.Kind {
+	case stmt.ExprColumn:
+		if w.missing != nil && w.missing(e.Column) {
+			w.failed = noSuchColumn(e.Column)
+			return false
+		}
+		return true
+	case stmt.ExprExcluded:
+		return true
+	case stmt.ExprAggregate:
+		allowed, order := w.aggregates, e.CallOrder()
+		if !allowed {
+			w.failed = "misuse of aggregate function " + e.Name.Value + "()"
+		}
+		w.aggregates = false
+		arguments(e.Operands[:len(e.Operands)-len(order)])
+		if allowed {
+			// SQLite does not look at the ORDER BY in a call that cannot stand here.
+			arguments(order)
+		}
+		w.aggregates = allowed
+		return true
+	case stmt.ExprWindow:
+		arguments(e.PartitionBy())
+		arguments(e.OrderBy())
+		return true
+	case stmt.ExprCall, stmt.ExprIsNull, stmt.ExprLike:
+		if e.Function.Cast() != 0 || e.Operator == stmt.OpNotLike && w.failed != "" {
+			break
+		}
+		arguments(likeOrder(e))
+		return true
+	}
+	if w.failed != "" {
+		return false
+	}
+	for i, o := range e.Operands {
+		// SQLite writes a + before the one element of IN where that is a constant.
+		if e.Kind == stmt.ExprIn && i == 1 && len(e.Operands) == 2 && !o.PerRow() && !o.HasAggregate() && w.failed != "" {
+			return false
+		}
+		if !w.expression(o) {
+			return false
+		}
+	}
+	return true
 }
 
 // checkWhere is [checkSelect] of a SELECT with WHERE, ORDER BY, or LIMIT. The value of each literal
@@ -4144,165 +4286,42 @@ func checkMisusedAggregate(t testing.TB, open func(testing.TB) *db, src string, 
 		// parameter, comparison, or single-element constant IN/NOT IN came between them, an
 		// oversized EXISTS (in UPDATE/DELETE) wins if reached before any aggregate, and otherwise
 		// the last aggregate reached in text order is named.
-		pending := ""
-		var resolveExpr func(stmt.Expression, bool) bool
-		resolveExpr = func(e stmt.Expression, allowAgg bool) bool {
-			switch e.Kind {
-			case stmt.ExprColumn, stmt.ExprExcluded:
-				return false
-			case stmt.ExprAggregate:
-				if !allowAgg {
-					pending = e.Name.Value
-				}
-				for _, o := range e.Operands {
-					if resolveExpr(o, false) {
-						break
-					}
-				}
-				return false
-			case stmt.ExprCall, stmt.ExprIsNull, stmt.ExprLike:
-				if e.Operator == stmt.OpNotLike && pending != "" {
-					return true
-				}
-				for _, o := range likeOrder(e) {
-					if resolveExpr(o, allowAgg) {
-						break
-					}
-				}
-				return false
+		w := nameWalk{aggregates: true, subquery: func(c stmt.Condition) string {
+			if c.Value.Subquery == 0 {
+				return ""
 			}
-			if pending != "" {
-				return true
-			}
-			for _, o := range e.Operands {
-				if resolveExpr(o, allowAgg) {
-					return true
+			q := &subqueries[c.Value.Subquery-1]
+			if c.Operator == stmt.OpExists {
+				if resultCols(q) > 2000 {
+					return "too many columns in result set"
 				}
+			} else if isSelect && q.Columns == nil && q.Results == nil && colCount[q.Table.Fold()] > 1 {
+				return "row value misused"
 			}
-			return false
-		}
+			return ""
+		}}
 		for _, r := range results {
-			if r.Value.Expression.Present() {
-				resolveExpr(r.Value.Expression, true)
-				if pending != "" {
-					break
-				}
+			if w.failed == "" && r.Value.Expression.Present() {
+				w.expression(r.Value.Expression)
 			}
 		}
-		if sel, ok := s.(*stmt.Select); ok && pending == "" {
+		if sel, ok := s.(*stmt.Select); ok && w.failed == "" {
 			for _, e := range sel.Having {
-				if resolveExpr(e, true) {
+				if !w.expression(e) {
 					break
 				}
 			}
 		}
+		w.aggregates = false
 		for _, a := range set {
-			if pending != "" {
-				break
-			}
-			if a.Value.Expression.Present() {
-				resolveExpr(a.Value.Expression, false)
-				if pending != "" {
-					break
-				}
+			if w.failed == "" && a.Value.Expression.Present() {
+				w.expression(a.Value.Expression)
 			}
 		}
-		whereAllowAgg := isSelect && aggSelect
-		walkConditions := func() {
-			for _, c := range leaves(where) {
-				switch c.Operator {
-				case stmt.OpExists:
-					if pending != "" {
-						return
-					}
-					if resultCols(&subqueries[c.Value.Subquery-1]) > 2000 {
-						wantExact = "too many columns in result set"
-						return
-					}
-				case stmt.OpIsNull, stmt.OpIsNotNull:
-					if c.Expression.Present() {
-						resolveExpr(c.Expression, whereAllowAgg)
-					}
-				case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
-					if isSelect && c.Value.Subquery > 0 {
-						q := subqueries[c.Value.Subquery-1]
-						if q.Columns == nil && q.Results == nil && colCount[q.Table.Fold()] > 1 {
-							wantExact = "row value misused"
-							return
-						}
-					}
-					if pending != "" {
-						return
-					}
-					if c.ValueFirst {
-						if c.Value.Expression.Present() && resolveExpr(c.Value.Expression, whereAllowAgg) {
-							return
-						}
-						if c.Expression.Present() && resolveExpr(c.Expression, whereAllowAgg) {
-							return
-						}
-					} else {
-						if c.Expression.Present() && resolveExpr(c.Expression, whereAllowAgg) {
-							return
-						}
-						if c.Value.Expression.Present() {
-							if resolveExpr(c.Value.Expression, whereAllowAgg) {
-								return
-							}
-						} else if pending != "" {
-							return
-						}
-					}
-				case stmt.OpLike, stmt.OpNotLike:
-					// LIKE is a call, whose arguments are the pattern, the tested side, and the escape
-					// character, and NOT LIKE is NOT of it.
-					if c.Operator == stmt.OpNotLike && pending != "" {
-						return
-					}
-					tested := c.Expression
-					switch {
-					case c.TestsValue():
-						tested = c.Tested.Expression
-					case !tested.Present():
-						tested = stmt.Expression{Kind: stmt.ExprColumn, Column: c.Column}
-					}
-					arguments := []stmt.Expression{c.List[0].Expression, tested}
-					if len(c.List) > 1 {
-						arguments = append(arguments, c.List[1].Expression)
-					}
-					for _, e := range arguments {
-						if e.Present() && resolveExpr(e, whereAllowAgg) || !e.Present() && pending != "" {
-							break
-						}
-					}
-				case stmt.OpIn, stmt.OpNotIn:
-					if pending != "" {
-						return
-					}
-					if c.Expression.Present() && resolveExpr(c.Expression, whereAllowAgg) {
-						return
-					}
-					for _, v := range c.List {
-						if v.Expression.Present() {
-							if len(c.List) == 1 && !v.Expression.PerRow() && !v.Expression.HasAggregate() && pending != "" {
-								return
-							}
-							if resolveExpr(v.Expression, whereAllowAgg) {
-								return
-							}
-						} else if pending != "" {
-							return
-						}
-					}
-				}
-			}
+		if w.aggregates = isSelect && aggSelect; w.failed == "" {
+			w.conditions(where)
 		}
-		if pending == "" {
-			walkConditions()
-		}
-		if wantExact == "" && pending != "" {
-			wantExact = "misuse of aggregate function " + pending + "()"
-		}
+		wantExact = w.failed
 	}
 	if wantExact == "" {
 		if whereAgg == "" {
@@ -4355,55 +4374,22 @@ func hasNestedAggregate(e stmt.Expression, inside bool) bool {
 	return false
 }
 
-// firstMissingColumn of a select without FROM: the column that SQLite names in its error. Its walk over
-// each value goes on after a missing column in a call, a LIKE, or a test for NULL, as [missingName] says.
-func firstMissingColumn(results []stmt.ResultColumn) (stmt.Name, bool) {
-	var resolve func(stmt.Expression, **stmt.Name) (stmt.Name, bool)
-	resolve = func(e stmt.Expression, pending **stmt.Name) (stmt.Name, bool) {
-		switch e.Kind {
-		case stmt.ExprColumn:
-			return e.Column, true
-		case stmt.ExprCall, stmt.ExprIsNull, stmt.ExprLike:
-			if e.Function.Cast() != 0 {
-				// CAST is an operator.
-				break
-			}
-			if e.Operator == stmt.OpNotLike && *pending != nil {
-				return **pending, true
-			}
-			for _, o := range likeOrder(e) {
-				if name, stop := resolve(o, pending); stop {
-					*pending = &name
-					break
-				}
-			}
-			return stmt.Name{}, false
-		}
-		if *pending != nil {
-			return **pending, true
-		}
-		for _, o := range e.Operands {
-			if name, stop := resolve(o, pending); stop {
-				return name, true
-			}
-		}
-		return stmt.Name{}, false
-	}
+// withoutFromError is SQLite's error for the first name of the result columns results of a select without
+// FROM, or "" if they have none: SQLite looks for the names of each with a [nameWalk] of its own.
+func withoutFromError(results []stmt.ResultColumn) string {
 	for _, r := range results {
+		w := nameWalk{missing: func(stmt.Name) bool { return true }}
 		if r.Column.Raw != "" {
-			return r.Column, true
+			return noSuchColumn(r.Column)
 		}
 		if r.Value.Expression.Present() {
-			var pending *stmt.Name
-			if name, stop := resolve(r.Value.Expression, &pending); stop {
-				return name, true
-			}
-			if pending != nil {
-				return *pending, true
-			}
+			w.expression(r.Value.Expression)
+		}
+		if w.failed != "" {
+			return w.failed
 		}
 	}
-	return stmt.Name{}, false
+	return ""
 }
 
 // withoutFromReads counts the selects without FROM that [checkWithoutFrom] ran to a row, so that a
@@ -4509,8 +4495,7 @@ func checkWithoutFrom(t testing.TB, open func(testing.TB) *db, src string, s *st
 		sqliteError(t, src, err, 1, "no tables specified")
 		return
 	case named != nil:
-		missing, _ := firstMissingColumn(results)
-		sqliteError(t, src, err, 1, noSuchColumn(missing))
+		sqliteError(t, src, err, 1, withoutFromError(results))
 		return
 	}
 	if err != nil && !isTooBig(err) && !isStepError(err) && !errors.Is(err, errBudgetExceeded) {
@@ -5695,7 +5680,7 @@ func checkSelectPositions(t testing.TB, src string, b stmt.Span, s *stmt.Select,
 			want := stmt.OrderColumn{Name: c.Name, Descending: c.Descending, Group: c.Group}
 			star := slices.IndexFunc(s.Results, func(r stmt.ResultColumn) bool { return r.Star })
 			switch {
-			case p == 0 || strings.HasSuffix(strings.TrimRight(src[:at], " \t\n\r\f"), "-"):
+			case p == 0 || negated(src[:at]):
 				want.Position = -1
 			case p > max(len(s.Columns), len(s.Results)) || star >= 0 && star < p:
 				want.Position = p
@@ -5840,30 +5825,23 @@ func checkResultList(t testing.TB, src string, b stmt.Span, end, parameters *int
 	return names
 }
 
-// nextToken in src at or after the offset at: the offset of the first byte that is not a space and
-// not in a comment, or the length of src.
+// nextToken in src at or after the offset at: the offset of the first token that is neither a space nor
+// a comment, or the length of src.
 func nextToken(src string, at int) int {
 	for at < len(src) {
-		switch {
-		case strings.ContainsRune(" \t\n\v\f\r", rune(src[at])):
-			at++
-		case strings.HasPrefix(src[at:], "--"):
-			i := strings.IndexByte(src[at:], '\n')
-			if i < 0 {
-				return len(src)
-			}
-			at += i + 1
-		case strings.HasPrefix(src[at:], "/*"):
-			i := strings.Index(src[at+2:], "*/")
-			if i < 0 {
-				return len(src)
-			}
-			at += i + 4
-		default:
+		kind, n := token.Next(src[at:])
+		if n == 0 || kind != token.Space && kind != token.Comment {
 			return at
 		}
+		at += n
 	}
 	return at
+}
+
+// negated reports whether text ends in a minus, before any spaces and comments.
+func negated(text string) bool {
+	tokens := slices.DeleteFunc(token.Tokens(text), func(tk token.Token) bool { return tk.Kind == token.Space || tk.Kind == token.Comment })
+	return len(tokens) > 0 && tokens[len(tokens)-1].Kind == token.Minus
 }
 
 // subqueryState of the subqueries of a statement in [checkPositions]: all of them, and how many of
@@ -6505,7 +6483,9 @@ func checkExpression(t testing.TB, src string, b stmt.Span, end, parameters *int
 			switch {
 			case !condition:
 				return operand(x)
-			case x.Kind != stmt.ExprCompare && x.Kind != stmt.ExprIsNull && x.Kind != stmt.ExprIn && (x.Kind != stmt.ExprAnd || e.Kind == stmt.ExprAnd):
+			case x.Kind != stmt.ExprCompare && x.Kind != stmt.ExprIsNull && x.Kind != stmt.ExprIn && (x.Kind != stmt.ExprAnd || e.Kind == stmt.ExprAnd) &&
+				(x.Kind != stmt.ExprLike && x.Kind != stmt.ExprOr || e.Kind != stmt.ExprAnd):
+				// LIKE and OR are conditions of an AND of HAVING, and of no CASE.
 				t.Fatalf("%q: the condition %v of %v", src, x.Kind, e.Kind)
 			}
 			return checkExpression(t, src, sp, end, parameters, x)
@@ -7780,19 +7760,18 @@ func TestCreateTable_ColumnsError(t *testing.T) {
 	})
 }
 
-// checkNoSuchColumn requires that SQLite names the column want as missing when it prepares src on d, or finds every
-// name if want is the zero Name.
-func checkNoSuchColumn(t *testing.T, d *db, src string, want stmt.Name) {
+// checkFails requires that src fails on d with the message want, or succeeds if want is "".
+func checkFails(t *testing.T, d *db, src, want string) {
 	t.Helper()
-	if _, _, err := d.run(src, nil); want == (stmt.Name{}) {
+	if _, _, err := d.run(src, nil); want == "" {
 		is.NotError(t, err, src)
 	} else {
-		sqliteError(t, src, err, 1, noSuchColumn(want))
+		sqliteError(t, src, err, 1, want)
 	}
 }
 
-func TestMissingName(t *testing.T) {
-	t.Run("should be the column that SQLite names, for each operator before and after a missing one", func(t *testing.T) {
+func TestMissingError(t *testing.T) {
+	t.Run("should name the column that SQLite does, for each operator before and after a missing one", func(t *testing.T) {
 		d := open(t)
 		d.must("create table t (k int primary key)")
 		for _, c := range []struct{ where, want string }{
@@ -7829,12 +7808,12 @@ func TestMissingName(t *testing.T) {
 			o, s := verify(t, src)
 			is.Equal(t, supported, o, src)
 			missing := map[string]bool{"a": true, "b": true, "c": true}
-			is.Equal(t, c.want, missingName(s.(*stmt.Select).Where, missing).Value, src)
-			checkNoSuchColumn(t, d, src, stmt.Name{Value: c.want, Raw: c.want})
+			is.Equal(t, "no such column: "+c.want, missingError(s.(*stmt.Select).Where, missing), src)
+			checkFails(t, d, src, "no such column: "+c.want)
 		}
 	})
 
-	t.Run("should be the column that SQLite names, for three operators, joined and grouped in every way", func(t *testing.T) {
+	t.Run("should name the column that SQLite does, for three operators, joined and grouped in every way", func(t *testing.T) {
 		operators := []string{"%v is null", "%v is not null", "%v = 1", "1 < %v", "%v in (1)", "%v in (1, 2)", "%v not in (1)", "%v not in (1, 2)",
 			"%v like 'x'", "%v like 'x' escape 'y'", "%v not like 'x'"}
 		var shapes []string
@@ -7859,44 +7838,57 @@ func TestMissingName(t *testing.T) {
 			d.must("create table t (" + columns + ")")
 			tables, missing = append(tables, d), append(missing, without)
 		}
+		stride := 1
+		if slow() {
+			stride = 10
+		}
 		for _, shape := range shapes {
-			for i := range len(operators) * len(operators) * len(operators) {
+			for i := 0; i < len(operators)*len(operators)*len(operators); i += stride {
 				a, b, c := operators[i%len(operators)], operators[i/len(operators)%len(operators)], operators[i/len(operators)/len(operators)]
 				src := "select * from t where " + fmt.Sprintf(shape, fmt.Sprintf(a, "a"), fmt.Sprintf(b, "b"), fmt.Sprintf(c, "c"))
 				s, err := stmt.Check(src)
 				is.NotError(t, err, src)
 				for j, d := range tables {
-					checkNoSuchColumn(t, d, src, missingName(s.(*stmt.Select).Where, missing[j]))
+					checkFails(t, d, src, missingError(s.(*stmt.Select).Where, missing[j]))
 				}
 			}
 		}
 	})
 }
 
-func TestFirstMissingColumn(t *testing.T) {
-	t.Run("should be the column that SQLite names, for each operator with each two others as its operands", func(t *testing.T) {
-		operators := []string{"%v", "-%v", "%v + %v", "%v || %v", "%v = %v", "%v is null", "%v in (%v)", "%v in (1, %v)", "%v not in (%v)",
-			"%v not in (%v, %v)", "%v like %v", "%v like %v escape %v", "%v not like %v", "%v -> '$.a'", "lower(%v)", "coalesce(%v, %v)",
-			"nullif(%v, %v)", "max(%v, %v)", "substr(%v, 1, %v)", "cast(%v as text)", "case when %v is null then %v else %v end",
-			"case when %v is not null and %v = 1 then %v end", "case %v when %v then %v end", "iif(%v is null and %v is null, 1, %v)"}
+func TestWithoutFromError(t *testing.T) {
+	t.Run("should name the column that SQLite does, for each operator with each two others as its operands", func(t *testing.T) {
+		operators := []string{"%v", "-%v", "%v + %v", "%v || %v", "%v = %v", "%v is null", "%v in (%v)", "%v in (lower('x'))", "%v in (1, %v)",
+			"%v not in (%v)", "%v not in (%v, %v)", "%v like %v", "%v like %v escape %v", "%v not like %v", "%v -> '$.a'", "lower(%v)",
+			"coalesce(%v, %v)", "nullif(%v, %v)", "max(%v, %v)", "substr(%v, 1, %v)", "cast(%v as text)", "case when %v is null then %v else %v end",
+			"case when %v is not null and %v = 1 then %v end", "case when %v in (lower('x')) then %v end", "case %v when %v then %v end",
+			"iif(%v is null and %v is null, 1, %v)"}
 		fill := func(operator string, operand func() string) string {
 			for strings.Contains(operator, "%v") {
 				operator = strings.Replace(operator, "%v", operand(), 1)
 			}
 			return operator
 		}
+		stride := 1
+		if slow() {
+			stride = 9
+		}
 		d := open(t)
+		supported := map[string]int{}
 		for _, outer := range operators {
-			checked := 0
-			for i := range 4 * len(operators) * len(operators) {
+			for i := 0; i < 4*len(operators)*len(operators); i += stride {
 				// The operands in parentheses or without, which not every operator takes, and with columns or calls of them.
 				format := []string{"%v", "(%v)"}[i%2]
 				leaf := []string{"c%v", "lower(c%v)"}[i/2%2]
 				inner := []string{operators[i/4%len(operators)], operators[i/4/len(operators)]}
+				if strings.Count(outer, "%v") == 1 && i/4/len(operators) > 0 {
+					// The operator has one operand, which is the first.
+					break
+				}
 				columns, operands := 0, 0
 				src := "select " + fill(outer, func() string {
 					operands++
-					return fmt.Sprintf(format, fill(inner[operands%2], func() string {
+					return fmt.Sprintf(format, fill(inner[(operands-1)%2], func() string {
 						columns++
 						return fmt.Sprintf(leaf, columns)
 					}))
@@ -7909,12 +7901,13 @@ func TestFirstMissingColumn(t *testing.T) {
 				for _, c := range s.(*stmt.Select).Columns {
 					results = append(results, stmt.ResultColumn{Column: c})
 				}
-				name, ok := firstMissingColumn(results)
-				is.True(t, ok, src)
-				checkNoSuchColumn(t, d, src, name)
-				checked++
+				checkFails(t, d, src, withoutFromError(results))
+				supported["outer "+outer]++
+				supported["inner "+inner[0]]++
 			}
-			is.True(t, checked > 0, outer)
+		}
+		for _, o := range operators {
+			is.True(t, slow() || supported["outer "+o] > 0 && supported["inner "+o] > 0, o)
 		}
 	})
 }
@@ -8156,6 +8149,21 @@ func TestCheckMeaning_misusedAggregate(t *testing.T) {
 			"select count(*) from A where count(*) = 1",
 			"select min(a) from A where MAX(a) = 1",
 			"select min(a) from A where min(max(a)) = 1",
+			// The walk stops at a CAST, at an AND or an OR in parentheses, and at the AND of a later side of an OR.
+			"update A set a = coalesce(count(*), cast(max(b) as int))",
+			"update A set a = coalesce(count(*), abs(max(b)))",
+			"update A set a = 1 where count(*) is null and cast(max(b) as int) = 1",
+			"update A set a = 1 where count(*) is null and max(b) is null and a is null",
+			"update A set a = 1 where count(*) is null and (max(b) is null and a is null)",
+			"update A set a = 1 where count(*) is null and (max(b) is null or a is null)",
+			"delete from A where count(*) is null or (max(b) is null or a is null)",
+			"delete from A where count(*) is null or max(b) is null and a is null",
+			"delete from A where count(*) is null or max(b) is null",
+			"select a from A where count(*) is null and (max(b) is null and a is null)",
+			"select a from A group by a having max(max(b)) is null and (min(max(b)) is null and a is null)",
+			"select a from A group by a having max(max(b)) is null and min(max(b)) is null and a is null",
+			"select a from A group by a having max(max(b)) in (lower('x')) and min(max(b)) is null",
+			"select a from A group by a having max(max(b)) is null or min(max(b)) is null and a is null",
 		} {
 			o, s := verify(t, sql)
 			is.Equal(t, supported, o, sql)

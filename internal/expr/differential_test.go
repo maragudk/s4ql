@@ -133,7 +133,7 @@ func null() *s4qlpb.Value {
 }
 
 // errNoExpression is the error of [parse] for a statement that is not an assignment of an
-// expression alone.
+// expression alone, without an aggregate, which an update does not take.
 var errNoExpression = errors.New("not an update of one assignment of an expression")
 
 // parse the text of an expression: its tree, as [stmt.Check] reads it as the value of the
@@ -145,7 +145,7 @@ func parse(src string) (stmt.Expression, string, error) {
 		return stmt.Expression{}, "", err
 	}
 	u, ok := s.(*stmt.Update)
-	if !ok || len(u.Set) != 1 || u.Where != nil || u.Returning.Present() || u.Subqueries != nil || u.Table.Value != "t" ||
+	if !ok || len(u.Set) != 1 || u.Set[0].Value.Expression.HasAggregate() || u.Where != nil || u.Returning.Present() || u.Subqueries != nil || u.Table.Value != "t" ||
 		u.Set[0].Column.Value != "k" || !u.Set[0].Value.Expression.Present() {
 		return stmt.Expression{}, "", errNoExpression
 	}
@@ -1229,7 +1229,8 @@ func TestDifferential(t *testing.T) {
 // to 4,000 bytes, and the time of the statement, a Julian day number times 86,400,000, which is at
 // itself from -999 to 10 milliseconds after the last instant that SQLite takes, and otherwise an
 // instant that it takes. A text that is not an expression over [schema] alone is no case, and
-// neither is a value longer than the limit, nor a text with more than eight calls of hex. A text that
+// neither is a value longer than the limit, nor a text with more than eight calls of hex. A parameter
+// with a number or a name is checked as a plain ?. A text that
 // names randomblob has a limit of 4,000 bytes where it would have the default. The seeds
 // are cases of [generator], but its deep trees, and the inputs in testdata/fuzz/FuzzExpr.
 func FuzzExpr(f *testing.F) {
@@ -1278,6 +1279,7 @@ func FuzzExpr(f *testing.F) {
 	f.Add("randomblob(a * 2)", encode([]*s4qlpb.Value{integer(math.MaxInt64 / 2)}), []byte(nil), uint16(0), int64(0))
 	f.Add("randomblob(c + 1)", []byte(nil), []byte(nil), uint16(0), int64(0))
 	f.Fuzz(func(t *testing.T, src string, row, args []byte, limit uint16, at int64) {
+		src = plainParameters(src)
 		const last = 464269060799999
 		c := exprCase{src: src, row: make([]*s4qlpb.Value, len(schema)), args: decode(args), at: at}
 		if at < -999 || at > last+10 {
@@ -1314,6 +1316,20 @@ func FuzzExpr(f *testing.F) {
 			t.Error(failure)
 		}
 	})
+}
+
+// plainParameters gives the text src with a plain ? for each parameter with a number or a name, whose numbers
+// would be those of the parameters that [oracle.value] binds the row to.
+func plainParameters(src string) string {
+	var b strings.Builder
+	for _, tk := range token.Tokens(src) {
+		if tk.Kind == token.Variable {
+			b.WriteString("?")
+			continue
+		}
+		b.WriteString(tk.Text(src))
+	}
+	return b.String()
 }
 
 // encode the values vs for [FuzzExpr]: for each, a byte of its kind, and eight bytes of an integer
