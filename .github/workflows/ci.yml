@@ -181,9 +181,10 @@ jobs:
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
 
-  # The tests of the storage core and of the engine under the race detector. Each shard runs go test
-  # twice, for its share of the planted bugs and for its share of the other tests, so the jobs allow for
-  # two 20-minute timeouts.
+  # The tests of the storage core and of the engine under the race detector. Each shard runs go
+  # test once for each group of tests whose subtests the shards share out, and once for its share of the
+  # other tests: see jobs in internal/testshard/shardtest. A shard takes far less than the sum of the
+  # timeouts of these, for which its job does not allow.
   test-core:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -220,7 +221,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7]
 
     steps:
       - uses: actions/checkout@v7
@@ -336,7 +337,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
 
     steps:
       - uses: actions/checkout@v7
@@ -433,7 +434,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v7
@@ -526,8 +527,7 @@ jobs:
         if: ${{ !cancelled() }}
 
   # The tests of the driver check, of the storage core, and of the engine under the address sanitizer. As
-  # above, each shard runs go test twice, and one of asan-engine three times, once for its share of the seeds
-  # of three fuzz tests.
+  # above, each shard runs go test several times.
   asan-drivercheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -536,7 +536,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
 
     steps:
       - uses: actions/checkout@v7
@@ -588,11 +588,11 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
 
     steps:
       - uses: actions/checkout@v7
@@ -754,7 +754,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7]
 
     steps:
       - uses: actions/checkout@v7

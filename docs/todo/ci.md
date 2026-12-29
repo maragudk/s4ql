@@ -15,7 +15,6 @@
 - **Fixed: `TestDifferential_defaults.tsv` was out of date.** The first run found it. Sixteen of its lines differed from what the test reaches, on the runner and on the Mac Mini alike, most of them a half or a third of it. The other files were exact on both.
 - **Open: the files of counts of `internal/expr` are not recounted.** What `strftime` does there depends on SQLite's allocator, so the counts differ between machines.
 - **Open: CI could recount too.** Its job `sql-engine` runs the same tests at the same size, so a recount there would find an old file on each pull request and spare `Premerge` about 20 runner-minutes.
-- **Open: the size of a share does not know how slow its bugs are.** The bugs of `json`, `conditional`, and `returningexprs` take about twice the average. A weight by profile would even out the shards of the night and of `all`.
 - **Open: two runs of `Premerge` on one head, one with `pr` and one with `ref`, do not cancel each other.** The later one has the status. Only if one sets its result in the same second as the other starts can the wrong one stay.
 
 ## The planted bugs of a night share the clean runs of the control, 2026-12-28

@@ -964,14 +964,15 @@ var (
 
 // TestSimulation runs each workload in a parallel subtest, every seed twice. The hash of all its
 // traces that each subtest logs is the same with -parallel 1. With the flag -replay, it replays
-// that one seed instead: see [replaySeed].
+// that one seed instead: see [replaySeed]. With S4QL_TEST_SHARD, it runs only the workloads of that shard: see
+// [testshard].
 func TestSimulation(t *testing.T) {
 	t.Parallel()
 	if *replay != "" {
 		replaySeed(t)
 		return
 	}
-	for _, test := range []struct {
+	tests := []struct {
 		name     string
 		workload workload
 		// replay is the name of the workload for the flag -workload.
@@ -988,7 +989,20 @@ func TestSimulation(t *testing.T) {
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 40, reaches: diskReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while a disk that fails stops their instance", workload: diskIdleWorkload, replay: "disk-idle", seeds: 40, reaches: diskIdleReaches},
-	} {
+	}
+	var names, subtests []string
+	for _, test := range tests {
+		names, subtests = append(names, test.name), append(subtests, testshard.Name(t.Name(), test.name))
+	}
+	costs, ok := testshard.CheckCosts(t, costsText, names, "race", "asan", "browser")
+	if !ok {
+		return
+	}
+	holds := testshard.Get(t).HoldsByCost(costs, testshard.Kind(), subtests)
+	for i, test := range tests {
+		if !holds[i] {
+			continue
+		}
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			n := seeds(t, test.seeds)

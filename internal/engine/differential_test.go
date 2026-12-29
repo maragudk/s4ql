@@ -6035,9 +6035,12 @@ func profileShare(shard testshard.Shard, costs testshard.Costs, test string) []*
 		names[i] = testshard.Name(test, p.Name)
 	}
 	var share []*stmttest.Profile
-	// The costs are those of the full run without the race detector and the sanitizer. With other numbers of
-	// sequences or seeds, they are an estimate.
-	for i, holds := range shard.HoldsByCost(costs, "plain", names) {
+	// With other numbers of sequences or seeds than those of CI, the costs are an estimate.
+	kind := testshard.Kind()
+	if kind == "night" {
+		kind = "plain"
+	}
+	for i, holds := range shard.HoldsByCost(costs, kind, names) {
 		if holds {
 			share = append(share, stmttest.Profiles[i])
 		}
@@ -6050,7 +6053,7 @@ func profileShare(shard testshard.Shard, costs testshard.Costs, test string) []*
 func profileCosts(t *testing.T) (testshard.Costs, bool) {
 	t.Helper()
 	names := strings.Split(profileNames(stmttest.Profiles), ", ")
-	return testshard.CheckCosts(t, costsText, names, "plain")
+	return testshard.CheckCosts(t, costsText, names, "race", "asan", "plain")
 }
 
 // profileNames gives the names of the profiles, in order, joined by a comma.

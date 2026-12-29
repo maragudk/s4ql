@@ -63,7 +63,7 @@ func TestJobs(t *testing.T) {
 							continue
 						}
 						ran[name]++
-						is.Equal(t, slices.Contains(whole, name), !slices.Contains(slices.Concat(j.split, j.seeded), name))
+						is.Equal(t, slices.Contains(whole, name), !slices.Contains(slices.Concat(j.shared(), j.seeded), name))
 						want := shard.String()
 						if slices.Contains(whole, name) {
 							want = ""
@@ -77,7 +77,7 @@ func TestJobs(t *testing.T) {
 				switch {
 				case slices.Contains(j.skip, name):
 					want = 0
-				case slices.Contains(j.split, name), slices.Contains(j.seeded, name):
+				case slices.Contains(j.shared(), name), slices.Contains(j.seeded, name):
 					want = j.shards
 				}
 				is.Equal(t, want, ran[name], name)
@@ -92,7 +92,7 @@ func TestJob_parts(t *testing.T) {
 		for i := 1; i <= 2; i++ {
 			shard, err := testshard.Parse(fmt.Sprintf("%v/2", i))
 			is.NotError(t, err)
-			_, whole, err := (job{split: []string{"TestA"}, kind: "race"}).parts(shard, []string{"TestB", "TestA", "TestB"}, testshard.Costs{})
+			_, whole, err := (job{split: [][]string{{"TestA"}}, kind: "race"}).parts(shard, []string{"TestB", "TestA", "TestB"}, testshard.Costs{})
 			is.NotError(t, err)
 			n += len(whole)
 		}
@@ -100,8 +100,8 @@ func TestJob_parts(t *testing.T) {
 	})
 
 	for name, j := range map[string]job{
-		"that the package does not have": {split: []string{"TestGone"}},
-		"that the job names twice":       {split: []string{"TestA"}, skip: []string{"TestA"}},
+		"that the package does not have": {split: [][]string{{"TestGone"}}},
+		"that the job names twice":       {split: [][]string{{"TestA"}}, skip: []string{"TestA"}},
 	} {
 		t.Run("should refuse a test "+name, func(t *testing.T) {
 			_, _, err := j.parts(testshard.Shard{}, []string{"TestA", "TestB"}, testshard.Costs{})

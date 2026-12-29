@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"maps"
 	"os"
 	"os/exec"
@@ -17,9 +18,9 @@ import (
 	"maragu.dev/s4ql/internal/testshard"
 )
 
-// job of CI that runs the tests of one package in shards. A shard runs go test twice: once for the
+// job of CI that runs the tests of one package in shards. A shard runs go test once for each group of
 // tests that every shard runs a share of, and once for its share of the other tests, each of them
-// whole. Its limit holds for each of the two.
+// whole. Its limit holds for each of these.
 type job struct {
 	name string
 	// shards is the size of the matrix of the job in the workflow, which must run every one of them.
@@ -30,8 +31,9 @@ type job struct {
 	// kind of the run, of [testshard.Kinds].
 	kind string
 	// split are the tests that share their subtests out by cost, with [testshard.Shard.HoldsByCost],
-	// and run them in parallel.
-	split []string
+	// and run them in parallel, in groups of which each is a go test of its own. The planted bugs are
+	// a group alone, since one of them takes long and must not add to the others.
+	split [][]string
 	// seeded are the fuzz tests that share their seeds out by index, and run them one after another.
 	// Where they are not given, they run whole, as every other test.
 	seeded []string
@@ -54,17 +56,23 @@ const (
 	driver = "internal/sqlite/crosscheck"
 )
 
+// generated are the tests of the engine that share their profiles out, and seeded its fuzz tests of many seeds.
+var (
+	generated = []string{"TestConn_differential", "TestDifferential", "TestSimulation"}
+	seeded    = []string{"FuzzTypes", "FuzzTypes_core", "FuzzSQL_core"}
+)
+
 // jobs in shards, by their name in the workflow CI. TestJobs fails when the longest go test of one
 // would take more than half of its limit on a slow runner: add a shard here and to the matrix then.
 var jobs = []job{
-	{name: "test-core", shards: 2, pkg: core, kind: "race", split: []string{bugs}, flags: race, limit: 20 * time.Minute},
-	{name: "test-engine", shards: 6, pkg: engine, kind: "race", split: []string{bugs}, flags: race, limit: 20 * time.Minute},
-	{name: "sql-engine", shards: 4, pkg: engine, kind: "plain", split: []string{"TestConn_differential", "TestDifferential", "TestSimulation"}, skip: []string{bugs}, flags: []string{"-count", "1", "-shuffle", "on"}, limit: 20 * time.Minute},
-	{name: "crosscheck-drivercheck", shards: 5, module: driver, pkg: "./drivercheck", kind: "race", split: []string{"TestGenerated"}, flags: race, limit: 20 * time.Minute},
-	{name: "asan-drivercheck", shards: 5, module: driver, pkg: "./drivercheck", kind: "asan", split: []string{"TestGenerated"}, flags: asan, limit: 20 * time.Minute},
-	{name: "asan-core", shards: 2, pkg: core, kind: "asan", split: []string{bugs}, flags: asan, limit: 15 * time.Minute},
-	{name: "asan-engine", shards: 12, pkg: engine, kind: "asan", split: []string{bugs}, seeded: []string{"FuzzTypes", "FuzzTypes_core", "FuzzSQL_core"}, flags: asan, limit: 20 * time.Minute},
-	{name: "browser-test", shards: 8, pkg: core, kind: "browser", split: []string{bugs}, flags: []string{"-tags", "s4ql_browser", "-shuffle", "on"}, limit: 8 * time.Minute, browser: true},
+	{name: "test-core", shards: 2, pkg: core, kind: "race", split: [][]string{{bugs}, {"TestSimulation"}}, flags: race, limit: 20 * time.Minute},
+	{name: "test-engine", shards: 7, pkg: engine, kind: "race", split: [][]string{{bugs}, generated}, seeded: seeded, flags: race, limit: 20 * time.Minute},
+	{name: "sql-engine", shards: 5, pkg: engine, kind: "plain", split: [][]string{generated}, skip: []string{bugs}, flags: []string{"-count", "1", "-shuffle", "on"}, limit: 20 * time.Minute},
+	{name: "crosscheck-drivercheck", shards: 4, module: driver, pkg: "./drivercheck", kind: "race", split: [][]string{{"TestGenerated"}}, flags: race, limit: 20 * time.Minute},
+	{name: "asan-drivercheck", shards: 6, module: driver, pkg: "./drivercheck", kind: "asan", split: [][]string{{"TestGenerated"}}, flags: asan, limit: 20 * time.Minute},
+	{name: "asan-core", shards: 2, pkg: core, kind: "asan", split: [][]string{{bugs}, {"TestSimulation"}}, flags: asan, limit: 15 * time.Minute},
+	{name: "asan-engine", shards: 13, pkg: engine, kind: "asan", split: [][]string{{bugs}, generated}, seeded: seeded, flags: asan, limit: 20 * time.Minute},
+	{name: "browser-test", shards: 7, pkg: core, kind: "browser", split: [][]string{{bugs}, {"TestSimulation"}}, flags: []string{"-tags", "s4ql_browser", "-shuffle", "on"}, limit: 8 * time.Minute, browser: true},
 }
 
 var (
@@ -85,7 +93,7 @@ type part struct {
 func (j job) parts(shard testshard.Shard, names []string, costs testshard.Costs) (parts []part, whole []string, err error) {
 	// A package and its external tests may both have a test of a name, and -run runs both.
 	names = slices.Compact(slices.Sorted(slices.Values(names)))
-	named := slices.Concat(j.split, j.seeded, j.skip)
+	named := slices.Concat(j.shared(), j.seeded, j.skip)
 	for i, name := range named {
 		if !slices.Contains(names, name) {
 			return nil, nil, fmt.Errorf("the package %v of the job %v has no test %v", j.pkg, j.name, name)
@@ -94,7 +102,7 @@ func (j job) parts(shard testshard.Shard, names []string, costs testshard.Costs)
 			return nil, nil, fmt.Errorf("the job %v names the test %v twice", j.name, name)
 		}
 	}
-	for _, tests := range [][]string{j.split, j.seeded} {
+	for _, tests := range append(slices.Clone(j.split), j.seeded) {
 		if len(tests) > 0 {
 			parts = append(parts, part{what: "a share of " + strings.Join(tests, ", "), run: pattern(tests), shard: shard.String()})
 		}
@@ -109,6 +117,22 @@ func (j job) parts(shard testshard.Shard, names []string, costs testshard.Costs)
 		parts = append(parts, part{what: fmt.Sprintf("%v whole tests", len(whole)), run: pattern(whole)})
 	}
 	return parts, whole, nil
+}
+
+// shared are the names of the tests that every shard runs a share of the subtests of.
+func (j job) shared() []string { return slices.Concat(j.split...) }
+
+// sharedByGroup gives them with the index of their group in split.
+func (j job) sharedByGroup() iter.Seq2[int, string] {
+	return func(yield func(int, string) bool) {
+		for g, names := range j.split {
+			for _, name := range names {
+				if !yield(g, name) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // pattern of -run that matches the names of the tests and no other.
@@ -126,8 +150,9 @@ func (j job) estimate(names []string, costs testshard.Costs) (longest, slow time
 		if err != nil {
 			return 0, 0, err
 		}
-		shared := 0.0
-		for _, name := range j.split {
+		// The names of a group run one after another in one go test.
+		groups := make([]float64, len(j.split))
+		for g, name := range j.sharedByGroup() {
 			var subtests []string
 			for other := range costs {
 				if strings.HasPrefix(other, name+"/") {
@@ -139,13 +164,14 @@ func (j job) estimate(names []string, costs testshard.Costs) (longest, slow time
 			for k, holds := range shard.HoldsByCost(costs, j.kind, subtests) {
 				if holds {
 					sum += seconds[k]
-					// A planted bug runs its seeds one after another, and a profile its sequences in parallel.
-					if name == bugs {
+					// A planted bug and a workload of the core run their seeds one after another, and a profile its
+					// sequences in parallel.
+					if name == bugs || j.pkg == core {
 						one = max(one, seconds[k])
 					}
 				}
 			}
-			shared += max(sum/j.cores(), one)
+			groups[g] += max(sum/j.cores(), one)
 		}
 		seeded := 0.0
 		for _, seconds := range costs.Of(j.kind, j.seeded) {
@@ -159,14 +185,20 @@ func (j job) estimate(names []string, costs testshard.Costs) (longest, slow time
 		for _, seconds := range costs.Of(j.kind, own) {
 			whole += seconds
 		}
-		most = max(most, shared, seeded, whole)
+		most = max(most, slices.Max(groups), seeded, whole)
 	}
-	return time.Duration(most * float64(time.Second)), time.Duration(most * slowRunner * float64(time.Second)), nil
+	return time.Duration(most * float64(time.Second)), time.Duration(most * j.slowRunner() * float64(time.Second)), nil
 }
 
 // slowRunner is how much longer a go test takes on a slow runner of GitHub than the mean of what was
-// read, which the costs hold.
-const slowRunner = 1.4
+// read, which the costs hold. The most that a go test of three runs took was 1.44 times that, and 1.19
+// times in the browser, which works on one core of the runner.
+func (j job) slowRunner() float64 {
+	if j.browser {
+		return 1.3
+	}
+	return 1.45
+}
 
 // declared gives the names of the tests in the test files of the package of the job, without a build.
 func (j job) declared(root string) ([]string, error) {
@@ -320,7 +352,7 @@ func (j job) test(p part, path string, w io.Writer) error {
 		return fmt.Errorf("go test of %v ran no test", p.what)
 	}
 	_, _ = fmt.Fprintf(w, "%v%v, %v\n", timesOf, path, j.kind)
-	for _, t := range r.times.long(j.split, wholes(r.elapsed, j.cores())) {
+	for _, t := range r.times.long(j.shared(), wholes(r.elapsed, j.cores())) {
 		_, _ = fmt.Fprintf(w, "--- PASS: %v (%.2fs)\n", t.name, t.seconds)
 	}
 	if took := time.Duration(r.seconds * float64(time.Second)); took > j.limit/2 {
