@@ -252,6 +252,8 @@
 38	12	reached: literal real -0.0
 289	96	reached: literal text
 75	25	reached: long value
+82	27	reached: order: open: SELECT of more than one row without ORDER BY
+15	5	reached: order: random: ok
 1517	505	reached: path backward
 2516	838	reached: path forward
 483	161	reached: path of an index of a descending column

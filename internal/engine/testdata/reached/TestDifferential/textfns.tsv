@@ -249,6 +249,9 @@
 2062	687	reached: listed: rows
 422	140	reached: literal integer
 208	69	reached: literal null
+124	41	reached: order: open: SELECT of more than one row without ORDER BY
+7	2	reached: order: open: SELECT with an ORDER BY that can tie
+31	10	reached: order: random: ok
 201	67	reached: path backward
 402	134	reached: path forward
 603	201	reached: path of every row

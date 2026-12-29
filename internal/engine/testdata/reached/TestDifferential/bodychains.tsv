@@ -51,6 +51,9 @@
 623	207	reached: delete without WHERE ok, no row found
 809	269	reached: delete without WHERE ok, rows changed
 143	47	reached: exact write errors: an update or a delete judged by the rules of order
+38	12	reached: order: open: SELECT of more than one row without ORDER BY
+29	9	reached: order: open: SELECT with an ORDER BY that can tie
+18	6	reached: order: random: ok
 1371	457	reached: path backward
 2706	902	reached: path forward
 242	80	reached: path of an index with 0 pinned

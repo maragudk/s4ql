@@ -13,6 +13,7 @@
 # same counts. A QueryRow of a select with arithmetic and without ORDER BY still reads up to its
 # first row in a direction that s4ql draws, and may fail or not by it, so the counts stay floors.
 # Each kind of statement by its outcome, and each call, with arguments and without.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 1	createtable ok
 1	createtable already exists
 1	createtable no rows
@@ -881,21 +882,11 @@
 101	reached: groups: aggregate ascending
 92	reached: groups: aggregate descending
 150	reached: groups: aggregate order without LIMIT
-24	reached: groups: aggregate tie backward
-29	reached: groups: aggregate tie forward
-8	reached: groups: ascending index backward
-10	reached: groups: ascending index forward
-14	reached: groups: composite index backward
-11	reached: groups: composite index forward
-7	reached: groups: descending index backward
-7	reached: groups: descending index forward
 14	reached: groups: error in first group
 64	reached: groups: expression HAVING
 76	reached: groups: expression beside column
 130	reached: groups: expression ordered by aggregate
-13	reached: groups: expression partial order
 85	reached: groups: expression total order
-54	reached: groups: expression unordered
 37	reached: groups: key IN
 39	reached: groups: key NULL test
 219	reached: groups: key arithmetic
@@ -910,15 +901,10 @@
 79	reached: groups: order by aggregate alias
 31	reached: groups: order by expression alias
 56	reached: groups: order by expression key
-29	reached: groups: partial ORDER BY
-15	reached: groups: partial ORDER BY sort backward
 56	reached: groups: result alias
 82	reached: groups: several expressions
 184	reached: groups: several results
 191	reached: groups: shared NULL key
-21	reached: groups: sort backward
-16	reached: groups: sort forward
-51	reached: groups: sort inside a group
 28	reached: groups: text keys differing only in case
 
 # Joins of two tables, of the profile joins: a third of what it reaches.
@@ -956,10 +942,6 @@
 76	reached: joins: lookup by a constant
 8	reached: joins: lookup by two columns
 8	reached: joins: lookup with a bound from the outer row
-26	reached: joins: loops backward and backward
-30	reached: joins: loops backward and forward
-32	reached: joins: loops forward and backward
-30	reached: joins: loops forward and forward
 15	reached: joins: refused by the rules: LIMIT
 80	reached: joins: refused by the rules: join without a lookup
 102	reached: joins: refused by the rules: left join without a lookup
@@ -976,8 +958,6 @@
 198	reached: distinct: DISTINCT over a table: duplicates dropped
 21	reached: distinct: DISTINCT that fails: s4ql: division by zero
 14	reached: distinct: LIMIT 0
-11	reached: distinct: delivered backward
-12	reached: distinct: delivered forward
 66	reached: distinct: delivered order
 10	reached: distinct: delivered order with LIMIT
 115	reached: distinct: duplicate apart from its first row
@@ -1068,8 +1048,6 @@
 495	reached: or: or in a select of one table
 43	reached: or: or in delivered order
 148	reached: or: or over both tables
-44	reached: or: or read backward
-42	reached: or: or read forward
 24	reached: or: or with a LIMIT that ends it
 163	reached: or: row that a later side alone lets through
 26	reached: or: row that no side lets through, in ON of a left join
@@ -1224,8 +1202,6 @@
 82	reached: like: like in a select of an inner join
 496	reached: like: like in a select of one table
 36	reached: like: like in delivered order
-34	reached: like: like read backward
-35	reached: like: like read forward
 35	reached: like: like with a LIMIT that ends it
 294	reached: like: not like
 428	reached: like: pattern as a literal: text
@@ -1368,3 +1344,7 @@
 80	reached: adding: sum of a REAL without ORDER BY in the call
 64	reached: adding: total of a REAL under an ORDER BY in the call that can tie
 14	reached: adding: total of a REAL without ORDER BY in the call
+54	reached: or: or in sorted order
+1300	reached: order: open: SELECT of more than one row without ORDER BY
+700	reached: order: open: SELECT with an ORDER BY that can tie
+470	reached: order: random: ok

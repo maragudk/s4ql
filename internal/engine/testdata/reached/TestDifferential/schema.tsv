@@ -36,6 +36,9 @@
 103	34	reached: drop index ok
 89	29	reached: drop table if exists did its work
 4	1	reached: drop table if exists did nothing: no table of the name exists
+151	50	reached: order: open: SELECT of more than one row without ORDER BY
+7	2	reached: order: open: SELECT with an ORDER BY that can tie
+37	12	reached: order: random: ok
 126	42	reached: replay of indexes into an empty cache
 123	41	reached: restart with indexes in the cache
 120	40	reached: rows: do nothing: ok

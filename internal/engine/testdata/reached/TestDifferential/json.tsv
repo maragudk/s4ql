@@ -200,6 +200,9 @@
 494	164	reached: listed: a select without FROM
 396	132	reached: listed: no row
 1572	524	reached: listed: rows
+167	55	reached: order: open: SELECT of more than one row without ORDER BY
+11	3	reached: order: open: SELECT with an ORDER BY that can tie
+35	11	reached: order: random: ok
 52	17	reached: path backward
 87	29	reached: path forward
 10	3	reached: path of an index of a descending column

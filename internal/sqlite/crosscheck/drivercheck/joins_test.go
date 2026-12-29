@@ -896,7 +896,14 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 			}
 		}
 		if r.failed != before || !slices.Contains(rules, r.err) {
-			return fmt.Sprintf("the rules refuse it with one of %q", rules)
+			failure := fmt.Sprintf("the rules refuse it with one of %q", rules)
+			if !isSelect || p.crosses != stmttest.RowOrder {
+				return failure
+			}
+			// The rules know less of the forms of the profile of the order of rows than their models.
+			if model := p.modelRefuses(src, c, sel, args, raw, r, o); model != "" {
+				return fmt.Sprintf("%v, and %v", failure, model)
+			}
 		}
 		p.y.excused(excusedListedRefusal)
 		return count("refused")
@@ -1137,7 +1144,27 @@ func (p *pair) trial(o runner, text string, args []any) string {
 // sideOf gives the table of the name n on o, for a model of joins.
 func (p *pair) sideOf(n stmt.Name, o runner) stmttest.JoinTable {
 	columns, indexes := p.tableOf(n.Value, o)
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o), Reals: p.forward || p.uniqueOrders}
+	if !p.asIntegers {
+		return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o), Reals: p.forward || p.uniqueOrders}
+	}
+	var signed []int
+	columns = slices.Clone(columns)
+	for i, c := range columns {
+		if c.Type == "REAL" {
+			signed, columns[i].Type = append(signed, i), "INTEGER"
+		}
+	}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Signed: signed, Others: func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }}
+}
+
+// modelRefuses judges the refusal r of the select s by the model of its form, as [pair.joinOutcome] does, and gives what is wrong with it,
+// or "". The models hold no REAL column, and their refusals of a form follow the names and the keys, so one of integers stands for it.
+func (p *pair) modelRefuses(src string, c call, s *stmt.Select, args, raw []any, r outcome, o runner) string {
+	p.tb.Helper()
+	y, join := p.y, p.join
+	p.y, p.join, p.asIntegers = nil, stmttest.Call{}, true
+	defer func() { p.y, p.join, p.asIntegers = y, join, false }()
+	return p.joinOutcome(src, c, s, args, raw, r, o)
 }
 
 // unorderedOutcome judges the run r of a SELECT DISTINCT or a select over a body that no profile wrote for

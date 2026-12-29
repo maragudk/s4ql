@@ -53,6 +53,8 @@
 121	40	reached: insertorder: body with a row_number: rows
 259	86	reached: insertorder: read: ran
 836	278	reached: insertorder: read: rows
+18	6	reached: order: open: SELECT of more than one row without ORDER BY
+4	1	reached: order: random: ok
 2014	671	reached: path backward
 3676	1225	reached: path forward
 18	6	reached: path of an index of a descending column

@@ -88,6 +88,8 @@
 56	18	reached: foreign keys: update of no column of a key that changes no row
 22	7	reached: foreign keys: update of no column of a key that changes rows
 202	67	reached: listed: rows
+11	3	reached: order: open: SELECT of more than one row without ORDER BY
+23	7	reached: order: open: SELECT with an ORDER BY that can tie
 659	219	reached: path backward
 1339	446	reached: path forward
 336	112	reached: path of an index of a descending column

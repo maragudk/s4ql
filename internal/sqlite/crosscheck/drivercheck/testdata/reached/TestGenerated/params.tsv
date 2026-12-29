@@ -45,7 +45,7 @@
 1	-	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 3	1	reached: NULL argument into a column that takes NULL ok
 3	1	reached: NULL argument into the key NOT NULL constraint failed
-313	104	reached: ORDER BY that gives two rows or more
+317	105	reached: ORDER BY that gives two rows or more
 2	-	reached: SET with argument nil ok, no row found
 100	33	reached: WHERE that gives every row of a table with rows
 71	23	reached: WHERE that gives no row of a table with rows
@@ -135,9 +135,7 @@
 43	14	reached: like: like in WHERE
 4	1	reached: like: like in a select of an inner join
 37	12	reached: like: like in a select of one table
-5	1	reached: like: like in delivered order
-2	-	reached: like: like read backward
-1	-	reached: like: like read forward
+8	2	reached: like: like in delivered order
 1	-	reached: like: like with a LIMIT that ends it
 43	14	reached: like: pattern that is computed
 3	1	reached: like: refused by the rules: join without a lookup
@@ -166,9 +164,7 @@
 51	17	reached: or: or in WHERE
 7	2	reached: or: or in a select of an inner join
 44	14	reached: or: or in a select of one table
-8	2	reached: or: or in delivered order
-1	-	reached: or: or read backward
-1	-	reached: or: or read forward
+10	3	reached: or: or in delivered order
 1	-	reached: or: or with a LIMIT that ends it
 14	4	reached: or: row that a later side alone lets through
 33	11	reached: or: row that no side lets through, in WHERE

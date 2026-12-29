@@ -16,7 +16,7 @@
 268	89	call query row
 190	63	call query row with arguments
 322	107	call query with arguments
-2205	735	compared with SQLite
+2211	737	compared with SQLite
 60	20	createindex already exists
 8	2	createindex attempt to write a readonly database
 5	1	createindex no such column
@@ -33,7 +33,7 @@
 20	6	droptable no such table
 14	4	droptable ok
 250	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-25	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
+19	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 10	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 3	=	excused: a select, an update, a delete, a create index, an upsert, or an insert with RETURNING with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked against the pinned build's error
 17	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
@@ -55,12 +55,12 @@
 101	33	insert with a parameter no such table
 188	62	insert with a parameter ok
 3	1	reached: != on another column ok
-9	3	reached: != on the key ok
+11	3	reached: != on the key ok
 12	4	reached: < on another column ok
 18	6	reached: < on the key ok
 21	7	reached: <= on another column ok
-18	6	reached: <= on the key ok
-111	37	reached: = on another column ok
+20	6	reached: <= on the key ok
+114	38	reached: = on another column ok
 133	44	reached: = on the key ok
 8	2	reached: > on another column ok
 22	7	reached: > on the key ok
@@ -76,7 +76,7 @@
 1	-	reached: LIMIT with an argument that is a blob not supported
 2	-	reached: LIMIT with an argument that is a real not supported
 2	-	reached: LIMIT with an argument that is text not supported
-11	3	reached: LIMIT without ORDER BY not supported
+5	1	reached: LIMIT without ORDER BY not supported
 1	-	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
 5	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 13	4	reached: NULL argument into a column that takes NULL ok
@@ -96,7 +96,7 @@
 29	9	reached: SET with a value of another type a value of another type
 8	2	reached: SET with argument nil ok, no row found
 2	-	reached: SET with literal null ok, rows changed
-4	1	reached: WHERE that gives every row of a table with rows
+6	2	reached: WHERE that gives every row of a table with rows
 68	22	reached: WHERE that gives no row of a table with rows
 21	7	reached: WHERE that gives some rows of a table
 73	24	reached: WHERE that tests a column more than once ok
@@ -122,7 +122,7 @@
 198	66	reached: argument int64
 6	2	reached: argument nil
 123	41	reached: argument string
-245	81	reached: comparison with a subquery ok
+250	83	reached: comparison with a subquery ok
 4	1	reached: comparison with argument []uint8 ok
 1	-	reached: comparison with argument empty []byte ok
 1	-	reached: comparison with argument empty string ok
@@ -134,11 +134,11 @@
 13	4	reached: comparison with literal blob ok
 3	1	reached: comparison with literal empty text ok
 45	15	reached: comparison with literal integer ok
-4	1	reached: comparison with literal null ok
+6	2	reached: comparison with literal null ok
 1	-	reached: comparison with literal real -0.0 ok
 10	3	reached: comparison with literal real ok
 12	4	reached: comparison with literal text ok
-5	1	reached: correlated: select beyond the model
+3	1	reached: correlated: select beyond the model
 16	5	reached: delete WHERE with a column in double quotes that the table does not have no such column
 14	4	reached: delete WHERE with a value of another type a value of another type
 5	1	reached: delete whose subquery gave ErrSubqueryRows
@@ -218,34 +218,34 @@
 203	67	reached: literal real
 7	2	reached: literal real -0.0
 192	64	reached: literal text
-114	38	reached: select * of 3 columns ok
-6	2	reached: select * with NULL ok
-101	33	reached: select of names ok
+117	39	reached: select * of 3 columns ok
+8	2	reached: select * with NULL ok
+103	34	reached: select of names ok
 3	1	reached: select of names with NULL ok
 11	3	reached: select whose subquery gave ErrSubqueryRows
 10	3	reached: select with a subquery through prepare, exec several times ok
 50	16	reached: select with a subquery through prepare, query ok
-75	25	reached: select with a subquery through query ok
-18	6	reached: select with a subquery through query row no rows
-29	9	reached: select with a subquery through query, rows left open ok
+79	26	reached: select with a subquery through query ok
+19	6	reached: select with a subquery through query row no rows
+30	10	reached: select with a subquery through query, rows left open ok
 30	10	reached: select with a subquery with two subqueries ok
 64	21	reached: select with a subquery: subquery of several rows
-679	226	reached: statement whose subqueries each found one row or none, judged
-26	8	reached: subquery compared by != on either side ok
+685	228	reached: statement whose subqueries each found one row or none, judged
+28	9	reached: subquery compared by != on either side ok
 29	9	reached: subquery compared by < on either side ok
-35	11	reached: subquery compared by <= on either side ok
-541	180	reached: subquery compared by = on either side ok
+37	12	reached: subquery compared by <= on either side ok
+542	180	reached: subquery compared by = on either side ok
 148	49	reached: subquery compared by = with its value on the left ok
 30	10	reached: subquery compared by > on either side ok
 37	12	reached: subquery compared by >= on either side ok
-70	23	reached: subquery of LIMIT 0
+71	23	reached: subquery of LIMIT 0
 46	15	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
-66	22	reached: subquery of another table ok
-632	210	reached: subquery of the table of its statement ok
-513	171	reached: subquery that finds no row
+67	22	reached: subquery of another table ok
+636	212	reached: subquery of the table of its statement ok
+516	172	reached: subquery that finds no row
 22	7	reached: subquery that gave ErrSubqueryRows
 45	15	reached: subquery whose first row has NULL
-287	95	reached: subquery whose first row has a value
+289	96	reached: subquery whose first row has a value
 6	2	reached: table read back after an evaluation error of an update or a delete, in a transaction
 5	1	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 980	326	reached: table read back after an update or a delete
@@ -280,7 +280,7 @@
 1	-	reached: value on the left of < finds rows
 2	-	reached: value on the left of <= a value of another type
 5	1	reached: value on the left of <= finds no row
-2	-	reached: value on the left of <= not supported
+1	-	reached: value on the left of <= not supported
 19	6	reached: value on the left of = a value of another type
 13	4	reached: value on the left of = attempt to write a readonly database
 93	31	reached: value on the left of = finds no row
@@ -312,8 +312,8 @@
 3	1	read-only transaction: select ok with rows
 4	1	select no rows
 36	12	select no such table
-65	21	select ok
-10	3	select ok with rows
+68	22	select ok
+12	4	select ok with rows
 138	46	write transaction begin ok
 12	4	write transaction commit ok after a create table
 2	-	write transaction commit ok after a drop table

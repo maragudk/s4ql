@@ -185,6 +185,9 @@
 5	1	reached: or: side with IS NOT NULL
 8	2	reached: or: side with IS NULL
 2	-	reached: or: side with a scalar subquery
+118	39	reached: order: open: SELECT of more than one row without ORDER BY
+14	4	reached: order: open: SELECT with an ORDER BY that can tie
+39	13	reached: order: random: ok
 310	103	reached: path backward
 746	248	reached: path forward
 44	14	reached: path of an index of a descending column

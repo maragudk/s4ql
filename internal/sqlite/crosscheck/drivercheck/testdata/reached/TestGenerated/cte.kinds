@@ -1,4 +1,5 @@
 # What the profile cte must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Common table expressions and subqueries in FROM, of the profile cte: a third of what it reaches. An
 # integer overflow over a merged body comes in fewer than three runs here, and is left to
@@ -9,7 +10,6 @@
 19	reached: cte: a merged body under GROUP BY
 6	reached: cte: a merged body under GROUP BY and LIMIT
 18	reached: cte: a merged body under an aggregate
-24	reached: cte: a merged body under no clause
 29	reached: cte: a streamed body under DISTINCT
 23	reached: cte: a streamed body under DISTINCT and LIMIT
 81	reached: cte: a streamed body under GROUP BY
@@ -34,7 +34,7 @@
 30	reached: cte: bodies of both kinds under ORDER BY
 30	reached: cte: bodies of both kinds under ORDER BY and LIMIT
 5	reached: cte: bodies of both kinds under an aggregate
-17	reached: cte: bodies of both kinds under no clause
+11	reached: cte: bodies of both kinds under no clause
 846	reached: cte: body streamed
 15	reached: cte: condition over a merged body: primary key
 1	reached: cte: condition that drops rows of a streamed body with DISTINCT
@@ -62,11 +62,9 @@
 8	reached: cte: refused: run the parts of a compound alone
 11	reached: cte: refused: run the subquery alone
 6	reached: cte: refused: show the key of the body
-7	reached: cte: rows that tie in the order of a streamed body
 261	reached: cte: selects in a chain: 3
 81	reached: cte: selects in a chain: 4
 # Since 2026-12-25 no direction is drawn for a body under an aggregate, a DISTINCT, or a LIMIT: a third of 47.
-15	reached: cte: streamed body in a drawn direction
 111	reached: cte: streamed body that is not run
 62	reached: cte: streamed body with DISTINCT
 75	reached: cte: streamed body with DISTINCT and LIMIT

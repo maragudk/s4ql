@@ -113,6 +113,9 @@
 139	46	reached: or: update with or that changes no row
 28	9	reached: or: update with or that computes a value
 52	17	reached: or: update with or that fails
+83	27	reached: order: open: SELECT of more than one row without ORDER BY
+33	11	reached: order: open: SELECT with an ORDER BY that can tie
+13	4	reached: order: random: ok
 314	104	reached: path backward
 729	243	reached: path forward
 241	80	reached: path of an index of a descending column

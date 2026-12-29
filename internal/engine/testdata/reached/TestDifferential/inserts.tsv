@@ -233,6 +233,8 @@
 21	7	reached: insert with RETURNING through Query NOT NULL constraint failed
 105	35	reached: insert with RETURNING through Query UNIQUE constraint failed
 59	19	reached: insert with RETURNING through Query ok
+43	14	reached: order: open: SELECT of more than one row without ORDER BY
+8	2	reached: order: random: ok
 672	224	reached: path backward
 1248	416	reached: path forward
 120	40	reached: path of an index of a descending column

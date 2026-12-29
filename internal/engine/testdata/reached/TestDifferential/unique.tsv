@@ -128,6 +128,9 @@
 481	160	reached: literal integer
 91	30	reached: literal null
 69	23	reached: literal text
+23	7	reached: order: open: SELECT of more than one row without ORDER BY
+7	2	reached: order: open: SELECT with an ORDER BY that can tie
+8	2	reached: order: random: ok
 620	206	reached: path backward
 872	290	reached: path forward
 152	50	reached: path of an index of a descending column

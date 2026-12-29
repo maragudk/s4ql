@@ -84,6 +84,8 @@
 15	5	reached: nested: refused: write the table of a column outside the subquery in both terms
 3478	1159	reached: nested: write: no rows
 2705	901	reached: nested: write: rows
+40	13	reached: order: open: SELECT of more than one row without ORDER BY
+5	1	reached: order: random: ok
 130	43	reached: replay of indexes into an empty cache
 145	48	reached: restart with indexes in the cache
 61	20	reached: several statements: a commit of each of two statements or more of a text outside a transaction

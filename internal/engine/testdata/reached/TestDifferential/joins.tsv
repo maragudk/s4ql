@@ -143,6 +143,9 @@
 28	9	reached: listed: rows
 11	3	reached: names: ORDER BY a position
 11	3	reached: names: ORDER BY an alias before a column
+89	29	reached: order: open: SELECT of more than one row without ORDER BY
+65	21	reached: order: open: SELECT with an ORDER BY that can tie
+21	7	reached: order: random: ok
 361	120	reached: path backward
 883	294	reached: path forward
 274	91	reached: path of an index of a descending column

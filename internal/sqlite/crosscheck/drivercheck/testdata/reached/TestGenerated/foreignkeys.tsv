@@ -20,7 +20,7 @@
 248	82	call query row
 104	34	call query row with arguments
 167	55	call query with arguments
-9273	3091	compared with SQLite
+9248	3082	compared with SQLite
 258	86	createtable ok
 12	4	dropindex attempt to write a readonly database
 4	1	dropindex no such index
@@ -29,6 +29,7 @@
 460	153	droptable ok
 324	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 25	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+22	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 34	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 179	=	excused: a statement refused for a foreign key, checked against s4ql's rule
 56	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
@@ -40,32 +41,32 @@
 166	55	insert with a parameter no such table
 379	126	insert with a parameter ok
 166	55	other not supported
-26	8	reached: < on the key ok
-51	17	reached: = on another column ok
-174	58	reached: = on the key ok
+25	8	reached: < on the key ok
+49	16	reached: = on another column ok
+172	57	reached: = on the key ok
 11	3	reached: > on another column ok
 18	6	reached: > on the key ok
-14	4	reached: >= on the key ok
-20	6	reached: IS NOT NULL on another column ok
-23	7	reached: IS NULL on another column ok
+12	4	reached: >= on the key ok
+19	6	reached: IS NOT NULL on another column ok
+20	6	reached: IS NULL on another column ok
 7	2	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 36	12	reached: NULL argument into a column that takes NULL ok
 28	9	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 21	7	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 43	14	reached: NULL literal into a column that takes NULL ok
-14	4	reached: ORDER BY that gives two rows or more
+30	10	reached: ORDER BY that gives two rows or more
 2	-	reached: SET of a column that the table does not have no such column
 51	17	reached: SET of the key UNIQUE constraint failed
 33	11	reached: SET of the key ok, rows changed
 19	6	reached: SET with argument nil ok, no row found
 12	4	reached: SET with literal null ok, rows changed
 11	3	reached: WHERE that gives every row of a table with rows
-37	12	reached: WHERE that gives no row of a table with rows
-113	37	reached: WHERE that gives some rows of a table
+34	11	reached: WHERE that gives no row of a table with rows
+111	37	reached: WHERE that gives some rows of a table
 112	37	reached: WHERE that reads a get of one key ok
-23	7	reached: WHERE that reads a scan from a lower bound ok
-60	20	reached: WHERE that reads a scan of every row ok
-20	6	reached: WHERE that reads a scan to an upper bound ok
+22	7	reached: WHERE that reads a scan from a lower bound ok
+56	18	reached: WHERE that reads a scan of every row ok
+19	6	reached: WHERE that reads a scan to an upper bound ok
 30	10	reached: aggregates: count(x) integer
 20	6	reached: aggregates: count(x) no rows
 2	-	reached: aggregates: count(x) with NULL left out
@@ -91,10 +92,10 @@
 1501	500	reached: argument int64
 5	1	reached: argument nil
 315	105	reached: argument string
-148	49	reached: comparison with argument int64 ok
+145	48	reached: comparison with argument int64 ok
 3	1	reached: comparison with argument string ok
-138	46	reached: comparison with literal integer ok
-5	1	reached: comparison with literal text ok
+135	45	reached: comparison with literal integer ok
+4	1	reached: comparison with literal text ok
 27	9	reached: count(*): by full table scan
 14	4	reached: count(*): by index equality
 2	-	reached: count(*): by index range
@@ -219,27 +220,30 @@
 13	4	reached: insert without a list UNIQUE constraint failed
 19	6	reached: insert without a list ok
 48	16	reached: joins: delivered order
-41	13	reached: joins: first row of a join
+40	13	reached: joins: first row of a join
 25	8	reached: joins: inner join
 10	3	reached: joins: inner join of a table with itself
 14	4	reached: joins: inner join: a NULL that supplies the lookup
 14	4	reached: joins: inner join: lookup by an index
 11	3	reached: joins: inner join: lookup by the primary key
-83	27	reached: joins: left join
-29	9	reached: joins: left join of a table with itself
+76	25	reached: joins: left join
+28	9	reached: joins: left join of a table with itself
 23	7	reached: joins: left join: a NULL that supplies the lookup
-34	11	reached: joins: left join: lookup by an index
-49	16	reached: joins: left join: lookup by the primary key
-66	22	reached: joins: left row with a match
+31	10	reached: joins: left join: lookup by an index
+45	15	reached: joins: left join: lookup by the primary key
+61	20	reached: joins: left row with a match
 35	11	reached: joins: left row without a match
-24	8	reached: joins: lookup by two columns
+23	7	reached: joins: lookup by two columns
 80	26	reached: listed: SQLite's error when it prepares the text
 56	18	reached: listed: in a read-only transaction
-124	41	reached: listed: in a write transaction
+120	40	reached: listed: in a write transaction
 148	49	reached: listed: rows
 1423	474	reached: literal integer
 91	30	reached: literal null
 213	71	reached: literal text
+20	6	reached: order: open: SELECT of more than one row without ORDER BY
+2	-	reached: order: open: SELECT with an ORDER BY that can tie
+3	1	reached: order: random: ok
 3	1	reached: rows: do nothing with RETURNING whose row meets an earlier one
 7	2	reached: rows: do nothing with RETURNING: fails
 8	2	reached: rows: do nothing with RETURNING: ok
@@ -277,8 +281,8 @@
 15	5	reached: rows: through query: fails
 10	3	reached: rows: through query: ok
 43	14	reached: select * with NULL ok
-119	39	reached: select of names ok
-10	3	reached: select of names with NULL ok
+106	35	reached: select of names ok
+9	3	reached: select of names with NULL ok
 76	25	reached: several statements through prepare, exec not supported
 34	11	reached: several statements through prepare, exec several times not supported
 41	13	reached: several statements: 2 statements failed
@@ -340,14 +344,14 @@
 89	29	read-only transaction: reached: several statements: failed
 14	4	read-only transaction: rows left open
 19	6	read-only transaction: select ok with rows
-32	10	select no rows
+31	10	select no rows
 93	31	select no such table
-413	137	select ok
-194	64	select ok with rows
+395	131	select ok
+191	63	select ok with rows
 355	118	write transaction begin ok
 76	25	write transaction commit ok after a create table
 68	22	write transaction commit ok after a drop table
-145	48	write transaction commit ok after a failed call
+147	49	write transaction commit ok after a failed call
 51	17	write transaction commit ok after a statement with RETURNING
 111	37	write transaction commit ok after an insert
 126	42	write transaction commit ok on a pinned connection
@@ -380,7 +384,7 @@
 123	41	write transaction: insert with a parameter ok
 56	18	write transaction: reached: several statements: failed
 141	47	write transaction: reached: several statements: ok
-54	18	write transaction: rows left open
+53	17	write transaction: rows left open
 34	11	write transaction: rows of RETURNING left open
-45	15	write transaction: select ok with rows after a write of the transaction
+44	14	write transaction: select ok with rows after a write of the transaction
 8	2	write transaction: select while rows are open

@@ -127,6 +127,9 @@ func TiedLimitRefusals(s *stmt.Select, tables func(n stmt.Name) JoinTable, args 
 			what := refusedLimit
 			if s.Compound {
 				what = "LIMIT on a compound SELECT whose rows can tie in the ORDER BY"
+				if s.OrderBy == nil {
+					what = "LIMIT on a compound SELECT without ORDER BY"
+				}
 			}
 			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, s.Limit.Span.Start))
 		}

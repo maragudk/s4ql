@@ -1,4 +1,5 @@
 # What the profile joins must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Joins of two tables, of the profile joins: a third of what it reaches.
 17	reached: joins: follows a refusal: compare the key with a column alone
@@ -19,7 +20,7 @@
 17	reached: joins: refused: compare the key with a column alone
 16	reached: joins: refused: create an index
 16	reached: joins: refused: move the equality into ON, or write JOIN
-15	reached: joins: refused: order by both keys
+9	reached: joins: refused: order by both keys
 19	reached: joins: refused: swap the tables and write LEFT JOIN
 
 # Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what

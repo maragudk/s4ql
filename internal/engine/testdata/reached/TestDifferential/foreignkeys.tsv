@@ -142,6 +142,9 @@
 19	6	reached: foreign keys: upsert of no column of a key of several rows that changes rows
 7	2	reached: foreign keys: upsert of no column of a key of several rows that fails: 19/787: FOREIGN KEY constraint failed
 30	10	reached: foreign keys: upsert of no column of a key that changes rows
+30	10	reached: order: open: SELECT of more than one row without ORDER BY
+2	-	reached: order: open: SELECT with an ORDER BY that can tie
+4	1	reached: order: random: ok
 129	43	reached: replay of indexes into an empty cache
 135	45	reached: restart with indexes in the cache
 538	179	reached: several statements: a commit of each of two statements or more of a text outside a transaction

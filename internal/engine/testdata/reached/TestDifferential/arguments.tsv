@@ -211,6 +211,8 @@
 14	4	reached: literal integer
 18	6	reached: literal null
 19	6	reached: long value
+17	5	reached: order: open: SELECT of more than one row without ORDER BY
+5	1	reached: order: random: ok
 239	79	reached: path backward
 423	141	reached: path forward
 503	167	reached: path of every row

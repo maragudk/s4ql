@@ -134,6 +134,9 @@
 23	7	reached: delete that changes some rows of a table
 15	5	reached: delete with WHERE ok, no row found
 23	7	reached: delete with WHERE ok, rows changed
+36	12	reached: order: open: SELECT of more than one row without ORDER BY
+28	9	reached: order: open: SELECT with an ORDER BY that can tie
+6	2	reached: order: random: ok
 118	39	reached: path backward
 286	95	reached: path forward
 85	28	reached: path of an index of a descending column

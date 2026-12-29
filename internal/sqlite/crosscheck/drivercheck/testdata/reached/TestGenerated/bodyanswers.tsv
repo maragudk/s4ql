@@ -1,196 +1,198 @@
 # What bodyanswers of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-439	146	begin ok
-29	9	beside a write transaction: select ok with rows
-328	109	call begin
-25	8	call begin in a transaction
+443	147	begin ok
+33	11	beside a write transaction: select ok with rows
+333	111	call begin
+26	8	call begin in a transaction
 11	3	call begin read-only in a transaction
-1376	458	call exec
-489	163	call exec with arguments
-531	177	call prepare, exec
-265	88	call prepare, exec several times
-116	38	call prepare, exec several times with arguments
-204	68	call prepare, exec with arguments
-811	270	call prepare, query
-63	21	call prepare, query with arguments
-1479	493	call query
-777	259	call query row
-43	14	call query row with arguments
+1374	458	call exec
+488	162	call exec with arguments
+529	176	call prepare, exec
+266	88	call prepare, exec several times
+117	39	call prepare, exec several times with arguments
+202	67	call prepare, exec with arguments
+810	270	call prepare, query
+61	20	call prepare, query with arguments
+1461	487	call query
+775	258	call query row
+44	14	call query row with arguments
 97	32	call query with arguments
-7561	2520	compared with SQLite
+7221	2407	compared with SQLite
 4	1	createindex attempt to write a readonly database
 15	5	createindex no such table
 249	83	createindex ok
 179	59	createtable ok
 44	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-28	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+29	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+281	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-224	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-351	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-72	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+213	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+296	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+73	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 55	18	insert no such table
 893	297	insert ok
 33	11	insert with a parameter no such table
-723	241	insert with a parameter ok
-98	32	reached: NULL argument into a column that takes NULL ok
+726	242	insert with a parameter ok
+99	33	reached: NULL argument into a column that takes NULL ok
 21	7	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 278	92	reached: NULL literal into a column that takes NULL ok
-71	23	reached: answers: a length of randomblob that fails
-132	44	reached: answers: a merged body under GROUP BY
+68	22	reached: answers: a length of randomblob that fails
+119	39	reached: answers: a merged body under GROUP BY
 23	7	reached: answers: a merged body under GROUP BY and LIMIT
-61	20	reached: answers: a merged body under ORDER BY
-834	278	reached: answers: a merged body under a window function
-555	185	reached: answers: a merged body under a window function and LIMIT
-606	202	reached: answers: a merged body under a window function over GROUP BY
-118	39	reached: answers: a merged body under a window function over GROUP BY and LIMIT
-81	27	reached: answers: a merged body under no clause
-2909	969	reached: answers: body merged
-43	14	reached: answers: computed columns under a HAVING: 1/1: integer overflow
-325	108	reached: answers: computed columns under a HAVING: no error
-14	4	reached: answers: computed columns under a HAVING: s4ql: division by zero
-4	1	reached: answers: computed columns under a HAVING: s4ql: integer overflow
-92	30	reached: answers: computed columns under a LIMIT: 1/1: integer overflow
-575	191	reached: answers: computed columns under a LIMIT: no error
-51	17	reached: answers: computed columns under a LIMIT: s4ql: division by zero
-24	8	reached: answers: computed columns under a LIMIT: s4ql: integer overflow
-38	12	reached: answers: computed columns: no computed column of each group without a window function: no error
-10	3	reached: answers: computed columns: no computed column of each group: 1/1: integer overflow
-133	44	reached: answers: computed columns: no computed column of each group: no error
-3	1	reached: answers: computed columns: no computed column of each group: s4ql: division by zero
+128	42	reached: answers: a merged body under ORDER BY
+710	236	reached: answers: a merged body under a window function
+600	200	reached: answers: a merged body under a window function and LIMIT
+497	165	reached: answers: a merged body under a window function over GROUP BY
+119	39	reached: answers: a merged body under a window function over GROUP BY and LIMIT
+2654	884	reached: answers: body merged
+34	11	reached: answers: computed columns under a HAVING: 1/1: integer overflow
+270	90	reached: answers: computed columns under a HAVING: no error
+11	3	reached: answers: computed columns under a HAVING: s4ql: division by zero
+3	1	reached: answers: computed columns under a HAVING: s4ql: integer overflow
+96	32	reached: answers: computed columns under a LIMIT: 1/1: integer overflow
+614	204	reached: answers: computed columns under a LIMIT: no error
+57	19	reached: answers: computed columns under a LIMIT: s4ql: division by zero
+25	8	reached: answers: computed columns under a LIMIT: s4ql: integer overflow
+31	10	reached: answers: computed columns: no computed column of each group without a window function: no error
+13	4	reached: answers: computed columns: no computed column of each group: 1/1: integer overflow
+94	31	reached: answers: computed columns: no computed column of each group: no error
+6	2	reached: answers: computed columns: no computed column of each group: s4ql: division by zero
 12	4	reached: answers: computed columns: no computed column of each row without a window function: no error
-118	39	reached: answers: computed columns: no computed column of each row: no error
-3	1	reached: answers: computed columns: one alone in the list of each row without a window function: 1/1: integer overflow
-38	12	reached: answers: computed columns: one alone in the list of each row without a window function: no error
-4	1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: division by zero
+113	37	reached: answers: computed columns: no computed column of each row: no error
+33	11	reached: answers: computed columns: one alone in the list of each row without a window function: no error
+3	1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: division by zero
 3	1	reached: answers: computed columns: one alone in the list of each row without a window function: s4ql: integer overflow
-82	27	reached: answers: computed columns: one alone in the list of each row: 1/1: integer overflow
-321	107	reached: answers: computed columns: one alone in the list of each row: no error
-38	12	reached: answers: computed columns: one alone in the list of each row: s4ql: division by zero
-19	6	reached: answers: computed columns: one alone in the list of each row: s4ql: integer overflow
-11	3	reached: answers: computed columns: one in a window around another of each row: no error
-5	1	reached: answers: computed columns: one in the ORDER BY of each row: 1/1: integer overflow
+72	24	reached: answers: computed columns: one alone in the list of each row: 1/1: integer overflow
+301	100	reached: answers: computed columns: one alone in the list of each row: no error
+37	12	reached: answers: computed columns: one alone in the list of each row: s4ql: division by zero
+17	5	reached: answers: computed columns: one alone in the list of each row: s4ql: integer overflow
+13	4	reached: answers: computed columns: one in a window around another of each row: no error
+6	2	reached: answers: computed columns: one in the ORDER BY of each row: 1/1: integer overflow
 17	5	reached: answers: computed columns: one in the ORDER BY of each row: no error
-11	3	reached: answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
-108	36	reached: answers: computed columns: one inside an expression of each group without a window function: no error
-83	27	reached: answers: computed columns: one inside an expression of each group: 1/1: integer overflow
-534	178	reached: answers: computed columns: one inside an expression of each group: no error
-36	12	reached: answers: computed columns: one inside an expression of each group: s4ql: division by zero
-9	3	reached: answers: computed columns: one inside an expression of each group: s4ql: integer overflow
-11	3	reached: answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
-77	25	reached: answers: computed columns: one inside an expression of each row without a window function: no error
-126	42	reached: answers: computed columns: one inside an expression of each row: 1/1: integer overflow
-673	224	reached: answers: computed columns: one inside an expression of each row: no error
-89	29	reached: answers: computed columns: one inside an expression of each row: s4ql: division by zero
-36	12	reached: answers: computed columns: one inside an expression of each row: s4ql: integer overflow
-281	93	reached: answers: condition over a merged body: full scan
-33	11	reached: answers: condition over a merged body: index
-127	42	reached: answers: condition over a merged body: primary key
-261	87	reached: answers: error over a merged body: 1/1: integer overflow
-138	46	reached: answers: error over a merged body: s4ql: division by zero
-48	16	reached: answers: error over a merged body: s4ql: integer overflow
-541	180	reached: answers: first row over a body
-60	20	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
-134	44	reached: answers: refused by the rules: row_number over a body whose rows can tie
-157	52	reached: answers: refused: two aggregates of randomblob that SQLite computes once
-1911	637	reached: answers: selects in a chain: 2
-499	166	reached: answers: selects in a chain: 3
-638	212	reached: answers: two aggregates of randomblob that SQLite computes one by one
+9	3	reached: answers: computed columns: one inside an expression of each group without a window function: 1/1: integer overflow
+100	33	reached: answers: computed columns: one inside an expression of each group without a window function: no error
+76	25	reached: answers: computed columns: one inside an expression of each group: 1/1: integer overflow
+462	154	reached: answers: computed columns: one inside an expression of each group: no error
+30	10	reached: answers: computed columns: one inside an expression of each group: s4ql: division by zero
+8	2	reached: answers: computed columns: one inside an expression of each group: s4ql: integer overflow
+7	2	reached: answers: computed columns: one inside an expression of each row without a window function: 1/1: integer overflow
+74	24	reached: answers: computed columns: one inside an expression of each row without a window function: no error
+113	37	reached: answers: computed columns: one inside an expression of each row: 1/1: integer overflow
+644	214	reached: answers: computed columns: one inside an expression of each row: no error
+85	28	reached: answers: computed columns: one inside an expression of each row: s4ql: division by zero
+33	11	reached: answers: computed columns: one inside an expression of each row: s4ql: integer overflow
+251	83	reached: answers: condition over a merged body: full scan
+28	9	reached: answers: condition over a merged body: index
+115	38	reached: answers: condition over a merged body: primary key
+234	78	reached: answers: error over a merged body: 1/1: integer overflow
+129	43	reached: answers: error over a merged body: s4ql: division by zero
+45	15	reached: answers: error over a merged body: s4ql: integer overflow
+496	165	reached: answers: first row over a body
+10	3	reached: answers: refused by the rules: LIMIT over a body whose rows can tie
+136	45	reached: answers: refused by the rules: row_number over a body whose rows can tie
+150	50	reached: answers: refused: two aggregates of randomblob that SQLite computes once
+1738	579	reached: answers: selects in a chain: 2
+458	152	reached: answers: selects in a chain: 3
+611	203	reached: answers: two aggregates of randomblob that SQLite computes one by one
 11	3	reached: argument NULL as *[]uint8
-17	5	reached: argument NULL as *float64
+18	6	reached: argument NULL as *float64
 13	4	reached: argument NULL as *int64
 12	4	reached: argument NULL as *sql.NullString
 18	6	reached: argument NULL as *string
 12	4	reached: argument NULL as sql.NullFloat64
 10	3	reached: argument NULL as sql.NullInt64
-10	3	reached: argument NULL as sql.NullString
+9	3	reached: argument NULL as sql.NullString
 8	2	reached: argument NULL as sql.Null[[]uint8]
-3270	1090	reached: argument int64
+3302	1100	reached: argument int64
 15	5	reached: argument nil
 2	-	reached: create index if not exists attempt to write a readonly database
 187	62	reached: create index if not exists did its work
 13	4	reached: create index if not exists no such table
 142	47	reached: create table if not exists did its work
-96	32	reached: delete WHERE that reads a get of one key ok, rows changed
-18	6	reached: delete with WHERE attempt to write a readonly database
+97	32	reached: delete WHERE that reads a get of one key ok, rows changed
+19	6	reached: delete with WHERE attempt to write a readonly database
 63	21	reached: delete with WHERE ok, no row found
-96	32	reached: delete with WHERE ok, rows changed
-152	50	reached: insert into INT attempt to write a readonly database
-1533	511	reached: insert into INT ok
-152	50	reached: insert without a list attempt to write a readonly database
-1533	511	reached: insert without a list ok
+97	32	reached: delete with WHERE ok, rows changed
+157	52	reached: insert into INT attempt to write a readonly database
+1536	512	reached: insert into INT ok
+157	52	reached: insert without a list attempt to write a readonly database
+1536	512	reached: insert without a list ok
 135	45	reached: listed: SQLite's error when it prepares the text
 15	5	reached: listed: a prepared statement run again
-431	143	reached: listed: in a read-only transaction
-743	247	reached: listed: in a write transaction
+410	136	reached: listed: in a read-only transaction
+711	237	reached: listed: in a write transaction
 2780	926	reached: literal integer
 276	92	reached: literal null
+264	88	reached: order: open: SELECT of more than one row without ORDER BY
+17	5	reached: order: open: SELECT with an ORDER BY that can tie
+39	13	reached: order: random: ok
 21	7	reached: several statements through prepare, exec not supported
 5	1	reached: several statements through prepare, exec several times not supported
-14	4	reached: several statements: 5 statements failed
-168	56	reached: several statements: 5 statements ok
-270	90	reached: several statements: createindex that ran
-181	60	reached: several statements: createtable that ran
-14	4	reached: several statements: failed
-13	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
-1047	349	reached: several statements: insert that ran
-168	56	reached: several statements: ok
-182	60	reached: several statements: statements that depend on each other first
-137	45	reached: table read back after an update or a delete
-97	32	reached: upsert do nothing on a conflict ok
+15	5	reached: several statements: 5 statements failed
+166	55	reached: several statements: 5 statements ok
+268	89	reached: several statements: createindex that ran
+180	60	reached: several statements: createtable that ran
+15	5	reached: several statements: failed
+14	4	reached: several statements: failed after a statement ran: attempt to write a readonly database
+1035	345	reached: several statements: insert that ran
+166	55	reached: several statements: ok
+181	60	reached: several statements: statements that depend on each other first
+139	46	reached: table read back after an update or a delete
+94	31	reached: upsert do nothing on a conflict ok
 727	242	reached: upsert do nothing without a conflict ok
-63	21	reached: upsert do update on a conflict in a write transaction ok
-294	98	reached: upsert do update on a conflict ok
-133	44	reached: upsert do update without a conflict ok
-112	37	reached: upsert in a read-only transaction attempt to write a readonly database
-282	94	reached: upsert prepared and run again ok
+70	23	reached: upsert do update on a conflict in a write transaction ok
+297	99	reached: upsert do update on a conflict ok
+134	44	reached: upsert do update without a conflict ok
+114	38	reached: upsert in a read-only transaction attempt to write a readonly database
+284	94	reached: upsert prepared and run again ok
 7	2	reached: values: a read-only transaction
 83	27	reached: values: computed: -
 83	27	reached: values: do nothing of one row: ok
-158	52	read-only transaction begin ok
+159	53	read-only transaction begin ok
 42	14	read-only transaction commit ok on a pinned connection
 58	19	read-only transaction commit ok through the pool
-37	12	read-only transaction rollback ok on a pinned connection
+38	12	read-only transaction rollback ok on a pinned connection
 21	7	read-only transaction rollback ok through the pool
 19	6	read-only transaction: call prepare outside, exec in the transaction
-48	16	read-only transaction: call prepare outside, query in the transaction
+46	15	read-only transaction: call prepare outside, query in the transaction
 17	5	read-only transaction: call prepare, exec several times with arguments
 66	22	read-only transaction: insert attempt to write a readonly database
 10	3	read-only transaction: insert no such table
-93	31	read-only transaction: insert with a parameter attempt to write a readonly database
-23	7	read-only transaction: insert with a parameter while rows are open
-14	4	read-only transaction: reached: several statements: failed
-134	44	read-only transaction: rows left open
-207	69	read-only transaction: select ok with rows
-76	25	select no rows
+98	32	read-only transaction: insert with a parameter attempt to write a readonly database
+19	6	read-only transaction: insert with a parameter while rows are open
+15	5	read-only transaction: reached: several statements: failed
+125	41	read-only transaction: rows left open
+196	65	read-only transaction: select ok with rows
+65	21	select no rows
 122	40	select no such table
-2465	821	select ok
-1760	586	select ok with rows
-281	93	write transaction begin ok
-28	9	write transaction commit ok after a create table
-77	25	write transaction commit ok after a failed call
-85	28	write transaction commit ok after an insert
-89	29	write transaction commit ok on a pinned connection
-106	35	write transaction commit ok through the pool
-36	12	write transaction commit ok while rows are open
-12	4	write transaction rollback ok after a create table
-37	12	write transaction rollback ok after a failed call
-41	13	write transaction rollback ok after an insert
-44	14	write transaction rollback ok on a pinned connection
-42	14	write transaction rollback ok through the pool
-23	7	write transaction rollback ok while rows are open
-79	26	write transaction: call exec with arguments
+2302	767	select ok
+1627	542	select ok with rows
+284	94	write transaction begin ok
+29	9	write transaction commit ok after a create table
+97	32	write transaction commit ok after a failed call
+90	30	write transaction commit ok after an insert
+91	30	write transaction commit ok on a pinned connection
+108	36	write transaction commit ok through the pool
+33	11	write transaction commit ok while rows are open
+14	4	write transaction rollback ok after a create table
+35	11	write transaction rollback ok after a failed call
+42	14	write transaction rollback ok after an insert
+42	14	write transaction rollback ok on a pinned connection
+43	14	write transaction rollback ok through the pool
+24	8	write transaction rollback ok while rows are open
+82	27	write transaction: call exec with arguments
 25	8	write transaction: call prepare outside, exec in the transaction with arguments
 8	2	write transaction: call prepare outside, query in the transaction with arguments
-21	7	write transaction: call prepare, exec several times with arguments
-44	14	write transaction: call prepare, exec with arguments
+22	7	write transaction: call prepare, exec several times with arguments
+45	15	write transaction: call prepare, exec with arguments
 3	1	write transaction: call prepare, query with arguments
-44	14	write transaction: call query beside the transaction
-3	1	write transaction: call query row with arguments
+45	15	write transaction: call query beside the transaction
+5	1	write transaction: call query row with arguments
 4	1	write transaction: call query with arguments
-426	142	write transaction: call query, rows left open
+441	147	write transaction: call query, rows left open
 38	12	write transaction: insert no such table
 147	49	write transaction: insert ok
-160	53	write transaction: insert with a parameter ok
-42	14	write transaction: reached: several statements: ok
-223	74	write transaction: rows left open
-192	64	write transaction: select ok with rows after a write of the transaction
-106	35	write transaction: select while rows are open
+169	56	write transaction: insert with a parameter ok
+45	15	write transaction: reached: several statements: ok
+211	70	write transaction: rows left open
+188	62	write transaction: select ok with rows after a write of the transaction
+101	33	write transaction: select while rows are open

@@ -75,6 +75,7 @@ func TestTiedLimitRefusals(t *testing.T) {
 			"select count(*) from (select b.k from a join b on b.g = a.k order by a.k limit 3)":           {join + "79)"},
 			"select count(*) from (select k from a union all select k from b order by 1 limit 3) limit 1": nil,
 			"select g from a order by g limit 3":                                                          nil,
+			"select k from a union select k from b limit 3":                                               {"s4ql: not supported: LIMIT on a compound SELECT without ORDER BY (at offset 44)"},
 		} {
 			s, err := stmt.Check(src)
 			if err != nil {

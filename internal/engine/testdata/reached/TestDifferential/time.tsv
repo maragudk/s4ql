@@ -192,6 +192,8 @@
 153	51	reached: literal integer
 166	55	reached: literal null
 141	47	reached: literal text
+101	33	reached: order: open: SELECT of more than one row without ORDER BY
+22	7	reached: order: random: ok
 277	92	reached: path backward
 379	126	reached: path forward
 215	71	reached: path of an index of a descending column

@@ -7,6 +7,9 @@
 5	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
 71	23	insert with a parameter UNIQUE constraint failed
 277	92	insert with a parameter ok
+129	43	reached: order: open: SELECT of more than one row without ORDER BY
+13	4	reached: order: open: SELECT with an ORDER BY that can tie
+31	10	reached: order: random: ok
 11	3	reached: renames: column of a unique set, of an index: renamed
 7	2	reached: renames: column of a unique set, that is referenced: renamed
 13	4	reached: renames: column of a unique set, that references: renamed

@@ -1,63 +1,65 @@
 # What inserterrors of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-575	191	begin ok
+576	192	begin ok
 5	1	beside a write transaction: select ok with rows
 473	157	call begin
 22	7	call begin in a transaction
 10	3	call begin read-only in a transaction
-3720	1240	call exec
-2084	694	call exec with arguments
-1562	520	call prepare, exec
-753	251	call prepare, exec several times
-441	147	call prepare, exec several times with arguments
-910	303	call prepare, exec with arguments
-467	155	call prepare, query
-348	116	call prepare, query with arguments
-763	254	call query
-429	143	call query row
-330	110	call query row with arguments
-566	188	call query with arguments
-8102	2700	compared with SQLite
-1265	421	createtable ok
+3724	1241	call exec
+2089	696	call exec with arguments
+1560	520	call prepare, exec
+751	250	call prepare, exec several times
+440	146	call prepare, exec several times with arguments
+909	303	call prepare, exec with arguments
+465	155	call prepare, query
+346	115	call prepare, query with arguments
+764	254	call query
+432	144	call query row
+332	110	call query row with arguments
+568	189	call query with arguments
+8019	2673	compared with SQLite
+1266	422	createtable ok
 365	121	droptable ok
 136	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 31	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+77	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 9	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-43	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+36	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 88	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 36	12	insert UNIQUE constraint failed
 116	38	insert has no column named
-179	59	insert no such table
-642	214	insert ok
-397	132	insert with a parameter UNIQUE constraint failed
-758	252	insert with a parameter no such table
-612	204	insert with a parameter ok
-313	104	other not supported
-136	45	reached: > on another column ok
+180	60	insert no such table
+641	213	insert ok
+400	133	insert with a parameter UNIQUE constraint failed
+760	253	insert with a parameter no such table
+614	204	insert with a parameter ok
+312	104	other not supported
+102	34	reached: > on another column ok
 1	-	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
 1	-	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
 41	13	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-342	114	reached: NULL literal into a column that takes NULL ok
+341	113	reached: NULL literal into a column that takes NULL ok
 4	1	reached: NULL literal into the key NOT NULL constraint failed
-8	2	reached: WHERE that gives every row of a table with rows
+137	45	reached: ORDER BY that gives two rows or more
+6	2	reached: WHERE that gives every row of a table with rows
 2	-	reached: WHERE that gives no row of a table with rows
-9	3	reached: WHERE that gives some rows of a table
-136	45	reached: WHERE that reads a scan of every row ok
-34	11	reached: argument int64
-136	45	reached: comparison with argument int64 ok
+4	1	reached: WHERE that gives some rows of a table
+102	34	reached: WHERE that reads a scan of every row ok
+35	11	reached: argument int64
+102	34	reached: comparison with argument int64 ok
 24	8	reached: create table if not exists attempt to write a readonly database
 437	145	reached: create table if not exists did its work
-585	195	reached: create table if not exists did nothing: a table of the name exists
+586	195	reached: create table if not exists did nothing: a table of the name exists
 318	106	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-112	37	reached: delete with WHERE attempt to write a readonly database
-474	158	reached: delete with WHERE ok, no row found
-331	110	reached: delete with WHERE ok, rows changed
+110	36	reached: delete with WHERE attempt to write a readonly database
+476	158	reached: delete with WHERE ok, no row found
+332	110	reached: delete with WHERE ok, rows changed
 22	7	reached: drop table if exists attempt to write a readonly database
-157	52	reached: drop table if exists did its work
-131	43	reached: drop table if exists did nothing: no table of the name exists
+156	52	reached: drop table if exists did its work
+132	44	reached: drop table if exists did nothing: no table of the name exists
 329	109	reached: insert errors: NOT NULL constraint failed, of a text without an error
-57	19	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
+56	18	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong conflict target
 10	3	reached: insert errors: ON CONFLICT clause does not match, of a text with a wrong name in DO UPDATE
-297	99	reached: insert errors: UNIQUE constraint failed, of a text without an error
+299	99	reached: insert errors: UNIQUE constraint failed, of a text without an error
 10	3	reached: insert errors: all VALUES must have the same number of terms, of a text with a name in VALUES
 27	9	reached: insert errors: all VALUES must have the same number of terms, of a text with a table that is not there
 69	23	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong column in the list
@@ -65,11 +67,11 @@
 29	9	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in DO UPDATE
 55	18	reached: insert errors: all VALUES must have the same number of terms, of a text with a wrong name in RETURNING
 57	19	reached: insert errors: all VALUES must have the same number of terms, of a text with another number of values than columns
-564	188	reached: insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
+565	188	reached: insert errors: all VALUES must have the same number of terms, of a text with rows of other numbers of values
 1105	368	reached: insert errors: an insert without an error
-195	65	reached: insert errors: attempt to write a readonly database, of a text without an error
+194	64	reached: insert errors: attempt to write a readonly database, of a text without an error
 73	24	reached: insert errors: follows a refusal: leave OR FAIL out beside DO UPDATE
-51	17	reached: insert errors: follows a refusal: leave OR IGNORE out beside DO UPDATE
+50	16	reached: insert errors: follows a refusal: leave OR IGNORE out beside DO UPDATE
 60	20	reached: insert errors: follows a refusal: leave OR IGNORE out for DO NOTHING without columns
 40	13	reached: insert errors: follows a refusal: leave OR REPLACE out
 53	17	reached: insert errors: follows a refusal: write INSERT for REPLACE
@@ -84,20 +86,20 @@
 520	173	reached: insert errors: no such column, of a text with a name in VALUES
 259	86	reached: insert errors: no such column, of a text with a wrong conflict target
 103	34	reached: insert errors: no such column, of a text with a wrong name in DO UPDATE
-265	88	reached: insert errors: no such column, of a text with a wrong name in RETURNING
+266	88	reached: insert errors: no such column, of a text with a wrong name in RETURNING
 60	20	reached: insert errors: no such column, of a text with another number of values than columns
 91	30	reached: insert errors: no such column, of a text with rows of other numbers of values
 143	47	reached: insert errors: no such table, of a text with a name in VALUES
-472	157	reached: insert errors: no such table, of a text with a table that is not there
+473	157	reached: insert errors: no such table, of a text with a table that is not there
 158	52	reached: insert errors: no such table, of a text with a wrong column in the list
-87	29	reached: insert errors: no such table, of a text with a wrong conflict target
+88	29	reached: insert errors: no such table, of a text with a wrong conflict target
 39	13	reached: insert errors: no such table, of a text with a wrong name in DO UPDATE
 83	27	reached: insert errors: no such table, of a text with a wrong name in RETURNING
 88	29	reached: insert errors: no such table, of a text with another number of values than columns
 61	20	reached: insert errors: no such table, of a text with rows of other numbers of values
-157	52	reached: insert errors: no such table, of a text without an error
+158	52	reached: insert errors: no such table, of a text without an error
 84	28	reached: insert errors: refused: leave OR FAIL out beside DO UPDATE
-57	19	reached: insert errors: refused: leave OR IGNORE out beside DO UPDATE
+56	18	reached: insert errors: refused: leave OR IGNORE out beside DO UPDATE
 64	21	reached: insert errors: refused: leave OR IGNORE out for DO NOTHING without columns
 49	16	reached: insert errors: refused: leave OR REPLACE out
 59	19	reached: insert errors: refused: write INSERT for REPLACE
@@ -125,7 +127,7 @@
 3	1	reached: insert that leaves out a column with a default of integer ok
 4	1	reached: insert with NULL in the key: NOT NULL constraint failed
 24	8	reached: insert with RETURNING * UNIQUE constraint failed
-59	19	reached: insert with RETURNING * ok
+60	20	reached: insert with RETURNING * ok
 179	59	reached: insert with RETURNING of a name that the table does not have no such column
 35	11	reached: insert with RETURNING through prepare, query ok
 75	25	reached: insert with RETURNING through query ok
@@ -135,21 +137,23 @@
 13	4	reached: insert with a column without a value: NOT NULL constraint failed
 1	-	reached: insert with a list UNIQUE constraint failed
 6	2	reached: insert with a list attempt to write a readonly database
-11	3	reached: insert with a list ok
+12	4	reached: insert with a list ok
 8	2	reached: insert with the wrong number of values:  values for 
 2	-	reached: insert with the wrong number of values: values were supplied
 2	-	reached: insert with two faults: NOT NULL constraint failed
 6	2	reached: insert with two faults: has no column named
 1	-	reached: insert without a list UNIQUE constraint failed
 41	13	reached: insert without a list attempt to write a readonly database
-342	114	reached: insert without a list ok
-3719	1239	reached: listed: SQLite's error when it prepares the text
-804	268	reached: listed: a prepared statement run again
-595	198	reached: listed: in a read-only transaction
-1225	408	reached: listed: in a write transaction
+341	113	reached: insert without a list ok
+3724	1241	reached: listed: SQLite's error when it prepares the text
+806	268	reached: listed: a prepared statement run again
+597	199	reached: listed: in a read-only transaction
+1224	408	reached: listed: in a write transaction
 736	245	reached: literal integer
-335	111	reached: literal null
+334	111	reached: literal null
 374	124	reached: literal text
+77	25	reached: order: open: SELECT of more than one row without ORDER BY
+13	4	reached: order: random: ok
 5	1	reached: rows: do nothing with RETURNING: fails
 17	5	reached: rows: do nothing: fails
 2	-	reached: rows: do update with RETURNING: fails
@@ -181,40 +185,40 @@
 2	-	reached: rows: through query, rows left open: fails
 14	4	reached: rows: through query: fails
 2	-	reached: rows: through query: ok
-140	46	reached: select * with NULL ok
-136	45	reached: select of names ok
-881	293	reached: table read back after an update or a delete
+131	43	reached: select * with NULL ok
+102	34	reached: select of names ok
+882	294	reached: table read back after an update or a delete
 28	9	reached: upsert do nothing on a conflict ok
 87	29	reached: upsert do nothing without a conflict ok
 10	3	reached: upsert do update on a conflict in a write transaction ok
 40	13	reached: upsert do update on a conflict ok
-127	42	reached: upsert do update without a conflict ok
+126	42	reached: upsert do update without a conflict ok
 36	12	reached: upsert in a read-only transaction attempt to write a readonly database
 2	-	reached: upsert prepared and run again NOT NULL constraint failed
 62	20	reached: upsert prepared and run again ok
 6	2	reached: upsert whose row SQLite refuses NOT NULL constraint failed
 2	-	reached: upsert with RETURNING that gives a row
 9	3	reached: values: NULL of an expression for a column with a default
-69	23	reached: values: NULL of an expression for a column without a default
+68	22	reached: values: NULL of an expression for a column without a default
 58	19	reached: values: a later row fails: NOT NULL constraint failed
-206	68	reached: values: a later row fails: UNIQUE constraint failed
-176	58	reached: values: a read-only transaction
+208	69	reached: values: a later row fails: UNIQUE constraint failed
+175	58	reached: values: a read-only transaction
 11	3	reached: values: a row that meets an earlier row of its statement
 337	112	reached: values: a row without an expression beside one with one
-1000	333	reached: values: computed key
-910	303	reached: values: computed: +
-1189	396	reached: values: computed: a parameter in an expression
-130	43	reached: values: computed: lower
+999	333	reached: values: computed key
+909	303	reached: values: computed: +
+1192	397	reached: values: computed: a parameter in an expression
+131	43	reached: values: computed: lower
 166	55	reached: values: computed: ||
 4	1	reached: values: do nothing of one row: NOT NULL constraint failed
 29	9	reached: values: do nothing of one row: ok
-36	12	reached: values: do nothing of several rows: NOT NULL constraint failed
+35	11	reached: values: do nothing of several rows: NOT NULL constraint failed
 2	-	reached: values: do nothing of several rows: evaluation error
 303	101	reached: values: do nothing of several rows: ok
 1	-	reached: values: do nothing with RETURNING of one row: NOT NULL constraint failed
 10	3	reached: values: do nothing with RETURNING of one row: ok
 6	2	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
-21	7	reached: values: do nothing with RETURNING of several rows: ok
+20	6	reached: values: do nothing with RETURNING of several rows: ok
 2	-	reached: values: do update of one row: NOT NULL constraint failed
 13	4	reached: values: do update of one row: ok
 16	5	reached: values: do update of several rows: NOT NULL constraint failed
@@ -228,48 +232,48 @@
 45	15	reached: values: insert of one row: UNIQUE constraint failed
 103	34	reached: values: insert of one row: ok
 185	61	reached: values: insert of several rows: NOT NULL constraint failed
-256	85	reached: values: insert of several rows: UNIQUE constraint failed
+258	86	reached: values: insert of several rows: UNIQUE constraint failed
 2	-	reached: values: insert of several rows: evaluation error
-223	74	reached: values: insert of several rows: ok
+224	74	reached: values: insert of several rows: ok
 12	4	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
 6	2	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
 26	8	reached: values: insert with RETURNING of one row: ok
 51	17	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
-61	20	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
-73	24	reached: values: insert with RETURNING of several rows: ok
-243	81	reached: values: the first row fails: NOT NULL constraint failed
-169	56	reached: values: the first row fails: UNIQUE constraint failed
+62	20	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+74	24	reached: values: insert with RETURNING of several rows: ok
+242	80	reached: values: the first row fails: NOT NULL constraint failed
+170	56	reached: values: the first row fails: UNIQUE constraint failed
 4	1	reached: values: the first row fails: evaluation error
-170	56	read-only transaction begin ok
-51	17	read-only transaction commit ok on a pinned connection
+171	57	read-only transaction begin ok
+52	17	read-only transaction commit ok on a pinned connection
 64	21	read-only transaction commit ok through the pool
 28	9	read-only transaction rollback ok on a pinned connection
 27	9	read-only transaction rollback ok through the pool
-72	24	read-only transaction: call prepare outside, exec in the transaction
+71	23	read-only transaction: call prepare outside, exec in the transaction
 36	12	read-only transaction: call prepare outside, query in the transaction
 49	16	read-only transaction: call prepare, exec several times with arguments
 26	8	read-only transaction: createtable attempt to write a readonly database
-28	9	read-only transaction: droptable attempt to write a readonly database
+25	8	read-only transaction: droptable attempt to write a readonly database
 76	25	read-only transaction: insert attempt to write a readonly database
 29	9	read-only transaction: insert no such table
-2	-	read-only transaction: insert while rows are open
-148	49	read-only transaction: insert with a parameter attempt to write a readonly database
-9	3	read-only transaction: insert with a parameter while rows are open
-16	5	read-only transaction: rows left open
-26	8	read-only transaction: select ok with rows
-3	1	select no rows
+1	-	read-only transaction: insert while rows are open
+147	49	read-only transaction: insert with a parameter attempt to write a readonly database
+7	2	read-only transaction: insert with a parameter while rows are open
+12	4	read-only transaction: rows left open
+21	7	read-only transaction: select ok with rows
+2	-	select no rows
 6	2	select no such table
-285	95	select ok
-205	68	select ok with rows
+247	82	select ok
+180	60	select ok with rows
 405	135	write transaction begin ok
 45	15	write transaction commit ok after a create table
 50	16	write transaction commit ok after a drop table
-206	68	write transaction commit ok after a failed call
+207	69	write transaction commit ok after a failed call
 21	7	write transaction commit ok after a statement with RETURNING
 105	35	write transaction commit ok after an insert
 127	42	write transaction commit ok on a pinned connection
 162	54	write transaction commit ok through the pool
-2	-	write transaction commit ok while rows are open
+1	-	write transaction commit ok while rows are open
 25	8	write transaction rollback ok after a create table
 19	6	write transaction rollback ok after a drop table
 89	29	write transaction rollback ok after a failed call
@@ -280,22 +284,22 @@
 3	1	write transaction rollback ok while rows are open
 434	144	write transaction: call exec with arguments
 99	33	write transaction: call prepare outside, exec in the transaction with arguments
-34	11	write transaction: call prepare outside, query in the transaction with arguments
-89	29	write transaction: call prepare, exec several times with arguments
+33	11	write transaction: call prepare outside, query in the transaction with arguments
+88	29	write transaction: call prepare, exec several times with arguments
 215	71	write transaction: call prepare, exec with arguments
-37	12	write transaction: call prepare, query with arguments
-46	15	write transaction: call query beside the transaction
+36	12	write transaction: call prepare, query with arguments
+45	15	write transaction: call query beside the transaction
 49	16	write transaction: call query row with arguments
 28	9	write transaction: call query with arguments
-236	78	write transaction: call query, rows left open
-136	45	write transaction: createtable ok
+237	79	write transaction: call query, rows left open
+137	45	write transaction: createtable ok
 103	34	write transaction: droptable ok
 12	4	write transaction: insert UNIQUE constraint failed
-37	12	write transaction: insert no such table
+38	12	write transaction: insert no such table
 121	40	write transaction: insert ok
-4	1	write transaction: insert while rows are open
+3	1	write transaction: insert while rows are open
 146	48	write transaction: insert with a parameter ok
-23	7	write transaction: rows left open
+18	6	write transaction: rows left open
 17	5	write transaction: rows of RETURNING left open
-22	7	write transaction: select ok with rows after a write of the transaction
+18	6	write transaction: select ok with rows after a write of the transaction
 1	-	write transaction: select while rows are open

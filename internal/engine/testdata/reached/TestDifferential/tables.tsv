@@ -106,6 +106,9 @@
 11	3	reached: literal real -0.0
 115	38	reached: literal text
 28	9	reached: long value
+53	17	reached: order: open: SELECT of more than one row without ORDER BY
+3	1	reached: order: open: SELECT with an ORDER BY that can tie
+9	3	reached: order: random: ok
 435	145	reached: path backward
 542	180	reached: path forward
 977	325	reached: path of every row

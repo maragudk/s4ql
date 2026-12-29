@@ -1,4 +1,5 @@
 # What the profile distinct must reach: see stmttest.Reached.
+# Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # SELECT DISTINCT, of the profile distinct: a third of what it reaches.
 23	reached: distinct: DISTINCT in EXISTS
@@ -19,7 +20,6 @@
 4	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
 16	reached: distinct: refused by the rules: ORDER BY outside the list
 1	reached: distinct: refused by the rules: join without a lookup
-1	reached: distinct: refused by the rules: left join without a lookup
 7	reached: distinct: refused: add the key to the order
 5	reached: distinct: refused: add the rest to the order
 8	reached: distinct: refused: add the term to the list
@@ -31,5 +31,3 @@
 7	reached: distinct: row of a left join without a match equal to one with a match
 4	reached: distinct: rows before the error of a DISTINCT
 39	reached: distinct: scalar subquery with one row by its DISTINCT alone
-3	reached: distinct: ties backward
-4	reached: distinct: ties forward

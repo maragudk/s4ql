@@ -1826,6 +1826,8 @@ type pair struct {
 	keys, uniques, lookups bool
 	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder] or [stmttest.LimitText], for which keys and windows are set too.
 	uniqueOrders bool
+	// asIntegers is set while a model reads a REAL column as one of integers: see [pair.modelRefuses].
+	asIntegers bool
 	// correlated is set for a sequence of [stmttest.CorrelatedSubqueries], and inserting for one of [stmttest.InsertSelect].
 	correlated, inserting bool
 	// insertErrors is set for a sequence of [stmttest.InsertErrors].

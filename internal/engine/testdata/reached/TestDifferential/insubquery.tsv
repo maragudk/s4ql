@@ -147,6 +147,9 @@
 15	5	reached: or: row that no side lets through, in ON of a left join
 8	2	reached: or: row that the first side lets through
 36	12	reached: or: side with IS NULL
+98	32	reached: order: open: SELECT of more than one row without ORDER BY
+11	3	reached: order: open: SELECT with an ORDER BY that can tie
+26	8	reached: order: random: ok
 261	87	reached: path backward
 639	213	reached: path forward
 162	54	reached: path of an index of a descending column

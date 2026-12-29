@@ -114,6 +114,9 @@
 4	1	reached: groups: shared NULL key
 2	-	reached: groups: text keys differing only in case
 80	26	reached: listed: rows
+61	20	reached: order: open: SELECT of more than one row without ORDER BY
+16	5	reached: order: open: SELECT with an ORDER BY that can tie
+12	4	reached: order: random: ok
 150	50	reached: path backward
 310	103	reached: path forward
 78	26	reached: path of an index of a descending column

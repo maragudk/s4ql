@@ -317,6 +317,9 @@
 15	5	reached: names: ORDER BY a position
 26	8	reached: names: ORDER BY a position of an expression
 61	20	reached: names: the select list a grouping term in another writing for one table
+22	7	reached: order: open: SELECT of more than one row without ORDER BY
+36	12	reached: order: open: SELECT with an ORDER BY that can tie
+3	1	reached: order: random: ok
 303	101	reached: path backward
 768	256	reached: path forward
 76	25	reached: path of an index of a descending column

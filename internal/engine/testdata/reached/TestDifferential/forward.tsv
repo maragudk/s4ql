@@ -137,6 +137,9 @@
 269	89	reached: forward: subquery with an aggregate
 162	54	reached: forward: zeros of both signs that a UNION merges: across arms
 201	67	reached: forward: zeros of both signs that a UNION merges: within an arm
+223	74	reached: order: open: SELECT of more than one row without ORDER BY
+17	5	reached: order: open: SELECT with an ORDER BY that can tie
+204	68	reached: order: random: ok
 376	125	reached: path backward
 916	305	reached: path forward
 365	121	reached: path of an index of a descending column

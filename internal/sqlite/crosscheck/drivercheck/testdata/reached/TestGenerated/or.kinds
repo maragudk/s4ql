@@ -16,7 +16,6 @@
 59	reached: or: or in ON of an inner join
 137	reached: or: or in a subquery
 226	reached: or: or in an and in an or
-54	reached: or: or in sorted order
 26	reached: or: refused by the rules: join without a lookup
 20	reached: or: refused by the rules: left join without a lookup
 10	reached: or: refused: write OR as a condition of its own

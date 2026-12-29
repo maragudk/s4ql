@@ -141,6 +141,8 @@
 38	12	reached: literal integer
 7	2	reached: literal null
 21	7	reached: literal text
+38	12	reached: order: open: SELECT of more than one row without ORDER BY
+10	3	reached: order: random: ok
 1189	396	reached: path backward
 1754	584	reached: path forward
 686	228	reached: path of an index with 0 pinned

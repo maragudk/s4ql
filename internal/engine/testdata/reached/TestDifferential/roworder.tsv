@@ -91,6 +91,10 @@
 57	19	reached: joins: refused by the rules: join without a lookup
 17	5	reached: joins: refused by the rules: left join without a lookup
 54	18	reached: listed: rows
+146	48	reached: order: open: SELECT of more than one row without ORDER BY
+935	311	reached: order: open: SELECT with an ORDER BY that can tie
+58	19	reached: order: random: ok
+21	7	reached: order: random: ok, with a LIMIT
 508	169	reached: path backward
 972	324	reached: path forward
 140	46	reached: path of an index of a descending column

@@ -128,6 +128,9 @@
 7	2	reached: joins: refused: chain: pin the first column of a key
 15	5	reached: joins: refused: chain: write the first two tables in the other order
 12	4	reached: joins: refused: chain: write the tables without parentheses
+52	17	reached: order: open: SELECT of more than one row without ORDER BY
+48	16	reached: order: open: SELECT with an ORDER BY that can tie
+16	5	reached: order: random: ok
 160	53	reached: path backward
 460	153	reached: path forward
 133	44	reached: path of an index of a descending column

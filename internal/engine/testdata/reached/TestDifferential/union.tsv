@@ -49,6 +49,9 @@
 29	9	reached: or: or in a select of one table
 28	9	reached: or: or in delivered order
 58	19	reached: or: side with EXISTS
+252	84	reached: order: open: SELECT of more than one row without ORDER BY
+117	39	reached: order: open: SELECT with an ORDER BY that can tie
+309	103	reached: order: random: ok
 161	53	reached: path backward
 419	139	reached: path forward
 127	42	reached: path of an index of a descending column

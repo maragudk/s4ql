@@ -607,6 +607,9 @@
 150	50	reached: names: error: a position out of range in ORDER BY
 18	6	reached: names: error: an aggregate in GROUP BY
 329	109	reached: names: the select list a grouping term in another writing for one table
+390	130	reached: order: open: SELECT of more than one row without ORDER BY
+318	106	reached: order: open: SELECT with an ORDER BY that can tie
+52	17	reached: order: random: ok
 290	96	reached: path backward
 563	187	reached: path forward
 72	24	reached: path of an index of a descending column

@@ -184,6 +184,9 @@
 13	4	reached: inlookup: update whose IN looks nothing up
 1	-	reached: insert into INT UNIQUE constraint failed
 3	1	reached: literal integer
+4	1	reached: order: open: SELECT of more than one row without ORDER BY
+5	1	reached: order: open: SELECT with an ORDER BY that can tie
+1	-	reached: order: random: ok
 67	22	reached: path backward
 121	40	reached: path forward
 24	8	reached: path of an index of a descending column

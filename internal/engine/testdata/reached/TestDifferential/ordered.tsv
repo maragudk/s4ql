@@ -172,6 +172,9 @@
 5	1	reached: or: row that no side lets through, in WHERE
 5	1	reached: or: row that the first side lets through
 9	3	reached: or: rows before the error of a select with or
+34	11	reached: order: open: SELECT of more than one row without ORDER BY
+3	1	reached: order: open: SELECT with an ORDER BY that can tie
+5	1	reached: order: random: ok
 16	5	reached: ordered: delete by a value: several rows
 8	2	reached: ordered: delete by a value: several rows forward
 9	3	reached: ordered: delete with LIKE: several rows
