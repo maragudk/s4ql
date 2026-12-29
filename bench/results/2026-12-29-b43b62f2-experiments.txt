@@ -1,0 +1,257 @@
+Experiments beside the profiles of 2026-12-29, s4ql b43b62f2, on the same machine: Apple M6, macOS 27.2.1,
+and the container of make bench-profile with Go 1.27.3, SQLite 3.55.0. Read with docs/research/profiles-2026-12-29.md.
+
+1. How much of a query is its goroutine
+=======================================
+
+cloakroom at the scale small, 10 repetitions, CPU profile only, in the container, with a setting of Go's runtime in
+the environment. The load average of the machine was 3 to 5. "new stack" and "wake" are percents of the CPU time of
+cloakroom/find on s4ql, by `profile share 'new stack=^runtime.newstack$' 'wake=^runtime.wakep$'`.
+
+                                      wall µs   CPU µs   process µs  new stack   wake
+as it is                                23.2     24.0        26.7        7.1   11.4
+as it is, again                         23.0     21.0        26.7        8.1   20.5
+GOMAXPROCS=1                            20.5     18.0        21.4        8.2      .
+GODEBUG=adaptivestackstart=1            23.2     20.9        26.7        2.7   20.7
+
+A goroutine that gives one row and then the end over channels, iter.Pull that does, and a loop without either. "deep"
+uses 12 KB of stack, "shallow" next to none. In a tight loop, so no thread is ever asleep, unlike in a query.
+
+== macOS
+  /goroutine/shallow           	 2987370	       397.9 ns/op
+  /goroutine/shallow           	 3939816	       297.9 ns/op
+  /goroutine/shallow           	 3985304	       295.9 ns/op
+  /goroutine/shallow-4         	 3044035	       392.3 ns/op
+  /goroutine/shallow-4         	 3038852	       392.7 ns/op
+  /goroutine/shallow-4         	 3042571	       393.4 ns/op
+  /pull/shallow                	 8778073	       136.7 ns/op
+  /pull/shallow                	 6674905	       214.7 ns/op
+  /pull/shallow                	 4222221	       261.9 ns/op
+  /pull/shallow-4              	 8371432	       138.4 ns/op
+  /pull/shallow-4              	 8759722	       136.5 ns/op
+  /pull/shallow-4              	 8798317	       136.6 ns/op
+  /direct/shallow              	224464966	         5.337 ns/op
+  /direct/shallow              	193454623	         5.994 ns/op
+  /direct/shallow              	172945758	         6.530 ns/op
+  /direct/shallow-4            	210644402	         5.530 ns/op
+  /direct/shallow-4            	226857073	         5.298 ns/op
+  /direct/shallow-4            	226961728	         5.295 ns/op
+  /goroutine/deep              	  533961	      2424 ns/op
+  /goroutine/deep              	  782802	      1595 ns/op
+  /goroutine/deep              	  779503	      1526 ns/op
+  /goroutine/deep-4            	  482480	      2380 ns/op
+  /goroutine/deep-4            	  510784	      2342 ns/op
+  /goroutine/deep-4            	  514837	      2414 ns/op
+  /pull/deep                   	  799226	      1482 ns/op
+  /pull/deep                   	  772840	      1527 ns/op
+  /pull/deep                   	  786964	      1528 ns/op
+  /pull/deep-4                 	  800876	      1491 ns/op
+  /pull/deep-4                 	  784002	      1524 ns/op
+  /pull/deep-4                 	  785460	      1614 ns/op
+  /direct/deep                 	10747815	       108.2 ns/op
+  /direct/deep                 	11557250	       102.3 ns/op
+  /direct/deep                 	12022165	        99.08 ns/op
+  /direct/deep-4               	12131510	        98.94 ns/op
+  /direct/deep-4               	12126198	        99.02 ns/op
+  /direct/deep-4               	12133105	        99.04 ns/op
+== container
+  /goroutine/shallow           	 3162603	       373.9 ns/op
+  /goroutine/shallow           	 3760664	       318.9 ns/op
+  /goroutine/shallow           	 3814328	       315.7 ns/op
+  /goroutine/shallow-4         	 3314002	       364.9 ns/op
+  /goroutine/shallow-4         	 3211687	       370.8 ns/op
+  /goroutine/shallow-4         	 3325746	       360.7 ns/op
+  /pull/shallow                	 7451828	       159.4 ns/op
+  /pull/shallow                	 6321763	       190.8 ns/op
+  /pull/shallow                	 6311061	       190.5 ns/op
+  /pull/shallow-4              	 7217102	       161.9 ns/op
+  /pull/shallow-4              	 7239558	       167.2 ns/op
+  /pull/shallow-4              	 6934398	       180.6 ns/op
+  /direct/shallow              	150884402	         6.947 ns/op
+  /direct/shallow              	217603683	         6.020 ns/op
+  /direct/shallow              	181308616	         6.725 ns/op
+  /direct/shallow-4            	175167958	         6.852 ns/op
+  /direct/shallow-4            	179565439	         6.838 ns/op
+  /direct/shallow-4            	167920707	         7.070 ns/op
+  /goroutine/deep              	  426693	      2564 ns/op
+  /goroutine/deep              	  601411	      2131 ns/op
+  /goroutine/deep              	  549420	      2138 ns/op
+  /goroutine/deep-4            	  425044	      2813 ns/op
+  /goroutine/deep-4            	  485788	      2958 ns/op
+  /goroutine/deep-4            	  446493	      3038 ns/op
+  /pull/deep                   	  471273	      2575 ns/op
+  /pull/deep                   	  442155	      2428 ns/op
+  /pull/deep                   	  559932	      2180 ns/op
+  /pull/deep-4                 	  586443	      2539 ns/op
+  /pull/deep-4                 	  448783	      2672 ns/op
+  /pull/deep-4                 	  571971	      2395 ns/op
+  /direct/deep                 	 9941778	       136.3 ns/op
+  /direct/deep                 	10305580	       130.4 ns/op
+  /direct/deep                 	10285266	       132.9 ns/op
+  /direct/deep-4               	 8477604	       142.3 ns/op
+  /direct/deep-4               	 9359778	       126.1 ns/op
+  /direct/deep-4               	 8772607	       134.4 ns/op
+
+The program:
+
+  package hand
+  
+  import (
+  	"iter"
+  	"testing"
+  )
+  
+  // deep uses about 12 KB of stack, more than a new goroutine has.
+  //go:noinline
+  func deep(n int) int {
+  	var b [256]byte
+  	b[n%256] = byte(n)
+  	if n == 0 {
+  		return int(b[0])
+  	}
+  	return deep(n-1) + int(b[n%256])
+  }
+  
+  var sink int
+  
+  func rows(depth int) iter.Seq[int] {
+  	return func(yield func(int) bool) {
+  		sink += deep(depth)
+  		yield(1)
+  	}
+  }
+  
+  // As the driver: a goroutine for each query, that hands over one row and then the end.
+  func channel(depth int) {
+  	out := make(chan int)
+  	next := make(chan struct{})
+  	done := make(chan struct{})
+  	go func() {
+  		defer close(done)
+  		for v := range rows(depth) {
+  			out <- v
+  			<-next
+  		}
+  		close(out)
+  	}()
+  	sink += <-out
+  	next <- struct{}{}
+  	<-out
+  	<-done
+  }
+  
+  func pull(depth int) {
+  	next, stop := iter.Pull(rows(depth))
+  	v, _ := next()
+  	sink += v
+  	next()
+  	stop()
+  }
+  
+  func direct(depth int) {
+  	for v := range rows(depth) {
+  		sink += v
+  	}
+  }
+  
+  func Benchmark(b *testing.B) {
+  	for _, d := range []struct {
+  		name  string
+  		depth int
+  	}{{"shallow", 1}, {"deep", 40}} {
+  		for _, f := range []struct {
+  			name string
+  			f    func(int)
+  		}{{"goroutine", channel}, {"pull", pull}, {"direct", direct}} {
+  			b.Run(f.name+"/"+d.name, func(b *testing.B) {
+  				for b.Loop() {
+  					f.f(d.depth)
+  				}
+  			})
+  		}
+  	}
+  }
+
+2. Statements that SQLite prepares again
+========================================
+
+On macOS, load average 25. A statement that is kept, reset, cleared, and bound again, 20,000 times, as conn.prepare and
+conn.rest of internal/core do. The count is SQLITE_STMTSTATUS_REPREPARE.
+
+  3.55.0
+  = 7                                prepared again 0.00 times a run, 0.91 us a run
+  = 0 or 1                           prepared again 1.00 times a run, 6.07 us a run
+  pragma wal_checkpoint(noop)        prepared again 1.00 times a run, 0.78 us a run
+  pragma schema_version              prepared again 0.00 times a run, 0.68 us a run
+  sqlite3_wal_checkpoint_v2          0.03 us a run
+  = 0 or 1, with QPSG                prepared again 0.00 times a run, 1.04 us a run
+
+The program, built with -O2 and internal/sqlite/options.h:
+
+  #include <stdio.h>
+  #include <time.h>
+  #include "sqlite3.h"
+  static double now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1e6+t.tv_nsec/1e3;}
+  static void loop(sqlite3*db,const char*sql,int female,const char*what){
+    sqlite3_stmt*s; if(sqlite3_prepare_v3(db,sql,-1,SQLITE_PREPARE_PERSISTENT,&s,0)){puts(sqlite3_errmsg(db));return;}
+    int n=20000; double t=now();
+    for(int i=0;i<n;i++){ if(sqlite3_bind_parameter_count(s)){sqlite3_bind_int64(s,1,5+i%50);sqlite3_bind_int64(s,2,female<0?7:i%2);sqlite3_bind_int64(s,3,3000);}
+      sqlite3_step(s); sqlite3_reset(s); sqlite3_clear_bindings(s);}
+    printf("%-34s prepared again %.2f times a run, %.2f us a run\n",what,(double)sqlite3_stmt_status(s,SQLITE_STMTSTATUS_REPREPARE,0)/n,(now()-t)/n);
+    sqlite3_finalize(s);
+  }
+  int main(void){
+    sqlite3*db; remove("t.db"); sqlite3_open("t.db",&db); puts(sqlite3_libversion());
+    sqlite3_exec(db,"pragma journal_mode=wal; create table r (id int primary key, hutch int not null, female int not null, grams int not null) strict, without rowid; create index h on r (hutch, female, grams); with recursive n(i) as (select 1 union all select i+1 from n where i<20000) insert into r select i, i%70, i%2, 1000+i%4000 from n;",0,0,0);
+    const char*q="select * from main.\"r\" indexed by \"h\" where \"hutch\" = ?1 and \"female\" = ?2 and \"grams\" <= ?3 order by \"grams\" desc, \"id\" desc";
+    loop(db,q,-1,"= 7"); loop(db,q,1,"= 0 or 1");
+    loop(db,"pragma main.wal_checkpoint(noop)",0,"pragma wal_checkpoint(noop)"); loop(db,"pragma main.schema_version",0,"pragma schema_version");
+    double t=now(); int a,b; for(int i=0;i<20000;i++) sqlite3_wal_checkpoint_v2(db,"main",SQLITE_CHECKPOINT_NOOP,&a,&b); printf("%-34s %.2f us a run\n","sqlite3_wal_checkpoint_v2",(now()-t)/20000);
+    sqlite3_db_config(db,SQLITE_DBCONFIG_ENABLE_QPSG,1,(int*)0); loop(db,q,1,"= 0 or 1, with QPSG");
+  }
+
+3. What the load and the frame pointers change
+==============================================
+
+cloakroom at the scale small, 10 repetitions, CPU profile only, in the container. µs for cloakroom/find.
+
+                                     load    wall µs   CPU µs   process µs   SQLite's wall µs
+frame pointers in C                     4      23.2     24.0        26.7               3.5
+frame pointers in C                     3      23.0     21.0        26.7               2.9
+without                                24      55.5     59.8        62.6               7.5
+frame pointers in C                    24      57.1     65.4        64.2               7.5
+without                                24      56.2     57.1        62.6               7.8
+frame pointers in C                    24      57.4     58.5        64.0               7.7
+
+The stages with the load at 24, frame pointers in C, first run:
+
+                  find  move  hang  hand-back
+       new stack   8.3     .     .        5.6
+       hand-over  17.7   0.8     .        6.2
+           begin  12.9   6.6   6.4        4.2
+   end of a read   4.5     .     .          .
+            text   1.2   0.9   0.8        0.9
+   names, access  20.5   8.5   5.3        8.3
+       rows read  15.7   5.4     .        3.5
+    rows written     .  14.2  14.2       13.0
+   commit object     .  14.8  14.0        8.7
+    cache commit     .  21.1  30.8       16.0
+      checkpoint     .   3.4   3.3        2.8
+  rest of commit     .  11.9  14.2       12.5
+       telemetry   3.3   2.5   3.6        2.6
+          engine   7.0   5.4   3.1        9.2
+          driver   4.0   1.2   2.5        1.9
+    database/sql   3.7   1.5   0.8        3.5
+            rest   1.2   1.8   1.0        1.2
+
+4. The counts of the suite
+==========================
+
+bench run -dry-run -workloads cloakroom -scale small -repetitions 5, on macOS. Exact, whatever the load.
+
+  for each operation  statements  rows read  by key  by index  full scans  join lookups  spooled B  commits  prepared  C calls  operations  | for each commit  commit B  requests  store B
+                find           1     0.9254       1         0           0             0          0        0  0.006643    27.92        1957                  |         -         -        -
+                move           1          2       1         0           0             0          0        1    0.0321    111.2         841                  |     289.2         2    598.2
+                hang           1          0       0         0           0             0          0        1   0.01071    69.03         560                  |     300.2         2    609.2
+           hand-back           1          2       1         0           0             0      96.33        1   0.01869      102         642                  |     171.3         2    480.3
+               total           1      1.194    0.86         0           0             0      15.46   0.5108    0.0145    63.08        4000                  |     255.2         2    564.2
