@@ -3,9 +3,11 @@ module maragu.dev/s4ql/bench
 go 1.27.3
 
 require (
+	github.com/google/pprof v0.0.0-20261228195408-5a52a5d4ca5e
 	github.com/mattn/go-sqlite3 v1.14.55
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
+	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001
 	maragu.dev/is v0.3.1
 	maragu.dev/s4ql v0.0.0-00010101000000-000000000000
 )

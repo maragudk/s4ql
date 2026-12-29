@@ -86,6 +86,23 @@ func TestRun(t *testing.T) {
 		is.EqualSlice(t, work(Result{Workloads: alone}), work(Result{Workloads: beside[:1]}))
 	})
 
+	t.Run("should observe each operation that it measures on both engines, and none of the pass that counts and of the warm-up", func(t *testing.T) {
+		begun, done := map[string]int{}, 0
+		results, err := Run(t.Context(), Options{
+			Scale: ScaleTiny, Dir: t.TempDir(), Clock: stopped, Workloads: []string{cloakroom.name}, Operations: 100, Repetitions: 2, Label: true,
+			Observe: func(engine, operation string) func() {
+				begun[engine+" "+operation]++
+				return func() { done++ }
+			},
+		})
+		is.NotError(t, err)
+		for _, o := range results[0].Results {
+			is.Equal(t, o.Samples, begun["s4ql cloakroom/"+o.Name])
+			is.Equal(t, o.Samples, begun["SQLite cloakroom/"+o.Name])
+		}
+		is.Equal(t, 2*2*90, done)
+	})
+
 	t.Run("should take the requests to the store out of the time of s4ql, and leave the warm-up out", func(t *testing.T) {
 		results, err := Run(t.Context(), Options{
 			Scale: ScaleTiny, Dir: t.TempDir(), Clock: ticking(), Workloads: []string{cloakroom.name}, Operations: 200, Repetitions: 3,

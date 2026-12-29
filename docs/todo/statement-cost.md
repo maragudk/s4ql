@@ -28,3 +28,18 @@ No cut changes an answer, an error, the order of evaluation, a format, or the pu
 - **`Table` of the core builds a new message for each call,** a twelfth of the allocations of a read by key. Its callers could share one, since the engine changes none, but a test pins that a caller may change what it is given.
 - **`max` under a prefix of an index still reads every row of the prefix,** and an `or` of ranges the whole table. Both are plan rules, not cost per statement.
 - **The commit of the cache is over a third of what is left of a small write,** about 25 µs, and is SQLite's: the write-ahead log and its sync.
+
+### From the profiles of 2026-12-29
+
+[profiles-2026-12-29.md](../research/profiles-2026-12-29.md) has the evidence for each, and ranks them together with the items above. The shares are of the CPU time of an operation at the scale medium, without the store.
+
+- **An index that holds every column that a statement uses could answer it alone.** A scan by an index reads `select *`, so SQLite looks up the row of each entry by its key: nearly all of the 59 % of `ranges/last-night` that goes to searching trees, with 93 pages read where SQLite reads one. This is more than the cost of a column that the item above names.
+- **The goroutine of each query also grows its stack,** 6 to 12 % of short reads, on top of the hand-over. The growth shows up under whatever function happens to call deep first. It belongs to the design question above: a query without a goroutine of its own has neither.
+- **SQLite prepares a kept statement again when a parameter compared with `=` held 0 or 1,** by its rule for guessing how many rows a term leaves: 15 % of `rabbits/heaviest`, which binds a boolean, and 3 % of `rabbits/birth`. `SQLITE_DBCONFIG_ENABLE_QPSG` turns that off, and the core names the index of its scans itself. The suite's count of prepared statements does not see it.
+- **The pragma that asks for the size of the write-ahead log is prepared again at each commit,** since SQLite lets a `wal_checkpoint` pragma run only once: 2 to 3 % of a small write, of the 5 to 8 % that the checkpoint takes. `sqlite3_wal_checkpoint_v2` does the same without a statement.
+- **A read reads pages again after each commit.** The probable cause is that the read connection has a page cache of its own, which a commit by the write connection empties: `cloakroom/find` reads 4.3 pages where SQLite on one connection reads 1.0, 14 % of its time, and `ladders/around` 15.3 against 5.7, 21 %. The position of the cache, read from its table at each begin, is 11 %.
+- **The core builds the SQL text of a kept statement anew at each call, to find it:** 1 % of `cloakroom/find`, 6 % of a small write, 8 to 10 % of some statements that read a few rows by an index, such as `rabbits/heaviest`, little where many rows are read, and up to 27 % of the allocations.
+- **`fromCore` compares also no error with each known one, for each row:** 8 % of a full scan, and 4 to 8 % of the aggregates.
+- **The commit object is checked for unknown fields in messages that s4ql has just built,** `format.checkKnownAt`: 3 to 7 % of a write and up to 18 % of its allocations. Whether it can go is a question of trust in the format.
+- **The keys that a write touches go through temporary tables and are read back for the commit object:** 13 % of a small write, 29 % of `rabbits/rehouse`.
+- **`isSchema` lowercases the name of the table at each read by key,** under 2 % of `cloakroom/find` without the stack that grows there, and `stmt.asciiLower` allocates 4 to 13 % of the objects of a short read.
