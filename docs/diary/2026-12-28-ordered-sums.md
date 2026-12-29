@@ -196,6 +196,8 @@ The digests in `/internal/sql/stmt/stmttest/profile_internal_test.go` read three
 
 Six bugs failed, and none was out of reach. Replaying each seed without the bug passed every time.
 
+`main` moved while the runs went on, and gave each instance of the tests another size of the spool in memory. That reaches every sum with an order in its call, so all of the runs were done again on the merged tree, and all passed: the differential test with 400 sequences, the 177 bugs, and the controls.
+
 ### What didn't work
 
 Four failures were symptoms that the bug causes and that no seed had shown: `countBeforeFilter`, `avgCountsNull`, `ifnullTurned`, and `unionTurned`. Each has the one text more in `/internal/engine/simulation_test.go`.
@@ -212,7 +214,7 @@ Telling a symptom from a fault of the check took the text that the check gave to
 
 ### What warrants review
 
-The four texts in the table of `TestSimulation_plantedBugs`, and `spoolFirstTerm`, which 60 seeds of 1,000 find where 178 did.
+The four texts in the table of `TestSimulation_plantedBugs`.
 
 ### Future work
 
