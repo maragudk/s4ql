@@ -9755,20 +9755,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 				}
 				return o
 			}
-			// The seeds of a night all run, so they run in parallel, and are judged in their order.
-			var outcomes []outcome
+			// The seeds are judged in their order. Those of a night all run, and in CI most bugs need few of them.
+			outcomeOf := testshard.Ahead(t, limit, run)
 			if night {
-				outcomes = testshard.Seeds(t, limit, run)
+				outcomes := testshard.Seeds(t, limit, run)
+				outcomeOf = func(k uint64) outcome { return outcomes[k] }
 			}
 			for k := uint64(0); k < limit && (own < 2 || b.profile == stmttest.Aggregates && !uncharged && namedAgg < 2 || night); k++ {
 				seed := b.profile.Seed(k)
 				seeds++
-				var o outcome
-				if night {
-					o = outcomes[k]
-				} else {
-					o = run(t, k)
-				}
+				o := outcomeOf(k)
 				if v := o.violations; len(v) > 0 {
 					if b.profile == stmttest.Time || strings.HasPrefix(bug, "valuesTime") {
 						for i := range v {

@@ -142,12 +142,13 @@ func TestTimes(t *testing.T) {
 		of := times{}
 		for name, seconds := range map[string]float64{
 			"TestBugs/a/seeds/0": 3, "TestBugs/a/seeds/1": 4, "TestBugs/a/seeds": 0.1, "TestBugs/a": 90, "TestBugs/b": 2, "TestBugs": 99,
+			"TestBugs/c": 30, "TestBugs/c/seeds": 1, "TestBugs/c/seeds/0": 1, "TestBugs/c/seeds#01": 1, "TestBugs/c/seeds#01/1": 2,
 			"TestRuns/sequences/cte-7": 5, "TestRuns/sequences/cte-8": 6, "TestRuns/sequences": 1, "TestRuns/late/sequences/cte-9": 1, "TestRuns": 50,
 			"TestWhole": 7, "TestWhole/deep/er": 6, "TestWhole/deep": 6, "TestShort": 0.4,
 		} {
 			of.add(name, seconds)
 		}
-		is.Equal(t, "[{TestRuns/cte 12} {TestBugs/a 7} {TestWhole 7} {TestBugs/b 2}]", fmt.Sprint(of.long([]string{"TestBugs", "TestRuns"}, map[string]float64{"TestWhole": 7, "TestShort": 0.4})))
+		is.Equal(t, "[{TestRuns/cte 12} {TestBugs/a 7} {TestWhole 7} {TestBugs/c 3} {TestBugs/b 2}]", fmt.Sprint(of.long([]string{"TestBugs", "TestRuns"}, map[string]float64{"TestWhole": 7, "TestShort": 0.4})))
 	})
 }
 

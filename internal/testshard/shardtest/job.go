@@ -153,9 +153,9 @@ func (j job) estimate(names []string, costs testshard.Costs) (longest, slow time
 				for k, holds := range shard.HoldsByCost(costs, j.kind, subtests) {
 					if holds {
 						sum += seconds[k]
-						// A planted bug and a workload of the core run their seeds one after another, and a profile its
-						// sequences in parallel.
-						if name == bugs || j.pkg == core {
+						// A planted bug and a workload of the core run their seeds one after another. A bug of the engine
+						// runs all but the first few in parallel, and a profile its sequences.
+						if j.pkg == core {
 							one = max(one, seconds[k])
 						}
 					}
@@ -389,7 +389,7 @@ func (t times) add(name string, seconds float64) {
 		if i := strings.LastIndex(parts[n-1], "-"); i > 0 {
 			name, part = parts[0]+"/"+parts[n-1][:i], true
 		}
-	case n == 4 && parts[2] == "seeds":
+	case n == 4 && (parts[2] == "seeds" || strings.HasPrefix(parts[2], "seeds#")):
 		name, part = parts[0]+"/"+parts[1], true
 	case n > 2:
 		return
