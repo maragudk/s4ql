@@ -123,7 +123,7 @@ func TestEngine_insertRows(t *testing.T) {
 			step("insert into t values (3, 3), (4, null) returning *")
 			step("insert into t values (3, 3), (4, 'a')")
 			step("insert into t values (3, ?), (4, ?), (5, 5) returning *", int64(3), int64(4))
-			step("select * from t")
+			step("select * from t order by k")
 			p.endTx(commit)
 			is.Equal(t, p.o.state(t), i.state())
 			i.restart(true, forward())
@@ -161,7 +161,7 @@ func TestEngine_insertRows(t *testing.T) {
 		}, nil)
 		i.random.count()
 		is.Equal(t, "", i.exec("insert into t (n) values (1), (2), (3)").err)
-		a := i.query("select k, v, at, n from t order by n")
+		a := i.query("select k, v, at, n from t order by n, k")
 		is.Equal(t, "", a.err)
 		is.Equal(t, 3, len(a.rows))
 		keys, times := map[string]bool{}, map[string]bool{}
@@ -854,7 +854,7 @@ func (p *pair) judgeWalk(c stmttest.Call, w *insertWalk, got answer, event map[s
 	if got.err != "" {
 		if walk.Failed > 1 && p.inTx && p.i.c != nil {
 			// The rows before the one that failed are taken back, and the transaction goes on.
-			src := "select * from " + stmttest.Quote(w.s.Table.Value)
+			src := p.o.tableRows(p.t, w.s.Table.Value)
 			if got, want := p.i.queryValues(src, nil), p.o.run(p.t, src); got.String() != want.String() {
 				return fail("the transaction then reads %v from the table, and in SQLite %v", got, want)
 			}

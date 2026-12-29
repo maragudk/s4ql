@@ -41,7 +41,6 @@ func planWindowBy(t *testing.T, forced *stmttest.Access, src string, args ...any
 func TestWindowModel_Judge(t *testing.T) {
 	tests := []struct {
 		name, src string
-		direction string
 		rows, err string
 		// seen is the number of rows that the window functions see, and held that of the rows of the spools.
 		seen, held int
@@ -50,10 +49,8 @@ func TestWindowModel_Judge(t *testing.T) {
 	}{
 		{name: "should count the rows that WHERE leaves, and not those of the LIMIT", src: "select k, count(*) over () from a where g = 1 or g is null order by k limit 2", rows: "1,4 3,4", seen: 4, held: 2,
 			wrong: "1,2 3,2", difference: "window function over a table with a lower count"},
-		{name: "should give the rows without ORDER BY forward", src: "select k, count(*) over () from a where g = 7", direction: "forward", rows: "2,2 6,2", seen: 2, held: 2,
+		{name: "should give the rows without ORDER BY forward", src: "select k, count(*) over () from a where g = 7", rows: "2,2 6,2", seen: 2, held: 2,
 			wrong: "2,6 6,6", difference: "window function over a table with a higher count"},
-		{name: "should give them backward", src: "select k, count(*) over () from a where g = 7", direction: "backward", rows: "6,2 2,2", seen: 2, held: 2,
-			wrong: "2,2 6,2", difference: "window function over a table with its rows in another order"},
 		{name: "should restart the numbers at each partition, also that of NULL", src: "select k, row_number() over (partition by g order by h desc, k) from a order by k", rows: "1,2 2,2 3,1 4,1 5,2 6,1", seen: 6, held: 12,
 			wrong: "1,4 2,6 3,1 4,3 5,2 6,5", difference: "window function over a table with other numbers"},
 		{name: "should put NULL first in the order of a window", src: "select k, row_number() over (order by g, k) from a order by k", rows: "1,3 2,5 3,1 4,4 5,2 6,6", seen: 6, held: 12,
@@ -62,8 +59,8 @@ func TestWindowModel_Judge(t *testing.T) {
 			wrong: "1,1,1,1", difference: "window function over a table with other numbers"},
 		{name: "should order by a number", src: "select k, row_number() over (order by h, k) as n from a order by n limit 3", rows: "5,1 2,2 1,3", seen: 6, held: 9,
 			wrong: "2,1 5,2 1,3", difference: "window function over a table with other rows"},
-		{name: "should give the rows that tie by the drawn direction", src: "select k, row_number() over (order by k) from a where g = 1 or g is null order by g", direction: "backward", rows: "5,4 3,2 4,3 1,1", seen: 4, held: 8,
-			wrong: "3,2 5,4 1,1 4,3", difference: "window function over a table with its rows in another order"},
+		{name: "should give the rows that tie by the key", src: "select k, row_number() over (order by k) from a where g = 1 or g is null order by g", rows: "3,2 5,4 1,1 4,3", seen: 4, held: 8,
+			wrong: "5,4 3,2 4,3 1,1", difference: "window function over a table with its rows in another order"},
 		{name: "should count the groups that HAVING leaves", src: "select g, count(*) over (), sum(h) from a group by g having count(*) > 1 order by g limit 1", rows: "null,3,1", seen: 3, held: 3,
 			wrong: "null,6,1", difference: "window function over groups of a table with a higher count"},
 		{name: "should compute the terms of a window for the rows that LIMIT leaves out", src: "select k, row_number() over (order by 6 / h, k) from a order by k limit 1", err: "s4ql: division by zero in / (at offset 38)",
@@ -82,9 +79,6 @@ func TestWindowModel_Judge(t *testing.T) {
 			judge := func(rows, err string, change map[string]string) string {
 				event := map[string]string{}
 				for k, v := range m.Event() {
-					if v == "forward or backward" {
-						v = test.direction
-					}
 					event[k] = v
 				}
 				event["statement.windows.rows"], event["statement.spool_rows"] = fmt.Sprint(test.seen), fmt.Sprint(test.held)

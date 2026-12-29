@@ -35,6 +35,7 @@ func TestUnionJoinRefusals(t *testing.T) {
 		refusals [][2]string
 	}{
 		{"should refuse a row_number and a LIMIT of a join of two", "select p.z, row_number() over (order by p.a) as n" + two(u, u) + " order by n limit 7", [][2]string{{"row_number", "row_number"}, {"LIMIT", "7"}}},
+		{"should refuse a select that returns the rows of a join of two", "select p.z, x.z" + two(u, u) + " order by p.a, p.z, x.a, x.z", [][2]string{{"SELECT", "select p.z, x.z"}}},
 		{"should refuse nothing of a join of one", "select p.k, row_number() over (order by p.a) as n" + two("t", u) + " order by n limit 7", nil},
 		{"should refuse nothing where a sum with 0.0 is never -0.0", "select p.z" + two(sound, sound) + " order by p.a limit 7", nil},
 		{"should refuse nothing without a real", "select p.a" + two(whole, whole) + " order by p.a limit 7", nil},

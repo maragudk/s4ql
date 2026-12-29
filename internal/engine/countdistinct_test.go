@@ -291,7 +291,7 @@ func TestEngine_countDistinctSpool(t *testing.T) {
 	t.Run("should log no values where the statement ends before it reads a row", func(t *testing.T) {
 		i.e.SetSortBuffer(sortBuffers[0])
 		for _, tc := range []struct{ q, rows string }{
-			{"select g, count(distinct k) from t group by g having 1 = 0", ""},
+			{"select g, count(distinct k) from t group by g having 1 = 0 order by g", ""},
 			{"select a, count(distinct k) from t group by a having 1 = 0 order by a", ""},
 			{"select g, count(distinct k) from t group by g having 1 = 0 order by count(distinct k), g", "0"},
 			{"select count(distinct a) from t having 1 = 0", "5"},

@@ -2261,6 +2261,14 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		}
 	}
 	exists := existsOf(s)
+	sets := setsOf(s)
+	tables := func(n stmt.Name) JoinTable {
+		name, columns := columnsOf(n.Value)
+		if columns == nil || uniqueOf == nil {
+			return JoinTable{Columns: columns}
+		}
+		return JoinTable{Columns: columns, Indexes: uniqueIndexes(uniqueOf(name, columns))}
+	}
 	lateral := func(subquery int) bool {
 		sel, ok := s.(*stmt.Select)
 		return ok && outside(&sel.Subqueries[subquery-1], func(n stmt.Name) JoinTable {
@@ -2277,8 +2285,14 @@ func OrderRule(s stmt.Statement, columnsOf func(name string) (string, []TableCol
 		if columns == nil {
 			continue
 		}
-		if q.HasWindow() && TotalWindowOrder(Named(q, columns), []JoinTable{{Columns: columns}}) {
-			// The alias of a row_number can order the rows alone.
+		if q == s || slices.Contains(sets, i+1) {
+			var outer *stmt.Select
+			if q != s {
+				outer = aroundOf(s)
+			}
+			if _, ok := inOrderUnder(q, outer, tables, nil); !ok {
+				return fmt.Sprintf("s4ql: not supported: %v (at offset %v)", tieOf(q), q.Limit.Span.Start)
+			}
 			continue
 		}
 		if rule := orderRuleOf(name, columns, Named(q, columns), uniqueOf, lateral); rule != "" {
@@ -2307,14 +2321,7 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 	if uniqueOf != nil {
 		sets = uniqueOf(name, columns)
 	}
-	table := JoinTable{Columns: columns}
-	for _, s := range sets {
-		ix := TableIndex{Name: s.Index, Unique: true}
-		for _, position := range s.Columns {
-			ix.Columns = append(ix.Columns, IndexKeyColumn{Position: position})
-		}
-		table.Indexes = append(table.Indexes, ix)
-	}
+	table := JoinTable{Columns: columns, Indexes: uniqueIndexes(sets)}
 	m := newJoinModel(q, []JoinTable{table})
 	m.outside = lateral
 	has := func(position int) bool {
@@ -2347,6 +2354,31 @@ func orderRuleOf(name string, columns []TableColumn, q *stmt.Select, uniqueOf fu
 		return fmt.Sprintf("s4ql: not supported: LIMIT without ORDER BY (at offset %v)", q.Limit.Span.Start)
 	}
 	return fmt.Sprintf("s4ql: not supported: LIMIT under an ORDER BY that can tie (at offset %v)", q.Limit.Span.Start)
+}
+
+// aroundOf gives the select s, or one of the table of an update or a delete.
+func aroundOf(s stmt.Statement) *stmt.Select {
+	switch s := s.(type) {
+	case *stmt.Select:
+		return s
+	case *stmt.Update:
+		return &stmt.Select{Table: s.Table}
+	case *stmt.Delete:
+		return &stmt.Select{Table: s.Table}
+	}
+	return nil
+}
+
+// uniqueIndexes gives an index for each of the sets.
+func uniqueIndexes(sets []UniqueSet) (indexes []TableIndex) {
+	for _, s := range sets {
+		ix := TableIndex{Name: s.Index, Unique: true}
+		for _, position := range s.Columns {
+			ix.Columns = append(ix.Columns, IndexKeyColumn{Position: position})
+		}
+		indexes = append(indexes, ix)
+	}
+	return indexes
 }
 
 // TellsApart reports whether columns, those at the positions of which has is true, tell the rows of the table of

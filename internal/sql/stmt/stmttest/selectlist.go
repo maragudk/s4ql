@@ -144,6 +144,41 @@ func existsOf(s stmt.Statement) []int {
 	return numbers
 }
 
+// setsOf gives the numbers of the subqueries of IN of the statement s.
+func setsOf(s stmt.Statement) []int {
+	var numbers []int
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Kind == stmt.ExprIn && e.Subquery > 0 {
+			numbers = append(numbers, e.Subquery)
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	where, _ := whereOf(s)
+	if sel, ok := s.(*stmt.Select); ok {
+		where = slices.Concat(sel.On(), where)
+		for _, r := range sel.Results {
+			walk(r.Value.Expression)
+		}
+		for _, e := range slices.Concat(sel.Having, sel.GroupBy) {
+			walk(e)
+		}
+		for _, o := range sel.OrderBy {
+			walk(o.Expression)
+		}
+	}
+	for _, c := range Leaves(where) {
+		walk(c.Expression)
+		walk(c.Value.Expression)
+		if c.Operator == stmt.OpIn || c.Operator == stmt.OpNotIn {
+			numbers = append(numbers, c.Value.Subquery)
+		}
+	}
+	return numbers
+}
+
 // listRefusals of the values of the select list results over the columns, with the arguments args,
 // as [SelectListRefusals] gives them.
 func listRefusals(results []stmt.ResultColumn, columns []TableColumn, args []any) []string {

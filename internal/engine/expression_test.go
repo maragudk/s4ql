@@ -1092,11 +1092,11 @@ func keyChanges() []stmttest.Call {
 // text is "begin", "begin read only", "commit", or "rollback" begins or ends a transaction of the pair.
 var arithmeticCases = slices.Concat([]stmttest.Call{
 	// Each operator, in SET and on both sides of a comparison, with constants and per row.
-	{Src: "select k from n where i + 1 = 2"},
-	{Src: "select k from n where 2 = i + 1"},
-	{Src: "select k from n where j - 5 > 10"},
-	{Src: "select k from n where 10 >= j - 5"},
-	{Src: "select k from n where j * 2 <= 40"},
+	{Src: "select k from n where i + 1 = 2 order by k"},
+	{Src: "select k from n where 2 = i + 1 order by k"},
+	{Src: "select k from n where j - 5 > 10 order by k"},
+	{Src: "select k from n where 10 >= j - 5 order by k"},
+	{Src: "select k from n where j * 2 <= 40 order by k"},
 	{Src: "select k from n where j / 3 < 10"},
 	{Src: "select k from n where r * 2 > 0.0"},
 	{Src: "select k from n where r / 2 != 0.25"},
@@ -1372,7 +1372,7 @@ func TestPair_arithmetic(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 		}
 		// Forward, the row k = 0 fails 1 / k first, and backward, the row of the largest k fails k * 2.
-		src := "select 1 / k + k * 2 from t"
+		src := "select 1 / k + k * 2 from t order by k"
 		for _, query := range []bool{true, false} {
 			for range 20 {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: query}), src)
@@ -1398,7 +1398,7 @@ func TestPair_arithmetic(t *testing.T) {
 			is.Equal(t, c.want, why == "", fmt.Sprint(c.kind, " at ", c.op, " ", c.offset, ": ", why))
 		}
 		// A row that the WHERE rules out justifies nothing.
-		s, err = stmt.Check(src + " where k > 0")
+		s, err = stmt.Check(strings.Replace(src, " order by", " where k > 0 order by", 1))
 		is.NotError(t, err)
 		is.True(t, p.justify(s, nil, &expr.Error{Kind: expr.ErrDivisionByZero, Op: stmt.ExprDivide, Span: stmt.Span{Start: 7}}) != "")
 		// An expression without a column of a select from a table is computed only for a row that the
@@ -2068,15 +2068,15 @@ func TestEngine_arithmetic(t *testing.T) {
 			{"select k from t where k = ? * 2", []any{int64(2)}, "primary_key reads 1 gives 4"},
 			{"select k from t where 3 - 1 = k", nil, "primary_key reads 1 gives 2"},
 			{"select k from t where k = 1 + ?", []any{nil}, "none reads 0 gives "},
-			{"select k from t where k > 4 / 2", nil, "primary_key reads 2 gives 3 4"},
-			{"select k from t where a = 5 * 4", nil, "index t_a reads 1 gives 2"},
-			{"select k from t where a >= 10 + 5 and a < 2 * 20", nil, "index t_a reads 2 gives 2 3"},
-			{"select k from t where k + 0 = 2", nil, "full_scan reads 4 gives 2"},
-			{"select k from t where a = k * 10", nil, "full_scan reads 4 gives 1 2 3"},
-			{"select k from t where k = a / 10", nil, "full_scan reads 4 gives 1 2 3"},
-			{"select k from t where k = b", nil, "full_scan reads 4 gives 2 3 4"},
+			{"select k from t where k > 4 / 2 order by k", nil, "primary_key reads 2 gives 3 4"},
+			{"select k from t where a = 5 * 4 order by k", nil, "index t_a reads 1 gives 2"},
+			{"select k from t where a >= 10 + 5 and a < 2 * 20 order by k", nil, "index t_a reads 2 gives 2 3"},
+			{"select k from t where k + 0 = 2 order by k", nil, "full_scan reads 4 gives 2"},
+			{"select k from t where a = k * 10 order by k", nil, "full_scan reads 4 gives 1 2 3"},
+			{"select k from t where k = a / 10 order by k", nil, "full_scan reads 4 gives 1 2 3"},
+			{"select k from t where k = b order by k", nil, "full_scan reads 4 gives 2 3 4"},
 			{"select k from t where k = 3 and a + 0 = 30", nil, "primary_key reads 1 gives 3"},
-			{"select k from t where a + 0 = 30 and k > 1 + 1", nil, "primary_key reads 2 gives 3"},
+			{"select k from t where a + 0 = 30 and k > 1 + 1 order by k", nil, "primary_key reads 2 gives 3"},
 		} {
 			is.Equal(t, c.want, read(t, i, h, c.src, c.args...), c.src)
 		}
@@ -2088,21 +2088,21 @@ func TestEngine_arithmetic(t *testing.T) {
 		setUp(t, i)
 		for _, c := range []struct{ src, want string }{
 			// b is 0 in the row of k = 1.
-			{"select k from t where b <> 0 and a / b > 1", "full_scan reads 4 gives 2 3"},
-			{"select k from t where a / b > 1 and b <> 0", "s4ql: division by zero in / (at offset 22)"},
+			{"select k from t where b <> 0 and a / b > 1 order by k", "full_scan reads 4 gives 2 3"},
+			{"select k from t where a / b > 1 and b <> 0 order by k", "s4ql: division by zero in / (at offset 22)"},
 			// The key's bound reads no row with b = 0, wherever it stands.
-			{"select k from t where a / b > 1 and k > 1", "primary_key reads 3 gives 2 3"},
+			{"select k from t where a / b > 1 and k > 1 order by k", "primary_key reads 3 gives 2 3"},
 			{"select k from t where a / b > 1 and k = 2", "primary_key reads 1 gives 2"},
 			// An index's bound too.
-			{"select k from t where a / b > 1 and a >= 20", "index t_a reads 2 gives 2 3"},
+			{"select k from t where a / b > 1 and a >= 20 order by k", "index t_a reads 2 gives 2 3"},
 			// A NULL does not stop the other side of its comparison.
-			{"select k from t where a + 1 > b / (b - b)", "s4ql: division by zero in / (at offset 30)"},
+			{"select k from t where a + 1 > b / (b - b) order by k", "s4ql: division by zero in / (at offset 30)"},
 		} {
 			is.Equal(t, c.want, read(t, i, h, c.src), c.src)
 		}
 		// By a path that reads every row, the bound does not guard.
 		i.e.SetPath(engine.Path{Full: true})
-		is.Equal(t, "s4ql: division by zero in / (at offset 22)", read(t, i, h, "select k from t where a / b > 1 and k > 1"))
+		is.Equal(t, "s4ql: division by zero in / (at offset 22)", read(t, i, h, "select k from t where a / b > 1 and k > 1 order by k"))
 		i.e.SetPath(engine.Path{})
 	})
 
@@ -2126,7 +2126,7 @@ func TestEngine_arithmetic(t *testing.T) {
 		}{
 			{"select k from t where k = 99 and a = 1 + ?", []any{maxInt}, "s4ql: integer overflow in + (at offset 37)"},
 			{"select k from t where k = 1 + ? order by k limit 0", []any{maxInt}, "s4ql: integer overflow in + (at offset 26)"},
-			{"select k from t where k is null and a = ? * 2", []any{maxInt}, "s4ql: integer overflow in * (at offset 40)"},
+			{"select k from t where k is null and a = ? * 2 order by k", []any{maxInt}, "s4ql: integer overflow in * (at offset 40)"},
 			// A subquery is computed, with its expression, also beside a condition that is never true: a
 			// test for NULL of the key, or a comparison with NULL; with LIMIT 0 it is not.
 			{"select k from t where k = (select k from t where a = ? * 2)", []any{maxInt}, "s4ql: integer overflow in * (at offset 53)"},
@@ -2313,9 +2313,9 @@ func TestEngine_arithmetic(t *testing.T) {
 			// The constants of the WHERE of the statement before those of its subquery, wherever it stands.
 			{"select k from t where k = (select k from t where k = ? + 1) and a = ? * 2", []any{maxInt, maxInt}, "s4ql: integer overflow in * (at offset 68)"},
 			// The two sides of a comparison that are computed for each row, left to right, on every row.
-			{"select k from t where k + 9223372036854775807 = k / (k - k)", nil, "s4ql: integer overflow in + (at offset 22)"},
-			{"select k from t where k / (k - k) = k + 9223372036854775807", nil, "s4ql: division by zero in / (at offset 22)"},
-			{"select k from t where k + 9223372036854775807 = (k - k) / k", nil, "s4ql: integer overflow in + (at offset 22)"},
+			{"select k from t where k + 9223372036854775807 = k / (k - k) order by k", nil, "s4ql: integer overflow in + (at offset 22)"},
+			{"select k from t where k / (k - k) = k + 9223372036854775807 order by k", nil, "s4ql: division by zero in / (at offset 22)"},
+			{"select k from t where k + 9223372036854775807 = (k - k) / k order by k", nil, "s4ql: integer overflow in + (at offset 22)"},
 		} {
 			got := i.queryValues(c.src, values(c.args))
 			if !strings.HasPrefix(c.src, "select") {
@@ -2434,7 +2434,7 @@ func TestEngine_arithmetic(t *testing.T) {
 		d.run("update t set n = n + 1").ok()
 		is.NotError(t, d.i.c.Commit(t.Context()))
 		is.Equal(t, "", d.o.run(t, "commit").err)
-		is.Equal(t, `columns "k INT, s TEXT, n INT", rows ["1,\"a\",3"]`, d.i.queryValues("select * from t", nil).String())
+		is.Equal(t, `columns "k INT, s TEXT, n INT", rows ["1,\"a\",3"]`, d.i.queryValues("select * from t order by k", nil).String())
 
 		// SQLite refuses the write before it looks at a value of SET, and the engine checks no type of
 		// SET there, as DO UPDATE does not.
@@ -2478,7 +2478,7 @@ func TestEngine_arithmetic(t *testing.T) {
 		is.Equal(t, `columns "n INT", rows ["11"]`, i.queryValues("select n from t where k = 1", nil).String())
 		// One that fails on its last row, in the order of the key, takes back the rows before it.
 		is.Equal(t, "s4ql: division by zero in / (at offset 17)", i.execValues("update t set n = n / (k - 4)", nil).message)
-		is.Equal(t, `columns "k INT, n INT", rows ["1,11" "2,20" "3,30" "4,4"]`, i.queryValues("select k, n from t", nil).String())
+		is.Equal(t, `columns "k INT, n INT", rows ["1,11" "2,20" "3,30" "4,4"]`, i.queryValues("select k, n from t order by k", nil).String())
 		is.NotError(t, i.c.Commit(t.Context()))
 		is.Equal(t, `columns "n INT", rows ["11"]`, i.queryValues("select n from t where k = 1", nil).String())
 	})
@@ -3077,18 +3077,18 @@ func TestPair_text(t *testing.T) {
 	}{
 		{"should excuse a text with a call that may serve the access, which the engine computes before any row and SQLite does not", "select k from t where k = 99 and s = lower(? || ?)", []any{a, b}, tooBig, excusedTextConstant},
 		{"should excuse a text without a call that serves the access in a select of LIMIT 0", "select k from t where s = ? || ? order by k limit 0", []any{a, b}, tooBig, excusedTextConstant},
-		{"should excuse a text without a call on the upper bound of an index on an empty table", "select k from e where s <= ? || ?", []any{a, b}, tooBig, excusedTextConstant},
+		{"should excuse a text without a call on the upper bound of an index on an empty table", "select k from e where s <= ? || ? order by s, k", []any{a, b}, tooBig, excusedTextConstant},
 		{"should excuse a text without a call on the upper bound of an index above every row", "delete from t where s > 'z' and s < ? || ?", []any{a, b}, tooBig, excusedTextConstant},
 		{"should excuse a text without a call on the key where SQLite searches an index", "select id from q where v is null and id = ? || ?", []any{a, b}, tooBig, excusedTextConstant},
 		{"should excuse a text without a column of a subquery that the rules compute, which SQLite does not reach", "select k from t where k = 99 and u = (select s from t where s = ? || ?)", []any{a, b}, tooBig, excusedTextConstant},
 		{"should excuse a scalar subquery with a text with a column too long, which the rules compute and SQLite does not reach", "select k from t where k = 99 and u = (select s from t where s || ? = 'x')", []any{long}, tooBig, excusedTextSubquery},
-		{"should excuse a comparison with NULL beside a text that SQLite finds too long", "select k from t where s || ? = 'x' and u = ?", []any{long, nil}, "", excusedTextNull},
+		{"should excuse a comparison with NULL beside a text that SQLite finds too long", "select k from t where s || ? = 'x' and u = ? order by k", []any{long, nil}, "", excusedTextNull},
 		{"should excuse a comparison with NULL in a delete", "delete from t where s || ? = 'x' and u = ?", []any{long, nil}, "", excusedTextNull},
-		{"should excuse a text that SQLite makes a constant by an equality", "select k from e where u = 'q' and u || ? = 'x'", []any{long}, "", excusedTextPropagated},
-		{"should excuse a text that SQLite makes a constant by an equality of the column with a text", "select k from e where u = lower(?) and u || ? = 'x'", []any{a, b}, "", excusedTextPropagated},
-		{"should excuse a text that SQLite makes a constant by two equalities at once", "select k from e where u = ? and v = 'A' and lower(v || 'x') <> lower(u || ?)", []any{a, b450}, "", excusedTextPropagated},
-		{"should excuse a text that SQLite makes a constant by three equalities at once", "select k from e where u = ? and v = 'A' and s = 'B' and s || v || 'x' <> lower(u || ?)", []any{a, b450}, "", excusedTextPropagated},
-		{"should excuse a text that SQLite makes a constant by an equality whose value has a column of another equality", "select k from e where u = ? and v = lower(u) and v || ? = 'x'", []any{a, b450}, "", excusedTextPropagated},
+		{"should excuse a text that SQLite makes a constant by an equality", "select k from e where u = 'q' and u || ? = 'x' order by k", []any{long}, "", excusedTextPropagated},
+		{"should excuse a text that SQLite makes a constant by an equality of the column with a text", "select k from e where u = lower(?) and u || ? = 'x' order by k", []any{a, b}, "", excusedTextPropagated},
+		{"should excuse a text that SQLite makes a constant by two equalities at once", "select k from e where u = ? and v = 'A' and lower(v || 'x') <> lower(u || ?) order by k", []any{a, b450}, "", excusedTextPropagated},
+		{"should excuse a text that SQLite makes a constant by three equalities at once", "select k from e where u = ? and v = 'A' and s = 'B' and s || v || 'x' <> lower(u || ?) order by k", []any{a, b450}, "", excusedTextPropagated},
+		{"should excuse a text that SQLite makes a constant by an equality whose value has a column of another equality", "select k from e where u = ? and v = lower(u) and v || ? = 'x' order by k", []any{a, b450}, "", excusedTextPropagated},
 		{"should excuse a text that SQLite finds too long on a row that the access of the engine does not read", "update q set v = 'y' where id <= lower(?) || ? and id || ? >= ? and id <= ''", []any{"\U0010ffff", "", strings.Repeat("e", 998), "B"}, "", excusedTextAccess},
 		{"should excuse a text of a subquery that may serve its access, which SQLite computes before any row", "select k from t where u = (select u from t where k = 5 and s = ? || ?) order by k limit 0", []any{a, b}, "", excusedTextHoisted},
 		{"should excuse a text of a subquery that serves no access in a select of LIMIT 0, which SQLite computes before any row and the engine does not compute", "select k from t where u = (select u from t where u = ? || ?) order by k limit 0", []any{a, b}, "", excusedTextHoisted},
@@ -3193,7 +3193,7 @@ func TestPair_text(t *testing.T) {
 			{"select k from t where s || (? || ?) = 'x'", []any{a, "b"}, answer{}},
 			// A part without a column that is too long on a row that the engine reads, a subquery that
 			// the engine must compute, and a constant of a subquery that it must not.
-			{"select k from t where ? || ? || u = 'x'", []any{a, b}, answer{}},
+			{"select k from t where ? || ? || u = 'x' order by k", []any{a, b}, answer{}},
 			{"select k from t where k = 1 and u || (? || ?) = 'x'", []any{a, b}, answer{}},
 			{"select k from t where u = (select u from t where u = ? || ?)", []any{a, b}, answer{}},
 			{"select k from e where u = (select s from e where v = lower(? || ?) order by k limit 0)", []any{a, b}, answer{err: tooBig}},
@@ -3344,36 +3344,36 @@ func TestEngine_text(t *testing.T) {
 			src  string
 			args []any
 		}{
-			{"select k from t where lower(s) = 'abc'", nil},
-			{"select k from t where lower(s) = u", nil},
-			{"select k from t where u = lower(s)", nil},
-			{"select k from t where 'abc' = lower(s)", nil},
-			{"select k from t where lower(s) = lower(u)", nil},
-			{"select k from t where lower(s) <> u", nil},
-			{"select k from t where lower(s) < 'b'", nil},
-			{"select k from t where lower(s) >= u", nil},
-			{"select k from t where s || u = 'AbCabc'", nil},
-			{"select k from t where s || v = s", nil},
-			{"select k from t where 'm_' || lower(hex(b)) = u", nil},
-			{"select k from t where hex(b) = '00FF'", nil},
-			{"select k from t where hex(s) > '41'", nil},
-			{"select k from t where hex(s) = 'C380424385'", nil},
-			{"select k from t where hex(b) = ''", nil},
-			{"select k from t where hex(v) = ''", nil},
-			{"select k from t where s = lower(?)", []any{"ABC"}},
-			{"select k from t where lower(s) = ?", []any{"àbcé"}},
-			{"select k from t where lower(s) = ?", []any{nil}},
-			{"select k from t where lower(s) = lower(?)", []any{nil}},
-			{"select k from t where hex(?) = hex(b)", []any{nil}},
-			{"select k from t where hex(?) = hex(b)", []any{[]byte{0, 255}}},
-			{"select k from t where u = ? || ?", []any{"a", "bc"}},
-			{"select k from t where u = ? || ?", []any{"a", nil}},
-			{"select k from t where u > s || ''", nil},
-			{"select k from t where s is null and u = 'z' || ''", nil},
-			{"select k from t where u = (select u from t where lower(s) = 'abc')", nil},
+			{"select k from t where lower(s) = 'abc' order by k", nil},
+			{"select k from t where lower(s) = u order by k", nil},
+			{"select k from t where u = lower(s) order by k", nil},
+			{"select k from t where 'abc' = lower(s) order by k", nil},
+			{"select k from t where lower(s) = lower(u) order by k", nil},
+			{"select k from t where lower(s) <> u order by k", nil},
+			{"select k from t where lower(s) < 'b' order by k", nil},
+			{"select k from t where lower(s) >= u order by k", nil},
+			{"select k from t where s || u = 'AbCabc' order by k", nil},
+			{"select k from t where s || v = s order by k", nil},
+			{"select k from t where 'm_' || lower(hex(b)) = u order by k", nil},
+			{"select k from t where hex(b) = '00FF' order by k", nil},
+			{"select k from t where hex(s) > '41' order by k", nil},
+			{"select k from t where hex(s) = 'C380424385' order by k", nil},
+			{"select k from t where hex(b) = '' order by k", nil},
+			{"select k from t where hex(v) = '' order by k", nil},
+			{"select k from t where s = lower(?) order by k", []any{"ABC"}},
+			{"select k from t where lower(s) = ? order by k", []any{"àbcé"}},
+			{"select k from t where lower(s) = ? order by k", []any{nil}},
+			{"select k from t where lower(s) = lower(?) order by k", []any{nil}},
+			{"select k from t where hex(?) = hex(b) order by k", []any{nil}},
+			{"select k from t where hex(?) = hex(b) order by k", []any{[]byte{0, 255}}},
+			{"select k from t where u = ? || ? order by k", []any{"a", "bc"}},
+			{"select k from t where u = ? || ? order by k", []any{"a", nil}},
+			{"select k from t where u > s || '' order by k", nil},
+			{"select k from t where s is null and u = 'z' || '' order by k", nil},
+			{"select k from t where u = (select u from t where lower(s) = 'abc') order by k", nil},
 			{"select k from t where k = (select k from t where s || u = 'm_m_00ff')", nil},
-			{"select k from t where lower(s) = (select u from t where k = 1)", nil},
-			{"select k from t where n + 1 = 2 and lower(s) = u", nil},
+			{"select k from t where lower(s) = (select u from t where k = 1) order by k", nil},
+			{"select k from t where n + 1 = 2 and lower(s) = u order by k", nil},
 			{"select * from t where k > 1 and lower(s) = lower(u) order by k desc limit 1", nil},
 		} {
 			d.run(c.src, c.args...).ok()
@@ -3418,7 +3418,7 @@ func TestEngine_text(t *testing.T) {
 			{"select k from t where lower(s) = 1", nil, "an integer literal compared with an expression of type text"},
 			{"select k from t where lower(s) > 1.5", nil, "a real literal compared with an expression of type text"},
 			{"select k from t where lower(s) = x'00'", nil, "a blob literal compared with an expression of type text"},
-			{"select k from t where lower(s) = ?", []any{int64(1)}, "argument 1, which is an integer, compared with an expression of type text"},
+			{"select k from t where lower(s) = ? order by k", []any{int64(1)}, "argument 1, which is an integer, compared with an expression of type text"},
 			{"select k from t where n = lower(s)", nil, "an expression of type text compared with the column t.n of type INT"},
 			{"select k from t where b = hex(s)", nil, "an expression of type text compared with the column t.b of type BLOB"},
 			{"select k from t where n = lower(?)", []any{nil}, "an expression of type text compared with the column t.n of type INT"},
@@ -3456,7 +3456,7 @@ func TestEngine_text(t *testing.T) {
 		for _, src := range textTable {
 			is.Equal(t, "", o.run(t, src).err, src)
 		}
-		is.Equal(t, `columns "k INT", rows ["1" "2" "4"]`, o.run(t, "select k from t where lower(s) > 1").String())
+		is.Equal(t, `columns "k INT", rows ["1" "2" "4"]`, o.run(t, "select k from t where lower(s) > 1 order by k").String())
 	})
 
 	t.Run("should give SQLite's errors of the names inside calls and concatenations in SQLite's order", func(t *testing.T) {
@@ -3532,13 +3532,13 @@ func TestEngine_text(t *testing.T) {
 			{"select id from q where id = 'm_' || ?", []any{"0a"}, "primary_key reads 1"},
 			{"select id from q where id = 'm_' || lower(hex(?))", []any{[]byte{0x0a}}, "primary_key reads 1"},
 			{"select id from q where id = lower(?)", []any{"M_FF"}, "primary_key reads 1"},
-			{"select id from q where id > 'm_' || ? and id < 'n'", []any{"0"}, "primary_key reads 3"},
-			{"select id from q where v = lower(?)", []any{"B"}, "index q_v reads 1"},
-			{"select id from q where v >= lower(?) || ''", []any{"C"}, "index q_v reads 2"},
+			{"select id from q where id > 'm_' || ? and id < 'n' order by id", []any{"0"}, "primary_key reads 3"},
+			{"select id from q where v = lower(?) order by id", []any{"B"}, "index q_v reads 1"},
+			{"select id from q where v >= lower(?) || '' order by id", []any{"C"}, "index q_v reads 2"},
 			{"select id from q where id = ? || ?", []any{"m_", nil}, "none reads 0"},
-			{"select id from q where lower(id) = ?", []any{"m_0a"}, "full_scan reads 4"},
-			{"select id from q where id = 'm_' || v", nil, "full_scan reads 4"},
-			{"select id from q where v = lower(w)", nil, "full_scan reads 4"},
+			{"select id from q where lower(id) = ? order by id", []any{"m_0a"}, "full_scan reads 4"},
+			{"select id from q where id = 'm_' || v order by id", nil, "full_scan reads 4"},
+			{"select id from q where v = lower(w) order by id", nil, "full_scan reads 4"},
 			{"select id from q where lower(w) = v and id = 'm_' || ?", []any{"ff"}, "primary_key reads 1"},
 		} {
 			got := i.queryValues(c.src, values(c.args))
@@ -3587,34 +3587,34 @@ func TestEngine_text(t *testing.T) {
 			// with a call, behind a condition that is false for every row, and whether it serves the
 			// access or not, where SQLite computes one with a call only where its search uses it or a row
 			// reaches it.
-			{"select k from t where u = ? || ?", tooBig, tooBig, tooBig, tooBig},
+			{"select k from t where u = ? || ? order by k", tooBig, tooBig, tooBig, tooBig},
 			{"select k from t where u = ? || ? order by k limit 0", tooBig, tooBig, tooBig, tooBig},
-			{"select k from t where u = lower(? || ?)", tooBig, tooBig, "", tooBig},
+			{"select k from t where u = lower(? || ?) order by k", tooBig, tooBig, "", tooBig},
 			{"select k from t where u = lower(? || ?) order by k limit 0", tooBig, tooBig, "", ""},
-			{"select k from t where s = lower(? || ?)", tooBig, tooBig, tooBig, tooBig},
+			{"select k from t where s = lower(? || ?) order by k", tooBig, tooBig, tooBig, tooBig},
 			{"select k from t where k = 99 and s = lower(? || ?)", tooBig, tooBig, "", ""},
-			{"select k from t where u = 'zz' and v = lower(? || ?)", tooBig, tooBig, "", ""},
-			{"select k from t where u <> lower(? || ?)", tooBig, tooBig, "", tooBig},
-			{"select k from t where lower(u) = lower(? || ?)", tooBig, tooBig, "", tooBig},
-			{"select s from e where s > lower(? || ?)", tooBig, tooBig, tooBig, tooBig},
+			{"select k from t where u = 'zz' and v = lower(? || ?) order by k", tooBig, tooBig, "", ""},
+			{"select k from t where u <> lower(? || ?) order by k", tooBig, tooBig, "", tooBig},
+			{"select k from t where lower(u) = lower(? || ?) order by k", tooBig, tooBig, "", tooBig},
+			{"select s from e where s > lower(? || ?) order by s", tooBig, tooBig, tooBig, tooBig},
 			{"delete from e where s = hex(?)", tooBig, tooBig, tooBig, tooBig},
 			{"delete from t where lower(? || ?) = u", tooBig, tooBig, "", tooBig},
 			// A part without a column of a side with a column is computed with it on each row that the
 			// statement evaluates it on.
-			{"select k from t where ? || ? || u = 'x'", "", tooBig, tooBig, tooBig},
+			{"select k from t where ? || ? || u = 'x' order by k", "", tooBig, tooBig, tooBig},
 			{"delete from t where ? || ? || s = 'x'", "", tooBig, tooBig, tooBig},
 			{"select k from t where k = 99 and ? || ? || u = 'x'", "", "", tooBig, tooBig},
-			{"select k from t where lower(? || ?) || u = 'x'", "", tooBig, "", tooBig},
-			{"select k from t where hex(?) || u = 'x'", "", tooBig, "", tooBig},
+			{"select k from t where lower(? || ?) || u = 'x' order by k", "", tooBig, "", tooBig},
+			{"select k from t where hex(?) || u = 'x' order by k", "", tooBig, "", tooBig},
 			// The constants of a subquery are computed when the subquery is, which the statement computes
 			// also beside a condition that is never true, and not with LIMIT 0, in the subquery or in the
 			// statement.
-			{"select k from t where u = (select s from t where v = lower(? || ?))", tooBig, tooBig, "", tooBig},
+			{"select k from t where u = (select s from t where v = lower(? || ?)) order by k", tooBig, tooBig, "", tooBig},
 			{"select k from t where k = 99 and u = (select s from t where s = ? || ?)", tooBig, tooBig, "", ""},
-			{"select k from t where k is null and u = (select s from t where v = ? || ?)", tooBig, tooBig, tooBig, tooBig},
-			{"select k from t where k is null and u = (select s from e where s = ? || ?)", tooBig, tooBig, "", ""},
-			{"select k from t where k is null and u = (select s from t where v = lower(? || ?))", tooBig, tooBig, "", ""},
-			{"select k from t where u = (select s from t where v = ? || ? order by k limit 0)", "", "", tooBig, tooBig},
+			{"select k from t where k is null and u = (select s from t where v = ? || ?) order by k", tooBig, tooBig, tooBig, tooBig},
+			{"select k from t where k is null and u = (select s from e where s = ? || ?) order by k", tooBig, tooBig, "", ""},
+			{"select k from t where k is null and u = (select s from t where v = lower(? || ?)) order by k", tooBig, tooBig, "", ""},
+			{"select k from t where u = (select s from t where v = ? || ? order by k limit 0) order by k", "", "", tooBig, tooBig},
 			{"select k from t where u = (select s from t where v = ? || ?) order by k limit 0", "", "", tooBig, tooBig},
 		}
 		// On an empty table, a table with a row, and a table whose rows no condition reaches.
@@ -3659,12 +3659,12 @@ func TestEngine_text(t *testing.T) {
 			}{
 				{"update t set u = s || ?", []any{strings.Repeat("c", 1000)}},
 				{"update t set v = ? where k = 1", []any{strings.Repeat("c", 600)}},
-				{"select k from t where lower(v || v) = 'a'", nil},
-				{"select k from t where hex(v) = 'a'", nil},
-				{"select k from t where v || v = 'a'", nil},
+				{"select k from t where lower(v || v) = 'a' order by k", nil},
+				{"select k from t where hex(v) = 'a' order by k", nil},
+				{"select k from t where v || v = 'a' order by k", nil},
 				{"update t set u = v || v", nil},
 				{"update t set v = ? where k = 1", []any{strings.Repeat("c", 500)}},
-				{"select k from t where hex(v) = 'a'", nil},
+				{"select k from t where hex(v) = 'a' order by k", nil},
 				{"select k from t where k = 99 and hex(v) = 'a'", nil},
 				{"update t set u = 'x' where hex(v) = 'a'", nil},
 				{"update t set u = 'x' where s = 'x' and hex(v) = 'a'", nil},
@@ -3693,14 +3693,14 @@ func TestEngine_text(t *testing.T) {
 			{"update t set u = ? || ?, n = ? / ?", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
 			{"update t set n = ? / ?, u = ? || ?", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
 			{"update t set u = lower(? || ?) where s = lower(? || ?)", []any{a60, b60, a60, b60}, tooBig, tooBig},
-			{"select k from t where n = ? / ? and u = ? || ?", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
-			{"select k from t where u = ? || ? and n = ? / ?", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
-			{"select k from t where n = (select n from t where n = ? / ?) and u = ? || ?", []any{int64(1), int64(0), a60, b60}, tooBig, tooBig},
-			{"select k from t where u = (select u from t where u = ? || ?) and n = ? / ?", []any{a60, b60, int64(1), int64(0)}, evaluationError, tooBig},
-			{"select k from t where u = (select u from t where u = ? || ?) and n = (select n from t where n = ? / ?)", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
-			{"select k from t where n = (select n from t where n = ? / ?) and u = (select u from t where u = ? || ?)", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
-			{"select k from t where u = (select u from t where n = ? / ? and u = ? || ?)", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
-			{"select k from t where u = (select u from t where u = ? || ? and n = ? / ?)", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
+			{"select k from t where n = ? / ? and u = ? || ? order by k", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
+			{"select k from t where u = ? || ? and n = ? / ? order by k", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
+			{"select k from t where n = (select n from t where n = ? / ?) and u = ? || ? order by k", []any{int64(1), int64(0), a60, b60}, tooBig, tooBig},
+			{"select k from t where u = (select u from t where u = ? || ?) and n = ? / ? order by k", []any{a60, b60, int64(1), int64(0)}, evaluationError, tooBig},
+			{"select k from t where u = (select u from t where u = ? || ?) and n = (select n from t where n = ? / ?) order by k", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
+			{"select k from t where n = (select n from t where n = ? / ?) and u = (select u from t where u = ? || ?) order by k", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
+			{"select k from t where u = (select u from t where n = ? / ? and u = ? || ?) order by k", []any{int64(1), int64(0), a60, b60}, evaluationError, tooBig},
+			{"select k from t where u = (select u from t where u = ? || ? and n = ? / ?) order by k", []any{a60, b60, int64(1), int64(0)}, tooBig, tooBig},
 			// A text for a column of a number is refused by its type before anything is computed, also a
 			// text that is too long, which SQLite computes, and before a constant of WHERE that fails.
 			{"update t set n = ? || ?", []any{a60, b60}, "not supported", tooBig},
@@ -3737,12 +3737,12 @@ func TestEngine_text(t *testing.T) {
 		// computes it on none, and the transaction goes on.
 		is.Equal(t, "18/18: string or blob too big", d.i.execValues("update t set s = lower(? || ?) where k = 99", values([]any{strings.Repeat("a", 600), strings.Repeat("b", 600)})).err)
 		is.Equal(t, "", d.o.run(t, "update t set s = lower(? || ?) where k = 99", strings.Repeat("a", 600), strings.Repeat("b", 600)).err)
-		d.run("select k, s from t")
+		d.run("select k, s from t order by k")
 		const lengths = "select k, length(s) as n from t"
 		is.Equal(t, `columns "k INT, n ", rows ["1,3" "2,602"]`, d.o.run(t, lengths).String())
-		before := d.i.queryValues("select k, s from t", nil).String()
+		before := d.i.queryValues("select k, s from t order by k", nil).String()
 		d.run("update t set s = s || s").is("18/18: string or blob too big")
-		is.Equal(t, before, d.i.queryValues("select k, s from t", nil).String())
+		is.Equal(t, before, d.i.queryValues("select k, s from t order by k", nil).String())
 		// SQLite changed the row of k = 1 before the row of k = 2 failed, and holds a statement journal
 		// for an update of several rows.
 		is.Equal(t, `columns "k INT, n ", rows ["1,3" "2,602"]`, d.o.run(t, lengths).String())
@@ -3772,7 +3772,7 @@ func TestEngine_text(t *testing.T) {
 		d.run("update t set s = lower(x)").is("1/1: no such column: x")
 		got := d.run("delete from t where n = lower(s)")
 		got.is("not supported")
-		d.run("select k from t where s = ? || ?", a60, b60).is("18/18: string or blob too big")
+		d.run("select k from t where s = ? || ? order by k", a60, b60).is("18/18: string or blob too big")
 		is.NotError(t, d.i.c.Rollback(t.Context()))
 		for _, src := range oracleEnd(true, false) {
 			is.Equal(t, "", d.o.run(t, src).err, src)
@@ -3824,14 +3824,14 @@ func TestEngine_strftime(t *testing.T) {
 			}{
 				{"select strftime(?)", []any{goqite}},
 				{"select strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%s %J %G-W%V-%u %j %U %W %w', 'NOW')", nil},
-				{"select k, strftime(s), strftime(s, 'now'), lower(strftime('%p ' || s)), hex(strftime('%e')) from t", nil},
+				{"select k, strftime(s), strftime(s, 'now'), lower(strftime('%p ' || s)), hex(strftime('%e')) from t order by k", nil},
 				{"update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 1", nil},
 				{"update t set updated = strftime(s, 'Now') where k >= 2", nil},
-				{"select k, updated from t where updated <= strftime(?)", []any{goqite}},
+				{"select k, updated from t where updated <= strftime(?) order by k", []any{goqite}},
 				{"select k from t where updated = strftime('%Y-%m-%dT%H:%M:%fZ') and k = 1", nil},
-				{"select k from t where updated = strftime(s)", nil},
+				{"select k from t where updated = strftime(s) order by k", nil},
 				{"select k from t where k = (select k from t where updated <= strftime(?) order by updated desc, k limit 1)", []any{goqite}},
-				{"select k from t where exists (select k from t where updated = strftime(?))", []any{goqite}},
+				{"select k from t where exists (select k from t where updated = strftime(?)) order by k", []any{goqite}},
 				{"insert into t (k, s) values (1, 'x') on conflict (k) do update set updated = strftime(?) || excluded.s", []any{goqite}},
 				{"insert into t (k, s) values (5, '%d') on conflict (k) do update set s = strftime('%f')", nil},
 				{"update t set s = strftime(s) where k = 5 returning s", nil},
@@ -3861,7 +3861,7 @@ func TestEngine_strftime(t *testing.T) {
 				return n
 			}
 
-			a := i.query("select strftime('%f'), strftime('%f') || '', k from t where k >= (select k from t where updated <= strftime('%f') order by k limit 1)")
+			a := i.query("select strftime('%f'), strftime('%f') || '', k from t where k >= (select k from t where updated <= strftime('%f') order by k limit 1) order by k")
 			is.Equal(t, "", a.err, a.message)
 			is.Equal(t, 4, len(a.rows), fmt.Sprint(a.rows))
 			for _, row := range a.rows {
@@ -3877,7 +3877,7 @@ func TestEngine_strftime(t *testing.T) {
 			a = i.execValues("update t set updated = strftime(?)", values([]any{goqite}))
 			is.Equal(t, "", a.err, a.message)
 			is.Equal(t, 1, read())
-			a = i.query("select updated from t")
+			a = i.query("select updated from t order by k")
 			is.Equal(t, "", a.err, a.message)
 			is.Equal(t, `columns "updated TEXT", rows ["\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\"" "\"2026-12-03T12:34:56.790Z\""]`, a.String())
 			is.Equal(t, 0, read(), "a statement without strftime reads no clock")
@@ -3889,7 +3889,7 @@ func TestEngine_strftime(t *testing.T) {
 			_, err := i.execAll("update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 1; update t set updated = strftime('%Y-%m-%dT%H:%M:%fZ') where k = 2")
 			is.NotError(t, err)
 			is.Equal(t, 2, read())
-			a = i.query("select k, updated from t where k <= 2")
+			a = i.query("select k, updated from t where k <= 2 order by k")
 			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.791Z\"" "2,\"2026-12-03T12:34:56.792Z\""]`, a.String())
 
 			is.NotError(t, i.c.Begin(t.Context()))
@@ -3899,7 +3899,7 @@ func TestEngine_strftime(t *testing.T) {
 			}
 			is.NotError(t, i.c.Commit(t.Context()))
 			is.Equal(t, 4, read())
-			a = i.query("select k, updated from t")
+			a = i.query("select k, updated from t order by k")
 			is.Equal(t, `columns "k INT, updated TEXT", rows ["1,\"2026-12-03T12:34:56.793Z\"" "2,\"2026-12-03T12:34:56.794Z\"" "3,\"2026-12-03T12:34:56.795Z\"" "4,\"2026-12-03T12:34:56.796Z\""]`, a.String())
 
 			for _, want := range []string{"56.797", "56.798"} {
@@ -3936,11 +3936,11 @@ func TestEngine_strftime(t *testing.T) {
 			}
 			const f = `"56.789"`
 
-			rows(i.query("select strftime('%f'), lower(strftime('%f', 'now')), k from t"), f+","+f+",1", f+","+f+",2", f+","+f+",3", f+","+f+",4")
+			rows(i.query("select strftime('%f'), lower(strftime('%f', 'now')), k from t order by k"), f+","+f+",1", f+","+f+",2", f+","+f+",3", f+","+f+",4")
 			statements(1, "the select list over four rows")
-			rows(i.query("select k from t where strftime('%f') || '' < updated and k <= (select k from t where updated <> strftime('%f') order by k desc limit 1)"), "1", "2", "3", "4")
+			rows(i.query("select k from t where strftime('%f') || '' < updated and k <= (select k from t where updated <> strftime('%f') order by k desc limit 1) order by k"), "1", "2", "3", "4")
 			statements(1, "an expression on the left of a comparison in WHERE, and a scalar subquery")
-			rows(i.query("select k from t where strftime(s) = strftime('%f')"), "2")
+			rows(i.query("select k from t where strftime(s) = strftime('%f') order by k"), "2")
 			statements(1, "an expression with a column compared with one without")
 			rows(i.query("select strftime('%f'), k from t where exists (select k from t where updated <> strftime('%f')) and k = 1"), f+",1")
 			statements(1, "the WHERE of EXISTS")
@@ -4062,7 +4062,7 @@ func TestEngine_strftime(t *testing.T) {
 		is.Equal(t, `columns "strftime('%s %J') , updated TEXT", rows ["\"549864182 2446951.66877316\",\"1987-06-05T04:03:02.001Z\""]`, a.String())
 		is.Equal(t, "", i.exec("create table u (k int primary key, at text default current_timestamp, day text default (date())) strict, without rowid").err)
 		is.Equal(t, "", i.exec("insert into u (k) values (1)").err)
-		a = i.query("select at, day, current_time, unixepoch(), julianday() from u where at = datetime('now')")
+		a = i.query("select at, day, current_time, unixepoch(), julianday() from u where at = datetime('now') order by k")
 		is.Equal(t, `columns "at TEXT, day TEXT, current_time , unixepoch() , julianday() ", rows ["\"1987-06-05 04:03:02\",\"1987-06-05\",\"04:03:02\",549864182,real 2.44695166877316e+06"]`, a.String())
 		var b strings.Builder
 		b.WriteString(log.String())
@@ -4125,22 +4125,22 @@ func TestEngine_currentTime(t *testing.T) {
 				{"select CURRENT_TIMESTAMP as a, Current_Date as b, current_TIME as c from t", nil},
 				{"select datetime(), date(), time(), unixepoch(), julianday()", nil},
 				{"select datetime('now'), DATE('NOW'), \"time\"('Now'), unixepoch('nOw'), julianday('now')", nil},
-				{"select k, s || current_date, lower(current_timestamp), hex(current_time), strftime(date()) from t", nil},
-				{"select n - unixepoch(), unixepoch() / 60, -unixepoch(), julianday() - r, -julianday(), unixepoch() + 0.5 from t", nil},
-				{"select current_date = strftime('%F'), unixepoch() > ?, julianday() is null, current_time in ('12:34:56', s) from t", []any{0}},
+				{"select k, s || current_date, lower(current_timestamp), hex(current_time), strftime(date()) from t order by k", nil},
+				{"select n - unixepoch(), unixepoch() / 60, -unixepoch(), julianday() - r, -julianday(), unixepoch() + 0.5 from t order by k", nil},
+				{"select current_date = strftime('%F'), unixepoch() > ?, julianday() is null, current_time in ('12:34:56', s) from t order by k", []any{0}},
 				{"select max(current_timestamp), min(unixepoch()), sum(unixepoch()), avg(julianday()), count(date()) from t", nil},
-				{"select k from t where s = current_date and s <> current_time", nil},
-				{"select k from t where s = current_date and unixepoch() > n", nil},
-				{"select k from t where current_timestamp > s", nil},
-				{"select k from t where n <= unixepoch() - 86400", nil},
-				{"select k from t where r < julianday()", nil},
+				{"select k from t where s = current_date and s <> current_time order by k", nil},
+				{"select k from t where s = current_date and unixepoch() > n order by k", nil},
+				{"select k from t where current_timestamp > s order by k", nil},
+				{"select k from t where n <= unixepoch() - 86400 order by k", nil},
+				{"select k from t where r < julianday() order by k", nil},
 				{"update t set updated = current_timestamp where k = 1", nil},
 				{"update t set updated = date() || 'T' || time() where k >= 2 returning updated", nil},
 				{"update t set n = unixepoch(), r = julianday() where k = 3", nil},
-				{"select k, updated from t where updated <= current_timestamp", nil},
+				{"select k, updated from t where updated <= current_timestamp order by k", nil},
 				{"select k from t where updated = current_timestamp and k = 1", nil},
 				{"select k from t where k = (select k from t where updated <= current_timestamp order by updated desc, k limit 1)", nil},
-				{"select k from t where exists (select k from t where updated = datetime('now'))", nil},
+				{"select k from t where exists (select k from t where updated = datetime('now')) order by k", nil},
 				{"insert into t (k, s) values (1, 'x') on conflict (k) do update set updated = current_date || excluded.s where excluded.s < current_time", nil},
 				{"insert into t (k, s) values (5, 'y') on conflict (k) do update set n = unixepoch()", nil},
 				{"update t set s = current_time where k = 5 returning s", nil},
@@ -4356,18 +4356,18 @@ func TestEngine_randomblob(t *testing.T) {
 		}{
 			{"select randomblob(16)", nil},
 			{"select hex(randomblob(4)), lower(hex(randomblob(?))), 'm_' || lower(hex(randomblob(16)))", []any{int64(3)}},
-			{"select k, randomblob(n), hex(randomblob(n + 1)), randomblob(-(-n)) from t where n is not null", nil},
-			{"select k, randomblob(? * 2 - 1) from t", []any{int64(3)}},
+			{"select k, randomblob(n), hex(randomblob(n + 1)), randomblob(-(-n)) from t where n is not null order by k", nil},
+			{"select k, randomblob(? * 2 - 1) from t order by k", []any{int64(3)}},
 			{"update t set b = randomblob(4) where k <= 2", nil},
 			{"update t set h = 'm_' || lower(hex(randomblob(16))) where k = 3", nil},
-			{"select k from t where b = randomblob(4)", nil},
-			{"select k from t where randomblob(4) = b and k > 1", nil},
-			{"select k from t where b >= randomblob(4)", nil},
-			{"select k from t where n > 0 and b = randomblob(n)", nil},
-			{"select k from t where h = 'm_' || lower(hex(randomblob(16)))", nil},
+			{"select k from t where b = randomblob(4) order by k", nil},
+			{"select k from t where randomblob(4) = b and k > 1 order by k", nil},
+			{"select k from t where b >= randomblob(4) order by k", nil},
+			{"select k from t where n > 0 and b = randomblob(n) order by k", nil},
+			{"select k from t where h = 'm_' || lower(hex(randomblob(16))) order by k", nil},
 			{"select k from t where k = (select k from t where b = randomblob(4) order by k desc limit 1)", nil},
-			{"select k from t where exists (select k from t where b = randomblob(?))", []any{int64(4)}},
-			{"select exists (select randomblob(4) from t where b = randomblob(4)), k from t", nil},
+			{"select k from t where exists (select k from t where b = randomblob(?)) order by k", []any{int64(4)}},
+			{"select exists (select randomblob(4) from t where b = randomblob(4)), k from t order by k", nil},
 			{"insert into t (k, n) values (1, 2) on conflict (k) do update set b = randomblob(excluded.n + 1)", nil},
 			{"insert into t (k, n) values (5, 2) on conflict (k) do update set b = randomblob(4)", nil},
 			{"insert into t (k, n) values (5, 2) on conflict (k) do update set b = randomblob(? + 1) where b is null and n = 2 returning k, b", []any{int64(4)}},
@@ -4424,10 +4424,10 @@ func TestEngine_randomblob(t *testing.T) {
 			{src: "select randomblob(?)", args: []any{nil}, at: 7},
 			{src: "select randomblob(1 - 1)", at: 7},
 			{src: "select hex(randomblob(-?))", args: []any{int64(3)}, at: 11},
-			{src: "select k, randomblob(n) from t", at: 10},
+			{src: "select k, randomblob(n) from t order by k", at: 10},
 			{src: "select k, randomblob(n - 1) from t where k = 1", at: 10},
 			{src: "update t set b = randomblob(n) where k = 3", at: 17},
-			{src: "select k from t where b = randomblob(n - 5)", at: 26},
+			{src: "select k from t where b = randomblob(n - 5) order by k", at: 26},
 			{src: "insert into t (k, n) values (1, 0) on conflict (k) do update set b = randomblob(excluded.n)", at: 69},
 		} {
 			got := d.i.queryValues(c.src, values(c.args))
@@ -4507,7 +4507,7 @@ func TestEngine_randomblob(t *testing.T) {
 				return vs
 			}
 
-			distinct(i.query("select randomblob(4), k from t"), 0, 4)
+			distinct(i.query("select randomblob(4), k from t order by k"), 0, 4)
 			drawn(4, 16, "the select list over four rows")
 			a := i.query("select randomblob(4), randomblob(4) from t where k = 1")
 			is.Equal(t, 1, len(a.rows))
@@ -4520,24 +4520,24 @@ func TestEngine_randomblob(t *testing.T) {
 
 			is.Equal(t, "", i.exec("update t set b = randomblob(4)").err)
 			drawn(4, 16, "the SET of an update of every row")
-			distinct(i.query("select hex(b) from t"), 0, 4)
+			distinct(i.query("select hex(b) from t order by k"), 0, 4)
 			is.Equal(t, "", i.exec("update t set b = randomblob(n), h = hex(randomblob(2)) where n > 1").err)
 			drawn(4, 24, "two calls of SET for each row that the WHERE holds for")
-			distinct(i.query("select h from t where n > 1"), 0, 2)
+			distinct(i.query("select h from t where n > 1 order by k"), 0, 2)
 
-			is.Equal(t, 0, len(i.query("select k from t where b = randomblob(4)").rows))
+			is.Equal(t, 0, len(i.query("select k from t where b = randomblob(4) order by k").rows))
 			drawn(4, 16, "the WHERE of each row, and not a bound of the index")
 			is.Equal(t, 0, len(i.query("select k from t where k = 2 and b = randomblob(4)").rows))
 			drawn(1, 4, "the WHERE of the one row of the key")
-			is.Equal(t, 0, len(i.query("select k from t where n > 1 and b = randomblob(4)").rows))
+			is.Equal(t, 0, len(i.query("select k from t where n > 1 and b = randomblob(4) order by k").rows))
 			drawn(2, 8, "the WHERE of the rows that the conditions before it hold for")
-			is.Equal(t, 0, len(i.query("select k from t where randomblob(4) = b").rows))
+			is.Equal(t, 0, len(i.query("select k from t where randomblob(4) = b order by k").rows))
 			drawn(4, 16, "a value written first, once for each row")
-			is.Equal(t, 4, len(i.query("select k from t where k >= (select k from t where k = 1 and b <> randomblob(4))").rows))
+			is.Equal(t, 4, len(i.query("select k from t where k >= (select k from t where k = 1 and b <> randomblob(4)) order by k").rows))
 			drawn(1, 4, "a scalar subquery, once")
-			is.Equal(t, 4, len(i.query("select k from t where exists (select k from t where k = 1 and b <> randomblob(4))").rows))
+			is.Equal(t, 4, len(i.query("select k from t where exists (select k from t where k = 1 and b <> randomblob(4)) order by k").rows))
 			drawn(1, 4, "the WHERE of EXISTS, once")
-			is.Equal(t, 4, len(i.query("select exists (select randomblob(4) from t), k from t").rows))
+			is.Equal(t, 4, len(i.query("select exists (select randomblob(4) from t), k from t order by k").rows))
 			drawn(0, 0, "the select list of EXISTS, which is never computed")
 			for _, src := range []string{
 				"select randomblob(4) from t order by k limit 0",
@@ -4568,9 +4568,9 @@ func TestEngine_randomblob(t *testing.T) {
 				desc   bool
 				draws  int
 			}{
-				{src: "select hex(randomblob(4)) as a, k from t order by a", draws: 5},
+				{src: "select hex(randomblob(4)) as a, k from t order by a, k", draws: 5},
 				{src: "select hex(randomblob(4)) as a from t order by a desc, k", desc: true, draws: 5},
-				{src: "select hex(randomblob(4)) as a, k, hex(randomblob(4)) as b from t order by b desc, a", column: 2, desc: true, draws: 10},
+				{src: "select hex(randomblob(4)) as a, k, hex(randomblob(4)) as b from t order by b desc, a, k", column: 2, desc: true, draws: 10},
 			} {
 				a := i.query(c.src)
 				is.Equal(t, "", a.err, a.message)
@@ -4621,12 +4621,12 @@ func TestEngine_randomblob(t *testing.T) {
 		}
 		// On empty tables.
 		for _, f := range []form{
-			{src: "select * from t where k > hex(randomblob(1000))"},
-			{src: "select * from t where hex(randomblob(?)) <= k", args: []any{int64(600)}},
-			{src: "select k from t where a = hex(randomblob(600))"},
-			{src: "select k from t where a = 'q' and k > 'x' || lower(hex(randomblob(?)))", args: []any{int64(500)}},
-			{src: "select * from bb where k = randomblob(1001)"},
-			{src: "select * from bb where randomblob(?) < k", args: []any{int64(1001)}},
+			{src: "select * from t where k > hex(randomblob(1000)) order by k"},
+			{src: "select * from t where hex(randomblob(?)) <= k order by k", args: []any{int64(600)}},
+			{src: "select k from t where a = hex(randomblob(600)) order by k"},
+			{src: "select k from t where a = 'q' and k > 'x' || lower(hex(randomblob(?))) order by k", args: []any{int64(500)}},
+			{src: "select * from bb where k = randomblob(1001) order by k"},
+			{src: "select * from bb where randomblob(?) < k order by k", args: []any{int64(1001)}},
 			{src: "update t set n = 1 where k = hex(randomblob(600))"},
 			{src: "update t set b = randomblob(4) where a = 'q' and k >= hex(randomblob(600))"},
 			{src: "update t set k = hex(randomblob(2)) where k = hex(randomblob(?))", args: []any{int64(600)}},
@@ -4642,11 +4642,11 @@ func TestEngine_randomblob(t *testing.T) {
 		// error for each row that reaches it.
 		perRow := []form{
 			{src: "update t set b = randomblob(1001) where k = 'z'"},
-			{src: "select * from t where b = randomblob(1001)"},
-			{src: "select * from bb where hex(k) = hex(randomblob(600))"},
-			{src: "select * from bb where k = randomblob(?)", args: []any{nil}},
-			{src: "select * from bb where k = randomblob(?)", args: []any{int64(0)}},
-			{src: "select * from bb where randomblob(1 - ?) >= k", args: []any{int64(3)}},
+			{src: "select * from t where b = randomblob(1001) order by k"},
+			{src: "select * from bb where hex(k) = hex(randomblob(600)) order by k"},
+			{src: "select * from bb where k = randomblob(?) order by k", args: []any{nil}},
+			{src: "select * from bb where k = randomblob(?) order by k", args: []any{int64(0)}},
+			{src: "select * from bb where randomblob(1 - ?) >= k order by k", args: []any{int64(3)}},
 		}
 		for _, f := range perRow {
 			d.run(f.src, f.args...).ok()
@@ -4657,12 +4657,12 @@ func TestEngine_randomblob(t *testing.T) {
 		d.run("insert into t values ('a', 'b', x'01', 1)").ok()
 		d.run("insert into t values ('b', 'c', x'02', 2)").ok()
 		for _, f := range []form{
-			{src: "select k from t where a = 'q' and k > 'x' || lower(hex(randomblob(?)))", args: []any{int64(500)}},
-			{src: "select * from t where k >= hex(randomblob(1000)) and k < 'a'"},
-			{src: "select * from t where k < 'a' and hex(randomblob(1000)) < k"},
+			{src: "select k from t where a = 'q' and k > 'x' || lower(hex(randomblob(?))) order by k", args: []any{int64(500)}},
+			{src: "select * from t where k >= hex(randomblob(1000)) and k < 'a' order by k"},
+			{src: "select * from t where k < 'a' and hex(randomblob(1000)) < k order by k"},
 			// The end of the search by t_a, which SQLite computes once its seek lands on the entry of
 			// a = 'b', outside the range.
-			{src: "select k from t where a = 'a' and k < hex(randomblob(600))"},
+			{src: "select k from t where a = 'a' and k < hex(randomblob(600)) order by k"},
 			{src: "update t set b = randomblob(4) where a = 'q' and k >= hex(randomblob(600))"},
 			{src: "delete from t where k > hex(randomblob(600)) and k < 'a'"},
 		} {
@@ -4673,8 +4673,8 @@ func TestEngine_randomblob(t *testing.T) {
 
 		// Where a row reaches the call, s4ql and SQLite fail alike, as written and for s4ql's order.
 		for _, f := range []form{
-			{src: "select * from t where k > hex(randomblob(1000))"},
-			{src: "select k from t where a = 'b' and k >= hex(randomblob(600))"},
+			{src: "select * from t where k > hex(randomblob(1000)) order by k"},
+			{src: "select k from t where a = 'b' and k >= hex(randomblob(600)) order by k"},
 			{src: "update t set n = 1 where k = hex(randomblob(600))"},
 			{src: "delete from t where hex(randomblob(?)) <> k", args: []any{int64(600)}},
 		} {
@@ -4984,13 +4984,13 @@ func TestEngine_randomblob(t *testing.T) {
 			draws, bytes := i.random.drawn()
 			is.Equal(t, 4, draws)
 			is.Equal(t, 16, bytes)
-			a := i.query("select h from t")
+			a := i.query("select h from t order by k")
 			is.Equal(t, "", a.err, a.message)
 			is.Equal(t, 4, len(slices.Compact(slices.Sorted(slices.Values(a.rows)))), fmt.Sprint(a.rows))
 			for _, row := range a.rows {
 				is.True(t, strings.HasPrefix(row, `"m_`), row)
 			}
-			a = i.query("select 'm_' || lower(hex(randomblob(4))) from t")
+			a = i.query("select 'm_' || lower(hex(randomblob(4))) from t order by k")
 			is.Equal(t, "", a.err, a.message)
 			is.Equal(t, 4, len(slices.Compact(slices.Sorted(slices.Values(a.rows)))), fmt.Sprint(a.rows))
 			draws, _ = i.random.drawn()
@@ -5003,7 +5003,7 @@ func TestEngine_randomblob(t *testing.T) {
 		inBoth(t, d, true)
 		d.run("update t set b = randomblob(4) where k = 1").ok()
 		d.run("select k, randomblob(4), hex(randomblob(n)) from t where n is not null order by k").ok()
-		d.run("select k from t where b = randomblob(4)").ok()
+		d.run("select k from t where b = randomblob(4) order by k").ok()
 		inBoth(t, d, false)
 		d.same()
 
@@ -5013,7 +5013,7 @@ func TestEngine_randomblob(t *testing.T) {
 		}
 		i.random.count()
 		is.NotError(t, i.c.Begin(t.Context()))
-		a := i.query("select randomblob(4) from t")
+		a := i.query("select randomblob(4) from t order by k")
 		is.Equal(t, "", a.err, a.message)
 		is.NotError(t, i.c.Commit(t.Context()))
 		is.Equal(t, 4, len(slices.Compact(slices.Sorted(slices.Values(a.rows)))), fmt.Sprint(a.rows))
@@ -5066,8 +5066,8 @@ func TestEngine_expressionRefusals(t *testing.T) {
 		{refused: "result column other than a column or *", src: "select k from t where n = (select 5 from u limit 2)"},
 		{refused: "result column other than a column or *", src: "select k from t where n < (select v + 1 from u where u.k = t.k)"},
 		// A column of the subquery and one of the table around it, both with their tables.
-		{src: "select k from t where exists (select 1 from u where u.k = t.k)"},
-		{src: "select k from t where exists (select 1 from u where k = t.k)"},
+		{src: "select k from t where exists (select 1 from u where u.k = t.k) order by k"},
+		{src: "select k from t where exists (select 1 from u where k = t.k) order by k"},
 		{src: "delete from t where n < (select v from u where t.k = k)"},
 		// Beside FROM, a column without a table can be one of two.
 		{refused: "column with the name of a table", src: "update t set n = t.k from u where u.k = t.k"},
@@ -5098,22 +5098,22 @@ func TestEngine_expressionRefusals(t *testing.T) {
 		{refused: "value of a condition in parentheses", src: "select lower((s like 'a')) from t"},
 		{refused: "value of a condition in parentheses", src: "select (randomblob(1) < x'80') + 1 from t"},
 		{refused: "value of a condition in parentheses", src: "select sum((s like 'a')) from t"},
-		{src: "select s like 'a', exists (select * from u) from t"},
+		{src: "select s like 'a', exists (select * from u) from t order by k"},
 		// A test for NULL.
 		{refused: "parentheses", src: "select k from t where (n) is null"},
 		{refused: "parentheses", src: "select k from t where (n + 1) is not null"},
 		{refused: "parentheses", src: "select k from t where (n = 5) is null"},
 		{refused: "parentheses", src: "select t.k from t join u on (u.k = t.k) is not null"},
-		{src: "select k, n + 1, n = 5 from t"},
+		{src: "select k, n + 1, n = 5 from t order by k"},
 		// A column with the name of its table, where a bare one is the same.
 		{refused: "column with the name of a table", src: "insert into t values (1, 10, 'x', 0.5), (7, 1, 'y', 1.5) on conflict (k) do update set n = t.n + excluded.n"},
 		{refused: "column with the name of a table", src: "insert into t values (1, 10, 'x', 0.5), (7, 1, 'y', 1.5) on conflict (k) do update set n = excluded.n where T.n < excluded.n returning k, n"},
 		{refused: "column with the name of a table", src: "insert into t values (1, 10, 'x', 0.5) on conflict (t.k) do nothing"},
 		{refused: "column with the name of a table", src: "update t set n = t.n + 1, s = lower(\"t\".s) where t.k > 1"},
 		{refused: "column with the name of a table", src: "delete from t where t.k = 7"},
-		{src: "select k from t where n = (select max(u.v) from u)"},
-		{src: "select k from t where n > (select u.v from u where k = 1)"},
-		{src: "select k from t where exists (select 1 from u where u.v = 7)"},
+		{src: "select k from t where n = (select max(u.v) from u) order by k"},
+		{src: "select k from t where n > (select u.v from u where k = 1) order by k"},
+		{src: "select k from t where exists (select 1 from u where u.v = 7) order by k"},
 		// A value of a subquery that is no column.
 		{refused: "result column other than a column or *", src: "select k from t where r < (select unixepoch() + 0.5 from u)"},
 		{refused: "result column other than a column or *", src: "select k from t where r < (select 1 + 0.5 from u where v = 100)"},

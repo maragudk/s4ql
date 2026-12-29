@@ -1343,11 +1343,11 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 		s, _ := stmt.Check(a.src)
 		supported := call.Supported || s != nil
 		if kind == "" && supported && a.answer.err == "not supported" && (typeRefusal(a.src, a.answer.message) || strings.Contains(a.answer.message, ", for LIMIT, which takes ") || subqueryRefused(s, a.answer.message) ||
-			stmttest.OrderRefusal(a.answer.message) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.q.Profile().JudgedByText() || r.modelled(s) || r.returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s) || r.q.Profile() == stmttest.Nested) {
+			stmttest.OrderRefusal(a.answer.message) || opens(a.answer) || s != nil && expressed(s) && stmttest.ArithmeticRefusal(a.answer.message) || isUpsert(s) || stmttest.HasValueExpressions(s) || listedStatement(s) || r.q.Profile().JudgedByText() || r.modelled(s) || r.returnsMore(s) || r.judged(s) || r.filterChange(s) && (stmttest.HasSet(s) || r.q.Profile() == stmttest.CorrelatedSubqueries) || r.keyed(s) || r.q.Profile() == stmttest.Nested) {
 			// The refusal of a value of another type than its column, after the insert or the select
 			// found its table and its columns, or of an argument of LIMIT, of slice 13, after those, or of
 			// a scalar subquery, of slice 15, as [subqueryRefused] says, or of a LIMIT whose ORDER BY can
-			// tie, after all of those, which [run.verify] checks against SQLite on the state that it saw,
+			// tie, or of a select whose rows have more than one order, after all of those, which [run.verify] checks against SQLite on the state that it saw,
 			// by [typeRule], or of the types of arithmetic, which it checks by [run.arithmetic], or any
 			// refusal of an upsert, which it checks against [stmttest.UpsertRefusals] by [run.upsert], or of
 			// an insert with expressions in VALUES, which it checks by [run.insertValues], or
@@ -5705,6 +5705,13 @@ func (r *run) sums(o *oracle, a *attempt) (failure string, done bool) {
 	if a.state != succeeded && a.state != sqliteFailed && !a.typeRefused && a.answer.err != evaluationError {
 		return "", false
 	}
+	if open, ok := o.opened(r.t, a.src, a.call.Args); ok && (!a.partial || opens(a.answer)) {
+		c := a.call
+		c.Src, c.Query = a.src, a.query
+		if failure, done := open.judge(r.t, o, c, a.answer, r.event); done {
+			return failure, true
+		}
+	}
 	rules, ok := o.sumsOf(r.t, a.src, a.call.Args)
 	if !ok {
 		return "", false
@@ -6002,7 +6009,7 @@ func tableOf(src string) string {
 // tables of the database of the oracle, by their names folded as SQLite compares names.
 func (o *oracle) tables(t testing.TB) map[string]bool {
 	t.Helper()
-	s, err := o.c.Prepare("select name from sqlite_schema where type = 'table'")
+	s, err := o.c.Prepare("select name from sqlite_schema where type = 'table' order by name")
 	is.NotError(t, err)
 	names := map[string]bool{}
 	for {
@@ -6797,7 +6804,7 @@ func differs(t testing.TB, o *oracle, a *attempt, src string, args []any, want a
 	t.Helper()
 	if s, _ := stmt.Check(src); a.query && a.answer.err == "" && want.err == "" {
 		if sel, ok := s.(*stmt.Select); ok && (sel.OrderBy != nil || sel.Limited()) {
-			return orderedOf(sel, args).compare(t, o, a.answer, want) != ""
+			return rowsDiffer(a.answer, want) != ""
 		}
 	}
 	return a.answer.String() != want.String()

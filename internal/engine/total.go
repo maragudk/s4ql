@@ -169,7 +169,7 @@ func (k rowKeys) apart(holds func(position int) bool, pins pins) (indexes []stri
 		held := slices.DeleteFunc(slices.Clone(t.sets), func(s uniqueSet) bool { return !pins.hold(s, holds) })
 		for _, s := range t.nullable {
 			// Two rows can have NULL in a column that the order alone has, and none has it in one that a condition pins.
-			if pins.hold(s.uniqueSet, holds) && (pins.bugs.pinNullable || !slices.ContainsFunc(s.nulls, func(position int) bool { return !pins.has(position) })) {
+			if pins.hold(s.uniqueSet, holds) && (pins.bugs.pinNullable || !slices.ContainsFunc(s.nulls, func(position int) bool { return !pins.has(position) && !pins.present[position] })) {
 				held = append(held, s.uniqueSet)
 			}
 		}
@@ -331,15 +331,6 @@ func (b build) totalOrder(ctx context.Context, s *scan, by []core.KeyColumn, l *
 		what = "LIMIT without ORDER BY"
 	}
 	return &stmt.NotSupportedError{Offset: l.Offset, What: what}
-}
-
-func holdsPrimaryKey(t *s4qlpb.CreateTable, by []core.KeyColumn) bool {
-	for _, position := range t.GetPrimaryKey() {
-		if !slices.ContainsFunc(by, func(c core.KeyColumn) bool { return c.Position == int(position) }) {
-			return false
-		}
-	}
-	return true
 }
 
 // totalSubqueries refuses the first subquery, in the order of the text, whose LIMIT is not under a total order,
@@ -533,43 +524,4 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		return aggregateInGroupBy()
 	}
 	return nil
-}
-
-// reverseGroups turns all omitted terms together. The explicit terms
-// and the order of the inputs within a group stay as in a forward scan.
-func (o orderBy) reverseGroups(t *s4qlpb.CreateTable, a *access, bugs *bugs) {
-	if o.explicit == len(o.columns) || a.atMostOne(t) {
-		return
-	}
-	// The planted bugs either turn the entire grouping key, or skip
-	// the reversal in one of the three partial-order paths.
-	switch {
-	case bugs.groupReverseExplicit:
-		o.explicit = 0
-	case bugs.groupSortForward && o.explicit > 0 && a.order == sorted:
-		return
-	case bugs.groupPrefixForward && a.order == delivered && o.explicit > len(a.equal):
-		return
-	case bugs.groupPinForward && a.order == delivered && o.explicit > 0 && o.explicit <= len(a.equal):
-		return
-	}
-	if a.order == sorted {
-		a.by = slices.Clone(a.by)
-		for i := o.explicit; i < len(a.by); i++ {
-			a.by[i].Descending = !a.by[i].Descending
-		}
-		return
-	}
-	if len(a.equal) >= len(o.columns) {
-		return
-	}
-	// A group holding the primary key has at most one row. With
-	// no varying explicit terms the whole scan can run backward.
-	// The planted bug groupReverseRows also runs a non-unique key
-	// backward, reversing the aggregate inputs within each group.
-	if o.explicit <= len(a.equal) && (bugs.groupReverseRows || holdsPrimaryKey(t, o.columns)) {
-		a.backward = true
-		return
-	}
-	a.reverseFrom, a.reverseTo = o.explicit, len(o.columns)
 }

@@ -247,7 +247,7 @@ func (l *level) union() *stmt.Arm {
 // the other, so where the UNION ALL is no first item, its rows can come in an order that no path of SQLite's has. The
 // order shows in two ways:
 //
-//   - A LIMIT and a row_number have an order that names what tells the rows apart, but for those that a UNION ALL gives
+//   - A LIMIT, a row_number, and a select that returns its rows have an order that names what tells the rows apart, but for those that a UNION ALL gives
 //     twice. Such rows can differ in the sign of a zero. Those of one item of a join come in one order, since they share
 //     the rows of the others. Those of two items do not, and neither do those of a body that left the others out.
 //   - A DISTINCT, a GROUP BY, a min or max, and a UNION take the first of equal rows. SQLite does
@@ -255,7 +255,7 @@ func (l *level) union() *stmt.Arm {
 //     that body then comes in its order too.
 //
 // A sum or an average depends on no order but that of its call: see callorder.go.
-func (l *level) oneOrder() error {
+func (l *level) oneOrder(b build) error {
 	if !l.armed || l.bugs.unionsJoined {
 		return nil
 	}
@@ -292,6 +292,9 @@ func (l *level) oneOrder() error {
 		}
 		if s.Limited() && !s.Distinct && a == nil {
 			return refuse(s.Limit.Span.Start, "LIMIT")
+		}
+		if b.how.returns && b.first == nil && l.last && b.shuffle == nil && !s.Distinct && a == nil {
+			return refuse(b.at, "SELECT")
 		}
 	}
 	if !within {
@@ -400,14 +403,6 @@ func (l *level) hasReal(e stmt.Expression) bool {
 		}
 	}
 	return slices.ContainsFunc(e.Operands, l.hasReal)
-}
-
-// totalJoin refuses the limit of a level that joins a body which does not show what tells its rows apart.
-func (l *level) totalJoin(limit *Limit) error {
-	if limit == nil || l.bugs.bodyTiesTaken {
-		return nil
-	}
-	return &stmt.NotSupportedError{Offset: limit.Offset, What: "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY"}
 }
 
 // itemNames of the items of the table t of a join, with a NUL between them.

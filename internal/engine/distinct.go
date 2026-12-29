@@ -25,8 +25,7 @@ import (
 // given. Otherwise a spool sorts them, and holds the first row of each group alone.
 //
 // The order of the rows is that of the ORDER BY, whose terms the select list must hold. The columns
-// that it leaves out order the rows that tie, in the direction that the engine draws, or as the key
-// of a streaming access holds them.
+// that it leaves out order the rows that tie, ascending, or as the key of a streaming access holds them.
 
 // distinct is the DISTINCT of a query, or of a scalar subquery.
 type distinct struct {
@@ -415,11 +414,10 @@ func (d *distinct) primaryOf(position int) []int {
 
 // delivers reports whether a scan in the order of the key, for a filter of the conditions, gives
 // equal rows side by side and in the order of the ORDER BY, and whether it reads backward for that
-// order. turns is whether it can read in either direction: the ORDER BY decides none, and no LIMIT stops
-// it before the last row of a group that [distinct.signed] needs. The columns that the conditions pin order
+// order. The columns that the conditions pin order
 // nothing. After the terms of the ORDER BY, the key must hold the other columns of the select list, in any
 // order, or the select list must hold the whole primary key, which leaves no two rows equal.
-func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward, turns bool) {
+func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition) (ok, backward bool) {
 	var by []core.KeyColumn
 	left := map[int]bool{}
 	computed := false
@@ -432,13 +430,13 @@ func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditi
 				by = append(by, core.KeyColumn{Position: k.position, Descending: k.descending})
 			}
 		case i < d.explicit:
-			return false, false, false
+			return false, false
 		default:
 			computed = true
 		}
 	}
 	if ok, backward = delivers(t, key, conditions, by); !ok {
-		return false, false, false
+		return false, false
 	}
 	unique := map[int]bool{}
 	for _, position := range primaryKey(t) {
@@ -453,26 +451,17 @@ func (d *distinct) delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditi
 		delete(left, c.Position)
 		delete(unique, c.Position)
 	}
-	return len(unique) == 0 || len(left) == 0 && !computed, backward, len(by) == 0 && (!d.limited || !d.signed(t))
-}
-
-// signed reports whether equal rows can differ in a column of the table t, which they do in the sign of a
-// zero of a REAL column. Where the engine draws the direction, the row that shows is then the first in the
-// order of the key all the same, and where the ORDER BY decides it, the first that the scan visits.
-func (d *distinct) signed(t *s4qlpb.CreateTable) bool {
-	return slices.ContainsFunc(d.keys, func(k distinctKey) bool {
-		return k.position >= 0 && t.GetColumns()[k.position].GetType() == s4qlpb.Type_TYPE_REAL
-	})
+	return len(unique) == 0 || len(left) == 0 && !computed, backward
 }
 
 // placeDistinct places the rows of the access a, a scan by the key for a filter of the conditions, as
 // [orderBy.place] does for an ORDER BY.
 func (o orderBy) placeDistinct(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition, a access) access {
-	ok, backward, turns := o.distinct.delivers(t, key, conditions)
+	ok, backward := o.distinct.delivers(t, key, conditions)
 	if !ok {
 		return o.sortDistinct(t, a)
 	}
-	a.order, a.backward, a.turns = delivered, backward, turns
+	a.order, a.backward = delivered, backward
 	return a
 }
 
@@ -521,11 +510,11 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 			r.unions = append(r.unions, a.Union)
 		}
 	}
-	r.arrives = r.sort && !b.how.bugs.bodyDistinctSorted && b.how.settled && b.level.arrives(d)
+	r.arrives = r.sort && !b.how.bugs.bodyDistinctSorted && b.level.arrives(d)
 	group := make([]int, len(d.keys))
 	for i, k := range d.keys {
 		group[i] = i
-		r.dirs = append(r.dirs, k.descending || i >= d.explicit && b.how.backward && !b.how.bugs.distinctTiesForward)
+		r.dirs = append(r.dirs, k.descending)
 	}
 	if b.how.bugs.distinctUnsorted {
 		// The planted bug finds only the duplicates that come side by side.
@@ -544,7 +533,6 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 		return r, nil
 	}
 	a := &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
-	a.shownLast = s.access.turns && s.access.backward && d.signed(s.table)
 	if d.union && b.how.bugs.unionNulls {
 		r.bugs.distinctNulls, a.bugs.distinctNulls = true, true
 	}
@@ -730,7 +718,7 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 func numbered(arm int) *s4qlpb.Value { return s4qlpb.Value_builder{Real: new(float64(arm))}.Build() }
 
 // firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
-// there, or, with shownLast, the last row of each once the group has ended.
+// there.
 func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		first, found := []*s4qlpb.Value{}, false
@@ -739,16 +727,7 @@ func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, er
 			if err == nil && found {
 				same, err = a.sameGroup(first, row)
 			}
-			if a.shownLast && found && !same && !yield(first, nil) {
-				return
-			}
 			if same {
-				// Equal rows differ in the sign of a zero alone, so the reals make the last row.
-				for i, v := range row {
-					if a.shownLast && v.HasReal() {
-						first[i] = cloneValue(v)
-					}
-				}
 				continue
 			}
 			if err != nil {
@@ -759,12 +738,9 @@ func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, er
 			for _, v := range row {
 				first = append(first, cloneValue(v))
 			}
-			if !a.shownLast && !yield(row, nil) {
+			if !yield(row, nil) {
 				return
 			}
-		}
-		if a.shownLast && found {
-			yield(first, nil)
 		}
 	}
 }
@@ -840,10 +816,4 @@ func (in *inner) nameDistinct() error {
 	}
 	in.by.columns, in.by.distinct = nil, d
 	return err
-}
-
-// drawn reports whether the direction that the engine draws decides the order of the rows of a: of
-// all of them for a key that delivers them both ways, and otherwise of those that tie in a sort.
-func (d *distinct) drawn(a access) bool {
-	return d != nil && (a.turns || a.order == sorted && d.explicit < len(d.keys))
 }

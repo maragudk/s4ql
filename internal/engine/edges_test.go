@@ -25,9 +25,9 @@ func TestEngine_groupsAtTheEdge(t *testing.T) {
 	t.Run("should count the columns of a condition of HAVING with random bytes in the record of the grouping, as SQLite does", func(t *testing.T) {
 		d := newDuo(t, 1000, "create table g (k int primary key, s text) strict, without rowid")
 		d.run("insert into g values (1, ?)", strings.Repeat("x", 900)).ok()
-		d.run("select count(*) from g group by lower(s)").ok()
-		d.run("select count(*) from g group by lower(s) having lower(s) > 'a'").ok()
-		d.run("select count(*) from g group by lower(s) having lower(s) > hex(randomblob(1))").is("18/18: string or blob too big")
+		d.run("select count(*) from g where k = 1 group by lower(s)").ok()
+		d.run("select count(*) from g where k = 1 group by lower(s) having lower(s) > 'a'").ok()
+		d.run("select count(*) from g group by lower(s) having lower(s) > hex(randomblob(1)) order by 1").is("18/18: string or blob too big")
 	})
 
 	t.Run("should refuse more than 999 sort keys of groups with the keys that break ties, at the first key of GROUP BY", func(t *testing.T) {

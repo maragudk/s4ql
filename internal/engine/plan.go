@@ -255,6 +255,10 @@ type Query struct {
 	// and WithError is SQLite's error for the names of those of the statement, or nil.
 	Unread    []int
 	WithError *sqlerr.Error
+	// Random reports whether the rows come in a random order, that of ORDER BY random().
+	Random bool
+	// At is the offset of the select in the text.
+	At int
 }
 
 // Scan reads one table and, with Inner, looks up the next table for each row.
@@ -273,8 +277,8 @@ type Scan struct {
 }
 
 // Order gives the rows of Source in the order of Columns, of the ORDER BY of a select: by the first,
-// and among rows that are equal in it by the next. The order of rows that are equal in all of them
-// is not specified, and varies. It says what the order is, and not how the rows get into it: the
+// and among rows that are equal in it by the next. Rows of a returned select are never
+// equal in all of them, as [build.stated] checks. It says what the order is, and not how the rows get into it: the
 // engine reads them in that order by the primary key or by an index where one holds them so, and
 // has them sorted otherwise.
 type Order struct {
@@ -704,7 +708,7 @@ func (q *Query) bodies() []*Body {
 // a [*Values], and has no clause after its select list, which would change its rows; its subqueries
 // are those of EXISTS in its select list.
 func queryOf(s *stmt.Select) *Query {
-	q := &Query{Root: rootOf(s)}
+	q := &Query{Root: rootOf(s), Random: s.Random, At: s.Span.Start}
 	if s.AliasedGroups() {
 		q.aliased = s
 	}
@@ -768,14 +772,6 @@ func rootOf(s *stmt.Select) Node {
 // isWindow reports whether the result column c is a window function.
 func isWindow(c stmt.ResultColumn) bool {
 	return c.Value.Expression.Kind == stmt.ExprWindow
-}
-
-// windowed reports whether the select list of p has a window function.
-func (p *Project) windowed() bool {
-	return slices.ContainsFunc(p.Results, func(c ResultColumn) bool {
-		a, ok := c.Value.(*Arithmetic)
-		return ok && a.Expression.Kind == stmt.ExprWindow
-	})
 }
 
 // aggregate of the query, or nil for a plain select, and the number

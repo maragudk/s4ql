@@ -76,8 +76,10 @@ type Sequence struct {
 	step uint64
 	// The streams of the areas that start anew at each statement, as [stepStream] says. The stream
 	// of an area that is off in the profile panics at a draw.
-	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts, rSelectList, rRandom, rAggregates, rRows Rand
-	g                                                                                                                                                                                                                *Generator
+	rPlan, rTables, rInserts, rSelects, rChanges, rIndexes, rDefaults, rArguments, rOthers, rOrder, rReturning, rSubquery, rArithmetic, rSeveral, rTextFunctions, rUpserts, rSelectList, rRandom, rAggregates, rRows, rRowOrder Rand
+	// orders gives the selects an order.
+	orders *orders
+	g      *Generator
 	// upserting is set by [Sequence.upsertKey] for an insert that is an upsert, and
 	// [Sequence.conflict] clears it when it gives the clause.
 	upserting bool
@@ -481,6 +483,7 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	}
 	q := &Sequence{seed: seed, profile: p, spelled: map[string][]string{}, shapes: map[string][]stmt.Column{}, stored: map[[2]string][]stmt.Value{}, indexed: map[string][]sequenceIndex{}}
 	q.rPlan, q.rTables, q.rInserts, q.rSelects, q.rChanges = q.stream(areaPlan), q.stream(areaTables), q.stream(areaInserts), q.stream(areaSelects), q.stream(areaChanges)
+	q.orders, q.rRowOrder = newOrders(), newStepStream(q.seed, "row order", &q.step)
 	q.rIndexes, q.rDefaults, q.rArguments, q.rOthers = q.stream(areaIndexes), q.stream(areaDefaults), q.stream(areaArguments), q.stream(areaOthers)
 	q.rOrder, q.rReturning, q.rSubquery, q.rArithmetic = q.stream(areaOrder), q.stream(areaReturning), q.stream(areaSubquery), q.stream(areaArithmetic)
 	q.rSeveral, q.rTextFunctions, q.rUpserts, q.rSelectList = q.stream(areaSeveral), q.stream(areaTextFunctions), q.stream(areaUpserts), q.stream(areaSelectList)
@@ -2889,7 +2892,7 @@ func (q *Sequence) OpeningLen() int {
 // [Profile.Around][1] of a statement without one.
 func (q *Sequence) Next() Call {
 	q.step++
-	c := q.next()
+	c := q.orders.call(q.rRowOrder, q.next())
 	if odds := q.profile.Around[map[bool]int{true: 0, false: 1}[len(c.Args) > 0]]; (c.Supported || c.Each) && odds > 0 && q.rArguments.IntN(odds) == 0 {
 		c.Args = q.around(c.Args)
 	}

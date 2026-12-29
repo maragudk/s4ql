@@ -46,8 +46,8 @@ func TestEngine_in(t *testing.T) {
 			args []any
 		}{
 			// glue's statement, with arguments of each kind.
-			{"select k from t where k in (?, ?)", []any{int64(2), int64(4)}},
-			{"select k from t where k in (?, ?)", []any{int64(9), nil}},
+			{"select k from t where k in (?, ?) order by k", []any{int64(2), int64(4)}},
+			{"select k from t where k in (?, ?) order by k", []any{int64(9), nil}},
 			{"select k from t where r in (?, ?) order by k", []any{1.5, 0.0}},
 			{"select k from t where s in (?, ?) order by k", []any{"y", "Y"}},
 			{"select k from t where b in (?, ?) order by k", []any{[]byte{1}, []byte{}}},
@@ -67,8 +67,8 @@ func TestEngine_in(t *testing.T) {
 			{"select k from t where a not in (null) order by k", nil},
 			// Duplicates and one element.
 			{"select k from t where a in (10, 10, 10) order by k", nil},
-			{"select k from t where k in (3, 3)", nil},
-			{"select k from t where k in (3)", nil},
+			{"select k from t where k in (3, 3) order by k", nil},
+			{"select k from t where k in (3) order by k", nil},
 			// Elements that are columns, arithmetic, and text functions.
 			{"select k from t where a in (k * 10, n * 10) order by k", nil},
 			{"select k from t where k in (n, n + 1) order by k", nil},
@@ -132,8 +132,8 @@ func TestEngine_in(t *testing.T) {
 			args[i] = int64(i % 7)
 		}
 		src := "select k from t where k in (" + strings.TrimSuffix(strings.Repeat("?, ", len(args)), ", ") + ")"
-		d.run(src, args...).ok()
-		d.run(src+" and k not in (?)", append(args, int64(1))...).is("not supported")
+		d.run(src+" order by k", args...).ok()
+		d.run(src+" and k not in (?) order by k", append(args, int64(1))...).is("not supported")
 	})
 
 	t.Run("should look the values of IN up by the key or an index, and leave an IN that serves neither to the filter", func(t *testing.T) {
@@ -143,22 +143,22 @@ func TestEngine_in(t *testing.T) {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
 		for _, c := range []struct{ src, want string }{
-			{"select k from t where k in (1, 2)", "primary_key reads 2 gives 1 2"},
-			{"select k from t where k in (2, 9, 1, null, 2, 1 + 1)", "primary_key reads 2 gives 1 2"},
-			{"select k from t where a in (10, 20)", "index t_a reads 3 gives 1 2 5"},
-			{"select k from t where s in ('x')", "index t_s reads 1 gives 1"},
-			{"select k from t where a in (10) and n = 3", "index t_na reads 1 gives 5"},
-			{"select k from t where n in (1, 3) and a = 10", "index t_na reads 2 gives 1 5"},
-			{"select k from t where k in (1, 2, 3) and k > 1", "primary_key reads 3 gives 2 3"},
-			{"select k from t where a in (10, 30) and a >= 20", "index t_a reads 3 gives 3"},
+			{"select k from t where k in (1, 2) order by k", "primary_key reads 2 gives 1 2"},
+			{"select k from t where k in (2, 9, 1, null, 2, 1 + 1) order by k", "primary_key reads 2 gives 1 2"},
+			{"select k from t where a in (10, 20) order by k", "index t_a reads 3 gives 1 2 5"},
+			{"select k from t where s in ('x') order by k", "index t_s reads 1 gives 1"},
+			{"select k from t where a in (10) and n = 3 order by k", "index t_na reads 1 gives 5"},
+			{"select k from t where n in (1, 3) and a = 10 order by k", "index t_na reads 2 gives 1 5"},
+			{"select k from t where k in (1, 2, 3) and k > 1 order by k", "primary_key reads 3 gives 2 3"},
+			{"select k from t where a in (10, 30) and a >= 20 order by k", "index t_a reads 3 gives 3"},
 			{"select k from t where k = 2 and a not in (10)", "primary_key reads 1 gives 2"},
-			{"select k from t where k in (null)", "primary_key reads 0 gives "},
-			{"select k from t where r in (null)", "full_scan reads 5 gives "},
-			{"select k from t where r in (1.5, 4.5)", "full_scan reads 5 gives 1 4"},
-			{"select k from t where k not in (1, 2)", "full_scan reads 5 gives 3 4 5"},
-			{"select k from t where k + 0 in (1, 2)", "full_scan reads 5 gives 1 2"},
-			{"select k from t where k in (1, n)", "full_scan reads 5 gives 1"},
-			{"select k from t where k in (1, 2) or k in (3)", "full_scan reads 5 gives 1 2 3"},
+			{"select k from t where k in (null) order by k", "primary_key reads 0 gives "},
+			{"select k from t where r in (null) order by k", "full_scan reads 5 gives "},
+			{"select k from t where r in (1.5, 4.5) order by k", "full_scan reads 5 gives 1 4"},
+			{"select k from t where k not in (1, 2) order by k", "full_scan reads 5 gives 3 4 5"},
+			{"select k from t where k + 0 in (1, 2) order by k", "full_scan reads 5 gives 1 2"},
+			{"select k from t where k in (1, n) order by k", "full_scan reads 5 gives 1"},
+			{"select k from t where k in (1, 2) or k in (3) order by k", "full_scan reads 5 gives 1 2 3"},
 			{"select k from t where k in (1, 2, 4) order by k desc limit 1", "primary_key reads 1 gives 4"},
 			{"select k from t where k in (1, 2, 4) order by a, k limit 1", "primary_key reads 3 gives 4"},
 		} {
@@ -188,7 +188,7 @@ func TestEngine_in(t *testing.T) {
 		empty := newDuo(t, 0, "create table e (k int primary key) strict, without rowid")
 		for _, dd := range []*duo{d, empty} {
 			table := map[*duo]string{d: "t", empty: "e"}[dd]
-			src := "select k from " + table + " where k in (1, 9223372036854775807 + 1)"
+			src := "select k from " + table + " where k in (1, 9223372036854775807 + 1) order by k"
 			got := dd.i.query(src)
 			is.Equal(t, evaluationError, got.err, src)
 			is.Equal(t, fmt.Sprintf("s4ql: integer overflow in + (at offset %v)", strings.Index(src, "9223372036854775807")), got.message, src)
@@ -201,8 +201,8 @@ func TestEngine_in(t *testing.T) {
 		// of its plan, which the oracle does not judge.
 		blobs := newDuo(t, 0, "create table eb (k blob primary key, b blob) strict, without rowid")
 		for _, c := range []struct{ src, sqlite string }{
-			{"select k from eb where k in (x'01', randomblob(2000000000))", "18/18: string or blob too big"},
-			{"select k from eb where b in (x'01', randomblob(2000000000))", ""},
+			{"select k from eb where k in (x'01', randomblob(2000000000)) order by k", "18/18: string or blob too big"},
+			{"select k from eb where b in (x'01', randomblob(2000000000)) order by k", ""},
 		} {
 			a := blobs.i.query(c.src)
 			is.Equal(t, "", a.err, a.message)
@@ -526,50 +526,49 @@ func TestEngine_inLookups(t *testing.T) {
 	t.Run("should give SQLite's rows in SQLite's order for an IN that a key serves, in every direction and by every path", func(t *testing.T) {
 		d := newDuo(t, 0, lookupSetUp...)
 		for _, c := range []struct {
-			ordered bool
-			src     string
-			args    []any
+			src  string
+			args []any
 		}{
 			// Values twice, NULL, and values that no row has, in no order.
-			{src: "select k from w where k in (3, 1, 3, null, 12, 2)"},
+			{src: "select k from w where k in (3, 1, 3, null, 12, 2) order by k"},
 			{src: "select k from w where k in (?, 4, ?, ?)", args: []any{int64(7), nil, int64(7)}},
-			{src: "select k from w where k in (null)"},
+			{src: "select k from w where k in (null) order by k"},
 			{src: "select k from w where k in (null, ?)", args: []any{nil}},
-			{src: "select k from w where g in (2, null, 1)"},
-			{src: "select k from w where r in (1.5, 0.0, -0.0, null)"},
+			{src: "select k from w where g in (2, null, 1) order by k"},
+			{src: "select k from w where r in (1.5, 0.0, -0.0, null) order by k"},
 			{src: "select k from w where r in (?, ?)", args: []any{math.Copysign(0, -1), 1e300}},
 			{src: "select k from w where b in (x'', x'00', ?)", args: []any{[]byte{}}},
 			{src: "select k from w where h in ('a', 'b', 'A') and g = 1"},
 			// The order of the key, forward, backward, and with a limit.
-			{ordered: true, src: "select k from w where k in (5, 2, 9) order by k"},
-			{ordered: true, src: "select k from w where k in (5, 2, 9) order by k desc"},
-			{ordered: true, src: "select k from w where k in (5, 2, 9) order by k desc limit 2"},
-			{ordered: true, src: "select k from w where d in (1, 3) order by d desc, k"},
-			{ordered: true, src: "select k from w where d in (1, 3) order by d, k desc limit 4"},
+			{src: "select k from w where k in (5, 2, 9) order by k"},
+			{src: "select k from w where k in (5, 2, 9) order by k desc"},
+			{src: "select k from w where k in (5, 2, 9) order by k desc limit 2"},
+			{src: "select k from w where d in (1, 3) order by d desc, k"},
+			{src: "select k from w where d in (1, 3) order by d, k desc limit 4"},
 			// The column of IN is not fixed: its values order the rows, and the next column does not.
-			{ordered: true, src: "select k from w where g in (1, 2) order by k"},
-			{ordered: true, src: "select k from w where g in (2, 1) order by k limit 3"},
-			{ordered: true, src: "select k from w where g in (2, 1) order by k desc limit 1"},
-			{ordered: true, src: "select h, k from w where g in (2, 1) order by h desc, k"},
-			{ordered: true, src: "select h, k from w where g in (2, 1) order by h desc, k limit 3"},
-			{ordered: true, src: "select g, h, k from w where g in (2, 1) order by g, h desc, k"},
-			{ordered: true, src: "select g, h, k from w where g in (2, 1) order by g desc, h, k desc limit 4"},
-			{ordered: true, src: "select u from w where u in (20, 90, 10) order by u desc, k limit 1"},
-			{ordered: true, src: "select k, d from w where k in (6, 2, 9, 1) order by d, k limit 2"},
+			{src: "select k from w where g in (1, 2) order by k"},
+			{src: "select k from w where g in (2, 1) order by k limit 3"},
+			{src: "select k from w where g in (2, 1) order by k desc limit 1"},
+			{src: "select h, k from w where g in (2, 1) order by h desc, k"},
+			{src: "select h, k from w where g in (2, 1) order by h desc, k limit 3"},
+			{src: "select g, h, k from w where g in (2, 1) order by g, h desc, k"},
+			{src: "select g, h, k from w where g in (2, 1) order by g desc, h, k desc limit 4"},
+			{src: "select u from w where u in (20, 90, 10) order by u desc, k limit 1"},
+			{src: "select k, d from w where k in (6, 2, 9, 1) order by d, k limit 2"},
 			// A key of several columns, with = before and after the column of IN, and a range after it.
 			{src: "select * from m where a = 1 and b in ('z', 'x')"},
-			{ordered: true, src: "select * from m where a = 1 and b in ('z', 'x') order by b desc, c"},
-			{ordered: true, src: "select * from m where a = 1 and b in ('z', 'x') order by a, b, c limit 2"},
-			{ordered: true, src: "select * from m where a = 1 and b in ('z', 'x') order by c, b"},
+			{src: "select * from m where a = 1 and b in ('z', 'x') order by b desc, c"},
+			{src: "select * from m where a = 1 and b in ('z', 'x') order by a, b, c limit 2"},
+			{src: "select * from m where a = 1 and b in ('z', 'x') order by c, b"},
 			{src: "select * from m where a in (3, 1) and b = 'x'"},
-			{ordered: true, src: "select * from m where a in (3, 1) and b = 'x' order by a desc, c desc"},
-			{ordered: true, src: "select * from m where a in (3, 1) and b = 'x' order by c, a"},
+			{src: "select * from m where a in (3, 1) and b = 'x' order by a desc, c desc"},
+			{src: "select * from m where a in (3, 1) and b = 'x' order by c, a"},
 			{src: "select * from m where a in (3, 1) and b = 'x' and c > 1"},
-			{ordered: true, src: "select * from m where a in (2, 1) and b >= 'y' order by a, b, c"},
-			{ordered: true, src: "select * from m where a in (2, 1) and b >= 'y' order by a desc, b desc, c desc limit 2"},
+			{src: "select * from m where a in (2, 1) and b >= 'y' order by a, b, c"},
+			{src: "select * from m where a in (2, 1) and b >= 'y' order by a desc, b desc, c desc limit 2"},
 			{src: "select * from m where a = 1 and b in ('x', 'y') and c = 1"},
 			{src: "select * from m where c = 1 and b in ('z', 'x')"},
-			{ordered: true, src: "select * from m where c in (3, 1) and b in ('z', 'x') order by c, b desc, a"},
+			{src: "select * from m where c in (3, 1) and b in ('z', 'x') order by c, b desc, a"},
 			// Two INs, and one beside other conditions on its column.
 			{src: "select * from m where a in (1, 2) and b in ('x', 'z')"},
 			{src: "select k from w where k in (1, 2, 3) and k in (2, 3, 4)"},
@@ -581,18 +580,18 @@ func TestEngine_inLookups(t *testing.T) {
 			{src: "select k from w where k not in (1, 2) and g in (1, 2)"},
 			{src: "select k from w where k not in (1, null)"},
 			// Groups, distinct rows, and aggregates.
-			{ordered: true, src: "select g, count(*), max(h) from w where g in (3, 1) group by g order by g desc"},
+			{src: "select g, count(*), max(h) from w where g in (3, 1) group by g order by g desc"},
 			{src: "select h, count(*) from w where g in (3, 1) group by h"},
 			{src: "select g, h, count(*) from w where g in (3, 1) group by g, h"},
-			{ordered: true, src: "select h, g, count(*) from w where g in (2, 1) group by h, g order by h, g"},
+			{src: "select h, g, count(*) from w where g in (2, 1) group by h, g order by h, g"},
 			{src: "select distinct h from w where g in (1, 2)"},
 			{src: "select distinct g from w where g in (1, 2)"},
-			{ordered: true, src: "select distinct g from w where g in (1, 2, 3) order by g desc limit 2"},
+			{src: "select distinct g from w where g in (1, 2, 3) order by g desc limit 2"},
 			{src: "select count(*), sum(k), min(h), count(distinct h) from w where g in (1, 2)"},
 			{src: "select k, row_number() over (partition by g order by k desc) from w where g in (1, 2)"},
 			// Joins, whose first table IN serves, bodies, compounds, and subqueries.
 			{src: "select x.k, y.k from w x join w y on y.k = x.g where x.k in (4, 1, 8)"},
-			{ordered: true, src: "select x.k, y.k from w x left join w y on y.g = x.g and y.k in (2, 5) where x.k in (4, 1, 6) order by x.k desc, y.k"},
+			{src: "select x.k, y.k from w x left join w y on y.g = x.g and y.k in (2, 5) where x.k in (4, 1, 6) order by x.k desc, y.k"},
 			{src: "select x.k from w x where exists (select 1 from m where m.a = x.k and m.b in (x.h, 'z'))"},
 			{src: "select x.k, (select max(m.v) from m where m.a in (x.g, x.k)) from w x"},
 			{src: "with c as (select k, g from w where k in (1, 5, 8)) select g from c where g in (1, 3)"},
@@ -601,7 +600,7 @@ func TestEngine_inLookups(t *testing.T) {
 			{src: "select k from w where k in (4, 5, 6) and (g = 2 or h = 'a')"},
 			{src: "select k from w where k in (select a from m where a in (3, 1))"},
 		} {
-			d.draws(c.ordered, c.src, c.args...)
+			d.paths(c.src, c.args...)
 		}
 	})
 
@@ -670,13 +669,9 @@ func TestEngine_inLookups(t *testing.T) {
 
 	t.Run("should compute no row outside the values, and fail for the first that fails in the order of the key", func(t *testing.T) {
 		d := newDuo(t, 0, "create table z (k int primary key, n int not null, s text) strict, without rowid", "insert into z values (1, 1, 'x'), (2, 0, 'x'), (3, 2, 'x'), (4, 9223372036854775807, 'x')")
-		d.run("select k from z where 10 / n > 1 and k in (3, 1)").ok()
-		for _, c := range []struct {
-			path engine.Path
-			want string
-		}{{engine.Path{Forward: true}, "division by zero in /"}, {engine.Path{Backward: true}, "integer overflow in +"}} {
-			d.i.e.SetPath(c.path)
-			got := d.i.query("select k from z where k in (4, 2, 3) and (n + 1) / n > 0")
+		d.run("select k from z where 10 / n > 1 and k in (3, 1) order by k").ok()
+		for _, c := range []struct{ order, want string }{{"k", "division by zero in /"}, {"k desc", "integer overflow in +"}} {
+			got := d.i.query("select k from z where k in (4, 2, 3) and (n + 1) / n > 0 order by " + c.order)
 			is.True(t, strings.Contains(got.message, c.want), got.message)
 		}
 	})
@@ -684,7 +679,7 @@ func TestEngine_inLookups(t *testing.T) {
 	t.Run("should sort the rows of several values of a unique index, also where = holds a column of the primary key after them", func(t *testing.T) {
 		d := newDuo(t, 0, "create table p (a int, b int, u int, v int, primary key (a, b)) strict, without rowid", "create unique index p_u on p (u)",
 			"insert into p values (7, 1, 1, 5), (7, 2, 2, 4), (8, 1, 3, 3)")
-		d.draws(true, "select b, v from p where u in (1, 2, 3) and a = 7 order by v")
+		d.paths("select b, v from p where u in (1, 2, 3) and a = 7 order by v, a, b")
 		seven, one, two := s4qlpb.Value_builder{Integer: new(int64(7))}.Build(), s4qlpb.Value_builder{Integer: new(int64(1))}.Build(), s4qlpb.Value_builder{Integer: new(int64(2))}.Build()
 		order := []core.KeyColumn{{Position: 3}}
 		for _, scan := range []core.IndexScan{
@@ -705,16 +700,16 @@ func TestEngine_inLookups(t *testing.T) {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
 		for _, c := range []struct{ src, want string }{
-			{"select k from w where k in (3, 1, 3, null, 12)", "primary_key 3 reads 2"},
-			{"select k from w where g in (2, 1)", "index 2 reads 5"},
-			{"select k from w where k in (null)", "primary_key 0 reads 0"},
+			{"select k from w where k in (3, 1, 3, null, 12) order by k", "primary_key 3 reads 2"},
+			{"select k from w where g in (2, 1) order by k", "index 2 reads 5"},
+			{"select k from w where k in (null) order by k", "primary_key 0 reads 0"},
 			{"select k from w where k = null and k in (1)", "none  reads 0"},
 			{"select k from w where k = 1 and g in (1, 2)", "primary_key  reads 1"},
-			{"select k from w where k + 0 in (1, 2)", "full_scan  reads 9"},
-			{"select k from w where k not in (1, 2)", "full_scan  reads 9"},
-			{"select x.k from w x join w y on y.k = x.g where x.k in (4, 1)", "primary_key 2 reads 4"},
-			{"with c as (select k from w where k in (4, 1) order by k limit 5) select k + 1 from c", "primary_key 2 reads 2"},
-			{"select k from w where k in (1, 2) union all select a from m", "full_scan  reads 11"},
+			{"select k from w where k + 0 in (1, 2) order by k", "full_scan  reads 9"},
+			{"select k from w where k not in (1, 2) order by k", "full_scan  reads 9"},
+			{"select x.k from w x join w y on y.k = x.g where x.k in (4, 1) order by x.k", "primary_key 2 reads 4"},
+			{"with c as (select k from w where k in (4, 1) order by k limit 5) select k + 1 from c order by 1", "primary_key 2 reads 2"},
+			{"select k from w where k in (1, 2) union all select a from m order by 1", "full_scan  reads 11"},
 			{"update w set d = 2 where k in (1, 2)", "primary_key 2 reads 4"},
 			{"delete from w where k in (1, 2)", "primary_key 2 reads 2"},
 		} {
@@ -854,23 +849,23 @@ func TestEngine_inSubquery(t *testing.T) {
 			args []any
 		}{
 			// NULL on the left, among the values, both, and beside no value.
-			{"select k from t where a in (select a from u)", nil},
-			{"select k from t where a not in (select a from u)", nil},
-			{"select k from t where a not in (select a from u where a is not null)", nil},
-			{"select k from t where a in (select a from u where a is null)", nil},
-			{"select k from t where a in (select a from e)", nil},
-			{"select k from t where a not in (select a from e)", nil},
-			{"select k from t where null in (select k from u)", nil},
-			{"select k from t where null not in (select k from u)", nil},
-			{"select k from t where null not in (select k from e)", nil},
-			{"select k from t where ? not in (select k from e)", []any{nil}},
-			{"select k from t where 1 in (select k from u)", nil},
+			{"select k from t where a in (select a from u) order by k", nil},
+			{"select k from t where a not in (select a from u) order by k", nil},
+			{"select k from t where a not in (select a from u where a is not null) order by k", nil},
+			{"select k from t where a in (select a from u where a is null) order by k", nil},
+			{"select k from t where a in (select a from e) order by k", nil},
+			{"select k from t where a not in (select a from e) order by k", nil},
+			{"select k from t where null in (select k from u) order by k", nil},
+			{"select k from t where null not in (select k from u) order by k", nil},
+			{"select k from t where null not in (select k from e) order by k", nil},
+			{"select k from t where ? not in (select k from e) order by k", []any{nil}},
+			{"select k from t where 1 in (select k from u) order by k", nil},
 			{"select k from t where ? not in (select k from u)", []any{int64(9)}},
 			// Every type, also a zero of each sign, and text by its bytes.
-			{"select k from t where s in (select s from u)", nil},
-			{"select k from t where s not in (select s from u)", nil},
-			{"select k from t where r in (select r from u)", nil},
-			{"select k from t where b in (select b from u)", nil},
+			{"select k from t where s in (select s from u) order by k", nil},
+			{"select k from t where s not in (select s from u) order by k", nil},
+			{"select k from t where r in (select r from u) order by k", nil},
+			{"select k from t where b in (select b from u) order by k", nil},
 			{"select k from t where b not in (select b from u where b is not null)", nil},
 			// An expression on either side, and arguments in the order of the text.
 			{"select k from t where k + ? in (select k * ? from u where a = ?) and k <> ?", []any{int64(1), int64(2), int64(10), int64(3)}},
@@ -887,7 +882,7 @@ func TestEngine_inSubquery(t *testing.T) {
 			{"select k from t where a in (select distinct a from u)", nil},
 			{"select k from t where k in (select k from u order by k desc limit 2)", nil},
 			{"select k from t where k in (select k from u order by a desc, k limit ?)", []any{int64(1)}},
-			{"select k from t where k in (select k from u order by k limit 0)", nil},
+			{"select k from t where k in (select k from u order by k limit 0) order by k", nil},
 			{"select k from t where k not in (select k from u order by k limit 0)", nil},
 			{"select k from t where k in (select k from u order by a)", nil},
 			{"select k from t where k in (select x.k from u x join t y on y.k = x.k where y.n = 1)", nil},
@@ -913,9 +908,7 @@ func TestEngine_inSubquery(t *testing.T) {
 			{"select k from t where k in (select k from u) order by k limit 0", nil},
 			{"select distinct a from t where k not in (select k from u where k < 3)", nil},
 		} {
-			for range 3 {
-				d.run(c.src, c.args...).ok()
-			}
+			d.run(d.o.inOrder(t, c.src, c.args...), c.args...).ok()
 		}
 	})
 
@@ -979,12 +972,12 @@ func TestEngine_inSubquery(t *testing.T) {
 			is.Equal(t, "", i.exec(fmt.Sprintf("insert into u values (%v, '%v', '%v%v')", k, k%4, strings.Repeat("v", 200), k)).err)
 		}
 		// Four distinct values fit, however many rows have them, and sixty-four do not.
-		is.Equal(t, "", i.query("select k from t where s not in (select s from u)").err)
+		is.Equal(t, "", i.query("select k from t where s not in (select s from u) order by k").err)
 		e, _ := h.last(t)
 		is.Equal(t, "4", e["statement.in.values"])
 		for _, buffer := range []int64{0, 1 << 20} {
 			i.e.SetSortBuffer(buffer)
-			for _, src := range []string{"select k from t where s not in (select v from u)", "select s from t group by s having s = 'b' or s not in (select v from u)"} {
+			for _, src := range []string{"select k from t where s not in (select v from u) order by k", "select s from t group by s having s = 'b' or s not in (select v from u) order by s"} {
 				rows, err := i.c.Query(t.Context(), src)
 				if err == nil {
 					for _, rowErr := range rows.All() {
@@ -995,7 +988,7 @@ func TestEngine_inSubquery(t *testing.T) {
 			}
 			_, err := i.c.Exec(t.Context(), "delete from t where s not in (select v from u)")
 			is.Error(t, core.ErrSpoolLimit, err)
-			is.EqualSlice(t, []string{"1"}, i.query("select k from t").rows)
+			is.EqualSlice(t, []string{"1"}, i.query("select k from t order by k").rows)
 		}
 	})
 
@@ -1004,9 +997,9 @@ func TestEngine_inSubquery(t *testing.T) {
 			d := newDuo(t, 0, inSubquerySetUp...)
 			d.i.e.SetSortBuffer(buffer)
 			for _, src := range []string{
-				"select k from t where a in (select a from u)", "select k from t where a not in (select a from u where a is not null)",
-				"select k from t where s in (select s from u)", "select k from t where r in (select r from u)", "select k from t where r not in (select r from u where r is not null)",
-				"select k from t where b in (select b from u)", "select n from t group by n having n in (select k from u)",
+				"select k from t where a in (select a from u) order by k", "select k from t where a not in (select a from u where a is not null) order by k",
+				"select k from t where s in (select s from u) order by k", "select k from t where r in (select r from u) order by k", "select k from t where r not in (select r from u where r is not null) order by k",
+				"select k from t where b in (select b from u) order by k", "select n from t group by n having n in (select k from u) order by n",
 				"delete from t where a in (select a from u) and k in (select k from u)",
 			} {
 				d.run(src).ok()
@@ -1028,20 +1021,20 @@ func TestEngine_inSubqueryEvent(t *testing.T) {
 	}{
 		{"select k from t where k = 1", map[string]string{"statement.in.values": "", "statement.in.null": ""}},
 		{"select k from t where k = (select max(k) from u)", map[string]string{"statement.in.values": "", "statement.in.null": ""}},
-		{"select k from t where k in (select k from u)", map[string]string{"statement.in.values": "4", "statement.in.null": "false", "statement.subqueries": "1", "statement.subqueries.found": "1",
+		{"select k from t where k in (select k from u) order by k", map[string]string{"statement.in.values": "4", "statement.in.null": "false", "statement.subqueries": "1", "statement.subqueries.found": "1",
 			"statement.subqueries.rows_read": "4", "statement.subqueries.access": "full_scan", "statement.access": "full_scan", "statement.rows_read": "9"}},
-		{"select k from t where a not in (select a from u)", map[string]string{"statement.in.values": "2", "statement.in.null": "true"}},
-		{"select k from t where a not in (select a from u where s = 'x') and k in (select k from e)", map[string]string{"statement.in.values": "1", "statement.in.null": "false",
+		{"select k from t where a not in (select a from u) order by k", map[string]string{"statement.in.values": "2", "statement.in.null": "true"}},
+		{"select k from t where a not in (select a from u where s = 'x') and k in (select k from e) order by k", map[string]string{"statement.in.values": "1", "statement.in.null": "false",
 			"statement.subqueries": "2", "statement.subqueries.found": "1", "statement.subqueries.access": "index,full_scan", "statement.subqueries.index": "u_s,"}},
-		{"select k from t where k in (select y.k from u x join t y on y.a = x.a)", map[string]string{"statement.in.values": "3", "statement.subqueries.access": "full_scan+index", "statement.subqueries.index": "+t_a"}},
-		{"select k from t where k in (select y.k from u x join t y on y.a = x.a join e z on z.k = y.k where x.k = 1)", map[string]string{"statement.subqueries.access": "primary_key+index+primary_key", "statement.subqueries.index": "+t_a+"}},
-		{"select k from t where k in (select y.k from u x join e z on z.k = x.k join t y on y.a = x.a where x.s = 'x')", map[string]string{"statement.subqueries.access": "index+primary_key+index", "statement.subqueries.index": "u_s++t_a"}},
-		{"select k from t where n > 0 or k in (select k from u)", map[string]string{"statement.in.values": "", "statement.subqueries.access": "skipped", "statement.ors": "1"}},
-		{"select n from t group by n having n in (select k from u) or n = 9", map[string]string{"statement.in.values": "4", "statement.subqueries.access": "full_scan"}},
-		{"select n from t group by n having n > 0 or n in (select k from u)", map[string]string{"statement.in.values": "", "statement.subqueries.access": "skipped"}},
-		{"select k from t where k in (select x.k from u x join t y on y.k = x.k and (y.n = 1 or y.n = 2))", map[string]string{"statement.ors": "1"}},
+		{"select k from t where k in (select y.k from u x join t y on y.a = x.a) order by k", map[string]string{"statement.in.values": "3", "statement.subqueries.access": "full_scan+index", "statement.subqueries.index": "+t_a"}},
+		{"select k from t where k in (select y.k from u x join t y on y.a = x.a join e z on z.k = y.k where x.k = 1) order by k", map[string]string{"statement.subqueries.access": "primary_key+index+primary_key", "statement.subqueries.index": "+t_a+"}},
+		{"select k from t where k in (select y.k from u x join e z on z.k = x.k join t y on y.a = x.a where x.s = 'x') order by k", map[string]string{"statement.subqueries.access": "index+primary_key+index", "statement.subqueries.index": "u_s++t_a"}},
+		{"select k from t where n > 0 or k in (select k from u) order by k", map[string]string{"statement.in.values": "", "statement.subqueries.access": "skipped", "statement.ors": "1"}},
+		{"select n from t group by n having n in (select k from u) or n = 9 order by n", map[string]string{"statement.in.values": "4", "statement.subqueries.access": "full_scan"}},
+		{"select n from t group by n having n > 0 or n in (select k from u) order by n", map[string]string{"statement.in.values": "", "statement.subqueries.access": "skipped"}},
+		{"select k from t where k in (select x.k from u x join t y on y.k = x.k and (y.n = 1 or y.n = 2)) order by k", map[string]string{"statement.ors": "1"}},
 		{"select k from t where k in (select k from u) order by k limit 0", map[string]string{"statement.in.values": "", "statement.subqueries.access": "", "statement.subqueries": "1"}},
-		{"select k from t where k in (select k from u order by k limit 0)", map[string]string{"statement.in.values": "0", "statement.in.null": "false", "statement.subqueries.access": "none", "statement.subqueries.rows_read": "0"}},
+		{"select k from t where k in (select k from u order by k limit 0) order by k", map[string]string{"statement.in.values": "0", "statement.in.null": "false", "statement.subqueries.access": "none", "statement.subqueries.rows_read": "0"}},
 	} {
 		is.Equal(t, "", i.query(c.src).err, c.src)
 		e, _ := h.last(t)
@@ -1056,7 +1049,7 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, b int) strict, without rowid", "insert into t values (1, 0), (2, 3)",
 			"create table u (k int primary key, a int) strict, without rowid", "insert into u values (1, 0), (2, 2), (3, 3), (4, 9)")
 		// The rows of y are held, so that the closed cache reads none after the first.
-		const src = "select y.a from t join (select a, 1 as one, count(*) as n from u group by a) as y on y.one = 1 where t.k = 1 and y.a not in (select b from t)"
+		const src = "select y.a from t join (select a, 1 as one, count(*) as n from u group by a) as y on y.one = 1 where t.k = 1 and y.a not in (select b from t) order by 1"
 		d.run(src).ok()
 		rows, err := d.i.c.Query(t.Context(), src)
 		is.NotError(t, err)
@@ -1141,19 +1134,19 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 			{"select k from t where " + src, "evaluation error"},
 			{"select k from e where " + src, "evaluation error"},
 			{"select k from t where n = 99 and " + src, "evaluation error"},
-			{"select n from t group by n having n in (select 6 / (k - 1) from u)", "evaluation error"},
+			{"select n from t group by n having n in (select 6 / (k - 1) from u) order by n", "evaluation error"},
 			{"delete from t where " + src, "evaluation error"},
 			{"select k from t where n > 0 or " + src, ""},
 			{"select k from t where n > 1 or " + src, "evaluation error"},
-			{"select n from t group by n having n > 0 or n in (select 6 / (k - 1) from u)", ""},
-			{"select n from t group by n having n > 1 or n in (select 6 / (k - 1) from u)", "evaluation error"},
+			{"select n from t group by n having n > 0 or n in (select 6 / (k - 1) from u) order by n", ""},
+			{"select n from t group by n having n > 1 or n in (select 6 / (k - 1) from u) order by n", "evaluation error"},
 			{"select k from t where " + src + " order by k limit 0", ""},
 		} {
 			var got answer
 			if strings.HasPrefix(c.src, "delete") {
 				got = d.i.exec(c.src)
 			} else {
-				got = d.i.query(c.src)
+				got = d.i.query(withOrder(c.src, "k"))
 			}
 			is.Equal(t, c.want, got.err, c.src)
 			if !strings.Contains(c.src, " or ") {
@@ -1170,7 +1163,7 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 			"g in (select k from u where k = 2)", "g not in (select k from u where k = 1)", "99 in (select k from u)", "(g in (select k from u where k = 2) or g = 7)",
 			"g = 2 and g in (select k from u)", "g > 1 and 99 in (select k from u)", "g in (2) and g in (select k from u)", "g in (2)",
 		} {
-			for _, tail := range []string{"", " order by g limit 1", " order by sum(n), g"} {
+			for _, tail := range []string{" order by g", " order by g limit 1", " order by sum(n), g"} {
 				src := "select g, sum(n) from ov group by g having " + having + tail
 				want, got := d.o.run(t, src), d.i.query(src)
 				is.Equal(t, want.err, got.err, src)
@@ -1212,7 +1205,7 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 				if n == 505 {
 					n = 985
 				}
-				text := fmt.Sprintf(src, and(term, n))
+				text := fmt.Sprintf(src, and(term, n)) + " order by 1"
 				want, got := d.o.run(t, text), d.i.query(text)
 				if want.err != "" {
 					is.Equal(t, "1/1: Expression tree is too large (maximum depth 1000)", want.err)
@@ -1236,16 +1229,17 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 			"select k from t where n > 0 or s in (select s from e where s in ('a', s, '" + strings.Repeat("x", 600) + "' || ?))",
 			"select n from t group by n having 1 in (select sum(9223372036854775807) from t) and (n > 0 or max(s) in (select s from e where s = '" + strings.Repeat("x", 600) + "' || ?))",
 		} {
+			src = withOrder(src, "1")
 			want := d.o.run(t, src, strings.Repeat("y", 600))
 			is.Equal(t, "18/18: string or blob too big", want.err)
 			is.Equal(t, want.err, d.i.queryValues(src, []*s4qlpb.Value{s4qlpb.Value_builder{Text: new(strings.Repeat("y", 600))}.Build()}).err)
 		}
 		// One with a call, or in a list of three, SQLite computes where a row reaches it.
 		for _, src := range []string{
-			"select k from t where n > 0 or s in (select s from u where s = hex(?))",
-			"select n from t group by n having n > 0 or max(s) in (select s from u where s = hex(?))",
-			"select k from t where n > 0 or s in (select s from e where s in ('a', 'b', '" + strings.Repeat("x", 600) + "' || ?))",
-			"select k from t where n > 0 or s in (select x.s from t x left join u y on y.k = x.k and y.s = '" + strings.Repeat("x", 600) + "' || ?)",
+			"select k from t where n > 0 or s in (select s from u where s = hex(?)) order by k",
+			"select n from t group by n having n > 0 or max(s) in (select s from u where s = hex(?)) order by n",
+			"select k from t where n > 0 or s in (select s from e where s in ('a', 'b', '" + strings.Repeat("x", 600) + "' || ?)) order by k",
+			"select k from t where n > 0 or s in (select x.s from t x left join u y on y.k = x.k and y.s = '" + strings.Repeat("x", 600) + "' || ?) order by k",
 		} {
 			is.Equal(t, "", d.o.run(t, src, strings.Repeat("y", 600)).err)
 			is.Equal(t, "", d.i.queryValues(src, []*s4qlpb.Value{s4qlpb.Value_builder{Text: new(strings.Repeat("y", 600))}.Build()}).err, src)
@@ -1261,20 +1255,20 @@ func TestEngine_inSubqueryErrors(t *testing.T) {
 		d := newDuo(t, 1000, "create table t (k int primary key, b blob) strict, without rowid", "create table e (k int primary key, s text) strict, without rowid", "insert into t values (1, null)")
 		d.run("update t set b = ?", make([]byte, 499)).ok()
 		for _, src := range []string{
-			"select k from t where 'a' in (select lower(hex(b)) from t)",
-			"select k from t where 'a' not in (select hex(b) || '1' from t)",
-			"select k from t where k = 2 or x'01' in (select randomblob(998) from t)",
+			"select k from t where 'a' in (select lower(hex(b)) from t) order by k",
+			"select k from t where 'a' not in (select hex(b) || '1' from t) order by k",
+			"select k from t where k = 2 or x'01' in (select randomblob(998) from t) order by k",
 			"delete from t where 'a' not in (select lower(hex(b)) from t)",
 		} {
 			d.run(src).is("18/18: string or blob too big")
 		}
-		d.run("select k from t where x'01' in (select randomblob(997) from t)").ok()
+		d.run("select k from t where x'01' in (select randomblob(997) from t) order by k").ok()
 		// SQLite measures a record only where it needs more memory than the register that takes it has. That
 		// of hex often has room to spare, and with the address sanitizer, which gives no byte more than
 		// SQLite asks for, it has none.
-		is.True(t, slices.Contains([]string{"", "18/18: string or blob too big"}, d.o.run(t, "select k from t where 'a' in (select hex(b) from t)").err))
-		is.Equal(t, "18/18: string or blob too big", d.i.query("select k from t where 'a' in (select hex(b) from t)").err)
-		d.run("select k from t where 'a' not in (select s || '" + strings.Repeat("v", 998) + "' from e)").ok()
+		is.True(t, slices.Contains([]string{"", "18/18: string or blob too big"}, d.o.run(t, "select k from t where 'a' in (select hex(b) from t) order by k").err))
+		is.Equal(t, "18/18: string or blob too big", d.i.query("select k from t where 'a' in (select hex(b) from t) order by k").err)
+		d.run("select k from t where 'a' not in (select s || '" + strings.Repeat("v", 998) + "' from e) order by k").ok()
 	})
 }
 
@@ -1376,7 +1370,7 @@ func TestJudgeJoin_inSubquery(t *testing.T) {
 	}
 
 	t.Run("should take the rows of the engine where SQLite computes a text too long before IN of a subquery in an OR", func(t *testing.T) {
-		is.Equal(t, "", judge(t, "select k from t where a in (select a from u) or hex(s) = 'q'", false))
+		is.Equal(t, "", judge(t, "select k from t where a in (select a from u) or hex(s) = 'q' order by k", false))
 	})
 
 	t.Run("should report rows where SQLite gives another error", func(t *testing.T) {

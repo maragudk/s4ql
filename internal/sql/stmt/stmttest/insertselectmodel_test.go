@@ -12,9 +12,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// planSelected of the insert src with args into the table b of [joinQuery], in a transaction that is rolled back, for an insert
-// that logged the event, or nil.
-func planSelected(t *testing.T, event map[string]string, src string, args ...any) (*stmttest.SelectedPlan, error) {
+// planSelected of the insert src with args into the table b of [joinQuery], in a transaction that is rolled back.
+func planSelected(t *testing.T, src string, args ...any) (*stmttest.SelectedPlan, error) {
 	t.Helper()
 	query := joinQuery(t, "create table c (k int primary key, g int not null default (2 * 3), s text) strict, without rowid", "insert into c values (1, 10, 'a')")
 	s, err := stmt.Check(src)
@@ -29,7 +28,7 @@ func planSelected(t *testing.T, event map[string]string, src string, args ...any
 		}
 	}
 	insert := s.(*stmt.Insert)
-	return stmttest.PlanSelected(src, insert, args, table, insert.Table.Value, 0, nil, event, query, query, func(src string, args []any) ([]string, int64, string) {
+	return stmttest.PlanSelected(src, insert, args, table, insert.Table.Value, 0, nil, query, query, func(src string, args []any) ([]string, int64, string) {
 		rows, err := query(src, args)
 		if err != nil {
 			return nil, 0, err.Error()
@@ -43,12 +42,10 @@ func planSelected(t *testing.T, event map[string]string, src string, args ...any
 }
 
 func TestSelectedPlan_Judge(t *testing.T) {
-	forward := map[string]string{"statement.insert.direction": "forward", "statement.direction": "backward"}
 	// The table a has the rows 1,1,1 and 2,7,0 and 3,null,2 and 4,1,3, and b the rows 1,1,0 and 2,1,5 and 3,null,6 and 4,3,7.
 	for _, test := range []struct {
 		name, src string
 		args      []any
-		event     map[string]string
 		right     []stmttest.ValuesAnswer
 		wrong     []stmttest.ValuesAnswer
 	}{
@@ -58,13 +55,10 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		{name: "should give the rows of RETURNING in the order of the select or its reverse", src: "insert into b (h, k) select k, k + 10 from a order by k desc limit 2 returning k",
 			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"14", "13"}}, {Read: true, Rows: []string{"13", "14"}, Backward: new(true)}},
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"13", "14"}}, {Read: true, Rows: []string{"14"}}, {Read: true}}},
-		{name: "should take each order of a select that has none", src: "insert into b select k + 10, g, h from a returning k",
-			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"11", "12", "13", "14"}}, {Read: true, Rows: []string{"14", "13", "12", "11"}}},
-			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"12", "11", "13", "14"}}}},
-		{name: "should take the order that the event names alone", src: "insert into b select k + 10, g, h from a returning k", event: forward,
+		{name: "should take the order of the key for a select that has none", src: "insert into b select k + 10, g, h from a returning k",
 			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"11", "12", "13", "14"}}, {Read: true, Rows: []string{"14", "13", "12", "11"}, Backward: new(true)}},
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"14", "13", "12", "11"}}}},
-		{name: "should read the table as it was before the statement", src: "insert into b select k + 4, g, h from b returning k", event: forward,
+		{name: "should read the table as it was before the statement", src: "insert into b select k + 4, g, h from b returning k",
 			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"5", "6", "7", "8"}, Changes: new(int64(4))}},
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"5", "6", "7", "8", "9"}, Changes: new(int64(5))}}},
 		{name: "should give the error of the select before that of a row, and no row that failed", src: "insert into b select 1, 1, 6 / h from a order by k",
@@ -94,7 +88,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"1"}}, {Changes: new(int64(1))}, {Err: "sqlite: UNIQUE constraint failed: b.k (code 1555)"}, {Event: map[string]string{"statement.insert.rows": "1"}}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			plan, err := planSelected(t, test.event, test.src, test.args...)
+			plan, err := planSelected(t, test.src, test.args...)
 			is.NotError(t, err)
 			for _, right := range test.right {
 				_, failure := plan.Judge(stmttest.SelectedAnswer{ValuesAnswer: right})
@@ -108,7 +102,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 	}
 
 	t.Run("should take only the table that the rows leave, of which the first of an ORDER BY stays", func(t *testing.T) {
-		plan, err := planSelected(t, nil, "insert into b select 9, k, h from a where k in (1, 4) order by k desc on conflict (k) do nothing")
+		plan, err := planSelected(t, "insert into b select 9, k, h from a where k in (1, 4) order by k desc on conflict (k) do nothing")
 		is.NotError(t, err)
 		is.Equal(t, 1, len(plan.Outcomes))
 		before := []string{"1,1,0", "2,1,5", "3,null,6", "4,3,7"}
@@ -121,14 +115,14 @@ func TestSelectedPlan_Judge(t *testing.T) {
 	})
 
 	t.Run("should ask for the refusal where two rows of the select meet in an order that nothing decides", func(t *testing.T) {
-		plan, err := planSelected(t, nil, "insert into b select 9, k, h from a where k in (1, 4) on conflict (k) do nothing")
+		plan, err := planSelected(t, "insert into b select 9, k, h from a where k in (1, 4) on conflict (k) do nothing")
 		is.NotError(t, err)
 		is.Equal(t, 1, len(plan.Refusals))
 		is.True(t, strings.HasSuffix(plan.Refusals[0], " (at offset 54)") && stmttest.Meets(plan.Refusals[0]), plan.Refusals[0])
 	})
 
 	t.Run("should put the rows of a UNION in ascending order", func(t *testing.T) {
-		plan, err := planSelected(t, nil, "insert into b select 9, k, h from a where k > 2 union select 9, 2, 5 on conflict (k) do nothing")
+		plan, err := planSelected(t, "insert into b select 9, k, h from a where k > 2 union select 9, 2, 5 on conflict (k) do nothing")
 		is.NotError(t, err)
 		is.Equal(t, 1, len(plan.Outcomes))
 		is.Equal(t, "9,2,5", plan.Outcomes[0].Rows[0])
@@ -140,7 +134,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 			"insert into b (k, h) select k, h from a":                                         " []",
 			"insert into b (k, h) select k, h from a where 1 = 0":                             " []",
 		} {
-			plan, err := planSelected(t, forward, src)
+			plan, err := planSelected(t, src)
 			is.NotError(t, err)
 			text, args := plan.Outcomes[0].Flat()
 			is.Equal(t, want, fmt.Sprint(text, " ", args), src)
@@ -148,7 +142,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 	})
 
 	t.Run("should ask for the refusal of the select", func(t *testing.T) {
-		plan, err := planSelected(t, forward, "insert into b (k, h) select k, h from a where k < 9 order by h limit 2")
+		plan, err := planSelected(t, "insert into b (k, h) select k, h from a where k < 9 order by h limit 2")
 		is.NotError(t, err)
 		is.Equal(t, 1, len(plan.Refusals))
 		_, failure := plan.Judge(stmttest.SelectedAnswer{})
@@ -169,7 +163,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 			"insert into b (k, h) select k + 10, h as true from a where k > 0":                                                                0,
 			"insert into b (k, h) select k + 10, h as true from a union all select k + 20, h from a where true":                               0,
 		} {
-			plan, err := planSelected(t, forward, src)
+			plan, err := planSelected(t, src)
 			is.NotError(t, err, src)
 			is.Equal(t, want, len(plan.Refusals), src)
 		}
@@ -182,7 +176,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 			"insert into b (k, h) select k + 10, h from a returning case when k = 1 then 1 + 2 end as n": stmttest.ErrSelectNotHeld,
 			"insert into b (k, h) select k + 10, h from a returning case when k = 1 then h end as n":     nil,
 		} {
-			_, err := planSelected(t, forward, src)
+			_, err := planSelected(t, src)
 			is.Error(t, want, err, src)
 		}
 	})
@@ -199,7 +193,7 @@ func TestSelectedPlan_Kinds(t *testing.T) {
 			"insert into c (k) select max(k) + 1 from a group by g":    {"select: GROUP BY: ok"},
 			"insert into c (k) select k + 1 from a order by k limit 1": {"a column left out with a default that is an expression", "order: ORDER BY and LIMIT", "rows: one"},
 		} {
-			plan, err := planSelected(t, nil, src)
+			plan, err := planSelected(t, src)
 			is.NotError(t, err, src)
 			got := map[string]int{}
 			plan.Kinds(&plan.Outcomes[0], func(n stmt.Name) string { return n.Fold() }, func(kind string) { got[kind]++ })

@@ -109,7 +109,7 @@ func TestDistinctModel_Refusal_twice(t *testing.T) {
 
 func TestDistinctModel_Judge(t *testing.T) {
 	event := func(more ...string) map[string]string {
-		e := map[string]string{"statement.access": "index", "statement.index": "a_g", "statement.order": "delivered", "statement.direction": "forward", "statement.distinct.rows": "6"}
+		e := map[string]string{"statement.access": "index", "statement.index": "a_g", "statement.order": "delivered", "statement.distinct.rows": "6"}
 		for i := 0; i < len(more); i += 2 {
 			e[more[i]] = more[i+1]
 		}
@@ -128,7 +128,6 @@ func TestDistinctModel_Judge(t *testing.T) {
 		{"should find a refusal", stmttest.JoinOutcome{Refused: "DISTINCT", Event: event()}, "the engine refuses the DISTINCT with "},
 		{"should find another number of rows that were compared", stmttest.JoinOutcome{Rows: []string{"null", "1", "7"}, Event: event("statement.distinct.rows", "3")}, `the event of the DISTINCT has statement.distinct.rows "3", and the model "6"`},
 		{"should find another order in the event", stmttest.JoinOutcome{Rows: []string{"null", "1", "7"}, Event: event("statement.order", "sorted")}, `the event of the DISTINCT has statement.order "sorted", and the model "delivered"`},
-		{"should find a direction that is missing", stmttest.JoinOutcome{Rows: []string{"null", "1", "7"}, Event: event("statement.direction", "")}, `the event of the DISTINCT has statement.direction "", and the model "forward or backward"`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

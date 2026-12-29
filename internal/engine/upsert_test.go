@@ -609,7 +609,7 @@ func TestEngine_upsert(t *testing.T) {
 			{"insert into t (k, n) values (1, 1) on conflict (k) do update set n = ?", []any{nil}},
 			{"insert into t (k, n) values (1, 1) on conflict (k) do update set n = d + n", nil},
 			{"insert into t (k, n) values (3, 1) on conflict (k) do update set n = d + n", nil},
-			{"select * from t", nil},
+			{"select * from t order by k", nil},
 			// A read-only transaction refuses the write once the names are found, also where it would
 			// change nothing.
 			{"begin read only", nil},
@@ -1081,7 +1081,7 @@ func TestEngine_upsert(t *testing.T) {
 			src := "insert into n values ('9', 'p', 1) on conflict (id) do update " + c.clause
 			is.Equal(t, c.want, i.execValues(src, values(c.args)).err, src)
 		}
-		is.Equal(t, 0, len(i.queryValues("select id from n", nil).rows))
+		is.Equal(t, 0, len(i.queryValues("select id from n order by id", nil).rows))
 
 		// Stricter than SQLite, as for an update: a literal longer than the limit inside a call fails
 		// when it is bound, also without a conflict, where SQLite computes it with the call on the row
@@ -1090,7 +1090,7 @@ func TestEngine_upsert(t *testing.T) {
 		is.Equal(t, "", i.exec("create table q (id text primary key, a text) strict, without rowid").err)
 		a := i.exec("insert into q values ('9', 'p') on conflict (id) do update set a = lower('" + long + "')")
 		is.Equal(t, "string or blob too big", a.message)
-		is.Equal(t, 0, len(i.queryValues("select id from q", nil).rows))
+		is.Equal(t, 0, len(i.queryValues("select id from q order by id", nil).rows))
 	})
 
 	t.Run("should compute every part without a column of DO UPDATE before the insert, in the order of the text with its expressions without a column, whether a row has the key or not", func(t *testing.T) {
@@ -1124,9 +1124,9 @@ func TestEngine_upsert(t *testing.T) {
 			is.Equal(t, "s4ql: division by zero in / (at offset 71)", a.message, src)
 			is.Equal(t, "", o.run(t, src, int64(0)).err, src)
 			changes, _ := o.changes(t)
-			is.Equal(t, c.sqlite, fmt.Sprint(o.run(t, "select id, a, m from n").String(), "; ", changes), src)
+			is.Equal(t, c.sqlite, fmt.Sprint(o.run(t, "select id, a, m from n order by id").String(), "; ", changes), src)
 		}
-		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1"]`, i.queryValues("select id, a, m from n", nil).String())
+		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1"]`, i.queryValues("select id, a, m from n order by id", nil).String())
 
 		// One sequence in the order of the text, SET before WHERE: two parts, and a part against an
 		// expression without a column.
@@ -1155,7 +1155,7 @@ func TestEngine_upsert(t *testing.T) {
 				is.Equal(t, c.want, i.execValues(src, values(c.args)).err, src)
 			}
 		}
-		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1"]`, i.queryValues("select id, a, m from n", nil).String())
+		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1"]`, i.queryValues("select id, a, m from n order by id", nil).String())
 
 		// In a read-only transaction, SQLite refuses the write before it computes anything.
 		got = runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
@@ -1184,7 +1184,7 @@ func TestEngine_upsert(t *testing.T) {
 		}
 		is.NotError(t, i.c.Commit(t.Context()))
 		is.Equal(t, "", o.run(t, oracleEnd(false, true)[0]).err)
-		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1" "\"2\",\"b\",2" "\"3\",\"c\",3"]`, i.queryValues("select id, a, m from n", nil).String())
+		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1" "\"2\",\"b\",2" "\"3\",\"c\",3"]`, i.queryValues("select id, a, m from n order by id", nil).String())
 		is.Equal(t, o.state(t), i.state())
 	})
 
@@ -1432,7 +1432,7 @@ func TestPair_upsert(t *testing.T) {
 		is.Equal(t, "", p.step(c), c.Src)
 		is.Equal(t, 1, counts["excused: "+excusedUpsertPart])
 		is.Equal(t, int64(0), p.i.changes)
-		is.Equal(t, "", p.step(stmttest.Call{Src: "select * from q", Query: true, Supported: true}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select * from q order by id", Query: true, Supported: true}))
 		is.Equal(t, int64(0), p.prev)
 		changes, rowid := p.o.changes(t)
 		is.Equal(t, int64(0), changes)
@@ -1451,7 +1451,7 @@ func TestPair_upsert(t *testing.T) {
 		is.Equal(t, "", p.step(c), c.Src)
 		is.Equal(t, 2, counts["excused: "+excusedUpsertPart])
 		is.Equal(t, int64(0), p.i.changes)
-		is.Equal(t, "", p.step(stmttest.Call{Src: "select * from q", Query: true, Supported: true}))
+		is.Equal(t, "", p.step(stmttest.Call{Src: "select * from q order by id", Query: true, Supported: true}))
 		is.Equal(t, int64(0), p.prev)
 		changes, rowid = p.o.changes(t)
 		is.Equal(t, int64(0), changes)

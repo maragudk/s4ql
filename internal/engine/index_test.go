@@ -40,15 +40,19 @@ func newIndexPair(t *testing.T, limit int, setup ...string) *indexPair {
 	return p
 }
 
-// run src with args on both, as a query if it is a select, and require of the engine SQLite's
-// answer, with its rows as a multiset, and SQLite's count of changes, and, outside a transaction,
+// run src with args on both, as a query with an order if it is a select, and require of the engine SQLite's
+// answer and SQLite's count of changes, and, outside a transaction,
 // SQLite's rows and SQLite's indexes afterwards. It gives SQLite's answer.
 func (p *indexPair) run(src string, args ...any) answer {
 	p.t.Helper()
+	query := strings.HasPrefix(strings.ToLower(strings.TrimSpace(src)), "select")
+	if query {
+		src = p.o.inOrder(p.t, src, args...)
+	}
 	what := fmt.Sprintf("%v with %#v", src, args)
 	want := p.o.run(p.t, src, oracleArgs(args)...)
 	var got answer
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(src)), "select") {
+	if query {
 		got = p.i.queryValues(src, values(args))
 	} else {
 		want.columns, want.rows = "", nil
@@ -206,14 +210,14 @@ func TestEngine_indexes(t *testing.T) {
 
 		is.Equal(t, "", p.run("create index i on t (a, b desc)").err)
 		is.Equal(t, "\"t\": \"i\" (\"a\", \"b\" desc)\n", p.i.indexes())
-		is.Equal(t, 2, len(p.run("select * from t where a > 5").rows))
+		is.Equal(t, 2, len(p.run("select * from t where a > 5 order by k").rows))
 		is.Equal(t, "", p.run("insert into t values (3, 30, 'z', 2.5)").err)
 		is.Equal(t, "", p.run("update t set a = 11 where a = 10").err)
-		is.Equal(t, 1, len(p.run("select * from t where a = 11").rows))
+		is.Equal(t, 1, len(p.run("select * from t where a = 11 order by k").rows))
 		is.Equal(t, "", p.run("delete from t where a = 20").err)
 		is.Equal(t, "", p.run("drop index i").err)
 		is.Equal(t, "", p.i.indexes())
-		is.Equal(t, 2, len(p.run("select * from t where a > 5").rows))
+		is.Equal(t, 2, len(p.run("select * from t where a > 5 order by k").rows))
 	})
 
 	t.Run("should hold SQLite's rows of a table whose index holds every column, which SQLite reads in the order of the index", func(t *testing.T) {
@@ -222,8 +226,8 @@ func TestEngine_indexes(t *testing.T) {
 		for _, src := range []string{"insert into r values (1, 1.5, 3.5)", "insert into r values (2, null, 9.5)", "insert into r values (3, 0.5, 9.5)", "update r set d = 0.5 where k = 2"} {
 			is.Equal(t, "", p.run(src).err, src)
 		}
-		is.Equal(t, 3, len(p.run("select * from r").rows))
-		is.Equal(t, 2, len(p.run("select k, d from r where d < 9.5").rows))
+		is.Equal(t, 3, len(p.run("select * from r order by k").rows))
+		is.Equal(t, 2, len(p.run("select k, d from r where d < 9.5 order by k").rows))
 	})
 
 	t.Run("should keep the indexes of a table in the order in which they were created, with ASC as no direction, on any column and on the key", func(t *testing.T) {
@@ -311,7 +315,7 @@ func TestEngine_indexes(t *testing.T) {
 		is.Equal(t, "", p.run("create index i on t (a)").err)
 		is.Equal(t, "1/1: index i already exists", p.run("create index i on t (b)").err)
 		is.Equal(t, "", p.run("insert into t values (2, 20, 'y', 2.5)").err)
-		is.Equal(t, 1, len(p.run("select k from t where a = 20").rows))
+		is.Equal(t, 1, len(p.run("select k from t where a = 20 order by k").rows))
 		is.Equal(t, "", p.run("drop index kept").err)
 		is.Equal(t, "1/1: no such index: kept", p.run("drop index kept").err)
 		p.end(false, false)
@@ -358,7 +362,7 @@ func TestEngine_indexes(t *testing.T) {
 		p := newIndexPair(t, 0, indexTable, "insert into t values (1, 10, 'x', 1.5)", "create index i on t (a)")
 		is.NotError(t, p.i.c.Begin(t.Context()))
 
-		rows, err := p.i.c.Query(t.Context(), "select * from t")
+		rows, err := p.i.c.Query(t.Context(), "select * from t order by k, 4")
 		is.NotError(t, err)
 		_, err = p.i.c.Exec(t.Context(), "create index j on t (b)")
 		is.Error(t, engine.ErrRowsOpen, err)
@@ -501,11 +505,11 @@ func TestEngine_indexes(t *testing.T) {
 			return a.String()
 		}
 		queries := []struct{ src, want string }{
-			{"select * from t where a = 10", "a scan of the index ia with 1 pinned"},
-			{"select * from t where a = 10 and b = 'x'", "a scan of the index iab with 2 pinned"},
-			{"select * from t where a = 10 and b > 'x'", "a scan of the index iab with 1 pinned from a lower bound"},
-			{"select * from t where a = 10 and k < 2", "a scan of the index ia with 1 pinned to an upper bound"},
-			{"select * from t where b = 'x'", "a scan of every row"},
+			{"select * from t where a = 10 order by k", "a scan of the index ia with 1 pinned, in order"},
+			{"select * from t where a = 10 and b = 'x' order by k", "a scan of the index iab with 2 pinned, in order"},
+			{"select * from t where a = 10 and b > 'x' order by k", "a scan of the index iab with 1 pinned from a lower bound, sorted"},
+			{"select * from t where a = 10 and k < 2 order by k", "a scan of the index ia with 1 pinned to an upper bound, in order"},
+			{"select * from t where b = 'x' order by k", "a scan of every row, in order"},
 			{"select * from t where k = 2 and a = 10", "a get of one key"},
 		}
 		for _, q := range queries {

@@ -278,6 +278,10 @@ func (m *JoinModel) outerSelect(where []stmt.Condition) *stmt.Select {
 			s.OrderBy = append(s.OrderBy, stmt.OrderColumn{Name: plain(position), Descending: o.Descending, Group: o.Group})
 			continue
 		}
+		if m.q.GroupBy != nil {
+			// The groups are sorted by an aggregate once they are read, in the order of the terms of GROUP BY that the ORDER BY has.
+			continue
+		}
 		_, position, ok, err := m.orderColumn(o)
 		if m.aggregated() || err != nil || !ok {
 			s.OrderBy = nil
@@ -365,9 +369,9 @@ func (m *JoinModel) OuterAccess() (kind, index string) {
 }
 
 // filterKinds counts what the select of one or two tables with an OR or a LIKE, which SQLite answered with the outcome o, reached,
-// where the outer loop ran in the direction drawn. It counts what a LIKE reached for one with a LIKE, and
+// and counts what a LIKE reached for one with a LIKE, and
 // what an OR did for any other.
-func (m *JoinModel) filterKinds(o JoinOutcome, drawn []bool, count func(string)) error {
+func (m *JoinModel) filterKinds(o JoinOutcome, count func(string)) error {
 	word := FilterWord(m.q)
 	from := "one table"
 	if !m.one {
@@ -410,7 +414,7 @@ func (m *JoinModel) filterKinds(o JoinOutcome, drawn []bool, count func(string))
 	case m.Order != "" && len(o.Rows) > 1:
 		count(word + " in " + m.Order + " order")
 	case len(o.Rows) > 1:
-		count(word + " read " + map[bool]string{true: "backward", false: "forward"}[drawn[0]])
+		count(word + " without ORDER BY")
 	}
 	if m.limit > 0 && int64(len(o.Rows)) == m.limit {
 		count(word + " with a LIMIT that ends it")

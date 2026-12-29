@@ -14,9 +14,9 @@ import (
 
 // The order of the rows of a select that another select reads.
 //
-// It shows where the select around it gives one of several that are equal, which can be 0.0 or -0.0. The
-// readings are settled there, as [reading.settle] says, and the rows then come in the order that SQLite gives them, where no
-// index of a table can change that:
+// It shows where a select around it gives one of several values that are equal, which can be 0.0 or -0.0, numbers rows that are
+// equal, or stops at a LIMIT, as [level.settled] says. The rows then come in the order that SQLite gives them, where no index of a
+// table can change that:
 //
 //   - A DISTINCT gives its rows in the order in which the first of each came: see [level.arrives].
 //   - A GROUP BY gives its groups ascending by its terms, but for three cases, which [build.groupsOf] has: where the
@@ -27,9 +27,10 @@ import (
 //   - A select with a row_number() gives its rows in the order of the window: see [build.windowRows].
 
 // arrives reports whether the rows of the DISTINCT of the level have to come in the order in which the first of each came: the
-// level is no statement, and nothing sorts its rows. A count sees no order, but another place that reads a shared body can.
+// level is no statement, something around it sees their order, and nothing sorts its rows. A count sees no order, but another place
+// that reads a shared body can.
 func (l *level) arrives(d *distinct) bool {
-	if l == nil || l.last || d.union || d.items == nil || l.query.Select.OrderBy != nil {
+	if l == nil || l.last || !l.settled() || d.union || d.items == nil || l.query.Select.OrderBy != nil {
 		return false
 	}
 	if l.around.compound() {
@@ -40,6 +41,54 @@ func (l *level) arrives(d *distinct) bool {
 	}
 	a, _ := l.around.query.aggregate()
 	return a == nil || a.GroupBy != nil || slices.ContainsFunc(a.Aggregates, AggregateTerm.readsOrder)
+}
+
+// settled reports whether the order of the rows of the level can decide more than the order of the rows of the statement: for a LIMIT
+// of its own, for a level around it, as [Query.settles] says, or for another place of the text that reads a shared body.
+func (l *level) settled() bool {
+	if _, _, limited := l.query.settles(); limited || l.held() {
+		return true
+	}
+	for in := l.around; in != nil; in = in.around {
+		if settles, numbers, limited := in.query.settles(); settles || limited || numbers && in.query.repeats() {
+			return true
+		}
+	}
+	return false
+}
+
+// repeats reports whether the query reads rows that can be equal in every column, and so tie in the window of
+// a row_number(): those of a UNION ALL in a body at any depth, also in one that a join reads.
+func (q *Query) repeats() bool {
+	return slices.ContainsFunc(append(slices.Clone(q.Items), q.Body), func(b *Body) bool {
+		if b == nil || b.Arms != nil {
+			return b != nil
+		}
+		p, ok := b.Query.Root.(*Project)
+		return (!ok || !p.Distinct) && b.Query.repeats()
+	})
+}
+
+// settles reports what of the query makes the order of the rows that it reads decide more than the order of
+// those that it gives:
+//
+//   - settles: an aggregate, whose min or max gives one of the values that are equal by the order of the
+//     rows, 0.0 or -0.0, as GROUP BY does; and a DISTINCT, which a UNION is too;
+//   - numbers: a row_number(), which rows that are equal in every column get in the order in which they come;
+//   - limited: a LIMIT, which leaves out rows before their values are computed, or before they are read, and
+//     with them their errors. Its ORDER BY can tie rows that show the same and do not all fail.
+func (q *Query) settles() (settles, numbers, limited bool) {
+	p, ok := q.Root.(*Project)
+	if !ok {
+		return false, false, false
+	}
+	a, _ := q.aggregate()
+	_, limited = p.Source.(*Limit)
+	numbers = slices.ContainsFunc(p.Results, func(c ResultColumn) bool {
+		v, ok := c.Value.(*Arithmetic)
+		return ok && v.Expression.Kind == stmt.ExprWindow && v.Expression.Window.Function == stmt.WindowRowNumber
+	})
+	return a != nil || p.Distinct, numbers, limited
 }
 
 // arrivalRows are the rows of a DISTINCT, each with the number of its arrival after it, in that order and without it.
@@ -286,12 +335,12 @@ func (l *level) uncertain() error {
 	return &stmt.NotSupportedError{Offset: a.GroupOffsets[0], What: "GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain"}
 }
 
-// showsGroups reports whether the levels around the level can show the order of its groups, as those do whose reading
-// [reading.settle] makes run forward. A count does not, nor the largest or the smallest of values that are no reals.
+// showsGroups reports whether the levels around the level can show the order of its groups, as [Query.settles] says of each. A
+// count does not, nor the largest or the smallest of values that are no reals.
 func (l *level) showsGroups() bool {
 	if o := l.query.order(); o != nil {
 		// The limit of a body keeps SQLite from dropping its ORDER BY, and one by every term leaves no two groups in a tie.
-		_, _, limited := l.query.settles(bugs{})
+		_, _, limited := l.query.settles()
 		by := map[int]bool{}
 		for _, c := range o.Columns {
 			by[c.Group] = c.Group > 0
@@ -309,7 +358,7 @@ func (l *level) showsGroups() bool {
 		if a, _ := out.query.aggregate(); a != nil && !out.compound() {
 			return a.GroupBy != nil || out.readsOrder(a)
 		}
-		if settles, numbers, limited := out.query.settles(l.bugs); settles || numbers || limited {
+		if settles, numbers, limited := out.query.settles(); settles || numbers || limited {
 			return true
 		}
 	}

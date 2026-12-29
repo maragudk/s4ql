@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,7 +18,7 @@ import (
 // from the state before the statement, or its error, before the first of them is written; and the statement does what the insert
 // of those rows as VALUES does, in the order in which the select gives them. With ON CONFLICT that order is SQLite's wherever two
 // rows can meet, or the insert is refused, as [SelectedPlan.meets] says. So the select is judged by the models of
-// selects, which give its rows in the order of the directions that the event names, and the insert by [ValuesPlan] as
+// selects, and the insert by [ValuesPlan] as
 // one of arguments.
 
 // ErrSelectNotHeld is the error of [PlanSelected] for an insert whose select no model of selects holds, or whose RETURNING
@@ -59,20 +58,15 @@ type SelectedOutcome struct {
 
 // PlanSelected of the insert s of the text src, of the rows of a select, which SQLite prepares, with the arguments args as SQLite
 // binds them, in a write transaction. The function table gives a table by its name, forced is the access that the select is
-// forced to, or nil, and event has the attributes of the event of the insert, or is nil where the directions of the select
-// are not known. rows runs a select of the models of selects; the rest is as for [PlanValues]. The error is
+// forced to, or nil. rows runs a select of the models of selects; the rest is as for [PlanValues]. The error is
 // [ErrSelectNotHeld], [ErrNotHeld], or a fault of the model.
-func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name) JoinTable, name string, limit int, forced *Access, event map[string]string,
+func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name) JoinTable, name string, limit int, forced *Access,
 	rows, query JoinQuery, run func(src string, args []any) ([]string, int64, string)) (*SelectedPlan, error) {
 	if len(args) != s.Parameters() {
 		return nil, fmt.Errorf("%v arguments for %v parameters", len(args), s.Parameters())
 	}
 	if limit <= 0 {
 		limit = 1_000_000_000
-	}
-	if event != nil {
-		event = maps.Clone(event)
-		event["statement.direction"] = event["statement.insert.direction"]
 	}
 	p := &SelectedPlan{s: s, columns: table(s.Table).Columns, table: name, tail: tailOf(s)}
 	positions, ok := p.positions()
@@ -118,7 +112,7 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 			}
 		}
 	}
-	outcomes, refusals, err := selectOutcomes(sel, args, table, forced, event, rows)
+	outcomes, refusals, err := selectOutcomes(sel, args, table, forced, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +288,8 @@ func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args 
 		return !zero || s.Distinct, !zero || s.Distinct
 	}
 	if givesOne(s) {
-		return true, true
+		// Over a join or a body the engine takes a LIMIT whose rows that tie are the same, and asks more of the order here.
+		return true, !s.Limited() || s.Joins == nil && s.Body == nil
 	}
 	if Compounds(s) || s.JoinsBody() {
 		return false, false
@@ -377,7 +372,12 @@ func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args 
 		refusal = m.Refusal()
 	}
 	limits := strings.Contains(refusal, "LIMIT")
-	return !limits, limits || refusal == ""
+	if refusal == "" && s.Joins == nil && s.Body == nil {
+		decided, err := keysDecide(&q, table, args)
+		return decided, err == nil
+	}
+	// Over a join or a body the engine asks more of the order than under a LIMIT.
+	return !limits, limits
 }
 
 // givesOne reports whether the select s, which is no compound, gives one row at the most, whatever the tables hold.
@@ -596,15 +596,15 @@ func RowValues(row string) ([]any, error) {
 	}
 }
 
-// selectOutcomes gives what the select s gives by the models of selects: its one outcome where the event says which
-// directions were drawn, but for a compound, and otherwise one for each set of directions that gives another. It gives the starts of
+// selectOutcomes gives what the select s gives by the models of selects: the outcomes of a compound that can give several, and
+// one for any other. It gives the starts of
 // the messages with one of which s4ql refuses it, if any.
-func selectOutcomes(s *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, event map[string]string, query JoinQuery) ([]JoinOutcome, []string, error) {
+func selectOutcomes(s *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery) ([]JoinOutcome, []string, error) {
 	held := func(err error) error { return fmt.Errorf("%w: %w", ErrSelectNotHeld, err) }
 	if s.Body == nil && !s.Compound && !s.Distinct && s.HasTable() && !HasWindow(s) {
-		return joinOutcomes(s, args, table, forced, event, query)
+		return joinOutcomes(s, args, table, forced, query)
 	}
-	if event != nil && !Compounds(s) {
+	if !Compounds(s) {
 		b, err := PlanBody(s, args, table, forced, query)
 		if err != nil {
 			return nil, nil, held(err)
@@ -612,7 +612,7 @@ func selectOutcomes(s *stmt.Select, args []any, table func(n stmt.Name) JoinTabl
 		if b.Refusal() != "" {
 			return nil, []string{b.Refusal()}, nil
 		}
-		o, _, err := b.Outcome(event)
+		o, _, err := b.Outcome()
 		if err != nil {
 			return nil, nil, held(err)
 		}
@@ -636,7 +636,7 @@ func selectOutcomes(s *stmt.Select, args []any, table func(n stmt.Name) JoinTabl
 }
 
 // joinOutcomes is [selectOutcomes] for a select of tables that [JoinModel] holds, also with a correlated subquery.
-func joinOutcomes(s *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, event map[string]string, query JoinQuery) ([]JoinOutcome, []string, error) {
+func joinOutcomes(s *stmt.Select, args []any, table func(n stmt.Name) JoinTable, forced *Access, query JoinQuery) ([]JoinOutcome, []string, error) {
 	tables := []JoinTable{table(s.Table)}
 	for _, j := range s.Joins {
 		tables = append(tables, table(j.Table))
@@ -648,38 +648,18 @@ func joinOutcomes(s *stmt.Select, args []any, table func(n stmt.Name) JoinTable,
 	if refusal := m.Refusal(); refusal != "" {
 		return nil, []string{refusal}, nil
 	}
-	var all []JoinOutcome
-	for set := range 1 << len(tables) {
-		drawn := make([]bool, len(tables))
-		for i := range drawn {
-			drawn[i] = set>>i&1 == 1
-		}
-		if event != nil {
-			if set > 0 {
-				break
-			}
-			for i, d := range append([]string{event["statement.direction"]}, strings.Split(event["statement.join.direction"], ",")...) {
-				if i < len(drawn) {
-					drawn[i] = d == "backward"
-				}
-			}
-		}
-		o, err := m.Outcome(drawn)
-		switch {
-		case err != nil || o.Err == "":
-		case m.one && m.grouped():
-			o, err = m.groupsBefore(drawn)
-		case m.correlated && m.one && m.Order == "sorted":
-			o, err = m.sortedBefore(drawn)
-		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("%w: %w", ErrSelectNotHeld, err)
-		}
-		if !slices.ContainsFunc(all, func(p JoinOutcome) bool { return p.Err == o.Err && slices.Equal(p.Rows, o.Rows) }) {
-			all = append(all, o)
-		}
+	o, err := m.Outcome(nil)
+	switch {
+	case err != nil || o.Err == "":
+	case m.one && m.grouped():
+		o, err = m.groupsBefore(nil)
+	case m.correlated && m.one && m.Order == "sorted":
+		o, err = m.sortedBefore(nil)
 	}
-	return all, nil, nil
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", ErrSelectNotHeld, err)
+	}
+	return []JoinOutcome{o}, nil, nil
 }
 
 // TableRows is the select of the rows of the table of the name and of the columns, in the order of its key.

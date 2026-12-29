@@ -135,7 +135,7 @@ func TestJoinModel_Outcome(t *testing.T) {
 	})
 }
 
-func TestTotalJoinOrder(t *testing.T) {
+func TestInOrder(t *testing.T) {
 	t.Run("should find both primary keys at the positions of a *", func(t *testing.T) {
 		table := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT"}}}
 		for src, want := range map[string]bool{
@@ -145,9 +145,15 @@ func TestTotalJoinOrder(t *testing.T) {
 		} {
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
-			is.Equal(t, want, stmttest.TotalJoinOrder(s.(*stmt.Select), []stmttest.JoinTable{table, table}), src)
+			is.Equal(t, want, inOrder(s.(*stmt.Select), table), src)
 		}
 	})
+}
+
+// inOrder is what [stmttest.InOrder] says of s, whose tables are all like table.
+func inOrder(s *stmt.Select, table stmttest.JoinTable) bool {
+	_, ok := stmttest.InOrder(s, func(stmt.Name) stmttest.JoinTable { return table }, nil)
+	return ok
 }
 
 func TestJoinModel_Refusal(t *testing.T) {
@@ -156,10 +162,10 @@ func TestJoinModel_Refusal(t *testing.T) {
 		{"should take a lookup of WHERE for an inner join", "select a.k from a join b on b.h = a.k where b.k = a.g", ""},
 		{"should not take a lookup of WHERE for a left join", "select a.k from a left join b on b.h = a.k where b.k = a.g", "left join without a lookup on b"},
 		{"should ask a left join for the column of its ON where WHERE has none that leads a key", "select a.k from a left join b on b.h = a.k where b.h = a.g", "left join without a lookup on b"},
-		{"should ask a LIMIT for both keys", "select a.k, b.g from a join b on b.k = a.k order by a.k limit 1", "LIMIT on a join without ORDER BY on all primary keys"},
+		{"should ask a LIMIT for both keys", "select a.k, b.k from a join b on b.g = a.g order by a.k limit 1", "LIMIT on a join without ORDER BY on all primary keys"},
 		{"should ask a LIMIT for no key of a table that does not show", "select a.g from a join b on b.k = a.k order by a.k limit 1", ""},
 		{"should take a key that a condition of WHERE or of ON pins", "select a.g, b.g from a join b on b.k = a.k and b.k = 2 where a.k = 1 limit 1", ""},
-		{"should not take one that the ON of a left join tests", "select a.g, b.g from a left join b on b.k = a.k and b.k = 2 where a.k = 1 limit 1", "LIMIT on a join without ORDER BY on all primary keys"},
+		{"should not take one that the ON of a left join tests", "select a.g, b.g from a left join b on b.k = a.g and a.k = 2 limit 1", "LIMIT on a join without ORDER BY on all primary keys"},
 		{"should refuse a term of ORDER BY that repeats a grouping term named by its alias", "select a.g + 1 as n, count(*) from a join b on b.k = a.k group by n order by n, a.g + 1", "column named twice in ORDER BY (at offset 80)"},
 		{"should name the LIMIT before the lookup", "select a.k from a join b on b.h = a.k limit 1", "LIMIT on a join without ORDER BY on all primary keys"},
 		{"should ask a LIMIT on groups for the terms of GROUP BY", "select a.k from a join b on b.k = a.k group by a.k limit 1", "LIMIT without ORDER BY on every GROUP BY column"},
@@ -250,11 +256,7 @@ func TestJoinModel_Judge(t *testing.T) {
 	const left, inner = "select a.k, b.k from a left join b on b.g = a.g", "select a.k, b.k from a join b on b.g = a.g"
 	event := func(unmatched string) map[string]string {
 		kind := map[bool]string{true: "inner", false: "left"}[unmatched == ""]
-		return map[string]string{"statement.access": "full_scan", "statement.join.access": "index", "statement.join.index": "b_g", "statement.join.kind": kind, "statement.join.unmatched": unmatched, "statement.direction": "forward", "statement.join.direction": "forward"}
-	}
-	with := func(event map[string]string, key, value string) map[string]string {
-		event[key] = value
-		return event
+		return map[string]string{"statement.access": "full_scan", "statement.join.access": "index", "statement.join.index": "b_g", "statement.join.kind": kind, "statement.join.unmatched": unmatched}
 	}
 	rows := func(texts string) []string { return strings.Fields(texts) }
 	tests := []struct {
@@ -264,17 +266,15 @@ func TestJoinModel_Judge(t *testing.T) {
 	}{
 		{"should agree with a left join", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 2,null 3,null 4,1 4,2"), Event: event("2")}, ""},
 		{"should agree with an inner join", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: event("")}, ""},
-		{"should report a join without its rows", inner, stmttest.JoinOutcome{Event: event("")}, "inner join in the drawn order without some rows: "},
-		{"should report an inner join in place of a left join", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: event("2")}, "left join in the drawn order without some rows: "},
-		{"should report a row of NULLs beside a match", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 1,null 2,null 3,null 4,1 4,2"), Event: event("2")}, "left join in the drawn order with rows too many: "},
-		{"should report another row", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 2,3 3,null 4,1 4,2"), Event: event("2")}, "left join in the drawn order with other rows: "},
-		{"should report rows in the order of another direction", inner, stmttest.JoinOutcome{Rows: rows("1,2 1,1 4,2 4,1"), Event: event("")}, "inner join in the drawn order with its rows in another order: "},
-		{"should report an error", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2"), Err: stmttest.JoinDivision}, "inner join in the drawn order with another error: "},
+		{"should report a join without its rows", inner, stmttest.JoinOutcome{Event: event("")}, "inner join in the order of its loops without some rows: "},
+		{"should report an inner join in place of a left join", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: event("2")}, "left join in the order of its loops without some rows: "},
+		{"should report a row of NULLs beside a match", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 1,null 2,null 3,null 4,1 4,2"), Event: event("2")}, "left join in the order of its loops with rows too many: "},
+		{"should report another row", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 2,3 3,null 4,1 4,2"), Event: event("2")}, "left join in the order of its loops with other rows: "},
+		{"should report rows in the order of another direction", inner, stmttest.JoinOutcome{Rows: rows("1,2 1,1 4,2 4,1"), Event: event("")}, "inner join in the order of its loops with its rows in another order: "},
+		{"should report an error", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2"), Err: stmttest.JoinDivision}, "inner join in the order of its loops with another error: "},
 		{"should report other rows before an error", inner + " and 6 / b.h > 0 order by a.k, b.k desc", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 47)"}, "inner join in delivered order with other rows before its error: "},
 		{"should report another number of rows without a match", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 2,null 3,null 4,1 4,2"), Event: event("3")}, "the event of the join has statement.join.unmatched "},
-		{"should report a direction that the event lacks", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: with(event(""), "statement.join.direction", "")}, "the event of the join has statement.join.direction "},
-		{"should report a direction that the engine cannot draw", inner + " order by a.k", stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2"), Event: with(event(""), "statement.order", "delivered")}, "the event of the join has statement.direction "},
-		{"should report the error of another operator", inner + " and 6 / b.h > 0 and 5 / b.h > 0", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 63)"}, "inner join in the drawn order with another error: "},
+		{"should report the error of another operator", inner + " and 6 / b.h > 0 and 5 / b.h > 0", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 63)"}, "inner join in the order of its loops with another error: "},
 		{"should report a refusal after a row", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b (at offset 23)", Rows: rows("1")}, "the engine refuses the join after "},
 		{"should report a refusal that names another table", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on a (at offset 23)"}, "the engine refuses the join with "},
 		{"should report a refusal that the rules do not have", inner, stmttest.JoinOutcome{Refused: "join without a lookup on b (at offset 23)"}, "the engine refuses the join with "},
@@ -299,7 +299,7 @@ func TestJoinModel_Judge(t *testing.T) {
 		m := planJoin(t, inner, nil, func(string, []any) ([]string, error) { return nil, errors.New("1/1: broken") })
 		got, err := m.Judge(stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2")}, nil)
 		is.NotError(t, err)
-		is.True(t, strings.HasPrefix(got, "inner join in the drawn order with another error: "), got)
+		is.True(t, strings.HasPrefix(got, "inner join in the order of its loops with another error: "), got)
 	})
 
 	t.Run("should report rows where a scalar subquery of the select list fails before any", func(t *testing.T) {
@@ -426,7 +426,7 @@ func TestJoinModel_chains(t *testing.T) {
 		wrong.Rows = got.Rows[1:]
 		failure, err = m.Judge(wrong, nil)
 		is.NotError(t, err)
-		is.True(t, strings.HasPrefix(failure, "chain of joins in the drawn order without some rows: "), failure)
+		is.True(t, strings.HasPrefix(failure, "chain of joins in the order of its loops without some rows: "), failure)
 	})
 
 	t.Run("should count what the rows of a chain reach, and not what a filter hides", func(t *testing.T) {

@@ -38,6 +38,10 @@ import (
 // pins are the columns that conditions pin, by rule 1. The zero value has none.
 type pins struct {
 	columns map[int]bool
+	// equal are those that are the same in all rows that tie for another reason, and can be NULL: see [tying].
+	equal map[int]bool
+	// present are those that hold no NULL in a row that comes from their table, beside the pinned ones.
+	present map[int]bool
 	bugs    limitBugs
 	// off turns both rules off, for what the ORDER BY alone has to decide.
 	off bool
@@ -55,7 +59,7 @@ func (p pins) hold(s uniqueSet, holds func(position int) bool) bool {
 		// The planted bug: the rest of the set is not looked at.
 		return true
 	}
-	return s.held(func(position int) bool { return holds(position) || p.has(position) })
+	return s.held(func(position int) bool { return holds(position) || p.has(position) || p.equal[position] })
 }
 
 // pinsOf the conditions, which AND joins, once [build.types] has bound them.

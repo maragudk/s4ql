@@ -162,11 +162,11 @@ func TestEngine_valueFirst(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		// Of other types in each place, so that a parameter numbered out of the order of the text is of
 		// another type than its column.
-		r := d.run("select k from t where a > ? and ? < b and c <= ?", int64(15), "w", 4.5)
+		r := d.run("select k from t where a > ? and ? < b and c <= ? order by k", int64(15), "w", 4.5)
 		r.ok()
 		is.Equal(t, `columns "k INT", rows ["4"]`, r.got.String())
 		d.run("select k from t where ? = k", int64(2)).ok()
-		d.run("select * from t where ? > c and a != ? and ? <= k", 3.0, int64(10), int64(1)).ok()
+		d.run("select * from t where ? > c and a != ? and ? <= k order by k", 3.0, int64(10), int64(1)).ok()
 		d.run("update t set b = ?, c = ? where ? <= k and 'z' != b", "u", 9.5, int64(2)).ok()
 		is.Equal(t, int64(1), d.i.changes)
 		d.run("update t set a = 0 where ? > a", int64(25)).ok()
@@ -254,7 +254,7 @@ func TestEngine_valueFirst(t *testing.T) {
 			is.Equal(t, c.want, r.got.message, c.src)
 		}
 		// NULL has no type, on the left too.
-		d.run("select * from t where null = b and ? < a", nil).ok()
+		d.run("select * from t where null = b and ? < a order by k", nil).ok()
 		d.same()
 	})
 

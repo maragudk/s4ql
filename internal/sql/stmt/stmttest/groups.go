@@ -450,10 +450,10 @@ func termsSQL(cols []TableColumn, by []IndexKeyColumn, reverseFrom int) string {
 }
 
 // Groups checks computed keys and aggregate sorts as one ordered query.
-// For streamed column groups SQLite ranks the groups by the drawn order.
+// For streamed column groups SQLite ranks the groups by their order, in which the terms that the ORDER BY leaves out ascend.
 // Read one rank at a time so an error in a later group cannot hide earlier
 // output or escape a LIMIT.
-func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableColumn, backward bool, maxRows int, query groupQuery) (GroupResult, error) {
+func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableColumn, maxRows int, query groupQuery) (GroupResult, error) {
 	var result GroupResult
 	if q.Limited() {
 		maxRows = min(maxRows, int(BoundValue(q.Limit, args).(int64)))
@@ -462,7 +462,7 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 		return result, nil
 	}
 	if p.Computed || p.Ranked {
-		return p.spool(src, q, args, cols, backward, maxRows, query)
+		return p.spool(src, q, args, cols, maxRows, query)
 	}
 	var early, late []stmt.Expression
 	discarded := false
@@ -486,11 +486,7 @@ func (p GroupPlan) Groups(src string, q *stmt.Select, args []any, cols []TableCo
 			}
 		}
 	}
-	rev := len(p.By)
-	if backward {
-		rev = p.Explicit
-	}
-	order := termsSQL(cols, p.By, rev)
+	order := termsSQL(cols, p.By, len(p.By))
 	read := termsSQL(cols, p.Key, len(p.Key))
 	where, bound := whereText(q.Where, nil, args)
 	ranked := " from (select *, dense_rank() over (order by " + order + ") as _grp from " + Quote(q.Table.Value) + where + ")"
@@ -641,10 +637,8 @@ func GroupCardinalityError(s stmt.Statement, j int) Failure {
 	return Failure{Kind: ErrSubqueryRows, Offset: where[at].Value.Span.Start}
 }
 
-// GroupKinds counts outcomes after the complete answer matched. Credit a
-// direction only for a varying key. With a partial order, a backward
-// match must follow a failed forward comparison or a known direction.
-func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, count func(string)) {
+// GroupKinds counts outcomes after the complete answer matched.
+func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, wrote bool, count func(string)) {
 	add := func(kind string) { count("groups: " + kind) }
 	switch {
 	case r.LimitFailed:
@@ -661,7 +655,7 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 		return
 	}
 	if p.Computed || p.Ranked {
-		p.spoolKinds(q, r, back, add)
+		p.spoolKinds(q, r, add)
 		return
 	}
 	if r.Failure != nil {
@@ -740,10 +734,6 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 	if r.Rows < 2 || p.Explicit == len(p.By) {
 		return
 	}
-	direction := " forward"
-	if back {
-		direction = " backward"
-	}
 	if p.Explicit > 0 {
 		if !r.Tied {
 			return
@@ -753,22 +743,16 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 		bounded := p.Access.Lower != nil || p.Access.Upper != nil
 		switch {
 		case pinned && bounded:
-			add("partial ORDER BY pin and range" + direction)
+			add("partial ORDER BY pin and range")
 		case pinned:
-			add("partial ORDER BY pin" + direction)
+			add("partial ORDER BY pin")
 		case bounded:
-			add("partial ORDER BY range" + direction)
+			add("partial ORDER BY range")
 		}
 		if p.Access.Sorted {
-			add("partial ORDER BY sort" + direction)
+			add("partial ORDER BY sort")
 		} else if p.Access.Index != "" {
-			add("partial ORDER BY index" + direction)
-		}
-	}
-	if back && p.Access.Delivered && r.Many && !p.HasPrimary {
-		add("sort inside a group")
-		if p.Explicit > len(p.Access.Pins) {
-			add("enumerate prefixes")
+			add("partial ORDER BY index")
 		}
 	}
 	if p.Explicit != 0 {
@@ -776,19 +760,19 @@ func (p GroupPlan) GroupKinds(q *stmt.Select, r GroupResult, back, wrote bool, c
 	}
 	switch {
 	case p.Access.Sorted:
-		add("sort" + direction)
+		add("sort")
 	case p.Access.Index == "":
-		add("primary key" + direction)
+		add("primary key")
 	case p.HasPrimary:
-		add("index with primary key" + direction)
+		add("index with primary key")
 	case p.Covering:
-		add("covering index" + direction)
+		add("covering index")
 	case len(p.Key) > 2:
-		add("composite index" + direction)
+		add("composite index")
 	case p.Key[0].Descending:
-		add("descending index" + direction)
+		add("descending index")
 	default:
-		add("ascending index" + direction)
+		add("ascending index")
 	}
 }
 

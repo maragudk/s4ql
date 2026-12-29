@@ -12,7 +12,7 @@ import (
 const UnionJoined = " over a join of a UNION ALL whose order shows"
 
 // UnionJoinRefusals gives each message with which s4ql may refuse the statement s since it takes a row by the order of a
-// join with a UNION ALL, which SQLite writes once for each arm: at a LIMIT or a row_number of a join of two, or of a
+// join with a UNION ALL, which SQLite writes once for each arm: at a LIMIT, a row_number, or the select that returns the rows, of a join of two, or of a
 // compound or a body in which one stands after the first item, and at a DISTINCT, a GROUP BY, an aggregate, or a UNION
 // over such a body. What it shows can be -0.0, or is a sum. columnsOf is as for [MergedRefusals].
 //
@@ -54,6 +54,7 @@ func ReadsBody(s stmt.Statement) bool {
 // unionJoinsOf reads the selects of the statement s.
 func unionJoinsOf(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) *unionJoins {
 	u := &unionJoins{columnsOf: columnsOf}
+	u.returned, _ = s.(*stmt.Select)
 	for _, q := range selectsOf(s) {
 		u.read(q)
 	}
@@ -62,7 +63,9 @@ func unionJoinsOf(s stmt.Statement, columnsOf func(name string) (string, []Table
 
 type unionJoins struct {
 	columnsOf func(name string) (string, []TableColumn)
-	refusals  []string
+	// returned is the select whose rows the statement returns, or nil.
+	returned *stmt.Select
+	refusals []string
 	// keys are the messages of [ZeroKeyRefusals].
 	keys []string
 }
@@ -176,6 +179,8 @@ func (u *unionJoins) read(q *stmt.Select) unionRows {
 		}
 		if q.Limited() && !q.Distinct && !grouped {
 			u.refuse(q.Limit.Span.Start, "LIMIT")
+		} else if q == u.returned && !q.Distinct && !grouped {
+			u.refuse(q.Span.Start, "SELECT")
 		}
 	}
 	if within {

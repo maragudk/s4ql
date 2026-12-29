@@ -215,12 +215,12 @@ func TestSubqueries(t *testing.T) {
 		is.Equal(t, "[statement.subqueries.found=1 statement.subqueries.rows_read=3 statement.subqueries.access=index,full_scan statement.subqueries.index=i, statement.subqueries.order=delivered,]", fmt.Sprint(r.subqueryAttrs()))
 	})
 
-	t.Run("should read both kinds of aggregate outside the transaction with the two reader bugs and no engine for the draw", func(t *testing.T) {
+	t.Run("should read both kinds of aggregate outside the transaction with the two reader bugs", func(t *testing.T) {
 		for _, group := range []string{"", " group by a"} {
 			s, err := stmt.Check("select * from t where k = (select count(*) from u" + group + ")")
 			is.NotError(t, err)
 			outside := fakeTx{newFake().with("u", []string{"a", "b"}, []int64{1, 2})}
-			how := reading{aggSubOutside: outside, bugs: bugs{aggSubqueryOutsideTx: true, groupScalarOutside: true, groupScalarDraw: true}}
+			how := reading{aggSubOutside: outside, bugs: bugs{aggSubqueryOutsideTx: true, groupScalarOutside: true}}
 			_, err = buildQuery(t.Context(), fakeTx{newTables()}, NewPlan(s).(*Query), nil, 1_000_000_000, expr.Env{}, how)
 			is.NotError(t, err)
 			is.Equal(t, int64(1), outside.rowsRead(), group)

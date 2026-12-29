@@ -54,7 +54,7 @@ func FilterWord(s stmt.Statement) string {
 }
 
 // holdsTypes gives an error for a statement that names a column of REAL or BLOB outside of the operands of
-// LIKE and the select list, also one that a subquery reads from the statement around it, where the model has the
+// LIKE, the select list, and the terms of ORDER BY, also one that a subquery reads from the statement around it, where the model has the
 // texts and the integers of [Joins] alone.
 func (m *JoinModel) holdsTypes() error {
 	var failed error
@@ -109,9 +109,6 @@ func (m *JoinModel) holdsTypes() error {
 	}
 	for _, o := range m.q.OrderBy {
 		names(o.Expression)
-		if side, position, ok, err := m.orderColumn(o); ok && err == nil {
-			see(stmt.Name{Qualifier: m.names[side], Raw: "o", Value: m.tables[side].Columns[position].Name})
-		}
 	}
 	for _, l := range m.laterals {
 		for i := 0; l != nil && i < len(l.names); i++ {

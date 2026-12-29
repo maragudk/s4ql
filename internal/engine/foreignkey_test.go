@@ -1280,7 +1280,7 @@ func (k keyed) Keys() []stmttest.TableKey {
 // rowCount is the number of rows of all tables in SQLite's database.
 func (o *oracle) rowCount(t testing.TB) (n int64) {
 	t.Helper()
-	for _, name := range o.runAsWritten(t, "select name from sqlite_schema where type = 'table'").rows {
+	for _, name := range o.runAsWritten(t, "select name from sqlite_schema where type = 'table' order by name").rows {
 		count, err := strconv.ParseInt(o.runAsWritten(t, "select count(*) from "+stmttest.Quote(unquoted(t, name))).rows[0], 10, 64)
 		is.NotError(t, err)
 		n += count
@@ -1516,7 +1516,7 @@ func (p *pair) fuzzKeyed(c stmttest.Call) (failure string, held bool) {
 		}
 	}
 	if insertsSelect(s) && p.o.prepare(t, c.Src) == nil && !p.readOnly {
-		plan, err := selectedPlan(t, p.o, c.Src, s.(*stmt.Insert), oracleArgs(c.Args), 0, nil, nil)
+		plan, err := selectedPlan(t, p.o, c.Src, s.(*stmt.Insert), oracleArgs(c.Args), 0, nil)
 		if errors.Is(err, stmttest.ErrSelectNotHeld) || errors.Is(err, stmttest.ErrNotHeld) || err == nil && slices.ContainsFunc(plan.Outcomes, func(o stmttest.SelectedOutcome) bool { return len(o.Rows) > 1 }) {
 			return "", false
 		}

@@ -456,8 +456,8 @@ type returned struct {
 	dropLast bool
 }
 
-func newReturned(r *returning, how reading) *returned {
-	out := &returned{spool: r.spool, data: r.rows, cols: r.columns(), backward: how.backward, dropLast: how.bugs.dropLast}
+func newReturned(r *returning, order returnedOrder) *returned {
+	out := &returned{spool: r.spool, data: r.rows, cols: r.columns(), backward: order.backward, dropLast: order.dropLast}
 	r.spool = nil
 	if out.backward && !r.forward {
 		slices.Reverse(out.data)

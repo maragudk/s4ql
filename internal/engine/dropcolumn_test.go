@@ -38,7 +38,7 @@ func TestEngine_dropColumn(t *testing.T) {
 		for _, src := range []string{"alter table t drop column a", "ALTER TABLE \"t\" DROP D ;", "drop index u", "alter table T drop \"B\"", "drop index i", "alter table t drop c -- the last one"} {
 			is.Equal(t, "", p.run(src).err, src)
 			p.everywhere(src)
-			p.run("select * from t")
+			p.run("select * from t order by k")
 			p.run("select count(*), max(k) from t where j = 'j'")
 		}
 		is.Equal(t, "", p.run("insert into t values (4, 'z')").err)
@@ -99,13 +99,13 @@ func TestEngine_dropColumn(t *testing.T) {
 							is.Equal(t, "", p.run("update t set b = "+c.insert+", z = 6 where k = 1").err)
 						}
 						is.Equal(t, "", p.run("alter table t drop b").err)
-						p.run("select * from t")
+						p.run("select * from t order by k")
 						if written {
 							is.Equal(t, "", p.run("update t set a = a + 1 where k = 2").err)
 						}
 						is.Equal(t, "", p.run("alter table t add "+c.add).err)
-						p.run("select * from t")
-						p.run("select k, b from t where b is null")
+						p.run("select * from t order by k")
+						p.run("select k, b from t where b is null order by k")
 						if written {
 							is.Equal(t, "", p.run("insert into t (k, a) values (4, 40)").err)
 							is.Equal(t, "", p.run("update t set z = 8 where k = 3").err)
@@ -151,11 +151,11 @@ func TestEngine_dropColumn(t *testing.T) {
 				{"alter table t drop b", ""},
 				{"alter table t drop b", `1/1: no such column: "b"`},
 				{"select b from t", "1/1: no such column: b"},
-				{"select * from t", ""},
+				{"select * from t order by k", ""},
 				{"insert into t values (5, 50, 'u', 5, 5)", "1/1: table t has 4 columns but 5 values were supplied"},
 				{"insert into t values (5, 50, 5, 5)", ""},
 				{"update t set a = a + 1 where c > 3", ""},
-				{"select k from t where a = 51", ""},
+				{"select k from t where a = 51 order by k", ""},
 				{"insert into t values (6, 60, 5, 5)", "19/2067: UNIQUE constraint failed: t.c, t.d"},
 				{"alter table other drop a", ""},
 				{"insert into other values (2, 9)", ""},
@@ -164,7 +164,7 @@ func TestEngine_dropColumn(t *testing.T) {
 				{"alter table t drop a", ""},
 				{"create index ia on t (d desc)", ""},
 				{"insert into t (k, c, d) values (2, 0, 1) on conflict (k) do update set d = 7", ""},
-				{"select * from t where d > 0 order by d", ""},
+				{"select * from t where d > 0 order by d, k", ""},
 				// On a table of the transaction, and on one that is made again.
 				{"create table n (k int primary key, x int, y int" + strictTail, ""},
 				{"insert into n values (1, 2, 3)", ""},
@@ -180,7 +180,7 @@ func TestEngine_dropColumn(t *testing.T) {
 			}
 			p.end(false, commit)
 			p.everywhere("the transaction")
-			p.run("select * from t")
+			p.run("select * from t order by k")
 		}
 	})
 
@@ -221,7 +221,7 @@ func TestEngine_dropColumn(t *testing.T) {
 		d := newDuo(t, 0, addSetup...)
 		other := d.i.e.Conn()
 		defer func() { is.NotError(t, other.Close(t.Context())) }()
-		rows, err := other.Query(t.Context(), "select * from t")
+		rows, err := other.Query(t.Context(), "select * from t order by k")
 		is.NotError(t, err)
 
 		d.run("alter table t drop b").ok()
@@ -233,7 +233,7 @@ func TestEngine_dropColumn(t *testing.T) {
 				is.Equal(t, want, len(row))
 			}
 		}
-		rows, err = other.Query(t.Context(), "select * from t")
+		rows, err = other.Query(t.Context(), "select * from t order by k")
 		is.NotError(t, err)
 		is.Equal(t, 2, len(rows.Columns()))
 		for row, err := range rows.All() {

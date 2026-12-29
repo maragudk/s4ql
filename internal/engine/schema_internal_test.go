@@ -50,8 +50,6 @@ func TestScanSchema(t *testing.T) {
 		{"should give the rows of a type backward", core.IndexScan{Index: "sqlite_master_type", Equal: []*s4qlpb.Value{text("table")}, Backward: true}, "b a"},
 		{"should give the rows of a type within a bound of the name", core.IndexScan{Index: "sqlite_master_type", Equal: []*s4qlpb.Value{text("index")}, Lower: core.Bound{Value: text("a")}}, "i"},
 		{"should give the rows by their tables", core.IndexScan{Index: "sqlite_master_tbl_name"}, "B a b i"},
-		{"should reverse the first column of a key alone", core.IndexScan{Index: "sqlite_master_tbl_name", ReverseTo: 1}, "b i B a"},
-		{"should reverse the second column of a key alone", core.IndexScan{Index: "sqlite_master_tbl_name", ReverseFrom: 1, ReverseTo: 2}, "a B i b"},
 		{"should sort by an order, and the rows that tie by their names", core.IndexScan{Order: []core.KeyColumn{{Position: 0, Descending: true}}}, "a b B i"},
 		{"should sort by an order, and the rows that tie by their names backward", core.IndexScan{Order: []core.KeyColumn{{Position: 0, Descending: true}}, Backward: true}, "b a i B"},
 	} {

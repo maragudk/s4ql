@@ -30,8 +30,8 @@ type WindowModel struct {
 	// total is whether the ORDER BY leaves no two rows tied.
 	total   bool
 	refusal string
-	// needs are the names of the unique indexes that tell the rows apart in a window or under the LIMIT, as
-	// [JoinModel.Needs].
+	// needs are the names of the unique indexes that tell the rows apart in a window, as [JoinModel.Needs]. Those of
+	// the order of the rows are in [JoinOutcome.Needs].
 	needs     string
 	refusedAt int
 	limit     int64 // -1 for none
@@ -156,6 +156,8 @@ func (w *WindowModel) plan(tables []JoinTable, forced *Access, query JoinQuery) 
 			return nil, err
 		}
 	}
+	// The event has those of the LIMIT from [OrderNeeds].
+	w.needs = ""
 	if w.refuse(); w.refusal != "" {
 		return w, nil
 	}
@@ -403,7 +405,10 @@ func (w *WindowModel) refuse() {
 	}
 	m := *w.visits
 	m.q = w.q
-	m.Keyed = w.limit < 0 || w.total
+	m.Keyed = w.limit < 0
+	if !m.Keyed {
+		_, m.Keyed = InOrder(w.q, tablesOf(w.q, m.tables), m.args)
+	}
 	w.refusal = m.Refusal()
 }
 
@@ -418,22 +423,12 @@ func (w *WindowModel) Early() bool { return w.visits.Failed != "" }
 // requires.
 func (w *WindowModel) Total() bool { return w.limit >= 0 || w.before == nil && w.total }
 
-// TotalWindowOrder reports whether the ORDER BY of the select q of the tables, whose names SQLite resolves,
-// leaves no two rows without an order, by the terms that [TotalJoinOrder] says or by the alias of a
-// number. It needs no model that holds q.
-func TotalWindowOrder(q *stmt.Select, tables []JoinTable) bool {
-	q = listedOut(q, tables)
-	w := &WindowModel{q: q, visits: newJoinModel(q, tables)}
-	_ = w.order()
-	return TotalJoinOrder(q, tables) || q.GroupBy == nil && w.total
-}
-
-// Failure is the refusal or the error with which the statement ends where the engine drew backward, or "".
-func (w *WindowModel) Failure(backward bool) (string, error) {
+// Failure is the refusal or the error with which the statement ends, or "".
+func (w *WindowModel) Failure() (string, error) {
 	if w.refusal != "" {
 		return w.refusal, nil
 	}
-	o, err := w.outcome(backward)
+	o, err := w.outcome(false)
 	return o.err, err
 }
 
@@ -709,7 +704,7 @@ func (w *WindowModel) Judge(got JoinOutcome, count func(kind string)) (string, e
 		count("refused by the rules: " + kind)
 		return "", nil
 	}
-	o, err := w.outcome(got.Event["statement.direction"] == "backward" && w.limit < 0)
+	o, err := w.outcome(false)
 	if err != nil {
 		return "", err
 	}
@@ -843,15 +838,12 @@ func (w *WindowModel) Event() map[string]string {
 		return want
 	}
 	access := w.visits.Outer
-	want["statement.access"], want["statement.index"], want["statement.order"], want["statement.direction"] = access.kind(), "", "", ""
+	want["statement.access"], want["statement.index"], want["statement.order"] = access.kind(), "", ""
 	if access.kind() == "index" {
 		want["statement.index"] = access.Index
 	}
 	if len(w.by) > 0 {
 		want["statement.order"] = "sorted"
-	}
-	if !w.total && w.limit < 0 {
-		want["statement.direction"] = "forward or backward"
 	}
 	return want
 }
@@ -871,7 +863,7 @@ func (w *WindowModel) judgeEvent(got JoinOutcome, o windowOutcome) string {
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
-		if either := want[k] == "forward or backward" && (got.Event[k] == "forward" || got.Event[k] == "backward"); !either && got.Event[k] != want[k] {
+		if got.Event[k] != want[k] {
 			return fmt.Sprintf("the event of the window function has %v %q, and the model %q", k, got.Event[k], want[k])
 		}
 	}

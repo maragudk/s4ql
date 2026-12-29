@@ -899,14 +899,10 @@ func TestFilter(t *testing.T) {
 		is.Equal(t, "s4ql: subquery used as a value gave more than one row (at offset 26)", fmt.Sprint(err))
 	})
 
-	t.Run("should read a subquery forward without a draw, also where the path says backward or the engine draws from a seed", func(t *testing.T) {
+	t.Run("should read a subquery by the path of the statement, and forward also where that says backward", func(t *testing.T) {
 		for _, d := range []direction{directionDrawn, directionForward, directionBackward} {
-			e := &Engine{path: path{direction: d}, seeded: true}
-			e.draws.Store(7)
-			in := reading{e: e}.inner()
-			is.True(t, !in.backward && !in.drawn, fmt.Sprint(d))
-			is.Equal(t, path{direction: d}, in.path, fmt.Sprint(d))
-			is.Equal(t, uint64(7), e.draws.Load(), fmt.Sprint(d))
+			in := reading{e: &Engine{path: path{kind: pathFull, direction: d}}}.inner()
+			is.Equal(t, path{kind: pathFull}, in.path, fmt.Sprint(d))
 		}
 		is.True(t, reading{}.inner().e == nil)
 	})

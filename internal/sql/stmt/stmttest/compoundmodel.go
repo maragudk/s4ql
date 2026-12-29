@@ -27,12 +27,10 @@ type CompoundModel struct {
 	sel      *stmt.Select
 	arms     []*stmt.Select
 	refusals []string
-	// needs and unasked are those of the arms and of the selects around them, as [BodyModel] has them.
-	needs   string
-	unasked bool
-	// drawn is whether every select runs in every direction, also where s4ql reads forward: see
-	// [CompoundModel.depends].
-	drawn bool
+	// needs are those of the arms and of the selects around them, as [BodyModel] has them.
+	needs string
+	// turned is whether every select runs backward, where s4ql reads forward: see [CompoundModel.depends].
+	turned bool
 	// inner is whether another select reads the rows of sel.
 	inner bool
 	// reals is whether a table is one of [JoinTable.Reals].
@@ -173,7 +171,7 @@ func (m *CompoundModel) runsForward(s, c *stmt.Select) bool {
 
 // of gives the answer of the select s, all of which runs forward if settled.
 func (m *CompoundModel) of(s *stmt.Select, settled bool) (compoundAnswer, error) {
-	settled = settled && !m.drawn
+	settled = settled && !m.turned
 	if a, ok := m.made[settledSelect{s, settled}]; ok {
 		return a, nil
 	}
@@ -242,7 +240,7 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, reals []bool, given
 	for _, c := range b.out {
 		a.reals = append(a.reals, c.real)
 	}
-	m.needs, m.unasked = addNeeds(m.needs, b.needs), m.unasked || b.unasked
+	m.needs = addNeeds(m.needs, b.needs)
 	if b.refusal != "" {
 		m.refusals = append(m.refusals, b.refusal)
 		return a, nil
@@ -250,50 +248,32 @@ func (m *CompoundModel) over(s *stmt.Select, names []string, reals []bool, given
 	if c := CompoundOf(s); c != nil {
 		b.turns = !c.Distinct && c.OrderBy == nil && !c.Limited()
 	}
-	b.drawn, b.sorted, b.inner, b.settles = m.drawn, m.sorted[s], m.inner || s != m.sel, settled
+	b.turned, b.sorted, b.inner, b.settles = m.turned, m.sorted[s], m.inner || s != m.sel, settled
 	b.forward = m.forward
-	loops := len(b.segments[0].tables) - 1
-	bits := len(b.segments) + loops
-	if settled {
-		bits = 0
+	out, ran, err := b.Outcome()
+	if err != nil {
+		return a, err
 	}
-	word := func(set int, from, n int) []string {
-		var words []string
-		for i := range n {
-			words = append(words, map[bool]string{true: "backward", false: "forward"}[set>>(from+i)&1 == 1])
-		}
-		return words
-	}
-	for set := range 1 << bits {
-		out, ran, err := b.Outcome(map[string]string{
-			"statement.direction":        word(set, 0, 1)[0],
-			"statement.bodies.direction": strings.Join(word(set, 1, len(b.segments)-1), ","),
-			"statement.join.direction":   strings.Join(word(set, len(b.segments), loops), ","),
-		})
-		if err != nil {
-			return a, err
-		}
-		m.refuses, m.loose, m.mixes = m.refuses || b.refuses, m.loose || b.loose, m.mixes || b.mixes()
-		o := compoundRows{rows: out.Rows, err: out.Err, given: []int{len(out.Rows)}}
-		if names != nil {
-			o.given = slices.Clone(given.given)
-			none := slices.ContainsFunc(ran, func(r *bodyRows) bool { return r.none })
-			for i := range o.given {
-				switch {
-				case none:
-					o.given[i] = 0
-				case out.Err != given.err || slices.ContainsFunc(ran, func(r *bodyRows) bool { return r.unsure && r.err != "" }):
-					o.given[i] = -1
-				}
+	m.refuses, m.loose, m.mixes = m.refuses || b.refuses, m.loose || b.loose, m.mixes || b.mixes()
+	o := compoundRows{rows: out.Rows, err: out.Err, given: []int{len(out.Rows)}}
+	if names != nil {
+		o.given = slices.Clone(given.given)
+		none := slices.ContainsFunc(ran, func(r *bodyRows) bool { return r.none })
+		for i := range o.given {
+			switch {
+			case none:
+				o.given[i] = 0
+			case out.Err != given.err || slices.ContainsFunc(ran, func(r *bodyRows) bool { return r.unsure && r.err != "" }):
+				o.given[i] = -1
 			}
-			o.none = none
 		}
-		if names == nil && settled && out.Err != "" && slices.ContainsFunc(b.segments, func(g *bodySegment) bool { return g.sel.GroupBy != nil }) {
-			// How many groups come before the one that fails is a matter of SQLite's order of the groups.
-			o.given = []int{uncounted}
-		}
-		a.add(o)
+		o.none = none
 	}
+	if names == nil && out.Err != "" && slices.ContainsFunc(b.segments, func(g *bodySegment) bool { return g.sel.GroupBy != nil }) {
+		// How many groups come before the one that fails is a matter of SQLite's order of the groups.
+		o.given = []int{uncounted}
+	}
+	a.add(o)
 	return a, nil
 }
 
@@ -358,15 +338,12 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 		return a, err
 	}
 	if s.Limited() {
-		for i := range a.names {
-			if !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == i }) {
-				refusal := "LIMIT on a compound SELECT without ORDER BY"
-				if s.OrderBy != nil {
-					refusal = "LIMIT on a compound SELECT whose rows can tie in the ORDER BY"
-				}
-				m.refusals = append(m.refusals, refusal)
-				break
+		if _, ok := InOrder(s, m.table, m.args); !ok {
+			refusal := "LIMIT on a compound SELECT without ORDER BY"
+			if s.OrderBy != nil {
+				refusal = "LIMIT on a compound SELECT whose rows can tie in the ORDER BY"
 			}
+			m.refusals = append(m.refusals, refusal)
 		}
 	}
 	if !sorted {
@@ -390,7 +367,7 @@ func (m *CompoundModel) compound(s *stmt.Select, settled bool) (compoundAnswer, 
 			o.rows, o.ends = lastArms(s.Body, o), nil
 		}
 		for _, backward := range []bool{false, true} {
-			if backward && (!s.Distinct && !merges || settled || s.Limited() && !m.drawn) {
+			if backward && (!m.turned || !s.Distinct && !merges) {
 				break
 			}
 			terms := slices.Clone(by)
@@ -645,6 +622,9 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("refused: " + MixedZeros)
 		return "", nil
 	}
+	if m.refusals == nil && got.narrower(count) {
+		return "", nil
+	}
 	if m.refusals != nil || got.Refused != "" {
 		at := slices.IndexFunc(m.refusals, func(start string) bool { return refusedWith(got.Refused, start) })
 		switch {
@@ -708,7 +688,7 @@ func (m *CompoundModel) Judge(got JoinOutcome, count func(kind string)) (string,
 // backward, as [BodyModel.depends] does.
 func (m *CompoundModel) depends(o compoundRows) (bool, error) {
 	turned := *m
-	turned.drawn, turned.made = true, map[settledSelect]compoundAnswer{}
+	turned.turned, turned.made = true, map[settledSelect]compoundAnswer{}
 	a, err := turned.of(m.sel, false)
 	return slices.ContainsFunc(a.outcomes, func(p compoundRows) bool {
 		return differ(JoinOutcome{Rows: o.rows, Err: o.err}, JoinOutcome{Rows: p.rows, Err: p.err})
@@ -778,9 +758,7 @@ func (m *CompoundModel) judgeEvent(got JoinOutcome, o compoundRows) string {
 	if m.sel.Compound && m.sel.Distinct && got.Err == "" && !o.none && !got.First {
 		want["statement.distinct.rows"] = fmt.Sprint(o.compared)
 	}
-	if !m.unasked {
-		want["statement.order.unique"] = addNeeds(m.needs, got.Needs)
-	}
+	want["statement.order.unique"] = addNeeds(m.needs, got.Needs)
 	for _, k := range []string{"statement.arms", "statement.arms.rows", "statement.distinct.rows", "statement.order.unique"} {
 		if v, ok := want[k]; ok && got.Event[k] != v {
 			return fmt.Sprintf("the event of the compound select has %v %q, and the model %q", k, got.Event[k], v)

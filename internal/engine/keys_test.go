@@ -26,23 +26,16 @@ func keyTables(t *testing.T) *duo {
 		"insert into s values (1, 'x', 1), (2, 'x', 2), (3, 'y', 2), (4, 'z', 9), (5, null, 1), (6, 'y', null)")
 }
 
-// draws runs the query src with args on the engine in every draw of its directions, by the access of
-// the rules, by a scan of every row, and sorted, and requires SQLite's answer: the rows in SQLite's
-// order if ordered, and else as a multiset.
-func (d *duo) draws(ordered bool, src string, args ...any) {
+// paths runs the query src with args on the engine by the access of the rules, by a scan of every row, and sorted, each also backward, and
+// requires SQLite's answer, with its rows in their order. A src whose rows can tie gets terms that tell them apart, as [oracle.inOrder] gives them.
+func (d *duo) paths(src string, args ...any) {
 	d.t.Helper()
+	src = d.o.inOrder(d.t, src, args...)
 	want := d.o.runAsWritten(d.t, src, args...)
-	for _, path := range []engine.Path{{}, {Full: true}, {Sort: true}} {
+	for _, path := range []engine.Path{{}, {Full: true}, {Sort: true}, {Backward: true}, {Full: true, Backward: true}, {Sort: true, Backward: true}} {
 		d.i.e.SetPath(path)
-		for _, draw := range joinDraws {
-			d.i.e.SetSeed(draw.seed)
-			got := d.i.queryValues(src, values(args))
-			what := fmt.Sprintf("%v by %+v from the seed %v: %v", src, path, draw.seed, got.message)
-			is.Equal(d.t, want.String(), got.String(), what)
-			if ordered {
-				is.EqualSlice(d.t, want.rows, got.rows, what)
-			}
-		}
+		got := d.i.queryValues(src, values(args))
+		is.Equal(d.t, want.String(), got.String(), fmt.Sprintf("%v by %+v: %v", src, path, got.message))
 	}
 	d.i.e.SetPath(engine.Path{})
 }
@@ -51,7 +44,7 @@ func (d *duo) draws(ordered bool, src string, args ...any) {
 // and that the tables stay as they are.
 func (d *duo) refused(what, at, src string) {
 	d.t.Helper()
-	is.Equal(d.t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, strings.LastIndex(src, at)), d.run(src).got.message, src)
+	is.Equal(d.t, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, strings.LastIndex(src, at)), d.run(anyOrder(src)).got.message, src)
 	d.same()
 }
 
@@ -123,9 +116,9 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 		}
 		d.run("update t set c249 = 5 where c0 = 1").ok()
 		d.same()
-		d.draws(true, "select c0, c249, v from t order by "+strings.Join(key, ", "))
-		d.draws(true, "select c0, c249, v from t order by v, "+strings.Join(key, " desc, ")+" desc")
-		d.draws(true, "select x.c0, y.v from t x join t y on y."+strings.Join(key, " = x.c0 and y.")+" = x.c0 order by x."+strings.Join(key, ", x."))
+		d.paths("select c0, c249, v from t order by " + strings.Join(key, ", "))
+		d.paths("select c0, c249, v from t order by v, " + strings.Join(key, " desc, ") + " desc")
+		d.paths("select x.c0, y.v from t x join t y on y." + strings.Join(key, " = x.c0 and y.") + " = x.c0 order by x." + strings.Join(key, ", x."))
 	})
 
 	t.Run("should refuse the clauses of a key that it does not take", func(t *testing.T) {
@@ -397,54 +390,53 @@ func TestEngine_queryWithKeyOfSeveralColumns(t *testing.T) {
 
 	// access is how the query reads its table by the rules.
 	for _, test := range []struct {
-		src     string
-		ordered bool
-		access  string
+		src    string
+		access string
 	}{
-		{"select * from m where b = 'x' and a = 2", true, "a get of one key"},
-		{"select * from m where a = 2 and v is not null and 'x' = b", true, "a get of one key"},
-		{"select * from m where a = 2 and b = 'zz'", true, "a get of one key"},
-		{"select * from m where b = 'x'", false, "a scan with 1 pinned"},
-		{"select * from m where a = 2", false, "a scan of every row"},
-		{"select * from m where a > 1 and b = 'x'", false, "a scan with 1 pinned from a lower bound"},
-		{"select * from m where a >= 1 and a < 3 and b = 'x' order by a desc", true, "a scan with 1 pinned between two bounds, in order"},
-		{"select * from m where b > '' and a = 1", false, "a scan from a lower bound"},
-		{"select * from m where b = null and a = 1", false, "no row"},
-		{"select * from m where b = 'x' and a is null", false, "no row"},
-		{"select * from m where v = 'q' and a = 2", false, "a scan of the index mv with 1 pinned"},
-		{"select * from m where v = 'q' and b = 'x' and a = 2", false, "a get of one key"},
-		{"select * from m where v = 'q' and b = 'x' and a > 1", false, "a scan of the index mv with 2 pinned from a lower bound"},
-		{"select * from l where a = 1 and b = 1 and c = 2", true, "a get of one key"},
-		{"select * from l where a = 1 and b = 1", false, "a scan with 2 pinned"},
-		{"select * from l where a = 1 and c = 1", false, "a scan with 1 pinned"},
-		{"select * from l where a = 1 and b >= 2 and b <= 3", false, "a scan with 1 pinned between two bounds"},
-		{"select * from l where a = 1 and b > 1 and c = 1", false, "a scan with 1 pinned from a lower bound"},
-		{"select * from l where b = 1 and c = 1", false, "a scan of every row"},
-		{"select * from l where a = 1 and b in (3, 1)", false, "a scan with 1 pinned of 2 values"},
-		{"select * from l where a in (1, 3) and b = 1", false, "a scan of 2 values and 1 pinned after them"},
-		{"select * from l where a = 1 and b = 1 and c in (2, 1)", false, "a scan with 2 pinned of 2 values"},
-		{"select * from l where a = 1 and (b = 1 or b = 3)", false, "a scan with 1 pinned"},
+		{"select * from m where b = 'x' and a = 2", "a get of one key"},
+		{"select * from m where a = 2 and v is not null and 'x' = b", "a get of one key"},
+		{"select * from m where a = 2 and b = 'zz'", "a get of one key"},
+		{"select * from m where b = 'x' order by b, a", "a scan with 1 pinned, in order"},
+		{"select * from m where a = 2 order by b, a", "a scan of every row, in order"},
+		{"select * from m where a > 1 and b = 'x' order by b, a", "a scan with 1 pinned from a lower bound, in order"},
+		{"select * from m where a >= 1 and a < 3 and b = 'x' order by a desc", "a scan with 1 pinned between two bounds, in order"},
+		{"select * from m where b > '' and a = 1 order by b, a", "a scan from a lower bound, in order"},
+		{"select * from m where b = null and a = 1", "no row"},
+		{"select * from m where b = 'x' and a is null order by b, a", "no row"},
+		{"select * from m where v = 'q' and a = 2 order by b, a", "a scan of the index mv with 1 pinned, in order"},
+		{"select * from m where v = 'q' and b = 'x' and a = 2", "a get of one key"},
+		{"select * from m where v = 'q' and b = 'x' and a > 1 order by b, a", "a scan of the index mv with 2 pinned from a lower bound, in order"},
+		{"select * from l where a = 1 and b = 1 and c = 2", "a get of one key"},
+		{"select * from l where a = 1 and b = 1 order by a, b, c", "a scan with 2 pinned, in order"},
+		{"select * from l where a = 1 and c = 1 order by a, b, c", "a scan with 1 pinned, in order"},
+		{"select * from l where a = 1 and b >= 2 and b <= 3 order by a, b, c", "a scan with 1 pinned between two bounds, in order"},
+		{"select * from l where a = 1 and b > 1 and c = 1 order by a, b, c", "a scan with 1 pinned from a lower bound, in order"},
+		{"select * from l where b = 1 and c = 1 order by a, b, c", "a scan of every row, in order"},
+		{"select * from l where a = 1 and b in (3, 1) order by a, b, c", "a scan with 1 pinned of 2 values, in order"},
+		{"select * from l where a in (1, 3) and b = 1 order by a, b, c", "a scan of 2 values and 1 pinned after them, in order"},
+		{"select * from l where a = 1 and b = 1 and c in (2, 1) order by c", "a scan with 2 pinned of 2 values, in order"},
+		{"select * from l where a = 1 and (b = 1 or b = 3) order by b, c", "a scan with 1 pinned, in order"},
 
-		{"select * from m order by b, a", true, "a scan of every row, in order"},
-		{"select * from m order by b desc, a desc", true, "a scan of every row, in order"},
-		{"select * from m order by b desc, a", true, "a scan of every row, sorted"},
-		{"select * from m order by a, b", true, "a scan of every row, sorted"},
-		{"select * from m where b = 'x' order by a desc", true, "a scan with 1 pinned, in order"},
-		{"select * from m where b = 'x' order by b, a", true, "a scan with 1 pinned, in order"},
-		{"select * from l where a = 1 order by b, c", true, "a scan with 1 pinned, in order"},
-		{"select * from l where a = 1 order by b desc, c desc", true, "a scan with 1 pinned, in order"},
-		{"select * from l where a = 1 order by b, c desc", true, "a scan with 1 pinned, sorted"},
-		{"select * from l where b = 1 order by a, b, c", true, "a scan of every row, in order"},
-		{"select v, a from m where v > 'p' order by v, b, a", true, "a scan of the index mv from a lower bound, in order"},
-		{"select v, a from m order by v desc, b desc, a desc", true, ""},
-		{"select * from l where x = 7 order by c, a, b", true, "a scan of the index lx with 1 pinned, in order"},
+		{"select * from m order by b, a", "a scan of every row, in order"},
+		{"select * from m order by b desc, a desc", "a scan of every row, in order"},
+		{"select * from m order by b desc, a", "a scan of every row, sorted"},
+		{"select * from m order by a, b", "a scan of every row, sorted"},
+		{"select * from m where b = 'x' order by a desc", "a scan with 1 pinned, in order"},
+		{"select * from m where b = 'x' order by b, a", "a scan with 1 pinned, in order"},
+		{"select * from l where a = 1 order by b, c", "a scan with 1 pinned, in order"},
+		{"select * from l where a = 1 order by b desc, c desc", "a scan with 1 pinned, in order"},
+		{"select * from l where a = 1 order by b, c desc", "a scan with 1 pinned, sorted"},
+		{"select * from l where b = 1 order by a, b, c", "a scan of every row, in order"},
+		{"select v, a from m where v > 'p' order by v, b, a", "a scan of the index mv from a lower bound, in order"},
+		{"select v, a from m order by v desc, b desc, a desc", ""},
+		{"select * from l where x = 7 order by c, a, b", "a scan of the index lx with 1 pinned, in order"},
 
-		{"select * from m order by b, a limit 2", true, "a scan of every row, in order"},
-		{"select * from m order by a, b desc limit 3", true, "a scan of every row, sorted"},
-		{"select * from m order by v, a, b limit 4", true, ""},
-		{"select * from l where a = 1 and b = 1 order by c desc, a, b limit 1", true, "a scan with 2 pinned, in order"},
+		{"select * from m order by b, a limit 2", "a scan of every row, in order"},
+		{"select * from m order by a, b desc limit 3", "a scan of every row, sorted"},
+		{"select * from m order by v, a, b limit 4", ""},
+		{"select * from l where a = 1 and b = 1 order by c desc, a, b limit 1", "a scan with 2 pinned, in order"},
 	} {
-		d.draws(test.ordered, test.src)
+		d.paths(test.src)
 		if test.access == "" {
 			continue
 		}
@@ -477,7 +469,7 @@ func TestEngine_queryWithKeyOfSeveralColumns(t *testing.T) {
 			"select a, count(distinct x) from l where b = 1 group by a order by a",
 			"select min(a), max(b), count(*) from m where b = 'x'",
 		} {
-			d.draws(true, src)
+			d.paths(src)
 		}
 	})
 
@@ -489,7 +481,7 @@ func TestEngine_queryWithKeyOfSeveralColumns(t *testing.T) {
 			"select k from s where exists (select 1 from m where b = 'x' and a = 3) and k > 4 order by k",
 			"select a, b from m where b = (select max(b) from m) and a = (select min(a) from l where a = 1 and b = 3) order by b, a",
 		} {
-			d.draws(true, src)
+			d.paths(src)
 		}
 	})
 }
@@ -543,16 +535,16 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 		"select x.b, x.a, s.k, y.a from m x join s on s.k = x.a left join m y on y.b = x.b and y.a = s.k order by x.b, x.a, s.k, y.b, y.a",
 		"select m.b, m.a, count(l.c) from s join m on m.b = s.m left join l on l.a = m.a and l.b >= s.n group by m.b, m.a order by m.b, m.a",
 	} {
-		d.draws(true, src)
+		d.paths(src)
 	}
 	for _, src := range []string{
-		"select s.k, m.a, m.b from s join m on m.b = s.m and m.a = s.k",
-		"select s.k, m.a from s join m on m.b = s.m",
-		"select s.k, l.b, l.c from s left join l on l.a = s.k",
-		"select s.k, m.a, l.b, l.c from s join m on m.b = s.m left join l on l.a = m.a",
-		"select s.k, m.a, l.b, l.c from s left join m on m.b = s.m and m.a = s.k join l on l.a = s.k and l.b > m.a",
+		"select s.k, m.a, m.b from s join m on m.b = s.m and m.a = s.k order by k",
+		"select s.k, m.a from s join m on m.b = s.m order by s.k, m.b, m.a",
+		"select s.k, l.b, l.c from s left join l on l.a = s.k order by s.k, l.a, l.b, l.c",
+		"select s.k, m.a, l.b, l.c from s join m on m.b = s.m left join l on l.a = m.a order by s.k, m.b, m.a, l.a, l.b, l.c",
+		"select s.k, m.a, l.b, l.c from s left join m on m.b = s.m and m.a = s.k join l on l.a = s.k and l.b > m.a order by s.k, m.b, m.a, l.a, l.b, l.c",
 	} {
-		d.draws(false, src)
+		d.paths(src)
 	}
 
 	t.Run("should refuse a join on another column of the key than the first, and run it with an index on that column", func(t *testing.T) {
@@ -560,14 +552,14 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 		const join = "select s.k, m.b from s join m on m.a = s.k order by s.k, m.b, m.a"
 		d.refused("join without a lookup on m", "m on", join)
 		d.run("create index ma on m(a)").ok()
-		d.draws(true, join)
+		d.paths(join)
 	})
 
 	t.Run("should refuse a LIMIT under an order without every column of both keys", func(t *testing.T) {
 		d := &duo{t: t, i: d.i, o: d.o}
 		const join = "select s.k, m.a from s join m on m.b = s.m order by "
 		d.refused("LIMIT on a join without ORDER BY on all primary keys", "2", join+"s.k, m.b limit 2")
-		d.draws(true, join+"s.k, m.b, m.a limit 2")
+		d.paths(join + "s.k, m.b, m.a limit 2")
 		const three = "select s.k, m.a, l.c from s join m on m.b = s.m join l on l.a = s.k order by "
 		d.refused("LIMIT on a join without ORDER BY on all primary keys", "2", three+"s.k, m.b, m.a, l.a, l.b limit 2")
 	})
@@ -577,7 +569,7 @@ func TestEngine_joinWithKeyOfSeveralColumns(t *testing.T) {
 		const early = "select s.k, m.a, l.b, l.c from s join m on m.b = s.m and l.c >= m.a join l on l.a = s.k order by s.k, m.b, m.a, l.a, l.b, l.c"
 		const moved = "select s.k, m.a, l.b, l.c from s join m on m.b = s.m join l on l.a = s.k where l.c >= m.a order by s.k, m.b, m.a, l.a, l.b, l.c"
 		d.refused("ON that names l, a table after its join", "m on", early)
-		d.draws(true, moved)
+		d.paths(moved)
 		is.EqualSlice(t, d.o.runAsWritten(t, early).rows, d.i.query(moved).rows)
 	})
 }
@@ -642,7 +634,7 @@ func TestEngine_telemetryWithKeyOfSeveralColumns(t *testing.T) {
 			{"a = 1 and b > 1", "primary_key", "2"},
 			{"b = 1", "full_scan", "6"},
 		} {
-			d.run("select v from t where " + c.where).ok()
+			d.run("select v from t where " + c.where + " order by a, b").ok()
 			ev, _ := h.last(t)
 			is.Equal(t, c.access, ev["statement.access"], c.where)
 			is.Equal(t, c.read, ev["statement.rows_read"], c.where)
@@ -660,7 +652,7 @@ func TestEngine_limitWithKeyOfSeveralColumns(t *testing.T) {
 		d.refused(ties, "2", "select * from t order by a limit 2")
 		d.refused(ties, "2", `select * from t order by v, "order" limit 2`)
 		// A condition that pins a column takes its place in the ORDER BY.
-		d.draws(true, `select * from t where a = 1 order by "order" limit 2`)
+		d.paths(`select * from t where a = 1 order by "order" limit 2`)
 		access, ok := engine.PathAccessOf(`select * from t where a = 1 order by "order", a limit 2`, d.table("t"), nil, nil, engine.Path{})
 		is.True(t, ok && access.Delivered, "the column that the condition pins costs no sort")
 		// The name of the table before a column makes no join.
@@ -691,7 +683,7 @@ func TestEngine_bodyWithKeyOfSeveralColumns(t *testing.T) {
 			"select x + 1 as y, count(*) from (select b, a, x from l where b < 3) as c group by y order by 2 desc, y",
 			"with c as (select b, a, w from m order by b, a limit 4) select b as g, min(a) from c group by g order by 1",
 		} {
-			d.draws(true, src)
+			d.paths(src)
 		}
 	})
 }
@@ -713,7 +705,7 @@ func TestEngine_inSubqueryWithKeyOfSeveralColumns(t *testing.T) {
 			own + "select q, count(*) from c group by 1 having count(*) in (select k from s) order by 1",
 			"select m.b, m.a, l.c from m join l on l.a = m.a and l.b in (select k from s) order by 1, 2, l.a, l.b, 3",
 		} {
-			d.draws(true, src)
+			d.paths(src)
 		}
 	})
 

@@ -49,11 +49,10 @@ func TestCompoundModel_Judge(t *testing.T) {
 		want      string
 	}{
 		{"should take the arms one after the other", all, stmttest.JoinOutcome{Rows: []string{"1", "2", "1", "0"}, Event: allEvent()}, ""},
-		{"should take each arm in a direction of its own", all, stmttest.JoinOutcome{Rows: []string{"2", "1", "1", "0"}, Event: allEvent()}, ""},
 		{"should find the arms in another order", all, stmttest.JoinOutcome{Rows: []string{"1", "0", "1", "2"}, Event: allEvent()}, "a compound select with its rows in another order: "},
 		{"should find a row that UNION ALL drops", all, stmttest.JoinOutcome{Rows: []string{"1", "2", "0"}, Event: allEvent()}, "a compound select without some rows: "},
 		{"should take the rows of a UNION once, sorted", union, stmttest.JoinOutcome{Rows: []string{"0", "1", "2"}, Event: unionEvent()}, ""},
-		{"should take the rows of a UNION from the last", union, stmttest.JoinOutcome{Rows: []string{"2", "1", "0"}, Event: unionEvent()}, ""},
+		{"should take the rows of a UNION in their order", union, stmttest.JoinOutcome{Rows: []string{"0", "1", "2"}, Event: unionEvent()}, ""},
 		{"should find a UNION in no order", union, stmttest.JoinOutcome{Rows: []string{"1", "2", "0"}, Event: unionEvent()}, "a compound select with its rows in another order: "},
 		{"should find a row that a UNION keeps", union, stmttest.JoinOutcome{Rows: []string{"0", "1", "1", "2"}, Event: unionEvent()}, "a compound select with rows too many: "},
 		{"should find an event without the arms", all, stmttest.JoinOutcome{Rows: []string{"1", "2", "1", "0"}, Event: event()}, `the event of the compound select has statement.arms.table "", and the model "a,a"`},
@@ -73,7 +72,7 @@ func TestCompoundModel_Judge(t *testing.T) {
 		{"should sort by the column that an alias hides", "select k as n, h as k from a where k < 3 union all select 7, 8 order by a.k desc", stmttest.JoinOutcome{Rows: []string{"7,8", "2,0", "1,1"}, Event: event("statement.arms", "2", "statement.arms.table", "a,", "statement.arms.rows", "2,1")}, ""},
 		{"should sort by a column with its table in a later arm", "select 7, 8 union all select h, k from a where k < 3 order by a.h, 2", stmttest.JoinOutcome{Rows: []string{"0,2", "1,1", "7,8"}, Event: event("statement.arms", "2", "statement.arms.table", ",a", "statement.arms.rows", "1,2")}, ""},
 		{"should sort by the alias before the column that it hides", "select k as n, h as k from a where k < 3 union all select 7, 8 order by k", stmttest.JoinOutcome{Rows: []string{"2,0", "1,1", "7,8"}, Event: event("statement.arms", "2", "statement.arms.table", "a,", "statement.arms.rows", "2,1")}, ""},
-		{"should give the first rows of one direction", all, stmttest.JoinOutcome{Rows: []string{"2"}, First: true, Event: event("statement.arms", "2", "statement.arms.table", "a,a")}, ""},
+		{"should give the first row alone", all, stmttest.JoinOutcome{Rows: []string{"1"}, First: true, Event: event("statement.arms", "2", "statement.arms.table", "a,a")}, ""},
 		{"should run no arm under LIMIT 0", "select k from a union select 6 / h from a order by 1 limit 0", stmttest.JoinOutcome{Event: event("statement.arms", "2", "statement.arms.table", "a,a", "statement.arms.rows", "0,0")}, ""},
 		{"should give the zero of the last arm of a UNION", "select 0.0 union select 0.0 * -1", stmttest.JoinOutcome{Rows: []string{"-0"}, Event: event("statement.arms", "2", "statement.arms.table", ",", "statement.arms.rows", "1,1", "statement.distinct.rows", "2")}, ""},
 		{"should find a zero that has lost its sign", "select -0.0 union select 2.5", stmttest.JoinOutcome{Rows: []string{"0", "2.5"}, Event: event("statement.arms", "2", "statement.arms.table", ",", "statement.arms.rows", "1,1", "statement.distinct.rows", "2")}, "a compound select with other rows: "},

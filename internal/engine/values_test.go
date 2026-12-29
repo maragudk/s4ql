@@ -102,7 +102,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 		is.Equal(t, "", i.exec("create table b (k int primary key, a blob, b blob, c blob default (randomblob(8))) strict, without rowid").err)
 		i.random.count()
 		is.Equal(t, "", i.exec("insert into b (k, a, b) values (1, randomblob(8), randomblob(8)), (2, randomblob(8), randomblob(8)), (3, randomblob(8), randomblob(8))").err)
-		a := i.query("select a, b, c from b")
+		a := i.query("select a, b, c from b order by k")
 		seen := map[string]bool{}
 		for _, row := range a.rows {
 			for _, v := range strings.Split(row, ",") {
@@ -255,7 +255,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 				}
 				is.Equal(t, "", d.i.exec("insert into t (k, n) values (200, 1 + 1)").err)
 				is.NotError(t, d.i.c.Commit(t.Context()))
-				is.Equal(t, len(before)+1, len(d.i.query("select k from t").rows), c.src)
+				is.Equal(t, len(before)+1, len(d.i.query("select k from t order by k").rows), c.src)
 			}
 		}
 	})
@@ -367,7 +367,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 			step("insert into t (k, n, s) values (3, 1 + 2, current_timestamp), (4, ?, 'a' || ?)", int64(4), "b")
 			step("insert into t (k, n) values (5, 5), (2 - 1, 6)")
 			step("insert into t (k, n) values (5, 5 * 5) returning *")
-			step("select * from t")
+			step("select * from t order by k")
 			p.endTx(commit)
 			is.Equal(t, p.o.state(t), i.state())
 			i.restart(true, forward())

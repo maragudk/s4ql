@@ -52,7 +52,7 @@ func TestEngine_callOrder(t *testing.T) {
 			"select sum(r order by k), avg(r order by k), total(r order by k) from t",
 			"select sum(r order by n, h), sum(r order by h desc, n desc), sum(r order by k), sum(r), count(r), min(r), max(k) from t where k = 3",
 			"select sum(r order by k), sum(r order by k desc), sum(r order by i, k), sum(r order by i desc, k desc), min(k), count(*) from t",
-			"select g, sum(r order by k desc) from t group by g",
+			"select g, sum(r order by k desc) from t group by g order by g",
 			"select h, sum(r order by n), avg(r order by n desc) from t group by h order by h desc",
 			"select sum(r order by n) from t where h = 1",
 			"select sum(r order by n desc) from t where h = 0",
@@ -65,23 +65,20 @@ func TestEngine_callOrder(t *testing.T) {
 			"select k from t where r < (select sum(r order by k desc) from t) order by k",
 			"select (select sum(r order by n) from t where h = 1) as a, (select avg(r order by k desc) from t) as b",
 			"select sum(t.r order by w.id, t.k), sum(w.f + t.r order by t.k desc, w.id desc) from t join w on w.t = t.k",
-			"select t.g, sum(w.f order by t.k, w.id) from t left join w on w.t = t.k group by t.g",
+			"select t.g, sum(w.f order by t.k, w.id) from t left join w on w.t = t.k group by t.g order by t.g",
 			"select t.k, sum(w.f order by w.id desc) from t left join w on w.t = t.k group by t.k order by t.k",
 			"select sum(r order by k desc) from (select k, r from t where k > 1)",
 			"select sum(r order by k desc) from (select k, r from t order by r, k limit 9)",
 			"select sum(z order by g) from (select g, sum(r order by k) as z from t where g is not null group by g)",
 			"with x as (select k, r from t) select sum(r order by k desc) from x",
-			"select count(*) over () as n, i, sum(r order by k desc) from t group by i",
+			"select count(*) over () as n, i, sum(r order by k desc) from t group by i order by i",
 			"select sum(r order by k) from t where k < 0",
 			"select total(r order by k), sum(r order by k), avg(r order by k) from t where r is null",
 			"select total(i), total(k), sum(i), avg(i) from t",
 			"select sum(i order by k), avg(i order by r), total(i order by r desc) from t",
 			"select sum(r order by k) as v from t order by v",
 		} {
-			for _, path := range []engine.Path{{}, {Full: true}, {Full: true, Backward: true}} {
-				d.i.e.SetPath(path)
-				d.run(src).ok()
-			}
+			d.paths(src)
 			d.i.e.SetPath(engine.Path{})
 		}
 		for _, src := range []string{"select sum(r + ? order by k + ?, k) from t", "select sum(r + ? order by k * ?, k desc) from t"} {
@@ -131,14 +128,14 @@ func TestEngine_callOrder(t *testing.T) {
 		for _, src := range []string{
 			// Every row adds the same.
 			"select sum(1.5), avg(1.5), total(0.1) from t",
-			"select g, sum(0.1) from t group by g",
+			"select g, sum(0.1) from t group by g order by g",
 			// One row.
 			"select sum(r), avg(r) from t where k = 4",
-			"select k, sum(r) from t group by k",
+			"select k, sum(r) from t group by k order by k",
 			"select sum(r) from t where h = 1 and n = 5",
 			// One value in a group.
-			"select r, sum(r) from t group by r",
-			"select i * 0.5, sum(i * 0.5) from t group by i * 0.5",
+			"select r, sum(r) from t group by r order by r desc",
+			"select i * 0.5, sum(i * 0.5) from t group by i * 0.5 order by i * 0.5",
 			"select sum(r) from t where r = 1e100",
 			// The value itself decides, also among the zeros and the NULLs.
 			"select sum(r order by r), avg(r order by r desc), total(r order by r) from t",
@@ -153,10 +150,7 @@ func TestEngine_callOrder(t *testing.T) {
 			"select sum(r order by n) from t where h = 1",
 			"select sum(t.r order by t.k desc) from t join w on w.t = t.k where w.f > t.r",
 		} {
-			for _, path := range []engine.Path{{}, {Full: true}, {Full: true, Backward: true}} {
-				d.i.e.SetPath(path)
-				d.run(src).ok()
-			}
+			d.paths(src)
 			d.i.e.SetPath(engine.Path{})
 		}
 		d.run("select sum(?), avg(?) from t", 0.1, 0.1).ok()
@@ -226,7 +220,7 @@ func TestEngine_callOrder(t *testing.T) {
 			}
 		}
 		// Also where the rows can come in one order only, or all add the same.
-		for _, src := range []string{"select avg(9223372036854775807) from t", "select g, total(i + 9223372036854775807 - i) from t where i < 0 group by g"} {
+		for _, src := range []string{"select avg(9223372036854775807) from t", "select g, total(i + 9223372036854775807 - i) from t where i < 0 group by g order by g"} {
 			is.Equal(t, "1/1: integer overflow", d.i.query(src).err, src)
 		}
 		// An order in the call that settles the rows decides alone.
@@ -235,7 +229,7 @@ func TestEngine_callOrder(t *testing.T) {
 		d.run("select sum(i order by i) from t").ok()
 		d.run("select sum(i order by i desc) from t").is("1/1: integer overflow")
 		d.run("select avg(i order by i desc), total(i order by i desc) from t").ok()
-		d.run("select g, sum(i), avg(i), total(i) from t where k < 3 group by g").ok()
+		d.run("select g, sum(i), avg(i), total(i) from t where k < 3 group by g order by g").ok()
 	})
 
 	t.Run("should give the errors of SQLite for the names in the order of the call", func(t *testing.T) {
@@ -281,7 +275,7 @@ func TestEngine_callOrder(t *testing.T) {
 			d.i.e.SetSortBuffer(spool)
 			for _, src := range []string{
 				"select sum(r order by s, k), avg(r order by k desc) from t",
-				"select g, sum(r order by s desc, k), total(r order by k) from t group by g",
+				"select g, sum(r order by s desc, k), total(r order by k) from t group by g order by g",
 			} {
 				d.run(src).ok()
 			}
@@ -345,6 +339,10 @@ func (o *oracle) sumRules(t testing.TB, src string, s stmt.Statement, args []any
 		open, sure := o.ties(t, c, args)
 		switch {
 		case !open:
+			if q, _ := stmt.Check(c.Limit); c.Real && c.Ordered && (q.(*stmt.Select).Body != nil || q.(*stmt.Select).Joins != nil) {
+				// The engine asks more of the order of a call over a join or a body than of a LIMIT.
+				rules.unsure = append(rules.unsure, c.Refusal())
+			}
 		case c.Real && sure:
 			rules.due = append(rules.due, c.Refusal())
 		case c.Real:
@@ -368,6 +366,8 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 	}
 	sel := s.(*stmt.Select)
 	args = stmttest.Used(c.Limit, args)
+	o.asked = true
+	defer func() { o.asked = false }()
 	unknown := false
 	// The refusals of a LIMIT for its order on a select without DISTINCT and GROUP BY.
 	for _, what := range []string{

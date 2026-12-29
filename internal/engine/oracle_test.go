@@ -55,21 +55,21 @@ func TestPair_invented(t *testing.T) {
 		args []any
 	}{
 		{name: "condition between values", src: "select k from t where ? = ? and k = 99 and s || (? || ?) = 'x'", args: append(one[:2:2], big...)},
-		{name: "division beside a condition between values", src: "select k from t where ? = ? and a / k = 1", args: one},
-		{name: "join with a sum in a subquery", src: "select t.k from t join u on u.k = t.k where t.a / t.k = 1 and t.k < (select sum(k) from u)"},
+		{name: "division beside a condition between values", src: "select k from t where ? = ? and a / k = 1 order by k", args: one},
+		{name: "join with a sum in a subquery", src: "select t.k from t join u on u.k = t.k where t.a / t.k = 1 and t.k < (select sum(k) from u) order by t.k"},
 		{name: "join with a sum in a subquery and a long text", src: "select t.k from t join u on u.k = t.k where t.k = 99 and t.k < (select sum(k) from u) and t.s || (? || ?) = 'x'", args: big},
-		{name: "body", src: "select k from (select k, a, s from t) where a / k = 1"},
+		{name: "body", src: "select k from (select k, a, s from t) where a / k = 1 order by 1"},
 		{name: "body with a long text", src: "select k from (select k, a, s from t) where k = 99 and s || (? || ?) = 'x'", args: big},
-		{name: "distinct", src: "select distinct a from t where a / k = 1"},
+		{name: "distinct", src: "select distinct a from t where a / k = 1 order by 1"},
 		{name: "distinct with a long text", src: "select distinct a from t where k = 99 and s || (? || ?) = 'x'", args: big},
 		{name: "window with a long text", src: "select k, row_number() over (order by k) from t where k = 99 and s || (? || ?) = 'x'", args: big},
 		{name: "or with a long text", src: "select k from t where k = 99 and (k = 2 or s || (? || ?) = 'x')", args: big},
 		{name: "groups with a long text", src: "select a, count(*) from t where k = 99 and s || (? || ?) = 'x' group by a", args: big},
-		{name: "window", src: "select k, row_number() over (order by k) from t where a / k = 1"},
-		{name: "or", src: "select k from t where a / k = 1 or k = 2"},
-		{name: "correlated subquery", src: "select k from t where exists (select 1 from u where u.k = t.k) and a / k = 1"},
+		{name: "window", src: "select k, row_number() over (order by k) from t where a / k = 1 order by k"},
+		{name: "or", src: "select k from t where a / k = 1 or k = 2 order by k"},
+		{name: "correlated subquery", src: "select k from t where exists (select 1 from u where u.k = t.k) and a / k = 1 order by k"},
 		{name: "correlated subquery with a long text", src: "select k from t where k = 99 and exists (select 1 from u where u.k = t.k and t.s || (? || ?) = 'x')", args: big},
-		{name: "groups", src: "select a, count(*) from t where a / k = 1 group by a"},
+		{name: "groups", src: "select a, count(*) from t where a / k = 1 group by a order by a"},
 		{name: "update", src: "update t set a = 1 where ? = ? and a / k = 1", args: one},
 		{name: "column alone", src: "select k from t where k = 1"},
 		{name: "form that the pass refuses", src: "select k from t natural join u"},
@@ -147,29 +147,29 @@ func TestPair_sqliteAnswer(t *testing.T) {
 	}{
 		{name: "a refusal by the types of a join", src: "select t.k from t join u on u.k = t.k where t.s = 1"},
 		{name: "a refusal by the types of a REAL column", src: "select r.k from (select k, r from r) as r where r.r = 'a'"},
-		{name: "a division by zero of a result column of a join", src: "select 1 / (t.k - 1) from t join u on u.k = t.k where t.s || t.s <> 'z'"},
-		{name: "a division by zero of a condition of a join", src: "select t.k from t join u on u.k = t.k where 1 / (t.k - 1) > 0 and t.s || t.s <> 'z'"},
-		{name: "an integer overflow of a REAL table", src: "select r.k, r.r, 9223372036854775807 + r.k from r"},
+		{name: "a division by zero of a result column of a join", src: "select 1 / (t.k - 1) from t join u on u.k = t.k where t.s || t.s <> 'z' order by t.k"},
+		{name: "a division by zero of a condition of a join", src: "select t.k from t join u on u.k = t.k where 1 / (t.k - 1) > 0 and t.s || t.s <> 'z' order by t.k"},
+		{name: "an integer overflow of a REAL table", src: "select r.k, r.r, 9223372036854775807 + r.k from r order by k"},
 		{name: "a division by zero of an expression without a column", src: "select k, r from r where 1 / ? = k", args: []any{int64(0)}},
-		{name: "a division by zero before a condition on a later column of an index", src: "select k, r from i where h / g > 0 and h = 2"},
+		{name: "a division by zero before a condition on a later column of an index", src: "select k, r from i where h / g > 0 and h = 2 order by k"},
 		{name: "a division by zero under a LIMIT that cuts no row", src: "select k, r from i where h / g > 0 order by k limit 5"},
-		{name: "a division by zero before a condition behind an equality of two columns", src: "select k, r from i where ? = ? and h / g > 0 and g = k and h = 2", args: []any{int64(1), int64(1)}},
-		{name: "a division by zero in a body before a condition behind an equality of two columns", src: "select x.k, x.r from (select k, g, h, r from i) as x where x.h / x.g > 0 and x.g = x.k and x.h = 2"},
-		{name: "a division by zero before a condition behind an equality of another select", src: "select k, r from i where h / g > 0 and h = 2 and k in (select k from i as y where y.g = 1)"},
-		{name: "a document that is JSON5 of a join", src: "select d.k, d.j -> '$.a', d.r from d join t on t.k = d.k where t.s || t.s <> 'z'"},
-		{name: "a document that is JSON5 of a condition of an ON", src: "select t.k from t join d on d.k = t.k and d.j -> '$.a' <> '2' where t.s || t.s <> 'z'"},
+		{name: "a division by zero before a condition behind an equality of two columns", src: "select k, r from i where ? = ? and h / g > 0 and g = k and h = 2 order by k", args: []any{int64(1), int64(1)}},
+		{name: "a division by zero in a body before a condition behind an equality of two columns", src: "select x.k, x.r from (select k, g, h, r from i) as x where x.h / x.g > 0 and x.g = x.k and x.h = 2 order by 1"},
+		{name: "a division by zero before a condition behind an equality of another select", src: "select k, r from i where h / g > 0 and h = 2 and k in (select k from i as y where y.g = 1) order by k"},
+		{name: "a document that is JSON5 of a join", src: "select d.k, d.j -> '$.a', d.r from d join t on t.k = d.k where t.s || t.s <> 'z' order by d.k"},
+		{name: "a document that is JSON5 of a condition of an ON", src: "select t.k from t join d on d.k = t.k and d.j -> '$.a' <> '2' where t.s || t.s <> 'z' order by t.k"},
 		{name: "a boolean in a CAST to TEXT", src: "select d.k, cast(d.j ->> '$.a' as text), d.r from d join t on t.k = d.k where t.s || t.s <> 'z' and d.k = 2"},
-		{name: "a division by zero in an ON", src: "select t.k from t join u on u.k = t.k and 1 / (t.k - 1) > 0 where t.s || t.s <> 'z' and t.k < (select sum(k) from u)"},
+		{name: "a division by zero in an ON", src: "select t.k from t join u on u.k = t.k and 1 / (t.k - 1) > 0 where t.s || t.s <> 'z' and t.k < (select sum(k) from u) order by t.k"},
 		{name: "a division by zero without a column under a LIMIT of 0", src: "select k, r from r where ? = ? and 1 / ? = k order by k limit 0", args: []any{int64(1), int64(1), int64(0)}},
 		{name: "a division by zero of a body without a column under a LIMIT of 0", src: "select x.k, x.r from (select k, r from r) as x where 1 / ? = x.k order by x.k limit 0", args: []any{int64(0)}},
 		{name: "a text that is too long under a LIMIT of 0", src: "select x.k from (select k, r from r) as x where 'a' = lower(? || ?) order by x.k limit 0", args: big},
-		{name: "a document that is JSON5 of a condition that a row passes before the ON", src: "select t.k from t join d on d.k = t.k and d.r + t.k > 5.0 where d.j -> '$.a' <> '2'"},
+		{name: "a document that is JSON5 of a condition that a row passes before the ON", src: "select t.k from t join d on d.k = t.k and d.r + t.k > 5.0 where d.j -> '$.a' <> '2' order by t.k"},
 		{name: "a document that is JSON5 in an IN under a LIMIT", src: "select x.k, x.r from (select k, j, r from d) as x where x.j -> '$.a' in ('1', '2') order by x.k limit 1"},
 		{name: "a document that is JSON5 in a function that chooses", src: "select d.k, d.r, coalesce(d.j -> '$.a', 'x') from d join t on t.k = d.k where t.s || t.s <> 'z' order by d.k, t.k limit 1"},
 		{name: "a division by zero of a row that sorts before those of a LIMIT", src: "select k, r from i where h / g > 0 order by k limit 1"},
-		{name: "a division by zero before a second IN on a column of an index", src: "select k, r from i where ? = ? and h / g > 0 and g in (0, 1) and h in (2, 3)", args: []any{int64(1), int64(1)}},
-		{name: "a division by zero before a condition that a subquery compares with a column of an index", src: "select t.k, t.r from i as t where t.h / t.g > 0 and t.h = 2 and exists (select 1 from i as q where q.g = t.g)"},
-		{name: "a division by zero without a column of a join", src: "select t.k, d.r from t join d on d.k = t.k where 1 / ? = 1", args: []any{int64(0)}},
+		{name: "a division by zero before a second IN on a column of an index", src: "select k, r from i where ? = ? and h / g > 0 and g in (0, 1) and h in (2, 3) order by k", args: []any{int64(1), int64(1)}},
+		{name: "a division by zero before a condition that a subquery compares with a column of an index", src: "select t.k, t.r from i as t where t.h / t.g > 0 and t.h = 2 and exists (select 1 from i as q where q.g = t.g) order by k"},
+		{name: "a division by zero without a column of a join", src: "select t.k, d.r from t join d on d.k = t.k where 1 / ? = 1 order by t.k", args: []any{int64(0)}},
 		{name: "the order by the position of a column whose alias is another column", src: "select k as h, h as k, r from (select k, h, r from j) order by 1", other: func(a answer) answer {
 			a.rows[1], a.rows[2] = a.rows[2], a.rows[1]
 			return a
@@ -177,9 +177,9 @@ func TestPair_sqliteAnswer(t *testing.T) {
 		{name: "a row before a refusal", src: "select k, r from r where r = 'a'", other: func(answer) answer {
 			return answer{err: "not supported", message: "s4ql: not supported: a string literal compared with the column r.r of type REAL", before: []string{"1,real 1.5"}}
 		}},
-		{name: "the order by the position of a column", src: "select x.k, x.r from (select k, r from r) as x order by 2", other: turned},
+		{name: "the order by the position of a column", src: "select x.k, x.r from (select k, r from r) as x order by 2, 1", other: turned},
 		{name: "the order of a body", src: "select x.k, x.r from (select k, r from r) as x order by x.r desc, x.k", other: turned},
-		{name: "the order of a REAL column", src: "select k from r where r + 1.0 > 0.0 order by r", other: turned},
+		{name: "the order of a REAL column", src: "select k from r where r + 1.0 > 0.0 order by r, k", other: turned},
 		{name: "a row before the error of a LIMIT of 0", src: "select x.k from (select k, r from r) as x where 'a' = lower(? || ?) order by x.k limit 0", args: big,
 			other: func(answer) answer {
 				return answer{err: tooBig, message: "string or blob too big", before: []string{"1"}}
@@ -215,9 +215,9 @@ func TestPair_ownAnswer(t *testing.T) {
 		name, src string
 		args      []any
 	}{
-		{"rows of an IN on a column of an index that leaves out the row that fails", "select k, r from i where ? = ? and h / g > 0 and g in (0, 1) and h = 2", []any{int64(1), int64(1)}},
+		{"rows of an IN on a column of an index that leaves out the row that fails", "select k, r from i where ? = ? and h / g > 0 and g in (0, 1) and h = 2 order by k", []any{int64(1), int64(1)}},
 		{"rows under a LIMIT that stops before a row that fails", "select k, r from i where h / g > 0 order by k desc limit 1", nil},
-		{"the error of a document in the WHERE of a join, of a row that the ON drops", "select t.k from t join d on d.k = t.k and d.r + t.k > 5.0 where d.j -> '$.a' <> '2'", nil},
+		{"the error of a document in the WHERE of a join, of a row that the ON drops", "select t.k from t join d on d.k = t.k and d.r + t.k > 5.0 where d.j -> '$.a' <> '2' order by t.k", nil},
 		{"a delete whose subquery reads by an index", "delete from r where k in (select k from i where g = 0 and 1 / (k - 1) > 0 and h = 5)", nil},
 		{"an update whose EXISTS has a result column without a column that fails, which nothing computes", "update r set r = 1.0 where exists (select -1.7976931348623157e308 - 1e308 from r where k <> 9 limit 0) and exists (select * from r)", nil},
 		{"a delete whose EXISTS has a result column without a column that fails, which nothing computes", "delete from r where exists (select 1 / (1 - 1) from r where k <> 9) and r = 9.5", nil},
@@ -393,7 +393,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		} else if rules := ruledRefusals(t, o, s, args, readOnly); !slices.Contains(rules, got.message) {
 			model := modelRefuses(t, o, c, got)
 			// No model holds an EXISTS that names a column of a body in a body.
-			if model != "" && (!strings.Contains(model, ": the model of ") || !slices.Contains(stmttest.BodiesTiedRefusals(s), got.message)) {
+			// The engine knows less than the model of what the columns of a body show, and refuses its LIMIT before that of a compound around it,
+			// which the model refuses.
+			excused := strings.Contains(model, ": the model of ") || strings.Contains(model, `and the rules with ["LIMIT on a compound SELECT whose rows can tie in the ORDER BY"]`)
+			if model != "" && (!excused || !slices.Contains(stmttest.BodiesTiedRefusals(s), got.message)) {
 				return fail("the engine refuses it with %q, and the rules with %q, and %v", got.message, rules, model)
 			}
 		}
@@ -817,6 +820,13 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, got answer) string {
 // modelSays is [modelRefuses], and whether a model held the statement: a join of a body that none holds has "".
 func modelSays(t testing.TB, o *oracle, c stmttest.Call, got answer) (said string, held bool) {
 	t.Helper()
+	if strings.Contains(got.message, "LIMIT on a compound SELECT") {
+		// The two zeros of a real tie, which a stand-in does not have.
+		s, err := stmt.Check(c.Src)
+		if sel, ok := s.(*stmt.Select); err == nil && ok && stmttest.CompoundTies(sel, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }, oracleArgs(c.Args)) {
+			return "", true
+		}
+	}
 	// A model counts nothing here: the statement is one of [judgeText].
 	y, unknown := o.y, o.unknown
 	o.asIntegers, o.y = true, nil
@@ -941,7 +951,7 @@ func TestPair_excuses(t *testing.T) {
 		keyed bool
 	}{
 		{kind: excusedArguments, setup: base, src: "select k from t where k = ?"},
-		{kind: excusedArgument, setup: base, src: "select k from t where s = ?", args: []any{"a\x00"}},
+		{kind: excusedArgument, setup: base, src: "select k from t where s = ? order by k", args: []any{"a\x00"}},
 		{kind: excusedType, setup: base, src: "select k from t where k = 'x'"},
 		{kind: excusedLong, setup: base, src: "insert into t (k, s) values (2, '" + long(1001) + "')"},
 		{kind: excusedLongChange, setup: base, src: "update t set s = '" + long(1001) + "' where k = 7"},
@@ -950,20 +960,20 @@ func TestPair_excuses(t *testing.T) {
 		{kind: excusedRowsSlip, setup: base, src: "insert into t (k, s, u) values (2, 'x', '" + long(700) + "'), (3, '" + long(301) + "', '" + long(700) + "')"},
 		{kind: excusedCacheLimit, setup: nil, src: "create table c (k int primary key" + shortColumns(90) + ")strict,without rowid"},
 		{kind: excusedUpsertType, setup: base, src: "insert into t (k, s) values (1, 'x') on conflict (k) do update set s = 1"},
-		{kind: excusedSortTooBig, setup: []string{"create table l (k int primary key, a text, b text, c real, d real) strict, without rowid", "insert into l values (1, '', '" + long(990) + "', 4.0, 5.0)"}, src: "select * from l order by b"},
+		{kind: excusedSortTooBig, setup: []string{"create table l (k int primary key, a text, b text, c real, d real) strict, without rowid", "insert into l values (1, '', '" + long(990) + "', 4.0, 5.0)"}, src: "select * from l order by b, k"},
 		{kind: excusedPlannerOrder, setup: []string{"create table w (k int primary key, a int, b int, x int not null, y int not null, nx int, ny int) strict, without rowid", "create index ia on w (a)", "insert into w values (1, 20, 5, 1, 1, null, 1)", "insert into w values (2, 10, 5, 1, 1, 1, null)"}, src: "update w set x = nx, y = ny"},
-		{kind: excusedGroupTooBig, setup: []string{"create table g (k int primary key, a text, b text, n int) strict, without rowid", "insert into g values (1, '" + long(350) + "', 'y', 3)"}, src: "select a || a, count(*) from g group by a || a"},
+		{kind: excusedGroupTooBig, setup: []string{"create table g (k int primary key, a text, b text, n int) strict, without rowid", "insert into g values (1, '" + long(350) + "', 'y', 3)"}, src: "select a || a, count(*) from g where k = 1 group by a || a"},
 		{kind: excusedUniqueOrder, setup: []string{"create table q (k int primary key, n int unique, v int) strict, without rowid", "create index qv on q (v desc)", "insert into q values (1, 1, 1), (2, 2, 2)"}, src: "update q set n = n - 1"},
-		{kind: otherZeroKind, setup: []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x desc)", "insert into z values (1, -1.0), (2, 1.0)"}, src: "select x * 0.0, count(*) over () from z group by x * 0.0"},
+		{kind: otherZeroKind, setup: []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x desc)", "insert into z values (1, -1.0), (2, 1.0)"}, src: "select x * 0.0, count(*) over () from z group by x * 0.0 order by x * 0.0"},
 		{kind: excusedDrop, setup: append(base[:len(base):len(base)], "create index t_u on t (u)"), src: "alter table t drop column u"},
 		{kind: excusedReturningTooBig, setup: []string{"create table l (k int primary key, s text) strict, without rowid", "insert into l values (1, '" + long(600) + "')"}, src: "delete from l where k = 1 returning s, s"},
 		{kind: excusedArithmeticType, setup: base, src: "select k from t where s + 1 = 1"},
-		{kind: excusedEvaluation, setup: base, src: "select k from t where k + 9223372036854775807 = 1"},
+		{kind: excusedEvaluation, setup: base, src: "select k from t where k + 9223372036854775807 = 1 order by k"},
 		{kind: excusedTextSubquery, setup: base, src: "select k from t where k = 99 and u = (select s from t where s || ? = 'x')", args: []any{long(1000)}},
 		{kind: excusedTextAccess, setup: base, src: "select k from t where ? || ? || u = 'x' and k = 99", args: []any{a, b}},
-		{kind: excusedTextOrder, setup: base, src: "select k from t where lower(u || ?) = 'x' and s = 'a' and s = 'b'", args: []any{long(1000)}},
-		{kind: excusedTextNull, setup: base, src: "select k from t where s || ? = 'x' and u = ?", args: []any{long(1000), nil}},
-		{kind: excusedTextPropagated, setup: base, src: "select k from e where u = 'q' and u || ? = 'x'", args: []any{long(1000)}},
+		{kind: excusedTextOrder, setup: base, src: "select k from t where lower(u || ?) = 'x' and s = 'a' and s = 'b' order by k", args: []any{long(1000)}},
+		{kind: excusedTextNull, setup: base, src: "select k from t where s || ? = 'x' and u = ? order by k", args: []any{long(1000), nil}},
+		{kind: excusedTextPropagated, setup: base, src: "select k from e where u = 'q' and u || ? = 'x' order by k", args: []any{long(1000)}},
 		{kind: excusedTextHoisted, setup: base, src: "select k from t where u = (select u from t where u = ? || ?) order by k limit 0", args: []any{a, b}},
 		{kind: excusedTextConstant, setup: base, src: "select k from t where k = 99 and s <> lower(? || ?)", args: []any{a, b}},
 		{kind: excusedTextPart, setup: base, src: "delete from t where k = 99 and ? || ? || s = 'x'", args: []any{a, b}},
@@ -972,7 +982,7 @@ func TestPair_excuses(t *testing.T) {
 		{kind: excusedUpsertPart, setup: base, src: "insert into t (k, s) values (2, 'p') on conflict (k) do update set s = ? || ? || s", args: []any{a, b}},
 		{kind: excusedDefault, setup: []string{"create table d (k int primary key, x int default (9223372036854775807 + 1)) strict, without rowid"}, src: "insert into d (k) values (1)"},
 		{kind: excusedRefusal, setup: base, src: "select t.k from t join e on e.k = t.k limit 1"},
-		{kind: excusedError, setup: base, src: "select t.k from t join e on e.k = t.k where 1 / ? = 1", args: []any{int64(0)}},
+		{kind: excusedError, setup: base, src: "select t.k from t join e on e.k = t.k where 1 / ? = 1 order by t.k", args: []any{int64(0)}},
 		{kind: excusedRows, setup: base, src: "select t.k from t join q on q.v = t.s where t.k = 99 and t.s || (? || ?) = 'x'", args: []any{a, b}},
 		{kind: "a statement that s4ql refuses for a foreign key, checked against its rule", setup: base, src: "create table c (k int primary key, x text references t (s)) strict, without rowid", keyed: true},
 		{kind: recounting, setup: []string{"create table f (k int primary key, up int references f (k)) strict, without rowid", "insert into f values (1, null), (2, 1)", "insert into f values (3, 1)"}, src: "drop table f", keyed: true},
@@ -1159,7 +1169,7 @@ func TestPair_planted(t *testing.T) {
 		refusal, form string
 	}{
 		{profile: stmttest.Union, src: "select h from t intersect select g from u", wrong: []string{more, another, row}, refusal: "group for INTERSECT", form: "INTERSECT"},
-		{profile: stmttest.Union, src: "select k, a from t union all select k, h * 1.0 from t order by 2, 1", wrong: []string{row}, refusal: "write one type for ORDER BY", form: "values of several types in …"},
+		{profile: stmttest.Union, src: "select k, a from t union all select k, h + 0.0 from t order by 2, 1", wrong: []string{row}, refusal: "write one type for ORDER BY", form: "values of several types in …"},
 		{profile: stmttest.Union, src: "select k, a from t union all select k, g from u order by 1, 2", wrong: []string{order, reverse, names}},
 		{profile: stmttest.Joins, setup: []string{"create index ug on u (g)"}, src: "select t.k, u.k from t join u on u.g = t.a order by t.k, u.k", wrong: []string{order, reverse, names}},
 		{profile: stmttest.Joins, setup: []string{"create index ug on u (g)"}, src: "select t.k, u.k, 6 / (u.k - 2) as q from t join u on u.g = t.a where u.k <> 2 order by t.k, u.k", wrong: []string{names}},
@@ -1181,18 +1191,18 @@ func TestPair_planted(t *testing.T) {
 		{profile: stmttest.Mixed, src: "insert into t values (11, 1, 'x', 1), (12, 1, 'x', 1)", wrong: []string{changes}},
 		{profile: stmttest.Mixed, src: "select k from t where a / (k - 2) = 1 order by k", wrong: []string{none, long}},
 		{profile: stmttest.Mixed, src: "select k from t where 10 / (k - 3) > 0 order by k", wrong: []string{none, long}},
-		{profile: stmttest.Mixed, src: "select k from t where 10 / (k - 5) < 0", wrong: []string{none, long, first, last, twice}},
-		{profile: stmttest.Mixed, src: "select k from t where a / (k - 2) = 1", wrong: []string{none, long, first, last, twice}},
-		{profile: stmttest.Arithmetic, src: "select k from t where 10 / (k - 5) < 0", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Mixed, src: "select k from t where 10 / (k - 5) < 0 order by k", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Mixed, src: "select k from t where a / (k - 2) = 1 order by k desc", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Arithmetic, src: "select k from t where 10 / (k - 5) < 0 order by k", wrong: []string{none, long, first, last, twice}},
 		{profile: stmttest.Or, src: "delete from t where exists (select 1 from u where g = 1) returning k", wrong: []string{order, reverse}},
 		{profile: stmttest.Subquery, src: "delete from t where k < (select max(g) from u) returning k", wrong: []string{order, reverse}},
 		{profile: stmttest.Aggregates, src: "select a, 10 / (count(*) - 1) from t group by a order by count(*) desc, a limit 1", wrong: []string{value, none}},
 		{profile: stmttest.Aggregates, src: "select a, 10 / (count(*) - 2) from t group by a order by count(*), a limit 1", wrong: []string{names}},
-		{profile: stmttest.Subquery, src: "select k from t where k <> (select 10 / (count(*) - 1) from t group by a order by count(*) desc, a limit 1)", wrong: []string{none, long}},
-		{profile: stmttest.Subquery, src: "select k from t where k <> (select 10 / (count(*) - 2) from t group by a order by count(*), a limit 1)", wrong: []string{names}},
+		{profile: stmttest.Subquery, src: "select k from t where k <> (select 10 / (count(*) - 1) from t group by a order by count(*) desc, a limit 1) order by k", wrong: []string{none, long}},
+		{profile: stmttest.Subquery, src: "select k from t where k <> (select 10 / (count(*) - 2) from t group by a order by count(*), a limit 1) order by k", wrong: []string{names}},
 		{profile: stmttest.Aggregates, src: "select a, 10 / (sum(k) - 7) from t group by a order by a", wrong: []string{none, long, first, last, twice}},
 		{profile: stmttest.Aggregates, src: "select a, 10 / sum(k - 2) from t group by a order by a", wrong: []string{none, long, first, last, twice}},
-		{profile: stmttest.Aggregates, src: "select a, 10 / (sum(k) - 7) from t group by a", wrong: []string{none, long, first, last, twice}},
+		{profile: stmttest.Aggregates, src: "select a, 10 / (sum(k) - 7) from t group by a order by a", wrong: []string{none, long, first, last, twice}},
 		{profile: stmttest.Aggregates, src: "select a, sum(k) + 9223372036854775807 from t group by a order by a", wrong: []string{none, long}},
 		{profile: stmttest.CorrelatedSubqueries, setup: []string{"create table r (k int primary key, a int, s text, r real) strict, without rowid", "insert into r values (1, 1, 'a', 0.5), (2, 2, 'b', 1.5), (3, 1, 'c', null), (4, 7, 'd', 2.0)"}, src: "select k, (select g from u where u.k = r.a) from r order by k", wrong: []string{order, reverse}},
 		{profile: stmttest.CorrelatedSubqueries, setup: []string{"create table r (k int primary key, a int, s text, r blob) strict, without rowid", "insert into r values (1, 1, 'a', x'01'), (2, 2, 'b', x'02'), (3, 1, 'c', null), (4, 7, 'd', x'')"}, src: "select k from r where exists (select 1 from u where u.k = r.a) order by k", wrong: []string{order, reverse}},
@@ -1248,7 +1258,6 @@ func TestPair_planted(t *testing.T) {
 			}
 			for _, name := range test.wrong {
 				for _, at := range where {
-					// An instance has rows before its error only in some of the directions that it can draw.
 					planted := false
 					for seed := uint64(1); seed <= 8 && !planted; seed++ {
 						var failure string

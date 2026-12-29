@@ -99,7 +99,7 @@ func TestTx(t *testing.T) {
 		is.NotError(t, tx.Rollback())
 
 		is.EqualSlice(t, []int64{1}, values(t, db, select1))
-		_, err := db.ExecContext(t.Context(), "select * from t2")
+		_, err := db.ExecContext(t.Context(), "select * from t2 order by v2")
 		sqliteError(t, 1, 1, "no such table: t2", err)
 		is.Equal(t, before, len(commits(t, w)))
 	})
@@ -133,23 +133,23 @@ func TestTx(t *testing.T) {
 		// A create and a drop that are rolled back.
 		tx := begin(t, db, nil)
 		execIn(t, tx, t2, "insert into t2 (v2) values (5)", "drop table t1")
-		is.EqualSlice(t, []int64{5}, values(t, tx, "select * from t2"))
+		is.EqualSlice(t, []int64{5}, values(t, tx, "select * from t2 order by v2"))
 		_, err := tx.ExecContext(t.Context(), select1)
 		sqliteError(t, 1, 1, "no such table: t1", err)
 		// Outside, t1 is there and t2 is not.
 		is.EqualSlice(t, []int64{1}, values(t, db, select1))
-		_, err = db.ExecContext(t.Context(), "select * from t2")
+		_, err = db.ExecContext(t.Context(), "select * from t2 order by v2")
 		sqliteError(t, 1, 1, "no such table: t2", err)
 		is.NotError(t, tx.Rollback())
 		is.EqualSlice(t, []int64{1}, values(t, db, select1))
-		_, err = db.ExecContext(t.Context(), "select * from t2")
+		_, err = db.ExecContext(t.Context(), "select * from t2 order by v2")
 		sqliteError(t, 1, 1, "no such table: t2", err)
 
 		// The same, committed.
 		tx = begin(t, db, nil)
 		execIn(t, tx, t2, "insert into t2 (v2) values (5)", "drop table t1")
 		is.NotError(t, tx.Commit())
-		is.EqualSlice(t, []int64{5}, values(t, db, "select * from t2"))
+		is.EqualSlice(t, []int64{5}, values(t, db, "select * from t2 order by v2"))
 		_, err = db.ExecContext(t.Context(), select1)
 		sqliteError(t, 1, 1, "no such table: t1", err)
 
@@ -161,7 +161,7 @@ func TestTx(t *testing.T) {
 		is.Equal(t, before, len(commits(t, w)))
 
 		is.NotError(t, db.Close())
-		is.EqualSlice(t, []int64{5}, values(t, w.serve(t, "b"), "select * from t2"))
+		is.EqualSlice(t, []int64{5}, values(t, w.serve(t, "b"), "select * from t2 order by v2"))
 	})
 
 	t.Run("should run prepared statements with arguments in a transaction: prepared on it, and prepared on the database and taken into it", func(t *testing.T) {
@@ -194,8 +194,8 @@ func TestTx(t *testing.T) {
 		is.Equal(t, int64(1), affected(t, res, err))
 		var v int64
 		is.NotError(t, tx.QueryRowContext(t.Context(), select1).Scan(&v))
-		// The one row is the first that the query reads, forward or backward.
-		is.True(t, v == 424201 || v == 424203, fmt.Sprint(v))
+		// The one row is the first that the query reads.
+		is.Equal(t, int64(424201), v)
 		query, err := tx.PrepareContext(t.Context(), select1)
 		is.NotError(t, err)
 		rows, err := query.QueryContext(t.Context())
@@ -1732,7 +1732,7 @@ func testReturningLeaseLost(t *testing.T, size, read int, src string) {
 	is.NotError(t, b.Close())
 	is.NotError(t, a.PingContext(t.Context()))
 
-	const state = "select k from t"
+	const state = "select k from t order by k"
 	if tx == nil {
 		is.True(t, rows.Next())
 		is.True(t, rows.Next())

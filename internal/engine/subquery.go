@@ -31,8 +31,8 @@ import (
 // sees the rows as they were before it.
 //
 // Its operators are built as a query's are, by the rules of [chooseAccess] for its conditions, and for
-// its ORDER BY where it has a LIMIT, which then decides its rows, as [build.totalOrder] says. It reads forward, without a draw
-// of the direction, and stops at its second result row. An aggregate reads all
+// its ORDER BY where it has a LIMIT, which then decides its rows, as [build.totalOrder] says. It reads forward,
+// and stops at its second result row. An aggregate reads all
 // passing rows and gives exactly one result row. See [build.value].
 //
 // The build checks a subquery in SQLite's order of errors, which differs between a select and an
@@ -1292,10 +1292,6 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		return nil, subqueryRead{}, err
 	}
 	inside := build{r: b.r, how: b.how.inner(), limit: b.limit, list: in.list}
-	if b.how.bugs.groupScalarDraw && in.by.grouped && b.how.e != nil {
-		// The planted bug: draw a direction as for a top-level query.
-		inside.how = b.how.e.reading(true)
-	}
 	if in.by.grouped || in.limit != nil && !b.how.bugs.orderIgnored {
 		// Else the planted bug orderIgnored: the access of the conditions alone, whose first row is
 		// taken.

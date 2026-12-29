@@ -36,7 +36,6 @@ func planCountDistinct(t *testing.T, src string, args ...any) *stmttest.CountDis
 func TestCountDistinctModel_Judge(t *testing.T) {
 	tests := []struct {
 		name, src string
-		direction string
 		rows, err string
 		spooled   int
 	}{
@@ -46,14 +45,11 @@ func TestCountDistinctModel_Judge(t *testing.T) {
 		{name: "should take the zeros of both signs as equal", src: "select count(distinct h * 0.0) from a", rows: "1", spooled: 1},
 		{name: "should hold the values of several of them", src: "select count(distinct g), count(distinct h) from a", rows: "2,5", spooled: 7},
 		{name: "should hold the values of the same one once", src: "select count(distinct h), count(distinct h) + 1 from a", rows: "5,6", spooled: 5},
-		{name: "should count each group of an index on its own", src: "select g, count(distinct h) from a group by g", direction: "forward", rows: "null,2 1,2 7,2", spooled: 2},
-		{name: "should turn the groups", src: "select g, count(distinct h) from a group by g", direction: "backward", rows: "7,2 1,2 null,2", spooled: 2},
+		{name: "should count each group of an index on its own", src: "select g, count(distinct h) from a group by g", rows: "null,2 1,2 7,2", spooled: 2},
 		{name: "should add the rows of a sort", src: "select h, count(distinct g) from a group by h order by h", rows: "-1,0 0,1 1,2 2,0 3,1", spooled: 2},
 		{name: "should test it in HAVING", src: "select h from a group by h having count(distinct g) > 1 order by h", rows: "1", spooled: 2},
 		{name: "should order by it", src: "select h from a group by h order by count(distinct g) desc, h", rows: "1 0 3 -1 2", spooled: 7},
 		{name: "should keep the winners of a LIMIT", src: "select h from a group by h order by count(distinct g) desc, h limit 1", rows: "1", spooled: 3},
-		{name: "should fail on the first group that is read, whatever the draw, where it orders by it", src: "select g from a group by g order by count(distinct 6 / h), count(distinct 4 / (h - 3))", direction: "backward", err: "s4ql: division by zero in / (at offset 74)"},
-		{name: "should fail on the first group of a sort by the groups, whatever the draw, where it orders by it", src: "select g + 1 from a group by g + 1 order by count(distinct 6 / h), count(distinct 4 / (h - 3))", direction: "backward", err: "s4ql: division by zero in / (at offset 82)"},
 		{name: "should give no row before the error of a later group where it orders by it", src: "select g, 6 / (count(distinct k) - 1) from a where k <> 4 group by g order by count(distinct k), g", err: "s4ql: division by zero in / (at offset 10)"},
 		{name: "should give the error of a result before that of a term of ORDER BY", src: "select g, 6 / (count(*) - 2) from a group by g order by 7 / (count(distinct h) - 2), g", err: "s4ql: division by zero in / (at offset 10)"},
 		{name: "should give the error of a term of ORDER BY that is a result after the other results", src: "select g, 7 / (count(distinct h) - 2), 6 / (count(*) - 2) from a group by g order by 7 / (count(distinct h) - 2), g", err: "s4ql: division by zero in / (at offset 39)"},
@@ -63,8 +59,8 @@ func TestCountDistinctModel_Judge(t *testing.T) {
 		{name: "should fail on a real that is not finite", src: "select count(distinct h * 1e308 * 10) from a", err: "s4ql: real result that is not finite in * (at offset 22)"},
 		{name: "should divide NULL by zero", src: "select count(distinct g / (h - h)) from a where g is null", rows: "0"},
 		{name: "should test a constant of HAVING after the rows without GROUP BY", src: "select count(distinct 6 / h) from a having 1 = 0", err: "s4ql: division by zero in / (at offset 22)"},
-		{name: "should read nothing for groups that a constant of HAVING drops", src: "select g, count(distinct h) from a group by g having 1 = 0", direction: "forward", spooled: -1},
-		{name: "should sort nothing for groups that a constant of HAVING drops", src: "select g, count(distinct h) from a group by g having 1 = 0 order by count(distinct h), g", direction: "forward"},
+		{name: "should read nothing for groups that a constant of HAVING drops", src: "select g, count(distinct h) from a group by g having 1 = 0", spooled: -1},
+		{name: "should sort nothing for groups that a constant of HAVING drops", src: "select g, count(distinct h) from a group by g having 1 = 0 order by count(distinct h), g"},
 		{name: "should drop the one row by HAVING", src: "select count(distinct h) from a having count(distinct g) > 2", rows: "", spooled: 7},
 		{name: "should not order the one row", src: "select count(distinct h) from a order by 6 / (count(distinct g) - 2)", rows: "5", spooled: 7},
 		{name: "should fail on a row", src: "select count(distinct 6 / h) from a", err: "s4ql: division by zero in / (at offset 22)"},
@@ -77,7 +73,7 @@ func TestCountDistinctModel_Judge(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			m := planCountDistinct(t, test.src)
 			outcome := func(rows string, spooled int) stmttest.JoinOutcome {
-				event := map[string]string{"statement.direction": test.direction, "statement.spool_rows": fmt.Sprint(spooled)}
+				event := map[string]string{"statement.spool_rows": fmt.Sprint(spooled)}
 				if spooled < 0 {
 					delete(event, "statement.spool_rows")
 				}

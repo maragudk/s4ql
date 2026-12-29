@@ -267,7 +267,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 					is.NotError(t, i.c.Begin(t.Context()))
 					is.Equal(t, "", i.exec("insert into t (k) values (50)").err)
 					is.Equal(t, want, run(c.src, values(c.args)).message, c.src)
-					is.Equal(t, `["1" "2" "3" "50"]`, fmt.Sprintf("%q", slices.Sorted(slices.Values(i.query("select k from t").rows))), c.src)
+					is.Equal(t, `["1" "2" "3" "50"]`, fmt.Sprintf("%q", slices.Sorted(slices.Values(i.query("select k from t order by k").rows))), c.src)
 					is.NotError(t, i.c.Rollback(t.Context()))
 				}
 			}
@@ -497,7 +497,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 			is.Equal(t, 0, len(i.query("delete from t where k = 9 returning randomblob(2)").rows))
 			is.Equal(t, 11, drawn())
 			// What the table holds is the default's, and not what RETURNING drew.
-			is.Equal(t, fmt.Sprintf("%q", []string{at(1), at(4)}), fmt.Sprintf("%q", slices.Sorted(slices.Values(i.query("select b from t").rows))))
+			is.Equal(t, fmt.Sprintf("%q", []string{at(1), at(4)}), fmt.Sprintf("%q", slices.Sorted(slices.Values(i.query("select b from t order by k").rows))))
 		}
 	})
 
@@ -931,7 +931,7 @@ func TestConn_returning(t *testing.T) {
 			res, err := i.c.Exec(t.Context(), c.src, c.args...)
 			is.Error(t, engine.ErrTooLarge, err)
 			is.Equal(t, engine.Result{SetsChanges: true}, res)
-			got := i.queryValues("select * from t", nil)
+			got := i.queryValues("select * from t order by k", nil)
 			is.Equal(t, "", got.err)
 			is.Equal(t, `1,"a"`, strings.Join(got.rows, " "), c.src)
 		}
@@ -945,7 +945,7 @@ func TestConn_returning(t *testing.T) {
 		cancel()
 		_, err := i.c.Query(ctx, "insert into t (k, v) values (1, 'a') returning k")
 		is.True(t, errors.Is(err, context.Canceled))
-		got := i.queryValues("select * from t", nil)
+		got := i.queryValues("select * from t order by k", nil)
 		is.Equal(t, "", got.err)
 		is.Equal(t, 0, len(got.rows))
 
@@ -962,7 +962,7 @@ func TestConn_returning(t *testing.T) {
 		}
 		is.EqualSlice(t, []int64{1}, keys)
 		is.NotError(t, rows.Close())
-		is.Equal(t, `1,"a"`, strings.Join(i.queryValues("select * from t", nil).rows, " "))
+		is.Equal(t, `1,"a"`, strings.Join(i.queryValues("select * from t order by k", nil).rows, " "))
 
 		// Nor in a transaction, where the change is made too.
 		is.NotError(t, i.c.Begin(t.Context()))
@@ -978,7 +978,7 @@ func TestConn_returning(t *testing.T) {
 		is.Equal(t, 1, n)
 		is.NotError(t, rows.Close())
 		is.NotError(t, i.c.Commit(t.Context()))
-		is.Equal(t, `1,"b"`, strings.Join(i.queryValues("select * from t", nil).rows, " "))
+		is.Equal(t, `1,"b"`, strings.Join(i.queryValues("select * from t order by k", nil).rows, " "))
 	})
 
 	t.Run("should drop the rows of RETURNING in Exec, with the errors and the count of Query, and read no deleted row again", func(t *testing.T) {
@@ -1021,7 +1021,7 @@ func TestConn_returning(t *testing.T) {
 			if inTx {
 				is.NotError(t, i.c.Commit(t.Context()))
 			}
-			is.Equal(t, `0,"a"`, strings.Join(i.queryValues("select * from t", nil).rows, " "))
+			is.Equal(t, `0,"a"`, strings.Join(i.queryValues("select * from t order by k", nil).rows, " "))
 		}
 	})
 
@@ -1032,7 +1032,7 @@ func TestConn_returning(t *testing.T) {
 		is.NotError(t, err)
 		// Outside a transaction the rows hold nothing.
 		is.Equal(t, "", i.exec("insert into t (k, v) values (2, 'b')").err)
-		is.Equal(t, 2, len(i.queryValues("select * from t", nil).rows))
+		is.Equal(t, 2, len(i.queryValues("select * from t order by k", nil).rows))
 		is.NotError(t, i.c.Begin(t.Context()))
 		is.NotError(t, rows.Close())
 		rows, err = i.c.Query(t.Context(), "insert into t (k, v) values (3, 'c') returning k")
@@ -1042,7 +1042,7 @@ func TestConn_returning(t *testing.T) {
 		is.NotError(t, rows.Close())
 		is.Equal(t, "", i.exec("insert into t (k, v) values (4, 'd')").err)
 		is.NotError(t, i.c.Rollback(t.Context()))
-		is.Equal(t, 2, len(i.queryValues("select * from t", nil).rows))
+		is.Equal(t, 2, len(i.queryValues("select * from t order by k", nil).rows))
 	})
 
 	t.Run("should hold nothing with the rows of a RETURNING outside a transaction, which a begin and a statement beside them do not wait for, and hold the connection with them in one", func(t *testing.T) {
@@ -1071,7 +1071,7 @@ func TestConn_returning(t *testing.T) {
 		none, err := i.c.Query(t.Context(), "insert into t (k, v) values (3, 'c')")
 		is.NotError(t, err)
 		is.True(t, !none.Holds(), "rows of a statement without RETURNING")
-		query, err := i.c.Query(t.Context(), "select k from t")
+		query, err := i.c.Query(t.Context(), "select k from t order by k")
 		is.NotError(t, err)
 		is.True(t, query.Holds(), "rows of a query")
 		is.NotError(t, query.Close())

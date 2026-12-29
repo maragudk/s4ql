@@ -21,7 +21,7 @@ import (
 // under the budget of the statement, and only then does the insert write the first of them. So the select never reads a
 // row that the statement wrote, also where it reads the table that the insert writes, and an error of the select
 // comes before every error of a row. The rows are then inserted, or upserted, in the order in which the select gave
-// them: that of its ORDER BY, and otherwise the one that the engine draws for it, as for a select that is a statement.
+// them: that of its ORDER BY, and otherwise the one in which its scan reads them.
 //
 // With ON CONFLICT that order can decide which rows the table holds in the end, so it is that of SQLite, or the insert is
 // refused: see [meeting].
@@ -79,7 +79,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	}
 	reads := how
 	if how.e != nil && !lookups {
-		reads = how.e.queryReading(q)
+		reads = how.e.reading()
 		reads.usage, reads.sets, reads.ordered = how.usage, how.sets, how.ordered
 		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}

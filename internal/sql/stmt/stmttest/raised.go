@@ -934,13 +934,22 @@ func (r *Raised) lookups(f RaisedForm, fails func(ast.Expr, RaisedForm) bool) []
 		for _, item := range items[:upTo+1] {
 			text += r.text(item, f) + " "
 		}
-		var tests []string
-		for _, x := range conditions {
+		var tests, ofWhere []string
+		for n, x := range conditions {
 			if last(x) <= upTo {
-				tests = append(tests, "("+r.text(x, f)+")")
+				if tests = append(tests, "("+r.text(x, f)+")"); n >= len(innerOn(sel)) {
+					ofWhere = append(ofWhere, tests[len(tests)-1])
+				}
 			}
 		}
-		texts = append(texts, text+"where (case when "+strings.Join(tests, " then case when ")+" then 1"+strings.Repeat(" end", len(tests))+")")
+		orders := [][]string{tests}
+		if on := tests[:len(tests)-len(ofWhere)]; len(on) > 0 && len(ofWhere) > 0 {
+			// Those of the WHERE can come first.
+			orders = append(orders, slices.Concat(ofWhere, on))
+		}
+		for _, tests := range orders {
+			texts = append(texts, text+"where (case when "+strings.Join(tests, " then case when ")+" then 1"+strings.Repeat(" end", len(tests))+")")
+		}
 		return true
 	})
 	return texts

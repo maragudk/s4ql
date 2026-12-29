@@ -35,7 +35,7 @@ func TestEngine_texts(t *testing.T) {
 
 	t.Run("should run a text that it keeps on the schema of each run", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
-		const sql = "select * from t1 where v2 = 10"
+		const sql = "select * from t1 where v2 = 10 order by 1"
 		for _, test := range []struct{ change, expected string }{
 			{table, "[]"},
 			{"insert into t1 (v1, v2) values (1, 10)", "[1,10]"},
@@ -82,7 +82,7 @@ func TestEngine_texts(t *testing.T) {
 		kept, bytes := i.e.TextsKept()
 		is.Equal(t, 0, kept)
 		is.Equal(t, 0, bytes)
-		first := "select v1 from t1"
+		first := "select v1 from t1 order by v1"
 		for n := range engine.MaxTexts + 10 {
 			is.Equal(t, "", i.query(fmt.Sprint("select v2 from t1 where v1 = ", n)).err)
 			is.Equal(t, "", i.query(first).err)
@@ -117,7 +117,7 @@ func TestEngine_texts(t *testing.T) {
 			for c := range length {
 				fmt.Fprintf(&b, ", c%v as (select a.v1 from c%v as a join c%v as b on a.v1 = b.v1)", c+1, c, c)
 			}
-			fmt.Fprintf(&b, " select v1 from c%v", length)
+			fmt.Fprintf(&b, " select v1 from c%v order by v1", length)
 			return b.String()
 		}
 		for _, test := range []struct {
@@ -129,9 +129,9 @@ func TestEngine_texts(t *testing.T) {
 			{"a chain of CTEs that each read the last one twice", func(n int) string { return chain(n, 8) }, false},
 			{"a shorter chain", func(n int) string { return chain(n, 4) }, true},
 			{"many conditions", func(n int) string {
-				return fmt.Sprint("select v1 from t1 where v1 = ", n, strings.Repeat(" or v2 = 1", 40))
+				return fmt.Sprint("select v1 from t1 where v1 = ", n, strings.Repeat(" or v2 = 1", 40), " order by v1")
 			}, true},
-			{"a parameter of a large number", func(n int) string { return fmt.Sprint("select v2 from t1 where v1 = ?", 32766-n) }, false},
+			{"a parameter of a large number", func(n int) string { return fmt.Sprint("select v2 from t1 where v1 = ?", 32766-n, " order by v1") }, false},
 		} {
 			i.e.ForgetTexts()
 			for n := range 60 {
@@ -182,9 +182,9 @@ func TestEngine_texts(t *testing.T) {
 			"select v2 from t1 where v1 = ?1",
 			"select t1.v2 from t1 join t1 as t2 on t1.v1 = t2.v1 where t2.v1 = ?1 order by t1.v1",
 			"select v2 from t1 where v1 = ?1 group by v2 having count(*) = 1 order by sum(v1)",
-			"select distinct v2 from t1 where v1 in (select v1 from t1 where v1 = ?1)",
-			"select v2 from t1 where v1 = ?1 union all select v2 from t1 where v1 = ?1 + 5",
-			"with t2 as (select v1, v2, row_number() over (order by v1) as v3 from t1) select v2 from t2 where v3 = ?1",
+			"select distinct v2 from t1 where v1 in (select v1 from t1 where v1 = ?1) order by 1",
+			"select v2 from t1 where v1 = ?1 union all select v2 from t1 where v1 = ?1 + 5 order by 1",
+			"with t2 as (select v1, v2, row_number() over (order by v1) as v3 from t1) select v2 from t2 where v3 = ?1 order by 1",
 		}
 		var wg sync.WaitGroup
 		for g := range 8 {
@@ -257,14 +257,14 @@ func TestEngine_keptState(t *testing.T) {
 		"delete from t1 where v1 in (select v2 from t1 where v2 > ?1 + ?2)",
 	}
 	reads := []string{
-		"select * from t1 where v1 >= ?1 and v2 <> ?2",
-		"select * from t1 where v2 = ?1 or v2 = ?2",
+		"select * from t1 where v1 >= ?1 and v2 <> ?2 order by v2, v1",
+		"select * from t1 where v2 = ?1 or v2 = ?2 order by v2, v1",
 		"select v1, v2 + ?1 from t1 where v2 >= ?2 order by v2, v1",
-		"select v2, count(*), sum(v1 + ?1) from t1 where v1 <> ?2 group by v2",
-		"select a.v1, b.v2 from t1 as a join t1 as b on a.v2 = b.v1 where a.v1 > ?1 or b.v2 < ?2",
-		"select distinct v2 from t1 where v1 >= ?1 and v1 <= ?2",
-		"select v1 from t1 where v3 = ?1 union select v2 from t1 where v2 = ?2",
-		"select v1, row_number() over (order by v2, v1) from t1 where v1 > ?1 - ?2",
+		"select v2, count(*), sum(v1 + ?1) from t1 where v1 <> ?2 group by v2 order by v2",
+		"select a.v1, b.v2 from t1 as a join t1 as b on a.v2 = b.v1 where a.v1 > ?1 or b.v2 < ?2 order by a.v2, 1, 2",
+		"select distinct v2 from t1 where v1 >= ?1 and v1 <= ?2 order by v2",
+		"select v1 from t1 where v3 = ?1 union select v2 from t1 where v2 = ?2 order by 1",
+		"select v1, row_number() over (order by v2, v1) from t1 where v1 > ?1 - ?2 order by v2, 1",
 	}
 	reached := map[string]int{}
 	for seed := range uint64(seeds) {
@@ -323,7 +323,7 @@ func TestEngine_keptState(t *testing.T) {
 				src = reads[r.IntN(len(reads))]
 				log = append(log, fmt.Sprint(src, args))
 				got, expected := i.query(src, args...), o.run(t, src, values...)
-				if got.String() != expected.String() || strings.HasSuffix(src, " order by v2, v1") && !slices.Equal(got.rows, expected.rows) {
+				if got.String() != expected.String() {
 					t.Fatalf("seed %v: %v: got %v (%v), and SQLite gives %v, after:\n%v", seed, src, got, got.message, expected, strings.Join(log, "\n"))
 				}
 				if got.err == "" && len(got.rows) > 0 {
@@ -425,9 +425,10 @@ func TestEngine_keptState(t *testing.T) {
 			end("rollback")
 		}
 		for _, table := range []string{"t1", "t2"} {
+			all := outside.inOrder(t, "select * from "+table)
 			for _, c := range conns {
 				i.c = c
-				is.Equal(t, outside.run(t, "select * from "+table).String(), i.query("select * from "+table).String(), fmt.Sprint("seed ", seed))
+				is.Equal(t, outside.run(t, all).String(), i.query(all).String(), fmt.Sprint("seed ", seed))
 			}
 		}
 		i.c = conns[0]

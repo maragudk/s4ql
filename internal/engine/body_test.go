@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,44 +19,42 @@ import (
 )
 
 func TestEngine_body(t *testing.T) {
-	// same rows as SQLite gives for src, in the same order where the outermost select has an ORDER BY,
-	// which must then be total.
+	// same rows as SQLite gives for src, in the same order.
 	same := func(d *duo, src string) {
+		src = d.o.inOrder(t, src)
 		r := d.run(src)
 		r.ok()
-		if strings.LastIndex(src, "order by") > strings.LastIndex(src, ")") {
-			is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
-		}
+		is.Equal(t, d.o.run(t, src).String(), r.got.String(), src)
 	}
 
 	t.Run("should give the rows of SQLite over a body that is merged", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		for _, src := range []string{
-			"with x as (select * from p) select * from x",
-			"select * from (select * from p) as x",
-			"select * from (select * from p)",
-			"select k from (select k, a from p) where a = 1",
-			"with x as (select k, a from p where k > 2) select a, k from x where a = 1",
-			"with x(b, c) as (select k, a from p where k > 2) select c, b from x where c = 1 and b < 7",
-			"with x as (select k, a + 1 as w from p) select * from x where w = 2",
-			"with x as (select k, a + 1 as w from p) select * from x where 2 = w",
-			"with x as (select k, a + 1 as w from p) select * from x where w = k",
-			"with x as (select k, a + 1 as w from p) select * from x where k = w",
-			"with x as (select k, a + 1 as w from p) select * from x where w = w",
-			"with x as (select k, a + 1 as w from p) select * from x where w is null",
-			"with x as (select k, a from p) select * from x where a is not null",
-			"with x as (select k, a from p) select * from x where a in (1, k, 7)",
-			"with x as (select k, a + 1 as w from p) select * from x where w in (2, k)",
-			"with x as (select k, a + 1 as w from p) select * from x where 3 in (w, k)",
-			"with x as (select k, a from p) select k + a, x.k from x",
+			"with x as (select * from p) select * from x order by 1",
+			"select * from (select * from p) as x order by 1",
+			"select * from (select * from p) order by 1",
+			"select k from (select k, a from p) where a = 1 order by 1",
+			"with x as (select k, a from p where k > 2) select a, k from x where a = 1 order by 2",
+			"with x(b, c) as (select k, a from p where k > 2) select c, b from x where c = 1 and b < 7 order by 2",
+			"with x as (select k, a + 1 as w from p) select * from x where w = 2 order by 1",
+			"with x as (select k, a + 1 as w from p) select * from x where 2 = w order by 1",
+			"with x as (select k, a + 1 as w from p) select * from x where w = k order by 1",
+			"with x as (select k, a + 1 as w from p) select * from x where k = w order by 1",
+			"with x as (select k, a + 1 as w from p) select * from x where w = w order by 1",
+			"with x as (select k, a + 1 as w from p) select * from x where w is null order by 1",
+			"with x as (select k, a from p) select * from x where a is not null order by 1",
+			"with x as (select k, a from p) select * from x where a in (1, k, 7) order by 1",
+			"with x as (select k, a + 1 as w from p) select * from x where w in (2, k) order by 1",
+			"with x as (select k, a + 1 as w from p) select * from x where 3 in (w, k) order by 1",
+			"with x as (select k, a from p) select k + a, x.k from x order by 2",
 			"with x as (select k, a > 1 as w from p) select w, w is null from x where w = 1",
 			"with x as (select k, a from p) select count(*), sum(a), min(k) from x",
-			"with x as (select k, a + 1 as w from p) select w, count(*), max(k) from x group by w",
-			"with x as (select k, a + 1 as w from p) select w * 2, count(*) from x group by w having w > 1",
-			"with x as (select k, a as w, a as z from p) select w, z, count(*) from x group by w, z",
-			"with x as (select k, a + 1 as w from p) select distinct w from x",
-			"with x as (select k, 1 as one, 'a' as l from p) select * from x where k > 3",
-			"with x as (select k, exists (select * from c) as e from p) select e, e, k from x",
+			"with x as (select k, a + 1 as w from p) select w, count(*), max(k) from x group by w order by w",
+			"with x as (select k, a + 1 as w from p) select w * 2, count(*) from x group by w having w > 1 order by w",
+			"with x as (select k, a as w, a as z from p) select w, z, count(*) from x group by w, z order by w, z",
+			"with x as (select k, a + 1 as w from p) select distinct w from x order by 1",
+			"with x as (select k, 1 as one, 'a' as l from p) select * from x where k > 3 order by 1",
+			"with x as (select k, exists (select * from c) as e from p) select e, e, k from x order by 3",
 			"with x as (select k, exists (select * from c) as e, exists (select * from e) as f from p) select k, f from x",
 			"with x as (select k, exists (select * from c) as e from p) select exists (select * from e), e from x",
 			"with x as (select k from p where a = (select n from one)) select k from x where k > (select n from one) and exists (select * from c)",
@@ -75,7 +72,7 @@ func TestEngine_body(t *testing.T) {
 			"select x.k, x.* from (select k, a from p) as x where x.a = 1",
 			"select K from (select k from p)",
 			"select k from (select K from p)",
-			"select * from (select K, a + 1, a as \"true\" from p)",
+			"select * from (select K, a + 1, a as \"true\" from p) order by 1, 2, 3",
 			"select \"a + 1\" from (select a + 1 from p)",
 		} {
 			same(d, src)
@@ -85,18 +82,18 @@ func TestEngine_body(t *testing.T) {
 	t.Run("should give the rows of SQLite over a body that is streamed", func(t *testing.T) {
 		d := distinctDuo(t, 0)
 		for _, src := range []string{
-			"with x as (select a, count(*) as n from p group by a) select * from x",
-			"with x as (select a, count(*) as n from p group by a) select * from x where n > 1",
+			"with x as (select a, count(*) as n from p group by a) select * from x order by 1",
+			"with x as (select a, count(*) as n from p group by a) select * from x where n > 1 order by 1",
 			"with x as (select a, count(*) as n from p group by a) select n, a from x where a = 1 order by n desc",
 			"with x as (select a, count(*) as n from p group by a) select n + 1 as m from x order by m desc",
 			"with x as (select a, count(*) as n from p group by a) select a from x order by n desc, a limit 2",
 			"with x as (select a, count(*) as n from p group by a) select n, count(*), sum(a) from x group by n order by n",
 			"with x as (select a, count(*) as n from p group by a) select max(n), avg(a) from x",
-			"with x as (select a, count(*) as n from p group by a) select distinct n from x",
+			"with x as (select a, count(*) as n from p group by a) select distinct n from x order by 1",
 			"with x as (select a, count(*) as n from p group by a) select distinct n, a > 1 as b from x order by n desc, b",
-			"with x as (select distinct a, s from p) select a, count(*) from x group by a having count(*) > 1",
+			"with x as (select distinct a, s from p) select a, count(*) from x group by a having count(*) > 1 order by a",
 			"with x as (select distinct a, s from p) select s from x where a = 2 order by s",
-			"with x as (select k, a from p order by k limit 3) select * from x where a = 1",
+			"with x as (select k, a from p order by k limit 3) select * from x where a = 1 order by 1",
 			"with x as (select k, a from p order by k limit 3) select * from x order by k desc",
 			"with x as (select k, a from p order by a desc, k limit 4) select count(*), min(k), max(a) from x",
 			"with x as (select k, a from p order by k desc limit 3) select k from x order by k limit 1",
@@ -104,31 +101,31 @@ func TestEngine_body(t *testing.T) {
 			"with x as (select max(k) as k from p) select k from x order by k limit 1",
 			"with x as (select 1 as a, 'b' as b) select b, a, a + 1 from x where a = 1",
 			"with x as (select 1 as a) select a from x limit 1",
-			"with x as (select k, 1 as one from p) select one, count(*) from x group by one",
+			"with x as (select k, 1 as one from p) select one, count(*) from x group by one order by one",
 			"with x as (select k, 1 as one from p) select * from x where one = 1 and k = 2",
 			"with x as (select k, a > 1 as w from p) select w + 1 as z from x order by z",
-			"with x as (select k, a from p order by k limit 5), y as (select a, count(*) as n from x where k > 1 group by a) select * from y where n = 1",
-			"with x as (select a, count(*) as n from p group by a), y as (select a + 1 as b, n from x where n > 1) select b, n from y where b > 1 order by b",
+			"with x as (select k, a from p order by k limit 5), y as (select a, count(*) as n from x where k > 1 group by a) select * from y where n = 1 order by 1",
+			"with x as (select a, count(*) as n from p group by a), y as (select a + 1 as b, n from x where n > 1) select b, n from y where b > 1 order by b, 2",
 			"with x as (select p.k, count(c.k) as n from p left join c on c.p = p.k group by p.k) select * from x where n = 0 order by k",
-			"with x as (select p.k, c.v from p left join c on c.p = p.k order by p.k, c.k limit 3) select * from x where v is null",
-			"with x as (select p.k, c.v, q.a from p left join c on c.p = p.k left join p as q on q.k = c.k order by p.k, c.k, q.k limit 4) select * from x where a is null",
+			"with x as (select p.k, c.v from p left join c on c.p = p.k order by p.k, c.k limit 3) select * from x where v is null order by 1, 2",
+			"with x as (select p.k, c.v, q.a from p left join c on c.p = p.k left join p as q on q.k = c.k order by p.k, c.k, q.k limit 4) select * from x where a is null order by 1, 2, 3",
 			"with x as (select p.a, count(c.k) as n, max(q.k) as m from p left join c on c.p = p.k left join p as q on q.k = c.k group by p.a) select n, m from x where a = 1 or n = 0 order by a",
 			"with x as (select distinct c.v, q.a from p join c on c.p = p.k join p as q on q.k = p.k) select count(distinct a), v from x group by v order by v",
-			"with x as (select a, count(*) as n from p group by a) select * from x where n > (select n from one) and exists (select * from c)",
-			"with x as (select a, sum(r order by k) as r, min(s) as s, max(b) as b from p group by a) select * from x where s = 'x'",
+			"with x as (select a, count(*) as n from p group by a) select * from x where n > (select n from one) and exists (select * from c) order by 1",
+			"with x as (select a, sum(r order by k) as r, min(s) as s, max(b) as b from p group by a) select * from x where s = 'x' order by 1",
 			"with x as (select a, sum(r order by k) as r, min(s) as s, max(b) as b from p group by a) select r, lower(s), hex(b), a from x order by r desc, a",
 			"with x as (select k from p order by k limit 0) select count(*), max(k) from x",
 			"with x as (select k from p order by k limit 0) select * from x",
-			"with x as (select a, count(*) as n from p group by a) select * from x where 1 = 2",
+			"with x as (select a, count(*) as n from p group by a) select * from x where 1 = 2 order by 1",
 			"with x as (select a, count(*) as n from p group by a) select a from x order by a limit 0",
 			"with x(k, n) as (select a, count(*) from p group by a) select n, k from x order by k desc limit 2",
-			"with x as (select a as g, count(*) from p group by a) select \"count(*)\", g from x",
-			"with x as (select k as a, 1 as a from p), y as (select \"a:1\" as v from x) select v + 1 from y",
-			"with x as (select k as a, a > 1 as a from p), y as (select \"a:1\" as v from x) select v + 1 from y",
+			"with x as (select a as g, count(*) from p group by a) select \"count(*)\", g from x order by 2",
+			"with x as (select k as a, 1 as a from p), y as (select \"a:1\" as v from x) select v + 1 from y order by 1",
+			"with x as (select k as a, a > 1 as a from p), y as (select \"a:1\" as v from x) select v + 1 from y order by 1",
 			"select \":2\" from (select 1 as \":1\", 2 as \":1\", 3 as \":2\")",
 			"select * from (select 1 as \":\", 2 as \":\", 3 as \"::1\", 4 as \"1\", 5 as \"1\")",
 			"with x as (select count(*) as c, max(k) as d, min(null) as m from p) select m, c from x where m = 1",
-			"with x as (select a, count(*) as c, max(k) as d, min(null) as m from p group by a) select c, m + 1 as z from x where d > 1",
+			"with x as (select a, count(*) as c, max(k) as d, min(null) as m from p group by a) select c, m + 1 as z from x where d > 1 order by 1, 2",
 			"select distinct 1 from (select k from p order by k limit 2) as x limit 1",
 		} {
 			same(d, src)
@@ -144,13 +141,13 @@ func TestEngine_bodyLike(t *testing.T) {
 		"insert into m values (1, 'px', 'x', 1, '!'), (2, 'Q_', 'x', 2, null), (3, null, 'x', 1, '!'), (1, 'r%', 'y', null, '%'), (2, 'xy', 'y', 5, 'x')",
 		"insert into s values (1, 'x', 1), (2, 'X%', 2), (3, 'y', 2), (4, null, 9)")
 	for _, src := range []string{
-		"select a, v from (select a, v from m) where v like 'P%' order by a",
-		"select a, v from (select a, v from m) where v not like 'p%'",
-		"with c(k, t) as (select a, lower(v) from m) select k from c where t like 'q%'",
-		"with c as (select v, b as p from m) select v from c where v like p || '%'",
-		"with c as (select v, e, b from m where b = 'y') select v from c where v like '%x' escape e or b like 'y'",
-		"with c as (select v from m where v like '_!%' escape '!') select v from c",
-		"with c as (select a, v like '%x%' as t from m) select * from c",
+		"select a, v from (select a, v from m) where v like 'P%' order by a, 2",
+		"select a, v from (select a, v from m) where v not like 'p%' order by 1, 2",
+		"with c(k, t) as (select a, lower(v) from m) select k from c where t like 'q%' order by 1",
+		"with c as (select v, b as p from m) select v from c where v like p || '%' order by 1",
+		"with c as (select v, e, b from m where b = 'y') select v from c where v like '%x' escape e or b like 'y' order by 1",
+		"with c as (select v from m where v like '_!%' escape '!') select v from c order by 1",
+		"with c as (select a, v like '%x%' as t from m) select * from c order by 1, 2",
 		"with c as (select a, v like '%x%' as t from m) select a from c where t = 1",
 		"with c as (select a, v not like '%x%' as t from m) select a from c where t is null",
 		"with c as (select a, v like '%x%' as t from m) select a from c where t like '1'",
@@ -162,11 +159,11 @@ func TestEngine_bodyLike(t *testing.T) {
 		"with c as (select a, v, b from m) select b as q, count(*) from c where v like '%' and b in (select m from s where m not like '_%\\%' escape '\\') group by q having max(v) like '%y' order by 1",
 	} {
 		t.Run("should give the rows of SQLite for "+src, func(t *testing.T) {
-			d.draws(strings.LastIndex(src, "order by") > strings.LastIndex(src, ")"), src)
+			d.paths(src)
 		})
 	}
 	t.Run("should give the errors of LIKE as SQLite does through a merged body", func(t *testing.T) {
-		const q = "with c as (select v, b from m) select v from c where v like b escape 'ab'"
+		const q = "with c as (select v, b from m) select v from c where v like b escape 'ab' order by 1"
 		want := d.o.runAsWritten(t, q)
 		got := d.i.query(q)
 		is.True(t, want.err != "")
@@ -180,44 +177,44 @@ func TestEngine_bodyForms(t *testing.T) {
 		merged bool
 	}{
 		// An OR stays one condition beside those of the select.
-		{"select k from (select k, a from p where a = 1 or k = 4) as x where k > 1", true},
-		{"select k from (select k, a from p where k > 2) as x where a = 2 or k = 6", true},
-		{"select k from (select k, a from p where a = 1 or k = 4) as x where k = 1 or k = 4 or k = 5", true},
-		{"select k from (select k, a from p where k > 1 and (a = 2 or s = 'x')) as x where (k = 2 or a = 2) and k < 7", true},
-		{"select k from (select k, a + 1 as w from p) as x where w = 2 or w is null and k = 5", true},
-		{"select k from (select k from p where k in (1, 2) or exists (select * from c where k = 99)) as x where k = 2 or k = (select max(n) from one)", true},
-		{"select k from (select k from p where k = (select max(p) from c) or k = 9) as x where k = (select min(n) from one) or exists (select * from c where k = 3)", true},
-		{"select k from (select p.k, c.v from p join c on c.p = p.k and (c.v = 'x' or p.a = 2)) as x where v = 'z' or k = 1", true},
-		{"select k from (select p.k, c.v from p left join c on c.p = p.k and (c.v = 'x' or p.a = 2) where p.a = 1 or c.v = 'z') as x where v is null or k = 4", true},
-		{"select k from (select k from (select k, a from p where a = 1 or a = 2) as x where k = 1 or k = 7) as y where k > 1 or k = 0", true},
+		{"select k from (select k, a from p where a = 1 or k = 4) as x where k > 1 order by 1", true},
+		{"select k from (select k, a from p where k > 2) as x where a = 2 or k = 6 order by 1", true},
+		{"select k from (select k, a from p where a = 1 or k = 4) as x where k = 1 or k = 4 or k = 5 order by 1", true},
+		{"select k from (select k, a from p where k > 1 and (a = 2 or s = 'x')) as x where (k = 2 or a = 2) and k < 7 order by 1", true},
+		{"select k from (select k, a + 1 as w from p) as x where w = 2 or w is null and k = 5 order by 1", true},
+		{"select k from (select k from p where k in (1, 2) or exists (select * from c where k = 99)) as x where k = 2 or k = (select max(n) from one) order by 1", true},
+		{"select k from (select k from p where k = (select max(p) from c) or k = 9) as x where k = (select min(n) from one) or exists (select * from c where k = 3) order by 1", true},
+		{"select k from (select p.k, c.v from p join c on c.p = p.k and (c.v = 'x' or p.a = 2)) as x where v = 'z' or k = 1 order by 1", true},
+		{"select k from (select p.k, c.v from p left join c on c.p = p.k and (c.v = 'x' or p.a = 2) where p.a = 1 or c.v = 'z') as x where v is null or k = 4 order by 1", true},
+		{"select k from (select k from (select k, a from p where a = 1 or a = 2) as x where k = 1 or k = 7) as y where k > 1 or k = 0 order by 1", true},
 		{"select count(*), sum(k) from (select k, a from p where a = 1 or k = 4) as x where k = 1 or k = 4", true},
-		{"select distinct a from (select k, a from p where a = 1 or k = 4) as x where k = 1 or k = 4", true},
-		{"select k from (select k, a > 1 as w from p) as x where w = 1 or k = 1", false},
-		{"select k from (select k, 1 as one from p) as x where k = 2 or one = 2", false},
-		{"select k from (select k, a from p where a = 1 or k = 4 order by k limit 3) as x where k = 1 or a = 2", false},
-		{"select a from (select a, count(*) as n from p where k > 1 or s = 'x' group by a) as x where n = 1 or a = 1", false},
-		{"select a, n from (select a, count(*) as n from p group by a having count(*) > 1 or a = 2) as x where n = 3 or a is null", false},
+		{"select distinct a from (select k, a from p where a = 1 or k = 4) as x where k = 1 or k = 4 order by 1", true},
+		{"select k from (select k, a > 1 as w from p) as x where w = 1 or k = 1 order by 1", false},
+		{"select k from (select k, 1 as one from p) as x where k = 2 or one = 2 order by 1", false},
+		{"select k from (select k, a from p where a = 1 or k = 4 order by k limit 3) as x where k = 1 or a = 2 order by 1", false},
+		{"select a from (select a, count(*) as n from p where k > 1 or s = 'x' group by a) as x where n = 1 or a = 1 order by 1", false},
+		{"select a, n from (select a, count(*) as n from p group by a having count(*) > 1 or a = 2) as x where n = 3 or a is null order by 1", false},
 
 		// A CASE is an expression as any other.
-		{"select k, w from (select k, coalesce(a, 0) as w from p) as x where w = 0", true},
-		{"select k, w from (select k, case when a = 1 and k > 1 then 'one' when k = 4 then 'one' else s end as w from p) as x where w = 'one'", true},
-		{"select k, case when w = 2 then 'two' when w is null then 'none' end from (select k, a as w from p) as x", true},
+		{"select k, w from (select k, coalesce(a, 0) as w from p) as x where w = 0 order by 1", true},
+		{"select k, w from (select k, case when a = 1 and k > 1 then 'one' when k = 4 then 'one' else s end as w from p) as x where w = 'one' order by 1", true},
+		{"select k, case when w = 2 then 'two' when w is null then 'none' end from (select k, a as w from p) as x order by 1", true},
 		{"select k, coalesce(w, k) + 1 as z from (select k, nullif(a, 1) as w from p) as x order by z, k", true},
-		{"select w, count(*) from (select case a when 1 then 'x' else 'y' end as w from p) as x group by w", true},
-		{"select distinct w from (select iif(a = 1, k, null) as w from p) as x", true},
+		{"select w, count(*) from (select case a when 1 then 'x' else 'y' end as w from p) as x group by w order by w", true},
+		{"select distinct w from (select iif(a = 1, k, null) as w from p) as x order by 1", true},
 		{"select sum(w order by w) from (select coalesce(r, 0.5) as w from p) as x", true},
-		{"select k from (select k, a > 1 as w from p) as x where case when w = 1 then 1 else 0 end = 1", false},
-		{"select case when w = 1 then k else 0 end from (select k, a > 1 as w from p) as x", false},
-		{"select k from (select k, coalesce(null, 1) as w from p) as x where w = 1", false},
-		{"select k, coalesce(n, 0) from (select a as k, sum(a) as n from p group by a) as x", false},
-		{"select w, k from (select k, coalesce(a, 0) as w from p order by k limit 4) as x where w = 0 or w = 1", false},
+		{"select k from (select k, a > 1 as w from p) as x where case when w = 1 then 1 else 0 end = 1 order by 1", false},
+		{"select case when w = 1 then k else 0 end from (select k, a > 1 as w from p) as x order by 1", false},
+		{"select k from (select k, coalesce(null, 1) as w from p) as x where w = 1 order by 1", false},
+		{"select k, coalesce(n, 0) from (select a as k, sum(a) as n from p group by a) as x order by 1", false},
+		{"select w, k from (select k, coalesce(a, 0) as w from p order by k limit 4) as x where w = 0 or w = 1 order by 2", false},
 
 		{"select count(distinct a) from (select a, k from p where k > 1) as x", true},
-		{"select a, count(distinct w) from (select a, lower(s) as w from p) as x group by a", true},
+		{"select a, count(distinct w) from (select a, lower(s) as w from p) as x group by a order by a", true},
 		{"select count(distinct w) from (select a > 1 as w from p) as x", true},
 		{"select count(distinct one) from (select 1 as one, k from p) as x", false},
 		{"select n from (select count(distinct a) as n from p) as x where n = 2", false},
-		{"select a, n from (select a, count(distinct s) as n from p group by a) as x where n = 1 or n = 0", false},
+		{"select a, n from (select a, count(distinct s) as n from p group by a) as x where n = 1 or n = 0 order by 1", false},
 		{"select count(distinct n) from (select a, count(distinct s) as n from p group by a) as x", false},
 		{"select count(distinct a) from (select a, k from p order by k limit 4) as x", false},
 	} {
@@ -252,18 +249,21 @@ func TestEngine_bodySeveralTypes(t *testing.T) {
 				"select k from BODY where n is null order by k", "select k from BODY where n is not null and m is not null order by k", "select k from BODY where n is null or k = 1 order by k",
 				"select k, coalesce(n, 'none'), case when k > 2 then m else n end from BODY order by k",
 				"select sum(n order by BY), avg(n order by BY desc), count(n), count(m) from BODY", "select i, count(n), sum(n order by BY) from BODY group by i order by i",
-				"with y as (select k, n, m from BODY) select n, m from y order by k",
+				"with y as (select k, n, m from BODY) select n, m from y order by KEY",
 			} {
 				// The rows of a join are those of two keys.
 				key := "k"
 				if strings.Contains(body.src, " as y") {
 					key = "k + 0, j, k"
 				}
+				src = strings.ReplaceAll(src, "order by KEY", map[bool]string{true: "order by random()", false: "order by k"}[key != "k"])
 				src = strings.ReplaceAll(strings.ReplaceAll(src, "BODY", body.src), "BY desc", key+" desc")
 				src = strings.ReplaceAll(src, " by BY", " by "+key)
 				r := d.run(src)
 				r.ok()
-				is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
+				if !strings.HasSuffix(src, "random()") {
+					is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
+				}
 			}
 		})
 		t.Run("should refuse to compare or order the values over a body that is "+body.name, func(t *testing.T) {
@@ -287,7 +287,7 @@ func TestEngine_bodySeveralTypes(t *testing.T) {
 				{"select m + 1 from BODY", "column of values of several types in arithmetic"},
 				{"select case when m = 'x' then 1 end from BODY", "values of several types compared with text"},
 			} {
-				src := strings.ReplaceAll(tc.src, "BODY", body.src)
+				src := anyOrder(strings.ReplaceAll(tc.src, "BODY", body.src))
 				got := d.i.query(src)
 				message, _, _ := strings.Cut(got.message, " (at offset")
 				is.Equal(t, "s4ql: not supported: "+tc.message, message, src)
@@ -333,8 +333,8 @@ func TestEngine_bodyErrors(t *testing.T) {
 
 	t.Run("should give no error for the names of a CTE that nothing reads", func(t *testing.T) {
 		for _, src := range []string{
-			"with x as (select k from p), y as (select z from nope) select k from x",
-			"with p2 as (select z from nope) select k from p",
+			"with x as (select k from p), y as (select z from nope) select k from x order by 1",
+			"with p2 as (select z from nope) select k from p order by k",
 			"with x as (select k from nope) select 1",
 		} {
 			d.run(src).ok()
@@ -342,7 +342,7 @@ func TestEngine_bodyErrors(t *testing.T) {
 	})
 
 	t.Run("should count the arguments of a CTE that nothing reads", func(t *testing.T) {
-		const src = "with x as (select k from p where a = ?), y as (select k from p where k = ?) select k from y where k < ?"
+		const src = "with x as (select k from p where a = ?), y as (select k from p where k = ?) select k from y where k < ? order by 1"
 		d.run(src, 7, 2, 9).ok()
 		_, err := d.i.c.Query(t.Context(), src)
 		is.Error(t, engine.ErrArguments, err)
@@ -371,13 +371,13 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 	}
 	const tooBig = "18/18: string or blob too big"
 	for _, tc := range []struct{ name, src, err string }{
-		{"should compute an expression of a merged body only where the select names it", "select k from (select k, s || s || s as w from t) as x", ""},
-		{"should compute an expression of a merged body that the select names", "select k, w from (select k, s || s || s as w from t) as x", tooBig},
-		{"should test the conditions of a merged body before those of the select", "select k from (select k, s from t where a = 1) as x where s || s || s <> ''", ""},
-		{"should compute every column of a streamed body", "select n from (select a, count(*) as n, max(s || s || s) as w from t group by a) as x", tooBig},
+		{"should compute an expression of a merged body only where the select names it", "select k from (select k, s || s || s as w from t) as x order by 1", ""},
+		{"should compute an expression of a merged body that the select names", "select k, w from (select k, s || s || s as w from t) as x order by 1", tooBig},
+		{"should test the conditions of a merged body before those of the select", "select k from (select k, s from t where a = 1) as x where s || s || s <> '' order by 1", ""},
+		{"should compute every column of a streamed body", "select n from (select a, count(*) as n, max(s || s || s) as w from t group by a) as x order by 1", tooBig},
 		{"should not run a body for LIMIT 0", "select w from (select k, s || s || s as w from t order by k limit 3) as x order by k limit 0", ""},
-		{"should not run a body behind a false constant", "select w from (select k, s || s || s as w from t order by k limit 3) as x where 1 = 2", ""},
-		{"should run a body behind a false condition with a subquery", "select w from (select k, s || s || s as w from t order by k limit 3) as x where (select count(*) from t) = 9", tooBig},
+		{"should not run a body behind a false constant", "select w from (select k, s || s || s as w from t order by k limit 3) as x where 1 = 2 order by 1", ""},
+		{"should run a body behind a false condition with a subquery", "select w from (select k, s || s || s as w from t order by k limit 3) as x where (select count(*) from t) = 9 order by 1", tooBig},
 		{"should run a body behind a subquery that is not NULL", "select count(w) from (select k, s || s || s as w from t order by k limit 3) as x where (select max(k) from t where k = 9) is not null", tooBig},
 		{"should run a body behind an EXISTS that finds nothing, under GROUP BY", "select n, count(*) from (select count(*) as n, max(s || s || s) as w from t) as x where exists (select * from t where a = 9) group by n", tooBig},
 		{"should run a body behind an EXISTS that finds nothing, under DISTINCT", "select distinct n from (select count(*) as n, max(s || s || s) as w from t) as x where exists (select * from t where a = 9)", tooBig},
@@ -386,13 +386,13 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { setup(t).run(tc.src).is(tc.err) })
 	}
 
-	t.Run("should give the rows before the row of a streamed body that fails", func(t *testing.T) {
+	t.Run("should give the error of a row of a streamed body", func(t *testing.T) {
 		d := setup(t)
-		got := d.i.query("select k, w from (select k, 10 / (k - 2) as w from t order by k limit 3) as x")
+		got := d.i.query("select k, w from (select k, 10 / (k - 2) as w from t order by k limit 3) as x order by 1")
 		is.Equal(t, "evaluation error", got.err)
-		is.EqualSlice(t, []string{"1,-10"}, got.before)
+		is.Equal(t, 0, len(got.before))
 		// Its error is before that of the select around it for the same row.
-		got = d.i.query("select 1 / (k - 2) from (select k, k / (k - 2) as w from t order by k limit 3) as x")
+		got = d.i.query("select 1 / (k - 2) from (select k, k / (k - 2) as w from t order by k limit 3) as x order by k")
 		is.True(t, strings.Contains(got.message, "(at offset 35)"), got.message)
 	})
 
@@ -406,7 +406,7 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 
 	t.Run("should run a body behind an EXISTS that finds nothing, also where SQLite reads the table of the EXISTS first", func(t *testing.T) {
 		d := setup(t)
-		const src = "select w from (select k, s || s || s as w from t order by k limit 3) as x where exists (select * from t where k = 9)"
+		const src = "select w from (select k, s || s || s as w from t order by k limit 3) as x where exists (select * from t where k = 9) order by 1"
 		is.Equal(t, tooBig, d.i.query(src).err)
 		is.Equal(t, "", d.o.run(t, src).err)
 	})
@@ -418,7 +418,7 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 		is.Equal(t, "", d.o.run(t, fmt.Sprintf(src, "")).err)
 		d.run(fmt.Sprintf(src, " where a = 1")).ok()
 		// SQLite computes a column that nothing names here, too.
-		d.run("select k from (select k, s || s || s as w, row_number() over (order by k) as rn from t) as x where rn = 1").is(tooBig)
+		d.run("select k from (select k, s || s || s as w, row_number() over (order by k) as rn from t) as x where rn = 1 order by 1").is(tooBig)
 	})
 
 	t.Run("should give the row of a DISTINCT of values alone with the first row of a streamed body", func(t *testing.T) {
@@ -434,7 +434,7 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 
 	t.Run("should compute the subqueries of a merged join in the order of the text", func(t *testing.T) {
 		for _, join := range []string{"join", "left join"} {
-			got := setup(t).i.query("select * from (select p.k from t as p " + join + " t as q on q.k = p.k and q.k = (select k from t) where p.k = (select sum(9223372036854775807) from t)) as x")
+			got := setup(t).i.query("select * from (select p.k from t as p " + join + " t as q on q.k = p.k and q.k = (select k from t) where p.k = (select sum(9223372036854775807) from t)) as x order by 1")
 			is.True(t, strings.Contains(got.message, "more than one row"), got.message)
 		}
 	})
@@ -450,94 +450,53 @@ func TestEngine_bodyEvaluation(t *testing.T) {
 
 	t.Run("should give the first error of a merged body in the order of the merged select", func(t *testing.T) {
 		d := setup(t)
-		got := d.i.query("select k from (select k, a from t where 1 / (k - 1) > 5) as x where 1 / (a - 1) > 5")
+		got := d.i.query("select k from (select k, a from t where 1 / (k - 1) > 5) as x where 1 / (a - 1) > 5 order by 1")
 		is.True(t, strings.Contains(got.message, "(at offset 40)"), got.message)
 	})
 }
 
 func TestEngine_bodyOrder(t *testing.T) {
-	// unordered runs src in the drawn directions of the seed.
-	unordered := func(t *testing.T, i *instance, seed uint64, src string) []string {
-		t.Helper()
-		i.e.SetSeed(seed)
-		got := i.query(src)
-		is.Equal(t, "", got.err, src+": "+got.message)
-		return got.rows
-	}
 	d := distinctDuo(t, 0)
 
 	t.Run("should give the rows of a merged body in the order of the merged select", func(t *testing.T) {
-		for _, tc := range []struct{ src, merged string }{
-			{"select * from (select k, a from p) as x", "select k, a from p"},
-			{"with x as (select k, a from p where a = 1) select k from x where k > 1", "select k from p where a = 1 and k > 1"},
-			{"with x as (select k, a + 1 as w from p) select w, k from x order by w", "select a + 1 as w, k from p order by w"},
-			{"with x as (select k, a + 1 as w from p) select k from x order by w desc", "select k, a + 1 as w from p order by w desc"},
-			{"with x as (select a, b from p) select distinct b, a from x order by a", "select distinct b, a from p order by a"},
-			{"with x as (select a, s from p) select s, count(*) from x group by s", "select s, count(*) from p group by s"},
-			{"with x as (select p.k, c.v from p join c on c.p = p.k) select * from x", "select p.k, c.v from p join c on c.p = p.k"},
-			{"with x as (select p.k, c.k as c, q.k as q from p join c on c.p = p.k left join p as q on q.a = p.a) select * from x where q > 1", "select p.k, c.k, q.k from p join c on c.p = p.k left join p as q on q.a = p.a where q.k > 1"},
+		for _, src := range []string{
+			"select * from (select k, a from p) as x order by 1",
+			"with x as (select k, a from p where a = 1) select k from x where k > 1 order by k",
+			"with x as (select k, a + 1 as w from p) select w, k from x order by w, k desc",
+			"with x as (select k, a + 1 as w from p) select k from x order by w desc, k",
+			"with x as (select a, b from p) select distinct b, a from x order by a, b",
+			"with x as (select a, s from p) select s, count(*) from x group by s order by s",
+			"with x as (select p.k, c.v, c.k as c from p join c on c.p = p.k) select * from x order by c desc",
+			"with x as (select p.k, c.k as c, q.k as q from p join c on c.p = p.k left join p as q on q.a = p.a) select * from x where q > 1 order by k, c, q",
+			// A streamed body has an order of its own, which the ORDER BY around it replaces.
+			"select * from (select k, a from p order by k desc limit 4) as x order by k",
+			"select * from (select a, count(*) as n from p group by a) as x order by a desc",
+			"select * from (select distinct a, s from p) as x order by s, a",
+			"select k, a from (select k, a from p where a is not null order by k desc limit 9) as x order by a desc, 1",
 		} {
-			seen := map[string]bool{}
-			for seed := range uint64(12) {
-				rows := unordered(t, d.i, seed, tc.src)
-				want := unordered(t, d.i, seed, tc.merged)
-				if strings.Contains(tc.src, "order by w desc") {
-					for i, r := range want {
-						want[i], _, _ = strings.Cut(r, ",")
-					}
-				}
-				is.EqualSlice(t, want, rows, tc.src)
-				seen[fmt.Sprint(rows)] = true
-			}
-			is.True(t, len(seen) > 1, "both directions are drawn: "+tc.src)
-		}
-	})
-
-	t.Run("should give the rows of a streamed body in its own order", func(t *testing.T) {
-		for _, tc := range []struct {
-			body  string
-			turns bool
-		}{
-			{"select k, a from p order by k desc limit 4", false},
-			{"select a, count(*) as n from p group by a", true},
-			{"select distinct a, s from p", true},
-		} {
-			seen := map[string]bool{}
-			for seed := range uint64(12) {
-				alone := unordered(t, d.i, seed, tc.body)
-				is.EqualSlice(t, alone, unordered(t, d.i, seed, "select * from ("+tc.body+") as x"), tc.body)
-				seen[fmt.Sprint(alone)] = true
-			}
-			is.Equal(t, tc.turns, len(seen) > 1, tc.body)
-		}
-	})
-
-	t.Run("should keep rows that tie in the order of a streamed body", func(t *testing.T) {
-		for seed := range uint64(4) {
-			is.EqualSlice(t, []string{"7,2", "4,2", "6,1", "2,1", "1,1"},
-				unordered(t, d.i, seed, "select k, a from (select k, a from p where a is not null order by k desc limit 9) as x order by a desc"))
+			d.paths(src)
 		}
 	})
 
 	t.Run("should push no condition into a body that is streamed", func(t *testing.T) {
 		for _, tc := range []struct{ src, want string }{
-			{"select k from (select k, a from p order by k limit 3) as x where a = 2", "[]"},
-			{"select a, n from (select a, count(*) as n from p group by a) as x where n = 3", "[1,3]"},
-			{"select a from (select a, count(*) as n, min(k) as k from p group by a having count(*) > 2) as x where k > 1", "[]"},
-			{"select k from (select k, a from p where a = 1 order by k limit 2) as x where k > 1", "[2]"},
+			{"select k from (select k, a from p order by k limit 3) as x where a = 2 order by 1", "[]"},
+			{"select a, n from (select a, count(*) as n from p group by a) as x where n = 3 order by 1", "[1,3]"},
+			{"select a from (select a, count(*) as n, min(k) as k from p group by a having count(*) > 2) as x where k > 1 order by 1", "[]"},
+			{"select k from (select k, a from p where a = 1 order by k limit 2) as x where k > 1 order by 1", "[2]"},
 		} {
-			is.Equal(t, tc.want, fmt.Sprint(unordered(t, d.i, 1, tc.src)), tc.src)
+			is.Equal(t, tc.want, fmt.Sprint(d.i.query(tc.src).rows), tc.src)
 			d.run(tc.src).ok()
 		}
 	})
 
 	t.Run("should read a CTE by the names of its list and not by those of its select", func(t *testing.T) {
-		is.EqualSlice(t, []string{"1,7", "1,6"}, unordered(t, d.i, 1, "with x(a, k) as (select k, a from p) select k - k + 1 as one, a from x where a > 5 and k > 0 order by a desc"))
+		is.EqualSlice(t, []string{"1,7", "1,6"}, d.i.query("with x(a, k) as (select k, a from p) select k - k + 1 as one, a from x where a > 5 and k > 0 order by a desc").rows)
 	})
 
 	t.Run("should shadow a table with a CTE, also for a later CTE", func(t *testing.T) {
-		is.EqualSlice(t, []string{"10"}, unordered(t, d.i, 1, "with c as (select k * 10 as k from p where k = 1), y as (select k from c) select k from y"))
-		d.run("with c as (select k * 10 as k from p where k = 1), y as (select k from c) select k from y").ok()
+		is.EqualSlice(t, []string{"10"}, d.i.query("with c as (select k * 10 as k from p where k = 1), y as (select k from c) select k from y order by 1").rows)
+		d.run("with c as (select k * 10 as k from p where k = 1), y as (select k from c) select k from y order by 1").ok()
 	})
 }
 
@@ -558,35 +517,34 @@ func TestEngine_bodyAccess(t *testing.T) {
 	}{
 		{"should find a row of a merged body by the key", "with x as (select k, b from t where b = 1) select * from x where k = 2",
 			map[string]string{"statement.bodies": "merged", "statement.access": "primary_key", "statement.rows_read": "1", "statement.rows": "1", "statement.bodies.rows": ""}},
-		{"should find rows of a merged body by an index", "select k from (select k, a as g from t) as x where g = 2",
+		{"should find rows of a merged body by an index", "select k from (select k, a as g from t) as x where g = 2 order by 1",
 			map[string]string{"statement.bodies": "merged", "statement.table": "t", "statement.access": "index", "statement.index": "ta", "statement.rows_read": "2"}},
-		{"should find rows through two merged bodies", "with x as (select k, a from t), y as (select k as i, a as g from x where k > 1) select i from y where g = 1",
+		{"should find rows through two merged bodies", "with x as (select k, a from t), y as (select k as i, a as g from x where k > 1) select i from y where g = 1 order by 1",
 			map[string]string{"statement.bodies": "merged,merged", "statement.table": "t", "statement.access": "index", "statement.rows_read": "1", "statement.rows": "1"}},
 		{"should read a streamed body whole before the condition", "select a from (select a, count(*) as n from t group by a) as x where a = 2",
-			map[string]string{"statement.bodies": "streamed", "statement.table": "t", "statement.access": "index", "statement.index": "ta", "statement.rows_read": "4", "statement.bodies.rows": "2", "statement.rows": "1", "statement.direction": ""}},
-		{"should stop a streamed body at LIMIT", "select k from (select k, b from t order by k limit 3) as x where b = 1",
-			map[string]string{"statement.bodies": "streamed", "statement.access": "full_scan", "statement.rows_read": "3", "statement.bodies.rows": "3", "statement.rows": "3", "statement.bodies.direction": ""}},
+			map[string]string{"statement.bodies": "streamed", "statement.table": "t", "statement.access": "index", "statement.index": "ta", "statement.rows_read": "4", "statement.bodies.rows": "2", "statement.rows": "1"}},
+		{"should stop a streamed body at LIMIT", "select k from (select k, b from t order by k limit 3) as x where b = 1 order by 1",
+			map[string]string{"statement.bodies": "streamed", "statement.access": "full_scan", "statement.rows_read": "3", "statement.bodies.rows": "3", "statement.rows": "3"}},
 		{"should not start a body for LIMIT 0", "select k from (select k, b from t order by k limit 3) as x order by k limit 0",
 			map[string]string{"statement.bodies": "streamed", "statement.table": "t", "statement.access": "none", "statement.rows_read": "0", "statement.bodies.rows": "0"}},
 		{"should read a body for one that is merged into the next", "with x as (select k, a from t order by k limit 3), y as (select k, a from x where a = 1) select count(*) from y",
 			map[string]string{"statement.bodies": "streamed,merged", "statement.access": "full_scan", "statement.rows_read": "3", "statement.bodies.rows": "3", "statement.rows": "1"}},
-		{"should count the rows of every streamed body", "with x as (select k, a from t order by k limit 3), y as (select a, count(*) as n from x group by a) select a from y where n > 1",
+		{"should count the rows of every streamed body", "with x as (select k, a from t order by k limit 3), y as (select a, count(*) as n from x group by a) select a from y where n > 1 order by 1",
 			map[string]string{"statement.bodies": "streamed,streamed", "statement.rows_read": "3", "statement.bodies.rows": "5", "statement.rows": "1"}},
-		{"should say how the join of a streamed body looks up", "select n from (select t.a, count(*) as n from t join u on u.t = t.k group by t.a) as x",
+		{"should say how the join of a streamed body looks up", "select n from (select t.a, count(*) as n from t join u on u.t = t.k group by t.a) as x order by 1",
 			map[string]string{"statement.bodies": "streamed", "statement.table": "t", "statement.join.table": "u", "statement.join.index": "ut", "statement.join.lookups": "4", "statement.bodies.rows": "1"}},
-		{"should find a row of a merged join of three tables by the key", "select v from (select t.k, u.k as uk, v.b as v from t join u on u.t = t.k left join t as v on v.k = u.k) as x where k = 1",
+		{"should find a row of a merged join of three tables by the key", "select v from (select t.k, u.k as uk, v.b as v from t join u on u.t = t.k left join t as v on v.k = u.k) as x where k = 1 order by 1",
 			map[string]string{"statement.bodies": "merged", "statement.table": "t", "statement.access": "primary_key", "statement.join.kind": "inner,left", "statement.join.table": "u,t", "statement.join.table_lookups": "1,2", "statement.rows": "2"}},
-		{"should not take the condition around a streamed join of three tables into it", "select v from (select t.k, v.b as v from t join u on u.t = t.k left join t as v on v.k = u.k order by t.k, u.k, v.k limit 9) as x where k = 2",
+		{"should not take the condition around a streamed join of three tables into it", "select v from (select t.k, v.b as v from t join u on u.t = t.k left join t as v on v.k = u.k order by t.k, u.k, v.k limit 9) as x where k = 2 order by 1",
 			map[string]string{"statement.bodies": "streamed", "statement.access": "full_scan", "statement.join.table_lookups": "4,2", "statement.bodies.rows": "2", "statement.rows": "0"}},
-		{"should count the subqueries of every body", "select k from (select k from t where k > (select min(k) from u) order by k limit 2) as x where exists (select * from u where k = 3)",
+		{"should count the subqueries of every body", "select k from (select k from t where k > (select min(k) from u) order by k limit 2) as x where exists (select * from u where k = 3) order by 1",
 			map[string]string{"statement.subqueries": "2", "statement.subqueries.found": "2", "statement.subqueries.access": "full_scan,primary_key"}},
 		{"should have no access over a body without FROM", "select * from (select 1 as a) as x",
 			map[string]string{"statement.bodies": "streamed", "statement.table": "", "statement.access": "", "statement.rows_read": "", "statement.bodies.rows": "1", "statement.rows": "1"}},
-		{"should have nothing of bodies without one", "select k from t",
-			map[string]string{"statement.bodies": "", "statement.bodies.rows": "", "statement.bodies.direction": ""}},
+		{"should have nothing of bodies without one", "select k from t order by k",
+			map[string]string{"statement.bodies": "", "statement.bodies.rows": ""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			i.e.SetSeed(0)
 			got := i.query(tc.q)
 			is.Equal(t, "", got.err, got.message)
 			ev, _ := h.last(t)
@@ -596,99 +554,6 @@ func TestEngine_bodyAccess(t *testing.T) {
 		})
 	}
 
-	t.Run("should say the direction that was drawn for each streamed body", func(t *testing.T) {
-		seen := map[string]bool{}
-		for seed := range uint64(12) {
-			i.e.SetSeed(seed)
-			got := i.query("select * from (select a, count(*) as n from t group by a) as x")
-			ev, _ := h.last(t)
-			direction := "forward"
-			if got.rows[0] == "2,2" {
-				direction = "backward"
-			}
-			is.Equal(t, direction, ev["statement.bodies.direction"])
-			seen[direction] = true
-		}
-		is.Equal(t, 2, len(seen))
-	})
-
-	t.Run("should say no direction where what reads the rows needs them forward", func(t *testing.T) {
-		for _, tc := range []struct{ q, bodies string }{
-			{"select count(*) from (select a, count(*) as n from t group by a) as x", "streamed"},
-			{"select n, count(*) from (select distinct k, a as n from t) as x group by n order by n", "streamed"},
-			{"select k from (select distinct k, a from t) as x order by k limit 2", "streamed"},
-			{"select sum(k) from (select k from (select distinct k, a from t) where k > 1 union select k from u) as x", "streamed,streamed"},
-			{"select sum(k) from (select k from t union all select k from u) as x", "merged"},
-		} {
-			for seed := range uint64(12) {
-				i.e.SetSeed(seed)
-				is.Equal(t, "", i.query(tc.q).err, tc.q)
-				ev, _ := h.last(t)
-				is.Equal(t, tc.bodies, ev["statement.bodies"], tc.q)
-				is.Equal(t, "", ev["statement.direction"], tc.q)
-				is.Equal(t, "", strings.Trim(ev["statement.bodies.direction"], ","), tc.q)
-			}
-		}
-	})
-
-	t.Run("should have an empty direction for each body that is not run", func(t *testing.T) {
-		const q = "with w as (select distinct a from t), x as (select distinct a from w where a > 0), y as (select a, count(*) as n from x where 2 > 3 group by a) select a from y"
-		seen := map[string]bool{}
-		for seed := range uint64(12) {
-			i.e.SetSeed(seed)
-			is.Equal(t, "", i.query(q).err)
-			ev, _ := h.last(t)
-			is.Equal(t, "streamed,streamed,streamed", ev["statement.bodies"])
-			seen[ev["statement.bodies.direction"]] = true
-		}
-		is.True(t, len(seen) == 2 && seen[",,forward"] && seen[",,backward"], fmt.Sprint(seen))
-	})
-}
-
-// TestEngine_bodyDirectionBugs has a statement for each of two planted bugs that show in the direction of a body alone,
-// since the access that the condition of the body leads to reads one row at most, or none, which no draw orders.
-func TestEngine_bodyDirectionBugs(t *testing.T) {
-	setup := []string{
-		"create table items (k int primary key, s text, g int, h int) strict, without rowid", "create index items_g on items (g)",
-		"insert into items values (1, 'b', 2, 1)", "insert into items values (3, 'A', 2, 5)", "insert into items values (4, 'c', 3, 1)",
-	}
-	const drawn = "backward forward"
-	for _, tc := range []struct{ bug, q, without, with string }{
-		// The condition gives one row by its key. Without it the body reads every row.
-		{"bodyConditionDropped", "with owners as (select g, h from items where k = 1), x as (select distinct h from owners) select h from x where h = null", "", drawn},
-		// The name k of the list is on lower(s), which can be NULL. By name it is on the key, which never is.
-		{"bodyListByName", "with x4(n2, n3, k) as (select items.k, g as n2, lower(s) as n3 from items) select n2 from (select distinct x4.n2 from x4 where x4.k is null) as q7", drawn, ""},
-	} {
-		t.Run("should draw a direction for a body with or without the bug "+tc.bug+", and not both", func(t *testing.T) {
-			o := newOracle(t)
-			for _, q := range setup {
-				is.Equal(t, "", o.runAsWritten(t, q).err, q)
-			}
-			want := o.runAsWritten(t, tc.q)
-			is.Equal(t, "", want.err)
-			directions := func(bugs ...string) string {
-				h := &events{}
-				options := engine.Options{Logger: slog.New(h)}
-				for _, bug := range bugs {
-					options.Plant(bug)
-				}
-				i := newInstance(t, options)
-				for _, q := range setup {
-					is.Equal(t, "", i.exec(q).err, q)
-				}
-				seen := map[string]bool{}
-				for seed := range uint64(12) {
-					i.e.SetSeed(seed)
-					is.Equal(t, want.String(), i.query(tc.q).String())
-					ev, _ := h.last(t)
-					seen[ev["statement.bodies.direction"]] = true
-				}
-				return strings.Join(slices.Sorted(maps.Keys(seen)), " ")
-			}
-			is.Equal(t, tc.without, directions())
-			is.Equal(t, tc.with, directions(tc.bug))
-		})
-	}
 }
 
 func TestEngine_bodyTransaction(t *testing.T) {
@@ -697,7 +562,7 @@ func TestEngine_bodyTransaction(t *testing.T) {
 		is.NotError(t, d.i.c.Begin(t.Context()))
 		is.Equal(t, "", d.i.exec("insert into p values (9, 9, null, null, null)").err)
 		for _, src := range []string{
-			"with x as (select k, a from p) select k from x where a = 9",
+			"with x as (select k, a from p) select k from x where a = 9 order by 1",
 			"with x as (select a, max(k) as m from p group by a) select m from x where a = 9",
 			"with x as (select k from p where a = (select max(a) from p) order by k limit 1) select k from x",
 		} {
@@ -706,7 +571,7 @@ func TestEngine_bodyTransaction(t *testing.T) {
 			is.EqualSlice(t, []string{"9"}, got.rows, src)
 		}
 		is.NotError(t, d.i.c.Rollback(t.Context()))
-		is.Equal(t, 0, len(d.i.query("select k from (select k, a from p) as x where a = 9").rows))
+		is.Equal(t, 0, len(d.i.query("select k from (select k, a from p) as x where a = 9 order by 1").rows))
 	})
 }
 
@@ -729,7 +594,7 @@ func TestEngine_bodySpool(t *testing.T) {
 		i := open(t)
 		for _, q := range []string{
 			"select count(*), sum(k) from (select k, s from t order by k limit 299) as x",
-			"select k from (select k, s from t order by k limit 299) as x where k < 3",
+			"select k from (select k, s from t order by k limit 299) as x where k < 3 order by 1",
 			"select a, n from (select a, count(*) as n from t group by a) as x order by n, a",
 		} {
 			_, err := givenRows(t, i, q)
@@ -740,9 +605,9 @@ func TestEngine_bodySpool(t *testing.T) {
 	t.Run("should charge the statement for the spools of the body and of the select", func(t *testing.T) {
 		i := open(t)
 		for _, q := range []string{
-			"select a from (select k + 1 as a, count(*) as n from t group by k + 1) as x where n > 1",
+			"select a from (select k + 1 as a, count(*) as n from t group by k + 1) as x where n > 1 order by 1",
 			"select k from (select k, s from t order by k limit 299) as x order by s, k",
-			"select distinct k + 1 from (select k from t order by k limit 299) as x",
+			"select distinct k + 1 from (select k from t order by k limit 299) as x order by 1",
 		} {
 			_, err := givenRows(t, i, q)
 			is.Error(t, core.ErrSpoolLimit, err, q)
@@ -752,16 +617,38 @@ func TestEngine_bodySpool(t *testing.T) {
 
 // TestEngine_bodyRefusals has the refusals of the engine and of the statement pass.
 func TestEngine_bodyRefusals(t *testing.T) {
+	t.Run("should give SQLite's rows where the rows that tie are equal", func(t *testing.T) {
+		d := distinctDuo(t, 0)
+		for _, src := range []string{
+			"select a from (select a from p) as x order by a limit 2",
+			"select a from (select a, k from p) as x order by a limit 3",
+			"with x(b, c) as (select a, k from p) select b from x order by b limit 3",
+			"select v from (select v from p join c on c.p = p.k) as x order by v limit 2",
+			"select n from (select count(*) as n from p group by a) as x order by n limit 2",
+			"select n from (select count(*) as n, a from p group by a) as x order by n limit 2",
+			"select n from (select count(*) as n from p group by a + 1) as x order by n limit 2",
+			"select a from (select distinct a, s from p) as x order by a limit 4",
+			"select v from (select c.v from p left join c on c.p = p.k join p as q on q.k = p.k) as x order by v limit 2",
+			"select n from (select count(*) as n from p join c on c.p = p.k group by p.k) as x order by n limit 2",
+			"select a from (select a from (select a from p) as y) as x order by a limit 2",
+			"select a as k from (select a from p) as x order by a limit 2",
+			"select v as k from (select c.v from p join c on c.p = p.k) order by v limit 2",
+			"select k from (select a as k from p) as x order by k limit 2",
+			"select n from (select n from (select count(*) as n, a as v from p group by a, k) as y) as x order by n limit 2",
+			"select n from (select count(*) as n from p join c on c.p = p.k group by a) as x order by n limit 2",
+			"select a as \"order\" from (select a from (select k as \"order\", a from p) as y) order by a limit 1",
+			"select n from (select n, a from (select count(*) as n, a from p group by a, s) as y) as x order by n limit 2",
+			"select n from (select a, count(*) as n from p group by a, s) as x order by n limit 2",
+			"select a as k from (select k, a from p) as x order by a limit 2",
+			"select a as k from (select k, a from p) order by a limit 2",
+		} {
+			r := d.run(src)
+			r.ok()
+			is.EqualSlice(t, d.o.run(t, src).rows, r.got.rows, src)
+		}
+	})
 
 	for _, tc := range []struct{ refused, message string }{
-		{"select a from (select a from p) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select a from (select a, k from p) as x order by a limit 3", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"with x(b, c) as (select a, k from p) select b from x order by b limit 3", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select v from (select v from p join c on c.p = p.k) as x order by v limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select n from (select count(*) as n from p group by a) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select n from (select count(*) as n, a from p group by a) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select n from (select count(*) as n from p group by a + 1) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select a from (select distinct a, s from p) as x order by a limit 4", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
 		{"with u as (select a from p union all select a from p), x as (select a, row_number() over (order by a) as rn from u) select a, rn from x order by a limit 1", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
 		{"with u as (select a from p union all select a from p), x as (select row_number() over (order by a) as rn from u) select rn from x limit 1", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
 		{"select k from (select k, a, a, a, a, a, a from p) as x where k = 1", "more than five columns of one name in a CTE or a subquery in FROM"},
@@ -769,28 +656,15 @@ func TestEngine_bodyRefusals(t *testing.T) {
 		{"with recursive x as (select k from p) select k from x", "WITH RECURSIVE"},
 		{"with x as materialized (select k from p) select k from x", "MATERIALIZED"},
 		{"with x(a, b) as (values (1, 'x')) select b, a from x", "VALUES in a CTE or a subquery in FROM"},
-		{"select v from (select c.v from p left join c on c.p = p.k join p as q on q.k = p.k) as x order by v limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
 		{"select v from (select c.v, q.a from p join c on c.p = p.k and q.a = 1 join p as q on q.k = p.k) as x where a = 1", "ON that names q, a table after its join"},
 		{"select sum(a) from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
 		{"select distinct a from (select a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
 		{"select a from (select distinct a from p order by a desc)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
 		{"select a from (select distinct a from p order by k)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
 		{"select k from (select k from p order by a, k) as x", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
-		{"select n from (select count(*) as n from p join c on c.p = p.k group by p.k) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select a from (select a from (select a from p) as y) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select a as k from (select a from p) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select v as k from (select c.v from p join c on c.p = p.k) order by v limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select k from (select a as k from p) as x order by k limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select n from (select n from (select count(*) as n, a as v from p group by a, k) as y) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select n from (select count(*) as n from p join c on c.p = p.k group by a) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select a as \"order\" from (select a from (select k as \"order\", a from p) as y) order by a limit 1", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
 		{"select count(*) from (select distinct a from p order by a)", "ORDER BY without LIMIT in a CTE or a subquery in FROM"},
 		{"select *, k as k from (select k, a from p) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
 		{"select distinct k, a as k from (select k, a from p) order by a limit 2", "LIMIT on SELECT DISTINCT under an ORDER BY that can tie"},
-		{"select n from (select n, a from (select count(*) as n, a from p group by a, s) as y) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select n from (select a, count(*) as n from p group by a, s) as x order by n limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select a as k from (select k, a from p) as x order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
-		{"select a as k from (select k, a from p) order by a limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY"},
 		{"with x as (select k from p order by k) select a from p", "part of a CTE that nothing reads"},
 	} {
 		t.Run(tc.refused, func(t *testing.T) {
@@ -809,7 +683,7 @@ func TestEngine_bodyRefusals(t *testing.T) {
 		is.Equal(t, "not supported", got.err)
 		got = d.i.query("select r from (select k, hex(randomblob(4)) as r from p) as x")
 		is.True(t, strings.Contains(got.message, "randomblob in a CTE or a subquery in FROM"), got.message)
-		got = d.i.query("select hex(randomblob(4)) as r from (select k from p) as x")
+		got = d.i.query("select hex(randomblob(4)) as r from (select k from p) as x order by 1")
 		is.Equal(t, "", got.err)
 		is.Equal(t, 7, len(got.rows))
 	})
@@ -950,7 +824,7 @@ func TestEngine_bodyStreams(t *testing.T) {
 
 	t.Run("should stream a body whose expressions would grow over 1,000 terms when merged", func(t *testing.T) {
 		wide := "k" + strings.Repeat(" + k", 40)
-		src := "select z from (select " + strings.ReplaceAll(wide, "k", "w") + " as z from (select " + wide + " as w from t))"
+		src := "select z from (select " + strings.ReplaceAll(wide, "k", "w") + " as z from (select " + wide + " as w from t)) order by z"
 		s, err := stmt.Check(src)
 		is.NotError(t, err)
 		q := engine.NewPlan(s).(*engine.Query)
@@ -1009,7 +883,7 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	if err != nil {
 		return fail("the model of bodies does not hold the statement: %v", err)
 	}
-	failure, err := m.Judge(o.outcome(t, s, got, event), count)
+	failure, err := m.Judge(o.outcome(t, s, args, got, event), count)
 	switch {
 	case err != nil:
 		return fail("the model of bodies fails: %v", err)
@@ -1340,7 +1214,7 @@ func TestJudgeText_sum(t *testing.T) {
 
 	for _, src := range []string{
 		"select g, s from (select g, sum(x order by x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g) order by g",
-		"select g, sum(x order by x) as s, sum(g) as sg from (select g, x, row_number() over (order by k desc) as n from f) group by g order by 3 desc",
+		"select g, sum(x order by x) as s, sum(g) as sg from (select g, x, row_number() over (order by k desc) as n from f) group by g order by 3 desc, g",
 		"select g, max(x) as m from (select a.g, a.x, row_number() over (order by a.k desc, b.k) as n from f as a join f as b on b.k = a.k) group by g having sum(n) > 0 order by g",
 	} {
 		got := d.i.query(src)
@@ -1378,8 +1252,8 @@ func TestJudgeText_sumOfWindow(t *testing.T) {
 		{"a key of an integer orders the groups by the sum", "select g, sum(x order by x) as s from " + numbered + " group by g order by sum(x order by x) < 0.75 desc, g", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1", "2,real 0.5"}}},
 		{"a key of an integer orders the groups of a join by the sum", "select g, sum(x order by x) as s from " + joined + " group by g order by sum(x order by x) < 0.75 desc, g", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1", "2,real 0.5"}}},
 		{"a real stands beside the sum of a body", "select g, z, s from (select g, max(x) as z, sum(x order by x) as s from " + numbered + " group by g) order by g", [][]string{{"1,real 1e+100,real 1", "2,real 0.5,real 0.5"}, {"1,real 1e+99,real 1", "2,real 0.5,real 0.5"}}},
-		{"the key of an ORDER BY adds to the sum of a body that no path orders", "select g, s + 0.0 as z from (select g, sum(x order by x) as s from " + nested + " group by g) order by z", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1"}, {"2,real 0.5", "3,real 1"}}},
-		{"the key of an ORDER BY is another real than the sum of a body that no path orders", "select g, s from (select g, max(x) as z, sum(x order by x) as s from " + nested + " group by g) order by z desc", [][]string{{"1,real 1", "2,real 0.5"}, {"2,real 0.5", "1,real 1"}}},
+		{"the key of an ORDER BY adds to the sum of a body that no path orders", "select g, s + 0.0 as z from (select g, sum(x order by x) as s from " + nested + " group by g) order by z, g", [][]string{{"2,real 0.5", "1,real 1"}, {"1,real 1"}, {"2,real 0.5", "3,real 1"}}},
+		{"the key of an ORDER BY is another real than the sum of a body that no path orders", "select g, s from (select g, max(x) as z, sum(x order by x) as s from " + nested + " group by g) order by z desc, g", [][]string{{"1,real 1", "2,real 0.5"}, {"2,real 0.5", "1,real 1"}}},
 		{"a real stands beside the sum of a body that no path orders", "with y as (select g, max(x) as z, sum(x order by x) as s from " + nested + " group by g) select g, z + 0.0, s from y order by g", [][]string{{"1,real 1e+100,real 1", "2,real 0.5,real 0.5"}, {"1,real 1e+99,real 1", "2,real 0.5,real 0.5"}}},
 	} {
 		t.Run("should give SQLite's rows, and take no others, where "+test.name, func(t *testing.T) {
@@ -1453,14 +1327,11 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select z * 1.0, z, count(*) over (), max(a), min(b) from q group by z * 1.0, z",
 			"select g, z, max(b) from q group by g, z, b + 0 order by g, z, b + 0",
 		} {
-			src := "with q as (" + body + ") " + list
+			src := d.o.inOrder(t, "with q as ("+body+") "+list)
 			t.Run("should give the zeros of SQLite for "+src, func(t *testing.T) {
 				want := d.o.run(t, src)
 				is.Equal(t, "", want.err)
-				for seed := range uint64(4) {
-					d.i.e.SetSeed(seed)
-					is.Equal(t, want.String(), d.i.queryValues(src, nil).String())
-				}
+				is.Equal(t, want.String(), d.i.query(src).String())
 			})
 		}
 	}
@@ -1492,8 +1363,9 @@ func TestEngine_groupOfBody(t *testing.T) {
 	} {
 		t.Run("should refuse "+src, func(t *testing.T) {
 			d := newDuo(t, 0, setup...)
+			src := anyOrder(src)
 			is.Equal(t, "", d.o.run(t, src).err)
-			got := d.i.queryValues(src, nil)
+			got := d.i.query(src)
 			is.Equal(t, "not supported", got.err)
 			is.Equal(t, 0, len(got.rows))
 			is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
@@ -1503,36 +1375,40 @@ func TestEngine_groupOfBody(t *testing.T) {
 	t.Run("should give a column of a body as the row of the max has it, and a computed one of the first row in its last place, where SQLite does, in an arm too", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		for _, src := range []string{
-			"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z",
-			`select "z:1", max(k) from (select r as z, r * 0.0 as z, r as "z:1", k, 1 as one from t) group by "z:1"`,
-			"select z, max(a) from (select a, z from (select a, r * 0.0 as z, 'x' as one from t) where one = 'x') group by z",
-			"with q (a, z, one) as (select a, r * 0.0, 1 from t) select z, max(a) from q group by z",
-			"select z, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z",
-			"select z, max(k) from (select k, r * 0.0 as z, 1 as one from t) group by 1",
-			"select z, max(k), count(*) over () from (select k, r * 0.0 as z from t) group by z",
-			"select z, z, max(k) from (select k, r * 0.0 as z from t order by k limit 9) as y group by z",
+			"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z order by z",
+			`select "z:1", max(k) from (select r as z, r * 0.0 as z, r as "z:1", k, 1 as one from t) group by "z:1" order by "z:1"`,
+			"select z, max(a) from (select a, z from (select a, r * 0.0 as z, 'x' as one from t) where one = 'x') group by z order by z",
+			"with q (a, z, one) as (select a, r * 0.0, 1 from t) select z, max(a) from q group by z order by z",
+			"select z, max(a) from (select a, z, 1 as one from (select distinct a, k, r * 0.0 as z from t)) where one = 1 group by z order by z",
+			"select z, max(k) from (select k, r * 0.0 as z, 1 as one from t) group by 1 order by 1",
+			"select z, max(k), count(*) over () from (select k, r * 0.0 as z from t) group by z order by z",
+			"select z, z, max(k) from (select k, r * 0.0 as z from t order by k limit 9) as y group by z order by z",
 			"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z having z > -1.0 order by z",
-			"select z, max(k) from (select k, z, 1 as one from (select k, r as z from t union all select k, r * 0.0 from t)) group by z",
-			"select z, max(k) from (select k, cast(cast(r * 0.0 as text) as real) as z, 1 as one from t) group by z",
-			"select z, max(k) from (select k, r * 0.0 as z from t order by k limit 10) group by z union all select 2.0, 3",
-			"select z, max(a) from (select distinct a, k, r * 0.0 as z from t) group by z union select 2.0, 3 order by 1",
-			"select g, max(k) from (select g, k, 1 as one from t) group by g",
-			"select r, max(k) from (select r, k, 1 as one from (select r, k, 'x' as one from t)) group by r",
-			"select r, max(m) from (select r, m, 'x' as one from (select r, max(k) as m, min(k) as n, count(*) as c, sum(a) as s, avg(a) as v from t group by r)) group by r",
-			"select r * 0.0, max(k) from t group by r * 0.0 union all select 5.0, 1",
-			"select z, m from (select r * 0.0 as z, max(k) as m from t group by r * 0.0 union all select 5.0, 1) order by m desc",
+			"select z, max(k) from (select k, z, 1 as one from (select k, r as z from t union all select k, r * 0.0 from t)) group by z order by z",
+			"select z, max(k) from (select k, cast(cast(r * 0.0 as text) as real) as z, 1 as one from t) group by z order by z",
+			"select z, max(k) from (select k, r * 0.0 as z from t order by k limit 10) group by z union select 2.0, 3 order by 1, 2",
+			"select z, max(a) from (select distinct a, k, r * 0.0 as z from t) group by z union select 2.0, 3 order by 1, 2",
+			"select g, max(k) from (select g, k, 1 as one from t) group by g order by g",
+			"select r, max(k) from (select r, k, 1 as one from (select r, k, 'x' as one from t)) group by r order by r",
+			"select r, max(m) from (select r, m, 'x' as one from (select r, max(k) as m, min(k) as n, count(*) as c, sum(a) as s, avg(a) as v from t group by r)) group by r order by r",
+			"select * from (select r * 0.0, max(k) from t group by r * 0.0 union all select 5.0, 1) order by random()",
+			"select z, m from (select r * 0.0 as z, max(k) as m from t group by r * 0.0 union all select 5.0, 1)",
 			"select cast(a as real) as x, max(k) as k from t group by x union select r, k from t",
-			"select abs(r) as x, max(k) from t group by x union select 5.0, 1",
+			"select * from (select abs(r) as x, max(k) from t group by x union all select 5.0, 1) order by random()",
 			"select total, max(latest) from (select total, latest, 'x' as kind from (select g, max(k) as latest, sum(r order by k) as total from t group by g)) group by total",
-			"select -(r * 0.0) as x, max(k) from t group by x union select 5.0, 1",
-			"select r - 1.0 as x, max(k) from t group by x union select 5.0, 1",
-			"select r * 0.0 - 1 as x, max(k) from t group by x union select 5.0, 1",
+			"select * from (select -(r * 0.0) as x, max(k) from t group by x union all select 5.0, 1) order by random()",
+			"select * from (select r - 1.0 as x, max(k) from t group by x union all select 5.0, 1) order by random()",
+			"select * from (select r * 0.0 - 1 as x, max(k) from t group by x union all select 5.0, 1) order by random()",
 			"select x, min(a), max(k), min(b), x from (select k, k as a, k as b, r * 0.0 - 2 as x from t) group by x",
 			"select z, max(k) from (select z, k, 1 as one from (select g, max(k) as k, sum(r * -0.0 order by k) as z from t group by g)) group by z",
-			"select k = null, max(k) from t group by k = null union select 5, 1",
-			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0",
+			"select * from (select k = null, max(k) from t group by k = null union all select 5, 1) order by random()",
+			"select g * 2, max(k) from (select g, k, 1 as one from t) group by g * 2 union all select g + 0, min(k) from t group by g + 0 order by 1, 2",
 		} {
-			is.Equal(t, d.o.run(t, src).String(), d.i.queryValues(src, nil).String())
+			if !strings.HasSuffix(src, "random()") && !strings.HasSuffix(src, "by 1, 2") {
+				src = d.o.inOrder(t, src)
+			}
+			got := d.i.query(src)
+			is.Equal(t, d.o.run(t, src).String(), got.String(), src+got.message)
 		}
 	})
 }
@@ -1686,10 +1562,10 @@ func TestPair_checkBody(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src}))
 		}
 		for _, src := range []string{
-			"select t.k from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
-			"select t.k, x.v from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k",
-			"select t.k from ts as t join (select k, d -> '$.a' as v from j1 order by k limit 5) as x on x.k = t.k",
-			"select k from (select k, d -> '$.a' as v from j1 order by k limit 5) as x",
+			"select t.k from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k order by t.k",
+			"select t.k, x.v from ts as t left join (select k, d -> '$.a' as v from j1) as x on x.k = t.k order by t.k",
+			"select t.k from ts as t join (select k, d -> '$.a' as v from j1 order by k limit 5) as x on x.k = t.k order by t.k",
+			"select k from (select k, d -> '$.a' as v from j1 order by k limit 5) as x order by 1",
 		} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}))
 		}

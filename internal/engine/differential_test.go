@@ -39,6 +39,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
+	"maragu.dev/s4ql/internal/sql/token"
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
@@ -106,24 +107,41 @@ type answer struct {
 	// result is the engine's result of the statement, or the zero value. It is not in the text of the
 	// answer.
 	result engine.Result
+	// open is whether the statement leaves the order of its rows open, as [leavesOpen] says.
+	open bool
 	// before holds the rows that a query of the engine gave before it failed, each as its values, and
 	// is nil for every other answer. It is not in the text of the answer.
 	before []string
 }
 
 // String of the answer, which is what the tests compare between the engine and SQLite: its error, or
-// its columns and its rows as a multiset. SQLite leaves the order of the rows of a select without
-// ORDER BY unspecified, and the engine varies it from one query to the next, so no comparison is by
-// the order of the rows: the text holds the rows in the order of their texts, each in quotes. Two
-// answers have one text only if they have the same rows the same number of times: a row that is
-// wrong changes an element of the sorted list, and a row that is missing, or one too many, also one
-// that is there twice, changes its length or another element. The rows field keeps the order in
-// which the rows came.
+// its columns and its rows in their order, each in quotes. The rows of a statement that leaves their
+// order open come in the order of their texts instead: so two answers of it have one text only if they
+// have the same rows the same number of times.
 func (a answer) String() string {
 	if a.err != "" {
 		return a.err
 	}
-	return fmt.Sprintf("columns %q, rows %q", a.columns, slices.Sorted(slices.Values(a.rows)))
+	rows := a.rows
+	if a.open {
+		rows = slices.Sorted(slices.Values(rows))
+	}
+	return fmt.Sprintf("columns %q, rows %q", a.columns, slices.Concat([]string{}, rows))
+}
+
+// leavesOpen reports whether the statement of src leaves the order of the rows that it gives open: one that writes, with
+// RETURNING, and a select with ORDER BY random().
+func leavesOpen(src string) bool {
+	for _, t := range token.Tokens(src) {
+		switch t.Kind {
+		case token.Space, token.Comment, token.Semi:
+			continue
+		case token.Insert, token.Update, token.Delete, token.Replace:
+			return true
+		}
+		break
+	}
+	return stmttest.OrderedAtRandom(src)
 }
 
 // standing is the time at which the clock of every instance and of every oracle of the tests stands
@@ -278,6 +296,8 @@ type oracle struct {
 	reals bool
 	// asIntegers is set while a model reads a REAL or a BLOB column as one of integers: see [modelRefuses].
 	asIntegers bool
+	// asked is set while a test asks the models about a refusal that s4ql did not give: see [stmttest.JoinOutcome.Asked].
+	asked bool
 	// y counts the excuses of [judgeText], and is nil where nothing counts them.
 	y tally
 	// unknown is what [oracle.disagrees] says of the last answer that a model judged.
@@ -528,7 +548,7 @@ func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 			return sqliteAnswer(t, err)
 		}
 	}
-	a.columns = strings.Join(columns, ", ")
+	a.columns, a.open = strings.Join(columns, ", "), leavesOpen(src)
 	for {
 		ok, err := s.Step()
 		if err != nil {
@@ -1182,7 +1202,7 @@ func (i *instance) queryEngine(src string, args []*s4qlpb.Value) answer {
 		a.result = res
 		return a
 	}
-	a := answer{result: res, direction: rows.DrawnDirection()}
+	a := answer{result: res, open: leavesOpen(src)}
 	var columns []string
 	for _, c := range rows.Columns() {
 		columns = append(columns, c.Name+" "+c.DeclType)
@@ -1200,7 +1220,6 @@ func (i *instance) queryEngine(src string, args []*s4qlpb.Value) answer {
 	for row, err := range rows.All() {
 		if err != nil {
 			failed := i.errAnswer(src, call.err(err))
-			failed.direction = a.direction
 			failed.result, failed.access, failed.backward, failed.before = res, a.access, a.backward, a.rows
 			return failed
 		}
@@ -1637,9 +1656,9 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 }
 
 // determined runs the query of the call c, whose answer of the engine is that of the last step, again on the
-// instance, with every direction forward and then with every one backward, as the engine can draw them, and gives
-// what [differentAnswers] says of the three answers, or "". The runs are in the state in which the step left
-// the tables, draw nothing, and count nothing but themselves, for a sequence of [stmttest.Forward].
+// instance, with every scan forward and then with every one backward, and gives what [differentAnswers] says of the
+// three answers, or "". The runs are in the state in which the step left the tables, and count nothing but
+// themselves, for a sequence of [stmttest.Forward].
 func (p *pair) determined(c stmttest.Call) string {
 	p.t.Helper()
 	s, promises := determinedSelect(c)
@@ -1673,22 +1692,22 @@ func (p *pair) determined(c stmttest.Call) string {
 	return ""
 }
 
-// determinedSelect gives the select of the call c if two runs of it in one state must give one answer, up to the
-// order of rows that it leaves open, and nil for any other text: one that calls randomblob, one that does not run
-// through Query, and one whose arguments are not one for each parameter. promises is whether the order of its rows and which error comes first are not open either: under a
-// LIMIT, whose ORDER BY is total, and for the one row of an aggregate.
+// determinedSelect gives the select of the call c if two runs of it in one state must give one answer, whichever way
+// they read, and nil for any other text: one that calls randomblob or has a random order, one that does not run
+// through Query, and one whose arguments are not one for each parameter. promises is whether the direction does not
+// decide which error comes first either: under a LIMIT, and for the one row of an aggregate.
 func determinedSelect(c stmttest.Call) (s *stmt.Select, promises bool) {
 	parsed, err := stmt.Check(c.Src)
 	s, ok := parsed.(*stmt.Select)
-	if err != nil || !ok || !c.Query || c.Wrong != "" || c.Statements > 0 || strings.Contains(strings.ToLower(c.Src), "randomblob") {
+	if err != nil || !ok || !c.Query || c.Wrong != "" || c.Statements > 0 || strings.Contains(strings.ToLower(c.Src), "randomblob") || s.Random {
 		return nil, false
 	}
 	return s, s.Limited() || s.HasAggregate() && s.GroupBy == nil
 }
 
-// differentAnswers says how the answers of runs of one select in one state differ in more than their draws may
-// decide, or gives "". A draw decides the order of the rows, unless the select promises one, and with it which of
-// several errors comes first and the rows before it. It decides neither whether an error comes nor a row.
+// differentAnswers says how the answers of runs of one select in one state differ in more than the direction in which
+// they read may decide, or gives "". It decides which of several errors comes first and the rows before it, unless the
+// select promises one, and nothing else.
 func differentAnswers(answers []answer, promises bool) string {
 	first := answers[0]
 	for _, a := range answers[1:] {
@@ -1697,10 +1716,10 @@ func differentAnswers(answers []answer, promises bool) string {
 		case same && promises:
 			same = a.err == first.err && a.message == first.message && slices.Equal(a.rows, first.rows) && slices.Equal(a.before, first.before)
 		case same && a.err == "":
-			same = slices.Equal(slices.Sorted(slices.Values(a.rows)), slices.Sorted(slices.Values(first.rows)))
+			same = slices.Equal(a.rows, first.rows)
 		}
 		if !same {
-			return fmt.Sprintf("the answer depends on the draw of a direction: one run gives %v (%v), and another %v (%v)", first, first.message, a, a.message)
+			return fmt.Sprintf("the answer depends on the direction of the scans: one run gives %v (%v), and another %v (%v)", first, first.message, a, a.message)
 		}
 	}
 	return ""
@@ -1716,13 +1735,12 @@ func TestDifferentAnswers(t *testing.T) {
 	}{
 		{"should refuse a value in one direction and an overflow in the other", []answer{value, value, overflow}, true, true},
 		{"should refuse an overflow in one direction and a value in the other", []answer{overflow, value}, true, true},
-		{"should refuse them where the order of the rows is open too", []answer{value, overflow}, false, true},
+		{"should refuse them where the select promises no first error too", []answer{value, overflow}, false, true},
 		{"should refuse a zero of the other sign", []answer{{rows: []string{"real 0"}}, {rows: []string{"real -0"}}}, false, true},
-		{"should refuse another order of the rows of a LIMIT", []answer{{rows: []string{"1", "2"}}, {rows: []string{"2", "1"}}}, true, true},
+		{"should refuse another order of the rows", []answer{{rows: []string{"1", "2"}}, {rows: []string{"2", "1"}}}, false, true},
 		{"should refuse other rows before the error under a LIMIT", []answer{{err: "e", before: []string{"1"}}, {err: "e"}}, true, true},
 		{"should take one overflow", []answer{overflow, overflow}, true, false},
-		{"should take another order of the rows that is open", []answer{{rows: []string{"1", "2"}}, {rows: []string{"2", "1"}}}, false, false},
-		{"should take other rows before an error where the order is open", []answer{{err: "e", before: []string{"1"}}, {err: "e"}}, false, false},
+		{"should take other rows before an error where the select promises none", []answer{{err: "e", before: []string{"1"}}, {err: "e"}}, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			is.Equal(t, test.differ, differentAnswers(test.answers, test.promises) != "")
@@ -2127,7 +2145,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.json, p.answers = profile == stmttest.JSON, profile == stmttest.BodyAnswers
 	p.insertErrors = profile == stmttest.InsertErrors
 	p.forward = profile == stmttest.Forward
-	p.o.reals = p.forward || profile == stmttest.LimitText
+	p.o.reals = p.forward || p.orders || profile == stmttest.LimitText || profile == stmttest.Like
 }
 
 // orderedReached gives count what the answer a to the call c of [stmttest.Ordered] reached: its form with the outcome,
@@ -2282,6 +2300,34 @@ func (p *pair) refusalKindOf(c stmttest.Call) string {
 // An insert of several rows must also do what the inserts of its rows do, as [pair.checkWalk] says. After a
 // statement that can change the schema, sqlite_master must hold what it does in SQLite, as [pair.sameSchema] says.
 func (p *pair) step(c stmttest.Call) string {
+	p.t.Helper()
+	open, ok := p.o.opened(p.t, c.Src, c.Args)
+	if ok && c.Statements == 0 && !p.walking {
+		// The select is judged before it runs, since no model holds one whose rows are left open. One of a text of several runs once,
+		// as its events are counted.
+		run := p.i.execValues
+		if c.Query {
+			run = p.i.queryValues
+		}
+		if open.random || open.refusal != "" {
+			got := run(c.Src, values(c.Args))
+			if failure, done := open.judge(p.t, p.o, c, got, p.count); done {
+				p.last = got
+				p.y.add(c.Src, got)
+				return failure
+			}
+		}
+	}
+	p.last = answer{}
+	failure := p.stepOf(c)
+	if ok && c.Statements == 0 && (opens(p.last) || p.walking && open.random) {
+		failure, _ = open.judge(p.t, p.o, c, p.last, p.count)
+	}
+	return failure
+}
+
+// stepOf is [pair.step] of a call that is no select whose rows are left open.
+func (p *pair) stepOf(c stmttest.Call) string {
 	p.t.Helper()
 	compared := func(failure string) string {
 		if failure == "" && !p.walking && stmttest.ChangesSchema(c.Src) {
@@ -2671,16 +2717,14 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 			return fmt.Sprintf("%q with the arguments %v: the engine gives the rows %v without computing its subqueries", src, args, got.rows)
 		}
 	}
-	// The rows of a query with ORDER BY or LIMIT are compared as [ordered.differs] says, those of the
-	// instance and those of the other instance, which [pair.bothWays] compared by their number alone.
+	// The rows of a query are compared in sequence, those of the instance and those of the other instance.
 	differs := got.String() != want.String()
-	if isSelect && !uncomputed && c.Query && (sel.OrderBy != nil || sel.Limited()) && got.err == "" && want.err == "" {
-		q := orderedOf(sel, args)
-		if how := q.compare(t, o, got, want); how != "" {
+	if isSelect && !uncomputed && c.Query && got.err == "" && want.err == "" {
+		if how := rowsDiffer(got, want); how != "" {
 			return fmt.Sprintf("%q with the arguments %v: %v", src, args, how)
 		}
 		if p.otherOrdered != nil {
-			if how := q.compare(t, o, *p.otherOrdered, want); how != "" {
+			if how := rowsDiffer(*p.otherOrdered, want); how != "" {
 				return fmt.Sprintf("%q with the arguments %v: by the path of the other instance, %v", src, args, how)
 			}
 		}
@@ -2713,9 +2757,6 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		}
 	}
 	if isSelect && !uncomputed && c.Query && got.err == "" && want.err == "" {
-		if failure := p.checkOrder(sel, args, got); failure != "" {
-			return fmt.Sprintf("%q with the arguments %v: %v", src, args, failure)
-		}
 		// The access of a select with arithmetic is that of its conditions that are not computed for
 		// each row, which checkAccess compares with the model's choice for its reduced select.
 		if failure := p.checkAccess(sel, args, got); failure != "" {
@@ -2780,7 +2821,7 @@ func (p *pair) sortTooBig(src string, args []any, got answer) bool {
 		return false
 	}
 	want := o.unlimited(t, src, args...)
-	return want.err == "" && orderedOf(sel, args).compare(t, o, got, want) == ""
+	return want.err == "" && rowsDiffer(got, want) == ""
 }
 
 // returningTooBig reports whether the call of src, the statement s, with the arguments args, which
@@ -2826,76 +2867,6 @@ func (p *pair) returningTooBig(s stmt.Statement, src string, args []any) (answer
 		return answer{}, false
 	}
 	return unlimited, true
-}
-
-// checkOrder of the rows got of the engine of the select s with the arguments args, which SQLite
-// gives as well, by the access of the rows, with the direction that the engine drew, as
-// [engine.Rows.Access] gives it: they must be in the order in which the access gives them, as
-// [ordered.inOrderOf] says, which is also the order of the rows that tie under an ORDER BY. Where the
-// direction shows in the rows, which it does where the rows in the other direction differ, it counts
-// what the spec's rule "Unspecified row order varies" says varies: for a select without ORDER BY,
-// whether the rows came in the order of the key of the access or in its reverse; for one whose rows
-// are sorted, whether the rows that tie came in the order of the primary key or in its reverse; and
-// for one whose order the access delivers, that the rows that tie came in the order of the key of the
-// access. It gives what differs, or "".
-func (p *pair) checkOrder(s *stmt.Select, args []any, got answer) string {
-	t, o := p.t, p.o
-	t.Helper()
-	if got.access == nil || len(got.rows) < 2 || got.access.None || got.access.Point != nil {
-		return ""
-	}
-	a := *got.access
-	table, columns := o.columns(t, s.Table.Value)
-	if columns == nil {
-		return ""
-	}
-	ct := createTableOf(table, columns)
-	cis, _ := o.tableIndexes(t, table, columns)
-	key := accessKey(a, ct, cis)
-	q := orderedOf(s, args)
-	inOrder := q.inOrderOf(s, a, key, ct)
-	want := o.unlimited(t, inOrder.src(), inOrder.args...)
-	if want.err != "" {
-		t.Fatalf("%v: SQLite gives %v", inOrder.src(), want.err)
-	}
-	if !slices.Equal(got.rows, want.rows) {
-		return fmt.Sprintf("the engine gives the rows\n%v\nby %v, and SQLite, as %q,\n%v", got.rows, a, inOrder.src(), want.rows)
-	}
-	// other gives the rows of the access a, or of a in the other direction if turned, in the order of
-	// its rows that tie if it sorts.
-	other := func(a engine.Access, turned bool) []string {
-		a.Backward = a.Backward != turned
-		in := q.inOrderOf(s, a, key, ct)
-		rows := o.unlimited(t, in.src(), in.args...)
-		if rows.err != "" {
-			t.Fatalf("%v: SQLite gives %v", in.src(), rows.err)
-		}
-		return rows.rows
-	}
-	switch {
-	case s.OrderBy == nil:
-		var turned []string
-		if s.Limited() {
-			turned = other(a, true)
-		} else {
-			turned = slices.Clone(want.rows)
-			slices.Reverse(turned)
-		}
-		if !slices.Equal(turned, want.rows) {
-			p.count("select without ORDER BY whose rows came in the " + map[bool]string{false: "order", true: "reverse of the order"}[a.Backward] + " of the key of its access")
-		}
-	case a.Sorted:
-		if !slices.Equal(other(a, true), want.rows) {
-			p.count("sorted select whose rows that tie came in the " + map[bool]string{false: "order", true: "reverse of the order"}[a.Backward] + " of the primary key")
-		}
-	case a.Delivered:
-		sorted := a
-		sorted.Delivered, sorted.Sorted = false, true
-		if !slices.Equal(other(sorted, false), other(sorted, true)) {
-			p.count("delivered select whose rows that tie came in the order of the key of its access")
-		}
-	}
-	return ""
 }
 
 // returnedInOrder of the update or the delete s with RETURNING, with the arguments args as SQLite
@@ -3510,6 +3481,16 @@ func (p *pair) everyPath(s stmt.Statement, c stmttest.Call) string {
 	if columns == nil {
 		return ""
 	}
+	if s, ok := s.(*stmt.Select); ok {
+		sel = o.named(t, s)
+	}
+	if len(sel.OrderBy) == 0 {
+		for _, c := range columns {
+			if c.PrimaryKey {
+				sel.OrderBy = append(sel.OrderBy, stmt.OrderColumn{Name: stmt.Name{Raw: stmttest.Quote(c.Name), Value: c.Name}})
+			}
+		}
+	}
 	q := orderedOf(sel, oracleArgs(args))
 	src, bound := q.src(), q.args
 	want := o.run(t, src, bound...)
@@ -3525,17 +3506,7 @@ func (p *pair) everyPath(s stmt.Statement, c stmttest.Call) string {
 		// checks against s4ql's rule.
 		return ""
 	}
-	// differs says how the answer got differs from SQLite's, or "".
-	differs := func(got answer) string {
-		switch {
-		case !q.plain():
-			return q.compare(t, o, got, want)
-		case got.String() != want.String():
-			return fmt.Sprintf("the engine gives\n%v\nand SQLite\n%v", got, want)
-		}
-		return ""
-	}
-	if how := differs(rules); how != "" {
+	if how := rowsDiffer(rules, want); how != "" {
 		return fmt.Sprintf("%q with %#v: the select, as %q with %#v, as the rules choose: %v", c.Src, c.Args, src, bound, how)
 	}
 	ct := createTableOf(table, columns)
@@ -3579,7 +3550,7 @@ func (p *pair) everyPath(s stmt.Statement, c stmttest.Call) string {
 	for _, k := range cs {
 		other.e.SetPath(k.path)
 		got := other.queryValues(src, vals)
-		if how := differs(got); how != "" {
+		if how := rowsDiffer(got, want); how != "" {
 			return fmt.Sprintf("%q with %#v: the select, as %q with %#v, by the path %+v, which reads by %v: %v", c.Src, c.Args, src, bound, k.path, k.access, how)
 		}
 		key := accessKey(k.access, ct, cis)
@@ -3875,12 +3846,8 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 			}
 			want := p.o.unlimited(p.t, c.Src, oracleArgs(c.Args)...)
 			bad := want.err != ""
-			if q := orderedOf(s.(*stmt.Select), oracleArgs(c.Args)); !bad && c.Query {
-				if q.plain() {
-					bad = all.String() != want.String()
-				} else {
-					bad = q.compare(p.t, p.o, all, want) != ""
-				}
+			if !bad && c.Query {
+				bad = rowsDiffer(all, want) != ""
 			}
 			if bad {
 				return fmt.Sprintf("%q with %#v: by the path %+v, the engine gives\n%v\nand SQLite without the length limit\n%v", c.Src, c.Args, path, all, want)
@@ -3929,7 +3896,7 @@ func (p *pair) bothWays(c stmttest.Call, got answer) string {
 	if table == nil {
 		return ""
 	}
-	src := "select * from " + stmttest.Quote(table.Value)
+	src := p.o.tableRows(p.t, table.Value)
 	if rows, allRows := i.queryValues(src, nil), other.queryValues(src, nil); rows.String() != allRows.String() {
 		if !byKey {
 			rows, allRows = allRows, rows
@@ -4778,13 +4745,13 @@ func reachIndex(t testing.TB, o *oracle, s stmt.Statement, c stmttest.Call, got 
 func (o *oracle) schema(t testing.TB) (map[string][]stmttest.TableColumn, map[string]bool) {
 	t.Helper()
 	tables := map[string][]stmttest.TableColumn{}
-	for _, quoted := range o.run(t, "select name from sqlite_schema where type = 'table'").rows {
+	for _, quoted := range o.run(t, "select name from sqlite_schema where type = 'table' order by name").rows {
 		name := unquoted(t, quoted)
 		_, tables[fold(name)] = o.columns(t, name)
 	}
 	indexes := map[string]bool{}
 	// Those of the primary keys too, which the schema does not hold.
-	for _, quoted := range o.run(t, "select l.name from sqlite_schema m, pragma_index_list(m.name) l where m.type = 'table'").rows {
+	for _, quoted := range o.run(t, "select l.name from sqlite_schema m, pragma_index_list(m.name) l where m.type = 'table' order by l.name").rows {
 		indexes[fold(unquoted(t, quoted))] = true
 	}
 	return tables, indexes
@@ -6656,7 +6623,7 @@ func TestPair_sortTooBig(t *testing.T) {
 
 	t.Run("should excuse a sorted select that SQLite refuses for the length of what it sorts, and count it", func(t *testing.T) {
 		p, y := newSetUp(t)
-		for _, src := range []string{"select * from l order by b", "select b from l order by c", "select * from l order by a, k limit 1"} {
+		for _, src := range []string{"select * from l order by b, k", "select b from l order by c, k", "select * from l order by a, k limit 1"} {
 			is.Equal(t, tooBig, p.o.run(t, src).err, src)
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 		}
@@ -6665,21 +6632,20 @@ func TestPair_sortTooBig(t *testing.T) {
 
 	t.Run("should excuse nothing where SQLite gives the rows", func(t *testing.T) {
 		p, y := newSetUp(t)
-		for _, src := range []string{"select k from l order by b", "select * from l order by k desc"} {
+		for _, src := range []string{"select k from l order by b, k", "select * from l order by k desc"} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true, Supported: true}), src)
 		}
 		is.Equal(t, 0, y["excused: "+excusedSortTooBig])
 	})
 
-	t.Run("should not excuse rows that are not SQLite's without the limit, nor a select without ORDER BY", func(t *testing.T) {
+	t.Run("should not excuse rows that are not SQLite's without the limit", func(t *testing.T) {
 		p, _ := newSetUp(t)
-		got := p.i.queryValues("select * from l order by b", nil)
+		got := p.i.queryValues("select * from l order by b, k", nil)
 		is.Equal(t, "", got.err)
-		is.True(t, p.sortTooBig("select * from l order by b", nil, got))
+		is.True(t, p.sortTooBig("select * from l order by b, k", nil, got))
 		wrong := got
 		wrong.rows = []string{strings.Replace(got.rows[0], "1", "2", 1)}
-		is.True(t, !p.sortTooBig("select * from l order by b", nil, wrong))
-		is.True(t, !p.sortTooBig("select * from l", nil, p.i.queryValues("select * from l", nil)))
+		is.True(t, !p.sortTooBig("select * from l order by b, k", nil, wrong))
 	})
 
 	t.Run("should not excuse a sorted select with a literal in a condition that is longer than the limit, which the rule of the length refuses", func(t *testing.T) {
@@ -6759,7 +6725,7 @@ func TestPair_orderBy(t *testing.T) {
 		queries = append(queries, stmttest.Call{Src: q.src(), Args: q.args, Query: true, Supported: true})
 	}
 	queries = append(queries, stmttest.Call{Src: "select k from u order by s, k limit 2", Supported: true},
-		stmttest.Call{Src: "select * from u where i = 1 order by r desc", Supported: true})
+		stmttest.Call{Src: "select * from u where i = 1 order by r desc, k", Supported: true})
 	long := strings.Repeat("x", 1001)
 	// refused are selects with ORDER BY or LIMIT that SQLite or s4ql's rules refuse, in the order of
 	// the errors of the engine.
@@ -6767,7 +6733,7 @@ func TestPair_orderBy(t *testing.T) {
 		{Src: "select k from u order by x", Query: true},
 		{Src: `select k from u where i = ? order by "x" limit ?`, Args: []any{"text", 2.5}, Query: true},
 		{Src: "select k from u limit ?", Query: true},
-		{Src: "select k from u order by s limit ?", Args: []any{math.NaN()}, Query: true},
+		{Src: "select k from u order by s, k limit ?", Args: []any{math.NaN()}, Query: true},
 		{Src: "select k from u where s = ? order by k limit ?", Args: []any{long, 2.5}, Query: true},
 		{Src: "select k from u where i = ? order by k limit ?", Args: []any{"text", []byte(long)}, Query: true},
 		{Src: "select k from u where i = ? order by k limit ?", Args: []any{"text", 2.5}, Query: true},
@@ -6811,11 +6777,6 @@ func TestPair_orderBy(t *testing.T) {
 		is.Equal(t, p.o.state(t), p.other.state())
 		var counts []string
 		for _, kind := range slices.Sorted(maps.Keys(y)) {
-			// The kinds of the order of the rows that tie and of those without ORDER BY depend on the
-			// directions that the engines draw, from a seed of each run.
-			if strings.Contains(kind, " came in the ") && !strings.HasPrefix(kind, "reached: delivered ") {
-				continue
-			}
 			if strings.Contains(kind, "ORDER BY") || strings.Contains(kind, "LIMIT") || strings.HasPrefix(kind, "excused: ") || strings.Contains(kind, "sort") || strings.Contains(kind, "deliver") || strings.Contains(kind, "plan") {
 				counts = append(counts, fmt.Sprint(kind, ": ", y[kind]))
 			}
@@ -6833,7 +6794,7 @@ func TestPair_orderBy(t *testing.T) {
 			"reached: LIMIT by an argument not supported: 6",
 			"reached: LIMIT by an argument ok: 138",
 			"reached: LIMIT of the number of rows: 12",
-			"reached: LIMIT run by every path: 363",
+			"reached: LIMIT run by every path: 366",
 			"reached: LIMIT that cuts: 135",
 			"reached: LIMIT under an ORDER BY that can tie not supported: 6",
 			"reached: LIMIT under an ORDER BY that holds the key ok: 363",
@@ -6849,47 +6810,45 @@ func TestPair_orderBy(t *testing.T) {
 			"reached: LIMIT without ORDER BY a value of another type: 3",
 			"reached: LIMIT without ORDER BY not supported: 6",
 			"reached: ORDER BY ascending ok: 165",
-			"reached: ORDER BY descending ok: 99",
-			"reached: ORDER BY of 1 columns ok: 135",
-			"reached: ORDER BY of 2 columns ok: 273",
-			"reached: ORDER BY of 3 columns ok: 69",
-			"reached: ORDER BY of 4 columns ok: 24",
+			"reached: ORDER BY descending ok: 66",
+			"reached: ORDER BY of 1 columns ok: 48",
+			"reached: ORDER BY of 2 columns ok: 336",
+			"reached: ORDER BY of 3 columns ok: 84",
+			"reached: ORDER BY of 4 columns ok: 33",
 			"reached: ORDER BY of a column of type BLOB ok: 75",
-			"reached: ORDER BY of a column of type INT ok: 498",
+			"reached: ORDER BY of a column of type INT ok: 618",
 			"reached: ORDER BY of a column of type INTEGER ok: 69",
 			"reached: ORDER BY of a column of type REAL ok: 147",
 			"reached: ORDER BY of a column of type TEXT ok: 195",
 			"reached: ORDER BY of a column that takes NULL ok: 534",
-			"reached: ORDER BY of a column that the WHERE pins ok: 24",
+			"reached: ORDER BY of a column that the WHERE pins ok: 33",
 			"reached: ORDER BY of a column that the table does not have no such column: 3",
-			"reached: ORDER BY of mixed directions ok: 237",
-			"reached: ORDER BY of the key of an index with a gap, over rows that the gap orders: 17",
+			"reached: ORDER BY of mixed directions ok: 270",
+			"reached: ORDER BY of the key of an index with a gap, over rows that the gap orders: 35",
 			"reached: ORDER BY or LIMIT with arguments that s4ql refuses not supported: 3",
 			"reached: ORDER BY or LIMIT with arguments that s4ql refuses wrong number of arguments: 3",
 			"reached: ORDER BY over rows with NULL in its columns: 265",
-			"reached: ORDER BY run by every path: 501",
+			"reached: ORDER BY run by every path: 506",
 			"reached: ORDER BY with LIMIT read by an index that delivers the order beside one that narrows a range: 3",
 			"reached: ORDER BY without WHERE ok: 222",
 			"reached: chosen a get of a table of several indexes, delivered forward: 33",
-			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered backward: 9",
-			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered forward: 3",
-			"reached: chosen an index with 0 pinned and a range of a table of several indexes, sorted: 45",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 45",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 57",
-			"reached: chosen an index with 1 pinned and a range of a table of several indexes, delivered backward: 6",
-			"reached: chosen an index with 1 pinned and a range of a table of several indexes, sorted: 3",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 33",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 27",
-			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 51",
+			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered backward: 3",
+			"reached: chosen an index with 0 pinned and a range of a table of several indexes, sorted: 54",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 24",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 51",
+			"reached: chosen an index with 1 pinned and a range of a table of several indexes, delivered backward: 3",
+			"reached: chosen an index with 1 pinned and a range of a table of several indexes, sorted: 6",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 21",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 21",
+			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 69",
 			"reached: chosen every row of a table of several indexes, delivered backward: 12",
 			"reached: chosen every row of a table of several indexes, delivered forward: 15",
-			"reached: chosen every row of a table of several indexes, sorted: 138",
+			"reached: chosen every row of a table of several indexes, sorted: 165",
 			"reached: chosen no row of a table of several indexes, delivered forward: 15",
 			"reached: chosen the primary key with 0 pinned and a range of a table of several indexes, delivered backward: 9",
-			"reached: delivered select whose rows that tie came in the order of the key of its access: 63",
-			"reached: path that delivers the order: 429",
-			"reached: path that sorts: 6492",
-			"reached: plan of the cache checked: 594",
+			"reached: path that delivers the order: 335",
+			"reached: path that sorts: 4190",
+			"reached: plan of the cache checked: 398",
 		}, "\n"), strings.Join(counts, "\n"))
 	})
 
@@ -7215,7 +7174,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select a, b, row_number() over (partition by b order by a), count(*) over () from m2 order by a, b",
 		"select a, row_number() over (order by a) from m2",
 		// The table of the tables and the indexes, and what it refuses.
-		"select type, name, tbl_name from sqlite_master",
+		"select type, name, tbl_name from sqlite_master order by name",
 		"select name from sqlite_master where type = 'table' order by name",
 		"select 1 from sqlite_master where type = ? and name = 't1'",
 		"select tbl_name, count(*) from sqlite_master where type = 'index' group by tbl_name having count(*) > 1 order by tbl_name desc",
@@ -7515,7 +7474,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		"select k from ts where k = (select k from ts union select 1)",
 		"select k from ts where exists (select k from ts union all select v1 from t1)",
 		"with recursive x(n) as (select 1 union select n + 1 from x where n < 3) select n from x limit 2",
-		"select 0.0 union select -0.0",
+		"select 0.0 union select -0.0 order by 1",
 		// Rows whose order decides a sum, an overflow, a zero, a number, or an error, which the pair runs in each
 		// direction by [pair.determined].
 		"select sum(r), avg(r) from (select k, r from fw where g = 1 union select k, r from fw)",
@@ -8165,7 +8124,7 @@ func fuzzTypes(f *testing.F, newInstance func(t testing.TB, limit int) *instance
 					t.Fatal(failure)
 				}
 			}
-			if failure := p.step(stmttest.Call{Src: "select * from " + table, Query: true, Supported: true}); failure != "" {
+			if failure := p.step(stmttest.Call{Src: "select * from " + table + " order by k", Query: true, Supported: true}); failure != "" {
 				t.Fatal(failure)
 			}
 		}
@@ -8179,7 +8138,7 @@ func fuzzTypes(f *testing.F, newInstance func(t testing.TB, limit int) *instance
 				{Src: "create table " + table + " (k int primary key, v " + typ + " default " + typesLiteral(data, form) + ") strict, without rowid"},
 				{Src: "insert into " + table + " (k) values (1)"},
 				{Src: "insert into " + table + " (k, v) values (2, null)"},
-				{Src: "select * from " + table, Query: true},
+				{Src: "select * from " + table + " order by k", Query: true},
 			} {
 				if failure := p.step(c); failure != "" {
 					t.Fatal(failure)

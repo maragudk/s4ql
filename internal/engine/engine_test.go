@@ -131,9 +131,9 @@ func TestEngine_errors(t *testing.T) {
 			src:   `insert into "ÉTÉ" (v) values (1)`, want: "1/1: no such table: ÉTÉ"},
 		{name: "should give the rows in the order of the key, with the column as created",
 			setup: []string{"create table t (Kéy int primary key) strict, without rowid", "insert into t (kéy) values (3)", "insert into t (kéy) values (-9223372036854775808)", "insert into t (kéy) values (9223372036854775807)", "insert into t (kéy) values (0)"},
-			src:   "select * from T", want: "columns Kéy INT; rows -9223372036854775808 0 3 9223372036854775807"},
+			src:   "select * from T order by Kéy", want: "columns Kéy INT; rows -9223372036854775808 0 3 9223372036854775807"},
 		{name: "should give no rows for an empty table", setup: []string{t1},
-			src: "select * from t1", want: "columns v1 INT; rows "},
+			src: "select * from t1 order by v1", want: "columns v1 INT; rows "},
 		{name: "should give the syntax error of SQLite",
 			src: "selec * from t1", want: `1/1: near "selec": syntax error`},
 		{name: "should drop a table that a name in another case names", setup: []string{t1, "insert into t1 (v1) values (1)"},
@@ -176,10 +176,10 @@ func TestEngine_errors(t *testing.T) {
 			src: "select v1, nope", want: "1/1: no such column: v1"},
 		{name: "should give the columns of a select in its order, with repeats and the names as the table stores them",
 			setup: []string{t3, "insert into t3 values (2, 'b', 2.5)", "insert into t3 (v3, v2, v1) values (1.5, 'a', 1)"},
-			src:   "select V3, v1, v3 from T3", want: `columns v3 REAL, v1 INT, v3 REAL; rows real 1.5,1,real 1.5 real 2.5,2,real 2.5`},
+			src:   "select V3, v1, v3 from T3 order by v1", want: `columns v3 REAL, v1 INT, v3 REAL; rows real 1.5,1,real 1.5 real 2.5,2,real 2.5`},
 		{name: "should give every column of * in the order of the table, and the rows in the order of a key that is not the first column",
 			setup: []string{"create table k (a text not null, b int primary key) strict, without rowid", "insert into k values ('x', 2)", "insert into k values ('y', 1)"},
-			src:   "select * from k", want: `columns a TEXT, b INT; rows "y",1 "x",2`},
+			src:   "select * from k order by b", want: `columns a TEXT, b INT; rows "y",1 "x",2`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -273,7 +273,7 @@ func TestEngine_errors(t *testing.T) {
 		i.close()
 		_, err := i.c.Exec(t.Context(), t1)
 		is.True(t, errors.Is(err, core.ErrStopped))
-		_, err = i.c.Query(t.Context(), "select * from t1")
+		_, err = i.c.Query(t.Context(), "select * from t1 order by v1")
 		is.True(t, errors.Is(err, core.ErrStopped))
 		var se *sqlerr.Error
 		is.True(t, !errors.As(err, &se))
@@ -331,7 +331,7 @@ func TestEngine_parameters(t *testing.T) {
 			is.Equal(t, changes, i.changes, v)
 		}
 		is.Equal(t, o.state(t), i.state())
-		is.Equal(t, o.run(t, "select * from t1").String(), i.query("select * from t1").String())
+		is.Equal(t, o.run(t, "select * from t1 order by v1").String(), i.query("select * from t1 order by v1").String())
 	})
 
 	t.Run("should refuse another number of arguments than parameters, before anything runs", func(t *testing.T) {
@@ -345,7 +345,7 @@ func TestEngine_parameters(t *testing.T) {
 			{src: "insert into t1 (v1) values (?)", want: "s4ql: wrong number of arguments: 0 for a statement with 1 parameter"},
 			{src: "insert into t1 (v1) values (?)", args: []int64{1, 2}, want: "s4ql: wrong number of arguments: 2 for a statement with 1 parameter"},
 			{src: "insert into t1 (v1) values (1)", args: []int64{1}, want: "s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
-			{src: "select * from t1", args: []int64{1}, want: "s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
+			{src: "select * from t1 order by v1", args: []int64{1}, want: "s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 			{src: t1, args: []int64{1, 2, 3}, want: "s4ql: wrong number of arguments: 3 for a statement with 0 parameters"},
 			{src: "drop table t1", args: []int64{1}, want: "s4ql: wrong number of arguments: 1 for a statement with 0 parameters"},
 		}
@@ -543,14 +543,14 @@ func TestEngine_types(t *testing.T) {
 						changes, _ := o.changes(t)
 						is.Equal(t, changes, i.changes, e.literal)
 					}
-					want := o.run(t, "select * from t")
-					is.Equal(t, want.String(), i.query("select * from t").String())
+					want := o.run(t, "select * from t order by v")
+					is.Equal(t, want.String(), i.query("select * from t order by v").String())
 					is.Equal(t, len(es)-map[bool]int{true: 1}[typ == "real"], len(want.rows))
 					state := o.state(t)
 					is.Equal(t, state, i.state())
 					i.restart(true, engine.Options{})
 					is.Equal(t, state, i.state(), "after a replay of the log into an empty cache")
-					is.Equal(t, want.String(), i.query("select * from t").String())
+					is.Equal(t, want.String(), i.query("select * from t order by v").String())
 				})
 			}
 		}
@@ -563,10 +563,10 @@ func TestEngine_types(t *testing.T) {
 		is.Equal(t, "", i.exec("insert into b (v) values (1)").err)
 		want := "a (v INT): \nb (v INTEGER): 1\n"
 		is.Equal(t, want, i.state())
-		is.Equal(t, `columns "v INTEGER", rows ["1"]`, i.query("select * from B").String())
+		is.Equal(t, `columns "v INTEGER", rows ["1"]`, i.query("select * from B order by v").String())
 		i.restart(true, engine.Options{})
 		is.Equal(t, want, i.state())
-		is.Equal(t, `columns "v INT", rows []`, i.query("select * from a").String())
+		is.Equal(t, `columns "v INT", rows []`, i.query("select * from a order by v").String())
 	})
 
 	t.Run("should store -0.0 with its sign, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
@@ -575,7 +575,7 @@ func TestEngine_types(t *testing.T) {
 		is.Equal(t, "", i.exec("create table t (v real primary key) strict, without rowid").err)
 		negative := []*s4qlpb.Value{s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build()}
 		is.Equal(t, "", i.execValues("insert into t (v) values (?)", negative).err)
-		is.Equal(t, `columns "v REAL", rows ["real -0"]`, i.query("select * from t").String())
+		is.Equal(t, `columns "v REAL", rows ["real -0"]`, i.query("select * from t order by v").String())
 		is.Equal(t, "19/1555: UNIQUE constraint failed: t.v", i.exec("insert into t (v) values (0.0)").err)
 		is.Equal(t, "19/1555: UNIQUE constraint failed: t.v", i.exec("insert into t (v) values (-0.0)").err)
 		is.Equal(t, "insert into t (v) values (?)", logAnnotations(t, i.store)[1][0])
@@ -592,7 +592,7 @@ func TestEngine_types(t *testing.T) {
 		arg[0] = 'x'
 		is.Equal(t, "", i.execValues("insert into t (v, w) values (?, ?)", values([]any{[]byte("cd"), []byte("gh")})).err)
 		is.Equal(t, "", i.exec("insert into t (v, w) values (x'', x'')").err)
-		rows, err := i.c.Query(t.Context(), "select v, w from t")
+		rows, err := i.c.Query(t.Context(), "select v, w from t order by v")
 		is.NotError(t, err)
 		var got [][2][]byte
 		for row, err := range rows.All() {
@@ -609,7 +609,7 @@ func TestEngine_types(t *testing.T) {
 
 		// Mutating a returned slice does not change what a later query reads.
 		got[1][0][0] = 'z'
-		is.Equal(t, `columns "v BLOB, w BLOB", rows ["x'',x''" "x'6162',x'6566'" "x'6364',x'6768'"]`, i.query("select v, w from t").String())
+		is.Equal(t, `columns "v BLOB, w BLOB", rows ["x'',x''" "x'6162',x'6566'" "x'6364',x'6768'"]`, i.query("select v, w from t order by v").String())
 	})
 }
 
@@ -914,7 +914,7 @@ func TestEngine_Exec(t *testing.T) {
 		res, err = i.c.Exec(ctx, "insert into t1 (v1) values (1)")
 		is.NotError(t, err)
 		is.Equal(t, engine.Result{Changes: 1, SetsChanges: true}, res)
-		res, err = i.c.Exec(ctx, "select * from t1")
+		res, err = i.c.Exec(ctx, "select * from t1 order by v1")
 		is.NotError(t, err)
 		is.Equal(t, engine.Result{}, res)
 		res, err = i.c.Exec(ctx, "drop table t1")
@@ -924,7 +924,7 @@ func TestEngine_Exec(t *testing.T) {
 
 	t.Run("should run a query to its end and give its error", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
-		_, err := i.c.Exec(t.Context(), "select * from t1")
+		_, err := i.c.Exec(t.Context(), "select * from t1 order by v1")
 		is.Equal(t, "no such table: t1", err.Error())
 	})
 }
@@ -944,7 +944,7 @@ func TestEngine_Query(t *testing.T) {
 			t.Fatal("a row")
 		}
 		is.NotError(t, rows.Close())
-		is.Equal(t, `columns "v1 INT", rows ["7"]`, i.query("select * from t1").String())
+		is.Equal(t, `columns "v1 INT", rows ["7"]`, i.query("select * from t1 order by v1").String())
 	})
 
 	t.Run("should end the read transaction when the loop stops early, at Close, and at Close during the loop", func(t *testing.T) {
@@ -959,7 +959,7 @@ func TestEngine_Query(t *testing.T) {
 		// A read transaction that is left open shows at the next query of the connection, which
 		// fails.
 		for range 10 {
-			rows, err := i.c.Query(ctx, "select * from t1")
+			rows, err := i.c.Query(ctx, "select * from t1 order by v1")
 			is.NotError(t, err)
 			for _, err := range rows.All() {
 				_ = err
@@ -967,7 +967,7 @@ func TestEngine_Query(t *testing.T) {
 			}
 			is.NotError(t, rows.Close())
 
-			rows, err = i.c.Query(ctx, "select * from t1")
+			rows, err = i.c.Query(ctx, "select * from t1 order by v1")
 			is.NotError(t, err)
 			is.NotError(t, rows.Close())
 			for _, err := range rows.All() {
@@ -975,7 +975,7 @@ func TestEngine_Query(t *testing.T) {
 				t.Fatal("a row after Close")
 			}
 
-			rows, err = i.c.Query(ctx, "select * from t1")
+			rows, err = i.c.Query(ctx, "select * from t1 order by v1")
 			is.NotError(t, err)
 			n := 0
 			for _, err := range rows.All() {
@@ -996,7 +996,7 @@ func TestEngine_Query(t *testing.T) {
 		_, err = i.c.Exec(ctx, "insert into t1 (v1) values (1)")
 		is.NotError(t, err)
 		for range 10 {
-			rows, err := i.c.Query(ctx, "select * from t1")
+			rows, err := i.c.Query(ctx, "select * from t1 order by v1")
 			is.NotError(t, err)
 			func() {
 				defer func() { is.Equal(t, "the consumer", recover()) }()
@@ -1137,7 +1137,7 @@ func TestEngine_annotations(t *testing.T) {
 			"  /* before */ create table t1 (v1 int primary key) strict, without rowid; -- after",
 			"insert into t1 (v1) /* inside */ values (1)",
 			"insert into t1 (v1) values (1)",
-			"select * from t1",
+			"select * from t1 order by v1",
 			"drop table nosuch",
 			";drop table T1;;",
 		}
@@ -1280,7 +1280,7 @@ func TestEngine_events(t *testing.T) {
 		is.Equal(t, "0", e[engine.AttrRows])
 		is.True(t, e[engine.AttrParent] != parent, "the parent of the insert after a commit")
 
-		rows, err := i.c.Query(ctx, "select * from t1")
+		rows, err := i.c.Query(ctx, "select * from t1 order by v1")
 		is.NotError(t, err)
 		for _, err := range rows.All() {
 			is.NotError(t, err)
@@ -1374,7 +1374,7 @@ func TestEngine_events(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		between, err := query(ctx, "select k from big", cancel)
+		between, err := query(ctx, "select k from big order by k", cancel)
 		is.Error(t, context.Canceled, err)
 		is.Equal(t, "canceled", between[engine.AttrOutcome])
 		is.Equal(t, "context canceled", between[engine.AttrError])
@@ -1400,7 +1400,7 @@ func TestEngine_events(t *testing.T) {
 	t.Run("should log no text and no event of a healthy instance at Info", func(t *testing.T) {
 		var b strings.Builder
 		i := newInstance(t, engine.Options{Logger: slog.New(slog.NewTextHandler(&b, nil))})
-		for _, src := range []string{t1, "insert into t1 (v1) values (1)", "insert into t1 (v1) values (1)", "select * from t1", "selec"} {
+		for _, src := range []string{t1, "insert into t1 (v1) values (1)", "insert into t1 (v1) values (1)", "select * from t1 order by v1", "selec"} {
 			_, _ = i.c.Exec(t.Context(), src)
 		}
 		is.Equal(t, "", b.String())
@@ -1518,7 +1518,7 @@ func TestEngine_namesOfTheCore(t *testing.T) {
 			for _, src := range []string{
 				"create table " + n + " (" + n + " int primary key) strict, without rowid",
 				"insert into " + n + " (" + n + ") values (1)",
-				"select * from " + n,
+				"select * from " + n + " order by 1",
 				"drop table " + n,
 			} {
 				got := i.query(src)
@@ -1534,7 +1534,7 @@ func TestEngine_namesOfTheCore(t *testing.T) {
 }
 
 func TestConn(t *testing.T) {
-	const query = "select * from t1"
+	const query = "select * from t1 order by v1"
 	// count the rows on their way to the end.
 	count := func(t *testing.T, rows *engine.Rows) int {
 		t.Helper()
@@ -1701,18 +1701,17 @@ func TestEngine_forward(t *testing.T) {
 		{"should add the reals of a UNION in the order of the call", "select sum(r order by k, r), avg(r order by k desc, r) from (select k, r from t union select 7, 0.5)", nil},
 		{"should add the reals of a UNION ALL in the order of the call", "select sum(r order by r), avg(r order by r desc) from (select k, r from t union all select k, r from t where k < 3)", nil},
 		{"should add the rows of a window function in the order of the call", "select sum(r order by k desc) from (select k, r, row_number() over (order by k) as n from t)", nil},
-		{"should add the rows of each group of a body in the order of the call", "select g, sum(r order by k desc) from (select distinct k, g, r from t) group by g", nil},
-		{"should add the rows of a group for a HAVING in the order of the call", "select g from (select distinct k, g, r from t) group by g having sum(r order by k) < 0.0", nil},
-		{"should add the rows of a group for an ORDER BY in the order of the call", "select g from (select distinct k, g, i from t) group by g order by sum(i order by k desc)", nil},
+		{"should add the rows of each group of a body in the order of the call", "select g, sum(r order by k desc) from (select distinct k, g, r from t) group by g order by g", nil},
+		{"should add the rows of a group for a HAVING in the order of the call", "select g from (select distinct k, g, r from t) group by g having sum(r order by k) < 0.0 order by g", nil},
+		{"should add the rows of a group for an ORDER BY in the order of the call", "select g from (select distinct k, g, i from t) group by g order by sum(i order by k desc), g", nil},
 		{"should keep the first of two equal zeros in a max of a body", "select max(z), min(z) from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
-		{"should keep the first of two equal zeros in a group of a body", "select z, count(*) from (select distinct k, (h - 1) * -0.0 as z from t) group by z", nil},
-		{"should keep the first of two equal zeros in a DISTINCT of a body", "select distinct z from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
+		{"should keep the first of two equal zeros in a group of a body", "select z, count(*) from (select distinct k, (h - 1) * -0.0 as z from t) group by z order by z", nil},
+		{"should keep the first of two equal zeros in a DISTINCT of a body", "select distinct z from (select distinct k, (h - 1) * -0.0 as z from t) order by 1", nil},
 		{"should keep the first of two equal zeros in a UNION", zeros + " union select 5.0 order by 1", nil},
-		{"should keep the first of two equal zeros within an arm of a UNION", "select r * 0.0 as z from t union select r * 0.0 from t", nil},
-		{"should keep the first of two equal zeros within the arms of a UNION in a body", "select z, count(*) from (select r * 0.0 as z from t union select h * -0.0 from t where h > 0) group by z", nil},
-		{"should keep the first of two equal zeros in a DISTINCT of a table", "select distinct r * 0.0 as z from t", nil},
-		{"should keep the first of two equal zeros in a GROUP BY of a table", "select r * 0.0 as z, count(*), min(r * 0.0), max(r * 0.0) from t group by r * 0.0", nil},
-		{"should keep the first of two equal zeros under a LIMIT of a UNION ALL", zeros + " union all select 5.0 order by 1 limit 1", nil},
+		{"should keep the first of two equal zeros within an arm of a UNION", "select r * 0.0 as z from t union select r * 0.0 from t order by 1", nil},
+		{"should keep the first of two equal zeros within the arms of a UNION in a body", "select z, count(*) from (select r * 0.0 as z from t union select h * -0.0 from t where h > 0) group by z order by z", nil},
+		{"should keep the first of two equal zeros in a DISTINCT of a table", "select distinct r * 0.0 as z from t order by 1", nil},
+		{"should keep the first of two equal zeros in a GROUP BY of a table", "select r * 0.0 as z, count(*), min(r * 0.0), max(r * 0.0) from t group by r * 0.0 order by r * 0.0", nil},
 		{"should keep the first of two equal zeros under a LIMIT over a UNION ALL", "select z from (" + zeros + " union all select 5.0) order by z limit 1", nil},
 		{"should number the rows of a UNION ALL that are equal in the order of its arms", "select z, row_number() over (order by z) as n from (" + zeros + " union all select 5.0) order by n", nil},
 		{"should stop a DISTINCT of a constant under a LIMIT at the same row", "select distinct 1 as x from z where 10 / h > 0 limit 1", nil},
@@ -1726,23 +1725,13 @@ func TestEngine_forward(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newDuo(t, 0, setup...)
-			want := d.o.run(t, tc.src).String()
-			var first answer
-			for seed := range uint64(40) {
-				d.i.e.SetSeed(seed)
-				got := d.i.queryValues(tc.src, nil)
-				if seed == 0 {
-					first = got
-				}
-				is.Equal(t, first.String(), got.String(), fmt.Sprint(tc.src, " with the seed ", seed))
-				is.Equal(t, first.message, got.message, fmt.Sprint(tc.src, " with the seed ", seed))
-			}
+			want, got := d.o.run(t, tc.src), d.i.query(tc.src)
 			if tc.err != nil {
-				is.True(t, first.eval != nil, tc.src)
-				is.Error(t, tc.err, first.eval, tc.src)
+				is.True(t, got.eval != nil, tc.src)
+				is.Error(t, tc.err, got.eval, tc.src)
 				return
 			}
-			is.Equal(t, want, first.String(), tc.src)
+			is.Equal(t, want.String(), got.String(), tc.src)
 		})
 	}
 
@@ -1762,19 +1751,16 @@ func TestEngine_forward(t *testing.T) {
 		{"select a.i from f a join f b on b.k = a.k union select i from f", false},
 		{"select a.i, count(*) as n from f a join f b on b.k = a.k group by a.i", false},
 	} {
-		t.Run("should give the zero of the first row of "+tc.body+", and an integer overflow of its sum, on every run", func(t *testing.T) {
+		t.Run("should give the zero of the first row of "+tc.body+", and an integer overflow of its sum", func(t *testing.T) {
 			d := newDuo(t, 0, "create table f (k int primary key, i int, r real) strict, without rowid",
 				"insert into f values (1, 9223372036854775807, 0.0), (2, 1, -0.0), (3, -1, 1.0)")
 			want := d.o.run(t, "select min(i * 0.0) from ("+tc.body+")")
 			is.EqualSlice(t, []string{map[bool]string{true: "real 0", false: "real -0"}[tc.forward]}, want.rows)
 			for _, src := range []string{"select min(i * 0.0) from (" + tc.body + ") as x", "with x as (" + tc.body + ") select min(i * 0.0) from x"} {
-				for seed := range uint64(40) {
-					d.i.e.SetSeed(seed)
-					got := d.i.queryValues(src, nil)
-					is.Equal(t, want.err, got.err, src)
-					is.EqualSlice(t, want.rows, got.rows, src)
-					is.Equal(t, "1/1: integer overflow", d.i.queryValues(strings.Replace(src, "min(i * 0.0)", "sum(i)", 1), nil).err, src)
-				}
+				got := d.i.query(src)
+				is.Equal(t, want.err, got.err, src)
+				is.EqualSlice(t, want.rows, got.rows, src)
+				is.Equal(t, "1/1: integer overflow", d.i.query(strings.Replace(src, "min(i * 0.0)", "sum(i)", 1)).err, src)
 			}
 		})
 	}
@@ -1785,31 +1771,9 @@ func TestEngine_forward(t *testing.T) {
 		want := d.o.run(t, ordered+")").String()
 		is.True(t, want != d.o.run(t, "select min(r * 0.0) from (select k, r from t)").String())
 		is.Equal(t, "not supported", d.i.query(ordered+")").err)
-		for seed := range uint64(40) {
-			d.i.e.SetSeed(seed)
-			is.Equal(t, want, d.i.queryValues(ordered+" limit 1000)", nil).String())
-		}
+		is.Equal(t, want, d.i.query(ordered+" limit 1000)").String())
 	})
 
-	t.Run("should still draw the order of the rows that a row_number() of a UNION ALL counts, whatever draws", func(t *testing.T) {
-		d := newDuo(t, 0, setup...)
-		for src, orders := range map[string][2]string{
-			"select k, row_number() over (order by k, i) as n from (select k, i from (select k, i from t group by k, i) union all select 9, 9)":                        {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
-			"select k, row_number() over (order by k, i) as n from (select k, i from (select k, i from t union select k, i from t) union all select 9, 9)":             {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
-			"select k, row_number() over (order by k, i) as n from (select k, i, count(*) over () as c from (select k, i from t union all select 9, 9) as x)":          {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
-			"select k, row_number() over (order by k, i) as n from (select k, i from t union all select 9, 9)":                                                         {"1,1 2,2 3,3 4,4 5,5 6,6 9,7", "9,7 6,6 5,5 4,4 3,3 2,2 1,1"},
-			"select k, row_number() over (order by k) as n from (select count(*) - 5 as k from t union all select count(*) - 4 from t)":                                {"1,1 2,2", "2,2 1,1"},
-			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from t where k < 9)":                 {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
-			"select k, row_number() over (order by k, i) as n from (select count(*) + 3 as k, 9 as i from t union all select k, i from (select distinct k, i from t))": {"9,7 1,1 2,2 3,3 4,4 5,5 6,6", "6,6 5,5 4,4 3,3 2,2 1,1 9,7"},
-		} {
-			seen := map[string]bool{}
-			for seed := range uint64(40) {
-				d.i.e.SetSeed(seed)
-				seen[strings.Join(d.i.queryValues(src, nil).rows, " ")] = true
-			}
-			is.True(t, len(seen) == 2 && seen[orders[0]] && seen[orders[1]], src, fmt.Sprint(seen))
-		}
-	})
 }
 
 func TestEngine_concurrent(t *testing.T) {
@@ -1828,7 +1792,7 @@ func TestEngine_concurrent(t *testing.T) {
 				for v := range 20 {
 					src := fmt.Sprint("insert into t1 (v1) values (", v%5, ")")
 					if v%2 == 1 {
-						src = "select * from t1"
+						src = "select * from t1 order by v1"
 					}
 					rows, err := c.Query(t.Context(), src)
 					var se *sqlerr.Error
@@ -1847,7 +1811,7 @@ func TestEngine_concurrent(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		is.Equal(t, `columns "v1 INT", rows ["0" "1" "2" "3" "4"]`, i.query("select * from t1").String())
+		is.Equal(t, `columns "v1 INT", rows ["0" "1" "2" "3" "4"]`, i.query("select * from t1 order by v1").String())
 		noneOpen(t, i)
 		for _, c := range conns {
 			readFree(t, c)
@@ -2050,14 +2014,14 @@ func (s shape) steps() []columnsStep {
 		// table.
 		{src: "create table t (a int primary key, A text not null) strict, without rowid"},
 		{src: "create table u (a int primary key, b text not null, A text not null) strict, without rowid"},
-		{src: "select * from t"},
+		{src: "select * from t order by k"},
 		{src: insertAll(4, -1)},
 		{src: insert(reversed, 1, -1)},
 		{src: fmt.Sprintf("insert into T (%v) values (%v)", list(spelledNames, reversed), params), args: reversedArgs},
 		{src: fmt.Sprintf("insert into t (%v) values (?, %v)", list(columnNames, inOrder), row(inOrder[1:], 2, -1)), args: []any{argument(s.types[0], 2)}},
 		// The rows in the order of the key, with the names of the columns as the table stores them.
-		{src: "select * from t"},
-		{src: "select * from T"},
+		{src: "select * from t order by k"},
+		{src: "select * from T order by Kéy"},
 		{src: fmt.Sprintf("select %v, %v, %v from t", spelledNames[n-1], columnNames[0], columnNames[n-1])},
 		{src: fmt.Sprintf("select %v from t", spelledNames[s.key])},
 		{src: fmt.Sprintf("select %v from t", list(spelledNames, reversed))},
@@ -2142,7 +2106,7 @@ func (s shape) steps() []columnsStep {
 	steps = append(steps,
 		columnsStep{src: "insert into t values (" + params + ")", args: args,
 			own: fmt.Sprintf("s4ql: not supported: argument %v, which is %v, for the column t.%v of type %v", n, kind, storedNames[last], strings.ToUpper(s.types[last]))},
-		columnsStep{src: "select * from t"},
+		columnsStep{src: "select * from t order by k"},
 		columnsStep{src: "drop table u"},
 	)
 	return steps
@@ -2163,6 +2127,7 @@ func TestEngine_columns(t *testing.T) {
 				query := strings.HasPrefix(step.src, "select")
 				var got answer
 				if query {
+					step.src = o.inOrder(t, step.src, step.args...)
 					got = i.queryValues(step.src, values(step.args))
 				} else {
 					got = i.execValues(step.src, values(step.args))
@@ -2197,7 +2162,7 @@ func TestEngine_columns(t *testing.T) {
 		for j := range vs {
 			vs[j] = fmt.Sprint(j)
 		}
-		for _, src := range []string{"create table t (" + manyColumns(2000) + ") strict, without rowid", "insert into t values (" + strings.Join(vs, ", ") + ")", "select c1999, c0, c1999 from t"} {
+		for _, src := range []string{"create table t (" + manyColumns(2000) + ") strict, without rowid", "insert into t values (" + strings.Join(vs, ", ") + ")", "select c1999, c0, c1999 from t order by c0"} {
 			want := o.run(t, src)
 			if !strings.HasPrefix(src, "select") {
 				want.columns, want.rows = "", nil
@@ -2259,8 +2224,8 @@ func TestEngine_nulls(t *testing.T) {
 			{src: "insert into t (b, k) values (3.5, 3)"},
 			{src: "insert into t (c, k, b) values (?, ?, ?)", args: []any{[]byte{}, int64(4), 4.5}},
 			{src: "insert into t (k, a, b) values (?, ?, ?)", args: []any{int64(5), "", 5.5}},
-			{src: "select * from t"},
-			{src: "select c, a, k, c from t"},
+			{src: "select * from t order by k"},
+			{src: "select c, a, k, c from t order by k"},
 		}
 		for _, c := range cases {
 			want := o.run(t, c.src, oracleArgs(c.args)...)
@@ -2275,9 +2240,8 @@ func TestEngine_nulls(t *testing.T) {
 			changes, _ := o.changes(t)
 			is.Equal(t, changes, i.changes, c.src)
 		}
-		// The text of an answer holds its rows in the order of their texts, so the row of the key 5 is first.
-		is.Equal(t, `columns "a TEXT, k INT, b REAL, c BLOB", rows ["\"\",5,real 5.5,null" "null,1,real 1.5,null" "null,2,real 2.5,null" "null,3,real 3.5,null" "null,4,real 4.5,x''"]`, i.query("select * from t").String())
-		rows, err := i.c.Query(t.Context(), "select a from t")
+		is.Equal(t, `columns "a TEXT, k INT, b REAL, c BLOB", rows ["null,1,real 1.5,null" "null,2,real 2.5,null" "null,3,real 3.5,null" "null,4,real 4.5,x''" "\"\",5,real 5.5,null"]`, i.query("select * from t order by k").String())
+		rows, err := i.c.Query(t.Context(), "select a from t order by k")
 		is.NotError(t, err)
 		for row, err := range rows.All() {
 			is.NotError(t, err)
@@ -2377,7 +2341,7 @@ func TestEngine_nulls(t *testing.T) {
 		is.NotError(t, i.c.Commit(t.Context()))
 		is.NotError(t, i.c.BeginReadOnly(t.Context()))
 		is.Equal(t, "8/8: attempt to write a readonly database", i.exec("insert into t (k, b) values (3, null)").err)
-		is.Equal(t, `columns "a TEXT, c BLOB", rows ["\"a\",null" "null,null"]`, i.query("select a, c from t").String())
+		is.Equal(t, `columns "a TEXT, c BLOB", rows ["\"a\",null" "null,null"]`, i.query("select a, c from t order by k").String())
 		is.NotError(t, i.c.Commit(t.Context()))
 		want := "t (a TEXT NULL, k INT, b REAL, c BLOB NULL): \"a\",1,real 1.5,null null,2,real 2.5,null\n"
 		is.Equal(t, want, i.state())
@@ -2434,6 +2398,7 @@ func (w *whereTrio) exec(src string) {
 // query src with args on each, require the same answer of each, and give SQLite's.
 func (w *whereTrio) query(src string, args ...any) answer {
 	w.t.Helper()
+	src = w.o.inOrder(w.t, src, args...)
 	want := w.o.run(w.t, src, oracleArgs(args)...)
 	is.Equal(w.t, want.String(), w.byKey.queryValues(src, values(args)).String(), fmt.Sprintf("SQLite and the engine: %v with %#v", src, args))
 	is.Equal(w.t, want.String(), w.all.queryValues(src, values(args)).String(), fmt.Sprintf("SQLite and the engine that reads every row: %v with %#v", src, args))
@@ -2596,7 +2561,7 @@ func TestEngine_where(t *testing.T) {
 			{src: "select * from t where a = 'x' and y = 1", want: "1/1: no such column: y"},
 			{src: "select y from t where a = 'x'", want: "1/1: no such column: y"},
 			{src: `select * from t where "A" = 1 and "b" is not null`, want: `columns a INT, b TEXT, c REAL; rows 1,"x",real 1.5`},
-			{src: "select c from T where A >= 1 and C < 3.0 and b is null", want: "columns c REAL; rows real 2.5"},
+			{src: "select c from T where A >= 1 and C < 3.0 and b is null order by a", want: "columns c REAL; rows real 2.5"},
 		} {
 			pin(t, setup, c.src, c.want)
 		}
@@ -2678,7 +2643,7 @@ func TestEngine_where(t *testing.T) {
 
 	t.Run("should refuse an argument that no column holds before the instance, and number the parameters across the conditions in the order of the text", func(t *testing.T) {
 		w := newWhereTrio(t, t3, "insert into t3 values (1, 'a', 1.5)", "insert into t3 values (2, 'b', 2.5)", "insert into t3 values (3, 'c', 3.5)")
-		is.Equal(t, `columns "v1 INT, v2 TEXT", rows ["2,\"b\""]`, w.query("select v1, v2 from t3 where v1 >= ? and v2 != ? and v3 < ?", int64(2), "c", 3.0).String())
+		is.Equal(t, `columns "v1 INT, v2 TEXT", rows ["2,\"b\""]`, w.query("select v1, v2 from t3 where v1 >= ? and v2 != ? and v3 < ? order by v1", int64(2), "c", 3.0).String())
 		is.Equal(t, `columns "v3 REAL", rows ["real 2.5"]`, w.query("select v3 from t3 where v1 = ? and v1 < 3 and v2 <= ?", int64(2), "b").String())
 		for which, args := range map[string][]any{
 			"argument 1, which is a real that is not a number":       {math.NaN(), "a"},
@@ -2706,17 +2671,17 @@ func TestEngine_where(t *testing.T) {
 		const tw = "create table w (k int primary key, s text) strict, without rowid"
 		pinTx(t, []string{tw, "insert into w values (1, 'a')", "insert into w values (5, null)"}, false, []txStep{
 			{src: "insert into w values (3, 'c')"},
-			{src: "select * from w where k > 1 and k < 5", want: `rows 3,"c"`},
+			{src: "select * from w where k > 1 and k < 5 order by k", want: `rows 3,"c"`},
 			{src: "select * from w where k = ?", args: []any{3}, want: `rows 3,"c"`},
-			{src: "select k from w where s is null or k = 1", want: "rows 1 5"},
-			{src: "select k from w where s is null", want: "rows 5"},
+			{src: "select k from w where s is null or k = 1 order by k", want: "rows 1 5"},
+			{src: "select k from w where s is null order by k", want: "rows 5"},
 			{src: "select * from w where k = 'x'", want: "not supported"},
 			{src: "select * from w where x = 1", want: "1/1: no such column: x"},
 			{src: "insert into w values (2, 'b')"},
-			{src: "select k from w where k <= 3 and s >= 'b'", want: "rows 2 3"},
+			{src: "select k from w where k <= 3 and s >= 'b' order by k", want: "rows 2 3"},
 		}, true, "w (k INT, s TEXT NULL): 1,\"a\" 2,\"b\" 3,\"c\" 5,null\n")
 		i := pinTx(t, []string{tw, "insert into w values (1, 'a')"}, true, []txStep{
-			{src: "select * from w where k >= 1", want: `rows 1,"a"`},
+			{src: "select * from w where k >= 1 order by k", want: `rows 1,"a"`},
 			{src: "select * from w where k = ? and s = ?", args: []any{1, "a"}, want: `rows 1,"a"`},
 			{src: "select * from w where s = 1", want: "not supported"},
 		}, true, "w (k INT, s TEXT NULL): 1,\"a\"\n")
@@ -2742,7 +2707,7 @@ func TestEngine_where(t *testing.T) {
 			is.Equal(t, "", i.exec(src).err)
 			is.Equal(t, "", o.run(t, src).err)
 		}
-		queries := []string{"select * from r where k > 'a'", "select * from r where v = 0.0", "select * from r where v is null", "select * from r where k = 'b' and v >= 2.5"}
+		queries := []string{"select * from r where k > 'a' order by k", "select * from r where v = 0.0 order by k", "select * from r where v is null order by k", "select * from r where k = 'b' and v >= 2.5"}
 		var before []string
 		for _, src := range queries {
 			want := o.run(t, src).String()
@@ -2792,6 +2757,7 @@ func newChangeTrio(t *testing.T, limit int, setup ...string) *changeTrio {
 // afterwards. It gives SQLite's answer.
 func (w *changeTrio) run(src string, args ...any) answer {
 	w.t.Helper()
+	src = w.o.inOrder(w.t, src, args...)
 	want := w.o.run(w.t, src, oracleArgs(args)...)
 	want.columns, want.rows = "", nil
 	changes, _ := w.o.changes(w.t)
@@ -3241,13 +3207,13 @@ func TestEngine_cancelChange(t *testing.T) {
 					}
 					is.True(t, errors.Is(err, context.Canceled), fmt.Sprint("the error of a canceled statement: ", err))
 					canceled++
-					is.Equal(t, o.run(t, "select * from t").String(), i.query("select * from t").String(), fmt.Sprint("the rows after a cancel at the call ", n))
+					is.Equal(t, o.run(t, "select * from t order by k").String(), i.query("select * from t order by k").String(), fmt.Sprint("the rows after a cancel at the call ", n))
 					is.True(t, n < 100_000, "the statement succeeds once its context is no longer canceled")
 				}
 				is.Equal(t, "", o.run(t, c.src).err)
 				rows, _ := o.changes(t)
 				is.True(t, canceled > int(rows), fmt.Sprint("the statement is canceled at each of its calls of Err, which are more than the ", rows, " rows that it changes: ", canceled))
-				is.Equal(t, o.run(t, "select * from t").String(), i.query("select * from t").String(), "the rows after the statement")
+				is.Equal(t, o.run(t, "select * from t order by k").String(), i.query("select * from t order by k").String(), "the rows after the statement")
 				if inTx {
 					is.Equal(t, "", o.run(t, "insert into t values (51, 'after', 2.5)").err)
 					is.Equal(t, "", i.exec("insert into t values (51, 'after', 2.5)").err)
@@ -3306,7 +3272,7 @@ func TestEngine_cancelChange(t *testing.T) {
 					break
 				}
 				canceled++
-				is.Equal(t, o.run(t, "select * from t").String(), i.query("select * from t").String(), fmt.Sprint("the rows after a cancel at the call ", n))
+				is.Equal(t, o.run(t, "select * from t order by k").String(), i.query("select * from t order by k").String(), fmt.Sprint("the rows after a cancel at the call ", n))
 				is.True(t, n < 100_000, "the statement fails with SQLite's error once its context is no longer canceled")
 			}
 			// The run changes 20 rows before it fails, and the replay 14, each with a call of Err.

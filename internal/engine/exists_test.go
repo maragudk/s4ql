@@ -172,7 +172,7 @@ func TestEngine_exists(t *testing.T) {
 		// With rows of a query of the connection open, which hold its reader, the statement looks on a
 		// reader of its own, and waits for no writer either.
 		commits := len(logAnnotations(t, p.i.store))
-		rows, err := p.i.c.Query(t.Context(), "select * from t")
+		rows, err := p.i.c.Query(t.Context(), "select * from t order by k")
 		is.NotError(t, err)
 		for _, src := range statements {
 			_, err := p.i.c.Exec(t.Context(), src)
@@ -196,7 +196,7 @@ func TestEngine_exists(t *testing.T) {
 			} else {
 				is.NotError(t, p.i.c.Begin(t.Context()))
 			}
-			rows, err := p.i.c.Query(t.Context(), "select * from t")
+			rows, err := p.i.c.Query(t.Context(), "select * from t order by k")
 			is.NotError(t, err)
 			for _, src := range []string{
 				"create table if not exists t (k int primary key) strict, without rowid", "drop table if exists nosuch",

@@ -1567,13 +1567,16 @@ type Select struct {
 	// if the statement has no ORDER BY. The rows come in the order of the first column, those that
 	// tie there in the order of the second, and so on, each column ordered as SQLite orders its
 	// values: NULL before every other value in ascending order, and after every other in descending
-	// order. The order of rows that tie on every column is unspecified. A name of the ORDER BY may
+	// order. Whether rows can tie on every column is not decided here. A name of the ORDER BY may
 	// be the alias of a result column, as [OrderColumn.Result] says, which orders by the value of that
 	// result column. No two of the columns order by one column of the table or one result column: not
 	// by one name, as [Name.Fold] compares names, and not by an alias of a column alone and the name
 	// of that column. A column need not be one that the select list names. Whether the table has them
 	// is not decided here.
 	OrderBy []OrderColumn
+	// Random reports whether the ORDER BY of the select is random() alone, for its rows in a random order. OrderBy is then
+	// nil. Only a select that is the statement has it, and no compound.
+	Random bool
 	// Limit of the LIMIT clause: the most rows that the select gives, as a literal [Integer] from 0
 	// to the largest of 64 bits, or as a parameter, whose argument is taken after those of the
 	// conditions. It is the zero Term, which is neither, if the statement has no LIMIT; see

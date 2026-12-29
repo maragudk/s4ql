@@ -15,7 +15,7 @@ import (
 // intact. LIMIT -1 prevents flattening the ordered input. A unary plus
 // keeps an added tie-breaker from becoming a matching result expression:
 // that would change which row supplies the sign of a zero.
-func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableColumn, back bool, maxRows int, query groupQuery) (GroupResult, error) {
+func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableColumn, maxRows int, query groupQuery) (GroupResult, error) {
 	var r GroupResult
 	read := termsSQL(cols, p.Key, len(p.Key))
 	ordered := "(select * from " + Quote(q.Table.Value) + " order by " + read + " limit -1)"
@@ -52,7 +52,7 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 			sql += ", "
 		}
 		sql += "+(" + term + ")"
-		if b.Descending != back {
+		if b.Descending {
 			sql += " desc"
 		}
 	}
@@ -641,7 +641,7 @@ func (p GroupPlan) RankedScalarKind(s stmt.Statement, q stmt.Select, r GroupResu
 	}
 }
 
-func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func(string)) {
+func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, add func(string)) {
 	if r.KeyFailure > 0 {
 		if r.KeyFailure == 1 {
 			add("first input key error")
@@ -750,11 +750,7 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, back bool, add func
 		return
 	}
 	if r.Tied {
-		if back {
-			add("aggregate tie backward")
-		} else {
-			add("aggregate tie forward")
-		}
+		add("aggregate tie")
 	}
 	var aggregate, key bool
 	for i, o := range q.OrderBy {

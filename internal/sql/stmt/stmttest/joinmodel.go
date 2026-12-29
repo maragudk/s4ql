@@ -103,8 +103,6 @@ type JoinModel struct {
 	// Keyed is false for a LIMIT on joined rows whose ORDER BY can tie two rows of one of the tables, as
 	// [TellsApart] says.
 	Keyed bool
-	// Needs are the names of the unique indexes that tell the rows apart under a LIMIT, joined by commas.
-	Needs string
 	// twice refuses a term of ORDER BY or GROUP BY that an earlier one of the clause is too, or is "".
 	twice string
 	// Outer is the access to the first table.
@@ -246,13 +244,24 @@ func orderNeeds(q *stmt.Select, tables []JoinTable) string {
 	return needs
 }
 
-// SubqueryNeeds gives the unique indexes that the subqueries of the select q and of its bodies need to tie no two rows,
-// joined by commas, where table gives a table by its name. One of EXISTS needs none.
+// SubqueryNeeds gives the unique indexes that the subqueries of the select q and of its bodies, and those of its bodies that have a
+// LIMIT, need to tie no two rows, joined by commas, where table gives a table by its name. One of EXISTS needs none.
 func SubqueryNeeds(q *stmt.Select, table func(n stmt.Name) JoinTable) string {
 	needs := ""
-	exists := existsOf(q)
+	exists, sets := existsOf(q), setsOf(q)
 	for i, sub := range q.Subqueries {
-		if sub.Body != nil || slices.Contains(exists, i+1) {
+		if slices.Contains(exists, i+1) {
+			continue
+		}
+		if slices.Contains(sets, i+1) {
+			needs = addNeeds(needs, SubqueryNeeds(&sub, table))
+			if sub.Limited() {
+				more, _ := inOrderUnder(&sub, q, table, nil)
+				needs = addNeeds(needs, more)
+			}
+			continue
+		}
+		if sub.Body != nil {
 			continue
 		}
 		tables := []JoinTable{table(sub.Table)}
@@ -268,11 +277,28 @@ func SubqueryNeeds(q *stmt.Select, table func(n stmt.Name) JoinTable) string {
 		}
 		needs = addNeeds(needs, orderNeeds(&sub, tables))
 	}
-	if q.Body != nil {
-		needs = addNeeds(needs, SubqueryNeeds(q.Body.Select, table))
-		for _, arm := range q.Body.Arms {
-			needs = addNeeds(needs, SubqueryNeeds(arm.Select, table))
+	bodies := []*stmt.Body{q.Body}
+	for _, j := range q.Joins {
+		bodies = append(bodies, j.Body)
+	}
+	for _, b := range bodies {
+		if b == nil {
+			continue
 		}
+		needs = addNeeds(needs, bodyNeeds(b.Select, table))
+		for _, arm := range b.Arms {
+			needs = addNeeds(needs, bodyNeeds(arm.Select, table))
+		}
+	}
+	return needs
+}
+
+// bodyNeeds is [SubqueryNeeds] of a select whose rows another one reads, with what its own LIMIT needs.
+func bodyNeeds(q *stmt.Select, table func(n stmt.Name) JoinTable) string {
+	needs := SubqueryNeeds(q, table)
+	if q.Limited() {
+		more, _ := InOrder(q, table, nil)
+		needs = addNeeds(needs, more)
 	}
 	return needs
 }
@@ -692,17 +718,6 @@ func (m *JoinModel) matches() bool { return !m.one && m.loops[0].Left }
 func (m *JoinModel) aggregated() bool { return m.q.HasAggregate() || m.grouped() }
 func (m *JoinModel) grouped() bool    { return len(m.q.GroupBy) > 0 }
 
-// omits reports whether ORDER BY omits a term of GROUP BY.
-func (m *JoinModel) omits() bool {
-	named := 0
-	for _, o := range m.q.OrderBy {
-		if o.Group > 0 {
-			named++
-		}
-	}
-	return named < len(m.q.GroupBy)
-}
-
 // alone gives the column that the term t is, or false.
 func alone(t stmt.Term) (stmt.Name, bool) {
 	return t.Expression.Column, t.Expression.Kind == stmt.ExprColumn
@@ -829,51 +844,28 @@ func (m *JoinModel) order() error {
 		return err
 	}
 	if m.aggregated() {
-		m.Keyed = m.limit < 0 || !m.omits()
+		m.Keyed = m.limit < 0 || m.inOrder()
 		return nil
 	}
 	if len(m.q.OrderBy) > 0 {
 		m.Order = "sorted"
 	}
-	named := map[joinColumn]bool{}
 	for _, o := range m.q.OrderBy {
-		side, position, ok, err := m.orderColumn(o)
-		if err != nil {
+		if _, _, _, err := m.orderColumn(o); err != nil {
 			return err
 		}
-		if ok {
-			named[joinColumn{side, position}] = true
-		}
 	}
-	m.Keyed = true
-	if m.limit < 0 {
-		return nil
-	}
-	ordered := func(side int) columnSet {
-		return func(position int) bool { return named[joinColumn{side, position}] }
-	}
-	defer func() {
-		if needs, ok := m.showsAlike(ordered, m.correlates); ok {
-			if m.Keyed {
-				needs = bothNeed(m.Needs, needs)
-			}
-			m.Keyed, m.Needs = true, needs
-		}
-	}()
-	for side, t := range m.tables {
-		has, pinned := ordered(side), m.pinned(side)
-		if t.Body != nil {
-			m.Keyed = m.Keyed && !t.Body.Hidden
-			for _, position := range t.Body.Key {
-				m.Keyed = m.Keyed && (has(position) || !t.Body.Zeros && pinned(position))
-			}
-			continue
-		}
-		index, ok := t.tellsApart(has, pinned)
-		m.Keyed = m.Keyed && ok
-		m.Needs = addNeed(m.Needs, index)
-	}
+	m.Keyed = m.limit < 0 || m.inOrder()
 	return nil
+}
+
+// inOrder reports whether the rows come in one order, as [InOrder] says. [BodyJoinModel] judges a join of bodies itself.
+func (m *JoinModel) inOrder() bool {
+	if slices.ContainsFunc(m.tables, func(t JoinTable) bool { return t.Body != nil }) {
+		return true
+	}
+	_, ok := InOrder(m.q, tablesOf(m.q, m.tables), m.args)
+	return ok
 }
 
 // repeats finds the first term of GROUP BY, or else of ORDER BY, that is what an earlier one is.
@@ -923,18 +915,6 @@ func (m *JoinModel) repeats() error {
 		seen[of] = true
 	}
 	return nil
-}
-
-// TotalJoinOrder reports whether the ORDER BY of the join q of the tables, whose names
-// SQLite resolves, leaves no two rows without an order: it names every primary key or, of groups, every
-// term of GROUP BY. It needs no model that holds q.
-func TotalJoinOrder(q *stmt.Select, tables []JoinTable) bool {
-	m := newJoinModel(Named(q, ColumnsOf(tables)...), tables)
-	if m.aggregated() {
-		return !m.omits()
-	}
-	m.limit = 0
-	return m.order() == nil && m.Keyed
 }
 
 // orderColumn gives the column that the term o of ORDER BY sorts by, or false for an expression.
@@ -1627,28 +1607,6 @@ func (m *JoinModel) directions(drawn []bool) []bool {
 	return backward
 }
 
-// draws reports for each loop whether the engine draws its direction. For the first loop of a statement with
-// GROUP BY that is the direction of the terms that ORDER BY omits.
-func (m *JoinModel) draws() []bool {
-	drawn := make([]bool, len(m.tables))
-	if m.limit >= 0 {
-		// A LIMIT reads forward: a draw would decide which rows it leaves out before their values are computed.
-		return drawn
-	}
-	if m.aggregated() {
-		drawn[0] = m.omits()
-		return drawn
-	}
-	named := []bool{true}
-	if !m.one {
-		named, _ = m.orderedKeys()
-	}
-	for i := range drawn {
-		drawn[i] = (m.Order != "delivered" || i >= len(named)) && m.tables[i].Body == nil
-	}
-	return drawn
-}
-
 // texts of the conditions that keep holds for.
 func (m *JoinModel) texts(keep func(c *joinCondition) bool) []string {
 	var texts []string
@@ -1958,6 +1916,10 @@ func (m *JoinModel) groups(backward bool) (group, by []string) {
 		case o.Result > 0:
 			t = m.expression(m.q.Results[o.Result-1].Value.Expression)
 		default:
+			if side, position, column, err := m.orderColumn(o); column && err == nil {
+				t = m.sorts(side, position)
+				break
+			}
 			t = m.expression(o.Expression)
 		}
 		by = append(by, t+down[o.Descending])
@@ -1979,12 +1941,26 @@ type JoinOutcome struct {
 	Err string
 	// Refused is the message of s4ql for a statement that it does not support, or "".
 	Refused string
+	// Asked is whether Refused is a question to the model, and no answer of s4ql.
+	Asked bool
 	// First restricts the outcome to the first row, or the error before it.
 	First bool
 	// Event holds the attributes of the engine's event, or is nil for an outcome whose event is unknown.
 	Event map[string]string
-	// Needs is what [SubqueryNeeds] gives for the statement.
+	// Needs is what [OrderNeeds] gives for the statement.
 	Needs string
+}
+
+// narrower reports whether the outcome is the refusal of a LIMIT over a body for its order, and counts it with count. The models find more of
+// these orders total than s4ql does.
+func (o JoinOutcome) narrower(count func(kind string)) bool {
+	if o.Asked || !slices.ContainsFunc([]string{"LIMIT over a CTE", "LIMIT on a join of a CTE", "LIMIT on SELECT DISTINCT", refusedGroupLimit}, func(start string) bool {
+		return strings.HasPrefix(o.Refused, start)
+	}) {
+		return false
+	}
+	count("refused: a LIMIT over a body whose rows the model tells apart")
+	return true
 }
 
 // Outcome of the statement in SQLite, in the directions of drawn.
@@ -2030,7 +2006,7 @@ func (m *JoinModel) Refusal() string {
 	case !m.Keyed && m.aggregated():
 		return refusedGroupLimit
 	case !m.Keyed && m.one:
-		return tieOf(m.q, m.tables[0])
+		return tieOf(m.q)
 	case !m.Keyed:
 		return refusedLimit
 	}
@@ -2042,15 +2018,19 @@ func (m *JoinModel) Refusal() string {
 	return ""
 }
 
-// tieOf the select q of the table t with a LIMIT, whose rows can tie, is its refusal without the offset.
-func tieOf(q *stmt.Select, t JoinTable) string {
-	rule := orderRuleOf(q.Table.Value, t.Columns, Named(q, t.Columns), func(string, []TableColumn) []UniqueSet { return t.uniqueSets() }, func(int) bool { return true })
-	rule, _, _ = strings.Cut(strings.TrimPrefix(rule, "s4ql: not supported: "), " (at offset ")
-	if rule == "" {
-		// The rule reads what the conditions pin, and [JoinTable.Pinned] can say that it does not count.
-		rule = map[bool]string{true: refusedTie, false: refusedUnordered}[len(q.OrderBy) > 0]
+// tieOf the select q of one table with a LIMIT, whose rows can tie, is its refusal without the offset.
+func tieOf(q *stmt.Select) string {
+	switch {
+	case q.GroupBy != nil:
+		return refusedGroupLimit
+	case q.Distinct && q.OrderBy != nil:
+		return "LIMIT on SELECT DISTINCT under an ORDER BY that can tie"
+	case q.Distinct:
+		return "LIMIT on SELECT DISTINCT without ORDER BY"
+	case q.OrderBy != nil:
+		return refusedTie
 	}
-	return rule
+	return refusedUnordered
 }
 
 // refusedAt is the offset of the refusal that [JoinModel.Refusal] gives, or -1 for one of a subquery.
@@ -2100,23 +2080,18 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		}
 		return "", nil
 	}
-	drawn := make([]bool, len(m.tables))
-	for i, d := range append([]string{got.Event["statement.direction"]}, strings.Split(got.Event["statement.join.direction"], ",")...) {
-		if i < len(drawn) {
-			drawn[i] = d == "backward" && m.limit < 0
-		}
-	}
-	want, err := m.Outcome(drawn)
+	// Every loop that no order turns reads forward.
+	want, err := m.Outcome(nil)
 	if err != nil {
 		return "", err
 	}
 	if m.one && m.grouped() && want.Err != "" {
-		if want, err = m.groupsBefore(drawn); err != nil {
+		if want, err = m.groupsBefore(nil); err != nil {
 			return "", err
 		}
 	}
 	if m.correlated && m.one && m.Order == "sorted" && want.Err != "" {
-		if want, err = m.sortedBefore(drawn); err != nil {
+		if want, err = m.sortedBefore(nil); err != nil {
 			return "", err
 		}
 	}
@@ -2127,7 +2102,7 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		// A model that failed may have no values of its subqueries, and then there is no text to write with them.
 		src := "a constant or a subquery that comes before any row"
 		if m.Failed == "" {
-			src, _, _ = m.Query(drawn)
+			src, _, _ = m.Query(nil)
 		}
 		return fmt.Sprintf("%v: the engine gives the error %q and the rows %v, and SQLite the error %q and the rows %v for %v", m.difference(got, want), got.Err, got.Rows, want.Err, want.Rows, src), nil
 	}
@@ -2156,15 +2131,15 @@ func (m *JoinModel) Judge(got JoinOutcome, count func(kind string)) (string, err
 		return "", m.setKinds(want, count)
 	}
 	if len(m.loops) > 1 && !m.keyed() {
-		return "", m.chainKinds(want, drawn, got.Event != nil, count)
+		return "", m.chainKinds(want, count)
 	}
 	if HasFilter(m.q) {
-		return "", m.filterKinds(want, drawn, count)
+		return "", m.filterKinds(want, count)
 	}
 	if m.keyed() {
 		return "", m.keyKinds(want, count)
 	}
-	return "", m.kinds(want, drawn, got.Event != nil, count)
+	return "", m.kinds(want, count)
 }
 
 // groupsBefore gives the outcome of a select of one table with groups of which one fails: the groups before
@@ -2202,7 +2177,7 @@ func (m *JoinModel) groupsBefore(drawn []bool) (JoinOutcome, error) {
 			return JoinOutcome{Err: joinError(err)}, nil
 		}
 	}
-	group, by := m.groups(drawn[0])
+	group, by := m.groups(len(drawn) > 0 && drawn[0])
 	sorted := len(by) > len(group)
 	if sorted {
 		// The groups come in the order of the terms that ORDER BY names, whatever is drawn.
@@ -2257,7 +2232,7 @@ func (m *JoinModel) difference(got, want JoinOutcome) string {
 	case m.aggregated():
 		how += " with aggregates"
 	case m.Order == "":
-		how += " in the drawn order"
+		how += " in the order of its loops"
 	default:
 		how += " in " + m.Order + " order"
 	}
@@ -2398,7 +2373,7 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 	if len(m.loops) < 2 {
 		want["statement.join.table_lookups"] = ""
 	}
-	want["statement.order.unique"] = addNeeds(m.Needs, got.Needs)
+	want["statement.order.unique"] = got.Needs
 	if !m.Unsure {
 		want["statement.access"], want["statement.index"] = m.Outer.kind(), ""
 		if m.Outer.kind() == "index" {
@@ -2416,13 +2391,6 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 	if m.aggregated() || m.Unsure {
 		// Loops that read nothing deliver every order.
 		delete(want, "statement.order")
-	}
-	if !m.Unsure {
-		var drawn []string
-		for _, d := range m.draws() {
-			drawn = append(drawn, map[bool]string{true: eitherWay}[d])
-		}
-		want["statement.direction"], want["statement.join.direction"] = drawn[0], words(drawn[1:])
 	}
 	if got.Err == "" && !got.First && (m.limit < 0 || m.Empty || m.Order == "sorted" || m.grouped()) {
 		var unmatched int64
@@ -2480,24 +2448,20 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		}
 	}
 	if slices.ContainsFunc(m.tables, func(t JoinTable) bool { return t.Body != nil }) {
-		// The rows of the bodies are among those of the spools too, and the access and the direction of the first item are those of its body.
+		// The rows of the bodies are among those of the spools too, and the access of the first item is that of its body.
 		delete(want, "statement.spool_rows")
 		if m.tables[0].Body != nil {
 			delete(want, "statement.access")
 			delete(want, "statement.index")
-			delete(want, "statement.direction")
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
-		if !sameWords(got.Event[k], want[k]) {
+		if got.Event[k] != want[k] {
 			return fmt.Sprintf("the event of the join has %v %q, and the model %q", k, got.Event[k], want[k]), nil
 		}
 	}
 	return "", nil
 }
-
-// eitherWay is a direction that the engine drew, in what a [JoinModel] wants of an event.
-const eitherWay = "forward or backward"
 
 // words of the joins for an attribute of the event, which is not there if no join has one.
 func words(of []string) string {
@@ -2507,15 +2471,8 @@ func words(of []string) string {
 	return strings.Join(of, ",")
 }
 
-// sameWords reports whether the words of got are those of want, where [eitherWay] stands for each direction.
-func sameWords(got, want string) bool {
-	return slices.EqualFunc(strings.Split(got, ","), strings.Split(want, ","), func(g, w string) bool {
-		return g == w || w == eitherWay && (g == "forward" || g == "backward")
-	})
-}
-
 // kinds counts what the join of two tables, which SQLite answered with the outcome o, reached.
-func (m *JoinModel) kinds(o JoinOutcome, drawn []bool, known bool, count func(string)) error {
+func (m *JoinModel) kinds(o JoinOutcome, count func(string)) error {
 	kind := map[bool]string{true: "left join", false: "inner join"}[m.matches()]
 	count(kind)
 	if asciiFold(m.q.Table.Value) == asciiFold(m.loops[0].Table.Value) {
@@ -2550,7 +2507,6 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn []bool, known bool, count func(st
 		}
 		return nil
 	}
-	direction := map[bool]string{true: "backward", false: "forward"}
 	switch {
 	case m.Empty && m.limit == 0:
 		count("LIMIT 0")
@@ -2561,8 +2517,8 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn []bool, known bool, count func(st
 	case m.aggregated():
 		count(kind + " with an aggregate")
 	case m.Order == "":
-		if known && len(o.Rows) > 1 {
-			count("loops " + direction[drawn[0]] + " and " + direction[drawn[1]])
+		if len(o.Rows) > 1 {
+			count("rows without ORDER BY")
 		}
 	default:
 		order := m.Order + " order"
@@ -2655,7 +2611,7 @@ func (m *JoinModel) kinds(o JoinOutcome, drawn []bool, known bool, count func(st
 }
 
 // chainKinds counts what the join of three tables or more, which SQLite answered with the outcome o, reached.
-func (m *JoinModel) chainKinds(o JoinOutcome, drawn []bool, known bool, count func(string)) error {
+func (m *JoinModel) chainKinds(o JoinOutcome, count func(string)) error {
 	tables := fmt.Sprint(len(m.tables))
 	if len(m.tables) > 4 {
 		tables = "five or more"
@@ -2728,7 +2684,6 @@ func (m *JoinModel) chainKinds(o JoinOutcome, drawn []bool, known bool, count fu
 		}
 		return nil
 	}
-	direction := map[bool]string{true: "backward", false: "forward"}
 	switch {
 	case m.Empty && m.limit == 0:
 		count("chain: LIMIT 0")
@@ -2739,11 +2694,8 @@ func (m *JoinModel) chainKinds(o JoinOutcome, drawn []bool, known bool, count fu
 	case m.aggregated():
 		count("chain with an aggregate")
 	case m.Order == "":
-		if known && len(o.Rows) > 1 && len(m.tables) == 3 {
-			for i, table := range []string{"first", "second", "third"} {
-				count("chain: " + table + " table " + direction[drawn[i]])
-			}
-			count("chain: later tables in " + map[bool]string{true: "one direction", false: "two directions"}[drawn[1] == drawn[2]])
+		if len(o.Rows) > 1 {
+			count("chain: rows without ORDER BY")
 		}
 	default:
 		order := m.Order + " order"

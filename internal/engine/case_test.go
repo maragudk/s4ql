@@ -103,7 +103,7 @@ func TestEngine_case(t *testing.T) {
 			{"select k, case when g = 0 then 6 / g else 1 end from t order by k", "division by zero in /", "6 / g", 2},
 			{"select k, case when g = 0 then 6 / g else 1 end from t order by k desc", "division by zero in /", "6 / g", 3},
 			{"select k, coalesce(g, 9223372036854775807 + h) from t order by k", "integer overflow in +", "9223", 1},
-			{"select k from t where coalesce(g, 1 / (1 - 1)) = 1", "division by zero in /", "1 / (", -1},
+			{"select k from t where coalesce(g, 1 / (1 - 1)) = 1 order by k", "division by zero in /", "1 / (", -1},
 			{"select sum(coalesce(g, 1 / (1 - 1))) from t", "division by zero in /", "1 / (", 0},
 		} {
 			a := d.i.query(c.src)
@@ -125,7 +125,7 @@ func TestEngine_case(t *testing.T) {
 			{"select k from t where k = iif(1 = 1, 3, 4)", nil},
 			{"select k from t where ifnull(s, '') in ('', 'A') and case s when 'A' then 0 else 1 end = 1 order by k", nil},
 			{"select k from t where h > coalesce(g, 0) * 10 and coalesce(?, 0) = 0 order by k", []any{nil}},
-			{"select k from t where coalesce(null, 0) = 1", nil},
+			{"select k from t where coalesce(null, 0) = 1 order by k", nil},
 			{"select k, coalesce(g, 9) as n from t order by n, k", nil},
 			{"select k, case when s is null then '~' else lower(s) end as n from t order by n desc, k limit 3", nil},
 			{"select coalesce(g, -1) as n, count(*) from t group by coalesce(g, -1) order by n", nil},
@@ -140,7 +140,7 @@ func TestEngine_case(t *testing.T) {
 			{"select a.k, b.k from t as a left join u as b on b.t = a.k and b.k = coalesce(a.g, 0) order by a.k, b.k", nil},
 			{"select a.k, b.k from t as a left join u as b on b.t = a.k where coalesce(b.n, 0) = 0 order by a.k, b.k", nil},
 			{"select a.k, sum(case when b.k is null then 0 else 1 end), coalesce(sum(b.n), 0) from t as a left join u as b on b.t = a.k group by a.k order by a.k", nil},
-			{"select k from t where h = (select coalesce(max(n), 0) * 10 - 40 from u)", nil},
+			{"select k from t where h = (select coalesce(max(n), 0) * 10 - 40 from u) order by k", nil},
 			{"select k from t where exists (select * from u where coalesce(n, 0) = 0) order by k", nil},
 			// A sum of integers and reals inside another expression.
 			{"select sum(coalesce(r, 0) order by k) + 1, -sum(coalesce(r, g) order by k), coalesce(sum(coalesce(r, 0) order by k), 0), sum(coalesce(r, 0) order by k) is null, nullif(1, 2) from t", nil},
@@ -148,8 +148,8 @@ func TestEngine_case(t *testing.T) {
 			{"select case when sum(coalesce(r, 0) order by k) is null then 'none' else 'some' end from t where k > 100", nil},
 			// A condition that is grouped by, again inside a CASE.
 			{"select case when g is null then 'none' else 'some' end, count(*) from t group by g is null order by g is null", nil},
-			{"select g > 0, iif(g > 0 and count(*) > 1, 1, 0), count(*) from t group by g > 0 having case when g > 0 then 1 else 0 end = 1", nil},
-			{"select case when g in (0, 1) and h >= 0 then 1 when g not in (0, 1) then 2 else 3 end, h >= 0, count(*) from t group by g in (0, 1), g not in (0, 1), h >= 0 order by g in (0, 1)", nil},
+			{"select g > 0, iif(g > 0 and count(*) > 1, 1, 0), count(*) from t group by g > 0 having case when g > 0 then 1 else 0 end = 1 order by g > 0", nil},
+			{"select case when g in (0, 1) and h >= 0 then 1 when g not in (0, 1) then 2 else 3 end, h >= 0, count(*) from t group by g in (0, 1), g not in (0, 1), h >= 0 order by g in (0, 1), g not in (0, 1), h >= 0", nil},
 			// The negation of a CASE, in each place that takes a value.
 			{"select k, -case when g = 1 then 2 else 3 end, 5 - -case g when 1 then 2 end, -iif(g = 1, 1, 2) from t order by k", nil},
 			{"select k from t where -case when g = 1 then 2 end = -2 order by k", nil},
@@ -231,11 +231,11 @@ func TestEngine_case(t *testing.T) {
 func TestEngine_caseAccess(t *testing.T) {
 	d := newDuo(t, 0, caseSetUp...)
 	for _, c := range []struct{ src, index string }{
-		{"select k from t where coalesce(g, 0) = 1", ""},
-		{"select k from t where case when g = 1 then 1 else 0 end = 1", ""},
-		{"select k from t where nullif(g, 5) = 1 and h > 0", ""},
-		{"select k from t where g = coalesce(null, 1)", "t_g"},
-		{"select k from t where g = case when 1 = 1 then 1 else 0 end and coalesce(h, 0) > 0", "t_g"},
+		{"select k from t where coalesce(g, 0) = 1 order by k", ""},
+		{"select k from t where case when g = 1 then 1 else 0 end = 1 order by k", ""},
+		{"select k from t where nullif(g, 5) = 1 and h > 0 order by k", ""},
+		{"select k from t where g = coalesce(null, 1) order by k", "t_g"},
+		{"select k from t where g = case when 1 = 1 then 1 else 0 end and coalesce(h, 0) > 0 order by k", "t_g"},
 	} {
 		a := d.run(c.src).got
 		is.Equal(t, "", a.err, c.src)
@@ -243,7 +243,7 @@ func TestEngine_caseAccess(t *testing.T) {
 	}
 	a := d.run("select h from t where k = ifnull(?, 2)", nil).got
 	is.True(t, a.access.Point != nil, fmt.Sprintf("%+v", *a.access))
-	a = d.run("select h from t where ifnull(k, 2) = 2").got
+	a = d.run("select h from t where ifnull(k, 2) = 2 order by k").got
 	is.True(t, a.access.Point == nil, fmt.Sprintf("%+v", *a.access))
 }
 

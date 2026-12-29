@@ -418,23 +418,37 @@ func (h *drawHost) Uint64() uint64 {
 	return h.draws[(h.drawn-1)%len(h.draws)]
 }
 
-func TestEngine_reading(t *testing.T) {
-	directions := func(e *Engine, query bool, n int) string {
+func TestEngine_draw(t *testing.T) {
+	directions := func(e *Engine, n int) string {
 		var b strings.Builder
 		for range n {
-			b.WriteString(map[bool]string{false: "f", true: "b"}[e.reading(query).backward])
+			b.WriteString(map[bool]string{false: "f", true: "b"}[e.draw().backward])
 		}
 		return b.String()
 	}
 
-	t.Run("should draw the direction of each query from the host, backward for an odd number, and draw nothing for a statement that is no query", func(t *testing.T) {
+	t.Run("should draw the order of the rows of each RETURNING from the host, backward for an odd number", func(t *testing.T) {
 		h := &drawHost{draws: []uint64{2, 7, 1 << 63, 1<<63 + 1, 0}}
-		e := newEngine(nil, h, Options{})
 
-		is.Equal(t, "fbfbf", directions(e, true, 5))
+		is.Equal(t, "fbfbf", directions(newEngine(nil, h, Options{}), 5))
 		is.Equal(t, 5, h.drawn)
-		is.Equal(t, "fffff", directions(e, false, 5))
-		is.Equal(t, 5, h.drawn)
+	})
+
+	t.Run("should draw nothing for a query, of its own or in a transaction", func(t *testing.T) {
+		h := &drawHost{Host: host.New(), draws: []uint64{1}}
+		c := newEngine(newFake().with("t1", []string{"v1", "v2"}), h, Options{}).Conn()
+		query := func() {
+			for _, src := range []string{"select * from t1 order by v1", "select v2 from t1 order by v2, v1", "select count(*) from t1", "select distinct v2 from t1 order by v2"} {
+				rows, err := c.Query(t.Context(), src)
+				is.NotError(t, err, src)
+				is.NotError(t, rows.Close(), src)
+			}
+		}
+		query()
+		is.NotError(t, c.Begin(t.Context()))
+		query()
+		is.NotError(t, c.Rollback(t.Context()))
+		is.Equal(t, 0, h.drawn)
 	})
 
 	t.Run("should draw nothing for a statement of IF NOT EXISTS or IF EXISTS, of its own or in a transaction, whether it does nothing or not", func(t *testing.T) {
@@ -501,20 +515,17 @@ func TestEngine_reading(t *testing.T) {
 		is.Equal(t, 3, drawn.drawn)
 	})
 
-	t.Run("should draw the directions from its seed, and nothing from the host, the same for the same seed, both ways, and forward for a statement that is no query", func(t *testing.T) {
+	t.Run("should draw the directions from its seed, and nothing from the host, the same for the same seed, and both ways", func(t *testing.T) {
 		h := &drawHost{draws: []uint64{1}}
-		first := directions(newEngine(nil, h, Options{Directions: new(uint64(3))}), true, 64)
+		first := directions(newEngine(nil, h, Options{Directions: new(uint64(3))}), 64)
 
-		is.Equal(t, first, directions(newEngine(nil, h, Options{Directions: new(uint64(3))}), true, 64))
-		is.True(t, first != directions(newEngine(nil, h, Options{Directions: new(uint64(4))}), true, 64))
+		is.Equal(t, first, directions(newEngine(nil, h, Options{Directions: new(uint64(3))}), 64))
+		is.True(t, first != directions(newEngine(nil, h, Options{Directions: new(uint64(4))}), 64))
 		is.True(t, strings.Count(first, "f") >= 16 && strings.Count(first, "b") >= 16, first)
 		is.Equal(t, 0, h.drawn)
-		e := newEngine(nil, h, Options{Directions: new(uint64(3))})
-		is.Equal(t, strings.Repeat("f", 8), directions(e, false, 8))
-		is.Equal(t, first, directions(e, true, 64), "a statement that is no query takes no draw of the seed")
 	})
 
-	t.Run("should draw the direction of the n-th query of a seed by the low bit of the n-th number of splitmix64 from that seed", func(t *testing.T) {
+	t.Run("should draw the n-th direction of a seed by the low bit of the n-th number of splitmix64 from that seed", func(t *testing.T) {
 		// splitmix64 as Sebastiano Vigna gives it, at https://prng.di.unimi.it/splitmix64.c.
 		state := uint64(3)
 		var want strings.Builder
@@ -526,18 +537,17 @@ func TestEngine_reading(t *testing.T) {
 			want.WriteString(map[uint64]string{0: "f", 1: "b"}[(z^(z>>31))&1])
 		}
 
-		is.Equal(t, want.String(), directions(newEngine(nil, &drawHost{draws: []uint64{1}}, Options{Directions: new(uint64(3))}), true, 64))
+		is.Equal(t, want.String(), directions(newEngine(nil, &drawHost{draws: []uint64{1}}, Options{Directions: new(uint64(3))}), 64))
 	})
 
-	t.Run("should take the direction of a path that has one, for a query and for another statement, and draw nothing", func(t *testing.T) {
+	t.Run("should take the direction of a path that has one, and draw nothing", func(t *testing.T) {
 		h := &drawHost{draws: []uint64{1}}
 		e := newEngine(nil, h, Options{path: path{direction: directionBackward}})
 
-		is.Equal(t, "bbbb", directions(e, true, 2)+directions(e, false, 2))
+		is.Equal(t, "bb", directions(e, 2))
 		e.path.direction = directionForward
-		is.Equal(t, "ffff", directions(e, true, 2)+directions(e, false, 2))
+		is.Equal(t, "ff", directions(e, 2))
 		is.Equal(t, 0, h.drawn)
-		is.Equal(t, pathRules, e.reading(true).path.kind)
 	})
 }
 

@@ -44,62 +44,20 @@ func (p *pair) groupPlan(q *stmt.Select, args []any, path engine.Path) (stmttest
 	return plan, cols
 }
 
-// groupAccess checks the physical reversal separately from the rows it
-// produced. A backward draw may reverse only a slice of the index key.
-func groupAccess(plan stmttest.GroupPlan, a engine.Access, back bool) bool {
+// groupAccess checks the physical access of a grouped query, which reads forward.
+func groupAccess(plan stmttest.GroupPlan, a engine.Access) bool {
 	want := plan.Access
-	if plan.Computed || plan.Ranked {
-		back = false
-	}
-	lo, hi := 0, 0
 	if want.Sorted {
 		if len(a.By) != len(plan.By) || a.Backward {
 			return false
 		}
 		for i, b := range plan.By {
-			if a.By[i].Position != b.Position || a.By[i].Descending != (b.Descending != (back && i >= plan.Explicit)) {
+			if a.By[i].Position != b.Position || a.By[i].Descending != b.Descending {
 				return false
 			}
 		}
-	} else if back && !plan.AtMostOne && len(want.Pins) < len(plan.By) {
-		if plan.HasPrimary && plan.Explicit <= len(want.Pins) {
-			want.Backward = true
-		} else {
-			lo, hi = plan.Explicit, len(plan.By)
-		}
 	}
-	return want.Same(accessOf(a)) && a.ReverseFrom == lo && a.ReverseTo == hi
-}
-
-// groupDirection explains which part of the key disagrees with a
-// backward draw. An explicit prefix can be pinned or still vary.
-func groupDirection(p stmttest.GroupPlan, a engine.Access) string {
-	if groupAccess(p, a, false) {
-		switch {
-		case p.Explicit == 0:
-			return "ignored unordered draw"
-		case p.Access.Sorted:
-			return "forward suffix under sort"
-		case len(p.Access.Pins) < p.Explicit:
-			return "forward suffix under distinct prefix"
-		default:
-			return "forward suffix after pin"
-		}
-	}
-	if p.Explicit > 0 {
-		all := p
-		all.Explicit = 0
-		if groupAccess(all, a, true) {
-			return "reversed explicit order"
-		}
-	}
-	if a.Backward && !p.HasPrimary {
-		p.HasPrimary = true
-		if groupAccess(p, a, true) {
-			return "reversed inputs within groups"
-		}
-	}
-	return "unexpected grouped access"
+	return want.Same(accessOf(a))
 }
 
 // computedWhere reports whether a condition of WHERE computes a value. [stmttest.PlanGroups] does not hold
@@ -123,78 +81,54 @@ func (p *pair) grouped(c stmttest.Call, q *stmt.Select, args []any, a answer, ot
 	if c.Query && a.access == nil {
 		return "grouped query reported no access"
 	}
-	// Exec does not expose Rows. Query records the draw independently
-	// of the physical access, even if a point lookup needs no reversal.
-	if c.Query && plan.Explicit < len(plan.By) && !path.Forward && !path.Backward && a.direction == "" {
-		return "grouped query reported no direction"
+	if a.access != nil && !groupAccess(plan, *a.access) {
+		return fmt.Sprintf("no matching group order: got access %+v, want %+v", *a.access, plan)
 	}
-	var reasons []string
-	for _, back := range []bool{false, true} {
-		if plan.Explicit == len(plan.By) {
-			if back {
-				continue
-			}
-		} else if (path.Forward || a.direction == "forward") && back || (path.Backward || a.direction == "backward") && !back {
-			continue
-		}
-		if a.access != nil && !groupAccess(plan, *a.access, back) {
-			reason := fmt.Sprintf("backward %v: got access %+v, want %+v", back, *a.access, plan)
-			if back {
-				reason += ", " + groupDirection(plan, *a.access)
-			}
-			reasons = append(reasons, reason)
-			continue
-		}
-		result, err := plan.Groups(c.Src, q, args, cols, back, math.MaxInt, p.walkQuery(nil))
-		if err != nil && strings.HasSuffix(err.Error(), groupsOverflow) && p.o.unlimited(t, c.Src, args...).err == groupsOverflow {
-			// The argument of an aggregate, or a sum, overflows in SQLite, which gives no row then to look at.
-			return p.unmodelled(c, a)
-		}
-		is.NotError(t, err, c.Src)
-		var rows []string
-		for _, row := range result.Queries {
-			got := p.o.unlimited(t, row.SQL, row.Args...)
-			is.Equal(t, "", got.err, row.SQL)
-			rows = append(rows, got.rows...)
-		}
-		if len(rows) != result.Rows {
-			t.Fatalf("%s: expected %d reference rows, got %v", c.Src, result.Rows, rows)
-		}
-		if f := result.Failure; f != nil {
-			failure := a
-			failure.before = nil
-			if !gaveListed(failure, *f) {
-				what := "by the rules of order the first failure is"
-				if f.Op == stmt.ExprAggregate {
-					what = "aggregate finalization requires"
-				}
-				reasons = append(reasons, fmt.Sprintf("backward %v: %s %v after %v, got %v after %v", back, what, f, rows, a.message, a.before))
-				continue
-			}
-			if c.Query && !slices.Equal(a.before, rows) {
-				reasons = append(reasons, fmt.Sprintf("backward %v: before %v got %v, and the rules, in their order, %v", back, f, a.before, rows))
-				continue
-			}
-		} else if a.err != "" || c.Query && !slices.Equal(rows, a.rows) {
-			reason := fmt.Sprintf("backward %v: got %v (%v), and the rules, in their order, %v", back, a.rows, a.err, rows)
-			if a.err == "" {
-				reason += p.spoolDiagnostics(c.Src, q, plan, cols, back, false, a.rows, rows)
-			}
-			reasons = append(reasons, reason)
-			continue
-		}
-		if !other && result.Failure != nil && a.err == "1/1: integer overflow" {
-			p.aggOverflow = true
-		}
-		if why := p.listedColumns(c, a); why != "" {
-			return why
-		}
-		if c.Query && !other {
-			plan.GroupKinds(q, result, back, p.inTx && !p.readOnly && p.wrote, p.count)
-		}
-		return ""
+	result, err := plan.Groups(c.Src, q, args, cols, math.MaxInt, p.walkQuery(nil))
+	if err != nil && strings.HasSuffix(err.Error(), groupsOverflow) && p.o.unlimited(t, c.Src, args...).err == groupsOverflow {
+		// The argument of an aggregate, or a sum, overflows in SQLite, which gives no row then to look at.
+		return p.unmodelled(c, a)
 	}
-	return fmt.Sprintf("no matching group order: %v", reasons)
+	is.NotError(t, err, c.Src)
+	var rows []string
+	for _, row := range result.Queries {
+		got := p.o.unlimited(t, row.SQL, row.Args...)
+		is.Equal(t, "", got.err, row.SQL)
+		rows = append(rows, got.rows...)
+	}
+	if len(rows) != result.Rows {
+		t.Fatalf("%s: expected %d reference rows, got %v", c.Src, result.Rows, rows)
+	}
+	if f := result.Failure; f != nil {
+		failure := a
+		failure.before = nil
+		if !gaveListed(failure, *f) {
+			what := "by the rules of order the first failure is"
+			if f.Op == stmt.ExprAggregate {
+				what = "aggregate finalization requires"
+			}
+			return fmt.Sprintf("no matching group order: %s %v after %v, got %v after %v", what, f, rows, a.message, a.before)
+		}
+		if c.Query && !slices.Equal(a.before, rows) {
+			return fmt.Sprintf("no matching group order: before %v got %v, and the rules, in their order, %v", f, a.before, rows)
+		}
+	} else if a.err != "" || c.Query && !slices.Equal(rows, a.rows) {
+		reason := fmt.Sprintf("no matching group order: got %v (%v), and the rules, in their order, %v", a.rows, a.err, rows)
+		if a.err == "" {
+			reason += p.spoolDiagnostics(c.Src, q, plan, cols, false, a.rows, rows)
+		}
+		return reason
+	}
+	if !other && result.Failure != nil && a.err == "1/1: integer overflow" {
+		p.aggOverflow = true
+	}
+	if why := p.listedColumns(c, a); why != "" {
+		return why
+	}
+	if c.Query && !other {
+		plan.GroupKinds(q, result, p.inTx && !p.readOnly && p.wrote, p.count)
+	}
+	return ""
 }
 
 // groupsOverflow is SQLite's error for the argument of an aggregate or a sum that overflows, which the queries of
@@ -213,7 +147,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 	}
 	q = *p.o.named(p.t, &q)
 	plan, cols := p.groupPlan(&q, args, e.ForcedPath())
-	result, err := plan.Groups(src, &q, args, cols, false, 2, p.walkQuery(nil))
+	result, err := plan.Groups(src, &q, args, cols, 2, p.walkQuery(nil))
 	if err != nil && strings.HasSuffix(err.Error(), groupsOverflow) {
 		return nil, nil, "", false
 	}
@@ -239,7 +173,7 @@ func (p *pair) groupedScalar(src string, s stmt.Statement, j int, q stmt.Select,
 }
 
 func TestPair_groups(t *testing.T) {
-	t.Run("should distinguish empty key-only scalars from single groups and reject an ignored draw", func(t *testing.T) {
+	t.Run("should distinguish empty key-only scalars from single groups", func(t *testing.T) {
 		y := tally{}
 		p := newPair(t, newInstance(t, engine.Options{}), y)
 		for _, src := range []string{"create table t(k int primary key,g int) strict, without rowid", "insert into t values(1,1)", "insert into t values(2,2)"} {
@@ -250,13 +184,8 @@ func TestPair_groups(t *testing.T) {
 			is.Equal(t, "", p.step(c), c.Src)
 			is.Equal(t, i, y["reached: groups: scalar in SELECT one group"])
 		}
-		c := stmttest.Call{Src: "select g,count(*) from t group by g", Supported: true, Query: true}
+		c := stmttest.Call{Src: "select g,count(*) from t group by g order by g", Supported: true, Query: true}
 		is.Equal(t, "", p.step(c))
-		s, err := stmt.Check(c.Src)
-		is.NotError(t, err)
-		wrong := p.last
-		wrong.direction = map[string]string{"forward": "backward", "backward": "forward"}[wrong.direction]
-		is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "")
 	})
 
 	t.Run("should judge groups by names with their table, and beside a condition that computes", func(t *testing.T) {
@@ -268,7 +197,7 @@ func TestPair_groups(t *testing.T) {
 			"select t.s, count(*) from t group by t.s having count(t.k) > 0 order by count(t.k), t.s",
 			"select count(*) from t a group by a.k + 1 order by a.k + 1",
 			"select s, count(*) from t where k = k and k + 1 > 2 group by s order by s",
-			"select count(*) from t a where a.k = a.k group by a.s",
+			"select count(*) from t a where a.k = a.k group by a.s order by a.s",
 			"select k from t where k = (select count(*) from t where k = k group by s order by s limit 1)",
 		} {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: strings.HasPrefix(src, "select")}), src)
@@ -296,11 +225,11 @@ func TestPair_groups(t *testing.T) {
 		is.True(t, p.listedOutcome(c, s, nil, answer{err: "1/1: integer overflow"}, nil, false) != "")
 
 		// An error of WHERE must be one that a row gives.
-		c.Src = "select count(*) from t where 1 / (k - 2) >= 0 group by s"
+		c.Src = "select count(*) from t where 1 / (k - 2) >= 0 group by s order by s"
 		is.Equal(t, "", p.step(c))
 		failed := p.last
 		is.Equal(t, evaluationError, failed.err)
-		c.Src = "select count(*) from t where 1 / (k - 9) >= 0 group by s"
+		c.Src = "select count(*) from t where 1 / (k - 9) >= 0 group by s order by s"
 		is.Equal(t, "", p.step(c))
 		s, err = stmt.Check(c.Src)
 		is.NotError(t, err)
@@ -323,7 +252,7 @@ func TestPair_groups(t *testing.T) {
 			pairs, nulls, misses, skipped int
 		}{
 			{"select s from t group by s order by s limit 2", 0, 0, 0, 0},
-			{"select s from t group by s having s = 'other'", 0, 1, 0, 0},
+			{"select s from t group by s having s = 'other' order by s", 0, 1, 0, 0},
 			{"select s as part from t group by s order by part", 1, 1, 0, 0},
 			{"select s from t where k=1 and s='other' group by s", 1, 1, 0, 0},
 			{"select s from t where k=4 group by s", 1, 1, 1, 0},
@@ -362,7 +291,7 @@ func TestPair_groups(t *testing.T) {
 		check("where k >= 1 group by g+1 having count(*) > 0 order by n desc, g+1 limit 3", 0, 0, 0, 0, 0, 0)
 		check("group by g+1 having g+1 is not null and count(*) > 0 order by g+1, n desc limit 1", 0, 0, 0, 1, 0, 0)
 		check("group by g+1 having max(g) > 0 order by max(k) desc, g+1 limit 1", 1, 1, 0, 2, 1, 0)
-		check("where k > 1 group by g+1 having max(k) > 2", 2, 1, 1, 2, 1, 0)
+		check("where k > 1 group by g+1 having max(k) > 2 order by g+1", 2, 1, 1, 2, 1, 0)
 		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into t values(4,2)", Supported: true}))
 		check("group by g+1 order by n desc, g+1", 2, 1, 1, 2, 2, 1)
 		for i, key := range []string{"1 / (k - 5)", "1 / (k - 1)"} {
@@ -419,7 +348,7 @@ func TestPair_groups(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 		}
 		for i, term := range []string{"g is null", "g + 1"} {
-			src := "select count(*) from t group by g, " + term
+			src := "select count(*) from t group by g, " + term + " order by g, " + term
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true, Query: true}), src)
 			is.Equal(t, i, y["reached: groups: NULL expression key"])
 		}
@@ -432,16 +361,16 @@ func TestPair_groups(t *testing.T) {
 		for _, back := range []bool{false, true} {
 			p.i.e.SetPath(engine.Path{Backward: back, Forward: !back})
 			for _, src := range []string{
-				"select g from t group by g",
+				"select g from t group by g order by g",
 				"select g as part, g + sum(g) as total from t group by g order by part",
-				"select g,count(*) from t group by g having g not in (2,3)",
-				"select g,count(*) from t group by g",
-				"select g,count(*) from t group by g having 1 / min(v) > 0",
-				"select g,count(*) as n from t group by g order by n desc",
+				"select g,count(*) from t group by g having g not in (2,3) order by g",
+				"select g,count(*) from t group by g order by g",
+				"select g,count(*) from t group by g having 1 / min(v) > 0 order by g",
+				"select g,count(*) as n from t group by g order by n desc, g",
 				"select g+1 as a,count(*) from t group by g+1 order by a desc limit 1",
-				"select g+1,count(*) from t group by g+1 order by count(*)",
-				"select v*0.0,v*0.0,min(k) from t group by v*0.0",
-				"select count(*) from t group by 1/v",
+				"select g+1,count(*) from t group by g+1 order by count(*), g+1",
+				"select v*0.0,v*0.0,min(k) from t group by v*0.0 order by v*0.0",
+				"select count(*) from t group by 1/v order by 1/v",
 				"select k from t where k=(select max(k) from t group by g+1 order by count(*),g+1 limit 1)",
 				"select k from t where k=(select max(k) from t group by g+1 order by g+1)",
 				"select k from t where k=(select max(k) from t group by g)",
@@ -449,7 +378,7 @@ func TestPair_groups(t *testing.T) {
 				"select g,count(*) from t where k=1 group by g",
 				"select g,count(*) from t where k is null group by g",
 			} {
-				c := stmttest.Call{Src: src, Query: true, Supported: true}
+				c := stmttest.Call{Src: withOrder(src, "g"), Query: true, Supported: true}
 				is.Equal(t, "", p.step(c), src)
 				s, err := stmt.Check(src)
 				is.NotError(t, err)
@@ -479,12 +408,12 @@ func TestEngine_groupRow(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, v int not null) strict, without rowid", "insert into t values (1, -1), (2, 1)",
 			"create table u (g int primary key) strict, without rowid", "insert into u values (1), (2)")
 		for _, src := range []string{
-			"select v * 0.0, v * 0.0, min(k), max(k), min(t.k) from t group by v * 0.0",
-			"select v * 0.0, v * 0.0, max(T.k), min(k), max(k) from t group by v * 0.0",
-			"select v * 0.0, v * 0.0, min(k + 1), max(k), min(x.K + 1) from t as x group by v * 0.0",
-			"select v * 0.0, v * 0.0, min(k), max(k) from t group by v * 0.0 order by min(t.k)",
-			"select v * 0.0, v * 0.0, min(k), max(k) from t group by v * 0.0 having min(t.k) > 0",
-			"select v * 0.0, v * 0.0, min(k), max(t.k), min(t.k) from t join u on u.g = t.k group by v * 0.0",
+			"select v * 0.0, v * 0.0, min(k), max(k), min(t.k) from t group by v * 0.0 order by v * 0.0",
+			"select v * 0.0, v * 0.0, max(T.k), min(k), max(k) from t group by v * 0.0 order by v * 0.0",
+			"select v * 0.0, v * 0.0, min(k + 1), max(k), min(x.K + 1) from t as x group by v * 0.0 order by v * 0.0",
+			"select v * 0.0, v * 0.0, min(k), max(k) from t group by v * 0.0 order by min(t.k), v * 0.0",
+			"select v * 0.0, v * 0.0, min(k), max(k) from t group by v * 0.0 having min(t.k) > 0 order by v * 0.0",
+			"select v * 0.0, v * 0.0, min(k), max(t.k), min(t.k) from t join u on u.g = t.k group by v * 0.0 order by v * 0.0",
 		} {
 			d.run(src).ok()
 		}
@@ -506,14 +435,12 @@ func TestGroupDiagnostics(t *testing.T) {
 		rows         []string
 		want, reject string
 	}{
-		{"select g,count(*) from t group by g order by count(*) desc", []string{"1,2", "2,1", "3,1"}, "forward rank ties", "reversed explicit rank"},
-		{"select g,count(*) from t group by g order by count(*) desc", []string{"3,1", "2,1", "1,2"}, "reversed explicit rank", "forward rank ties"},
-		{"select g+1,count(*) from t group by g+1", []string{"2,2", "3,1", "4,1"}, "forward input keys", "forward rank ties"},
-		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real -0,real -0,4,10"}, "first row instead of extremum", "last key sign"},
-		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real 0,real 0,4,10"}, "last key sign", "first row instead of extremum"},
-		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real -0,real -0,1,1", "real 0,real 0,4,9"}, "split signed zero", "last key sign"},
-		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0", []string{"real 0,real 0,4,11"}, "and the rules", "last key sign"},
-		{"select g,count(*) from t group by g order by count(*) desc", []string{"1,42"}, "and the rules", "reversed"},
+		{"select g,count(*) from t group by g order by count(*) desc, g", []string{"3,1", "2,1", "1,2"}, "and the rules", "matches"},
+		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0 order by v*0.0", []string{"real -0,real -0,4,10"}, "first row instead of extremum", "last key sign"},
+		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0 order by v*0.0", []string{"real 0,real 0,4,10"}, "last key sign", "first row instead of extremum"},
+		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0 order by v*0.0", []string{"real -0,real -0,1,1", "real 0,real 0,4,9"}, "split signed zero", "last key sign"},
+		{"select v*0.0,v*0.0,max(k),sum(k) from t group by v*0.0 order by v*0.0", []string{"real 0,real 0,4,11"}, "and the rules", "last key sign"},
+		{"select g,count(*) from t group by g order by count(*) desc, g", []string{"1,42"}, "and the rules", "reversed"},
 		// Of 3 and 4, which win in the second term, only a comparison of
 		// both terms lets either in. In the last one v lets 3 displace 1.
 		{"select k,max(k) from t group by k order by count(*),max(k) desc,k limit 2", []string{"2,2", "1,1"}, "rows ranked by the first term alone", "evicted best"},
@@ -521,8 +448,6 @@ func TestGroupDiagnostics(t *testing.T) {
 		{"select k,max(k) as n from t group by k order by max(v) desc,n desc,k limit 2", []string{"3,3", "2,2"}, "rows ranked by the first term alone", "limited before ranking"},
 		{"select v as part,k from t group by k,v order by part,max(k) desc,k limit 2", []string{"-1,1", "1,2"}, "rows ranked by the first term alone", "short ranked limit"},
 		// Columns that name their table, and positions.
-		{"select T.g,count(*) from t group by t.g order by count(*) desc", []string{"1,2", "2,1", "3,1"}, "rows forward rank ties", "reversed explicit rank"},
-		{"select \"t\".g+1,count(*) from t group by 1", []string{"2,2", "3,1", "4,1"}, "rows forward input keys", "forward rank ties"},
 		{"select max(0 - k),max(v),k from t group by k order by 2 desc,1,3 limit 2", []string{"-3,1,3", "-2,1,2"}, "rows ranked by the first term alone", "short ranked limit"},
 	} {
 		c := stmttest.Call{Src: tc.src, Query: true, Supported: true}
@@ -538,8 +463,8 @@ func TestGroupDiagnostics(t *testing.T) {
 
 // spoolDiagnostics runs only after a mismatch. A proposed order must reproduce
 // the whole observed answer. Several can coincide, for example when the only
-// explicit term is an aggregate and the draw is backward.
-func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupPlan, cols []stmttest.TableColumn, back, scalar bool, got, want []string) string {
+// explicit term is an aggregate.
+func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupPlan, cols []stmttest.TableColumn, scalar bool, got, want []string) string {
 	if !plan.Computed && !plan.Ranked {
 		return ""
 	}
@@ -594,7 +519,6 @@ func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupP
 		key := spoolTerm{sql: "+(" + s + ")", desc: k.Descending}
 		arrival = append(arrival, key)
 		if i >= plan.Explicit {
-			key.desc = key.desc != back
 			by = append(by, key)
 		}
 	}
@@ -645,17 +569,6 @@ func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupP
 			k.desc = false
 		}
 	})
-	if back && plan.Explicit < len(plan.By) {
-		reason := "forward input keys"
-		if plan.Ranked {
-			reason = "forward rank ties"
-		}
-		change(reason, func(i int, k *spoolTerm) {
-			if i >= len(q.OrderBy) {
-				k.desc = !k.desc
-			}
-		})
-	}
 	if plan.Ranked {
 		change("reversed aggregate direction", func(i int, k *spoolTerm) {
 			if i < len(q.OrderBy) && q.OrderBy[i].Group == 0 {
@@ -681,13 +594,6 @@ func (p *pair) spoolDiagnostics(src string, q *stmt.Select, plan stmttest.GroupP
 				k.sql = "2"
 			}
 		})
-		if back {
-			change("reversed explicit rank", func(i int, k *spoolTerm) {
-				if i < len(q.OrderBy) {
-					k.desc = !k.desc
-				}
-			})
-		}
 		if q.Limited() && n > 0 {
 			all := p.o.unlimited(p.t, sql+spoolOrder(by))
 			if all.err == "" && len(all.rows) > n && scalar {
@@ -866,11 +772,11 @@ func TestEngine_groupZeros(t *testing.T) {
 			"select r, max(w) + min(w) from t group by r order by r",
 			"select r, min(w) + max(w) from t group by r order by r",
 			"select r * 1.0, min(w), count(*) from t group by r order by r",
-			"select r, count(*) from t group by r having min(w) = 2",
+			"select r, count(*) from t group by r having min(w) = 2 order by r",
 			"select r, count(*) from t group by r order by min(w), r",
 			"select r, count(distinct w) from t group by r order by max(w) desc, r limit 1",
 			"select r, w is null, min(k) from t group by r, w is null order by r, w is null",
-			"select r, max(k) from t group by r, k * 0 order by r",
+			"select r, max(k) from t group by r, k * 0 order by r, k * 0",
 			"select r, min(w) from t where w is null group by r order by r",
 			"select r, min(r) from t group by r order by r",
 			"select r, sum(w) from t group by r order by r",
@@ -953,14 +859,14 @@ func TestEngine_groupZeros(t *testing.T) {
 		{"select k + c as g, k, a, b from (select k, k as a, k as b, 1 as c from t)", "select g, min(a), max(k), min(b) from x group by g", false},
 		{"select r * c as g, k, a, b from (select r, k, k as a, k as b, 1 as c from t)", "select g + 0.0, min(a), max(k), min(b) from x group by g + 0.0", false},
 	} {
-		src := "with x as (" + test.body + ") " + test.query
+		src := d.o.inOrder(t, "with x as ("+test.body+") "+test.query)
 		got := d.i.query(src)
 		if test.refused {
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+zeros+" (at offset "), src, got.message)
 			continue
 		}
 		is.Equal(t, "", got.err, src, got.message)
-		is.EqualSlice(t, slices.Sorted(slices.Values(d.o.run(t, src).rows)), slices.Sorted(slices.Values(got.rows)), src)
+		is.EqualSlice(t, d.o.run(t, src).rows, got.rows, src)
 	}
 	for _, src := range []string{
 		"select a, b, min(w) from x group by 1, 2",
@@ -971,18 +877,18 @@ func TestEngine_groupZeros(t *testing.T) {
 		"select q, min(w) from x group by q order by q",
 	} {
 		for _, c := range []string{"", ", 1 as c"} {
-			got := d.i.query("with x as (select r, r * 1.0 as a, r * 1.0 as b, w, s, s as z, (select t2.r from t as t2 where t2.k = t.k) as q, (select t2.s from t as t2 where t2.k = t.k) as p" + c + " from t) " + src)
+			got := d.i.query(anyOrder("with x as (select r, r * 1.0 as a, r * 1.0 as b, w, s, s as z, (select t2.r from t as t2 where t2.k = t.k) as q, (select t2.s from t as t2 where t2.k = t.k) as p" + c + " from t) " + src))
 			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: "+zeros+" (at offset "), src, got.message)
 		}
 	}
-	const windowed = "with x as (select r, w from t) select r, min(w), count(*) over () from x group by r"
+	const windowed = "with x as (select r, w from t) select r, min(w), count(*) over () from x group by r order by r"
 	got = d.i.query(windowed)
 	is.Equal(t, "", got.err, got.message)
 	is.EqualSlice(t, d.o.run(t, windowed).rows, got.rows)
 	// The refusal is at the key that is computed.
 	for _, keys := range []string{"r, a", "r * 1.0, a", "a * 1.0, a"} {
 		src := "with x as (select r, r * 1.0 as a, w, 1 as c from t) select " + keys + ", min(w), count(*) over () from x group by " + keys
-		got := d.i.query(src)
+		got := d.i.query(anyOrder(src))
 		is.True(t, strings.HasSuffix(got.message, fmt.Sprintf("(at offset %v)", len(src)-1)), src, got.message)
 	}
 	// The text of a value is bounded too.
@@ -990,18 +896,18 @@ func TestEngine_groupZeros(t *testing.T) {
 	for range 7 {
 		wide = "select r, k, a || a as a from (" + wide + ")"
 	}
-	got = d.i.query("select r, min(a), max(k), min(a || 'b') from (" + wide + ") where k < 0 group by r")
+	got = d.i.query("select r, min(a), max(k), min(a || 'b') from (" + wide + ") where k < 0 group by r order by r")
 	is.True(t, strings.Contains(got.message, zeros), got.message)
-	got = d.i.query("select r, min(a), max(k), min(k + 1) from (select r, k, s || '" + strings.Repeat(`\`, 33_000) + "' as a from t) where k < 0 group by r")
+	got = d.i.query("select r, min(a), max(k), min(k + 1) from (select r, k, s || '" + strings.Repeat(`\`, 33_000) + "' as a from t) where k < 0 group by r order by r")
 	is.True(t, strings.Contains(got.message, zeros), got.message)
 	// The values are longer than any statement when they are written out.
 	long := "select r, k, k as a from t"
 	for range 60 {
 		long = "select r, k, a + a as a from (" + long + ")"
 	}
-	got = d.i.query("select a, min(k) from (" + strings.Replace(long, "k as a", "r as a", 1) + ") where k < 0 group by a")
+	got = d.i.query("select a, min(k) from (" + strings.Replace(long, "k as a", "r as a", 1) + ") where k < 0 group by a order by a")
 	is.True(t, strings.Contains(got.message, zeros), got.message)
-	got = d.i.query("select r, min(a), max(k) from (" + long + ") where k < 0 group by r")
+	got = d.i.query("select r, min(a), max(k) from (" + long + ") where k < 0 group by r order by r")
 	is.Equal(t, "", got.err, got.message)
 	got = d.i.query("select r, min(a), max(k), min(a + 0) from (" + long + ") where k < 0 group by r")
 	is.Equal(t, "not supported", got.err, got.message)
@@ -1009,9 +915,9 @@ func TestEngine_groupZeros(t *testing.T) {
 
 func TestPair_grouped(t *testing.T) {
 	for _, src := range []string{
-		"select octet_length(b), min(abs(cast(s as integer))) as x from texts group by octet_length(b)",
+		"select octet_length(b), min(abs(cast(s as integer))) as x from texts group by octet_length(b) order by octet_length(b)",
 		"select octet_length(b), min(abs(cast(s as integer))) as x from texts group by octet_length(b) order by x, octet_length(b)",
-		"select octet_length(b), sum(k) as x from texts group by octet_length(b)",
+		"select octet_length(b), sum(k) as x from texts group by octet_length(b) order by octet_length(b)",
 	} {
 		t.Run("should judge groups of which SQLite gives none, since an aggregate overflows: "+src, func(t *testing.T) {
 			p := newPair(t, newInstance(t, engine.Options{}), nil)

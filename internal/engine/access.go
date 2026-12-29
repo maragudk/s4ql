@@ -58,17 +58,11 @@ type access struct {
 	// by holds the columns of the ORDER BY, for an access of the ordering sorted, and is nil for every
 	// other.
 	by []core.KeyColumn
-	// reverseFrom and reverseTo turn only the unspecified grouping terms
-	// of a delivered key, as in [core.IndexScan].
-	reverseFrom, reverseTo int
-	// turns is whether the rows of a DISTINCT that the key delivers come in either direction, since the
-	// ORDER BY asks for none.
-	turns bool
 }
 
 // ordering is how the rows of an [access] come in the order of the ORDER BY of their query. The zero
 // value is the ordering of a statement without ORDER BY: its rows come in the order of the key of
-// its access, or in its reverse, as the engine draws for each query.
+// its access.
 type ordering int
 
 const (
@@ -148,8 +142,7 @@ func (a access) atMostOne(t *s4qlpb.CreateTable) bool {
 // scan.
 func (a access) scans() iter.Seq[core.IndexScan] {
 	return func(yield func(core.IndexScan) bool) {
-		scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by,
-			ReverseFrom: a.reverseFrom, ReverseTo: a.reverseTo}
+		scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by}
 		at := len(a.equal)
 		switch {
 		case a.points == nil:
@@ -162,7 +155,7 @@ func (a access) scans() iter.Seq[core.IndexScan] {
 			yield(scan)
 			return
 		}
-		turned := (a.backward || a.reverseFrom <= at && at < a.reverseTo) && !a.planted.pointsForward
+		turned := a.backward && !a.planted.pointsForward
 		descending := a.descending && !a.planted.pointsDescending
 		points := a.planted.in(a.points, false)
 		for i := range points {
@@ -261,7 +254,7 @@ func (o orderBy) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions [
 		return a
 	}
 	if o.grouped {
-		// Choose the same access for either draw. [build.reach] turns the groups afterwards.
+		// The direction of a column of GROUP BY that the ORDER BY leaves out is free.
 		// Match the physical key before filtering, including pinned columns.
 		for i, c := range o.columns {
 			if i >= len(key) || key[i].Position != c.Position || i < o.explicit && key[i].Descending != c.Descending {
@@ -590,7 +583,7 @@ func tighter(a, b bound, upper bool) (bound, error) {
 
 // path that the tests of this package force every statement to read its rows by, to show that
 // every access that can serve a statement gives the same rows. The zero value forces nothing: the
-// access is the one of [chooseAccess], and the direction of a query is drawn.
+// access is the one of [chooseAccess].
 type path struct {
 	// kind of the access that is forced.
 	kind pathKind
@@ -602,10 +595,10 @@ type path struct {
 	// statement can be forced.
 	limited bool
 	pins    int
-	// direction of the scan, which is drawn for a query, and forward for an update and a delete, if
-	// it is directionDrawn. An access that delivers the order of an ORDER BY reads in the direction
-	// that delivers it, whatever the path says, and for one whose rows are sorted, the direction is
-	// that of the rows that tie.
+	// direction of the scan, and of the rows of RETURNING: see [Engine.draw]. It turns the scan of a
+	// statement whose answer does not depend on it alone, as [build.turned] says: an access that delivers
+	// the order of an ORDER BY reads in the direction that delivers it, whatever the path says, and
+	// for one whose rows are sorted, the direction is that of the rows that tie, of which a query has none.
 	direction direction
 	// sort makes the storage sort the rows of every query with ORDER BY, also where the key of the
 	// access delivers the order, unless the access reads one row at most, as [orderBy.sort] says.
@@ -635,7 +628,7 @@ const (
 type direction int
 
 const (
-	// directionDrawn leaves the direction to the engine, which draws it for a query.
+	// directionDrawn leaves the direction to the engine, which reads forward and draws the order of the rows of RETURNING.
 	directionDrawn direction = iota
 	// directionForward reads in the order of the key.
 	directionForward
@@ -686,44 +679,22 @@ func (p path) place(o orderBy, t *s4qlpb.CreateTable, key []core.KeyColumn, cond
 }
 
 // reading is how one statement reads the rows of its table: by the path that the tests force, if
-// any, and backward or forward. The engine draws backward for each query, so that the order of the
-// rows that SQLite leaves unspecified varies from one query to the next, for every access: of all
-// the rows of a select without ORDER BY, whose scan reads backward then, and of the rows that tie
-// under an ORDER BY whose rows are sorted, which come in the reverse of the order of the primary
-// key then. A query whose access delivers the order of its ORDER BY reads in the direction that
-// delivers it, and its rows that tie come as the key of the access holds them: the draw decides
-// nothing for it. A grouped query draws for the omitted grouping columns alone,
-// keeping the inputs to each group forward. An ungrouped aggregate draws nothing.
-// An update and a delete read forward, since the order in which they find their rows
-// shows nowhere.
+// any. Every scan reads forward, in the order of its key, but for one whose key delivers the order of the
+// ORDER BY backward.
 //
-// A subquery of the statement, scalar or of EXISTS, reads by a reading of its own, which
-// [reading.inner] gives: forward, without a draw.
+// A subquery of the statement, scalar or of EXISTS, and a body read by a reading of their own, which
+// [reading.inner] and [reading.ofBody] give.
 type reading struct {
-	// body is the reading of the body that the query streams, or nil for a query without one.
-	// arms are those of the arms after the first of a compound, whose first arm body reads.
-	body *reading
-	arms []reading
-	// items are those of the bodies that a query joins, but for the merged ones, in the order of the text.
-	items []reading
-	// of is the body of the text that it is the reading of, where several places of the text share its rows, or nil.
-	of *stmt.Body
-	// settled is whether [reading.settle] has made it run forward.
-	settled bool
-	// innerBackward is the draw of each table that a query joins to the first, in the order of the
-	// text. Without one, a table is read forward.
-	innerBackward []bool
-	usage         *core.SpoolUsage
+	// returns is whether it is that of a query whose rows the caller gets, which its ORDER BY has to put in one sequence: see
+	// [build.stated].
+	returns bool
+	usage   *core.SpoolUsage
 	// sets are the open sets of the statement, which its report closes, or nil where nothing does.
 	sets *[]closer
 	// ordered are the names of the unique indexes that make an order of the statement total, for its event,
 	// or nil where nothing records them.
-	ordered  *[]string
-	path     path
-	backward bool
-	// drawn is whether the engine drew backward, which it does for a query whose path forces no
-	// direction.
-	drawn bool
+	ordered *[]string
+	path    path
 	// bugs planted in the choice of the access, for the tests of this package.
 	bugs bugs
 	// e is the engine that gives the reading of a subquery, or nil, for a reading of a test, whose
@@ -742,16 +713,15 @@ type reading struct {
 	aggSubOutside reader
 }
 
-// inner is the reading of a subquery of the statement: by the path that the tests force, and
-// forward, whatever direction the path says. The engine draws nothing for it, since the order of its
+// inner is the reading of a subquery of the statement: by the path that the tests force, and forward. The order of its
 // rows orders nothing, and decides the value of an aggregate in it: a scalar subquery gives its one row, or
 // fails at its second, as [build.value] says, and that of EXISTS gives whether a row passes, as [build.exists] says.
 func (r reading) inner() reading {
 	if r.e == nil {
 		return reading{}
 	}
-	in := r.e.reading(false)
+	in := r.e.reading()
+	in.path.direction = directionDrawn
 	in.usage, in.sets, in.ordered = r.usage, r.sets, r.ordered
-	in.backward = r.bugs.forwardSubquery && r.backward
 	return in
 }

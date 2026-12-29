@@ -1872,18 +1872,6 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"commit: not committed: the log is at", "the instance stopped", "no instance serves", stale},
 	},
 	{
-		bug:      "prefixBounds",
-		name:     "a grouped scan that keeps the bounds after pinning a distinct prefix",
-		workload: plant(prefixWorkload(true), "prefixBounds"),
-		symptoms: []string{"closed backward false reverse [1,2), as "},
-	},
-	{
-		bug:      "prefixSkip",
-		name:     "a grouped scan that skips a distinct prefix",
-		workload: plant(prefixWorkload(false), "prefixSkip"),
-		symptoms: []string{"lower none upper none backward false reverse [1,2), as "},
-	},
-	{
 		// A download takes longer than the lease lasts, and nothing else is in the way of a renewal.
 		bug:      "walkWithoutRenewal",
 		name:     "a catch-up that does not renew the lease while it downloads",
@@ -2005,12 +1993,6 @@ func scanning(slowEvents time.Duration, stalls map[string]time.Duration) workloa
 	return competing(func(w *workload) {
 		w.scanners, w.slowEvents, w.stalls = 1, slowEvents, stalls
 	})
-}
-
-func prefixWorkload(bound bool) workload {
-	w := calm(singleWorkload)
-	w.prefixes, w.boundPrefix = true, bound
-	return w
 }
 
 // walking is a workload aimed at the walk of a catch-up and its spool, changed by change: instances

@@ -17,12 +17,12 @@ func TestEngine_namesAtTheEdge(t *testing.T) {
 		// The one row whose i is its k, so that no answer is right without the element k.
 		w.exec("insert into t (k, i) values (6, 6)")
 		for _, src := range []string{
-			"select k from t where i in (k, 7)",
-			"select k from t where i not in (k, 7)",
-			"select k from t where i in (7, k)",
+			"select k from t where i in (k, 7) order by k",
+			"select k from t where i not in (k, 7) order by k",
+			"select k from t where i in (7, k) order by k",
 			"select k from t where k in (k)",
 		} {
-			is.True(t, len(w.same(false, src).rows) > 0, src)
+			is.True(t, len(w.same(src).rows) > 0, src)
 		}
 	})
 
@@ -45,7 +45,7 @@ func TestEngine_namesAtTheEdge(t *testing.T) {
 	t.Run("should refuse an alias of an expression in an aggregate of ORDER BY, and give SQLite's error for one of an aggregate", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
 		w.refused("alias in an expression of ORDER BY", "a)", "select i + 1 as a, count(*) from t group by i order by max(a)")
-		is.Equal(t, "1/1: misuse of aliased aggregate a", w.same(false, "select count(*) as a from t group by i order by max(a)").err)
+		is.Equal(t, "1/1: misuse of aliased aggregate a", w.same("select count(*) as a from t group by i order by max(a)").err)
 	})
 }
 
@@ -63,7 +63,7 @@ func TestEngine_aggregatesAtTheEdge(t *testing.T) {
 			"select count(*) from t a left join u b on a.k = b.k where a.k + min(b.k) > 1": "min",
 			"select i, count(*) from t where lower(s) = 'a' and k + sum(i) > 1 group by i": "sum",
 		} {
-			is.Equal(t, "1/1: misuse of aggregate: "+name+"()", w.same(false, src).err, src)
+			is.Equal(t, "1/1: misuse of aggregate: "+name+"()", w.same(src).err, src)
 		}
 	})
 
@@ -82,8 +82,8 @@ func TestEngine_aggregatesAtTheEdge(t *testing.T) {
 			"select t.k, s || ? as a from t left join u on t.k = u.k where t.k = 1 order by a",
 		} {
 			// The text of the row is of two bytes.
-			is.Equal(t, "18/18: string or blob too big", w.same(true, src, strings.Repeat("a", 999)).err, src)
-			is.Equal(t, 1, len(w.same(true, src, strings.Repeat("a", 900)).rows), src)
+			is.Equal(t, "18/18: string or blob too big", w.same(src, strings.Repeat("a", 999)).err, src)
+			is.Equal(t, 1, len(w.same(src, strings.Repeat("a", 900)).rows), src)
 		}
 	})
 }
@@ -92,11 +92,11 @@ func TestEngine_joinLimit(t *testing.T) {
 	t.Run("should name both primary keys where it refuses a LIMIT on a join, and take the ORDER BY that it names", func(t *testing.T) {
 		w := newSelectListTrio(t, 0)
 		for _, join := range []string{"join", "left join"} {
-			src := "select a.k, b.k from t a " + join + " u b on a.k = b.k"
-			for _, by := range []string{"", " order by a.k", " order by b.k desc"} {
+			src := "select a.k, b.k from t a " + join + " u b on b.k = a.i"
+			for _, by := range []string{"", " order by a.i", " order by b.k desc"} {
 				w.refused("LIMIT on a join without ORDER BY on all primary keys", "1", src+by+" limit 1")
 			}
-			is.Equal(t, 1, len(w.same(true, src+" order by a.k, b.k limit 1").rows), join)
+			is.Equal(t, "", w.same(src+" order by a.k, b.k limit 1").err, join)
 		}
 	})
 
@@ -104,7 +104,7 @@ func TestEngine_joinLimit(t *testing.T) {
 		w := newSelectListTrio(t, 0)
 		w.refused("LIMIT without ORDER BY", "1", "select a.k from t a limit 1")
 		w.refused("LIMIT under an ORDER BY that can tie", "1", "select a.k from t a order by a.i limit 1")
-		is.Equal(t, 1, len(w.same(true, "select a.k from t a order by a.k limit 1").rows))
+		is.Equal(t, 1, len(w.same("select a.k from t a order by a.k limit 1").rows))
 	})
 }
 
@@ -249,12 +249,12 @@ func TestEngine_sorterRecordLimit(t *testing.T) {
 	t.Run("should give SQLite's error for an argument over the limit in any key of GROUP BY and in HAVING, also with no row", func(t *testing.T) {
 		w := newSelectListTrio(t, 1000)
 		for _, src := range []string{
-			"select count(*) from e group by s || ?, k + 1",
-			"select count(*) from e group by k + 1, s || ?",
-			"select count(*) from e group by k + 1, s || 'a' having max(s) > ?",
+			"select count(*) from e group by s || ?1, k + 1 order by s || ?1, k + 1",
+			"select count(*) from e group by k + 1, s || ?1 order by k + 1, s || ?1",
+			"select count(*) from e group by k + 1, s || 'a' having max(s) > ? order by k + 1, s || 'a'",
 		} {
-			is.Equal(t, "18/18: string or blob too big", w.same(false, src, strings.Repeat("a", 1001)).err, src)
-			is.Equal(t, "", w.same(false, src, strings.Repeat("a", 1000)).err, src)
+			is.Equal(t, "18/18: string or blob too big", w.same(src, strings.Repeat("a", 1001)).err, src)
+			is.Equal(t, "", w.same(src, strings.Repeat("a", 1000)).err, src)
 		}
 	})
 }

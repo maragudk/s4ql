@@ -217,7 +217,7 @@ func TestOptions_runWorkload(t *testing.T) {
 
 	t.Run("should give another digest for another statement, and for other rows", func(t *testing.T) {
 		digests := map[string]bool{}
-		for _, sql := range []string{`select * from planted`, `select id, v from planted`} {
+		for _, sql := range []string{`select * from planted order by id`, `select id, v from planted order by id`} {
 			for _, loaded := range []string{"", "b"} {
 				st := &statement{sql: sql}
 				got, err := result(t, st, planted{task: func(ctx context.Context, s *session) error {
@@ -290,7 +290,7 @@ func TestOptions_runWorkload(t *testing.T) {
 	})
 
 	t.Run("should fail on a check of the generator that fails", func(t *testing.T) {
-		st := &statement{sql: `select * from planted`}
+		st := &statement{sql: `select * from planted order by id`}
 		broken := errors.New("a point went missing")
 		is.Error(t, broken, run(t, st, planted{task: readOne(st), broken: broken}))
 	})

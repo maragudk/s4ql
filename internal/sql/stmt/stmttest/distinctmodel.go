@@ -32,8 +32,6 @@ type DistinctModel struct {
 	apart bool
 
 	refusal string
-	// needs are the names of the unique indexes that tell the rows apart under the LIMIT, as [JoinModel.Needs].
-	needs string
 	// refusedAt is the offset of the refusal, or 0 for that of a join, which has none here.
 	refusedAt int
 	// delivered is whether equal rows come side by side, and turns whether they do in either direction.
@@ -141,20 +139,6 @@ func planDistinct(q *stmt.Select, args []any, tables []JoinTable, forced *Access
 		return d, m.access(forced)
 	}
 	return d, d.choose(forced)
-}
-
-// distinctNeeds gives the unique indexes that the LIMIT of the SELECT DISTINCT q of the tables needs, as
-// [JoinModel.Needs], or false where the model does not say.
-func distinctNeeds(q *stmt.Select, tables []JoinTable) (needs string, ok bool) {
-	q = Named(q, ColumnsOf(tables)...)
-	plain := *q
-	plain.Distinct, plain.OrderBy, plain.Limit = false, nil, stmt.Term{}
-	d := &DistinctModel{q: q, visits: newJoinModel(&plain, tables)}
-	if q.HasAggregate() || q.GroupBy != nil || d.result() != nil {
-		return "", false
-	}
-	d.refuse()
-	return d.needs, d.refusal == ""
 }
 
 // result gives the result columns, and the terms of the ORDER BY as columns of the result.
@@ -299,77 +283,13 @@ func (d *DistinctModel) refuse() {
 	if d.refusal != "" || d.limit < 0 || d.apart {
 		return
 	}
-	none := func(int) bool { return false }
-	needs, tied := d.ties(func(int) columnSet { return none }, func(int, int) bool { return false }, d.rest())
-	// By the pins and what they fix, unless a REAL of a table whose rows tie shows, which can be either zero.
-	pinned := d.visits.pinned
-	fixed := func(side, position int) bool { return d.visits.constantUnder(side, d.ordered(side))(position) }
-	all := make([]int, len(d.columns))
-	for i := range all {
-		all[i] = i
-	}
-	one := func(side, position int) bool {
-		t := d.visits.tables[side]
-		return !strings.EqualFold(t.Columns[position].Type, "REAL") && !slices.Contains(t.Signed, position)
-	}
-	given := slices.ContainsFunc(d.visits.tables, func(t JoinTable) bool { return t.Pinned != nil })
-	more, open := d.ties(pinned, fixed, d.rest())
-	if _, zeros := d.ties(pinned, one, all); !given && !open && !zeros {
-		if !tied {
-			more = bothNeed(needs, more)
-		}
-		needs, tied = more, false
-	}
-	d.needs = addNeeds(d.needs, needs)
-	if !tied {
+	if _, ok := InOrder(d.q, tablesOf(d.q, d.visits.tables), d.visits.args); ok {
 		return
 	}
 	d.refusal, d.refusedAt = "LIMIT on SELECT DISTINCT without ORDER BY", d.q.Limit.Span.Start
 	if len(d.q.OrderBy) > 0 {
 		d.refusal = "LIMIT on SELECT DISTINCT under an ORDER BY that can tie"
 	}
-}
-
-// ordered gives the columns of the table at side that the ORDER BY has.
-func (d *DistinctModel) ordered(side int) columnSet {
-	return func(position int) bool {
-		key := slices.IndexFunc(d.columns, func(c distinctColumn) bool { return c.side == side && c.position == position })
-		return key >= 0 && d.orders(key)
-	}
-}
-
-// ties reports whether the ORDER BY and the pinned columns leave rows tied of a table that one of the result columns reads
-// by a column for which same is false, or else gives the unique indexes that they need to tell those apart.
-func (d *DistinctModel) ties(pinned func(side int) columnSet, same func(side, position int) bool, columns []int) (needs string, tied bool) {
-	m := d.visits
-	for _, at := range columns {
-		c := d.columns[at]
-		sides := map[int]bool{}
-		read := func(side, position int) { sides[side] = sides[side] || !same(side, position) }
-		if c.side >= 0 {
-			read(c.side, c.position)
-		}
-		var of func(e stmt.Expression)
-		of = func(e stmt.Expression) {
-			if e.Kind == stmt.ExprColumn {
-				side, position, _ := m.resolve(e.Column)
-				read(side, position)
-			}
-			for _, o := range e.Operands {
-				of(o)
-			}
-		}
-		of(c.expression)
-		for side := range m.tables {
-			if !sides[side] {
-				continue
-			}
-			index, ok := m.tables[side].tellsApart(d.ordered(side), pinned(side))
-			tied = tied || !ok
-			needs = addNeed(needs, index)
-		}
-	}
-	return needs, tied
 }
 
 // choose the access to the one table, by the rules of [ChosenAccess], where a key delivers the order if
@@ -706,8 +626,7 @@ func (d *DistinctModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("refused by the rules: " + kind)
 		return "", nil
 	}
-	drawn := got.Event["statement.direction"] == "backward" && d.limit < 0
-	want, compared, kept, err := d.Outcome(drawn)
+	want, compared, kept, err := d.Outcome(false)
 	if err != nil {
 		return "", err
 	}
@@ -730,7 +649,7 @@ func (d *DistinctModel) Judge(got JoinOutcome, count func(kind string)) (string,
 		count("first row of a DISTINCT")
 		return "", nil
 	}
-	return "", d.kinds(want, drawn, got.Event != nil, compared, count)
+	return "", d.kinds(want, compared, count)
 }
 
 // over names what the statement reads.
@@ -785,9 +704,7 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 		return ""
 	}
 	unsure := d.visits.Unsure
-	scan := d.joined || !d.access.None && !d.access.Get
-	drawn := d.limit < 0 && (scan && !d.joined && d.delivered && d.turns || !d.delivered && len(d.rest()) > 0)
-	want := map[string]string{"statement.order": d.order(), "statement.direction": map[bool]string{true: "forward or backward"}[drawn], "statement.distinct.rows": fmt.Sprint(compared)}
+	want := map[string]string{"statement.order": d.order(), "statement.distinct.rows": fmt.Sprint(compared)}
 	if !d.joined {
 		want["statement.access"], want["statement.index"] = d.access.kind(), ""
 		if d.access.kind() == "index" {
@@ -801,7 +718,7 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 		}
 		want["statement.spool_rows"] = map[bool]string{false: fmt.Sprint(kept)}[d.delivered]
 	}
-	want["statement.order.unique"] = addNeeds(d.needs, got.Needs)
+	want["statement.order.unique"] = got.Needs
 	if d.delivered && got.First {
 		delete(want, "statement.distinct.rows")
 	}
@@ -813,7 +730,7 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 		d.visits.setEvent(want)
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
-		if either := want[k] == "forward or backward" && (got.Event[k] == "forward" || got.Event[k] == "backward"); !either && got.Event[k] != want[k] {
+		if got.Event[k] != want[k] {
 			return fmt.Sprintf("the event of the DISTINCT has %v %q, and the model %q", k, got.Event[k], want[k])
 		}
 	}
@@ -821,7 +738,7 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 }
 
 // kinds counts what the statement reached, whose rows are those of o, by the rows that it visited.
-func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, count func(string)) error {
+func (d *DistinctModel) kinds(o JoinOutcome, compared int, count func(string)) error {
 	over := "DISTINCT over " + d.over()
 	count(over)
 	if o.Err != "" {
@@ -838,7 +755,7 @@ func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, co
 	if err := d.scalars(count); err != nil {
 		return err
 	}
-	all, err := d.visited(d.delivered && (d.turns && drawn || !d.turns && d.backward))
+	all, err := d.visited(d.delivered && !d.turns && d.backward)
 	if err != nil {
 		return err
 	}
@@ -908,15 +825,12 @@ func (d *DistinctModel) kinds(o JoinOutcome, drawn, known bool, compared int, co
 	default:
 		count(d.order() + " order")
 	}
-	if known && d.delivered && d.turns && len(o.Rows) > 1 {
-		count("delivered " + map[bool]string{true: "backward", false: "forward"}[drawn])
-	}
-	if known && !d.delivered && len(d.by) > 0 && slices.ContainsFunc(rows, func(r distinctRow) bool {
+	if !d.delivered && len(d.by) > 0 && slices.ContainsFunc(rows, func(r distinctRow) bool {
 		return slices.ContainsFunc(rows, func(other distinctRow) bool {
 			return !slices.ContainsFunc(d.by, func(t distinctTerm) bool { return compareDistinct(r.values[t.column], other.values[t.column]) != 0 }) && slices.CompareFunc(r.values, other.values, compareDistinct) != 0
 		})
 	}) {
-		count("ties " + map[bool]string{true: "backward", false: "forward"}[drawn])
+		count("rows that tie in the ORDER BY")
 	}
 	return nil
 }

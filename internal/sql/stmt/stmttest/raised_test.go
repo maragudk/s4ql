@@ -257,6 +257,18 @@ func TestRaised_Lookups(t *testing.T) {
 	}
 }
 
+func TestRaised_Lookups_where(t *testing.T) {
+	t.Run("should test a condition of the WHERE before and after those of the ON on the first table", func(t *testing.T) {
+		r, err := stmttest.Raise("select 1 from t join u on u.k = t.k and t.a = 9 where 1 / t.k = 1", 0)
+		is.NotError(t, err)
+		at := slices.IndexFunc(r.Operators, func(o stmttest.RaisedOperator) bool { return o.Kind == stmt.ExprDivide })
+		texts := r.Lookups(at)
+		is.Equal(t, 2, len(texts))
+		is.True(t, strings.Index(texts[0], "t.a = 9") < strings.Index(texts[0], "1 / t.k"), texts[0])
+		is.True(t, strings.Index(texts[1], "t.a = 9") > strings.Index(texts[1], "1 / t.k"), texts[1])
+	})
+}
+
 func TestRaised_LikeLookups(t *testing.T) {
 	t.Run("should test each LIKE with an ESCAPE on the first table without a row of the second", func(t *testing.T) {
 		c, err := sqlite.Open(":memory:")

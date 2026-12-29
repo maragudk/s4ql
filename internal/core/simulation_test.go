@@ -179,8 +179,6 @@ type workload struct {
 	// damagedSpool is the share of the reads of the spool file of a catch-up, in a thousand, that give
 	// a byte that was not written, and fullSpool that of its writes that find the disk full.
 	damagedSpool, fullSpool int
-	// prefixes aims index scans at a forward prefix with a reversed suffix.
-	prefixes, boundPrefix bool
 	// download is how long the store takes to answer a download of a commit object, until the end of the
 	// workload, in which the lease does not depend on it.
 	download time.Duration
@@ -1206,20 +1204,6 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			// A scan by one of the indexes of the table, or by its primary key, with pins and bounds
 			// or without, in either direction.
 			ci, scan := randomScan(h, t)
-			if r.w.prefixes {
-				// Pin each distinct first column and reverse the second.
-				// Bound the first by an existing value so the range is nonempty.
-				if key := t.keyOf(ci); len(key) >= 2 && len(t.rows) > 0 {
-					scan = core.IndexScan{Index: ci.GetIndex(), ReverseFrom: 1, ReverseTo: 2}
-					if r.w.boundPrefix {
-						rows := t.sorted()
-						v := rows[intn(h, len(rows))][key[0].position]
-						if !isNull(v) {
-							scan.Lower.Value, scan.Upper.Value = v, v
-						}
-					}
-				}
-			}
 			var got []string
 			faults := n.faults()
 			for values, err := range tx.ScanIndex(ctx, name, scan) {

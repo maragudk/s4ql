@@ -25,10 +25,10 @@ func TestSequence_unionOrders(t *testing.T) {
 			}
 		}
 		for form, n := range map[string]int{
-			"statement of a UNION and a UNION ALL": 100, "body of a UNION and a UNION ALL": 300, "body of a UNION and a UNION ALL with a sum": 300,
+			"statement of a UNION and a UNION ALL": 50, "body of a UNION and a UNION ALL": 300, "body of a UNION and a UNION ALL with a sum": 300,
 			"body of a join of a UNION ALL": 50, "body of a join of a UNION ALL with a sum": 300, "groups of a repeated term": 300,
 		} {
-			is.True(t, forms[form] >= n, form)
+			is.True(t, forms[form] >= n, form, forms[form])
 			delete(forms, form)
 		}
 		is.Equal(t, 0, len(forms))

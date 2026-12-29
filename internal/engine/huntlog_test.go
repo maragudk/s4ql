@@ -68,22 +68,19 @@ func (h *logHunt) differ(last bool) string {
 	h.t.Helper()
 	want, answers := h.o.state(h.t), []string{}
 	for _, src := range h.reads {
-		answers = append(answers, h.o.run(h.t, src).String())
+		answers = append(answers, h.o.run(h.t, h.o.inOrder(h.t, src)).String())
 	}
 	holds := func(what string) string {
 		if got := h.i.state(); got != want {
 			return fmt.Sprintf("%v holds\n%v\nand SQLite\n%v", what, got, want)
 		}
 		for i, src := range h.reads {
-			for seed := range 2 { // in several directions
-				h.i.e.SetSeed(uint64(seed + 1))
-				got := h.i.queryValues(src, nil)
-				if !last && strings.HasPrefix(got.message, "s4ql: not supported: join without a lookup on ") {
-					continue
-				}
-				if got.String() != answers[i] {
-					return fmt.Sprintf("%v gives %v %q for %v, and SQLite %v", what, got, got.message, src, answers[i])
-				}
+			got := h.i.query(h.o.inOrder(h.t, src))
+			if !last && strings.HasPrefix(got.message, "s4ql: not supported: join without a lookup on ") {
+				continue
+			}
+			if got.String() != answers[i] {
+				return fmt.Sprintf("%v gives %v %q for %v, and SQLite %v", what, got, got.message, src, answers[i])
 			}
 		}
 		return ""
@@ -248,7 +245,7 @@ func TestHuntLog(t *testing.T) {
 			"begin", "drop table t", "create table t (k int primary key, c text) strict, without rowid", "insert into t values (1, 'new')",
 			"alter table t add column b int default 7", "create unique index i on t (b)", "commit",
 			"insert into t (k, b) values (2, 8)",
-		), reads: []string{"select b, c, count(*) from t group by b, c", "select * from t where b = 7", "select k from t where c = ''"}},
+		), reads: []string{"select b, c, count(*) from t group by b, c order by b, c", "select * from t where b = 7 order by k", "select k from t where c = '' order by k"}},
 		{name: "an added default of every kind read by the key, an index, a scan, a join, a body, and a subquery, and written over", steps: logSteps(
 			"create table t (a int, b text, n int, primary key (b, a)) strict, without rowid",
 			"insert into t values (1, 'x', 5), (2, 'x', 5), (1, '', null), (9223372036854775807, 'z', 0)",
@@ -266,9 +263,9 @@ func TestHuntLog(t *testing.T) {
 			"insert into t (a, b, n) values (2, 'x', 6), (1, 'x', 8) on conflict (a, b) do update set n = excluded.n, r = excluded.r, e = excluded.e",
 			"update t set b = 'moved' where a = 9223372036854775807",
 		), reads: []string{
-			"select * from t where b = 'x' and a = 2", "select * from t where r = 3.0", "select a, typeof(r), typeof(z), z from t where g = -9223372036854775808 and q = x''",
-			"select x.a, y.e from t x join t y on y.r = x.r and y.e = x.e", "with w as (select r, count(*) as c from t group by r) select * from w",
-			"select a from t where r in (select r from t where e = '')", "select max(g), min(r), count(q), count(distinct z) from t",
+			"select * from t where b = 'x' and a = 2", "select * from t where r = 3.0 order by b, a", "select a, typeof(r), typeof(z), z from t where g = -9223372036854775808 and q = x'' order by b, a",
+			"select x.a, y.e from t x join t y on y.r = x.r and y.e = x.e order by x.b, x.a", "with w as (select r, count(*) as c from t group by r) select * from w order by 1",
+			"select a from t where r in (select r from t where e = '') order by b, a", "select max(g), min(r), count(q), count(distinct z) from t",
 		}},
 		{name: "a default of the clock, computed for the rows of each statement and never by a replay", steps: logSteps(
 			"create table t (k int primary key, at int default (unixepoch())) strict, without rowid",
@@ -297,7 +294,7 @@ func TestHuntLog(t *testing.T) {
 			"begin", "delete from t where u = 20", "insert into t values (0, 'z', 20, 'one', 1.0)", "update t set u = null where a = 2", "update t set u = 10 where a = 3", "commit",
 			"begin", "delete from t where a = 3", "insert into t values (9, '', 77, 'two', 2.5), (1, 'q', 10, 'x', 9.0) on conflict (a, b) do update set u = excluded.u, v = excluded.v", "commit",
 			"begin", "alter table t add column n int default 4", "update t set v = 'aside'  where a = 0", "update t set v = 'one' , w = 1.0, n = 5 where a = 9", "update t set v = 'two', w = 2.5 where a = 0", "commit",
-		), reads: []string{"select a, b from t where u = 20", "select * from t where v = 'two'", "select u from t where w > 1.0 order by w"}},
+		), reads: []string{"select a, b from t where u = 20", "select * from t where v = 'two' order by a, b", "select u from t where w > 1.0 order by w, a, b"}},
 		{name: "an upsert onto the unique value of a row deleted before in the transaction, and one that fails in a later row", steps: logSteps(
 			"create table t (k int primary key, u text unique, n int not null default 1) strict, without rowid",
 			"insert into t (k, u) values (1, 'a'), (2, 'b'), (3, 'c')",
@@ -314,7 +311,7 @@ func TestHuntLog(t *testing.T) {
 			"begin", "delete from t where v = 2", "update t set s = 'b' where v = 3", "update t set r = 1.0 where v = 3", "insert into t values (1, 1.5, 'b', x'00', 2)", "commit",
 			"insert into t values (2, 0.0, '', x'', 9) on conflict (s, i, b, r) do update set v = excluded.v", "update t set i = 3 where i = 2",
 			"alter table t add column n text default 'n'", "update t set b = x'ff', n = null where i = 3",
-		), reads: []string{"select * from t where r = 1.0 and b = x'00'", "select * from t where r = 0.0 and b = x'ff' and i = 3 and s = ''"}},
+		), reads: []string{"select * from t where r = 1.0 and b = x'00' order by r, b, i, s", "select * from t where r = 0.0 and b = x'ff' and i = 3 and s = ''"}},
 		{name: "errors in a transaction, one rolled back, one that changes nothing, and one that undoes itself", steps: logSteps(
 			"create table t (k int primary key, u int unique) strict, without rowid", "insert into t values (1, 1), (2, 2)",
 			"begin", "insert into t values (3, 3), (4, 1)", "insert into t values (3, 3)", "update t set u = 3 where k = 1", "alter table t add column k int",
@@ -324,7 +321,7 @@ func TestHuntLog(t *testing.T) {
 			"begin", "create table x (k int primary key) strict, without rowid", "insert into x values (1)", "drop table x", "commit",
 			"begin", "update t set n = 0 where k = 1", "update t set n = 6 where k = 1", "commit", "create unique index j on t (n)",
 			"create index i on t (n)", "begin", "drop index i", "create index i on t (k, n)", "commit", "delete from t", "alter table t add column e int not null default (abs(-3))", "insert into t (k) values (1)",
-		), reads: []string{"select * from t where n = 6"}},
+		), reads: []string{"select * from t where n = 6 order by k"}},
 		{name: "several columns added in one transaction, among changes of the rows, and on a table that it emptied", steps: append(logSteps(
 			"create table t (k int primary key, a text) strict, without rowid", "insert into t values (1, 'x'), (2, 'y')",
 			"begin", "update t set a = 'z' where k = 1", "alter table t add column b int default 5", "insert into t (k) values (3)", "alter table t add column c text default 'c'",
@@ -335,19 +332,19 @@ func TestHuntLog(t *testing.T) {
 			huntStep{src: "alter table t add column g int not null default 3"},
 			huntStep{src: "insert into t (k) values (1), (5)"},
 			huntStep{src: "commit"},
-		), reads: []string{"select b, d, c, a from t where f = 9"}},
+		), reads: []string{"select b, d, c, a from t where f = 9 order by k"}},
 		{name: "rows and a schema at a small limit of length", limit: 1000, steps: logSteps(
 			"create table t (k int primary key, s text unique, b blob) strict, without rowid", "create unique index i on t (b, s)",
 			"insert into t values (1, '"+strings.Repeat("a", 400)+"', x'"+strings.Repeat("0a", 60)+"'), (2, '"+strings.Repeat("b", 400)+"', x'"+strings.Repeat("0b", 60)+"')",
 			"begin", "update t set s = 'x' || s", "update t set s = case k when 1 then replace('"+strings.Repeat("c", 400)+"', 'c', 'b') else replace('"+strings.Repeat("c", 400)+"', 'c', 'a') end", "commit",
 			"alter table t add column n text default '"+strings.Repeat("d", 60)+"'", "update t set n = n || n || n", "update t set k = -k",
-		), reads: []string{"select k, length(n), length(s) from t where b is not null"}},
+		), reads: []string{"select k, length(n), length(s) from t where b is not null order by k"}},
 		{name: "rows so large that the write-ahead log of the cache is moved into its file between the steps", atEnd: true, steps: logSteps(
 			"create table t (k int primary key, s text, u int unique) strict, without rowid",
 			"insert into t values (1, '"+big+"', 1), (2, '"+big+"', 2), (3, '"+big+"', 3)",
 			"insert into t values (4, '"+big+"', 4), (5, '"+big+"', 5), (6, '"+big+"', 6), (7, '"+big+"', 7), (8, '"+big+"', 8)", "alter table t add column n int default 3",
 			"begin", "update t set u = -u, s = s || 'x' where k > 2", "update t set u = 11 + u where k > 2", "commit", "create unique index i on t (n, u desc)", "delete from t where k < 5", "alter table t add column m text default 'm'", "update t set n = null",
-		), reads: []string{"select k, length(s), n from t"}},
+		), reads: []string{"select k, length(s), n from t order by k"}},
 	}
 	for _, c := range cases {
 		for _, every := range []int{1, 3, 1000} {

@@ -247,9 +247,6 @@ type bugs struct {
 	// descAscends makes the sort of a query by an alias of an expression take each key of its ORDER BY
 	// ascending, also where it is descending.
 	descAscends bool
-	// tiesForward makes the sort of a query by an alias of an expression give the rows that tie in the
-	// order of the primary key, also where the scan runs backward, where they come in its reverse.
-	tiesForward bool
 	// listBeforeLimit makes a query with a LIMIT and expressions in its select list compute the
 	// expressions of every row that its access gives before the LIMIT cuts the rows, so that an
 	// expression that fails on a row after the last that it gives fails the query, before its first
@@ -359,9 +356,6 @@ type bugs struct {
 	// countOutsideTx makes an aggregate query in a write transaction read committed state on a fresh
 	// reader, missing the transaction's own uncommitted writes.
 	countOutsideTx bool
-	// countBackward makes an aggregate query draw a scan direction like a non-aggregate query instead
-	// of reading forward.
-	countBackward bool
 	// countArgCountsNull makes count(x) count NULL argument values as non-NULL.
 	countArgCountsNull bool
 	// minTakesNull makes min(x) treat NULL as smaller than every non-NULL value instead of skipping it.
@@ -416,18 +410,6 @@ type bugs struct {
 	groupDropFirst bool
 	// groupDropLast omits the final flush.
 	groupDropLast bool
-	// groupReverseRows reverses the input within groups on a backward scan.
-	groupReverseRows bool
-	// groupIgnoreDraw leaves the access forward after a backward draw.
-	groupIgnoreDraw bool
-	// groupReverseExplicit also reverses explicit ordering terms.
-	groupReverseExplicit bool
-	// groupSortForward leaves partial orders forward under a sort.
-	groupSortForward bool
-	// groupPrefixForward leaves the suffix of each distinct prefix forward.
-	groupPrefixForward bool
-	// groupPinForward ignores the draw after an equality pin.
-	groupPinForward bool
 	// groupHavingLate evaluates key predicates after aggregation.
 	groupHavingLate bool
 	// groupHavingNull accepts NULL in a grouping predicate.
@@ -438,8 +420,6 @@ type bugs struct {
 	groupLimitRejected bool
 	// groupErrorFirst returns the next group's error before the preceding row.
 	groupErrorFirst bool
-	// groupScalarDraw draws the order of a grouped scalar subquery.
-	groupScalarDraw bool
 	// groupScalarFirst accepts a second passing group in a scalar subquery.
 	groupScalarFirst bool
 	// groupScalarOutside reads grouped scalar subqueries outside a write transaction.
@@ -452,10 +432,6 @@ type bugs struct {
 	groupRankSecond bool
 	// groupRankAlias uses the first result for an aggregate alias.
 	groupRankAlias bool
-	// groupRankTies leaves omitted terms forward when ranking groups.
-	groupRankTies bool
-	// groupRankDraw reverses explicit rank terms on a backward draw.
-	groupRankDraw bool
 	// groupRankLimitFirst limits groups before ranking them.
 	groupRankLimitFirst bool
 	// groupRankShort keeps one group too few under a ranked limit above one.
@@ -480,8 +456,6 @@ type bugs struct {
 	groupHavingIgnored bool
 	// groupKeyLate drains a partial input spool before reporting a key error.
 	groupKeyLate bool
-	// groupInputForward ignores the draw for omitted computed grouping terms.
-	groupInputForward bool
 	// groupRankLast takes the last ranked group in a scalar with LIMIT 1.
 	groupRankLast bool
 	// joinUnmatchedLost drops the left row of a left join that has no match.
@@ -558,8 +532,6 @@ type bugs struct {
 	distinctOutsideTaken bool
 	// distinctNulls has no two rows of a DISTINCT equal that hold a NULL.
 	distinctNulls bool
-	// distinctTiesForward orders the rows of a DISTINCT that tie forward whatever the draw.
-	distinctTiesForward bool
 	// windowCountAfterLimit has count(*) over () count the rows that the LIMIT leaves.
 	windowCountAfterLimit bool
 	// windowCountUnfiltered has count(*) over () count the rows of the table before the WHERE.
@@ -616,7 +588,7 @@ type bugs struct {
 	// meetsArmsSame takes two rows of a UNION ALL that its columns do not tell apart for the same row, also where they differ in the sign
 	// of a zero.
 	meetsArmsSame bool
-	// mergedDrawn inserts the rows of a UNION with ON CONFLICT in the direction that the engine draws, and not ascending.
+	// mergedDrawn inserts the rows of a UNION with ON CONFLICT in the order of their arms, and not ascending.
 	mergedDrawn bool
 	// mergedDescends inserts them descending by the columns that the ORDER BY does not have.
 	mergedDescends bool
@@ -2813,7 +2785,7 @@ type bodyBugs struct {
 	groupRepeatedOnce bool
 	// carriedItemsLost carries no column of the bodies of a join for a window function.
 	carriedItemsLost bool
-	// bodyTiesTaken takes a LIMIT over a body whose rows can tie.
+	// bodyTiesTaken takes a LIMIT and a returned select over a body whose rows can tie.
 	bodyTiesTaken bool
 	// bodyWindowMerged tests the conditions around a body with a window function on its columns before the
 	// window sees the rows, as a merge of the body would.
@@ -3006,34 +2978,19 @@ func (b *parameterBugs) place(src string, s stmt.Statement, names []string, args
 	return values, true
 }
 
-// forwardBugs are the planted bugs of what reads its rows forward, whatever is drawn: see [Engine.queryReading].
+// forwardBugs are the planted bugs of which of several equal values a statement shows: see [reading].
 type forwardBugs struct {
-	// forwardAggregate reads the body under an aggregate in the direction that the body draws.
-	forwardAggregate bool
-	// forwardGroup is forwardAggregate for an aggregate with GROUP BY alone.
-	forwardGroup bool
-	// forwardDistinct reads the body under a DISTINCT, and the arms of a UNION, in the directions that they draw.
-	forwardDistinct bool
-	// forwardNumber reads the rows of a UNION ALL under a row_number() in the directions that the arms draw.
-	forwardNumber bool
-	// forwardLimit reads the rows of a select with a LIMIT in the direction that it draws.
-	forwardLimit bool
-	// forwardOneLevel reads the body that an aggregate reads forward, and the bodies in that body as they draw.
-	forwardOneLevel bool
-	// forwardFirstArm reads the first arm of a compound forward, and the others as they draw.
-	forwardFirstArm bool
-	// forwardInner reads the later tables of a join in a body as they draw.
-	forwardInner bool
-	// forwardBackward reads backward in place of forward, on every run.
+	// forwardBackward reads backward where the access delivers no order.
 	forwardBackward bool
-	// forwardSubquery reads the rows of a subquery in the direction of the statement around it.
-	forwardSubquery bool
-	// unionArmDrawn reads each arm of a UNION in the direction that it draws.
-	unionArmDrawn bool
 	// unionFirstArm shows the first of the rows that a UNION takes for equal, whichever arm holds it.
 	unionFirstArm bool
 	// zeroSignLost gives 0.0 for each -0.0 of a result.
 	zeroSignLost bool
+	// randomSettled gives the rows of ORDER BY random() in the order in which the engine reads them, and randomRepeats some of them
+	// twice.
+	randomSettled, randomRepeats bool
+	// numberAlone takes the number of a row_number() to tell the rows of a body apart without its partition.
+	numberAlone bool
 }
 
 // unsigned gives the row with 0.0 for -0.0, for the planted bug zeroSignLost.
