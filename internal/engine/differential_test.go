@@ -9074,10 +9074,9 @@ func TestFuzzIndexes_seeds(t *testing.T) {
 			"path of an index with 1 pinned and a range of a WHERE with a value on the left",
 			"value on the left of < finds rows", "delete with a value on the left ok, rows changed",
 		} {
-			// The choice of a select says how it orders its rows too.
 			is.True(t, slices.ContainsFunc(slices.Collect(maps.Keys(y)), func(got string) bool {
-				rest, ok := strings.CutPrefix(got, "reached: "+kind)
-				return ok && (rest == "" || rest == ", sorted" || strings.HasPrefix(rest, ", delivered "))
+				// The choice of a select says how it orders its rows too.
+				return strings.NewReplacer(", sorted", "", ", delivered forward", "", ", delivered backward", "").Replace(got) == "reached: "+kind
 			}), kind)
 		}
 		is.Equal(t, 0, y["reached: WHERE run by a sample of its paths"])
