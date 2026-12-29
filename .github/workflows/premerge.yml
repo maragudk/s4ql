@@ -202,7 +202,7 @@ jobs:
 
       - uses: ./.github/actions/go
         with:
-          cache: ${{ matrix.run == 'counts-driver' && 'crosscheck-race' || 'sql-engine' }}
+          cache: ${{ matrix.run == 'counts-driver' && 'crosscheck-drivercheck' || 'sql-engine' }}
           go-version-file: ${{ matrix.run == 'counts-driver' && 'internal/sqlite/crosscheck/go.mod' || 'go.mod' }}
 
       - name: Run

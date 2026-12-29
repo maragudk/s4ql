@@ -249,7 +249,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
 
     steps:
       - uses: actions/checkout@v7
@@ -289,6 +289,46 @@ jobs:
       # They are tools for a person, so each tag is vetted on its own here and not run.
       - name: Vet the tests that only a person runs
         run: go vet -tags s4ql_speed ./internal/sim/ && go vet -tags s4ql_hang ./internal/sim/
+
+      # The cross-checks against github.com/mattn/go-sqlite3 are a separate module too. TestGenerated of
+      # the driver check, nearly all of their time, runs in the job crosscheck-drivercheck.
+      - name: Check that the go.mod and go.sum of the cross-checks are tidy
+        if: ${{ !cancelled() }}
+        working-directory: internal/sqlite/crosscheck
+        run: go mod tidy && git diff --exit-code go.mod go.sum
+
+      - name: Test the cross-checks
+        if: ${{ !cancelled() }}
+        working-directory: internal/sqlite/crosscheck
+        run: |
+          go list "$DRIVERCHECK" >/dev/null
+          go test -race -shuffle on -timeout 20m $(go list ./... | grep -vxF "$DRIVERCHECK")
+
+      # The benchmark suite in bench is a third module, which compares s4ql with the same SQLite of
+      # mattn's. Its tests run each workload once at the smallest size, for the comparison alone: no time
+      # is measured in CI.
+      - name: Build and test the benchmark suite
+        if: ${{ !cancelled() }}
+        working-directory: bench
+        run: go mod tidy && git diff --exit-code go.mod go.sum && go build ./... && go test -count=1 -shuffle on -timeout 5m ./...
+
+      - name: Lint the cross-checks
+        if: ${{ !cancelled() }}
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+          working-directory: internal/sqlite/crosscheck
+
+      - name: Lint the benchmark suite
+        if: ${{ !cancelled() }}
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest
+          working-directory: bench
+
+      - name: Lint the cross-checks and the benchmark suite for skips
+        if: ${{ !cancelled() }}
+        run: (cd internal/sqlite/crosscheck && "$RUNNER_TEMP/simlint" -skiplint ./...) && (cd bench && "$RUNNER_TEMP/simlint" -skiplint ./...)
 
       - uses: ./.github/actions/go-save
         if: ${{ !cancelled() }}
@@ -366,63 +406,6 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           save: ${{ matrix.shard == 1 }}
-
-  # The cross-checks against github.com/mattn/go-sqlite3 are a separate module, which the reusable
-  # workflows above do not see.
-  # TestGenerated of the driver check, nearly all of their time, runs in the job crosscheck-drivercheck.
-  # The benchmark suite in bench is a third module, which compares s4ql with the same SQLite of mattn's,
-  # so its tests run here, with the build of the step before them. They run each workload once at the
-  # smallest size, for the comparison alone: no time is measured in CI.
-  crosscheck:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: internal/sqlite/crosscheck
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      # Paths in uses steps are relative to the repository root, not to the working directory above.
-      - uses: ./.github/actions/go
-        with:
-          cache: crosscheck-race
-          go-version-file: internal/sqlite/crosscheck/go.mod
-
-      - name: Check that go.mod and go.sum are tidy
-        run: go mod tidy && git diff --exit-code go.mod go.sum
-
-      - name: Test
-        run: |
-          go list "$DRIVERCHECK" >/dev/null
-          go test -race -shuffle on -timeout 20m $(go list ./... | grep -vxF "$DRIVERCHECK")
-
-      - name: Build and test the benchmark suite
-        working-directory: bench
-        run: go mod tidy && git diff --exit-code go.mod go.sum && go build ./... && go test -count=1 -shuffle on -timeout 5m ./...
-
-      - name: Lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: latest
-          working-directory: internal/sqlite/crosscheck
-
-      - name: Lint the benchmark suite
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: latest
-          working-directory: bench
-
-      - name: Lint for skips
-        working-directory: .
-        run: (cd internal/simlint && go build -o "$RUNNER_TEMP/simlint" ./cmd/simlint) && (cd internal/sqlite/crosscheck && "$RUNNER_TEMP/simlint" -skiplint ./...) && (cd bench && "$RUNNER_TEMP/simlint" -skiplint ./...)
-
-      - uses: ./.github/actions/go-save
-        if: ${{ !cancelled() }}
 
   # The generated sequences of the driver check under the race detector. The shards share the profiles of
   # TestGenerated out, as those of sql-engine do for the engine, and a shard checks the files of its own
@@ -593,7 +576,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
 
     steps:
       - uses: actions/checkout@v7

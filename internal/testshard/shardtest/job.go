@@ -72,7 +72,7 @@ var jobs = []job{
 	{name: "crosscheck-drivercheck", shards: 5, module: driver, pkg: "./drivercheck", kind: "race", split: [][]string{{"TestGenerated"}}, flags: race, limit: 20 * time.Minute},
 	{name: "asan-drivercheck", shards: 6, module: driver, pkg: "./drivercheck", kind: "asan", split: [][]string{{"TestGenerated"}}, flags: asan, limit: 20 * time.Minute},
 	{name: "asan-core", shards: 2, pkg: core, kind: "asan", split: [][]string{{bugs}, {"TestSimulation"}}, flags: asan, limit: 15 * time.Minute},
-	{name: "asan-engine", shards: 13, pkg: engine, kind: "asan", split: [][]string{{bugs}, generated}, seeded: seeded, flags: asan, limit: 20 * time.Minute},
+	{name: "asan-engine", shards: 14, pkg: engine, kind: "asan", split: [][]string{{bugs}, generated}, seeded: seeded, flags: asan, limit: 20 * time.Minute},
 	{name: "browser-test", shards: 7, pkg: core, kind: "browser", split: [][]string{{bugs}, {"TestSimulation"}}, flags: []string{"-tags", "s4ql_browser", "-shuffle", "on"}, limit: 8 * time.Minute, browser: true},
 }
 
