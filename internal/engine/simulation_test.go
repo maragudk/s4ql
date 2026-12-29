@@ -2617,7 +2617,8 @@ func (r *run) probeSpare(ctx context.Context, n *node, c *client, reconnect time
 		sctx, cancel := n.inst.WithTimeout(ctx, r.w.timeout)
 		defer cancel()
 		conn := c.conn(ctx, r, n.e)
-		a := r.statement(sctx, n, conn, n.gen, stmttest.Call{Src: "select * from relay order by 1", Query: true, Supported: true}, nil)
+		// The spare can still have the table with the key that it had before the other instance made it anew, so its rows come at random.
+		a := r.statement(sctx, n, conn, n.gen, stmttest.Call{Src: "select * from relay order by random()", Query: true, Supported: true}, nil)
 		want := "lease_expired_monotonic"
 		if connected {
 			want = "not_holder"
@@ -7551,7 +7552,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	ties := []string{` with "", and the rules with "`, ` with "", and the rules with [`, ` with "", and the form is "`, `has statement.order.unique "`,
 		// The write of a subquery of IN.
 		`, and the rules refuse it with "LIMIT under an ORDER BY that can tie"`, ", and the rules refuse it with s4ql: not supported: LIMIT under an ORDER BY that can tie",
-		`the rule for the type of a value "s4ql: not supported: LIMIT under an ORDER BY that can tie`, openRuns[0], openRuns[1]}
+		`the rule for the type of a value "s4ql: not supported: LIMIT under an ORDER BY that can tie`, openRuns[0], openRuns[1],
+		// A write that is committed.
+		"stores a value of another type than its column: s4ql: not supported: LIMIT under an ORDER BY that can tie"}
 	// tied has the LIMIT of a subquery too, which the rules of the statement refuse before a model does.
 	tied := slices.Concat(ties, []string{"the engine runs it, and the rules refuse it with s4ql: not supported: LIMIT ", `and the rule for the type of a value "s4ql: not supported: LIMIT `, `and the rules refuse it with "LIMIT `})
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
@@ -7641,6 +7644,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// insertedSum is a later select of the table that a sum was written to.
 	const insertedSum = `, and in SQLite columns "k INT, r REAL"`
 	addedInAnyOrder := []string{overflowsAlone, overflowsBeside}
+	// overflowLost is of a select judged by its text that gives rows where SQLite has the overflow of a sum.
+	const overflowLost = "], and SQLite 1/1: integer overflow"
 	const armRows = `the event of the compound select has statement.arms.rows "`
 	// otherZeroShown is of a select that differs from SQLite's answer, asked in every way that shows the other zero of a
 	// column, in the signs of zeros alone.
@@ -7758,6 +7763,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// the rules of a select of one table, and reordered in the model of joins too, with first its most
 	// common difference: other rows, also those before an error, or another error, and another access, index, direction, or refusal.
 	misnamed := []string{", and SQLite 1/1: ambiguous column name: ", ", and SQLite 1/1: no such column: "}
+	// oneByModel is of a select that the engine refuses for the order of its rows, since a bug hides from it a key or the column that a
+	// name is, which the model does not.
+	const oneByModel = `"), and by the model its rows have one order`
 	// tiedOther is of an ORDER BY that the engine reads in another way, so that its rows can tie.
 	const tiedOther = `SELECT with an ORDER BY that can tie (at offset `
 	sortedOther := []string{"and the rules, in their order, [", "the model chooses ", ": got access ", "column named twice in ORDER BY (at offset ", tiedOther}
@@ -8308,7 +8316,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// EXISTS that gives 1 where no row passes: 945 seeds, 903 of them by its own violation, by the access
 		// of a select whose WHERE the model finds false, by the rows, and by every write with EXISTS in its
 		// WHERE that changes rows that SQLite does not change, and what follows from those rows.
-		{"existsAlways", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the model chooses no row", "rows in SQLite, and its caller was told", "and the rules, in their order", ", and in SQLite",
+		{"existsAlways", hammerWorkload, "hammer", stmttest.SelectList, []string{"and the model chooses no row", `, and the model by none "`, "rows in SQLite, and its caller was told", "and the rules, in their order", ", and in SQLite",
 			"for its key after the statements of the commit", "for it after the statements of the commit", "the replay of the log holds", "by the rules of order the select fails nowhere",
 			"before its failure, and the rules", "fails in SQLite", "is in no commit, and changes", ", and the engine computes ", "the engine reports no access of a query that failed on no subquery",
 			"by the rules of order the first failure is", "by the rules of order subquery", "is not in the log", "gives the subquery", "by the rules of order a key of the sort fails first",
@@ -8373,7 +8381,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"randomOnce", hammerWorkload, "hammer", stmttest.Computed, []string{"which SQLite's result of its operator justifies it for no row"}},
 		// A comparison of a WHERE with randomblob and no column as a constant that serves the access: 270
 		// seeds, all by their own violation, as randomOnce.
-		{"randomServes", hammerWorkload, "hammer", stmttest.Computed, []string{"which SQLite's result of its operator justifies it for no row"}},
+		{"randomServes", hammerWorkload, "hammer", stmttest.Computed, []string{"which SQLite's result of its operator justifies it for no row", openRuns[0]}},
 		// The bugs of count(*), on the profile aggregates in the hammer environment, judged by the
 		// rules of the select list (run.listed), of 1,000 seeds on 2026-12-16.
 		//
@@ -8420,7 +8428,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In one seed the NULL minimum hides overflow in max(x) - min(x).
 		{"minTakesNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "the engine computes null for subquery 1, and by the rules it fails, s4ql: integer overflow in -", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) comparing text and blobs by byte length first.
-		{"maxByLength", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		{"maxByLength", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules ", "and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) leaving out the last passing row.
 		// In one seed dropping 327 makes max(x) - min(x) zero instead of
 		// overflowing when the other value is -9223372036854775807. In seed
@@ -8460,8 +8468,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in +`,
 			`1/1: integer overflow (""), and by the rules of order the first failure is s4ql: integer overflow in -`}},
 		// A wrapped or recovered integer total succeeds where finalization must fail.
-		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow, secondInsteadOfOverflow}},
-		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow, secondInsteadOfOverflow}},
+		{"sumWrap", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow, secondInsteadOfOverflow, overflowLost}},
+		{"sumFinalOverflow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"aggregate finalization requires 1/1: integer overflow", "and by the rules it fails, 1/1: integer overflow", sumPlusOverflow, secondInsteadOfOverflow, overflowLost}},
 		// A truncated average or a divisor including NULL changes a real result.
 		// In one seed truncating the divisor to zero makes 1.0 / avg(x) fail.
 		{"avgInteger", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real ", `gives evaluation error ("s4ql: division by zero in / (at offset `}},
@@ -8490,7 +8498,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In 9779 moving a singleton into the next group leaves one max(d).
 		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", missingSecondGroup, "for subquery 1, and the rules ["}},
 		{"groupTrimBlob", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
-		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "aggregate finalization requires 1/1: integer overflow after []", "and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
+		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "aggregate finalization requires 1/1: integer overflow after []", "and by the rules it fails, s4ql: subquery used as a value gave more than one row", overflowLost}},
 		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
 		{"groupHavingLate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"(1/1: integer overflow), and the rules, in their order,"}},
 		// In one seed the NULL group wins the scalar's sort by
@@ -8502,7 +8510,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In 7827 taking the first value (8) hides the second group's overflow.
 		{"groupScalarFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{missingSecondGroup, "for subquery 1, and by the rules it fails, 1/1: integer overflow"}},
 		// In 1875 the fresh reader sees no groups where the writer sees two.
-		{"groupScalarOutside", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules [", missingSecondGroup, "the storage core refused a call that the engine had checked: no such table:", "the storage core refused a call that the engine had checked: no such index:"}},
+		{"groupScalarOutside", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules [", missingSecondGroup, "the storage core refused a call that the engine had checked: no such table:", "the storage core refused a call that the engine had checked: no such index:",
+			`more than one row (at offset N)"), and the engine computed no scalar subquery, and none fails by the rules`,
+			// The groups that a write before it in the transaction made or removed.
+			`gives 1/1: integer overflow (""), and by the rules subquery 1 fails first, s4ql: subquery used as a value gave more than one row`}},
 		{"groupRankReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed aggregate direction"}},
 		{"groupRankNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows high NULL score"}},
 		// One seed gives 9 instead of 10 when counts tie.
@@ -8554,7 +8565,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"spoolSeparateSorter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"sorter and spool exceeded"}},
 		{"spoolDoubleRelease", hammerWorkload, "hammer", stmttest.Aggregates, []string{"late wide winner exceeded"}},
 		// In seed 10771 it also keeps the wrong rows of an alias sort in a database.
-		{"spoolFirstTerm", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ranked by the first term alone", "and the rules, in their order, ["}},
+		{"spoolFirstTerm", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ranked by the first term alone", "rows limited before ranking", "and the rules, in their order, ["}},
 		// Their probes group nothing.
 		{"sortUncharged", hammerWorkload, "hammer", stmttest.Aggregates, []string{"alias sort in Go exceeded"}},
 		{"returningUncharged", hammerWorkload, "hammer", stmttest.Aggregates, []string{"returning in Go exceeded"}},
@@ -8592,7 +8603,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The duplicates in the spool also take the places of rows under a LIMIT.
 		{"distinctEveryRow", hammerWorkload, "hammer", stmttest.Distinct, append([]string{"repeated text of a DISTINCT fits but was refused", spooled}, distinctFinds(anywhere, inSort, "without some rows")...)},
 		{"distinctSubquery", defaultWorkload, "default", stmttest.Distinct, severalRows},
-		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{`the engine refuses the DISTINCT with "", and the rules with "ORDER BY `, tiedOther}},
+		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{tiedOther, `the engine refuses the DISTINCT with "", and the rules with "ORDER BY `}},
 		{"distinctNulls", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "with rows too many", "with other rows", "without some rows", "with other rows before its error"), spooled)},
 		// The bugs of count(distinct x).
 		{"countDistinctNull", defaultWorkload, "default", stmttest.CountDistinct, append(countFinds(everything, "with a higher count", anyCount...), countedElsewhere...)},
@@ -8641,7 +8652,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// has it, and DO NOTHING leaves it out. In seed 23830 the first one ran in the last millisecond of a
 		// day, and the later one in the first of the next.
 		{"timeKept", defaultWorkload, "default", stmttest.Time, timed(append(shifts("insert", "another time", "a moment earlier", "a moment later", "two hours", "less than a second"), "changes no row, is in no commit, and changes 1 rows in SQLite")...)},
-		{"timeOfTx", defaultWorkload, "default", stmttest.Time, append(timed(shifts("select", "another time", "a moment earlier", "a moment later", "two hours")...), "and the model chooses a scan of the index events_at ")},
+		{"timeOfTx", defaultWorkload, "default", stmttest.Time, append(timed(shifts("select", "another time", "a moment earlier", "a moment later", "two hours")...), "and the model chooses a scan of the index events_at ", " of the table events, and SQLite holds columns ")},
 		// `(unixepoch() - 1) / 3600` can give 1 for 0, which reads as a second more.
 		{"timeLocal", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "two hours", "the next day", "another time", "a moment later")...)},
 		{"timeRounded", defaultWorkload, "default", stmttest.Time, timed(shifts("insert", "a moment later", "less than a second", "the next day", "a moment earlier")...)},
@@ -8681,7 +8692,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"nameGroupRange", defaultWorkload, "default", stmttest.Aggregates, []string{" GROUP BY term out of range - should be between ", "aggregate functions are not allowed in the GROUP BY clause"}},
 		{"nameOrderColumn", defaultWorkload, "default", stmttest.Aggregates, sortedOther},
 		{"nameValuePosition", defaultWorkload, "default", stmttest.Aggregates, sortedOther},
-		{"nameFromZero", defaultWorkload, "default", stmttest.Joins, reordered("join in sorted order with its rows in another order: the engine gives")},
+		{"nameFromZero", defaultWorkload, "default", stmttest.Joins, reordered("left join in sorted order with another error: the engine gives")},
 		{"nameTableColumns", defaultWorkload, "default", stmttest.Joins, reordered("join in sorted order with its rows in another order: the engine gives")},
 		{"nameStarOne", defaultWorkload, "default", stmttest.Joins, reordered("join in sorted order with another error: the engine gives")},
 		{"nameStarLast", defaultWorkload, "default", stmttest.Joins,
@@ -8708,7 +8719,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"returningNothing", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "`, "its event has the row "}},
 		// The clock that RETURNING reads first gives a later time to what the statement stores, which a select of
 		// its transaction reads too. At the end of the range, as in seed 17950, the later time is outside it.
-		{"returningClock", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "` + outside, " for its key after the statements of the commit", "the replay of the log holds", `  * from notes", of the transaction `, `  * from tags", of the transaction `}},
+		{"returningClock", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "` + outside, " for its key after the statements of the commit", "the replay of the log holds", `  * from notes", of the transaction `, `  * from tags", of the transaction `, "  * from notes order by "}},
 		// In the hammer environment, as for turnMixed: in the default one without crashes, as under the address
 		// sanitizer, 50 of 1,000 seeds find it by its own violation, and in this one 179.
 		{"returningDrawsOnce", hammerWorkload, "hammer", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
@@ -8768,7 +8779,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Another count can take the one row of an aggregate from a HAVING, as in seed 4611686018427393856.
 		{"inDuplicates", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with rows too many", "with other rows", "with other rows before its error"), "select of one table with aggregates without some rows: the engine gives")},
 		{"inValueOrder", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table in delivered order with its rows in another order: the engine gives"}, setFinds("with its rows in another order", "with other rows", "with rows too many", "with other rows before its error", "with another error")...)},
-		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table in the order of its loops with another error: the engine gives", `the engine refuses the join with "left join without a lookup on `, "the engine does not give the error of SQLite, 1/1: sub-select returns ", `the engine refuses the join with "join without a lookup on `}, append(setFinds("with another error"), `the engine refuses the join with "SELECT `)...)},
+		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table in the order of its loops with another error: the engine gives", `the engine refuses the join with "left join without a lookup on `, "the engine does not give the error of SQLite, 1/1: sub-select returns ", `the engine refuses the join with "join without a lookup on `}, append(setFinds("with another error"), `the engine refuses the join with "SELECT `, "the engine refuses it with s4ql: not supported: SELECT of more than one row without ORDER BY (at offset 0), and the rules do not")...)},
 		// The values of an earlier run can choose as many rows as those of this one, but others. The count is then
 		// right, and so is each row of the commit where it already held what the UPDATE sets. The row that it
 		// leaves out is in no commit, so late in a run, with no read of it to come, only the replay shows it.
@@ -8782,7 +8793,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"lateralNullMatches", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with rows too many", "with other rows", "without some rows")},
 		{"lateralNullExists", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("without some rows", "with other rows", "with rows too many")},
 		{"lateralTurned", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
-		{"lateralOutward", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{`the event of the join has statement.access "`, `the engine refuses the join with "ON of a left join that names `}, lateralFinds("with other rows", "with rows too many", "without some rows")...)},
+		{"lateralOutward", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{`the event of the join has statement.access "`, `the engine refuses the join with "ON of a left join that names `, oneByModel}, lateralFinds("with other rows", "with rows too many", "without some rows")...)},
 		{"lateralCommitted", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
 		{"lateralUncharged", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, []string{"spools of a run of a subquery and of the statement exceeded "}},
 		{"lateralKeepsCharge", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, []string{"the sort of each run of a subquery fits but was refused: "}},
@@ -8797,8 +8808,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"schemaAutomaticNumbered", defaultWorkload, "default", stmttest.Schema, schemaFinds("with other rows", "without some rows", "with rows too many", "with its rows in another order")},
 		{"schemaKeyListed", defaultWorkload, "default", stmttest.Schema, schemaFinds("with rows too many", "with other rows", "without some rows")},
 		{"schemaOutside", defaultWorkload, "default", stmttest.Schema, schemaFinds("without some rows", "with other rows", "with rows too many")},
-		{"schemaRolledBack", defaultWorkload, "default", stmttest.Schema, schemaFinds("with rows too many", "with other rows", "without some rows")},
-		{"schemaStale", turnsWorkload, "turns", stmttest.Schema, schemaFinds("with other rows", "without some rows", "with rows too many")},
+		{"schemaRolledBack", defaultWorkload, "default", stmttest.Schema, append([]string{"select of one table in delivered order with rows too many: the engine gives"}, schemaFinds("with rows too many", "with other rows", "without some rows")...)},
+		{"schemaStale", turnsWorkload, "turns", stmttest.Schema, append([]string{"select of one table in delivered order with other rows: the engine gives"}, schemaFinds("with other rows", "without some rows", "with rows too many")...)},
 		{"schemaBoundOpen", defaultWorkload, "default", stmttest.Schema, append([]string{"select of one table in delivered order without some rows: the engine gives"}, schemaFinds("without some rows", "with other rows", "with rows too many")...)},
 		{"schemaOrderFirst", defaultWorkload, "default", stmttest.Schema, append([]string{"select of one table in sorted order with its rows in another order"}, schemaFinds("with other rows")...)},
 		// The bugs of CASE and the functions that give one of their arguments. An operand that no choice takes
@@ -8833,14 +8844,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// Whether a body is merged is decided by the right names, so the bug can put an IN of a merged body into a
 		// comparison.
 		// In seed 31004 the name gets the column of a comparison, and is an operand of arithmetic.
-		{"bodyListByName", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with other rows", "with rows too many", "without some rows", "with another error", "with its rows in another order"), bodyEvents("bodies.rows", "order", "access", "index", "bodies", "direction", "bodies.direction"), []string{"the engine gives columns ", "the engine gives 1/1: no such column: ", `the engine refuses the select with "`, " operands in a comparison", "internal error: comparison of the operator "})},
+		{"bodyListByName", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with other rows", "with rows too many", "without some rows", "with another error", "with its rows in another order"), bodyEvents("bodies.rows", "order", "access", "index", "bodies", "direction", "bodies.direction"), []string{oneByModel, "internal error: an expression of kind 0", "the engine gives columns ", "the engine gives 1/1: no such column: ", `the engine refuses the select with "`, " operands in a comparison", "internal error: comparison of the operator "})},
 		// The table can lack the columns, or be missing, or have columns of other types.
 		{"bodyShadowIgnored", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with another error", "with other rows", "with rows too many", "without some rows", "with its rows in another order"), bodyEvents("bodies", "access"), []string{"the engine gives 1/1: no such column: ", " values for ", ", and SQLite 1/1: no such table: ", "the engine gives columns ", `the engine refuses the select with "`})},
 		// Of rows that tie, another one is under the LIMIT, whose list can fail.
-		// It is in the hammer environment as for turnMixed: in the default one without crashes, as under the address
-		// sanitizer, 64 of 1,000 seeds find it by its own violation, and in this one 202.
-		// In seed 22748 a left join meets the turned body as its outer rows.
-		{"bodyTurned", hammerWorkload, "hammer", stmttest.CTE, bodyFinds(running, "with another error", "with other rows")},
+		// In bodychain the order of a body also decides the zero that a group shows. In cte, whose selects state an order around the
+		// body, 7 of 1,000 seeds find it, all by the first error.
+		{"bodyTurned", defaultWorkload, "default", stmttest.BodyChain, []string{", and SQLite ", ": it upserts the row ", shuffledRows}},
 		{"bodyUncharged", hammerWorkload, "hammer", stmttest.CTE, []string{"spools of a body and around it exceeded "}},
 		// A body that starts and that nothing reads counts its first rows, as in seed 18396.
 		{"bodyStarts", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with another error"), bodyEvents("access", "bodies"), []string{"the event of the join has statement.rows_read "})},
@@ -8848,10 +8858,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{openRuns[1], openRuns[0], `the engine refuses the statement with "", and the form is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie`}},
 		// The bugs of the columns of a body that a select with a window function computes for every row or group, whose
 		// error comes where none is due, or is lost, and of the aggregates of randomblob over a body.
-		{"carriedLazy", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
+		{"carriedLazy", defaultWorkload, "default", stmttest.BodyAnswers, append(bodyFinds([]string{merged}, "with another error", "with other rows before its error"), bodyEvents("windows.carried")...)},
 		{"carriedLate", defaultWorkload, "default", stmttest.BodyAnswers, append(bodyFinds([]string{merged}, "with other rows before its error", "with another error"), bodyEvents("windows.carried")...)},
 		{"carriedUnnamed", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
-		{"carriedTermsLost", defaultWorkload, "default", stmttest.BodyAnswers, append(slices.Clip(carriedFinds), bodyEvents("windows.carried")...)},
+		{"carriedTermsLost", defaultWorkload, "default", stmttest.BodyAnswers, append(bodyEvents("windows.carried"), carriedFinds...)},
 		{"carriedOnce", defaultWorkload, "default", stmttest.BodyAnswers, bodyFinds([]string{merged}, "with other rows", "with other rows before its error", "with its rows in another order", "with another error")},
 		{"carriedErrorLost", defaultWorkload, "default", stmttest.BodyAnswers, bodyFinds([]string{merged}, "with another error", "with other rows before its error")},
 		{"carriedUnfiltered", defaultWorkload, "default", stmttest.BodyAnswers, carriedFinds},
@@ -8866,7 +8876,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"unionWithinArms", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionNulls", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionAllDrops", defaultWorkload, "default", stmttest.Union, append(compoundFinds("without some rows"), compoundRows...)},
-		{"unionLastNames", defaultWorkload, "default", stmttest.Union, append([]string{"the engine gives columns "}, compoundFinds("with another error")...)},
+		{"unionLastNames", defaultWorkload, "default", stmttest.Union, append([]string{"the engine gives columns "}, append(compoundFinds("with another error"), `the engine refuses the compound select with "", and the rules with ["LIMIT on a compound SELECT whose rows can tie in the ORDER BY`)...)},
 		// A min and a max of the rows give the zero of the first arm that has one: -0.0, and 0.0 where the arms are turned.
 		{"unionTurned", defaultWorkload, "default", stmttest.Union, append([]string{armRows}, compoundFinds("with another error", "with other rows", "with other rows before its error")...)},
 		{"unionErrorLost", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with another error"), compoundRows...)},
@@ -8940,7 +8950,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"replayFirstColumn", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", ": the log is broken: it deletes a row of the table "}, misread, miswritten)},
 		// The bugs of the values that an access looks up for IN of a list. Those that change the order alone
 		// change no write.
-		{"pointsTwice", defaultWorkload, "default", stmttest.InLookups, append(append([]string{" with rows too many: the engine gives"}, keyReads("with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count", "with a lower count")...), lookups, compared, spooled)},
+		{"pointsTwice", defaultWorkload, "default", stmttest.InLookups, append(append([]string{" with rows too many: the engine gives"}, keyReads("with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count", "with a lower count")...), lookups, unmatched, compared, spooled)},
 		{"pointsNull", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" with rows too many: the engine gives"}, touched)},
 		{"pointsAsWritten", defaultWorkload, "default", stmttest.InLookups, append(slices.Clone(otherOrder), compared)},
 		{"pointsLast", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" without some rows: the engine gives", `gives columns "", rows [], and in SQLite 19/1299: NOT NULL constraint failed: `}, touched)},
@@ -8959,13 +8969,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"likeFoldsAll", hammerWorkload, "hammer", stmttest.Like, likeFinds},
 		// The bug makes a constant escape character of two bytes an error before any row, where another
 		// escape character gives the same error at a row: then only the access of the event differs.
-		{"likeByte", hammerWorkload, "hammer", stmttest.Like, append(slices.Clone(likeFinds), `the event of the join has statement.access "", and the model "`)},
+		{"likeByte", hammerWorkload, "hammer", stmttest.Like, append(append([]string{"select of one table in delivered order without some rows: the engine gives"}, likeFinds...), `the event of the join has statement.access "", and the model "`)},
 		{"likePercentOne", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likeEscapeIgnored", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likeEscapeAny", defaultWorkload, "default", stmttest.Like, append(orFinds("with another error", "with other rows before its error"), writeSucceeds)},
 		{"likeNullFalse", hammerWorkload, "hammer", stmttest.Like, likeFinds},
 		{"likeSwapped", defaultWorkload, "default", stmttest.Like, likeFinds},
-		{"likeNumber", defaultWorkload, "default", stmttest.Like, likeFinds},
+		{"likeNumber", defaultWorkload, "default", stmttest.Like, append([]string{"select of one table with aggregates without some rows: the engine gives"}, likeFinds...)},
 		{"likePrefix", defaultWorkload, "default", stmttest.Like, likeFinds},
 		// The bugs of the functions, of CAST, and of min and max of several arguments. Each gives a wrong value.
 		{"lengthBytes", defaultWorkload, "default", stmttest.TextFns, append(slices.Clone(chosen), "] in order, and SQLite [")},
@@ -8983,7 +8993,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// stored, or returned, and a NULL in place of a text fails in what reads it.
 		{"lowerUnicode", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", otherRow, ` gives columns "`}},
 		{"hexNull", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "19/1299: NOT NULL constraint failed: notes.`, `the engine gives the error "s4ql: integer overflow in `}},
-		{"hexLower", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther}},
+		{"hexLower", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther, ", and in SQLite columns "}},
 		{"concatTurned", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther}},
 		{"concatNull", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{otherRow, errorOther, returnedOther, countedOther, failsOther, eventOther}, stored...)},
 		{"nullArgument", defaultWorkload, "default", stmttest.TextFns, chosen},
@@ -9006,7 +9016,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// In the seed 113 after the first, a CAST of a value at $."a.b" in a join takes nothing, and not the value of another type.
 		// In seed 4611686018427395729 a row before an error has the NULL too, and in seed 4611686018427391665 a
 		// condition on the value lets a row through whose other operator fails.
-		{"jsonSplitName", defaultWorkload, "default", stmttest.JSON, readJSON},
+		{"jsonSplitName", defaultWorkload, "default", stmttest.JSON, append(slices.Clip(readJSON), "the run reads the rows by no row, delivered forward, and the model chooses a scan of the index docs_n with 1 pinned ")},
 		{"jsonMissingNull", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonSpace", defaultWorkload, "default", stmttest.JSON, readJSON},
 		{"jsonCanonical", defaultWorkload, "default", stmttest.JSON, readJSON},
@@ -9023,7 +9033,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"jsonWide", defaultWorkload, "default", stmttest.JSON, operatorJSON},
 		// The bugs of ALTER TABLE ADD COLUMN. A wrong value of a row that is older than the column shows in
 		// a read first, and then in the rows that a later write takes, changes, and gives back.
-		{"addedNull", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs}, olderRow...)},
+		{"addedNull", defaultWorkload, "default", stmttest.AddColumns, append([]string{differs, `: the engine gives 1/1: Cannot add a NOT NULL column with default value NULL (""), and the rules columns "", rows []`}, olderRow...)},
 		{"addedRecomputed", defaultWorkload, "default", stmttest.AddColumns, append([]string{"the replay of the log holds", differs, ", and in SQLite 19/3091: cannot store REAL value in INT column "}, olderRow...)},
 		// The log itself is wrong, also where each instance that replays it stops.
 		{"addedAfterRows", defaultWorkload, "default", stmttest.AddColumns, []string{" columns in their order", "the log is broken: it upserts column "}},
@@ -9045,17 +9055,17 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"renamesReversed", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the column ", "the log is broken: it renames a column of the table ", " renames what the log does not have there: "}, renamed...)},
 		{"renamedTwice", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the replay of the log holds", "the log is broken: it renames the ", `the event of the join has statement.access "`}, renamed...)},
 		// The instance stops, or refuses its cache, with an error that says what does not agree.
-		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", "the log is broken: ", ": commit: sqlite: no such column: ", "sqlite: table temp.s4ql_keys_"}, renamed...)},
+		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", "the log is broken: ", ": commit: sqlite: no such column: ", "sqlite: table temp.s4ql_keys_", "rows in SQLite, and its caller was told "}, renamed...)},
 		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		// The engine takes a table, an index, a unique set, or a default for another after a rename of its own.
 		{"renamedReadable", defaultWorkload, "default", stmttest.AlterRename, append([]string{"1/1: no such table: ", "does nothing, is in no commit, and changes SQLite's database from", "does nothing, and changes SQLite's database from", " fails in SQLite: 1/1: "}, renamed...)},
 		{"renamedIndexLost", defaultWorkload, "default", stmttest.AlterRename, []string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the engine refuses the join with "`, " with its rows in another order: "}},
-		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", `the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.join.index "`, `the engine refuses the join with "`}, renamed...)},
+		{"renamedUniqueLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", `the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.join.index "`, `the engine refuses the join with "`, oneByModel}, renamed...)},
 		{"renamedDefaultLost", defaultWorkload, "default", stmttest.AlterRename, append([]string{"gives 19/1299: NOT NULL constraint failed: "}, renamed...)},
 		// The bugs of constraints of uniqueness and unique indexes. The first five let two rows have the same
 		// values, or lose one of them.
-		{"uniquePlain", defaultWorkload, "default", stmttest.Unique, append([]string{accepted, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
+		{"uniquePlain", defaultWorkload, "default", stmttest.Unique, append([]string{accepted, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", oneByModel}, collided...)},
 		{"uniqueBuildBlind", defaultWorkload, "default", stmttest.Unique, append([]string{accepted}, collided...)},
 		{"uniqueInsertReplaces", defaultWorkload, "default", stmttest.Unique, append([]string{"it deletes the key ["}, collided...)},
 		{"uniqueUpdateReplaces", defaultWorkload, "default", stmttest.Unique, append([]string{"it deletes the key ["}, collided...)},
@@ -9080,10 +9090,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// These two take columns that can tie for a unique set, so the order of a window function that only a pinned column
 		// makes total needs no pin, and the engine draws no direction. The window function can read a body.
 		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderAnyTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
-		{"orderFirstTable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
+		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, append([]string{openRuns[1]}, ties...)},
+		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, append([]string{openRuns[1]}, ties...)},
+		{"orderAnyTable", defaultWorkload, "default", stmttest.UniqueOrder, append([]string{openRuns[1]}, ties...)},
+		{"orderFirstTable", defaultWorkload, "default", stmttest.UniqueOrder, append([]string{openRuns[1]}, ties...)},
 		{"orderPartShown", defaultWorkload, "default", stmttest.UniqueOrder, slices.Concat([]string{openRuns[1], `, and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY" at offset `,
 			`, and the rules with "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window" at offset `}, ties)},
 		{"orderDistinctAny", defaultWorkload, "default", stmttest.UniqueOrder, append([]string{openRuns[1]}, ties...)},
@@ -9094,9 +9104,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"pinInOr", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"pinLeftOn", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinIsNull", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
-		{"pinIn", defaultWorkload, "default", stmttest.LimitText, tied},
-		{"pinRange", defaultWorkload, "default", stmttest.LimitText, tied},
-		{"pinPaired", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinIn", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
+		{"pinRange", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
+		{"pinPaired", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		// A window function whose order one pinned column makes total draws no direction.
 		{"pinPart", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"pinNullable", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
@@ -9136,7 +9146,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"foreignOneLevel", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused, childAccepted, toldOther}},
 		// A delete of a table's own children returns the row that it left alone as it was.
 		{"foreignFirstChild", defaultWorkload, "default", stmttest.ForeignKeys, []string{childRefused, childAccepted, toldOther, " in SQLite, and its caller read columns "}},
-		{"foreignNullDeletes", defaultWorkload, "default", stmttest.ForeignKeys, []string{"it deletes the key [", "the replay of the log holds", toldOther, childRefused, childAccepted, ", is not in the log", foundNone, "select of one table in the order of its loops without some rows: the engine gives"}},
+		{"foreignNullDeletes", defaultWorkload, "default", stmttest.ForeignKeys, []string{"it deletes the key [", "the replay of the log holds", toldOther, childRefused, childAccepted, ", is not in the log", foundNone, "select of one table in the order of its loops without some rows: the engine gives",
+			"select of one table in delivered order without some rows: the engine gives", "left join in delivered order without some rows: the engine gives"}},
 		{"foreignActionsLost", defaultWorkload, "default", stmttest.ForeignKeys, append([]string{"the replay of the log holds", ", and in SQLite columns ", " lacks its parent in ", "the row of a key that a delete found is gone", "the row of a key that an update found is gone", toldOther, childAccepted, childRefused, foundNone, "it upserts the row "},
 			keyReads("with other rows", "without some rows", "with rows too many")...)},
 		// The next two change no row that they should not.
@@ -9151,7 +9162,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"dropAfterRows", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: "}, droppedRead...)},
 		{"dropActionsStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", childAccepted, orphanCommitted, "it deletes the key ["}, droppedRead...)},
 		{"dropDefaultLost", defaultWorkload, "default", stmttest.DropColumns, append([]string{"NOT NULL constraint failed: "}, droppedRead...)},
-		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds"}, droppedRead...)},
+		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds", "no matching group order: got access a scan of the index "}, droppedRead...)},
 		{"dropsReversed", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: ", " which the log does not have there or which its key holds", " which does not take NULL"}, droppedRead...)},
 		// The wrong column is gone from a later insert, and from a later drop.
 		{"dropByPlace", defaultWorkload, "default", stmttest.DropColumns, append([]string{"a key, a constraint, or an index holds the column: ", " has no column named ", "the engine gives 1/1: no such column: "}, droppedRead...)},
@@ -9209,9 +9220,9 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// 0.0 and -0.0 in the arms of a UNION, of which one row shows.
 		{"unionFirstArm", hammerWorkload, "hammer", stmttest.Forward, []string{" with other rows: the engine gives"}},
 		{"zeroSignLost", defaultWorkload, "default", stmttest.Union, compoundFinds("with other rows", "with other rows before its error")},
-		{"zeroSignLost of distinct", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, anyOrder, "with another row of a group", "with other rows")},
+		{"zeroSignLost of distinct", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, anyOrder, "with another row of a group", "with other rows", "with other rows before its error")},
 		// Since SQLite 3.55.0 a column keeps -0.0, so a select of the column alone shows the lost sign too.
-		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order", ", and in SQLite columns "}},
+		{"zeroSignLost of aggregates", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order", ", and in SQLite columns ", "before its failure, and the rules ["}},
 		// A group of a body by a column with both zeros, beside a min or max.
 		{"groupColumnFirst", hammerWorkload, "hammer", stmttest.Forward, append(slices.Clone(directedFinds[1:]), otherZeroShown)},
 		{"groupZerosTaken", defaultWorkload, "default", stmttest.Forward, []string{shuffledRows, "a compound that is not refused, a select of which has groups with zeros of both signs: ", otherZeroShown}},
@@ -9223,14 +9234,16 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			"the event of the compound select has statement.arms.rows "}},
 		// The bugs of the names of a subquery, and of a value, a condition, or a DISTINCT where it does not stand alone.
 		{"nestedNameOutward", defaultWorkload, "default", stmttest.Nested, []string{"\nand SQLite\n1/1: ambiguous column name: "}},
-		{"nestedNameArgument", defaultWorkload, "default", stmttest.Nested, []string{"\nand SQLite\n1/1: ambiguous column name: ", ": SQLite gives 1/1: ambiguous column name: ", "the engine refuses it: s4ql: not supported: column outside a subquery in its "}},
+		{"nestedNameArgument", defaultWorkload, "default", stmttest.Nested, []string{"\nand SQLite\n1/1: ambiguous column name: ", ": SQLite gives 1/1: ambiguous column name: ", "the engine refuses it: s4ql: not supported: column outside a subquery in its ",
+			// The name that SQLite finds twice is another column here, and the refusal of the order comes next.
+			"the engine refuses it: s4ql: not supported: SELECT of more than one row without ORDER BY"}},
 		{"nestedNamesLost", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: column outside a subquery in its "}},
 		{"nestedColumnEnds", defaultWorkload, "default", stmttest.Nested, []string{"\nand SQLite\n1/1: no such column: nada"}},
 		{"nestedScalarOrder", defaultWorkload, "default", stmttest.Nested, []string{"invalid: invalid read spool candidate"}},
 		{"nestedBranchEarly", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives evaluation error (s4ql: division by zero in /", "the engine counts 0 changes, and SQLite "}},
 		// The subquery of the NOT EXISTS can be of a table that is dropped.
 		{"nestedNotGoesOn", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n1/1: no such column: nada", ": the engine gives\n1/1: no such table: "}},
-		{"nestedSpellings", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie", "the engine refuses it: s4ql: not supported: ORDER BY "}},
+		{"nestedSpellings", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie", "the engine refuses it: s4ql: not supported: ORDER BY ", oneByModel}},
 		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"`}},
 		{"nestedAscending", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n", " in order, and SQLite "}},
 		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
@@ -9246,7 +9259,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"longDropsLast", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", ") and SQLite 18/18: string or blob too big, which is no known difference of "}},
 		{"divisionOverflows", defaultWorkload, "default", stmttest.Crossed, []string{invented}},
 		{"failureEnds", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite ", lost, noDifference}},
-		{"refusalShifted", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
+		{"refusalShifted", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with ", `"), and the rule is "SELECT `}},
 		{"longGroupsGiven", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite's record of a finished group is too long: "}},
 		// The bugs of the joins of bodies, beside a window function and of a UNION ALL.
 		{"groupRepeatedOnce", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite's record of a row has the value of two names twice: "}},
@@ -9266,10 +9279,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"callOrderIgnored", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		{"sumReverse of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		{"sumPlain of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, []string{", and SQLite ", insertedSum, ": it upserts the row "}},
-		{"callOrderTied", defaultWorkload, "default", stmttest.OrderedSums, []string{", and the rules refuse it with one of "}},
+		{"callOrderTied", defaultWorkload, "default", stmttest.OrderedSums, []string{", and the rules refuse it with one of ", overflowsAlone, joinedRows}},
 		{"callOrderMixed", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
 		{"callOrderFreeInSubquery", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
-		{"callOrderFreeInJoin", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
+		{"callOrderFreeInJoin", defaultWorkload, "default", stmttest.OrderedSums, append(append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...), joinedRows)},
 		{"callOrderFreeInBody", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
 		{"callOrderFreeBesideWindow", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
 		{"callOrderFreeInHaving", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
@@ -9370,6 +9383,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"sumEmptyZero":     {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`)},
 		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder,
+		"callOrderTied":  {", and the rules refuse it with one of ": regexp.MustCompile(" under an ORDER BY in the call that can tie"), overflowsAlone: anOrder, joinedRows: anOrder},
 		"callOrderMixed": ofBoth, "callOrderFreeInSubquery": ofBoth, "callOrderFreeInJoin": ofBoth, "callOrderFreeInBody": ofBoth,
 		"callOrderFreeBesideWindow": ofBoth, "callOrderFreeInHaving": ofBoth, "callOrderFreeInOrder": ofBoth,
 		"foreignFirstChild": {" in SQLite, and its caller read columns ": regexp.MustCompile(`\bdelete `)},
@@ -9377,13 +9391,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"pointsWrongColumn": {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
-	// nameFromZero is found by its own violation in 64 of 1,000, and in one of the first 100.
-	// chainOrderCrossed is found by its own violation in 10 to 22 of each 200 of the first 1,000, and subqueriesReversed
-	// in 5 to 15. schemaBoundOpen, which needs a
-	// name at the bound, is found by its own violation in 26 of 1,000, and under the address sanitizer in one of
-	// the first 100. carriedTermsLost is found by its own violation in 13 of 400, and under the address sanitizer in
-	// none of the first 100.
-	wider := map[string]uint64{"nameFromZero": 200, "chainOrderCrossed": 200, "likeNumber": 200, "subqueriesReversed": 200, "bodyTurned": 400, "groupZerosTaken": 400, "differenceUnsigned": 400, "groupsRowConstant": 400, "schemaBoundOpen": 300, "carriedTermsLost": 400}
+	// Of 1,000 seeds on 2026-12-29, 28 find differenceUnsigned by its own violation, 31 armsUnsorted and orderFirstNamed, 37
+	// subqueriesReversed and groupZerosTaken, and 22 schemaBoundOpen, which needs a name at the bound. The order that a select states
+	// refuses many of the selects that showed armsUnsorted and orderFirstNamed, of which 86 and 173 seeds found one before.
+	// chainOrderCrossed is found by its own violation in 10 to 22 of each 200 of the first 1,000.
+	wider := map[string]uint64{"armsUnsorted": 200, "orderFirstNamed": 200, "chainOrderCrossed": 200, "subqueriesReversed": 200, "groupZerosTaken": 400, "differenceUnsigned": 400, "groupsRowConstant": 400, "schemaBoundOpen": 300}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
@@ -9437,7 +9449,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"bodyDistinctSorted":        "(select distinct ",
 		"bodyGroupsAscend":          " group by ",
 		"armsUnsorted":              " * 0.0",
-		"callOrderTied":             " under an ORDER BY in the call that can tie",
 		"callOrderMixed":            "(case when ",
 		"callOrderFreeInSubquery":   "(select ",
 		"callOrderFreeInJoin":       "join parts as y",
@@ -9568,10 +9579,14 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 	}
 	bugs = kept
+	// shuffled are the bugs that change the rows of a select, but have other finds than those below. A seed of the first 1,000 shows
+	// each of them by the rows of a select with ORDER BY random() alone.
+	shuffled := []string{"addedEarly", "addedNull", "distinctShowsLast", "groupFailureEnds", "groupHavingNull", "groupLastKey", "groupNoWinner", "groupNull", "groupSignedZero", "groupTrimBlob",
+		"groupUnstable", "joinWholeReal", "maxDropLast", "maxLastReal", "openBound", "spoolReverseTies", "sumPlain", "sumReverse", "unturnedBound"}
 	// The rows of a random order are compared without a model that names the form of the select, so a bug that
 	// changes the rows of one shows there too.
 	for i, b := range bugs {
-		if slices.ContainsFunc(b.finds, func(f string) bool {
+		if slices.Contains(shuffled, b.name) || slices.ContainsFunc(b.finds, func(f string) bool {
 			return strings.Contains(f, " rows: the engine gives") || strings.Contains(f, " with rows too many: the engine gives")
 		}) {
 			bugs[i].finds = append(slices.Clip(b.finds), shuffledRows)

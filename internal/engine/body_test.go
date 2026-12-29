@@ -1208,6 +1208,35 @@ func TestOtherZero(t *testing.T) {
 	}
 }
 
+func TestOnPath(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table t (k int primary key, g int not null, x real not null) strict, without rowid",
+		"insert into t values (1, 1, -1.0), (2, 1, 1.0), (3, 2, 3.0)",
+		"create index t_g on t (g, x desc)",
+	} {
+		is.Equal(t, "", o.run(t, src).err, src)
+	}
+	const src = "select distinct g, x * 0.0 as z from t order by g"
+	s := stmtOf(src).(*stmt.Select)
+	for _, test := range []struct {
+		name string
+		rows []string
+		want bool
+	}{
+		{"should take the zero that comes first by the index, with every row sorted", []string{"1,real 0", "2,real 0"}, true},
+		{"should take the zero that comes first by the primary key", []string{"1,real -0", "2,real 0"}, true},
+		{"should refuse a zero that no row of the group has", []string{"1,real 0", "2,real -0"}, false},
+		{"should refuse the rows in another order", []string{"2,real 0", "1,real 0"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := o.run(t, src)
+			got.rows = test.rows
+			is.Equal(t, test.want, onPath(t, o, src, nil, s, got))
+		})
+	}
+}
+
 func TestJudgeText_sum(t *testing.T) {
 	d := newDuo(t, 0, "create table f (k int primary key, g int, x real) strict, without rowid", "insert into f values (1, 1, 1e16), (2, 1, 1.0), (3, 1, -1e16), (4, 1, 3.0), (5, 1, 0.001), (6, 2, 2.0)")
 	const src = "select g, sum(x order by x) as s from (select g, x, row_number() over (order by k desc) as n from f) group by g order by g"
@@ -1506,6 +1535,18 @@ func (o *oracle) sumsWhole(t testing.TB, src string, args []any, got answer) boo
 	is.NotError(t, err, src)
 	want := o.trial(t, r.Text(stmttest.RaisedForm{Hard: []int{}, AsPlanned: true, Totals: true}), args, false)
 	return want.err == "" && slices.Equal(want.rows, got.rows)
+}
+
+func TestLimitsSums(t *testing.T) {
+	for src, want := range map[string]bool{
+		"select g, sum(h) from t group by g order by g limit 1":                           true,
+		"select a from (select g, avg(h) as a from t group by g order by g limit 1) as x": true,
+		"select g, total(h) from t group by g order by g limit 1":                         true,
+		"select g, max(h) from t group by g order by g limit 1":                           false,
+		"select g, avg(h) from t group by g order by g":                                   false,
+	} {
+		is.Equal(t, want, limitsSums(stmtOf(src).(*stmt.Select)), src)
+	}
 }
 
 func TestOracle_sumsWhole(t *testing.T) {
