@@ -69,7 +69,7 @@ var jobs = []job{
 	{name: "test-core", shards: 2, pkg: core, kind: "race", split: [][]string{{bugs}, {"TestSimulation"}}, flags: race, limit: 20 * time.Minute},
 	{name: "test-engine", shards: 7, pkg: engine, kind: "race", split: [][]string{{bugs}, generated}, seeded: seeded, flags: race, limit: 20 * time.Minute},
 	{name: "sql-engine", shards: 5, pkg: engine, kind: "plain", split: [][]string{generated}, skip: []string{bugs}, flags: []string{"-count", "1", "-shuffle", "on"}, limit: 20 * time.Minute},
-	{name: "crosscheck-drivercheck", shards: 4, module: driver, pkg: "./drivercheck", kind: "race", split: [][]string{{"TestGenerated"}}, flags: race, limit: 20 * time.Minute},
+	{name: "crosscheck-drivercheck", shards: 5, module: driver, pkg: "./drivercheck", kind: "race", split: [][]string{{"TestGenerated"}}, flags: race, limit: 20 * time.Minute},
 	{name: "asan-drivercheck", shards: 6, module: driver, pkg: "./drivercheck", kind: "asan", split: [][]string{{"TestGenerated"}}, flags: asan, limit: 20 * time.Minute},
 	{name: "asan-core", shards: 2, pkg: core, kind: "asan", split: [][]string{{bugs}, {"TestSimulation"}}, flags: asan, limit: 15 * time.Minute},
 	{name: "asan-engine", shards: 13, pkg: engine, kind: "asan", split: [][]string{{bugs}, generated}, seeded: seeded, flags: asan, limit: 20 * time.Minute},
