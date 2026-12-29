@@ -365,7 +365,7 @@ jobs:
   # TestGenerated of the driver check is nearly all of their time. It runs its sequences as parallel
   # subtests on the runner's cores, and took 1,073 s of its timeout of 1,200 under the race detector on
   # 2026-12-26, growing with each profile. So this job runs it whole without the race detector, which
-  # checks the totals over all profiles and the exact counts, and the job crosscheck-drivercheck runs
+  # checks what all profiles reach together too, and the job crosscheck-drivercheck runs
   # the same sequences under the race detector, in shards. Each go test has a -timeout of its own, so
   # that it comes first.
   # The benchmark suite in bench is a third module, which compares s4ql with the same SQLite of mattn's,
@@ -425,7 +425,7 @@ jobs:
 
   # The generated sequences of the driver check under the race detector, in shards by profile, as
   # asan-drivercheck runs them under the sanitizer: TestGenerated gives its profiles to the shards with
-  # internal/testshard, and a shard checks the least numbers of its own profiles.
+  # internal/testshard, and a shard checks the files of its own profiles in testdata/reached.
   crosscheck-drivercheck:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}

@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,12 +174,17 @@ func TestDifferences(t *testing.T) {
 	})
 
 	t.Run("should have a difference for every excuse that a profile is required to reach", func(t *testing.T) {
-		paths, err := filepath.Glob("testdata/reached/*")
-		is.NotError(t, err)
-		driver, err := filepath.Glob("../sqlite/crosscheck/drivercheck/testdata/reached/*")
-		is.NotError(t, err)
-		paths = append(paths, driver...)
-		is.True(t, len(paths) > 0)
+		var paths []string
+		for _, dir := range []string{"testdata/reached", "../sqlite/crosscheck/drivercheck/testdata/reached"} {
+			before := len(paths)
+			is.NotError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+				if err == nil && !d.IsDir() {
+					paths = append(paths, path)
+				}
+				return err
+			}))
+			is.True(t, len(paths) > before, dir)
+		}
 		for _, path := range paths {
 			b, err := os.ReadFile(path)
 			is.NotError(t, err)

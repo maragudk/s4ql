@@ -1,0 +1,225 @@
+# What hammer/joins of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+531	177	NULL values in the log
+2846	948	SQLite's error
+9	3	budget: input spool of a grouped join
+9	3	budget: input spool of a grouped left join
+9	3	budget: sort of a join
+9	3	budget: sort of a join with two texts
+9	3	budget: sort of a left join
+9	3	budget: sort of a left join with two texts
+9	3	budget: two spools of a grouped join
+9	3	budget: two spools of a grouped left join
+9	3	budget: winners of a join
+9	3	budget: winners of a left join
+9	3	budget: write after refusal
+488	162	commits
+92	30	commits of more than one statement
+199	66	commits with a parameter
+2325	775	committed writes
+16	5	count(*) selects that failed with an evaluation error
+101	33	create index: 1/1: no such table: …
+13	4	create index: 8/8: attempt to write a readonly database
+580	193	create index: ok
+73	24	drop index: ok
+140	46	failed: no lease
+306	102	failed: timeout
+2	-	fault: broken read
+12	4	fault: conflict
+5	1	fault: cut-off
+20	6	fault: lost request
+23	7	fault: lost response
+22	7	fault: no answer
+3	1	fault: outage
+39	13	fault: slow way
+9	3	fault: write applied after its caller gave up
+28	9	fault: write stuck in the network
+23	7	indexes dropped while the rows of a query that read by them were open
+40	=	integrity checks after the replay
+40	=	integrity checks at the end
+691	230	joins in a read-only transaction compared with SQLite
+1597	532	joins in a write transaction compared with SQLite
+1667	555	joins of their own compared with SQLite
+393	131	joins of their own refused or failed, checked by the rules
+35	11	joins: LIMIT 0
+25	8	joins: condition between values in ON that is NULL
+28	9	joins: condition between values in ON that is false
+66	22	joins: condition of ON on the left table alone that decides a match
+76	25	joins: delivered order
+39	13	joins: delivered order with LIMIT
+22	7	joins: error before any row: s4ql: division by zero
+16	5	joins: error before any row: s4ql: subquery used as a value gave more than one row
+21	7	joins: follows a refusal: compare the key with a column alone
+4	1	joins: follows a refusal: create an index
+20	6	joins: follows a refusal: group by the column of each table
+24	8	joins: follows a refusal: move the equality into ON
+21	7	joins: follows a refusal: order by both keys
+18	6	joins: follows a refusal: pin the first column of a key
+22	7	joins: follows a refusal: swap the tables and write LEFT JOIN
+23	7	joins: follows a refusal: write JOIN for the same rows
+25	8	joins: follows a refusal: write the tables in the other order
+715	238	joins: inner join
+95	31	joins: inner join emptied by a condition
+241	80	joins: inner join of a table with itself
+5	1	joins: inner join that fails: 1/1: integer overflow
+8	2	joins: inner join that fails: s4ql: division by zero
+5	1	joins: inner join that fails: s4ql: integer overflow
+145	48	joins: inner join with GROUP BY
+47	15	joins: inner join with an aggregate
+116	38	joins: inner join: a NULL that supplies the lookup
+265	88	joins: inner join: lookup by an index
+450	150	joins: inner join: lookup by the primary key
+124	41	joins: inner join: several matches of one row
+892	297	joins: left join
+57	19	joins: left join emptied by a condition
+264	88	joins: left join of a table with itself
+12	4	joins: left join that fails: 1/1: integer overflow
+6	2	joins: left join that fails: s4ql: division by zero
+10	3	joins: left join that fails: s4ql: integer overflow
+207	69	joins: left join with GROUP BY
+55	18	joins: left join with an aggregate
+177	59	joins: left join: a NULL that supplies the lookup
+394	131	joins: left join: lookup by an index
+498	166	joins: left join: lookup by the primary key
+203	67	joins: left join: several matches of one row
+463	154	joins: left row with a match
+562	187	joins: left row without a match
+43	14	joins: lookup by IS NULL
+184	61	joins: lookup by a constant
+128	42	joins: lookup by a scalar subquery
+17	5	joins: lookup by two columns
+14	4	joins: lookup with a bound from the outer row
+52	17	joins: loops backward and backward
+55	18	joins: loops backward and forward
+52	17	joins: loops forward and backward
+46	15	joins: loops forward and forward
+15	5	joins: names: GROUP BY a column before an alias
+29	9	joins: names: GROUP BY a position
+25	8	joins: names: GROUP BY a position of an expression
+60	20	joins: names: GROUP BY an alias
+43	14	joins: names: HAVING a grouping term in another writing for a join
+31	10	joins: names: ORDER BY a column of * before an alias
+40	13	joins: names: ORDER BY a grouping term in another writing for a join
+150	50	joins: names: ORDER BY a position
+23	7	joins: names: ORDER BY a position after *
+112	37	joins: names: ORDER BY a position of a column of *
+48	16	joins: names: ORDER BY a position of an expression
+5	1	joins: names: ORDER BY an alias after *
+23	7	joins: names: ORDER BY an alias before a column
+9	3	joins: names: error: a missing name in ON
+43	14	joins: names: error: a missing name in WHERE
+23	7	joins: names: error: a missing name in the select list
+22	7	joins: names: error: a position out of range in ORDER BY
+10	3	joins: names: error: an ambiguous name in ON
+56	18	joins: names: error: an ambiguous name in WHERE
+25	8	joins: names: error: an ambiguous name in the select list
+96	32	joins: names: the select list a grouping term in another writing for a join
+33	11	joins: refused by the rules: LIMIT
+276	92	joins: refused by the rules: join without a lookup
+377	125	joins: refused by the rules: left join without a lookup
+58	19	joins: refused: FULL join
+47	15	joins: refused: a column of the other table
+32	10	joins: refused: a term of GROUP BY twice
+28	9	joins: refused: compare the key with a column alone
+25	8	joins: refused: create an index
+39	13	joins: refused: move the equality into ON, or write JOIN
+33	11	joins: refused: order by both keys
+25	8	joins: refused: pin the first column of a key
+44	14	joins: refused: swap the tables and write LEFT JOIN
+33	11	joins: refused: write the tables in the other order
+17	5	joins: row of NULLs that WHERE keeps
+125	41	joins: row of NULLs that WHERE rejects
+12	4	joins: rows before the error of a join
+190	63	joins: sorted order
+44	14	joins: sorted order with LIMIT
+25	8	names: ORDER BY a position
+17	5	names: ORDER BY an alias before a column
+1853	617	not run
+638	212	query not read to its end
+289	96	read-only transactions
+702	234	refused for the type
+37	12	replays of a log with an index
+760	253	rows of several columns
+77	25	selects read by an index
+6	2	selects with LIMIT and without ORDER BY with SQLite's error
+380	126	selects with LIMIT that succeeded
+573	191	selects with ORDER BY that gave rows
+1253	417	selects with ORDER BY with SQLite's error
+7	2	selects with WHERE in a transaction compared with SQLite
+2	-	selects with WHERE in a transaction compared with SQLite, read by an index
+5	1	selects with WHERE in a transaction that give rows, compared with SQLite
+11	3	selects with WHERE of their own compared with SQLite
+1	-	selects with WHERE of their own compared with SQLite, read by an index
+7	2	selects with WHERE of their own that give rows, compared with SQLite
+262	87	selects with arithmetic that succeeded in a transaction
+233	77	selects with arithmetic that succeeded of their own
+14	4	selects with subqueries that failed with ErrSubqueryRows
+7	2	selects with subqueries that gave rows
+1	-	selects with subqueries that gave rows in a read-only transaction after a write was committed
+23	7	selects with subqueries that succeeded
+12	4	selects with subqueries that succeeded in a transaction
+11	3	selects with subqueries that succeeded of their own
+12	4	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+11	3	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+2	-	selects with subqueries that the engine computed in a read-only transaction after a write was committed
+24	8	selects with subqueries with SQLite's error
+940	313	skipped
+6093	2031	statements in a transaction
+792	264	statements of IF NOT EXISTS or IF EXISTS that did nothing
+274	91	statements of IF NOT EXISTS or IF EXISTS that did their work
+129	43	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+1	-	statements of the select list judged by the rules, listed: no row
+29	9	statements of the select list judged by the rules, listed: rows
+30	10	statements of the select list judged by the rules, select read by the access that the model chooses
+386	128	statements that do nothing in a transaction, compared with SQLite
+406	135	statements that do nothing, compared with SQLite
+21	7	statements with a value on the left
+2	-	statements with a value on the left read by a key or an index
+1	-	statements with a value on the left that found rows
+9	3	statements with a value on the left with SQLite's error
+1570	523	statements with arithmetic
+82	27	statements with arithmetic refused for its types in a transaction
+76	25	statements with arithmetic refused for its types of their own
+12	4	statements with arithmetic that failed: s4ql: division by zero in a transaction
+7	2	statements with arithmetic that failed: s4ql: division by zero of their own
+3	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+3	1	statements with arithmetic that failed: s4ql: integer overflow of their own
+463	154	statements with arithmetic with SQLite's error
+70	23	statements with subqueries
+5913	1971	succeeded
+123	41	texts of several statements in a transaction
+119	39	texts of several statements of their own
+24	8	texts of several statements that failed after a statement succeeded in a transaction
+77	25	texts of several statements that failed after a statement succeeded of their own
+24	8	texts of several statements that failed after a statement succeeded, as SQLite's error
+67	22	texts of several statements that failed after a statement succeeded, as failed
+10	3	texts of several statements that failed after a statement succeeded, as unknown
+14	4	texts of several statements that failed at their first statement in a transaction
+15	5	texts of several statements that failed at their first statement of their own
+85	28	texts of several statements that ran to their end in a transaction
+27	9	texts of several statements that ran to their end of their own
+32	10	texts of several statements with a commit of each of two statements or more
+31	10	texts of several statements with one commit
+679	226	transactions committed
+12	4	transactions not committed
+256	85	transactions rolled back
+7	2	transactions unknown
+28	9	unknown
+1041	347	updates and deletes
+284	94	updates and deletes in a transaction whose count of changes is compared with SQLite
+125	41	updates and deletes of their own whose count of changes is compared with SQLite
+79	26	updates and deletes that change no row, compared with SQLite
+334	111	updates and deletes that succeeded and changed rows
+248	82	updates and deletes with SQLite's error
+139	46	updates with arithmetic that changed rows in a transaction
+46	15	updates with arithmetic that changed rows of their own
+140	46	updates with arithmetic that succeeded in a transaction
+49	16	updates with arithmetic that succeeded of their own
+4176	1392	upserts
+1285	428	upserts in a transaction whose count of changes is compared with SQLite
+103	34	upserts of their own in the log, checked by the rules
+99	33	upserts of their own whose count of changes is compared with SQLite
+624	208	upserts that change no row, compared with SQLite
+713	237	upserts with DO NOTHING that succeeded and changed a row
+1295	431	upserts with DO NOTHING that succeeded and changed no row
+539	179	upserts with SQLite's error
+151	50	writes with arithmetic in the log

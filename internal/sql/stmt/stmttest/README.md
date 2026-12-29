@@ -309,7 +309,7 @@ To add a shape or a refusal, follow the steps of [Joins](#joins) in `chainDraw`.
 
 `judgeJoin` in `internal/engine/join_test.go` calls the model for the three tests of the engine. It also runs the text itself on SQLite and compares the rows as a multiset, so that the model cannot drift from the text, and calls `Call.JudgeRefusal`. The driver check calls the model in `pair.joinOutcome`, without a forced path, and reads up to the first row for a `QueryRow` (`JoinOutcome.First`).
 
-To change a rule, change the model and add a case to `joinmodel_test.go`. `JoinModel.kinds` counts what a join of two tables reached, and `JoinModel.chainKinds` what one of more reached, by asking SQLite about the loops: a kind for a new shape goes there, and then into each `.kinds` file with its floor.
+To change a rule, change the model and add a case to `joinmodel_test.go`. `JoinModel.kinds` counts what a join of two tables reached, and `JoinModel.chainKinds` what one of more reached, by asking SQLite about the loops: a kind for a new shape goes there, and then into a file of kinds of each test, with its floor.
 
 ### DISTINCT
 
@@ -1265,65 +1265,87 @@ Two sets of numbers pin the sequences: a digest for each profile, and the counts
 
 `TestNewSequence` in `profile_internal_test.go` pins a digest for each profile. It hashes the texts, arguments, and calls of the first 200 steps of the first three seeds. For `aggregates` it also hashes `Aggregates.Seed(6)` and checks that this sequence opens with `batches`.
 
-A change to the generator of an area can change the digest of a profile only if the profile has the area on. So the digests that change tell which profiles a change reaches. Those are the profiles whose counts you must recount.
+A change to the generator of an area can change the digest of a profile only if the profile has the area on. So the digests that change tell which profiles a change reaches. Recount those profiles with `make recount PROFILES=<their names>`: see [The recount](#the-recount). A digest covers only the first seeds of a profile, so a rare draw can change the later sequences of a profile and leave its digest as it is. If the draw that you changed is rare, recount every profile that has the area on.
 
 If the digest of a profile changes that has the area off, the change reaches more than its area. Find the cause before you put the new digest in the test.
 
 ### What a run reaches
 
-Each generated test counts kinds of outcome for each run. A run is the sequences of one profile. In the simulation, a run is the seeds of one cell, named as `default/indexes`, or those of one environment, named as `default`, whose counts are the sums of those of its cells. `stmttest.Reached` checks the counts against two files in `testdata/reached/` of the package of the test, both named after the test:
+Each generated test counts kinds of outcome for each run. A run is the sequences of one profile, and has its name, such as `json`. In the simulation, a run is the seeds of one cell, named by its environment and its profile, such as `hammer/json`. `stmttest.Reached` checks the counts against the files of the test, in `testdata/reached/<Test>/` of its package:
 
-- **`<Test>.kinds` holds the kinds that the test requires,** one on a line: the least number of the total of the kind, a tab, and the kind. A builder writes this file, and the recount never writes it. It holds one kind at least, no exact kind, and no kind twice, and each least number is 1 at least. Otherwise the check fails.
-- **`<Test>.tsv` holds the counts.** The test writes this file. A row is a run, what the run reached when the file was written, the least number that the test requires, and the kind. Do not edit a number by hand.
+| File | What it holds | Who writes it |
+| --- | --- | --- |
+| `<run>.tsv`, such as `json.tsv` or `hammer/json.tsv` | What the run reached of each kind at the last recount | The recount |
+| `shared.kinds` | The floors of the kinds that several profiles reach, each for all runs together | You |
+| `<profile>.kinds`, such as `json.kinds` | The floors of the kinds that only this profile reaches. In `TestSimulation`, a floor is for the cells of the profile in all environments together. | You |
+| `turns.kinds`, in `TestSimulation` alone | The floors of the kinds of the environment `turns`, each for its cells together | You |
 
-`Reached.Check` has these rules:
+So a change of what one profile draws changes the files of that profile, and no other. No file holds a sum: the test adds up what several runs reach together.
 
-- **A total must reach the number of its kind in `.kinds`.** The total of a kind is what the runs reached of it together. In the simulation, only the environments add to the totals, since their counts are the sums of those of their cells (`Reached.Totaled`). A total below its number fails the check and the recount. So a floor falls only with a change of the `.kinds` file, which a reviewer sees in the diff. If a change of the generator makes a kind rarer on purpose, lower its number by hand, and say why in a comment in the file. The numbers started from the least numbers that `main` had on 2026-11-21, and from a third of the total for a kind that `main` did not require.
-- **The least number of a row is a third.** A run must reach each kind of its rows at least a third as often as when the file was written, rounded down.
-- **No least number of a row is 0.** A kind that a run reaches fewer than three times has no row for that run. A row with a least number of 0 fails the check. So does a row whose least number is not exactly the third of its count, rounded down. So a least number that was edited by hand alone fails. A row whose count and least number were both lowered, or a row that was deleted, passes the rules of the rows: the totals in `.kinds` are what still hold the floor then. A recount after a kind became rarer writes such rows too.
-- **A required kind needs a row in one run at least.** If every run reaches a required kind fewer than three times, the check fails. The recount fails too, and writes nothing. The message says how often each run reaches the kind.
-- **A run needs a row.** A run without any row fails the check. Such a run is a profile, a cell, or an environment that was added without a recount.
-- **An exact kind is pinned exactly.** `Reached.Exact` names the exact kinds. In the differential tests of the engine and in the driver check, they are the kinds that begin with `excused: `. These count the texts that the test does not compare with SQLite. In the simulation, they are the three kinds of integrity checks of the caches. A run must give an exact kind as often as its row says. A run without a row must not give it.
-- **Only required kinds and exact kinds have rows.** A row of another kind fails the check, and so does a row of a run that the test does not have.
+**A row of a `.tsv` file** is a count, a least number, and a kind, with tabs between them. The least number is one of three:
 
-Remove a kind from a `.kinds` file only if it is pinned somewhere else, and say where in the commit.
+- A number is a third of the count, rounded down. The run must reach the kind at least so often.
+- `=` pins the count exactly. The run must give the kind as often as the row says, and a run without a row must not give it. `Reached.Exact` names the exact kinds. In the differential tests of the engine and in the driver check, they are the kinds that begin with `excused: `, which count the texts that the test does not compare with SQLite. The driver check leaves out the excuse of an evaluation error, which has a floor. In the simulation, they are the three kinds of integrity checks of the caches.
+- `-` stands beside a count of 1 or 2. It requires nothing of the run. The count only adds to what the runs reach together.
 
-The files of `TestDifferential`, `TestConn_differential`, and `TestSimulation` are in `internal/engine/testdata/reached/`. Those of the driver check are `TestGenerated.kinds` and `TestGenerated.tsv` in `internal/sqlite/crosscheck/drivercheck/testdata/reached/`.
+Do not edit a `.tsv` file by hand. A least number that is not a third of its count fails the check, and so does a row of a kind that is neither required nor exact.
 
-The driver check, `TestGenerated`, runs as many sequences of each profile as `generatedOf` says. It has no slow run: it runs in full and checks its counts in every run, also under the race detector. Two kinds are not in its `.kinds` file, because no profile reaches them three times in its run:
+**A line of a `.kinds` file** is a least number, a tab, and a kind. A line that begins with `#` is a comment. The recount never writes these files, so a floor falls only with a change that a reviewer sees in the diff. If a change of the generator makes a kind rarer on purpose, lower its number by hand, and say why in a comment with the date. A file of kinds holds one kind at least, no kind twice, no exact kind, and no kind that `shared.kinds` holds too. Each least number is 1 at least.
+
+What several runs must reach together has these rules:
+
+- **The runs of a file of kinds must reach the floor of each of its kinds,** and at least a third of what their `.tsv` files add up to.
+- **The `.tsv` files must add up to three at least for a required kind.** A third of less requires nothing. The message says how often each run reaches the kind.
+- **The cells of an environment must reach each kind of their rows** at least a third as often as their files add up to.
+- **These are checked only if all the runs that they need ran.** A run of `json` alone checks the rows of `json` and the floors of `json.kinds`, and leaves out those of `shared.kinds`.
+
+`TestReachedFiles`, in the engine and in the driver check, checks the files without running a sequence. Every run must have its file, with a row that requires something. No file may be left of a profile that is gone. The files together must satisfy every floor. So a profile that is added without a recount fails there, and so do two branches that each lower a part of the same total.
+
+Remove a kind from a file of kinds only if it is pinned somewhere else, and say where in the commit.
+
+The directories of `TestDifferential`, `TestConn_differential`, and `TestSimulation` are in `internal/engine/testdata/reached/`. That of the driver check, `TestGenerated/`, is in `internal/sqlite/crosscheck/drivercheck/testdata/reached/`.
+
+The driver check, `TestGenerated`, runs as many sequences of each profile as `generatedOf` says. It has no slow run: it runs in full and checks its counts in every run, also under the race detector. Two kinds are not in its files of kinds, because no profile reaches them three times in its run:
 
 - "reached: value on the left of != finds rows"
 - "reached: WHERE with a column that the table does not have under IS NULL or IS NOT NULL, alone no such column"
 
 `TestGenerated` requires each of the two once over all profiles. `TestDifferential` of the engine requires both by profile.
 
-A third kind left the file with the generated checks of arithmetic of 2026-11-25: "reached: insert of NULL beside a value of another type NOT NULL constraint failed". `mixed` reached it three times before them and reaches it once since. `TestGenerated` no longer requires it, and `TestDifferential` does.
+A third kind left the files with the generated checks of arithmetic of 2026-11-25: "reached: insert of NULL beside a value of another type NOT NULL constraint failed". `mixed` reached it three times before them and reaches it once since. `TestGenerated` no longer requires it, and `TestDifferential` does.
 
 Three kinds of `cte` left the files when the profile began to draw OR, CASE, and `coalesce`, which made them rarer. `TestConn_differential` no longer requires "reached: cte: condition that drops rows of a streamed body with DISTINCT" and the same with "no clause", and `TestGenerated` no longer requires "reached: cte: error over a streamed body: s4ql: integer overflow". `TestDifferential` requires all three.
 
-A fourth kind left the file with the workload of text of 2026-11-26: "reached: insert with two faults: a value of another type". The texts of `mixed` move its inserts, so `mixed` reaches the kind twice, as `order`, `arithmetic`, and `several` do, and no profile reaches it three times. `TestGenerated` requires it once over all profiles, and `TestDifferential` by profile.
+A fourth kind left the files with the workload of text of 2026-11-26: "reached: insert with two faults: a value of another type". The texts of `mixed` move its inserts, so `mixed` reaches the kind twice, as `order`, `arithmetic`, and `several` do, and no profile reaches it three times. `TestGenerated` requires it once over all profiles, and `TestDifferential` by profile.
 
 Only `mixed` has every area on, so only `mixed` reaches what lies where two areas meet that no focused profile has on together. Two kinds count such a meeting, so that fewer sequences of `mixed` show in the totals: "insert that leaves out a column with a default that an index holds ok", where the index must hold the default, and "value on the left on a table that a create table if not exists found". `TestDifferential`, `TestConn_differential`, and `TestGenerated` require both. In `TestDifferential` and `TestSimulation`, `mixed` runs two thirds of the sequences or seeds that the one sequence of all areas ran before the profiles: 200 of 300, and 100 of 150. In `TestConn_differential` it runs 40 of 60. In `TestGenerated` it runs 128 of 250, the most that the time of its package allows.
 
 ### The recount
 
-After a change of the generator, write each `.tsv` file again from a run of its test:
+After a change of the generator, recount the profiles whose digest changed, by their names, joined by commas without spaces:
 
 ```
-S4QL_RECOUNT=1 go test -count=1 -run '^TestDifferential$' ./internal/engine/
-S4QL_RECOUNT=1 go test -count=1 -run '^TestConn_differential$' ./internal/engine/
-S4QL_RECOUNT=1 go test -count=1 -run '^TestSimulation$' ./internal/engine/
+make recount PROFILES=json,windows
 ```
 
-For the driver check, run this from `internal/sqlite/crosscheck`:
+It runs these profiles alone, in `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver check's `TestGenerated`. It writes the `.tsv` files of their runs, and lists the files that changed. The files of the other profiles stay as they are, and give their part of the totals.
+
+A change of the engine or of what a test counts moves no digest. Recount every profile then, with `make recount`. It also counts `TestDifferential_defaults`, which has no profiles.
+
+A test writes no file if one of its sequences fails, if a total falls below its floor, or if nothing would be required of a run. `make` then stops, so a failure in the engine leaves the driver check without a recount. If a total falls below its floor, the message says how often each run reaches the kind. Find out why, or lower the floor by hand, and recount again.
+
+Then read the diff. It holds the `.tsv` files of the profiles that you named, and the `.kinds` files that you edited. If an exact count changes, say why in the commit. If a merge conflicts in a `.tsv` file, recount its profile on the merged tree.
+
+To recount one test, run what `make recount` runs for it. Run `TestGenerated` from `internal/sqlite/crosscheck`:
 
 ```
-S4QL_RECOUNT=1 go test -count=1 -run '^TestGenerated$' ./drivercheck/
+S4QL_RECOUNT=1 S4QL_PROFILES=json go test -count=1 -run '^TestDifferential$' ./internal/engine/
+S4QL_RECOUNT=1 S4QL_PROFILES=json go test -count=1 -run '^TestGenerated$' ./drivercheck/
 ```
 
-A recount needs a full run. Do not pass `-short`, `-race`, or `-asan`. Keep the flags of the test at their defaults, do not set `S4QL_ENGINE_SIM_SEEDS`, and do not filter the subtests of `TestSimulation` with `-run`. In every other run, the tests of the engine run fewer or other sequences and cannot count. `S4QL_RECOUNT=1` then fails the test (`noRecount`), and writes nothing.
+`S4QL_TEST_SHARD=i/n` in place of `S4QL_PROFILES` recounts the profiles of a shard. Without `S4QL_RECOUNT`, either variable limits the check to these profiles.
 
-Then read the diff of the `.tsv` file. Rows can change only for the runs that the change reaches. If an exact count changes, say why in the commit. The recount does not write the `.kinds` file: if a total falls below its number there, the recount fails and writes nothing, and the message says how often each run reaches the kind.
+A recount needs every sequence of the profiles that it counts. Do not pass `-short`, `-race`, or `-asan`, keep the flags of the test at their defaults, and do not set `S4QL_ENGINE_SIM_SEEDS`. In every other run, the tests of the engine run fewer or other sequences and cannot count. `S4QL_RECOUNT=1` then fails the test (`noRecount`), and writes nothing.
 
 ## Add a statement or an option to an area
 
@@ -1333,8 +1355,8 @@ Then read the diff of the `.tsv` file. Rows can change only for the runs that th
 4. Make sure that no other digest changes. Then put the new digests in `TestNewSequence`.
 5. If the tests need a rule for the answer, or names for the cases, add a function to `rule.go`. Add a table test for it to `rule_test.go`. `WhereCases`, `ValueFirstCases`, and `IndexRule` are examples.
 6. Count the new kinds in the tests. See "Where the kinds are counted" below.
-7. Add each new kind to the `.kinds` file of each test that must reach it. Write the kind as the tally has it, after its least number and a tab: a third of its total over the runs of the test.
-8. Recount each test, and read the diffs.
+7. Add each new kind to a file of kinds of each test that must reach it: to `<profile>.kinds` if one profile alone reaches it, and to `shared.kinds` if several do. If the profile has no such file, create it. Write the kind as the tally has it, after its least number and a tab: a third of what the runs of the file reach of it together.
+8. Run `make recount PROFILES=<the profiles whose digest changed>`. If another profile reaches a new kind too, name it as well, since its files have no row of the kind yet. Then read the diff. Only the `.tsv` files of the profiles that you named may change, beside the `.kinds` files that you edited.
 
 Never draw from the stream of another area. Such a draw moves the numbers of that area in the same statement. In a profile that has that area off, it panics.
 
@@ -1417,7 +1439,7 @@ Never draw from the stream of another area. Such a draw moves the numbers of tha
 
 - **Parameters** are counted by `ParamKinds`, under `params: ` in the tally: how the parameters are written, what stands twice, each fault of the arguments, and each refusal and what follows it. The driver check also counts the texts of every profile that `Retype` writes, under `typed: `, by their kind.
 
-To see what a run reaches, run the test with `-v`. Each test logs the tally of each run.
+To see what a profile reaches, run the test with `-v`, and with `S4QL_PROFILES=<profile>` to run it alone. The differential tests and the driver check log the tally of each profile, and the simulation that of each environment.
 
 ## Add a feature area
 
@@ -1437,18 +1459,18 @@ A `Generator` writes the clause where `Generator.OrderBy` is set, or where the h
    2. Write the hook. It draws from that stream only, and gives what the hook of the `Generator` asks for. `Sequence.order` gives `Generator.Order` the columns of the ORDER BY, and the LIMIT.
    3. If the hook needs what another hook drew, keep that in the `Sequence`, without a draw. `Sequence.where` keeps the conditions of a select in `Sequence.selected`, and `Sequence.orderColumns` reads them.
    4. Set the hook of the `Generator` only if the profile has the area on, as `newSequence` sets `q.g.Order`.
-3. **Make sure that the focused profiles that exist do not change.** With the area off, nothing may draw for it. If `Order` is nil and `OrderBy` is 0, `Generator.order` returns before any draw. So every sequence of these profiles is the same, byte for byte. Their digests do not change, and no row of theirs in a `.tsv` file moves. For slice 13, the digests of the nine focused profiles stayed as they were, for slice 15 those of the eleven, for arithmetic those of the twelve, and for the text functions those of the fourteen.
+3. **Make sure that the focused profiles that exist do not change.** With the area off, nothing may draw for it. If `Order` is nil and `OrderBy` is 0, `Generator.order` returns before any draw. So every sequence of these profiles is the same, byte for byte. Their digests do not change, and neither do their `.tsv` files. For slice 13, the digests of the nine focused profiles stayed as they were, for slice 15 those of the eleven, for arithmetic those of the twelve, and for the text functions those of the fourteen.
 4. **Know what changes in `mixed`.**
    - A select that gets the clause changes its text, and can change its arguments.
    - Every other statement of `mixed` keeps its text. The clause is written within its own statement. The generator writes it with the stream of `text`, and draws from the stream of `arguments` whether the LIMIT is a `?`. Both streams start anew at the next statement. A select stores nothing that later statements read: no value, no live table, and no index.
    - A select for which the hook gives no clause keeps its text too. The generator draws nothing for it.
    - The counts of `mixed` change. A `LIMIT ?` adds an argument, which moves the exact counts of the excused calls.
 5. **Add the rule.** Write the rule for a select with the clause, and the names of its cases, in `rule.go`. Add a table test to `rule_test.go`. Slice 13 widened `ChosenAccess` to the choice with an ORDER BY and a LIMIT, and `MissingColumn` to the columns of the ORDER BY. Slice 15 made the rules read a subquery: `SelectText` writes it in parentheses, `FoundQuery` takes the subqueries of the statement, `SelectOf` gives the select with them, `WhereCases` names a comparison with one, and `WhereRule` passes over it. `KeyAccess` and `ChosenAccess` decline a select with one, whose access depends on the value of the subquery. Arithmetic moved its rules from the engine's tests to `arithmetic.go`: `ArithmeticRefusals` gives every refusal that may come, since the engine gives them in an order of its own; `Justify` judges an evaluation error by SQLite's result of the operator that failed, with `ArithmeticSites`, `Operators`, `SiteGuard`, and `QuirkQuery`; `EvaluationOf` reads such an error from its message; and `CorrelatedRefusals` and `LimitRefusal` give the refusals of a subquery for a name of the statement and of an argument of LIMIT. `WhereRule`, `ConditionRule`, `UpdateRule`, and `DeleteRule` still panic for a statement that `HasExpression` reports, and point at `ArithmeticRefusals`. The text functions added no rule to the package, since `ArithmeticRefusals` typed text already. Their new rules are in the engine's tests: `pair.textDifference` of `expression_test.go` judges each difference from SQLite under a lowered length limit by the recorded case that it names.
-6. **Count the kinds.** Count them in the `reach*` functions, and in `tallyOf` for the simulation. Add them to the `.kinds` files. Slice 13 added `reachOrder`. Slice 15 added `pair.reachSubquery`, in `subquery_test.go` of the engine. Arithmetic added `pair.reachOfArithmetic` and `pair.reachServed`, in `expression_test.go`, and `arithmeticKinds` for the simulation. The text functions added `pair.reachOfText` there. The upserts added `pair.reachUpsert`, in `upsert_test.go`, which counts an upsert by whether its row meets a row of the table, as `UpsertConflictQuery` asks SQLite before the statement runs.
+6. **Count the kinds.** Count them in the `reach*` functions, and in `tallyOf` for the simulation. Add those that only the new profile reaches to `<profile>.kinds` of each test, and those that `mixed` reaches too to `shared.kinds`. Slice 13 added `reachOrder`. Slice 15 added `pair.reachSubquery`, in `subquery_test.go` of the engine. Arithmetic added `pair.reachOfArithmetic` and `pair.reachServed`, in `expression_test.go`, and `arithmeticKinds` for the simulation. The text functions added `pair.reachOfText` there. The upserts added `pair.reachUpsert`, in `upsert_test.go`, which counts an upsert by whether its row meets a row of the table, as `UpsertConflictQuery` asks SQLite before the statement runs.
 7. **Add the profile to the simulation.** Add a cell with the profile to an environment of `simEnvironments`. A cell that is added adds to what the environment reaches, and takes nothing from it. The default and the hammer environment each have a cell of 6 seeds of `order`. Of `returning`, the default environment has a cell of 6 seeds, and the hammer environment one of 16. Of `subquery`, they have one of 8 and one of 20, and of `arithmetic` and of `textfunctions` each one of 8 and one of 12.
 8. **Add a planted bug that names the new profile.** `TestSimulation_plantedBugs` gives each bug the profile that weighs what the bug breaks. `TestDifferential_plantedBugs` does the same for a bug of the choice of an access, for a bug of an ordered select, for a bug of RETURNING, for a bug of a scalar subquery, and for a bug of arithmetic. The bugs themselves are in the engine, and `Options.Plant` in `internal/engine/export_test.go` plants one by its name. Slice 13 planted three with the profile `order`: `turnMixed`, `limitFirst`, and `ascendLast`. No bug of text is planted yet.
-9. **Recount each test.** Use the commands of [The recount](#the-recount).
-10. **Read the diff of each `.tsv` file.** In the files of the differential tests, only the rows of `mixed` and of the new profile can change. In `TestSimulation.tsv`, a row is a cell or an environment, and an environment sums its cells. So only the rows of the cells of `mixed` and of the new profile can change, and those of the environments that hold them. If another row changes, find the cause before you commit.
+9. **Recount the new profile, and `mixed` if its digest changed.** Run `make recount PROFILES=mixed,<profile>`: see [The recount](#the-recount). Without it, `TestReachedFiles` fails, because the new runs have no files.
+10. **Read the diff.** In the directory of each differential test and of the driver check, `<profile>.tsv` is new, and `mixed.tsv` can change. In that of `TestSimulation`, each cell has a file, such as `default/<profile>.tsv` and `hammer/mixed.tsv`. The `.kinds` files change only as you edited them. The recount runs no other profile, so what tells that another one changed is its digest. If one did, find the cause before you commit.
 11. **Update the digests.** Put the new digest of `mixed` and the digest of the new profile in `TestNewSequence`. The test requires a digest for each profile.
 
 If the rare kinds of the new profile need more sequences, give it twice as many in `sequencesOf` of `TestDifferential`, as `order`, `returning`, `subquery`, `arithmetic`, `textfunctions`, and `upserts` have.
@@ -1463,13 +1485,15 @@ The steps cover the generator and its counts. The checks that slice 13 added to 
 
 | Where | What it runs | The generated tests |
 | --- | --- | --- |
-| `make test` | `go test -short ./...` | A slow run, without counts. |
-| CI, jobs `sql` and `sql-engine` | What `make test-sql` runs: `sql` runs `./internal/sql/...`, and `sql-engine` `./internal/engine` in shards by test, without `-short`, `-race`, and `-asan`, and without `TestSimulation_plantedBugs`, which `test-engine` runs | The full run. It checks the counts of the `.tsv` files. |
+| `make test` | `go test -short ./...`, and `go test ./...` in `internal/sqlite/crosscheck` | A slow run of the tests of the engine, without counts. `TestReachedFiles` checks the files. The driver check, in full, with its counts. |
+| CI, jobs `sql` and `sql-engine` | What `make test-sql` runs: `sql` runs `./internal/sql/...`, and `sql-engine` `./internal/engine` in shards by test, without `-short`, `-race`, and `-asan`, and without `TestSimulation_plantedBugs`, which `test-engine` runs | The full run of every profile. It checks every row and every floor. |
 | CI, jobs `test` and `test-engine` | `go test -race`. `test-engine` runs the engine, and `test` runs every package but the core and the engine. | A slow run, without counts. |
 | CI, jobs `asan` and `asan-engine` | `make asan-test`, which runs `go test -asan -short`. `asan-engine` runs the engine in shards. | A slow run, without counts. |
-| CI, job `asan-drivercheck` | `make asan-test` for `internal/sqlite/crosscheck/drivercheck`, in shards by profile (`S4QL_TEST_SHARD`) | The driver check, in full. Each shard checks the least numbers of its own profiles. |
-| CI, job `crosscheck` | `go test -race ./...` in `internal/sqlite/crosscheck` | The driver check, in full. It checks the counts of its `.tsv` file, also under the race detector. `make test` runs this module too, without `-race` and without `-short`. |
-| Nightly, job `generated-engine` | `TestDifferential` with `-sequences 400`, and `TestSimulation` with `S4QL_ENGINE_SIM_SEEDS=100` | Ten times the sequences of each profile, and 100 seeds of each cell, in shards by profile (`S4QL_TEST_SHARD`). Each step checks the least numbers of the profiles of its shard alone (`Reached.LeastFor`), because the sequences and the seeds of the full run of CI are among its own. Each step runs also when the one before it fails. |
+| CI, job `asan-drivercheck` | `make asan-test` for `internal/sqlite/crosscheck/drivercheck`, in shards by profile (`S4QL_TEST_SHARD`) | The driver check, in full. Each shard checks the rows and the `<profile>.kinds` files of its own profiles. |
+| CI, job `crosscheck` | In `internal/sqlite/crosscheck`, `go test -race ./...` without `TestGenerated`, and then `TestGenerated` without `-race` | The driver check, in full, of every profile. It checks every row and every floor. |
+| CI, job `crosscheck-drivercheck` | `TestGenerated` with `-race`, in shards by profile (`S4QL_TEST_SHARD`) | As in `asan-drivercheck`. |
+| Nightly, job `generated-engine` | `TestDifferential` with `-sequences 400`, and `TestSimulation` with `S4QL_ENGINE_SIM_SEEDS=100` | Ten times the sequences of each profile, and 100 seeds of each cell, in shards by profile (`S4QL_TEST_SHARD`). Each step checks the least numbers of the profiles of its shard, and no exact count (`Reached.Least`), because the sequences and the seeds of the full run of CI are among its own. Each step runs also when the one before it fails. |
+| Premerge, the runs `counts-*` | `.github/scripts/long-runs.sh counts-<run>` | A recount of every profile, which fails if a file changes. CI checks most counts against a third alone, so this run finds a recount that was left out. |
 | Nightly, job `simulation-engine` | `TestSimulation_plantedBugs` with `S4QL_ENGINE_SIM_SEEDS` | Each planted bug on many seeds of its profile, on nights when something other than documents and the site has changed since their last run that passed, and at least every 14 days. |
 
 A sequence that fails prints its seed, and a seed of the simulation that fails prints the command that replays it.

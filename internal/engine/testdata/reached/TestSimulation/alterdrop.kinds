@@ -1,0 +1,18 @@
+# What the profile alterdrop must reach, in its environments together: see stmttest.Reached.
+
+# ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+26	alterdrop: follows a refusal: drop the indexes that hold the column
+6	alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
+30	alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
+3	alterdrop: dropped: the first column, on a table with rows
+21	alterdrop: dropped: the first column, on a table without rows
+1	alterdrop: dropped: the first column, with its foreign key, on a table with rows
+8	alterdrop: dropped: the first column, with its foreign key, on a table without rows
+4	alterdrop: dropped: the last column, with its foreign key, on a table with rows
+10	alterdrop: dropped: the last column, with its foreign key, on a table without rows
+22	alterdrop: fails: column of the primary key
+5	alterdrop: refused: column that a FOREIGN KEY of the table holds
+27	alterdrop: refused: column that a UNIQUE of the table holds
+11	alterdrop: refused: column that several indexes hold
+31	alterdrop: the name of a dropped column added again in its commit
+26	columns dropped of its own that fails, judged by the rules

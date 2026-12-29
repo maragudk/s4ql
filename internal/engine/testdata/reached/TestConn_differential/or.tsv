@@ -1,0 +1,121 @@
+# What or of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+9910	3303	compared with SQLite
+25	8	delete attempt to write a readonly database
+365	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+337	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+2	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
+260	86	reached: WHERE run by every path on a table with an index
+102	34	reached: arithmetic: table read back after an evaluation error in a write transaction
+554	184	reached: changed both ways
+157	52	reached: changed both ways in a read-only transaction
+11	3	reached: commit of a transaction whose statement with RETURNING gave rows
+75	25	reached: commit of a transaction whose update or delete changed rows
+36	12	reached: commit of a transaction with a create index or a drop index
+54	18	reached: commit of a transaction with an evaluation error
+44	14	reached: create index attempt to write a readonly database
+44	14	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+160	53	reached: create index if not exists did its work in a write transaction
+113	37	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+157	52	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+40	13	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+59	19	reached: create table if not exists did its work in a write transaction
+84	28	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+112	37	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+332	110	reached: exact write errors: an update or a delete judged by the rules of order
+56	18	reached: joins: inner join
+56	18	reached: joins: inner join: lookup by the primary key
+12	4	reached: joins: join in a read-only transaction
+16	5	reached: joins: join in a write transaction
+8	2	reached: joins: join in a write transaction after a change of rows
+9	3	reached: joins: loops backward and backward
+6	2	reached: joins: loops backward and forward
+14	4	reached: joins: loops forward and backward
+11	3	reached: joins: loops forward and forward
+1985	661	reached: or: and in an or
+33	11	reached: or: delete with or
+9	3	reached: or: delete with or and RETURNING
+113	37	reached: or: delete with or that changes no row
+69	23	reached: or: error before any row: s4ql: division by zero
+115	38	reached: or: error of a later side that a true one hides
+30	10	reached: or: follows a refusal: write OR as a condition of its own
+26	8	reached: or: follows a refusal: write the opposite of each condition
+30	10	reached: or: follows a refusal: write the opposite operator
+429	143	reached: or: or below an aggregate or GROUP BY
+57	19	reached: or: or beside an error: s4ql: division by zero
+13	4	reached: or: or beside an error: s4ql: integer overflow
+25	8	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
+958	319	reached: or: or beside the access full_scan
+701	233	reached: or: or beside the access index
+127	42	reached: or: or beside the access none
+357	119	reached: or: or beside the access primary_key
+191	63	reached: or: or between values that is not true
+187	62	reached: or: or between values that is true
+264	88	reached: or: or in HAVING
+280	93	reached: or: or in ON of a left join
+222	74	reached: or: or in ON of an inner join
+2328	776	reached: or: or in WHERE
+368	122	reached: or: or in a select of a left join
+303	101	reached: or: or in a select of an inner join
+1707	569	reached: or: or in a select of one table
+468	156	reached: or: or in a subquery
+808	269	reached: or: or in an and in an or
+123	41	reached: or: or in delivered order
+177	59	reached: or: or in sorted order
+509	169	reached: or: or over both tables
+165	55	reached: or: or read backward
+178	59	reached: or: or read forward
+76	25	reached: or: or with a LIMIT that ends it
+73	24	reached: or: refused by the rules: join without a lookup
+56	18	reached: or: refused by the rules: left join without a lookup
+37	12	reached: or: refused: write OR as a condition of its own
+29	9	reached: or: refused: write one join for each side of the OR
+36	12	reached: or: refused: write the opposite of each condition
+34	11	reached: or: refused: write the opposite operator
+563	187	reached: or: row that a later side alone lets through
+147	49	reached: or: row that a later side lets through beside a NULL of the first
+79	26	reached: or: row that no side lets through, in ON of a left join
+55	18	reached: or: row that no side lets through, in ON of an inner join
+740	246	reached: or: row that no side lets through, in WHERE
+629	209	reached: or: row that the first side lets through
+23	7	reached: or: rows before the error of a select with or
+604	201	reached: or: select in a read-only transaction
+478	159	reached: or: select in a write transaction
+464	154	reached: or: select in a write transaction after a change of rows
+1303	434	reached: or: side between values
+1571	523	reached: or: side that computes a value
+772	257	reached: or: side with EXISTS
+885	295	reached: or: side with IN
+176	58	reached: or: side with IS NOT NULL
+349	116	reached: or: side with IS NULL
+310	103	reached: or: side with NOT IN
+902	300	reached: or: side with a scalar subquery
+155	51	reached: or: update with or
+54	18	reached: or: update with or and RETURNING
+155	51	reached: or: update with or that changes no row
+31	10	reached: or: update with or that computes a value
+46	15	reached: or: update with or that fails
+33	11	reached: read both ways
+9	3	reached: read both ways in a read-only transaction
+13	4	reached: roll back of a transaction whose statement with RETURNING gave rows
+48	16	reached: roll back of a transaction whose update or delete changed rows
+18	6	reached: roll back of a transaction with a create index or a drop index
+27	9	reached: roll back of a transaction with an evaluation error
+26	8	reached: select read by the access that the model chooses
+4	1	reached: select without ORDER BY whose rows came in the order of the key of its access
+2	-	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+54	18	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+2060	686	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+696	232	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+48	16	reached: several statements: a text in a read-only transaction
+63	21	reached: several statements: a text in a write transaction
+25	8	reached: several statements: commit of a read-only transaction in which a text failed
+18	6	reached: several statements: one commit of a text outside a transaction
+13	4	reached: several statements: roll back of a read-only transaction in which a text failed
+44	14	reached: several statements: stopped after a statement ran, in a read-only transaction
+44	14	reached: several statements: stopped at a middle statement: SQLite's error
+4	1	reached: several statements: stopped at the first statement: SQLite's error
+390	130	reached: upsert in a read-only transaction attempt to write a readonly database
+1364	454	reached: upsert on a conflict ok
+1637	545	reached: upsert without a conflict ok
+33	11	update attempt to write a readonly database
+173	57	update with a parameter attempt to write a readonly database

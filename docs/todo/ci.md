@@ -1,5 +1,40 @@
 # CI
 
+## A file of counts for each profile, and a recount of one, 2026-12-29
+
+- **Built: each profile has files of its own** in `testdata/reached/<Test>/`: its counts for each test and environment, and the floors of the kinds that it alone reaches. What several profiles reach together is added up when a test checks it, and no file holds a sum. The layout and the rules are in the [generator's README](../../internal/sql/stmt/stmttest/README.md#what-a-run-reaches).
+- **Why:** a change of one profile rewrote files that every branch shared. Of the 12,336 changed lines of #446, 9,518 were counts and floors.
+- **No number changed in the move.** A script compared each row, least number, and floor of the old files with the new ones: 66,350 rows and 18,088 floors are the same, and the 9,117 rows of sums of `TestSimulation` equal the sums of the new files, kind by kind. The new files have 5,637 more rows, of the counts of 1 and 2 that no file held, so that the sums are exact.
+- **Of the 17,670 floors of the four tests with profiles, 13,695 are in files of one profile** or of the environment `turns`, with their dated reasons.
+- **Built: `make recount PROFILES=limittext`** runs that profile alone in the four tests, and writes its files alone. It took 13 s, and 104 s for `aggregates`, the largest, against 17 minutes for all profiles on the loaded Mac Mini, one test after the other.
+- **Lines that a change rewrites, before and after:** #449, which changed `limittext` alone, 3,558 and 2,306. #446, which added `limittext` and changed the draws of ten other profiles, 9,518 and 7,547, of which 2,571 are in files of `limittext`. What goes away is the rows of sums and the shared files. The rows of ten changed profiles remain, each in files that no other profile's change touches.
+- **`TestConn_differential` takes `S4QL_TEST_SHARD`,** as `TestDifferential` does. A shard checks the files of its own profiles, exact counts among them. What several profiles reach together is checked where all of them ran, as in the job `sql-engine`.
+- **`TestReachedFiles` checks the files without running a sequence,** also under `-short`: each profile has its files, none is left of one that is gone, and the files together reach every floor. So two branches that each lower a part of one total fail there after a merge that git took for no conflict.
+- **A kind needs three over its profiles together now,** where it needed three in one of them.
+
+### Sizes that a rare kind holds up
+
+Some profiles run more sequences or seeds so that a rare kind stays above its floor, and every run of CI and of the night pays for them. This table has the profiles whose size was raised, and the kinds whose expected count at the old size is below their floor. No size is changed here.
+
+| Test | Profile | Size | Kinds below their floor at the old size |
+| --- | --- | --- | --- |
+| `TestDifferential` | `limittext` | 80 to 120 (2026-12-28) | 16: refusals of one form in one place and the statements that follow them, such as "refused: subquery: compare with = in place of IN", and "an order of a join that needs several unique indexes" |
+| `TestSimulation`, `hammer` | `limittext` | 40 to 90 (2026-12-28) | 4: "follows a refusal: join: compare with = in place of IS NULL", "refused: window: compare with = in place of a range", "NOT EXISTS in WHERE", "subquery with a NULL" |
+| `TestDifferential` | `forward` | 120 to 160 (2026-12-27) | 2: "answer that another order changes: DISTINCT over a body with GROUP BY", "selects in a chain: 4" |
+| `TestConn_differential` | `forward` | 160 to 200 (2026-12-27) | 1: "answer that another order changes: an aggregate over a UNION ALL" |
+| `TestSimulation`, `hammer` | `forward` | 40 to 80 (2026-12-27) | 6, all "answer that another order changes" |
+| `TestGenerated` | `forward` | 150 to 250 (2026-12-27) | 8: 4 of them "answer that another order changes" |
+| `TestConn_differential` | `uniqueorder` | 80 to 120 (2026-12-27) | 5: refusals and the statements that follow them |
+| `TestSimulation`, `default` | `bodyanswers` | 40 to 70 (2026-12-27) | 1: "computed columns: one in the ORDER BY of each row: s4ql: integer overflow" |
+| `TestSimulation`, `hammer` | `keys` | 40 to 100 (2026-12-27) | 1: "left join that looks up by 2 of 3 columns of the key and a range" |
+| `TestSimulation`, `hammer` | `windows` | 40 to 90 (2026-12-27) | 1: "error over a merged body: s4ql: integer overflow" |
+| `TestSimulation`, `hammer` | `addcolumn` | 40 to 90 (2026-12-27) | 3: "Cannot add a PRIMARY KEY column" with three kinds of default |
+| `TestSimulation`, `hammer` | `aggregates` | 25 to 100 (2026-12-18) | 1: "groups: partial ORDER BY pin backward" |
+
+- **No kind needs the larger size by this estimate** for `unique` and `forward` in `default`, `valuesexprs`, `foreignkeys`, `schema`, `alterdrop`, and `uniqueorder` in `hammer`, `aggregates` in `default`, and `union` and `cte` in `TestConn_differential`. Their planted bugs may still need the seeds.
+- **What a pinned example takes.** For a refusal and the statement that follows it: the schema, the rows, and the two statements as fixed calls, which a sequence of the profile runs before its drawn ones, as `aggregates` opens with `batches`. That gives the kind once in each such sequence, whatever the generator draws later. The calls must draw nothing, so that the sequence after them stays as it is, and the profile is recounted once. For "answer that another order changes" the example is a table whose rows give another sum in reverse, under each body. For an error of `add column` it is one statement on a table. Many of the 49 kinds of the table share a form, so one example can give several. In `TestSimulation` an example runs among other clients, so its refusals and errors are certain but its rows are not.
+- **Open: pin those examples, and take the sizes back.** The sizes of `limittext` and `forward` cost the most.
+
 ## The long runs once, on the tree that lands, and no second CI run for a tested tree, 2026-12-29
 
 - **Built: the workflow `Premerge`,** `gh workflow run premerge.yml -f pr=<n>`. It merges the pull request with `main`, and fails if that does not merge. Then it runs `TestDifferential` at 400 sequences, `TestDifferential_defaults` at 4,000 seeds, `TestSimulation` at 100 seeds for the engine and 1,000 for the core, the planted bugs that the change touches at 1,000, the driver's `TestGenerated`, and a recount of the files of counts. The result is the commit status `premerge` on the head. With `-f ref=<branch>` it needs no pull request.

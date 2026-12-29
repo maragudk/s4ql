@@ -1,0 +1,284 @@
+# What inlookup of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+434	144	begin ok
+338	112	call begin
+21	7	call begin in a transaction
+13	4	call begin read-only in a transaction
+3307	1102	call exec
+100	33	call exec with arguments
+1397	465	call prepare, exec
+711	237	call prepare, exec several times
+17	5	call prepare, exec several times with arguments
+37	12	call prepare, exec with arguments
+132	44	call prepare, query
+107	35	call prepare, query with arguments
+246	82	call query
+122	40	call query row
+103	34	call query row with arguments
+190	63	call query with arguments
+8205	2735	compared with SQLite
+35	11	createindex attempt to write a readonly database
+97	32	createindex no such table
+369	123	createindex ok
+495	165	createtable ok
+361	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+30	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+18	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+35	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+5	1	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+72	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+868	289	insert no such table
+4333	1444	insert ok
+4	1	insert with a parameter UNIQUE constraint failed
+5	1	insert with a parameter no such table
+32	10	insert with a parameter ok
+3	1	reached: NULL argument into a column that takes NULL ok
+1	-	reached: NULL argument into the key NOT NULL constraint failed
+254	84	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+1758	586	reached: NULL literal into a column that takes NULL ok
+17	5	reached: SET of the key UNIQUE constraint failed
+23	7	reached: SET of the key ok, rows changed
+4	1	reached: SET with literal null ok, rows changed
+1	-	reached: argument NULL as *[]uint8
+2	-	reached: argument NULL as *float64
+1	-	reached: argument NULL as *int64
+1	-	reached: argument NULL as *sql.NullString
+1	-	reached: argument NULL as sql.Null[[]uint8]
+2	-	reached: argument empty string
+39	13	reached: argument int64
+1	-	reached: argument nil
+6	2	reached: argument string
+20	6	reached: countdistinct: count(distinct x) over a table
+5	1	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+1	-	reached: countdistinct: duplicate apart from its like
+5	1	reached: countdistinct: first row of a count(distinct x)
+24	8	reached: create index if not exists attempt to write a readonly database
+295	98	reached: create index if not exists did its work
+63	21	reached: create index if not exists no such table
+8	2	reached: create table if not exists attempt to write a readonly database
+391	130	reached: create table if not exists did its work
+1	-	reached: delete with RETURNING * ok
+2	-	reached: delete with RETURNING that gives no row
+1	-	reached: delete with RETURNING that gives several rows
+6	2	reached: delete with RETURNING through query ok
+1	-	reached: delete with RETURNING through query, rows left open ok
+5	1	reached: delete with WHERE attempt to write a readonly database
+21	7	reached: delete with WHERE ok, no row found
+17	5	reached: delete with WHERE ok, rows changed
+40	13	reached: distinct: DISTINCT over a table
+2	-	reached: distinct: DISTINCT over a table: duplicates dropped
+1	-	reached: distinct: DISTINCT that fails: s4ql: division by zero
+3	1	reached: distinct: LIMIT 0
+1	-	reached: distinct: delivered order
+2	-	reached: distinct: duplicate next to its first row
+1	-	reached: distinct: duplicate with a NULL
+1	-	reached: distinct: duplicate with a NULL beside a value
+10	3	reached: distinct: first row of a DISTINCT
+4	1	reached: distinct: rows that differ in the last column alone
+1	-	reached: distinct: sorted order
+5	1	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
+38	12	reached: inlookup: first row of a join
+3	1	reached: inlookup: groups that are sorted
+6	2	reached: inlookup: inner join in delivered order
+4	1	reached: inlookup: inner join that looks up by 1 of 2 columns of the key
+4	1	reached: inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+4	1	reached: inlookup: inner join that looks up by 1 of 3 columns of the key
+3	1	reached: inlookup: inner join that looks up by 2 of 3 columns of the key
+3	1	reached: inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+5	1	reached: inlookup: inner join that looks up by a key of one column
+14	4	reached: inlookup: inner join that looks up by every column of the key
+5	1	reached: inlookup: inner join with GROUP BY
+21	7	reached: inlookup: inner join without a row
+3	1	reached: inlookup: join by many values of the primary key
+3	1	reached: inlookup: join by one value of an index
+10	3	reached: inlookup: join by one value of the primary key
+3	1	reached: inlookup: join by several values of an index
+38	12	reached: inlookup: join by several values of the primary key
+6	2	reached: inlookup: join by several values of the primary key that fails
+9	3	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+10	3	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+3	1	reached: inlookup: join of 3 tables that looks up by a key of one column
+14	4	reached: inlookup: join of 3 tables that looks up by every column of the key
+16	5	reached: inlookup: join of 3 tables without a row
+28	9	reached: inlookup: join whose IN looks nothing up
+5	1	reached: inlookup: left join that looks up by 1 of 2 columns of the key
+3	1	reached: inlookup: left join that looks up by 1 of 2 columns of the key and a range
+7	2	reached: inlookup: left join that looks up by every column of the key
+3	1	reached: inlookup: left join with GROUP BY
+4	1	reached: inlookup: left join with an aggregate
+4	1	reached: inlookup: left join without a row
+5	1	reached: inlookup: left row without a match
+64	21	reached: inlookup: list with NULL
+104	34	reached: inlookup: list with a value twice
+108	36	reached: inlookup: list with its values out of order
+125	41	reached: inlookup: list with literals and arguments
+49	16	reached: inlookup: order delivered
+14	4	reached: inlookup: order delivered, descending first
+6	2	reached: inlookup: order delivered, with LIMIT
+25	8	reached: inlookup: order sorted
+14	4	reached: inlookup: order sorted, descending first
+4	1	reached: inlookup: order sorted, descending first, with LIMIT
+8	2	reached: inlookup: order sorted, with LIMIT
+11	3	reached: inlookup: select by 1 of 2 columns of the key
+34	11	reached: inlookup: select by a key of one column
+14	4	reached: inlookup: select by an index
+47	15	reached: inlookup: select by every row
+5	1	reached: inlookup: select by many values of the primary key
+8	2	reached: inlookup: select by no row
+18	6	reached: inlookup: select by one value of the primary key
+6	2	reached: inlookup: select by one value of the primary key that fails
+21	7	reached: inlookup: select by several values of an index
+69	23	reached: inlookup: select by several values of the primary key
+5	1	reached: inlookup: select by several values of the primary key that fails
+16	5	reached: inlookup: select in delivered order
+12	4	reached: inlookup: select in delivered order backward
+14	4	reached: inlookup: select in sorted order
+7	2	reached: inlookup: select that fails: s4ql: division by zero
+25	8	reached: inlookup: select whose IN looks nothing up
+7	2	reached: inlookup: select with GROUP BY
+19	6	reached: inlookup: select with an aggregate
+20	6	reached: inlookup: select with rows
+24	8	reached: inlookup: select without a row
+1	-	reached: insert into INT UNIQUE constraint failed
+499	166	reached: insert into INT attempt to write a readonly database
+3816	1272	reached: insert into INT ok
+3	1	reached: insert into TEXT UNIQUE constraint failed
+85	28	reached: insert into TEXT attempt to write a readonly database
+528	176	reached: insert into TEXT ok
+1	-	reached: insert with NULL in the key: NOT NULL constraint failed
+4	1	reached: insert with RETURNING * ok
+1	-	reached: insert with RETURNING of a name twice ok
+1	-	reached: insert with RETURNING through prepare, query ok
+6	2	reached: insert with RETURNING through query ok
+1	-	reached: insert with RETURNING through query row ok
+150	50	reached: insert with a list attempt to write a readonly database
+1049	349	reached: insert with a list ok
+4	1	reached: insert without a list UNIQUE constraint failed
+434	144	reached: insert without a list attempt to write a readonly database
+3295	1098	reached: insert without a list ok
+67	22	reached: listed: SQLite's error when it prepares the text
+59	19	reached: listed: in a read-only transaction
+53	17	reached: listed: in a write transaction
+890	296	reached: literal empty text
+10538	3512	reached: literal integer
+1923	641	reached: literal null
+4221	1407	reached: literal text
+2	-	reached: rows: do nothing: fails
+1	-	reached: rows: do nothing: ok
+1	-	reached: rows: do update whose row meets an earlier one
+1	-	reached: rows: do update with RETURNING whose row meets an earlier one
+1	-	reached: rows: do update with RETURNING: fails
+5	1	reached: rows: do update with RETURNING: ok
+9	3	reached: rows: do update: fails
+15	5	reached: rows: do update: ok
+1	-	reached: rows: insert with RETURNING: fails
+5	1	reached: rows: insert: attempt to write a readonly database
+4	1	reached: rows: insert: no such table
+21	7	reached: rows: insert: ok
+5	1	reached: rows: through exec: fails
+6	2	reached: rows: through exec: ok
+1	-	reached: rows: through prepare outside, exec in the transaction: fails
+2	-	reached: rows: through prepare, exec several times: fails
+4	1	reached: rows: through prepare, exec several times: ok
+3	1	reached: rows: through prepare, exec: fails
+6	2	reached: rows: through prepare, exec: ok
+1	-	reached: rows: through prepare, query: ok
+1	-	reached: rows: through query row: ok
+2	-	reached: rows: through query: fails
+3	1	reached: rows: through query: ok
+7	2	reached: several statements through prepare, exec not supported
+5	1	reached: several statements through prepare, exec several times not supported
+11	3	reached: several statements: 5 statements failed
+46	15	reached: several statements: 5 statements ok
+141	47	reached: several statements: createindex that ran
+169	56	reached: several statements: createtable that ran
+11	3	reached: several statements: failed
+11	3	reached: several statements: failed after a statement ran: attempt to write a readonly database
+1610	536	reached: several statements: insert that ran
+46	15	reached: several statements: ok
+57	19	reached: several statements: statements that depend on each other first
+2	-	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+185	61	reached: table read back after an update or a delete
+3	1	reached: update WHERE that reads a scan of every row ok, rows changed
+8	2	reached: update with RETURNING * ok
+3	1	reached: update with RETURNING of a name twice ok
+8	2	reached: update with RETURNING that gives no row
+3	1	reached: update with RETURNING that gives several rows
+2	-	reached: update with RETURNING through prepare, query ok
+14	4	reached: update with RETURNING through query ok
+3	1	reached: update with RETURNING through query row ok
+2	-	reached: update with RETURNING through query, rows left open ok
+28	9	reached: update with WHERE attempt to write a readonly database
+28	9	reached: update with WHERE ok, no row found
+63	21	reached: update with WHERE ok, rows changed
+1	-	reached: update without WHERE ok, no row found
+3	1	reached: update without WHERE ok, rows changed
+533	177	reached: upsert do nothing on a conflict ok
+2927	975	reached: upsert do nothing without a conflict ok
+1	-	reached: upsert do update on a conflict in a write transaction ok
+1	-	reached: upsert do update on a conflict ok
+3	1	reached: upsert do update on a conflict whose WHERE is false
+4	1	reached: upsert do update with WHERE on a conflict ok
+2	-	reached: upsert do update with WHERE without a conflict ok
+1	-	reached: upsert do update without a conflict ok
+461	153	reached: upsert in a read-only transaction attempt to write a readonly database
+875	291	reached: upsert prepared and run again ok
+2	-	reached: upsert that SQLite does not prepare ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+1	-	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+1	-	reached: upsert with RETURNING on a conflict ok
+2	-	reached: upsert with RETURNING that gives a row
+1	-	reached: upsert with RETURNING that gives no row
+145	48	read-only transaction begin ok
+45	15	read-only transaction commit ok on a pinned connection
+53	17	read-only transaction commit ok through the pool
+27	9	read-only transaction rollback ok on a pinned connection
+20	6	read-only transaction rollback ok through the pool
+87	29	read-only transaction: call prepare outside, exec in the transaction
+8	2	read-only transaction: call prepare outside, query in the transaction
+3	1	read-only transaction: call prepare, exec several times with arguments
+8	2	read-only transaction: createtable attempt to write a readonly database
+581	193	read-only transaction: insert attempt to write a readonly database
+72	24	read-only transaction: insert no such table
+8	2	read-only transaction: insert with a parameter attempt to write a readonly database
+2	-	read-only transaction: insert with a parameter while rows are open
+11	3	read-only transaction: reached: several statements: failed
+23	7	read-only transaction: rows left open
+13	4	read-only transaction: select ok with rows
+1	-	select no rows
+20	6	select no such table
+100	33	select ok
+71	23	select ok with rows
+289	96	write transaction begin ok
+14	4	write transaction commit ok after a create table
+36	12	write transaction commit ok after a failed call
+1	-	write transaction commit ok after a statement with RETURNING
+116	38	write transaction commit ok after an insert
+90	30	write transaction commit ok on a pinned connection
+105	35	write transaction commit ok through the pool
+6	2	write transaction commit ok while rows are open
+13	4	write transaction rollback ok after a create table
+21	7	write transaction rollback ok after a failed call
+4	1	write transaction rollback ok after a statement with RETURNING
+59	19	write transaction rollback ok after an insert
+47	15	write transaction rollback ok on a pinned connection
+47	15	write transaction rollback ok through the pool
+4	1	write transaction rollback ok while rows are open
+21	7	write transaction: call exec with arguments
+2	-	write transaction: call prepare outside, exec in the transaction with arguments
+10	3	write transaction: call prepare outside, query in the transaction with arguments
+2	-	write transaction: call prepare, exec several times with arguments
+9	3	write transaction: call prepare, exec with arguments
+9	3	write transaction: call prepare, query with arguments
+5	1	write transaction: call query beside the transaction
+13	4	write transaction: call query row with arguments
+12	4	write transaction: call query with arguments
+75	25	write transaction: call query, rows left open
+29	9	write transaction: createtable ok
+231	77	write transaction: insert no such table
+1167	389	write transaction: insert ok
+4	1	write transaction: insert with a parameter ok
+11	3	write transaction: reached: several statements: ok
+37	12	write transaction: rows left open
+1	-	write transaction: rows of RETURNING left open
+12	4	write transaction: select ok with rows after a write of the transaction
+3	1	write transaction: select while rows are open

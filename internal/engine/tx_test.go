@@ -27,6 +27,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store/simstore"
+	"maragu.dev/s4ql/internal/testshard"
 )
 
 // txStep is a statement of a transaction in a pinned test, with its arguments and the answer that
@@ -527,9 +528,8 @@ func TestConn_tooBig(t *testing.T) {
 // after each statement, the tables after the end of each transaction, and the tables after a replay
 // of the log into an empty cache. The sequences run in parallel, as [runSequences] says.
 //
-// What the full run of each profile must reach is in testdata/reached/TestConn_differential.tsv,
-// and what the profiles must reach together in testdata/reached/TestConn_differential.kinds, as
-// [TestDifferential] says of its files: among it the selects with WHERE that [pair.bothWays] reads
+// What each profile must reach, and the profiles together, is in
+// testdata/reached/TestConn_differential, as [TestDifferential] says of its files: among it the selects with WHERE that [pair.bothWays] reads
 // both ways and the updates and deletes that it changes both ways, also in a read-only transaction,
 // which refuses a change; the commits and the roll backs of a write transaction whose update or
 // delete changed rows, and of one with a create index or a drop index; the statements of slices 10,
@@ -537,6 +537,9 @@ func TestConn_tooBig(t *testing.T) {
 // several statements in one Exec, which [pair.several] judges, in both kinds of transactions. After
 // the end of each transaction, the commits of the instance and of the other instance, with their
 // annotations, must be the same, as [pair.sameLog] says.
+//
+// With S4QL_TEST_SHARD or S4QL_PROFILES, it runs and checks only the profiles of that shard or of
+// those names, as [TestDifferential] does.
 func TestConn_differential(t *testing.T) {
 	// So many sequences of each profile, and twice as many of the mixed profile and of the profiles
 	// of the clauses of slice 10, the defaults, and the values on the left, whose statements this test
@@ -555,7 +558,7 @@ func TestConn_differential(t *testing.T) {
 	runs := map[string]tally{}
 	var names []string
 	var seqs []sequenceRun
-	for _, p := range stmttest.Profiles {
+	for _, p := range stmttest.Chosen(t, profileShare(testshard.Get(t))) {
 		runs[p.Name], names = tally{}, append(names, p.Name)
 		times := uint64(1)
 		switch p {
@@ -622,8 +625,10 @@ func TestConn_differential(t *testing.T) {
 	}
 	if slow() {
 		noRecount(t)
-	} else {
-		checkReached(t, "What each profile of TestConn_differential of the engine reaches in its full run.", names, runs, false)
+		return
+	}
+	checkReached(t, everyProfile(), runs, false)
+	if len(runs) == len(stmttest.Profiles) {
 		for _, kind := range []string{"update attempt to write a readonly database", "update with a parameter attempt to write a readonly database", "delete attempt to write a readonly database"} {
 			if total[kind] == 0 {
 				t.Errorf("no statement has the outcome %q", kind)

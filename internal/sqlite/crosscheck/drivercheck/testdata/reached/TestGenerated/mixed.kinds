@@ -1,0 +1,10 @@
+# What the profile mixed must reach: see stmttest.Reached.
+
+# The upserts of the generated workload, which the driver check judges since 2026-12-02, at a third
+# of their totals that day, as pair.reachUpsert counts them: the first run of each by whether its row
+# meets a row of the table, as SQLite says before the call, SQLite refuses the row, or it runs in a
+# read-only transaction, with its action; a DO UPDATE whose WHERE is false; a refusal of DO UPDATE, of
+# the proposed row, and of an argument; an evaluation error on a conflict and without one, of a part
+# without a column; RETURNING; a DO UPDATE on a conflict in a write transaction; and the runs after
+# the first of a prepared statement run several times.
+6	reached: upsert whose arguments s4ql refuses refused for an argument

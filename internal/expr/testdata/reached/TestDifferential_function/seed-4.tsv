@@ -1,0 +1,156 @@
+# What seed-4 of TestDifferential_function of the evaluator reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+228	76	abs of integer
+249	83	abs of null
+336	112	abs of real
+506	168	case: blob
+24	8	case: division by zero
+9	3	case: element of IN longer than the record limit
+602	200	case: integer
+17	5	case: integer overflow
+2212	737	case: null
+541	180	case: real
+17	5	case: real -0.0
+108	36	case: real 0.0
+7	2	case: real result that is not finite
+589	196	case: text
+42	14	case: text or blob longer than the length limit
+96	32	case: text that is not valid UTF-8 or has the character NUL
+169	56	case: types refused
+85	28	cast as BLOB of blob
+105	35	cast as BLOB of integer
+214	71	cast as BLOB of null
+115	38	cast as BLOB of real
+118	39	cast as BLOB of text
+60	20	cast as INTEGER of blob
+70	23	cast as INTEGER of integer
+124	41	cast as INTEGER of null
+72	24	cast as INTEGER of real
+57	19	cast as INTEGER of text
+69	23	cast as REAL of blob
+58	19	cast as REAL of integer
+133	44	cast as REAL of null
+70	23	cast as REAL of real
+66	22	cast as REAL of text
+5	1	cast as REAL of text: real result that is not finite
+33	11	cast as TEXT of blob
+13	4	cast as TEXT of blob: text that is not valid UTF-8 or has the character NUL
+56	18	cast as TEXT of integer
+84	28	cast as TEXT of null
+49	16	cast as TEXT of real
+49	16	cast as TEXT of text
+56	18	char
+83	27	char: text that is not valid UTF-8 or has the character NUL
+156	52	instr of blob, blob
+64	21	instr of blob, null
+58	19	instr of null, blob
+97	32	instr of null, null
+72	24	instr of null, text
+70	23	instr of text, null
+172	57	instr of text, text
+59	19	length of blob
+55	18	length of null
+62	20	length of text
+25	8	ltrim of null
+5	1	ltrim of null, null
+18	6	ltrim of null, text
+64	21	ltrim of text
+12	4	ltrim of text, null
+37	12	ltrim of text, text
+5	1	ltrim of text, text: text or blob longer than the length limit
+8	2	ltrim of text: changed
+38	12	max of blob
+55	18	max of integer
+50	16	max of real
+61	20	max of text
+367	122	max with null
+49	16	min of blob
+62	20	min of integer
+50	16	min of real
+64	21	min of text
+351	117	min with null
+62	20	octet_length of blob
+61	20	octet_length of null
+75	25	octet_length of text
+23	7	replace of null, null, null
+27	9	replace of null, null, text
+37	12	replace of null, text, null
+84	28	replace of null, text, text
+29	9	replace of text, null, null
+86	28	replace of text, null, text
+64	21	replace of text, text, null
+199	66	replace of text, text, text
+14	4	replace of text, text, text: changed
+3	1	replace of text, text, text: text or blob longer than the length limit
+135	45	round of integer
+97	32	round of integer, integer
+45	15	round of integer, null
+112	37	round of null
+70	23	round of null, integer
+36	12	round of null, null
+137	45	round of real
+110	36	round of real, integer
+41	13	round of real, null
+27	9	rtrim of null
+6	2	rtrim of null, null
+13	4	rtrim of null, text
+60	20	rtrim of text
+20	6	rtrim of text, null
+42	14	rtrim of text, text
+7	2	rtrim of text, text: changed
+7	2	rtrim of text, text: text or blob longer than the length limit
+129	43	substr of blob, integer
+87	29	substr of blob, integer, integer
+40	13	substr of blob, integer, null
+64	21	substr of blob, null
+45	15	substr of blob, null, integer
+18	6	substr of blob, null, null
+89	29	substr of null, integer
+43	14	substr of null, integer, integer
+30	10	substr of null, integer, null
+53	17	substr of null, null
+27	9	substr of null, null, integer
+19	6	substr of null, null, null
+28	9	substr of text, integer
+22	7	substr of text, integer, integer
+10	3	substr of text, integer, null
+18	6	substr of text, null
+8	2	substr of text, null, integer
+5	1	substr of text, null, null
+127	42	substring of blob, integer
+99	33	substring of blob, integer, integer
+49	16	substring of blob, integer, null
+76	25	substring of blob, null
+26	8	substring of blob, null, integer
+15	5	substring of blob, null, null
+84	28	substring of null, integer
+57	19	substring of null, integer, integer
+27	9	substring of null, integer, null
+37	12	substring of null, null
+24	8	substring of null, null, integer
+19	6	substring of null, null, null
+29	9	substring of text, integer
+33	11	substring of text, integer, integer
+13	4	substring of text, integer, null
+13	4	substring of text, null
+15	5	substring of text, null, integer
+10	3	substring of text, null, null
+26	8	trim of null
+13	4	trim of null, null
+23	7	trim of null, text
+51	17	trim of text
+17	5	trim of text, null
+40	13	trim of text, text
+11	3	trim of text, text: changed
+8	2	trim of text, text: text or blob longer than the length limit
+7	2	trim of text: changed
+16	5	typeof of blob
+28	9	typeof of integer
+59	19	typeof of null
+29	9	typeof of real
+28	9	typeof of text
+106	35	unicode of null
+260	86	unicode of text
+93	31	upper of null
+204	68	upper of text
+3	1	||: at the limit
+8	2	||: text longer than the length limit

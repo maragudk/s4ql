@@ -1,0 +1,86 @@
+# What the profile aggregates must reach: see stmttest.Reached.
+
+# count(*) selects, aggregate misuse, and refused aggregate texts, each a third of its total on
+# 2026-12-16; count(*) bucket and primary-key-get floors lowered on 2026-12-17 when the aggregates
+# profile expanded from count(*) alone to also generate count(x), min(x), max(x), expressions over
+# aggregates, and aggregate scalar subqueries.
+21	reached: count(*): ok through Exec
+3	reached: count(*): evaluation error: real result that is not finite
+8	reached: count(*): SQLite misuse of aggregate in WHERE
+11	reached: count(*): refused for alias in WHERE
+6	reached: count(*): refused for second aggregate in WHERE
+13	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
+
+# count(x), min(x), max(x), expressions over aggregates, values beside them, aggregate scalar
+# subqueries, and their refusals and misuse, each a third of its total on 2026-12-17.
+21	reached: aggregates: value beside aggregate
+11	reached: aggregates: evaluation error over results
+1	reached: aggregates: refused for competing subquery errors in WHERE
+4	reached: aggregates: SQLite misuse of aliased aggregate
+5	reached: aggregates: SQLite nested aggregate misuse
+
+# Sums, averages, and real expressions in extrema, after comparison.
+20	reached: aggregates: sum non-finite result
+22	reached: aggregates: sum subquery in UPDATE
+25	reached: aggregates: sum subquery in DELETE
+1	reached: aggregates: avg all NULL
+20	reached: aggregates: avg non-finite result
+21	reached: aggregates: avg subquery in UPDATE
+21	reached: aggregates: avg subquery in DELETE
+
+# On 2026-12-20 the spooled filters, order terms, and limits were recounted at one third
+# of the cases where SQLite confirms the condition, including ties on preceding terms.
+12	reached: groups: HAVING NOT IN
+24	reached: groups: HAVING prevents overflow
+15	reached: groups: LIMIT 0 skips failing HAVING
+26	reached: groups: aggregate LIMIT 0
+32	reached: groups: later term displaces a group
+26	reached: groups: both signs of zero
+10	reached: groups: covering index backward
+13	reached: groups: covering index forward
+25	reached: groups: enumerate prefixes
+19	reached: groups: expression HAVING prevents overflow
+26	reached: groups: extremum chooses representative
+26	reached: groups: first input key error
+12	reached: groups: index with primary key backward
+11	reached: groups: index with primary key forward
+13	reached: groups: key and aggregate expression
+34	reached: groups: key concatenation
+33	reached: groups: key strftime
+26	reached: groups: order by aggregate expression
+26	reached: groups: order-sensitive sum
+46	reached: groups: partial ORDER BY index backward
+45	reached: groups: partial ORDER BY index forward
+9	reached: groups: partial ORDER BY pin and range backward
+9	reached: groups: partial ORDER BY pin and range forward
+7	reached: groups: partial ORDER BY pin backward
+7	reached: groups: partial ORDER BY pin forward
+12	reached: groups: partial ORDER BY range backward
+10	reached: groups: partial ORDER BY range forward
+13	reached: groups: partial ORDER BY sort backward
+12	reached: groups: primary key backward
+10	reached: groups: primary key forward
+16	reached: groups: ranked expression scalar in DELETE
+18	reached: groups: ranked expression scalar in SELECT
+14	reached: groups: ranked expression scalar in UPDATE
+26	reached: groups: refused alias
+33	reached: groups: refused bare column
+26	reached: groups: refused constant
+26	reached: groups: refused position
+26	reached: groups: refused randomblob
+23	reached: groups: scalar in DELETE ErrSubqueryRows
+43	reached: groups: scalar in DELETE one group
+23	reached: groups: scalar in SELECT ErrSubqueryRows
+46	reached: groups: scalar in SELECT one group
+24	reached: groups: scalar in UPDATE ErrSubqueryRows
+46	reached: groups: scalar in UPDATE one group
+
+# Names and positions of ORDER BY and GROUP BY, of the profiles aggregates and joins: a third of what
+# they reach.
+104	reached: names: GROUP BY a column before an alias
+6	reached: names: ORDER BY a position after *
+20	reached: names: ORDER BY a position of a column of *
+6	reached: names: ORDER BY an alias after *
+11	reached: names: error: a position out of range in GROUP BY
+35	reached: names: error: a position out of range in ORDER BY
+5	reached: names: error: an aggregate in GROUP BY

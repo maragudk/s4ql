@@ -1,0 +1,126 @@
+# What hammer/subquery of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+166	55	NULL values in the log
+1950	650	SQLite's error
+393	131	commits
+115	38	commits of more than one statement
+225	75	commits with a parameter
+873	291	committed writes
+1	-	correlated subqueries of the generators of other profiles, in a select compared with SQLite
+6	2	correlated subqueries of the generators of other profiles, in a write compared with SQLite
+21	7	correlated subqueries of the generators of other profiles, refused
+3	1	correlated subqueries of the generators of other profiles, with SQLite's error
+65	21	create index: 1/1: index … already exists
+2	-	create index: 1/1: no such column: …
+68	22	create index: 1/1: no such table: …
+24	8	create index: 1/1: there is already a table named …
+13	4	create index: 8/8: attempt to write a readonly database
+48	16	create index: ok
+2	-	deletes read by an index
+8	2	deletes with subqueries and RETURNING that gave rows
+16	5	deletes with subqueries that changed rows in a transaction
+4	1	deletes with subqueries that changed rows of their own
+15	5	deletes with subqueries that failed with ErrSubqueryRows
+234	78	deletes with subqueries that succeeded
+150	50	deletes with subqueries that succeeded in a transaction
+84	28	deletes with subqueries that succeeded of their own
+148	49	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+84	28	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+291	97	deletes with subqueries with SQLite's error
+38	12	drop index: 1/1: no such index: …
+5	1	drop index: 8/8: attempt to write a readonly database
+13	4	drop index: ok
+117	39	failed: no lease
+269	89	failed: timeout
+1	-	fault: broken read
+16	5	fault: conflict
+3	1	fault: cut-off
+16	5	fault: lost request
+27	9	fault: lost response
+22	7	fault: no answer
+3	1	fault: outage
+46	15	fault: slow way
+9	3	fault: write applied after its caller gave up
+25	8	fault: write stuck in the network
+20	=	integrity checks after the replay
+20	=	integrity checks at the end
+225	75	query not read to its end
+196	65	read-only transactions
+336	112	refused for the type
+12	4	replays of a log with an index
+309	103	rows of several columns
+1	-	selects read by an index
+19	6	selects refused for a LIMIT whose ORDER BY can tie
+34	11	selects with LIMIT and without ORDER BY with SQLite's error
+306	102	selects with LIMIT that succeeded
+2	-	selects with ORDER BY that gave rows
+258	86	selects with ORDER BY with SQLite's error
+318	106	selects with WHERE in a transaction compared with SQLite
+18	6	selects with WHERE in a transaction that give rows, compared with SQLite
+202	67	selects with WHERE of their own compared with SQLite
+10	3	selects with WHERE of their own that give rows, compared with SQLite
+23	7	selects with subqueries that failed with ErrSubqueryRows
+28	9	selects with subqueries that gave rows
+1	-	selects with subqueries that gave rows in a read-only transaction after a write was committed
+306	102	selects with subqueries that succeeded
+196	65	selects with subqueries that succeeded in a transaction
+110	36	selects with subqueries that succeeded of their own
+191	63	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+107	35	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+16	5	selects with subqueries that the engine computed in a read-only transaction after a write was committed
+292	97	selects with subqueries with SQLite's error
+381	127	skipped
+2580	860	statements in a transaction
+1672	557	statements with RETURNING
+240	80	statements with RETURNING in a transaction whose rows are compared with SQLite
+63	21	statements with RETURNING of their own that gave rows
+6	2	statements with RETURNING of their own through Query that failed in their write transaction
+3	1	statements with RETURNING of their own through Query whose outcome is unknown
+63	21	statements with RETURNING of their own whose rows are compared with the log
+75	25	statements with RETURNING that gave rows in a transaction
+25	8	statements with RETURNING that gave rows in a transaction that was rolled back
+730	243	statements with RETURNING with SQLite's error
+74	24	statements with a subquery of another type than its column, refused
+771	257	statements with a value on the left
+56	18	statements with a value on the left read by a key or an index
+16	5	statements with a value on the left that found rows
+310	103	statements with a value on the left with SQLite's error
+2558	852	statements with subqueries
+91	30	statements with subqueries and an argument of LIMIT that s4ql refuses
+583	194	statements with subqueries in a transaction whose values are checked against SQLite's
+196	65	statements with subqueries of the log whose values are checked against SQLite's
+278	92	statements with subqueries of their own whose values are checked against SQLite's
+61	20	statements with subqueries that failed: no lease
+132	44	statements with subqueries that failed: timeout
+13	4	statements with subqueries that succeeded, whose subqueries the engine did not compute
+86	28	statements with two subqueries or more that succeeded
+24	8	subqueries in a transaction: subquery that gave ErrSubqueryRows
+374	124	subqueries in a transaction: subquery whose value was NULL
+258	86	subqueries in a transaction: subquery whose value was that of its one row
+109	36	subqueries of the log: subquery whose value was NULL
+103	34	subqueries of the log: subquery whose value was that of its one row
+20	6	subqueries of their own: subquery that gave ErrSubqueryRows
+211	70	subqueries of their own: subquery whose value was NULL
+98	32	subqueries of their own: subquery whose value was that of its one row
+1440	480	succeeded
+436	145	transactions committed
+16	5	transactions not committed
+171	57	transactions rolled back
+14	4	transactions unknown
+13	4	unknown
+1809	603	updates and deletes
+309	103	updates and deletes in a transaction whose count of changes is compared with SQLite
+34	11	updates and deletes of their own whose count of changes is compared with SQLite
+193	64	updates and deletes that change no row, compared with SQLite
+94	31	updates and deletes that succeeded and changed rows
+789	263	updates and deletes with SQLite's error
+1	-	updates read by an index
+40	13	updates with subqueries and RETURNING that gave rows
+44	14	updates with subqueries that changed rows in a transaction
+30	10	updates with subqueries that changed rows of their own
+7	2	updates with subqueries that failed with ErrSubqueryRows
+382	127	updates with subqueries that succeeded
+237	79	updates with subqueries that succeeded in a transaction
+145	48	updates with subqueries that succeeded of their own
+235	78	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+144	48	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+498	166	updates with subqueries with SQLite's error

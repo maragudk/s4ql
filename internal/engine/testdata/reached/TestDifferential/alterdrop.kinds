@@ -1,0 +1,23 @@
+# What the profile alterdrop must reach: see stmttest.Reached.
+
+# ALTER TABLE DROP COLUMN, of the profile alterdrop: a third of what it reaches.
+10	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
+1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
+38	reached: alterdrop: added again: a column of another type with a default
+26	reached: alterdrop: added again: a column of another type without a default
+20	reached: alterdrop: added again: a column of the same type with a default
+21	reached: alterdrop: added again: a column of the same type without a default
+38	reached: alterdrop: follows a refusal: drop the indexes that hold the column
+29	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
+6	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
+20	reached: alterdrop: dropped: the first column, on a table with rows
+3	reached: alterdrop: dropped: the first column, on a table without rows
+9	reached: alterdrop: dropped: the first column, with its foreign key, on a table with rows
+1	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
+11	reached: alterdrop: dropped: the last column, with its foreign key, on a table with rows
+1	reached: alterdrop: dropped: the last column, with its foreign key, on a table without rows
+1	reached: alterdrop: dropped: the only column besides the key, with its foreign key, on a table with rows
+12	reached: alterdrop: fails: column of the primary key
+3	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
+9	reached: alterdrop: refused: column that a UNIQUE of the table holds
+9	reached: alterdrop: refused: column that several indexes hold

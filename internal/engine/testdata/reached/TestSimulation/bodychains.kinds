@@ -1,0 +1,45 @@
+# What the profile bodychains must reach, in its environments together: see stmttest.Reached.
+
+# Chains of bodies, of the profile bodychains: a third of what it reaches.
+15	bodychains: insert of the parents: 1/1: no such table: parents
+6	bodychains: insert of the parents: ran
+7	bodychains: insert of the parents: refused
+34	bodychains: insert over 2 bodies: 1/1: no such table: d
+6	bodychains: insert over 2 bodies: 8/8: attempt to write a readonly database
+9	bodychains: insert over 2 bodies: ran
+32	bodychains: insert over 2 bodies: refused
+10	bodychains: insert over 3 bodies: 1/1: no such table: d
+3	bodychains: insert over 3 bodies: 8/8: attempt to write a readonly database
+8	bodychains: insert over 3 bodies: ran
+11	bodychains: insert over 3 bodies: refused
+5	bodychains: insert over 4 bodies: 1/1: no such table: d
+4	bodychains: insert over 4 bodies: ran
+6	bodychains: insert over 4 bodies: refused
+15	bodychains: read: 1/1: no such table: children
+55	bodychains: read: 1/1: no such table: d
+15	bodychains: read: 1/1: no such table: parents
+65	bodychains: read: ran
+47	bodychains: read: rows
+10	bodychains: select over 2 bodies: 1/1: integer overflow
+33	bodychains: select over 2 bodies: 1/1: no such table: m
+5	bodychains: select over 2 bodies: 1/1: no such table: p
+9	bodychains: select over 2 bodies: ran
+22	bodychains: select over 2 bodies: refused
+32	bodychains: select over 2 bodies: rows
+3	bodychains: select over 3 bodies: 1/1: integer overflow
+66	bodychains: select over 3 bodies: 1/1: no such table: m
+5	bodychains: select over 3 bodies: 1/1: no such table: p
+5	bodychains: select over 3 bodies: ran
+96	bodychains: select over 3 bodies: refused
+31	bodychains: select over 3 bodies: rows
+35	bodychains: select over 4 bodies: 1/1: no such table: m
+6	bodychains: select over 4 bodies: 1/1: no such table: p
+10	bodychains: select over 4 bodies: ran
+31	bodychains: select over 4 bodies: refused
+35	bodychains: select over 4 bodies: rows
+16	bodychains: select over 5 bodies: 1/1: no such table: m
+26	bodychains: select over 5 bodies: refused
+9	bodychains: select over 5 bodies: rows
+9	bodychains: select over more bodies: 1/1: no such table: m
+16	bodychains: select over more bodies: refused
+4	bodychains: select over more bodies: rows

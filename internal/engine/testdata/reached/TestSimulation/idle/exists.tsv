@@ -1,0 +1,64 @@
+# What idle/exists of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+113	37	SQLite's error
+9	3	close and open
+17	5	commits
+6	2	commits of more than one statement
+1	-	commits with a parameter
+27	9	committed writes
+3	1	crash, then a copy of the cache
+3	1	crash, then an empty cache
+1	-	crash, then an empty cache, of a log with an index
+1	-	create index: 1/1: index … already exists
+3	1	create index: 1/1: no such column: …
+24	8	create index: 1/1: no such table: …
+2	-	create index: 1/1: there is already a table named …
+3	1	create index: 8/8: attempt to write a readonly database
+18	6	create index: ok
+7	2	drop index: 1/1: no such index: …
+25	8	drop index: ok
+34	11	failed: no lease
+26	8	failed: stopped
+117	39	failed: timeout
+8	2	fault: broken read
+9	3	fault: conflict
+3	1	fault: cut-off
+2	-	fault: lost request
+7	2	fault: lost response
+65	21	fault: no answer
+2	-	fault: outage
+22	7	fault: slow way
+2	-	fault: write applied after a crash
+3	1	fault: write applied after its caller gave up
+99	33	fault: write stuck in the network
+6	=	integrity checks after a crash
+6	=	integrity checks after the replay
+12	=	integrity checks at the end
+6	2	kept transactions ended for the lease
+5	1	pending
+5	1	query not read to its end
+16	5	read-only transactions
+5	1	refused for the type
+1	-	replays of a log with an index
+5	1	selects with WHERE in a transaction compared with SQLite
+1	-	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+1	-	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+2	-	selects with WHERE of their own compared with SQLite
+1	-	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+5	1	skipped
+180	60	statements in a transaction
+52	17	statements of IF NOT EXISTS or IF EXISTS that did nothing
+25	8	statements of IF NOT EXISTS or IF EXISTS that did their work
+18	6	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+80	26	statements on an engine that forces an index path
+27	9	statements that do nothing in a transaction, compared with SQLite
+25	8	statements that do nothing, compared with SQLite
+124	41	succeeded
+18	6	transactions committed
+6	2	transactions ended for the lease
+1	-	transactions not committed
+18	6	transactions rolled back
+1	-	unknown
+25	8	updates and deletes
+5	1	updates and deletes in a transaction whose count of changes is compared with SQLite
+1	-	updates and deletes that change no row, compared with SQLite
+8	2	updates and deletes with SQLite's error

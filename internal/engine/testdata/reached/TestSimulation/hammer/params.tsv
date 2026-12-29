@@ -1,0 +1,230 @@
+# What hammer/params of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+47	15	NULL values in the log
+1859	619	SQLite's error
+154	51	commits
+23	7	commits of more than one statement
+100	33	commits with a parameter
+230	76	committed writes
+60	20	create index: 1/1: no such table: …
+9	3	create index: 8/8: attempt to write a readonly database
+42	14	create index: ok
+3	1	drop index: 1/1: no such index: …
+9	3	drop index: ok
+2	-	evaluation errors that SQLite's result of their operator justifies
+57	19	failed: no lease
+130	43	failed: timeout
+1	-	fault: broken read
+3	1	fault: conflict
+3	1	fault: cut-off
+11	3	fault: lost request
+4	1	fault: lost response
+8	2	fault: no answer
+1	-	fault: outage
+23	7	fault: slow way
+3	1	fault: write applied after its caller gave up
+22	7	fault: write stuck in the network
+8	2	indexes dropped while the rows of a query that read by them were open
+20	=	integrity checks after the replay
+20	=	integrity checks at the end
+302	100	joins in a read-only transaction compared with SQLite
+620	206	joins in a write transaction compared with SQLite
+795	265	joins of their own compared with SQLite
+15	5	joins of their own refused or failed, checked by the rules
+215	71	not run
+11	3	params: delete with a number that no parameter has
+26	8	params: delete with a parameter in two places
+9	3	params: delete with arguments by name in another order
+12	4	params: delete with numbers in another order than the text
+17	5	params: delete, named by name: SQLite's error
+10	3	params: delete, named by name: ok
+16	5	params: delete, named by position: SQLite's error
+14	4	params: delete, named by position: ok
+19	6	params: delete, numbered: SQLite's error
+16	5	params: delete, numbered: ok
+20	6	params: follows a refusal: write : for #
+22	7	params: follows a refusal: write a name of ASCII letters
+16	5	params: follows a refusal: write numbers for names of digits
+63	21	params: follows a refusal: write one kind
+18	6	params: follows a refusal: write the number without 0
+8	2	params: insert with a number that no parameter has
+38	12	params: insert with a parameter in two places
+12	4	params: insert with arguments by name in another order
+16	5	params: insert with numbers in another order than the text
+35	11	params: insert, named by name: SQLite's error
+12	4	params: insert, named by name: ok
+41	13	params: insert, named by position: SQLite's error
+16	5	params: insert, named by position: ok
+45	15	params: insert, numbered: SQLite's error
+18	6	params: insert, numbered: ok
+45	15	params: refused: write : for #
+44	14	params: refused: write a name of ASCII letters
+37	12	params: refused: write numbers for names of digits
+150	50	params: refused: write one kind
+43	14	params: refused: write the number without 0
+76	25	params: select with a number that no parameter has
+312	104	params: select with a parameter in two places
+33	11	params: select with a parameter in two places and a subquery that reads the row around it
+94	31	params: select with arguments by name in another order
+15	5	params: select with names that differ in their case
+82	27	params: select with numbers in another order than the text
+301	100	params: select, named by name: SQLite's error
+10	3	params: select, named by name: not supported
+150	50	params: select, named by name: ok
+322	107	params: select, named by position: SQLite's error
+6	2	params: select, named by position: not supported
+118	39	params: select, named by position: ok
+307	102	params: select, numbered: SQLite's error
+7	2	params: select, numbered: not supported
+119	39	params: select, numbered: ok
+10	3	params: several statements, named by name: ok
+139	46	params: terms that are the same by their parameter
+12	4	params: update with a number that no parameter has
+34	11	params: update with a parameter in two places
+4	1	params: update with a parameter in two places and a subquery that reads the row around it
+12	4	params: update with arguments by name in another order
+4	1	params: update with names that differ in their case
+17	5	params: update with numbers in another order than the text
+35	11	params: update, named by name: SQLite's error
+12	4	params: update, named by name: ok
+43	14	params: update, named by position: SQLite's error
+16	5	params: update, named by position: ok
+45	15	params: update, numbered: SQLite's error
+20	6	params: update, numbered: ok
+47	15	params: wrong arguments: a name in another case
+43	14	params: wrong arguments: a name twice
+38	12	params: wrong arguments: an argument of another name
+34	11	params: wrong arguments: arguments with and without names
+51	17	params: wrong arguments: named arguments for numbers
+31	10	params: wrong arguments: no argument of a name
+87	29	params: wrong arguments: one argument too many
+136	45	params: wrong arguments: too few arguments
+175	58	query not read to its end
+160	53	read-only transactions
+32	10	refused for the type
+11	3	replays of a log with an index
+1	-	returning: SQLite's error: NOT NULL constraint failed
+5	1	returning: SQLite's error: UNIQUE constraint failed
+294	98	returning: column beside an expression
+29	9	returning: delete that returns a row
+32	10	returning: delete that returns no row
+2	-	returning: delete that returns several rows
+60	20	returning: expression over a column that the update sets
+3	1	returning: insert of several rows or nothing that returns a row
+9	3	returning: insert of several rows or nothing that returns several rows
+3	1	returning: insert of several rows or update that returns several rows
+10	3	returning: insert of several rows that returns several rows
+48	16	returning: insert or nothing that returns a row
+3	1	returning: insert or nothing that returns no row
+79	26	returning: insert or update that returns a row
+51	17	returning: insert that returns a row
+263	87	returning: operator -
+42	14	returning: update that returns a row
+37	12	returning: update that returns no row
+18	6	returning: update that returns several rows
+263	87	returning: value
+294	98	returning: value alone
+35	11	returning: write in a read-only transaction
+87	29	returning: write in a write transaction
+56	18	returning: write of its own that changes nothing
+40	13	returning: write of the log
+271	90	returning: write of the log before a transaction
+120	40	rows of several columns
+1	-	rows: do nothing with parameters
+2	-	rows: do nothing: fails on the first row: NOT NULL constraint failed
+1	-	rows: do nothing: ok
+3	1	rows: do update that changes a row
+1	-	rows: do update with RETURNING that changes a row
+1	-	rows: do update with RETURNING with parameters
+1	-	rows: do update with RETURNING: ok
+3	1	rows: do update with parameters
+3	1	rows: do update: ok
+11	3	rows: fails before its rows: attempt to write a readonly database
+27	9	rows: fails before its rows: no such table
+2	-	rows: fails before its rows: not supported
+11	3	rows: insert in a read-only transaction: attempt to write a readonly database
+6	2	rows: insert in a read-only transaction: no such table
+2	-	rows: insert in a write transaction: NOT NULL constraint failed
+1	-	rows: insert in a write transaction: UNIQUE constraint failed
+8	2	rows: insert in a write transaction: no such table
+1	-	rows: insert in a write transaction: not supported
+5	1	rows: insert in a write transaction: ok
+1	-	rows: insert with RETURNING: fails on the first row
+1	-	rows: insert: fails on the first row
+41	13	selects read by an index
+79	26	selects with LIMIT that succeeded
+116	38	selects with ORDER BY that gave rows
+1042	347	selects with ORDER BY with SQLite's error
+80	26	selects with arithmetic that succeeded in a transaction
+53	17	selects with arithmetic that succeeded of their own
+1	-	selects with subqueries that gave rows
+18	6	selects with subqueries that succeeded
+13	4	selects with subqueries that succeeded in a transaction
+5	1	selects with subqueries that succeeded of their own
+53	17	selects with subqueries with SQLite's error
+822	274	skipped
+2104	701	statements in a transaction
+56	18	statements of IF NOT EXISTS or IF EXISTS that did nothing
+63	21	statements of IF NOT EXISTS or IF EXISTS that did their work
+74	24	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+35	11	statements that do nothing in a transaction, compared with SQLite
+21	7	statements that do nothing, compared with SQLite
+593	197	statements with RETURNING
+4	1	statements with RETURNING in a transaction whose rows are compared with SQLite
+11	3	statements with RETURNING of their own that gave rows
+2	-	statements with RETURNING of their own through Query whose outcome is unknown
+3	1	statements with RETURNING of their own whose rows are compared with the log
+11	3	statements with RETURNING that gave rows in a transaction
+2	-	statements with RETURNING that gave rows in a transaction that was rolled back
+242	80	statements with RETURNING with SQLite's error
+865	288	statements with arithmetic
+3	1	statements with arithmetic refused for its types in a transaction
+3	1	statements with arithmetic refused for its types of their own
+2	-	statements with arithmetic that failed: s4ql: division by zero of their own
+1	-	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+1	-	statements with arithmetic that failed: s4ql: integer overflow of their own
+444	148	statements with arithmetic with SQLite's error
+87	29	statements with subqueries
+1	-	statements with subqueries that failed: no lease
+18	6	statements with subqueries that succeeded, whose subqueries the engine did not compute
+955	318	succeeded
+89	29	texts of several statements in a transaction
+94	31	texts of several statements of their own
+8	2	texts of several statements that failed after a statement succeeded in a transaction
+11	3	texts of several statements that failed after a statement succeeded of their own
+16	5	texts of several statements that failed after a statement succeeded, as SQLite's error
+2	-	texts of several statements that failed after a statement succeeded, as failed
+1	-	texts of several statements that failed after a statement succeeded, as unknown
+69	23	texts of several statements that failed at their first statement in a transaction
+73	24	texts of several statements that failed at their first statement of their own
+12	4	texts of several statements that ran to their end in a transaction
+10	3	texts of several statements that ran to their end of their own
+3	1	texts of several statements with a commit of each of two statements or more
+10	3	texts of several statements with one commit
+358	119	transactions committed
+9	3	transactions not committed
+123	41	transactions rolled back
+6	2	transactions unknown
+9	3	unknown
+556	185	updates and deletes
+14	4	updates and deletes in a transaction whose count of changes is compared with SQLite
+9	3	updates and deletes of their own whose count of changes is compared with SQLite
+4	1	updates and deletes that change no row, compared with SQLite
+38	12	updates and deletes that succeeded and changed rows
+217	72	updates and deletes with SQLite's error
+5	1	updates read by an index
+11	3	updates with arithmetic that changed rows in a transaction
+10	3	updates with arithmetic that changed rows of their own
+31	10	updates with arithmetic that succeeded in a transaction
+23	7	updates with arithmetic that succeeded of their own
+254	84	upserts
+8	2	upserts in a transaction whose count of changes is compared with SQLite
+1	-	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
+5	1	upserts of their own in the log, checked by the rules
+5	1	upserts of their own whose count of changes is compared with SQLite
+2	-	upserts refused by s4ql's rules
+1	-	upserts that change no row, compared with SQLite
+17	5	upserts with DO NOTHING that succeeded and changed a row
+8	2	upserts with DO NOTHING that succeeded and changed no row
+29	9	upserts with DO UPDATE that succeeded and changed a row
+91	30	upserts with SQLite's error
+13	4	writes with arithmetic in the log

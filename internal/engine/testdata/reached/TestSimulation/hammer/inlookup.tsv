@@ -1,0 +1,269 @@
+# What hammer/inlookup of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1109	369	NULL values in the log
+2557	852	SQLite's error
+1198	399	commits
+195	65	commits of more than one statement
+400	133	commits with a parameter
+9156	3052	committed writes
+12	4	count(*) selects that failed with an evaluation error
+12	4	countdistinct: NULL that does not count
+116	38	countdistinct: count(distinct x) over a table
+27	9	countdistinct: count(distinct x) over a table: duplicate dropped
+2	-	countdistinct: count(distinct x) that fails: s4ql: division by zero
+15	5	countdistinct: duplicate apart from its like
+76	25	create index: 1/1: no such table: …
+32	10	create index: 8/8: attempt to write a readonly database
+987	329	create index: ok
+37	12	deletes read by an index
+24	8	deletes with arithmetic that changed rows in a transaction
+9	3	deletes with arithmetic that changed rows of their own
+35	11	deletes with arithmetic that succeeded in a transaction
+21	7	deletes with arithmetic that succeeded of their own
+250	83	distinct: DISTINCT over a table
+29	9	distinct: DISTINCT over a table: duplicates dropped
+7	2	distinct: DISTINCT that fails: s4ql: division by zero
+21	7	distinct: LIMIT 0
+14	4	distinct: delivered order
+3	1	distinct: delivered order with LIMIT
+5	1	distinct: duplicate apart from its first row
+2	-	distinct: duplicate in sorted order after as many rows as the LIMIT
+26	8	distinct: duplicate next to its first row
+3	1	distinct: duplicate with a NULL
+3	1	distinct: duplicate with a NULL beside a value
+1	-	distinct: rows before the error of a DISTINCT
+26	8	distinct: rows that differ in the last column alone
+9	3	distinct: sorted order
+3	1	distinct: sorted order with LIMIT
+18	6	drop index: 1/1: no such index: …
+162	54	drop index: ok
+11	3	evaluation errors that SQLite's result of their operator justifies
+232	77	failed: no lease
+809	269	failed: timeout
+2	-	fault: broken read
+33	11	fault: conflict
+24	8	fault: cut-off
+57	19	fault: lost request
+56	18	fault: lost response
+78	26	fault: no answer
+4	1	fault: outage
+108	36	fault: slow way
+22	7	fault: write applied after its caller gave up
+117	39	fault: write stuck in the network
+161	53	indexes dropped while the rows of a query that read by them were open
+23	7	inlookup: groups that a key gives
+12	4	inlookup: groups that are sorted
+9	3	inlookup: inner join in delivered order
+11	3	inlookup: inner join in sorted order
+6	2	inlookup: inner join that fails: s4ql: division by zero
+7	2	inlookup: inner join that is empty before it reads
+36	12	inlookup: inner join that looks up by 1 of 2 columns of the key
+43	14	inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+9	3	inlookup: inner join that looks up by 1 of 3 columns of the key
+13	4	inlookup: inner join that looks up by 1 of 3 columns of the key and a range
+7	2	inlookup: inner join that looks up by 2 of 3 columns of the key
+10	3	inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+29	9	inlookup: inner join that looks up by a key of one column
+83	27	inlookup: inner join that looks up by every column of the key
+28	9	inlookup: inner join with GROUP BY
+46	15	inlookup: inner join with an aggregate
+19	6	inlookup: inner join with rows
+106	35	inlookup: inner join without a row
+12	4	inlookup: inner join: several matches of one row by 1 of 2 columns of the key
+10	3	inlookup: inner join: several matches of one row by 1 of 2 columns of the key and a range
+11	3	inlookup: join by many values of the primary key
+4	1	inlookup: join by no value of the primary key
+10	3	inlookup: join by one value of an index
+83	27	inlookup: join by one value of the primary key
+26	8	inlookup: join by several values of an index
+235	78	inlookup: join by several values of the primary key
+5	1	inlookup: join by several values of the primary key that fails
+4	1	inlookup: join of 3 tables in delivered order
+8	2	inlookup: join of 3 tables in sorted order
+5	1	inlookup: join of 3 tables that fails: s4ql: division by zero
+5	1	inlookup: join of 3 tables that is empty before it reads
+51	17	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+61	20	inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+10	3	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key
+11	3	inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+13	4	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key
+10	3	inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+34	11	inlookup: join of 3 tables that looks up by a key of one column
+112	37	inlookup: join of 3 tables that looks up by every column of the key
+16	5	inlookup: join of 3 tables with GROUP BY
+17	5	inlookup: join of 3 tables with an aggregate
+7	2	inlookup: join of 3 tables with rows
+90	30	inlookup: join of 3 tables without a row
+29	9	inlookup: join of 3 tables: earlier rows without a match
+307	102	inlookup: join whose IN looks nothing up
+7	2	inlookup: left join in delivered order
+9	3	inlookup: left join in sorted order
+21	7	inlookup: left join that looks up by 1 of 2 columns of the key
+26	8	inlookup: left join that looks up by 1 of 2 columns of the key and a range
+4	1	inlookup: left join that looks up by 2 of 3 columns of the key
+21	7	inlookup: left join that looks up by a key of one column
+39	13	inlookup: left join that looks up by every column of the key
+19	6	inlookup: left join with GROUP BY
+18	6	inlookup: left join with an aggregate
+24	8	inlookup: left join with rows
+37	12	inlookup: left join without a row
+6	2	inlookup: left join: several matches of one row by 1 of 2 columns of the key
+33	11	inlookup: left row without a match
+551	183	inlookup: list with NULL
+965	321	inlookup: list with a value twice
+965	321	inlookup: list with its values out of order
+1180	393	inlookup: list with literals and arguments
+479	159	inlookup: order delivered
+293	97	inlookup: order delivered, descending first
+113	37	inlookup: order delivered, descending first, with LIMIT
+177	59	inlookup: order delivered, with LIMIT
+168	56	inlookup: order sorted
+108	36	inlookup: order sorted, descending first
+36	12	inlookup: order sorted, descending first, with LIMIT
+49	16	inlookup: order sorted, with LIMIT
+144	48	inlookup: select by 1 of 2 columns of the key
+62	20	inlookup: select by 1 of 3 columns of the key
+8	2	inlookup: select by 1 of 3 columns of the key and a range
+31	10	inlookup: select by 2 of 3 columns of the key
+602	200	inlookup: select by a key of one column
+23	7	inlookup: select by a range of the first column of the key
+303	101	inlookup: select by an index
+11	3	inlookup: select by an index and a range
+725	241	inlookup: select by every row
+44	14	inlookup: select by many values of the primary key
+71	23	inlookup: select by no row
+4	1	inlookup: select by no value of an index
+22	7	inlookup: select by no value of the primary key
+70	23	inlookup: select by one value of an index
+260	86	inlookup: select by one value of the primary key
+4	1	inlookup: select by one value of the primary key that fails
+208	69	inlookup: select by several values of an index
+6	2	inlookup: select by several values of an index that fails
+817	272	inlookup: select by several values of the primary key
+29	9	inlookup: select by several values of the primary key that fails
+252	84	inlookup: select in delivered order
+172	57	inlookup: select in delivered order backward
+52	17	inlookup: select in delivered order backward with LIMIT
+64	21	inlookup: select in delivered order with LIMIT
+196	65	inlookup: select in sorted order
+39	13	inlookup: select in sorted order with LIMIT
+52	17	inlookup: select that fails: s4ql: division by zero
+39	13	inlookup: select that is empty before it reads
+847	282	inlookup: select whose IN looks nothing up
+83	27	inlookup: select with GROUP BY
+117	39	inlookup: select with an aggregate
+434	144	inlookup: select with rows
+24	8	inlookup: select with rows before its error
+536	178	inlookup: select without a row
+50	=	integrity checks after the replay
+50	=	integrity checks at the end
+9863	3287	not run
+1110	370	query not read to its end
+392	130	read-only transactions
+46	15	replays of a log with an index
+2872	957	rows of several columns
+9	3	rows: RETURNING in the order of the text
+3	1	rows: RETURNING in the reverse of the order of the text
+2	-	rows: do nothing that writes some of its rows
+2	-	rows: do nothing with RETURNING with parameters
+2	-	rows: do nothing with RETURNING: ok
+8	2	rows: do nothing with parameters
+8	2	rows: do nothing: ok
+27	9	rows: do update that changes a row
+23	7	rows: do update that writes some of its rows
+2	-	rows: do update whose row meets an earlier one
+7	2	rows: do update with RETURNING that changes a row
+14	4	rows: do update with RETURNING that writes some of its rows
+20	6	rows: do update with RETURNING with parameters
+20	6	rows: do update with RETURNING: ok
+65	21	rows: do update with parameters
+1	-	rows: do update: fails on a later row
+1	-	rows: do update: fails on a later row: NOT NULL constraint failed
+4	1	rows: do update: fails on the first row
+4	1	rows: do update: fails on the first row: NOT NULL constraint failed
+66	22	rows: do update: ok
+23	7	rows: fails before its rows: attempt to write a readonly database
+16	5	rows: fails before its rows: no such table
+23	7	rows: insert in a read-only transaction: attempt to write a readonly database
+2	-	rows: insert in a read-only transaction: no such table
+2	-	rows: insert in a write transaction: NOT NULL constraint failed
+8	2	rows: insert in a write transaction: UNIQUE constraint failed
+4	1	rows: insert in a write transaction: no such table
+57	19	rows: insert in a write transaction: ok
+2	-	rows: insert with RETURNING with parameters
+1	-	rows: insert with RETURNING: fails on the first row
+2	-	rows: insert with RETURNING: ok
+4	1	rows: insert with parameters
+6	2	rows: insert: fails on a later row
+1	-	rows: insert: fails on a later row: NOT NULL constraint failed
+5	1	rows: insert: fails on a later row: UNIQUE constraint failed
+9	3	rows: insert: fails on the first row
+2	-	rows: insert: fails on the first row: NOT NULL constraint failed
+4	1	rows: insert: ok
+677	225	selects read by an index
+828	276	selects with LIMIT that succeeded
+969	323	selects with ORDER BY that gave rows
+577	192	selects with ORDER BY with SQLite's error
+536	178	selects with arithmetic that succeeded in a transaction
+461	153	selects with arithmetic that succeeded of their own
+83	27	skipped
+15752	5250	statements in a transaction
+2067	689	statements of IF NOT EXISTS or IF EXISTS that did nothing
+492	164	statements of IF NOT EXISTS or IF EXISTS that did their work
+124	41	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+1082	360	statements that do nothing in a transaction, compared with SQLite
+985	328	statements that do nothing, compared with SQLite
+444	148	statements with RETURNING
+94	31	statements with RETURNING in a transaction whose rows are compared with SQLite
+52	17	statements with RETURNING of their own that gave rows
+5	1	statements with RETURNING of their own through Query that failed in their write transaction
+1	-	statements with RETURNING of their own through Query whose outcome is unknown
+52	17	statements with RETURNING of their own whose rows are compared with the log
+52	17	statements with RETURNING that gave rows in a transaction
+14	4	statements with RETURNING that gave rows in a transaction that was rolled back
+160	53	statements with RETURNING with SQLite's error
+2306	768	statements with arithmetic
+6	2	statements with arithmetic refused or failed in a transaction, checked by the rules
+36	12	statements with arithmetic that failed: s4ql: division by zero in a transaction
+29	9	statements with arithmetic that failed: s4ql: division by zero of their own
+530	176	statements with arithmetic with SQLite's error
+17541	5847	succeeded
+277	92	texts of several statements in a transaction
+266	88	texts of several statements of their own
+69	23	texts of several statements that failed after a statement succeeded in a transaction
+204	68	texts of several statements that failed after a statement succeeded of their own
+69	23	texts of several statements that failed after a statement succeeded, as SQLite's error
+192	64	texts of several statements that failed after a statement succeeded, as failed
+12	4	texts of several statements that failed after a statement succeeded, as unknown
+14	4	texts of several statements that failed at their first statement in a transaction
+16	5	texts of several statements that failed at their first statement of their own
+194	64	texts of several statements that ran to their end in a transaction
+46	15	texts of several statements that ran to their end of their own
+56	18	texts of several statements with a commit of each of two statements or more
+44	14	texts of several statements with one commit
+844	281	transactions committed
+24	8	transactions not committed
+313	104	transactions rolled back
+17	5	transactions unknown
+53	17	unknown
+1422	474	updates and deletes
+346	115	updates and deletes in a transaction whose count of changes is compared with SQLite
+215	71	updates and deletes of their own whose count of changes is compared with SQLite
+142	47	updates and deletes that change no row, compared with SQLite
+451	150	updates and deletes that succeeded and changed rows
+460	153	updates and deletes with SQLite's error
+131	43	updates read by an index
+152	50	updates with arithmetic that changed rows in a transaction
+143	47	updates with arithmetic that changed rows of their own
+232	77	updates with arithmetic that succeeded in a transaction
+223	74	updates with arithmetic that succeeded of their own
+21061	7020	upserts
+7118	2372	upserts in a transaction whose count of changes is compared with SQLite
+361	120	upserts of their own in the log, checked by the rules
+354	118	upserts of their own whose count of changes is compared with SQLite
+2645	881	upserts that change no row, compared with SQLite
+2255	751	upserts with DO NOTHING that succeeded and changed a row
+7728	2576	upserts with DO NOTHING that succeeded and changed no row
+99	33	upserts with DO UPDATE that succeeded and changed a row
+38	12	upserts with DO UPDATE that succeeded and changed no row
+1229	409	upserts with SQLite's error
+305	101	writes with arithmetic in the log

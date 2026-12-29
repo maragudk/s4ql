@@ -1,0 +1,55 @@
+# What hammer/arguments of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+33	11	NULL values in the log
+355	118	SQLite's error
+91	30	commits
+10	3	commits of more than one statement
+59	19	commits with a parameter
+117	39	committed writes
+14	4	failed: no lease
+56	18	failed: timeout
+1	-	fault: broken read
+3	1	fault: cut-off
+7	2	fault: lost request
+3	1	fault: lost response
+10	3	fault: no answer
+2	-	fault: slow way
+1	-	fault: write applied after its caller gave up
+25	8	fault: write stuck in the network
+6	=	integrity checks after the replay
+6	=	integrity checks at the end
+25	8	query not read to its end
+32	10	read-only transactions
+29	9	refused for the type
+62	20	rows of several columns
+4	1	rows: fails before its rows: has no column named
+5	1	rows: fails before its rows: no such table
+5	1	rows: fails before its rows: not supported
+2	-	rows: insert in a write transaction: NOT NULL constraint failed
+1	-	rows: insert in a write transaction: has no column named
+2	-	rows: insert in a write transaction: no such table
+3	1	rows: insert in a write transaction: not supported
+2	-	rows: insert: fails on the first row
+2	-	rows: insert: fails on the first row: NOT NULL constraint failed
+39	13	selects with WHERE in a transaction compared with SQLite
+3	1	selects with WHERE in a transaction that give rows, compared with SQLite
+37	12	selects with WHERE of their own compared with SQLite
+4	1	selects with WHERE of their own that give rows, compared with SQLite
+421	140	skipped
+539	179	statements in a transaction
+12	4	statements of IF NOT EXISTS or IF EXISTS that did nothing
+4	1	statements of IF NOT EXISTS or IF EXISTS that did their work
+1	-	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+6	2	statements that do nothing in a transaction, compared with SQLite
+6	2	statements that do nothing, compared with SQLite
+236	78	succeeded
+97	32	transactions committed
+5	1	transactions not committed
+34	11	transactions rolled back
+1	-	transactions unknown
+2	-	unknown
+164	54	updates and deletes
+17	5	updates and deletes in a transaction whose count of changes is compared with SQLite
+12	4	updates and deletes of their own whose count of changes is compared with SQLite
+10	3	updates and deletes that change no row, compared with SQLite
+20	6	updates and deletes that succeeded and changed rows
+56	18	updates and deletes with SQLite's error

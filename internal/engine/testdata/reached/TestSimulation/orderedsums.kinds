@@ -1,0 +1,52 @@
+# What the profile orderedsums must reach, in its environments together: see stmttest.Reached.
+
+# The order of a sum, of the profile orderedsums, and of the sums of every profile: a third of what they reach.
+11	orderedsums: HAVING: 1/1: no such table: prices
+16	orderedsums: HAVING: ran
+7	orderedsums: HAVING: refused
+19	orderedsums: HAVING: rows
+14	orderedsums: ORDER BY: 1/1: no such table: prices
+14	orderedsums: ORDER BY: ran
+7	orderedsums: ORDER BY: refused
+28	orderedsums: ORDER BY: rows
+1	orderedsums: all rows of a body: 1/1: integer overflow
+5	orderedsums: all rows of a body: 1/1: no such table: parts
+11	orderedsums: all rows of a body: 1/1: no such table: prices
+2	orderedsums: all rows of a body: ran
+28	orderedsums: all rows of a body: rows
+6	orderedsums: all rows of a join: 1/1: no such table: parts
+10	orderedsums: all rows of a join: 1/1: no such table: prices
+4	orderedsums: all rows of a join: ran
+22	orderedsums: all rows of a join: rows
+15	orderedsums: all rows: 1/1: no such table: prices
+8	orderedsums: all rows: ran
+32	orderedsums: all rows: rows
+14	orderedsums: beside a window function: 1/1: no such table: prices
+16	orderedsums: beside a window function: ran
+26	orderedsums: beside a window function: rows
+1	orderedsums: groups of a body: 1/1: no such table: parts
+5	orderedsums: groups of a body: 1/1: no such table: prices
+6	orderedsums: groups of a body: ran
+12	orderedsums: groups of a body: rows
+4	orderedsums: groups of a join: 1/1: no such table: parts
+2	orderedsums: groups of a join: 1/1: no such table: prices
+2	orderedsums: groups of a join: ran
+7	orderedsums: groups of a join: rows
+14	orderedsums: groups: 1/1: no such table: prices
+12	orderedsums: groups: ran
+1	orderedsums: groups: refused
+28	orderedsums: groups: rows
+2	orderedsums: insert, all rows: 1/1: no such table: prices
+4	orderedsums: insert, all rows: 1/1: no such table: sums
+2	orderedsums: insert, all rows: 8/8: attempt to write a readonly database
+6	orderedsums: insert, all rows: ran
+5	orderedsums: insert, groups: 1/1: no such table: prices
+8	orderedsums: insert, groups: 1/1: no such table: sums
+2	orderedsums: insert, groups: 19/1555: UNIQUE constraint failed: sums.k
+3	orderedsums: insert, groups: 8/8: attempt to write a readonly database
+17	orderedsums: insert, groups: ran
+12	orderedsums: subquery: 1/1: no such table: parts
+13	orderedsums: subquery: 1/1: no such table: prices
+10	orderedsums: subquery: ran
+2	orderedsums: subquery: refused
+24	orderedsums: subquery: rows

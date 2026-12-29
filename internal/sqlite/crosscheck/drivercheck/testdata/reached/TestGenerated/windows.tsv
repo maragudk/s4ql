@@ -1,0 +1,269 @@
+# What windows of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+297	99	begin ok
+9	3	beside a write transaction: select ok with rows
+219	73	call begin
+15	5	call begin in a transaction
+1	-	call begin read-only in a transaction
+1314	438	call exec
+64	21	call exec with arguments
+546	182	call prepare, exec
+307	102	call prepare, exec several times
+11	3	call prepare, exec several times with arguments
+27	9	call prepare, exec with arguments
+414	138	call prepare, query
+78	26	call prepare, query with arguments
+745	248	call query
+379	126	call query row
+78	26	call query row with arguments
+143	47	call query with arguments
+4802	1600	compared with SQLite
+4	1	createindex attempt to write a readonly database
+25	8	createindex no such table
+190	63	createindex ok
+227	75	createtable ok
+89	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+13	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+5	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
+99	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+48	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+230	76	insert no such table
+1747	582	insert ok
+5	1	insert with a parameter no such table
+59	19	insert with a parameter ok
+124	41	other not supported
+11	3	reached: = on another column ok
+5	1	reached: > on another column ok
+2	-	reached: IS NOT NULL on another column ok
+48	16	reached: NULL argument into a column that takes NULL ok
+111	37	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+751	250	reached: NULL literal into a column that takes NULL ok
+7	2	reached: ORDER BY that gives two rows or more
+3	1	reached: SET with argument nil ok, no row found
+1	-	reached: WHERE that gives every row of a table with rows
+10	3	reached: WHERE that gives some rows of a table
+7	2	reached: WHERE that reads a scan of every row ok
+4	1	reached: argument NULL as *[]uint8
+6	2	reached: argument NULL as *float64
+7	2	reached: argument NULL as *int64
+5	1	reached: argument NULL as *sql.NullString
+7	2	reached: argument NULL as *string
+4	1	reached: argument NULL as sql.NullFloat64
+3	1	reached: argument NULL as sql.NullInt64
+5	1	reached: argument NULL as sql.NullString
+10	3	reached: argument NULL as sql.Null[[]uint8]
+1	-	reached: argument empty string
+197	65	reached: argument int64
+5	1	reached: argument nil
+56	18	reached: argument string
+16	5	reached: comparison with literal integer ok
+4	1	reached: create index if not exists attempt to write a readonly database
+146	48	reached: create index if not exists did its work
+20	6	reached: create index if not exists no such table
+2	-	reached: create table if not exists attempt to write a readonly database
+177	59	reached: create table if not exists did its work
+2	-	reached: delete WHERE that reads a get of one key ok, rows changed
+2	-	reached: delete with WHERE attempt to write a readonly database
+8	2	reached: delete with WHERE ok, no row found
+10	3	reached: delete with WHERE ok, rows changed
+1	-	reached: groups: composite index backward
+4	1	reached: groups: one result
+5	1	reached: groups: several results
+1	-	reached: groups: sort backward
+3	1	reached: groups: sort forward
+1	-	reached: groups: sort inside a group
+1	-	reached: groups: text keys differing only in case
+280	93	reached: insert into INT attempt to write a readonly database
+1806	602	reached: insert into INT ok
+280	93	reached: insert without a list attempt to write a readonly database
+1806	602	reached: insert without a list ok
+175	58	reached: listed: SQLite's error when it prepares the text
+194	64	reached: listed: in a read-only transaction
+257	85	reached: listed: in a write transaction
+5392	1797	reached: literal integer
+789	263	reached: literal null
+1390	463	reached: literal text
+14	4	reached: select of names ok
+1	-	reached: select of names with NULL ok
+2	-	reached: several statements through prepare, exec not supported
+1	-	reached: several statements through prepare, exec several times not supported
+2	-	reached: several statements: 5 statements failed
+36	12	reached: several statements: 5 statements ok
+68	22	reached: several statements: createindex that ran
+76	25	reached: several statements: createtable that ran
+2	-	reached: several statements: failed
+2	-	reached: several statements: failed after a statement ran: attempt to write a readonly database
+681	227	reached: several statements: insert that ran
+36	12	reached: several statements: ok
+38	12	reached: several statements: statements that depend on each other first
+39	13	reached: table read back after an update or a delete
+4	1	reached: update WHERE that reads a get of one key ok, rows changed
+2	-	reached: update with WHERE attempt to write a readonly database
+10	3	reached: update with WHERE ok, no row found
+13	4	reached: update with WHERE ok, rows changed
+16	5	reached: upsert do nothing on a conflict ok
+1383	461	reached: upsert do nothing without a conflict ok
+213	71	reached: upsert in a read-only transaction attempt to write a readonly database
+407	135	reached: upsert prepared and run again ok
+23	7	reached: windows: LIMIT 0
+280	93	reached: windows: NULL in the ORDER BY of a window
+9	3	reached: windows: a merged body under a window function
+7	2	reached: windows: a streamed body under DISTINCT
+9	3	reached: windows: a streamed body under DISTINCT and LIMIT
+10	3	reached: windows: a streamed body under GROUP BY
+10	3	reached: windows: a streamed body under GROUP BY and LIMIT
+123	41	reached: windows: a streamed body under ORDER BY
+122	40	reached: windows: a streamed body under ORDER BY and LIMIT
+55	18	reached: windows: a streamed body under a window function
+18	6	reached: windows: a streamed body under a window function and LIMIT
+3	1	reached: windows: a streamed body under a window function over GROUP BY
+4	1	reached: windows: a streamed body under a window function over GROUP BY and LIMIT
+10	3	reached: windows: a streamed body under an aggregate
+64	21	reached: windows: a streamed body under no clause
+10	3	reached: windows: body merged
+465	155	reached: windows: body streamed
+155	51	reached: windows: condition on the number of a row in its partition
+12	4	reached: windows: condition that drops rows of a streamed body with GROUP BY
+29	9	reached: windows: condition that drops rows of a streamed body with a window function
+5	1	reached: windows: condition that drops rows of a streamed body with a window function and LIMIT
+73	24	reached: windows: count beside a number
+56	18	reached: windows: count of rows that the LIMIT leaves out
+29	9	reached: windows: count(*) over () over a left join
+160	53	reached: windows: count(*) over () over a table
+18	6	reached: windows: count(*) over () over an inner join
+13	4	reached: windows: count(*) over () over groups of a left join
+101	33	reached: windows: count(*) over () over groups of a table
+14	4	reached: windows: count(*) over () over groups of an inner join
+6	2	reached: windows: error of a streamed body: s4ql: division by zero
+19	6	reached: windows: error of a streamed body: s4ql: integer overflow
+218	72	reached: windows: first row of a window function
+82	27	reached: windows: first row over a body
+7	2	reached: windows: follows a refusal: compute with the number around it
+3	1	reached: windows: follows a refusal: drop the duplicates around a count
+6	2	reached: windows: follows a refusal: end the ORDER BY of a LIMIT with the key
+3	1	reached: windows: follows a refusal: end the ORDER BY of a LIMIT with the rest of the key
+8	2	reached: windows: follows a refusal: end the ORDER BY of a window over a body with its key
+5	1	reached: windows: follows a refusal: end the ORDER BY of the window with every column of the keys
+4	1	reached: windows: follows a refusal: end the ORDER BY of the window with the key
+3	1	reached: windows: follows a refusal: end the ORDER BY of the window with the rest of the key
+13	4	reached: windows: follows a refusal: filter around a number
+7	2	reached: windows: follows a refusal: give the window an ORDER BY
+12	4	reached: windows: follows a refusal: leave out DISTINCT before a number
+5	1	reached: windows: follows a refusal: leave out the frame
+7	2	reached: windows: follows a refusal: leave the count out of ORDER BY
+9	3	reached: windows: follows a refusal: list the key of a body for a window over it
+3	1	reached: windows: follows a refusal: number the groups around them
+5	1	reached: windows: follows a refusal: number the groups, and compute with the number, around them
+7	2	reached: windows: follows a refusal: order by the alias of the number
+7	2	reached: windows: follows a refusal: put NULL last with a term
+8	2	reached: windows: follows a refusal: run a subquery of IN with a number first
+6	2	reached: windows: follows a refusal: write the window in OVER
+91	30	reached: windows: one window function twice
+134	44	reached: windows: partition of NULL with several rows
+284	94	reached: windows: partitions of several rows
+8	2	reached: windows: refused by the rules: LIMIT under an ORDER BY that can tie
+5	1	reached: windows: refused by the rules: join without a lookup
+6	2	reached: windows: refused by the rules: left join without a lookup
+14	4	reached: windows: refused by the rules: row_number over a body whose rows can tie
+15	5	reached: windows: refused by the rules: row_number under an ORDER BY that can tie
+10	3	reached: windows: refused: compute a running sum in the application
+6	2	reached: windows: refused: compute another window function in the application
+9	3	reached: windows: refused: compute with the number around it
+5	1	reached: windows: refused: drop the duplicates around a count
+6	2	reached: windows: refused: end the ORDER BY of a LIMIT with the key
+6	2	reached: windows: refused: end the ORDER BY of a window over a body with its key
+7	2	reached: windows: refused: end the ORDER BY of the window with every column of the keys
+4	1	reached: windows: refused: end the ORDER BY of the window with the key
+4	1	reached: windows: refused: end the ORDER BY of the window with the rest of the key
+12	4	reached: windows: refused: filter around a number
+11	3	reached: windows: refused: give the window an ORDER BY
+8	2	reached: windows: refused: leave out DISTINCT before a number
+8	2	reached: windows: refused: leave the count out of ORDER BY
+8	2	reached: windows: refused: list the key of a body for a window over it
+5	1	reached: windows: refused: number the groups, and compute with the number, around them
+8	2	reached: windows: refused: order by the alias of the number
+7	2	reached: windows: refused: put NULL last with a term
+10	3	reached: windows: refused: run a subquery of IN with a number first
+7	2	reached: windows: refused: select an aggregate over a partition with GROUP BY
+5	1	reached: windows: refused: write the window in OVER
+77	25	reached: windows: row_number over a left join
+481	160	reached: windows: row_number over a table
+50	16	reached: windows: row_number over an inner join
+3	1	reached: windows: rows before the error of a window function
+79	26	reached: windows: rows in the order of a number
+16	5	reached: windows: rows in the order of the position of a number
+52	17	reached: windows: rows that tie in the ORDER BY
+18	6	reached: windows: rows that tie in the order of a streamed body
+132	44	reached: windows: rows without an ORDER BY
+415	138	reached: windows: selects in a chain: 2
+30	10	reached: windows: selects in a chain: 3
+167	55	reached: windows: several windows
+187	62	reached: windows: streamed body in a drawn direction
+15	5	reached: windows: streamed body that is not run
+74	24	reached: windows: streamed body with GROUP BY
+29	9	reached: windows: streamed body with ORDER BY and LIMIT
+331	110	reached: windows: streamed body with a window function
+12	4	reached: windows: streamed body with a window function and LIMIT
+19	6	reached: windows: streamed body with a window function over GROUP BY
+54	18	reached: windows: total of a body whose rows a LIMIT leaves out
+285	95	reached: windows: window by an expression
+81	27	reached: windows: window function beside a *
+97	32	reached: windows: window function over no row
+6	2	reached: windows: window function that fails: 1/1: integer overflow
+20	6	reached: windows: window function that fails: s4ql: division by zero
+22	7	reached: windows: window function that fails: s4ql: integer overflow
+200	66	reached: windows: window function with LIMIT
+522	174	reached: windows: window in another order than that of the scan
+421	140	reached: windows: window whose first term ties
+398	132	reached: windows: window with a descending term
+108	36	read-only transaction begin ok
+29	9	read-only transaction commit ok on a pinned connection
+47	15	read-only transaction commit ok through the pool
+15	5	read-only transaction rollback ok on a pinned connection
+17	5	read-only transaction rollback ok through the pool
+39	13	read-only transaction: call prepare outside, exec in the transaction
+26	8	read-only transaction: call prepare outside, query in the transaction
+2	-	read-only transaction: call prepare, exec several times with arguments
+2	-	read-only transaction: createtable attempt to write a readonly database
+271	90	read-only transaction: insert attempt to write a readonly database
+49	16	read-only transaction: insert no such table
+9	3	read-only transaction: insert with a parameter attempt to write a readonly database
+1	-	read-only transaction: insert with a parameter while rows are open
+2	-	read-only transaction: reached: several statements: failed
+64	21	read-only transaction: rows left open
+95	31	read-only transaction: select ok with rows
+35	11	select no rows
+140	46	select no such table
+1084	361	select ok
+778	259	select ok with rows
+189	63	write transaction begin ok
+6	2	write transaction commit ok after a create table
+32	10	write transaction commit ok after a failed call
+57	19	write transaction commit ok after an insert
+57	19	write transaction commit ok on a pinned connection
+67	22	write transaction commit ok through the pool
+18	6	write transaction commit ok while rows are open
+5	1	write transaction rollback ok after a create table
+17	5	write transaction rollback ok after a failed call
+24	8	write transaction rollback ok after an insert
+33	11	write transaction rollback ok on a pinned connection
+32	10	write transaction rollback ok through the pool
+13	4	write transaction rollback ok while rows are open
+11	3	write transaction: call exec with arguments
+2	-	write transaction: call prepare outside, exec in the transaction with arguments
+4	1	write transaction: call prepare outside, query in the transaction with arguments
+2	-	write transaction: call prepare, exec several times with arguments
+6	2	write transaction: call prepare, exec with arguments
+9	3	write transaction: call prepare, query with arguments
+12	4	write transaction: call query beside the transaction
+8	2	write transaction: call query row with arguments
+9	3	write transaction: call query with arguments
+181	60	write transaction: call query, rows left open
+3	1	write transaction: createtable ok
+41	13	write transaction: insert no such table
+381	127	write transaction: insert ok
+17	5	write transaction: insert with a parameter ok
+9	3	write transaction: reached: several statements: ok
+105	35	write transaction: rows left open
+47	15	write transaction: select ok with rows after a write of the transaction
+39	13	write transaction: select while rows are open

@@ -1,0 +1,64 @@
+# What idle/indexes of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1	-	NULL values in the log
+258	86	SQLite's error
+8	2	close and open
+16	5	commits
+3	1	commits of more than one statement
+4	1	commits with a parameter
+23	7	committed writes
+5	1	crash, then a copy of the cache
+5	1	crash, then an empty cache
+2	-	create index: 1/1: index … already exists
+4	1	create index: 1/1: no such column: …
+23	7	create index: 1/1: no such table: …
+1	-	create index: 1/1: there is already a table named …
+5	1	create index: 8/8: attempt to write a readonly database
+14	4	create index: ok
+12	4	drop index: 1/1: no such index: …
+2	-	drop index: ok
+70	23	failed: no lease
+5	1	failed: stopped
+113	37	failed: timeout
+8	2	fault: broken read
+3	1	fault: conflict
+3	1	fault: cut-off
+10	3	fault: lost request
+14	4	fault: lost response
+107	35	fault: no answer
+2	-	fault: outage
+39	13	fault: slow way
+4	1	fault: write applied after its caller gave up
+188	62	fault: write stuck in the network
+1	-	indexes dropped while the rows of a query that read by them were open
+10	=	integrity checks after a crash
+10	=	integrity checks after the replay
+20	=	integrity checks at the end
+16	5	kept transactions ended for the lease
+10	3	pending
+13	4	query not read to its end
+24	8	read-only transactions
+5	1	refused for the type
+5	1	rows of several columns
+3	1	selects read by an index
+41	13	selects with WHERE in a transaction compared with SQLite
+5	1	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+2	-	selects with WHERE in a transaction compared with SQLite, read by an index
+1	-	selects with WHERE in a transaction that give rows, compared with SQLite
+46	15	selects with WHERE of their own compared with SQLite
+6	2	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
+1	-	selects with WHERE of their own compared with SQLite, read by an index
+1	-	selects with WHERE of their own that give rows, compared with SQLite
+5	1	skipped
+273	91	statements in a transaction
+50	16	statements on an engine that forces an index path
+110	36	succeeded
+28	9	transactions committed
+17	5	transactions ended for the lease
+1	-	transactions not committed
+29	9	transactions rolled back
+1	-	unknown
+91	30	updates and deletes
+12	4	updates and deletes in a transaction whose count of changes is compared with SQLite
+1	-	updates and deletes that change no row, compared with SQLite
+3	1	updates and deletes that succeeded and changed rows
+36	12	updates and deletes with SQLite's error

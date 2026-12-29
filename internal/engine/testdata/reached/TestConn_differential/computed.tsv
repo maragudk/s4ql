@@ -1,0 +1,68 @@
+# What computed of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1037	345	compared with SQLite
+10	3	delete attempt to write a readonly database
+1	=	excused: a literal longer than the length limit, checked against s4ql's rule
+67	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+47	=	excused: a value of another type than its column, checked against s4ql's rule
+1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+13	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+28	=	excused: arithmetic refused by the rule of exact types
+1	=	excused: evaluation error that SQLite's result of its operator justifies
+2	=	excused: insert that computes a default, checked against s4ql's rule
+3	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+23	7	reached: WHERE run by every path on a table with an index
+8	2	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+5	1	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+1	-	reached: arithmetic: evaluation error in a write transaction
+1	-	reached: arithmetic: table read back after an evaluation error in a write transaction
+161	53	reached: changed both ways
+54	18	reached: changed both ways in a read-only transaction
+7	2	reached: commit of a transaction whose statement with RETURNING gave rows
+15	5	reached: commit of a transaction whose update or delete changed rows
+7	2	reached: commit of a transaction with a create index or a drop index
+2	-	reached: commit of a transaction with an evaluation error
+9	3	reached: create index attempt to write a readonly database
+9	3	reached: create table with a default on the key attempt to write a readonly database in a read-only transaction
+9	3	reached: create table with a default on the key ok in a write transaction
+2	-	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
+2	-	reached: delete with RETURNING through Query ok in a write transaction
+1	-	reached: drop index attempt to write a readonly database
+43	14	reached: exact write errors: an update or a delete judged by the rules of order
+4	1	reached: exact write errors: the first failure by the rules of order, due and given
+11	3	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
+11	3	reached: insert that computes a default expression in a write transaction: ok
+1	-	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed in a write transaction
+4	1	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok in a write transaction
+4	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+5	1	reached: insert that leaves out a column with a default of integer ok in a write transaction
+4	1	reached: insert that leaves out a column with a default that an index holds ok
+6	2	reached: insert that leaves out the key with a default UNIQUE constraint failed in a write transaction
+4	1	reached: insert that leaves out the key with a default ok in a write transaction
+1	-	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
+11	3	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+11	3	reached: insert with RETURNING through Query ok in a write transaction
+139	46	reached: read both ways
+50	16	reached: read both ways in a read-only transaction
+1	-	reached: returning: call of randomblob
+1	-	reached: returning: delete that returns a row
+1	-	reached: returning: delete that returns no row
+1	-	reached: returning: value
+8	2	reached: roll back of a transaction whose statement with RETURNING gave rows
+7	2	reached: roll back of a transaction whose update or delete changed rows
+2	-	reached: roll back of a transaction with a create index or a drop index
+2	-	reached: roll back of a transaction with an evaluation error
+90	30	reached: select read by the access that the model chooses
+28	9	reached: select with arithmetic read by the access that the model chooses
+6	2	reached: select with randomblob in WHERE: ok, with rows
+12	4	reached: select without ORDER BY whose rows came in the order of the key of its access
+5	1	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+2	-	reached: update with RETURNING of the key that moves a row to another key
+4	1	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+7	2	reached: update with RETURNING through Query ok in a write transaction
+14	4	reached: update with randomblob in SET: ok, with rows
+6	2	reached: upsert do update on a conflict in a write transaction ok
+16	5	reached: upsert in a read-only transaction attempt to write a readonly database
+12	4	reached: upsert on a conflict ok
+30	10	reached: upsert without a conflict ok
+15	5	update attempt to write a readonly database
+30	10	update with a parameter attempt to write a readonly database

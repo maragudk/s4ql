@@ -1,0 +1,58 @@
+# What default/arguments of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+8	2	NULL values in the log
+196	65	SQLite's error
+13	4	close and open
+45	15	commits
+5	1	commits of more than one statement
+21	7	commits with a parameter
+60	20	committed writes
+5	1	crash, then a copy of the cache
+1	-	crash, then an empty cache
+14	4	failed: no lease
+1	-	failed: stopped
+4	1	failed: timeout
+10	3	fault: broken read
+5	1	fault: conflict
+1	-	fault: cut-off
+10	3	fault: lost request
+8	2	fault: lost response
+6	2	fault: no answer
+1	-	fault: outage
+15	5	fault: slow way
+1	-	fault: write applied after a crash
+3	1	fault: write applied after its caller gave up
+3	1	fault: write stuck in the network
+6	=	integrity checks after a crash
+6	=	integrity checks after the replay
+12	=	integrity checks at the end
+4	1	pending
+5	1	query not read to its end
+25	8	read-only transactions
+16	5	refused for the type
+14	4	rows of several columns
+4	1	rows: fails before its rows: has no column named
+1	-	rows: fails before its rows: no such table
+1	-	rows: fails before its rows: not supported
+1	-	rows: insert in a write transaction: has no column named
+25	8	selects with WHERE in a transaction compared with SQLite
+14	4	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+1	-	selects with WHERE in a transaction that give rows, compared with SQLite
+19	6	selects with WHERE of their own compared with SQLite
+5	1	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+207	69	skipped
+300	100	statements in a transaction
+1	-	statements of IF NOT EXISTS or IF EXISTS that did nothing
+4	1	statements of IF NOT EXISTS or IF EXISTS that did their work
+1	-	statements that do nothing in a transaction, compared with SQLite
+94	31	succeeded
+55	18	transactions committed
+1	-	transactions not committed
+23	7	transactions rolled back
+3	1	transactions unknown
+1	-	unknown
+85	28	updates and deletes
+8	2	updates and deletes in a transaction whose count of changes is compared with SQLite
+1	-	updates and deletes of their own whose count of changes is compared with SQLite
+8	2	updates and deletes that change no row, compared with SQLite
+4	1	updates and deletes that succeeded and changed rows
+31	10	updates and deletes with SQLite's error

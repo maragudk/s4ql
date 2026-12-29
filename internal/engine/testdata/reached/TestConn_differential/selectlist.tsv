@@ -1,0 +1,94 @@
+# What selectlist of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+824	274	compared with SQLite
+6	2	delete attempt to write a readonly database
+3	=	excused: a literal longer than the length limit, checked against s4ql's rule
+67	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+36	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+23	=	excused: a value of another type than its column, checked against s4ql's rule
+2	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+8	=	excused: evaluation error that SQLite's result of its operator justifies
+7	=	excused: subquery that found a second row, which s4ql fails
+5	1	reached: LIMIT by an argument ok
+6	2	reached: ORDER BY that gives rows in a write transaction after a change of rows
+35	11	reached: WHERE run by every path on a table with an index
+9	3	reached: arithmetic: evaluation error in a write transaction
+22	7	reached: arithmetic: table read back after an evaluation error in a write transaction
+96	32	reached: changed both ways
+29	9	reached: changed both ways in a read-only transaction
+8	2	reached: chosen every row, sorted
+10	3	reached: commit of a transaction whose update or delete changed rows
+11	3	reached: commit of a transaction with a create index or a drop index
+11	3	reached: commit of a transaction with an evaluation error
+3	1	reached: create index attempt to write a readonly database
+2	-	reached: create table if not exists attempt to write a readonly database in a read-only transaction
+5	1	reached: create table if not exists did its work in a write transaction
+7	2	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+13	4	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+1	-	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
+2	-	reached: delete with a subquery ok in a write transaction
+90	30	reached: exact write errors: an update or a delete judged by the rules of order
+2	-	reached: exact write errors: the first failure by the rules of order, due and given
+1	-	reached: groups: HAVING keeps all
+1	-	reached: groups: LIMIT cuts groups
+1	-	reached: groups: expression HAVING
+5	1	reached: groups: expression beside column
+1	-	reached: groups: expression partial order
+5	1	reached: groups: expression total order
+1	-	reached: groups: expression unordered
+11	3	reached: groups: key NULL test
+3	1	reached: groups: key lower
+1	-	reached: groups: no result
+3	1	reached: groups: one expression
+3	1	reached: groups: one result
+2	-	reached: groups: order by expression alias
+1	-	reached: groups: result alias
+3	1	reached: groups: several expressions
+1	-	reached: groups: several results
+1	-	reached: groups: sort backward
+1	-	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
+2	-	reached: names: GROUP BY a position
+1	-	reached: names: GROUP BY a position of an expression
+7	2	reached: names: GROUP BY an alias
+7	2	reached: names: HAVING a grouping term in another writing for one table
+9	3	reached: names: ORDER BY a grouping term in another writing for one table
+3	1	reached: names: ORDER BY a position
+6	2	reached: names: ORDER BY a position of an expression
+15	5	reached: names: the select list a grouping term in another writing for one table
+21	7	reached: path that delivers the order
+63	21	reached: path that sorts
+48	16	reached: read both ways
+15	5	reached: read both ways in a read-only transaction
+5	1	reached: roll back of a transaction whose update or delete changed rows
+5	1	reached: roll back of a transaction with a create index or a drop index
+5	1	reached: roll back of a transaction with an evaluation error
+233	77	reached: select read by the access that the model chooses
+1	-	reached: select with a subquery ok in a read-only transaction
+4	1	reached: select with a subquery ok in a write transaction
+1	-	reached: select with a value on the left ok, no row found in a write transaction
+1	-	reached: select without ORDER BY whose rows came in the order of the key of its access
+2	-	reached: select without ORDER BY whose rows came in the reverse of the order of the key of its access
+9	3	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+144	48	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+120	40	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+8	2	reached: several statements: a text in a read-only transaction
+15	5	reached: several statements: a text in a write transaction
+4	1	reached: several statements: commit of a read-only transaction in which a text failed
+2	-	reached: several statements: roll back of a read-only transaction in which a text failed
+7	2	reached: several statements: stopped after a statement ran, in a read-only transaction
+7	2	reached: several statements: stopped at a middle statement: SQLite's error
+1	-	reached: several statements: stopped at the first statement: SQLite's error
+6	2	reached: statement that succeeded in a write transaction after an evaluation error in it
+7	2	reached: subquery that gave ErrSubqueryRows
+9	3	reached: subquery whose value was NULL
+9	3	reached: subquery whose value was that of its one row
+2	-	reached: update with a subquery attempt to write a readonly database in a read-only transaction
+2	-	reached: update with a subquery ok in a write transaction
+1	-	reached: update with a value on the left a value of another type in a write transaction
+2	-	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
+54	18	reached: upsert do update on a conflict in a write transaction ok
+11	3	reached: upsert in a read-only transaction attempt to write a readonly database
+86	28	reached: upsert on a conflict ok
+95	31	reached: upsert without a conflict ok
+6	2	update attempt to write a readonly database
+9	3	update with a parameter attempt to write a readonly database

@@ -1,0 +1,78 @@
+# What insertorder of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+5746	1915	compared with SQLite
+140	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+1095	365	reached: ORDER BY ascending ok
+1095	365	reached: ORDER BY of 1 columns ok
+1095	365	reached: ORDER BY of a column of type INT ok
+1095	365	reached: ORDER BY run by every path
+1095	365	reached: ORDER BY without WHERE ok
+32	10	reached: SET with literal integer ok, rows changed
+21	7	reached: SET with literal real ok, rows changed
+189	63	reached: WHERE run by a sample of its paths
+485	161	reached: WHERE run by every path
+189	63	reached: WHERE run by every path on a table with an index
+19	6	reached: adding: overflows in another order than SQLite's
+14	4	reached: adding: refused
+116	38	reached: arithmetic with a column in SET of a update, ok
+104	34	reached: arithmetic: update that sets a column from itself that changed rows
+601	200	reached: changed both ways
+62	20	reached: chosen a get
+1095	365	reached: chosen every row, delivered forward
+423	141	reached: chosen the primary key with 0 pinned and a range
+35	11	reached: create index if not exists did its work
+15	5	reached: create index if not exists did nothing: an index of the name exists
+9	3	reached: create index of 1 columns ok
+26	8	reached: create index of 2 columns ok
+37	12	reached: create index of a column of type INT ok
+24	8	reached: create index of a column of type REAL ok
+16	5	reached: create index of a descending column ok
+35	11	reached: create index ok
+480	160	reached: create table if not exists did its work
+287	95	reached: create table if not exists did nothing: a table of the name exists
+120	40	reached: create table of 2 columns ok
+240	80	reached: create table of 3 columns ok
+240	80	reached: create table of mixed types ok
+240	80	reached: create table of which every column outside the key takes NULL ok
+240	80	reached: create table of which no column takes NULL ok
+480	160	reached: create table with the key at 0 ok
+480	160	reached: create table with two columns of a type ok
+300	100	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+596	198	reached: delete that changes every row of a table with rows
+45	15	reached: delete that changes no row of a table with rows
+255	85	reached: delete that changes some rows of a table
+123	41	reached: delete with WHERE ok, no row found
+300	100	reached: delete with WHERE ok, rows changed
+170	56	reached: delete without WHERE ok, no row found
+551	183	reached: delete without WHERE ok, rows changed
+116	38	reached: exact write errors: an update or a delete judged by the rules of order
+53	17	reached: insertorder: body of a compound: rows
+88	29	reached: insertorder: body with DISTINCT: rows
+53	17	reached: insertorder: body with GROUP BY: 1/1: integer overflow
+175	58	reached: insertorder: body with GROUP BY: rows
+10	3	reached: insertorder: body with a row_number: 1/1: integer overflow
+130	43	reached: insertorder: body with a row_number: rows
+259	86	reached: insertorder: read: ran
+836	278	reached: insertorder: read: rows
+2339	779	reached: path backward
+3351	1117	reached: path forward
+21	7	reached: path of an index of a descending column
+1011	337	reached: path of an index with 0 pinned
+3848	1282	reached: path of every row
+715	238	reached: path of the primary key with 0 pinned and a range
+116	38	reached: path of the primary key with 1 pinned
+994	331	reached: path that delivers the order
+2756	918	reached: path that sorts
+1859	619	reached: plan of the cache checked
+148	49	reached: replay of indexes into an empty cache
+108	36	reached: restart with indexes in the cache
+64	21	reached: rows: do nothing that writes some of its rows
+367	122	reached: rows: do nothing: ok
+1095	365	reached: select * of 3 columns ok
+1095	365	reached: select read by the access that the model chooses
+53	17	reached: update WHERE that reads a get of one key ok, rows changed
+9	3	reached: update that changes no row of a table with rows
+53	17	reached: update that changes some rows of a table
+9	3	reached: update with WHERE ok, no row found
+53	17	reached: update with WHERE ok, rows changed
+34	11	reached: upsert do nothing on a conflict ok
+326	108	reached: upsert do nothing without a conflict ok

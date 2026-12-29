@@ -1,0 +1,60 @@
+# What lowered-limit of TestDifferential_defaults of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+42	=	excused: a create table whose statement in the cache is longer than the length limit, checked against the length of that statement
+2	=	excused: a literal longer than the length limit, checked against s4ql's rule
+3	=	excused: evaluation error that SQLite's result of its operator justifies
+729	=	excused: insert that computes a default, checked against s4ql's rule
+64	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+14	4	reached: create table with a default expression of blob on a column that does not take NULL
+41	13	reached: create table with a default expression of blob on a column that takes NULL
+22	7	reached: create table with a default expression of integer on a column that does not take NULL
+40	13	reached: create table with a default expression of integer on a column that takes NULL
+25	8	reached: create table with a default expression of integer on the key
+18	6	reached: create table with a default expression of real on a column that does not take NULL
+30	10	reached: create table with a default expression of real on a column that takes NULL
+42	14	reached: create table with a default expression of real on the key
+18	6	reached: create table with a default expression of text on a column that does not take NULL
+46	15	reached: create table with a default expression of text on a column that takes NULL
+38	12	reached: create table with a default expression of text on the key
+18	6	reached: create table with a default expression that calls randomblob on a column that does not take NULL
+49	16	reached: create table with a default expression that calls randomblob on a column that takes NULL
+2	-	reached: create table with a default expression that calls randomblob on the key
+5	1	reached: create table with a default expression that calls strftime on a column that does not take NULL
+15	5	reached: create table with a default expression that calls strftime on a column that takes NULL
+17	5	reached: create table with a default expression that calls strftime on the key
+81	27	reached: default that is too long, where SQLite gives string or blob too big too
+118	39	reached: insert and RETURNING that computes a default expression: evaluation error
+79	26	reached: insert and RETURNING that computes a default expression: ok
+170	56	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
+140	46	reached: insert that computes a default expression after a replay into an empty cache: ok
+157	52	reached: insert that computes a default expression after a restart on the cache: evaluation error
+139	46	reached: insert that computes a default expression after a restart on the cache: ok
+36	12	reached: insert that computes a default expression of blob: evaluation error
+120	40	reached: insert that computes a default expression of blob: ok
+318	106	reached: insert that computes a default expression of integer: evaluation error
+93	31	reached: insert that computes a default expression of integer: ok
+286	95	reached: insert that computes a default expression of real: evaluation error
+174	58	reached: insert that computes a default expression of real: ok
+260	86	reached: insert that computes a default expression of text: ok
+83	27	reached: insert that computes a default expression that calls randomblob: evaluation error
+54	18	reached: insert that computes a default expression that calls randomblob: fails with UNIQUE constraint failed
+118	39	reached: insert that computes a default expression that calls randomblob: fails with string or blob too big
+290	96	reached: insert that computes a default expression that calls randomblob: ok
+78	26	reached: insert that computes a default expression that calls strftime: fails with NOT NULL constraint failed
+44	14	reached: insert that computes a default expression that calls strftime: fails with string or blob too big
+206	68	reached: insert that computes a default expression that calls strftime: ok
+135	45	reached: insert that computes a default expression: evaluation error
+251	83	reached: insert that computes a default expression: ok
+190	63	reached: insert whose default expression fails: division by zero
+362	120	reached: insert whose default expression fails: integer overflow
+30	10	reached: insert whose default expression fails: length of randomblob that is NULL or below 1
+66	22	reached: insert whose default expression fails: real result that is not finite
+76	25	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
+76	25	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
+70	23	reached: upsert with DO NOTHING that computes a default expression: evaluation error
+186	62	reached: upsert with DO NOTHING that computes a default expression: ok
+116	38	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
+151	50	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
+133	44	reached: upsert with DO UPDATE that computes a default expression: evaluation error
+427	142	reached: upsert with DO UPDATE that computes a default expression: ok
+6	2	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
+13	4	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok

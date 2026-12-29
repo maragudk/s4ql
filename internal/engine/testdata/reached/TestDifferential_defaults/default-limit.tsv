@@ -1,0 +1,55 @@
+# What default-limit of TestDifferential_defaults of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1	=	excused: evaluation error that SQLite's result of its operator justifies
+933	=	excused: insert that computes a default, checked against s4ql's rule
+43	=	excused: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
+13	4	reached: create table with a default expression of blob on a column that does not take NULL
+36	12	reached: create table with a default expression of blob on a column that takes NULL
+30	10	reached: create table with a default expression of integer on a column that does not take NULL
+60	20	reached: create table with a default expression of integer on a column that takes NULL
+42	14	reached: create table with a default expression of integer on the key
+33	11	reached: create table with a default expression of real on a column that does not take NULL
+47	15	reached: create table with a default expression of real on a column that takes NULL
+29	9	reached: create table with a default expression of real on the key
+31	10	reached: create table with a default expression of text on a column that does not take NULL
+58	19	reached: create table with a default expression of text on a column that takes NULL
+45	15	reached: create table with a default expression of text on the key
+16	5	reached: create table with a default expression that calls randomblob on a column that does not take NULL
+45	15	reached: create table with a default expression that calls randomblob on a column that takes NULL
+6	2	reached: create table with a default expression that calls randomblob on the key
+15	5	reached: create table with a default expression that calls strftime on a column that does not take NULL
+34	11	reached: create table with a default expression that calls strftime on a column that takes NULL
+25	8	reached: create table with a default expression that calls strftime on the key
+157	52	reached: insert and RETURNING that computes a default expression: evaluation error
+79	26	reached: insert and RETURNING that computes a default expression: ok
+218	72	reached: insert that computes a default expression after a replay into an empty cache: evaluation error
+140	46	reached: insert that computes a default expression after a replay into an empty cache: ok
+235	78	reached: insert that computes a default expression after a restart on the cache: evaluation error
+129	43	reached: insert that computes a default expression after a restart on the cache: ok
+44	14	reached: insert that computes a default expression of blob: evaluation error
+98	32	reached: insert that computes a default expression of blob: ok
+527	175	reached: insert that computes a default expression of integer: evaluation error
+96	32	reached: insert that computes a default expression of integer: ok
+353	117	reached: insert that computes a default expression of real: evaluation error
+91	30	reached: insert that computes a default expression of real: ok
+316	105	reached: insert that computes a default expression of text: ok
+147	49	reached: insert that computes a default expression that calls randomblob: evaluation error
+74	24	reached: insert that computes a default expression that calls randomblob: fails with UNIQUE constraint failed
+290	96	reached: insert that computes a default expression that calls randomblob: ok
+270	90	reached: insert that computes a default expression that calls strftime: fails with NOT NULL constraint failed
+288	96	reached: insert that computes a default expression that calls strftime: ok
+160	53	reached: insert that computes a default expression: evaluation error
+243	81	reached: insert that computes a default expression: ok
+241	80	reached: insert whose default expression fails: division by zero
+599	199	reached: insert whose default expression fails: integer overflow
+35	11	reached: insert whose default expression fails: length of randomblob that is NULL or below 1
+58	19	reached: insert whose default expression fails: real result that is not finite
+95	31	reached: upsert with DO NOTHING and RETURNING that computes a default expression: evaluation error
+61	20	reached: upsert with DO NOTHING and RETURNING that computes a default expression: ok
+98	32	reached: upsert with DO NOTHING that computes a default expression: evaluation error
+195	65	reached: upsert with DO NOTHING that computes a default expression: ok
+207	69	reached: upsert with DO UPDATE and RETURNING that computes a default expression: evaluation error
+129	43	reached: upsert with DO UPDATE and RETURNING that computes a default expression: ok
+216	72	reached: upsert with DO UPDATE that computes a default expression: evaluation error
+375	125	reached: upsert with DO UPDATE that computes a default expression: ok
+10	3	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: evaluation error
+15	5	reached: upsert with DO UPDATE that sets a column to excluded of a default expression on a row that exists: ok

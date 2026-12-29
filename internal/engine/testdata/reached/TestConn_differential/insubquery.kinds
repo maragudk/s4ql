@@ -1,0 +1,67 @@
+# What the profile insubquery must reach: see stmttest.Reached.
+
+# IN of a subquery, of the profile insubquery: a third of what it reaches.
+42	reached: in: IN in HAVING
+11	reached: in: IN in HAVING in an OR
+14	reached: in: IN in ON of a left join
+7	reached: in: IN in an OR of ON of a left join
+4	reached: in: IN in an OR of ON of an inner join
+11	reached: in: IN of a value that is NULL
+10	reached: in: IN of a value that is false
+3	reached: in: IN of a value that is true
+21	reached: in: NOT IN in HAVING
+7	reached: in: NOT IN in HAVING in an OR
+13	reached: in: NOT IN in ON of a left join
+10	reached: in: NOT IN in ON of an inner join
+3	reached: in: NOT IN in an OR of ON of a left join
+3	reached: in: NOT IN in an OR of ON of an inner join
+6	reached: in: NOT IN of a value that is NULL
+4	reached: in: NOT IN of a value that is false
+11	reached: in: NOT IN of a value that is true
+4	reached: in: NULL that NOT IN beside no value lets through
+9	reached: in: a subquery of a join of three tables
+48	reached: in: a subquery with DISTINCT
+123	reached: in: a subquery with GROUP BY
+24	reached: in: a subquery with ORDER BY alone
+114	reached: in: a subquery with an aggregate
+13	reached: in: follows a refusal: leave out an ORDER BY that decides nothing
+8	reached: in: follows a refusal: name the column of the table
+8	reached: in: follows a refusal: write one IN for each SELECT
+8	reached: in: follows a refusal: write one NOT IN for each SELECT
+12	reached: in: follows a refusal: write the value in the list
+12	reached: in: follows a refusal: write the values of VALUES in the list
+21	reached: in: delete with in
+6	reached: in: delete with in and RETURNING
+1	reached: in: delete with in and RETURNING that the rules refuse
+35	reached: in: delete with in that changes no row
+4	reached: in: delete with in that fails
+3	reached: in: delete with in that the rules refuse
+8	reached: in: error before any row: 1/1: sub-select returns 2 columns - expected 1
+2	reached: in: error before any row: 1/1: sub-select returns 5 columns - expected 1
+6	reached: in: error before any row: s4ql: integer overflow
+23	reached: in: in beside an error: 1/1: integer overflow
+52	reached: in: in in ON of a left join of a join of three tables
+27	reached: in: in in ON of an inner join of a join of three tables
+33	reached: in: in in WHERE of a join of three tables
+65	reached: in: in in a select of an inner join
+31	reached: in: in in sorted order
+13	reached: in: in under LIMIT 0
+4	reached: in: refused by the rules: join without a lookup
+3	reached: in: refused by the rules: left join without a lookup
+16	reached: in: refused: leave out an ORDER BY that decides nothing
+12	reached: in: refused: name the column of the table
+12	reached: in: refused: write one IN for each SELECT
+11	reached: in: refused: write one NOT IN for each SELECT
+15	reached: in: refused: write the value in the list
+17	reached: in: refused: write the values of VALUES in the list
+13	reached: in: row that NOT IN beside a NULL leaves out
+10	reached: in: row that NOT IN beside no value lets through
+49	reached: in: subquery of NULL alone
+23	reached: in: subquery that fails in an OR that no row reaches
+56	reached: in: update with in
+15	reached: in: update with in and RETURNING
+2	reached: in: update with in and RETURNING that the rules refuse
+47	reached: in: update with in that changes no row
+4	reached: in: update with in that computes a value
+8	reached: in: update with in that fails
+7	reached: in: update with in that the rules refuse

@@ -252,6 +252,20 @@ test: test-changes
 test-changes:
 	for test in .github/scripts/*_test.sh; do sh $$test || exit 1; done
 
+# recount writes the files of counts in testdata/reached again, from the generated tests of the engine and
+# of the driver check, after a change of what they generate: those of every profile, or with
+# PROFILES=json,windows those of these profiles alone, which are the only ones that then run. The test of
+# the defaults has no profiles, and is counted only without PROFILES. Which profiles a change of the
+# generator reaches is what TestNewSequence of internal/sql/stmt/stmttest fails with. It prints the
+# files that changed.
+PROFILES ?=
+.PHONY: recount
+recount:
+	@echo "recount: $(if $(PROFILES),the profiles $(PROFILES) alone; the files of the others stay,every profile)"
+	S4QL_TEST_SHARD= S4QL_RECOUNT=1 S4QL_PROFILES='$(PROFILES)' go test -count=1 -timeout 60m -run '^(TestDifferential|TestConn_differential|TestSimulation$(if $(PROFILES),,|TestDifferential_defaults))$$' ./internal/engine
+	cd $(CROSSCHECK) && S4QL_TEST_SHARD= S4QL_RECOUNT=1 S4QL_PROFILES='$(PROFILES)' go test -count=1 -timeout 60m -run '^TestGenerated$$' ./drivercheck
+	@git status --short -- internal/engine/testdata/reached $(CROSSCHECK)/drivercheck/testdata/reached
+
 # test-engine-race runs the i-th of n shards of the tests of ENGINE under the race detector, with
 # RACESHARD=i/n. Each shard runs its share of the subtests of TestSimulation_plantedBugs, which
 # internal/testshard gives out by index with S4QL_TEST_SHARD=i/n. The other tests run whole and

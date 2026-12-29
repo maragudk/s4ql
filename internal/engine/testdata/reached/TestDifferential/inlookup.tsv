@@ -1,0 +1,257 @@
+# What inlookup of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+8338	2779	compared with SQLite
+30	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+5	=	excused: evaluation error that SQLite's result of its operator justifies
+1	-	insert with a parameter UNIQUE constraint failed
+1	-	reached: SET of NULL for a column that does not take it ok, no row found
+3	1	reached: SET of the key UNIQUE constraint failed
+1	-	reached: SET of the key ok, rows changed
+8	2	reached: SET with literal integer ok, rows changed
+3	1	reached: SET with literal null ok, rows changed
+36	12	reached: WHERE run by a sample of its paths
+50	16	reached: WHERE run by every path
+35	11	reached: WHERE run by every path on a table with an index
+1	-	reached: argument int64
+1	-	reached: argument string
+19	6	reached: arithmetic with a column in SET of a update, UNIQUE constraint failed
+1	-	reached: arithmetic with a column in SET of a update, an evaluation error: s4ql: division by zero
+62	20	reached: arithmetic with a column in SET of a update, ok
+2	-	reached: arithmetic with a column in WHERE of a delete, an evaluation error: s4ql: division by zero
+2	-	reached: arithmetic with a column in WHERE of a update, ok
+25	8	reached: arithmetic without a column in WHERE of a delete, ok
+41	13	reached: arithmetic without a column in WHERE of a update, ok
+2	-	reached: arithmetic: expression compared with a plain value, ok
+5	1	reached: arithmetic: s4ql: division by zero in WHERE
+5	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+21	7	reached: arithmetic: update that computes its key from its row that changed rows
+8	2	reached: arithmetic: update that copies another column alone that changed rows
+53	17	reached: arithmetic: update that sets a column from itself that changed rows
+173	57	reached: changed both ways
+2	-	reached: chosen an index with 1 pinned
+11	3	reached: chosen every row
+1	-	reached: countdistinct: NULL that does not count
+18	6	reached: countdistinct: count(distinct x) over a table
+8	2	reached: countdistinct: count(distinct x) over a table: duplicate dropped
+3	1	reached: countdistinct: duplicate apart from its like
+343	114	reached: create index if not exists did its work
+178	59	reached: create index if not exists did nothing: an index of the name exists
+161	53	reached: create index of 1 columns ok
+182	60	reached: create index of 2 columns ok
+356	118	reached: create index of a column of type INT ok
+169	56	reached: create index of a column of type TEXT ok
+454	151	reached: create index of a column that takes NULL ok
+184	61	reached: create index of a descending column ok
+343	114	reached: create index ok
+71	23	reached: create index that holds the primary key ok
+360	120	reached: create table if not exists did its work
+195	65	reached: create table if not exists did nothing: a table of the name exists
+120	40	reached: create table of 3 columns ok
+360	120	reached: create table of mixed types ok
+120	40	reached: create table of which every column outside the key takes NULL ok
+240	80	reached: create table of which some columns outside the key take NULL ok
+98	32	reached: create table with the key at 0 ok
+102	34	reached: create table with the key at 1 ok
+88	29	reached: create table with the key at 2 ok
+360	120	reached: create table with two columns of a type ok
+19	6	reached: delete that changes no row of a table with rows
+9	3	reached: delete that changes some rows of a table
+2	-	reached: delete with RETURNING * ok
+7	2	reached: delete with RETURNING of names ok
+9	3	reached: delete with RETURNING read by the access that the model chooses
+1	-	reached: delete with RETURNING that gives NULL
+2	-	reached: delete with RETURNING that gives a column of INT
+2	-	reached: delete with RETURNING that gives a column of TEXT
+7	2	reached: delete with RETURNING that gives no row
+1	-	reached: delete with RETURNING that gives one row
+1	-	reached: delete with RETURNING that gives several rows
+9	3	reached: delete with RETURNING through Query ok
+2	-	reached: delete with RETURNING whose rows came in the order of the key
+19	6	reached: delete with WHERE ok, no row found
+9	3	reached: delete with WHERE ok, rows changed
+51	17	reached: distinct: DISTINCT over a table
+4	1	reached: distinct: DISTINCT over a table: duplicates dropped
+1	-	reached: distinct: DISTINCT that fails: s4ql: division by zero
+4	1	reached: distinct: LIMIT 0
+2	-	reached: distinct: delivered order
+1	-	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
+4	1	reached: distinct: duplicate next to its first row
+1	-	reached: distinct: duplicate with a NULL
+1	-	reached: distinct: duplicate with a NULL beside a value
+3	1	reached: distinct: rows that differ in the last column alone
+1	-	reached: distinct: sorted order
+1	-	reached: distinct: sorted order with LIMIT
+128	42	reached: exact write errors: an update or a delete judged by the rules of order
+5	1	reached: exact write errors: the first failure by the rules of order, due and given
+11	3	reached: inlookup: delete by one value of the primary key
+4	1	reached: inlookup: delete by several values of an index
+21	7	reached: inlookup: delete by several values of the primary key
+7	2	reached: inlookup: delete whose IN looks nothing up
+4	1	reached: inlookup: groups that a key gives
+4	1	reached: inlookup: groups that are sorted
+4	1	reached: inlookup: inner join in delivered order
+7	2	reached: inlookup: inner join in sorted order
+9	3	reached: inlookup: inner join that looks up by 1 of 2 columns of the key
+5	1	reached: inlookup: inner join that looks up by 1 of 2 columns of the key and a range
+3	1	reached: inlookup: inner join that looks up by 1 of 3 columns of the key
+5	1	reached: inlookup: inner join that looks up by 2 of 3 columns of the key
+3	1	reached: inlookup: inner join that looks up by 2 of 3 columns of the key and a range
+6	2	reached: inlookup: inner join that looks up by a key of one column
+18	6	reached: inlookup: inner join that looks up by every column of the key
+6	2	reached: inlookup: inner join with GROUP BY
+3	1	reached: inlookup: inner join with an aggregate
+28	9	reached: inlookup: inner join without a row
+4	1	reached: inlookup: inner join: several matches of one row by 1 of 2 columns of the key
+3	1	reached: inlookup: inner join: several matches of one row by 1 of 3 columns of the key
+6	2	reached: inlookup: join by many values of the primary key
+3	1	reached: inlookup: join by one value of an index
+9	3	reached: inlookup: join by one value of the primary key
+7	2	reached: inlookup: join by several values of an index
+55	18	reached: inlookup: join by several values of the primary key
+13	4	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key
+13	4	reached: inlookup: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+4	1	reached: inlookup: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+3	1	reached: inlookup: join of 3 tables that looks up by 2 of 3 columns of the key
+4	1	reached: inlookup: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+6	2	reached: inlookup: join of 3 tables that looks up by a key of one column
+19	6	reached: inlookup: join of 3 tables that looks up by every column of the key
+3	1	reached: inlookup: join of 3 tables with an aggregate
+5	1	reached: inlookup: join of 3 tables with rows
+18	6	reached: inlookup: join of 3 tables without a row
+5	1	reached: inlookup: join of 3 tables: earlier rows without a match
+28	9	reached: inlookup: join whose IN looks nothing up
+7	2	reached: inlookup: left join that looks up by 1 of 2 columns of the key
+4	1	reached: inlookup: left join that looks up by 1 of 2 columns of the key and a range
+3	1	reached: inlookup: left join that looks up by a key of one column
+12	4	reached: inlookup: left join that looks up by every column of the key
+5	1	reached: inlookup: left join with GROUP BY
+5	1	reached: inlookup: left join with an aggregate
+5	1	reached: inlookup: left join with rows
+5	1	reached: inlookup: left join without a row
+3	1	reached: inlookup: left join: several matches of one row by 1 of 2 columns of the key
+10	3	reached: inlookup: left row without a match
+157	52	reached: inlookup: list with NULL
+285	95	reached: inlookup: list with a value twice
+281	93	reached: inlookup: list with its values out of order
+353	117	reached: inlookup: list with literals and arguments
+105	35	reached: inlookup: order delivered
+66	22	reached: inlookup: order delivered, descending first
+18	6	reached: inlookup: order delivered, descending first, with LIMIT
+26	8	reached: inlookup: order delivered, with LIMIT
+51	17	reached: inlookup: order sorted
+18	6	reached: inlookup: order sorted, descending first
+11	3	reached: inlookup: order sorted, descending first, with LIMIT
+11	3	reached: inlookup: order sorted, with LIMIT
+15	5	reached: inlookup: scan of every row that gives the same error
+554	184	reached: inlookup: scan of every row that gives the same rows
+28	9	reached: inlookup: select by 1 of 2 columns of the key
+10	3	reached: inlookup: select by 1 of 3 columns of the key
+4	1	reached: inlookup: select by 2 of 3 columns of the key
+106	35	reached: inlookup: select by a key of one column
+3	1	reached: inlookup: select by a range of the first column of the key
+100	33	reached: inlookup: select by an index
+111	37	reached: inlookup: select by every row
+13	4	reached: inlookup: select by many values of the primary key
+7	2	reached: inlookup: select by no row
+23	7	reached: inlookup: select by one value of an index
+3	1	reached: inlookup: select by one value of an index that fails
+43	14	reached: inlookup: select by one value of the primary key
+74	24	reached: inlookup: select by several values of an index
+141	47	reached: inlookup: select by several values of the primary key
+3	1	reached: inlookup: select by several values of the primary key that fails
+68	22	reached: inlookup: select in delivered order
+46	15	reached: inlookup: select in delivered order backward
+13	4	reached: inlookup: select in delivered order backward with LIMIT
+12	4	reached: inlookup: select in delivered order with LIMIT
+31	10	reached: inlookup: select in sorted order
+3	1	reached: inlookup: select in sorted order with LIMIT
+13	4	reached: inlookup: select that fails: s4ql: division by zero
+7	2	reached: inlookup: select that is empty before it reads
+57	19	reached: inlookup: select whose IN looks nothing up
+11	3	reached: inlookup: select with GROUP BY
+24	8	reached: inlookup: select with an aggregate
+80	26	reached: inlookup: select with rows
+4	1	reached: inlookup: select with rows before its error
+74	24	reached: inlookup: select without a row
+3	1	reached: inlookup: update by many values of the primary key
+6	2	reached: inlookup: update by one value of the primary key
+18	6	reached: inlookup: update by several values of the primary key
+3	1	reached: inlookup: update by several values of the primary key that fails
+6	2	reached: inlookup: update of the column of IN by one value of an index
+6	2	reached: inlookup: update of the column of IN by one value of the primary key
+3	1	reached: inlookup: update of the column of IN by one value of the primary key that fails
+23	7	reached: inlookup: update of the column of IN by several values of an index
+10	3	reached: inlookup: update of the column of IN by several values of the primary key
+10	3	reached: inlookup: update of the column of IN by several values of the primary key that fails
+18	6	reached: inlookup: update of the column of IN whose IN looks nothing up
+13	4	reached: inlookup: update whose IN looks nothing up
+1	-	reached: insert into INT UNIQUE constraint failed
+3	1	reached: literal integer
+88	29	reached: path backward
+98	32	reached: path forward
+26	8	reached: path of an index of a descending column
+24	8	reached: path of an index that holds every column
+42	14	reached: path of an index with 0 pinned
+2	-	reached: path of an index with 0 pinned and a range
+4	1	reached: path of an index with 1 pinned
+63	21	reached: path of every row
+17	5	reached: path of the primary key with 1 pinned
+2	-	reached: path with a range on a descending column
+59	19	reached: plan of the cache checked
+129	43	reached: replay of indexes into an empty cache
+110	36	reached: restart with indexes in the cache
+1	-	reached: rows: RETURNING in the order of the text
+1	-	reached: rows: RETURNING in the reverse of the order of the text
+1	-	reached: rows: do nothing that writes some of its rows
+1	-	reached: rows: do nothing with parameters
+1	-	reached: rows: do nothing: ok
+8	2	reached: rows: do update that changes a row
+7	2	reached: rows: do update that writes some of its rows
+1	-	reached: rows: do update whose row meets an earlier one
+3	1	reached: rows: do update with RETURNING that changes a row
+5	1	reached: rows: do update with RETURNING that writes some of its rows
+5	1	reached: rows: do update with RETURNING with parameters
+5	1	reached: rows: do update with RETURNING: ok
+16	5	reached: rows: do update with parameters
+16	5	reached: rows: do update: ok
+3	1	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+7	2	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+2275	758	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+75	25	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+2	-	reached: several statements: one commit of a text outside a transaction
+1	-	reached: update WHERE that reads a scan of every row ok, rows changed
+10	3	reached: update that changes no row of a table with rows
+11	3	reached: update that changes some rows of a table
+1	-	reached: update with RETURNING * ok
+1	-	reached: update with RETURNING of a name twice ok
+3	1	reached: update with RETURNING of names ok
+6	2	reached: update with RETURNING read by the access that the model chooses
+1	-	reached: update with RETURNING that fails on a constraint where its WHERE finds two rows or more
+3	1	reached: update with RETURNING that gives a column of INT
+2	-	reached: update with RETURNING that gives no row
+2	-	reached: update with RETURNING that gives one row
+1	-	reached: update with RETURNING that gives several rows
+2	-	reached: update with RETURNING that sets a column of an index ok
+1	-	reached: update with RETURNING that sets the key UNIQUE constraint failed
+5	1	reached: update with RETURNING that sets the key ok
+1	-	reached: update with RETURNING through Query UNIQUE constraint failed
+5	1	reached: update with RETURNING through Query ok
+4	1	reached: update with RETURNING whose rows came in the order of the key
+6	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+1	-	reached: update with WHERE UNIQUE constraint failed
+10	3	reached: update with WHERE ok, no row found
+11	3	reached: update with WHERE ok, rows changed
+2	-	reached: update without WHERE UNIQUE constraint failed
+2967	989	reached: upsert do nothing on a conflict ok
+3512	1170	reached: upsert do nothing without a conflict ok
+1	-	reached: upsert do update on a conflict ok
+2	-	reached: upsert do update on a conflict whose WHERE is false
+4	1	reached: upsert do update with WHERE on a conflict ok
+1	-	reached: upsert do update with WHERE without a conflict ok
+3	1	reached: upsert do update without a conflict ok
+2	-	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+2	-	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+1	-	reached: upsert with RETURNING on a conflict ok
+5	1	reached: upsert with RETURNING that gives a row
+4	1	reached: upsert with RETURNING without a conflict ok
+1	-	reached: upsert with arithmetic in DO UPDATE ok
+4	1	reached: upsert with excluded.c in DO UPDATE ok

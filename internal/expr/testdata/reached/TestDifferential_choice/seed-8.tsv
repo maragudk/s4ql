@@ -1,0 +1,51 @@
+# What seed-8 of TestDifferential_choice of the evaluator reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+1233	411	AND: NULL
+23	7	AND: an operand that is not computed would fail
+618	206	AND: false
+60	20	AND: true
+1067	355	CASE of a value: ELSE
+131	43	CASE of a value: a later WHEN
+40	13	CASE of a value: an operand that is not computed would fail
+508	169	CASE of a value: no ELSE
+144	48	CASE of a value: the first WHEN
+2134	711	CASE of a value: with NULL
+855	285	CASE: ELSE
+892	297	CASE: a condition that is NULL
+219	73	CASE: a later WHEN
+34	11	CASE: an operand that is not computed would fail
+387	129	CASE: no ELSE
+282	94	CASE: the first WHEN
+326	108	case: blob
+55	18	case: division by zero
+11	3	case: element of IN longer than the record limit
+299	99	case: integer
+43	14	case: integer overflow
+983	327	case: null
+211	70	case: real
+21	7	case: real result that is not finite
+382	127	case: text
+11	3	case: text or blob longer than the length limit
+406	135	case: types refused
+395	131	coalesce: a later argument
+19	6	coalesce: an operand that is not computed would fail
+120	40	coalesce: every argument NULL
+839	279	coalesce: the first argument
+315	105	if: ELSE
+276	92	if: a condition that is NULL
+44	14	if: a later WHEN
+8	2	if: an operand that is not computed would fail
+172	57	if: no ELSE
+94	31	if: the first WHEN
+294	98	ifnull: a later argument
+4	1	ifnull: an operand that is not computed would fail
+231	77	ifnull: every argument NULL
+851	283	ifnull: the first argument
+337	112	iif: ELSE
+253	84	iif: a condition that is NULL
+29	9	iif: a later WHEN
+8	2	iif: an operand that is not computed would fail
+132	44	iif: no ELSE
+111	37	iif: the first WHEN
+125	41	nullif: equal
+396	132	nullif: not equal
+845	281	nullif: with NULL

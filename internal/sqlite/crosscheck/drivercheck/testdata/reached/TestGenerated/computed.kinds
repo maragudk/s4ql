@@ -1,0 +1,6 @@
+# What the profile computed must reach: see stmttest.Reached.
+
+# The values that a statement computes as it runs: a default that is an expression, which an
+# insert that leaves its column out computes, and randomblob in SET and in WHERE, each a third of
+# its total on 2026-12-08.
+1	reached: insert that computes a default expression: evaluation error of a default: real result that is not finite

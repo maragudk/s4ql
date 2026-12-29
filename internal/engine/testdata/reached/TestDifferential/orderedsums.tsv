@@ -1,0 +1,189 @@
+# What orderedsums of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+6677	2225	compared with SQLite
+85	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+16	5	reached: != on another column ok
+20	6	reached: < on the key ok
+27	9	reached: = on another column ok
+19	6	reached: = on the key ok
+22	7	reached: > on another column ok
+32	10	reached: IS NOT NULL on another column ok
+220	73	reached: ORDER BY ascending ok
+220	73	reached: ORDER BY of 1 columns ok
+220	73	reached: ORDER BY of a column of type INT ok
+220	73	reached: ORDER BY run by every path
+220	73	reached: ORDER BY without WHERE ok
+10	3	reached: SET with literal null ok, rows changed
+8	2	reached: SET with literal real -0.0 ok, rows changed
+83	27	reached: SET with literal real ok, rows changed
+154	51	reached: WHERE run by a sample of its paths
+183	61	reached: WHERE run by every path
+154	51	reached: WHERE run by every path on a table with an index
+3	1	reached: WHERE that gives every row of a table with rows
+4	1	reached: WHERE that gives no row of a table with rows
+167	55	reached: WHERE that gives some rows of a table
+19	6	reached: WHERE that reads a get of one key ok
+97	32	reached: WHERE that reads a scan of every row ok
+20	6	reached: WHERE that reads a scan to an upper bound ok
+80	26	reached: adding: fits in the order of the call, and overflows in another
+6	2	reached: adding: overflows in another order than SQLite's
+420	140	reached: adding: refused
+22	7	reached: aggregates: avg by full table scan
+4	1	reached: aggregates: avg by index equality
+4	1	reached: aggregates: avg by primary key get
+4	1	reached: aggregates: avg by primary key range
+9	3	reached: aggregates: avg integer
+29	9	reached: aggregates: avg real
+5	1	reached: aggregates: avg subquery in SELECT
+6	2	reached: aggregates: avg with NULL left out
+54	18	reached: aggregates: min(x) integer
+45	15	reached: aggregates: min/max winner first
+4	1	reached: aggregates: min/max winner last
+2	-	reached: aggregates: repeated aggregate
+38	12	reached: aggregates: subquery in SELECT
+75	25	reached: aggregates: sum by full table scan
+19	6	reached: aggregates: sum by index equality
+15	5	reached: aggregates: sum by primary key get
+15	5	reached: aggregates: sum by primary key range
+35	11	reached: aggregates: sum integer
+10	3	reached: aggregates: sum integer overflow
+116	38	reached: aggregates: sum real
+5	1	reached: aggregates: sum real bits differ in reverse
+22	7	reached: aggregates: sum subquery in SELECT
+22	7	reached: aggregates: sum with NULL left out
+85	28	reached: arithmetic with a column in SET of a update, ok
+74	24	reached: arithmetic: update that sets a column from itself that changed rows
+268	89	reached: changed both ways
+91	30	reached: chosen a get
+82	27	reached: chosen a get of a table of several indexes
+15	5	reached: chosen an index with 1 pinned
+12	4	reached: chosen an index with 1 pinned of a table of several indexes
+66	22	reached: chosen every row
+38	12	reached: chosen every row of a table of several indexes
+220	73	reached: chosen every row, delivered forward
+11	3	reached: chosen the primary key with 0 pinned and a range
+88	29	reached: comparison with literal integer ok
+16	5	reached: comparison with literal real ok
+110	36	reached: count(*): by full table scan
+27	9	reached: count(*): by index equality
+19	6	reached: count(*): by primary key get
+20	6	reached: count(*): by primary key range
+108	36	reached: count(*): ok with multiple count(*) columns
+176	58	reached: count(*): ok without alias
+11	3	reached: count(*): ok, all rows without WHERE
+43	14	reached: count(*): ok, some rows
+174	58	reached: create index if not exists did its work
+186	62	reached: create index if not exists did nothing: an index of the name exists
+104	34	reached: create index of 1 columns ok
+70	23	reached: create index of 2 columns ok
+190	63	reached: create index of a column of type INT ok
+54	18	reached: create index of a column of type REAL ok
+174	58	reached: create index of a column that takes NULL ok
+141	47	reached: create index of a descending column ok
+174	58	reached: create index ok
+41	13	reached: create index that holds the primary key ok
+360	120	reached: create table if not exists did its work
+375	125	reached: create table if not exists did nothing: a table of the name exists
+120	40	reached: create table of 2 columns ok
+360	120	reached: create table of mixed types ok
+120	40	reached: create table of which every column outside the key takes NULL ok
+240	80	reached: create table of which some columns outside the key take NULL ok
+360	120	reached: create table with the key at 0 ok
+240	80	reached: create table with two columns of a type ok
+36	12	reached: delete WHERE that reads a get of one key ok, rows changed
+169	56	reached: delete that changes every row of a table with rows
+12	4	reached: delete that changes no row of a table with rows
+57	19	reached: delete that changes some rows of a table
+12	4	reached: delete with WHERE ok, no row found
+57	19	reached: delete with WHERE ok, rows changed
+44	14	reached: delete without WHERE ok, no row found
+169	56	reached: delete without WHERE ok, rows changed
+85	28	reached: exact write errors: an update or a delete judged by the rules of order
+97	32	reached: groups: HAVING keeps all
+75	25	reached: groups: HAVING keeps none
+67	22	reached: groups: HAVING keeps some
+37	12	reached: groups: LIMIT cuts groups
+114	38	reached: groups: NULL key
+187	62	reached: groups: WHERE rejects an input
+9	3	reached: groups: aggregate and key order
+68	22	reached: groups: aggregate ascending
+104	34	reached: groups: aggregate descending
+172	57	reached: groups: aggregate order without LIMIT
+16	5	reached: groups: ascending index backward
+15	5	reached: groups: ascending index forward
+5	1	reached: groups: composite index backward
+5	1	reached: groups: composite index forward
+13	4	reached: groups: descending index backward
+11	3	reached: groups: descending index forward
+4	1	reached: groups: error after earlier rows
+2	-	reached: groups: error in first group
+164	54	reached: groups: key only
+76	25	reached: groups: no result
+168	56	reached: groups: one result
+139	46	reached: groups: order by aggregate
+33	11	reached: groups: order by aggregate alias
+1	-	reached: groups: point miss
+161	53	reached: groups: result alias
+157	52	reached: groups: several results
+47	15	reached: groups: shared NULL key
+5	1	reached: groups: sort backward
+1	-	reached: groups: sort forward
+34	11	reached: groups: sort inside a group
+2	-	reached: joins: inner join with GROUP BY
+9	3	reached: joins: inner join with an aggregate
+4	1	reached: joins: left join with GROUP BY
+4	1	reached: joins: left join with an aggregate
+4	1	reached: joins: left row without a match
+8	2	reached: listed: no row
+420	140	reached: listed: rows
+76	25	reached: orderedsums: HAVING: ran
+40	13	reached: orderedsums: HAVING: refused
+164	54	reached: orderedsums: HAVING: rows
+11	3	reached: orderedsums: ORDER BY: 1/1: integer overflow
+25	8	reached: orderedsums: ORDER BY: refused
+213	71	reached: orderedsums: ORDER BY: rows
+8	2	reached: orderedsums: all rows of a body: 1/1: integer overflow
+187	62	reached: orderedsums: all rows of a body: rows
+160	53	reached: orderedsums: all rows of a join: rows
+10	3	reached: orderedsums: all rows: 1/1: integer overflow
+176	58	reached: orderedsums: all rows: rows
+6	2	reached: orderedsums: beside a window function: 1/1: integer overflow
+213	71	reached: orderedsums: beside a window function: rows
+5	1	reached: orderedsums: groups of a body: 1/1: integer overflow
+85	28	reached: orderedsums: groups of a body: rows
+8	2	reached: orderedsums: groups of a join: 1/1: integer overflow
+88	29	reached: orderedsums: groups of a join: rows
+7	2	reached: orderedsums: groups: 1/1: integer overflow
+7	2	reached: orderedsums: groups: refused
+211	70	reached: orderedsums: groups: rows
+8	2	reached: orderedsums: subquery: 1/1: integer overflow
+13	4	reached: orderedsums: subquery: refused
+185	61	reached: orderedsums: subquery: rows
+570	190	reached: path backward
+764	254	reached: path forward
+144	48	reached: path of an index of a descending column
+239	79	reached: path of an index with 0 pinned
+903	301	reached: path of every row
+192	64	reached: path of the primary key with 1 pinned
+220	73	reached: path that delivers the order
+440	146	reached: path that sorts
+417	139	reached: plan of the cache checked
+132	44	reached: replay of indexes into an empty cache
+128	42	reached: restart with indexes in the cache
+220	73	reached: select * of 2 columns ok
+1	-	reached: select * with NULL ok
+38	12	reached: select of names ok
+668	222	reached: select read by the access that the model chooses
+3	1	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+1875	625	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+46	15	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+18	6	reached: several statements: one commit of a text outside a transaction
+101	33	reached: update WHERE that reads a get of one key ok, rows changed
+13	4	reached: update that changes no row of a table with rows
+101	33	reached: update that changes some rows of a table
+13	4	reached: update with WHERE ok, no row found
+101	33	reached: update with WHERE ok, rows changed
+1851	617	reached: upsert do nothing on a conflict ok
+1824	608	reached: upsert do nothing without a conflict ok
+72	24	reached: upsert do update on a conflict ok
+8	2	reached: upsert do update without a conflict ok
+72	24	reached: upsert with excluded.c in DO UPDATE ok
