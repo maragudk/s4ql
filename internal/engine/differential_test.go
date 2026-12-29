@@ -8303,7 +8303,7 @@ func fuzzWhere(f *testing.F, newInstance func(t testing.TB) *instance) {
 func whereOf(table, typ string, data []byte) stmttest.Call {
 	r := &fuzzBytes{data: data}
 	where, args := r.conditions(typ, []string{"k", "v", "x"}, 8, nil)
-	return stmttest.Call{Src: "select * from " + table + " where " + where, Args: args, Query: true, Supported: true}
+	return stmttest.Call{Src: "select * from " + table + " where " + where + " order by k", Args: args, Query: true, Supported: true}
 }
 
 // fuzzBytes are the bytes of the input of a fuzz target, which its methods take from the front, and
@@ -8692,7 +8692,7 @@ type indexesIndex struct {
 //
 // Each statement after them takes a byte, whose lowest three bits choose its kind and whose others,
 // a, what it is of: for 0, a select of * with a WHERE of a%3+1 conditions, as
-// [fuzzBytes.typedConditions] gives them on the columns of the table; for 1 and 7, a select of *
+// [fuzzBytes.typedConditions] gives them on the columns of the table, in the order of the primary key; for 1 and 7, a select of *
 // that pins and bounds the key of the index a modulo the indexes that the table has, or of the
 // primary key if it has none, as [fuzzBytes.pins] says; for 2, an insert of a value of each column,
 // as [fuzzBytes.term] gives it; for 3, an update of the column a modulo the columns to a term, with a
@@ -8775,6 +8775,8 @@ func indexesCalls(data []byte) []stmttest.Call {
 	for _, ix := range after {
 		calls = append(calls, create(ix))
 	}
+	// by gives the order of a select by the primary key, which bit 4 of a turns.
+	by := func(a int) string { return " order by " + names[key] + map[bool]string{true: " desc"}[a&16 != 0] }
 	next := 3
 	for s := 0; s < 16 && len(r.data) > 0; s++ {
 		b := r.next()
@@ -8784,7 +8786,7 @@ func indexesCalls(data []byte) []stmttest.Call {
 		case 0:
 			var where string
 			where, c.Args = r.typedConditions(names, types, a%3+1, nil)
-			c.Src, c.Query = "select * from "+table+" where "+where, true
+			c.Src, c.Query = "select * from "+table+" where "+where+by(a), true
 		case 1, 7:
 			ix := indexesIndex{columns: []int{key}, descending: []bool{false}}
 			if len(live) > 0 {
@@ -8792,7 +8794,7 @@ func indexesCalls(data []byte) []stmttest.Call {
 			}
 			var where string
 			where, c.Args = r.pins(ix, key, names, types)
-			c.Src, c.Query = "select * from "+table+" where "+where, true
+			c.Src, c.Query = "select * from "+table+" where "+where+by(a), true
 		case 2:
 			terms := make([]string, n)
 			for j := range n {
@@ -9072,7 +9074,11 @@ func TestFuzzIndexes_seeds(t *testing.T) {
 			"path of an index with 1 pinned and a range of a WHERE with a value on the left",
 			"value on the left of < finds rows", "delete with a value on the left ok, rows changed",
 		} {
-			is.True(t, y["reached: "+kind] > 0, kind)
+			// The choice of a select says how it orders its rows too.
+			is.True(t, slices.ContainsFunc(slices.Collect(maps.Keys(y)), func(got string) bool {
+				rest, ok := strings.CutPrefix(got, "reached: "+kind)
+				return ok && (rest == "" || rest == ", sorted" || strings.HasPrefix(rest, ", delivered "))
+			}), kind)
 		}
 		is.Equal(t, 0, y["reached: WHERE run by a sample of its paths"])
 	})

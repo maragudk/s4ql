@@ -571,12 +571,12 @@ func FuzzCreateIndex_core(f *testing.F) {
 
 		created := p.run(create).err == ""
 
-		p.run("select * from t where " + names[0] + " = 2")
+		p.run("select * from t where " + names[0] + " = 2 order by k")
 		p.i.restart(false, engine.Options{})
 		p.same("a restart on the same cache")
 		p.i.restart(true, engine.Options{})
 		p.same("a replay of the log into an empty cache")
-		p.run("select k from t where " + names[0] + " >= 2")
+		p.run("select k from t where " + names[0] + " >= 2 order by k")
 		is.Equal(t, created, p.run("drop index "+name).err == "", create)
 	})
 }
