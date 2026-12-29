@@ -525,7 +525,7 @@ func (w *WindowModel) outcome(backward bool) (windowOutcome, error) {
 		slices.SortFunc(rows, func(a, b *windowRow) int {
 			for i := range e.Operands {
 				if c := compareDistinct(a.terms[n][i], b.terms[n][i]); c != 0 {
-					if i >= e.Window.Partitions && e.Window.Descending[i-e.Window.Partitions] {
+					if i >= e.Window.Partitions && e.Descending[i-e.Window.Partitions] {
 						return -c
 					}
 					return c
@@ -937,7 +937,7 @@ func (w *WindowModel) kinds(o windowOutcome, count func(string)) {
 		when(tied, "window whose first term ties")
 		when(nullKey && len(rows) > 1, "NULL in the ORDER BY of a window")
 		when(away, "window in another order than that of the scan")
-		when(slices.Contains(e.Window.Descending, true) && len(rows) > 1, "window with a descending term")
+		when(slices.Contains(e.Descending, true) && len(rows) > 1, "window with a descending term")
 		when(slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return o.Kind != stmt.ExprColumn }), "window by an expression")
 	}
 }

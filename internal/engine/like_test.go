@@ -214,7 +214,7 @@ func TestEngine_like(t *testing.T) {
 
 	t.Run("should test the groups of HAVING", func(t *testing.T) {
 		d := newDuo(t, 0, likeSetUp...)
-		for _, having := range []string{"max(s) like '%c'", "max(s) not like '%c'", "min(s) like max(p)", "count(*) like '3'", "count(*) > 2 and min(s) like '%'", "min(s) like 'a%' or n = 2", "n like '1' or n not like '%'", "'a' like 'A'", "'a' like 'b'", "sum(a) like '1%' or avg(r) like '%.%'"} {
+		for _, having := range []string{"max(s) like '%c'", "max(s) not like '%c'", "min(s) like max(p)", "count(*) like '3'", "count(*) > 2 and min(s) like '%'", "min(s) like 'a%' or n = 2", "n like '1' or n not like '%'", "'a' like 'A'", "'a' like 'b'", "sum(a) like '1%' or avg(r order by k) like '%.%'"} {
 			d.ordered("select n, count(*) from t where k <> 5 group by n having " + having + " order by n")
 		}
 	})

@@ -1320,42 +1320,19 @@ func Differences() []Difference {
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
 		},
 		{
-			ID: "joined-total", Class: ErrorForAnswer,
-			When:   "the integers of a sum over a body with a join of a UNION ALL overflow in some order, and not in the one that SQLite reads",
-			Record: "todo/union.md", Words: "fails where any order of its rows overflows",
-			Excuses: []string{
-				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
-			},
-			Driver: []string{
-				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
-			},
+			ID: "sum-any-order", Class: ErrorForAnswer,
+			When:   "the integers of a sum, an avg, or a total overflow in some order of the rows that its call leaves open, and not in the one that SQLite reads",
+			Record: "todo/aggregates.md", Words: "fails where any order of the rows overflows",
 			Holds: func(o Observed) bool { return o.Ours.Err == GivenOverflow && o.Theirs.Err == "" },
 			Shown: Shown{
-				Setup:  []string{"create table p (k int primary key) strict, without rowid", "insert into p values (1), (2)"},
-				Src:    "select sum(v) from (select x.v from p join (select 1 as a, 5000000000000000000 as v union all select 1, -5000000000000000000 union all select 2, 5000000000000000000) as x on x.a = p.k union all select -1)",
+				Setup:  []string{"create table g (k int primary key, h int) strict, without rowid", "insert into g values (1, 9223372036854775807), (2, -1), (3, 1)"},
+				Src:    "select sum(h) from g",
 				Ours:   "1/1: integer overflow",
-				Theirs: "[4999999999999999999]",
-				Near:   "select sum(v / 4) from (select x.v from p join (select 1 as a, 5000000000000000000 as v union all select 1, -5000000000000000000 union all select 2, 5000000000000000000) as x on x.a = p.k union all select -1)",
+				Theirs: "[9223372036854775807]",
+				Near:   "select sum(h order by k) from g",
 			},
 			Planted: "sumsOneOrder",
-		},
-		{
-			ID: "running-total", Class: AnswerForError,
-			When:   "the running total of a sum overflows in SQLite's order of the rows and not in s4ql's, or the other way round",
-			Record: "todo/aggregates.md", Words: "An aggregate reads forward",
-			Excuses: []string{
-				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
-				"rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails",
-			},
-			Holds: func(o Observed) bool { return (o.Ours.Err == GivenOverflow) != (o.Theirs.Err == GivenOverflow) },
-			Shown: Shown{
-				Setup:  []string{"create table g (k int primary key, h int) strict, without rowid", "create index gh on g (h desc)", "insert into g values (1, 1), (2, -1), (3, 9223372036854775807)"},
-				Src:    "select sum(h) from g",
-				Ours:   "[9223372036854775807]",
-				Theirs: "1/1: integer overflow",
-				Near:   "select max(h) from g",
-			},
-			Decided: "Markus, 2026-12-18: an aggregate reads forward",
+			Decided: "the lead, 2026-12-28",
 		},
 		{
 			ID: "unique-by-access", Class: AnswerForError,
@@ -1408,25 +1385,6 @@ func Differences() []Difference {
 				Near:   "select max(x) from z",
 			},
 			Decided: "Markus, 2026-12-18: an aggregate reads forward",
-		},
-		{
-			ID: "sum-of-reals", Class: OtherRows,
-			When:   "a sum or an avg adds reals, whose last bits follow the order of the rows",
-			Record: "todo/aggregates.md", Words: "the last bits of a `sum` or `avg` of reals",
-			Excuses: []string{
-				"a sum that SQLite gives on another path",
-			},
-			Holds: func(o Observed) bool {
-				return o.Ours.Err == "" && o.Theirs.Err == "" && !sameRows(o.Ours.Rows, o.Theirs.Rows)
-			},
-			Shown: Shown{
-				Setup:  []string{"create table f (k int primary key, x real) strict, without rowid", "create index fx on f (x desc)", "insert into f values (1, 0.1), (2, 1e100), (3, 0.3), (4, -1e100), (5, 1e16), (6, 0.7), (7, 1e84), (8, -1e84)"},
-				Src:    "select sum(x) from f",
-				Ours:   "[real 1.0000000000000002e+16]",
-				Theirs: "[real 0]",
-				Near:   "select max(x) from f",
-			},
-			Decided: "Markus, 2026-12-25: nothing is refused, the checks compare the bits, and the last bits may differ on data made to cancel",
 		},
 		{
 			ID: "clock", Class: OtherRows,

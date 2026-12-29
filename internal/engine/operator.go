@@ -249,6 +249,9 @@ type aggInput struct {
 	bound *expr.Bound
 	// random is whether the argument calls randomblob, which only the planted bug bodyRandomOnce reads.
 	random bool
+	// typ is the type of the argument of a sum, an avg, or a total, and order the ORDER BY in its call.
+	typ   expr.Type
+	order callOrder
 }
 
 // eval computes the argument of a 1-argument aggregate on row.
@@ -343,10 +346,10 @@ type aggregate struct {
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	// shownLast makes that the last row of each group.
 	firstRow, shownLast bool
-	// anyOrder makes a sum of integers fail where some order of its rows overflows, as [level.oneOrder] says.
-	anyOrder bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
+	// sorted holds the values that its sums add in the order of their calls, or is nil without one.
+	sorted *orderedSums
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
 }
@@ -438,19 +441,16 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			return
 		}
 		defer func() { _ = a.seen.close(ctx) }()
+		defer func() { _ = a.sorted.reset(ctx) }()
 		counts := make([]int64, len(a.terms))
 		var sums []sum
 		for _, term := range a.terms {
-			if term.agg == stmt.AggSum || term.agg == stmt.AggAvg {
+			if term.agg.Adds() {
 				sums = make([]sum, len(a.terms))
 				break
 			}
 		}
 		bests := make([]*s4qlpb.Value, len(a.terms))
-		var reversed [][]*s4qlpb.Value
-		if a.bugs.sumReverse {
-			reversed = make([][]*s4qlpb.Value, len(a.terms))
-		}
 		var prevBests []*s4qlpb.Value
 		if a.bugs.maxDropLast {
 			prevBests = make([]*s4qlpb.Value, len(a.terms))
@@ -490,13 +490,12 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
 				case stmt.AggCountDistinct:
 					out[i] = s4qlpb.Value_builder{Integer: new(a.seen.count(i, counts[i]))}.Build()
-				case stmt.AggSum, stmt.AggAvg:
+				case stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
+					if err := a.sorted.finish(ctx, i, &sums[i]); err != nil {
+						yield(nil, err)
+						return false
+					}
 					if term.agg == stmt.AggSum {
-						if a.bugs.sumReverse {
-							for _, v := range slices.Backward(reversed[i]) {
-								sums[i].add(v)
-							}
-						}
 						if a.bugs.sumFinalOverflow {
 							// The planted bug: ignore intermediate overflows that cancel.
 							sums[i].overflow = counts[i] != 0
@@ -506,7 +505,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 							sums[i].count = 1
 							sums[i].approx = a.src.columns()[term.col].DeclType == "REAL"
 						}
-					} else if a.bugs.avgCountsNull && sums[i].count > 0 {
+					} else if term.agg == stmt.AggAvg && a.bugs.avgCountsNull && sums[i].count > 0 {
 						// The planted bug: divide by all passing rows.
 						sums[i].count = seenRows
 					}
@@ -557,7 +556,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				return false
 			}
 			// The values go before the row, which can take room of the same budget.
-			if err := a.seen.reset(ctx); err != nil {
+			if err := first(a.seen.reset(ctx), a.sorted.reset(ctx)); err != nil {
 				yield(nil, err)
 				return false
 			}
@@ -587,7 +586,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					if !finish() {
 						return
 					}
-					if err := a.seen.reset(ctx); err != nil {
+					if err := first(a.seen.reset(ctx), a.sorted.reset(ctx)); err != nil {
 						yield(nil, err)
 						return
 					}
@@ -595,7 +594,6 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					clear(sums)
 					clear(bests)
 					clear(prevBests)
-					clear(reversed)
 					firstOut = nil
 					seenRows = 0
 					key = nil
@@ -666,7 +664,13 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				switch term.agg {
 				case stmt.AggCountStar:
 					counts[i]++
-				case stmt.AggCount, stmt.AggSum, stmt.AggAvg:
+				case stmt.AggCount, stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
+					// SQLite computes the terms of the ORDER BY in the call before the argument.
+					key, err := term.order.key(evalRow)
+					if err != nil {
+						yield(nil, err)
+						return
+					}
 					v, err := term.eval(evalRow)
 					if err != nil {
 						yield(nil, err)
@@ -677,15 +681,24 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 						if !v.HasNull() || a.bugs.countArgCountsNull {
 							counts[i]++
 						}
-					case term.agg == stmt.AggSum && a.bugs.sumReverse:
-						// The planted bug: keep the inputs to add them last to first.
-						reversed[i] = append(reversed[i], cloneValue(v))
 					case term.agg == stmt.AggSum && (a.bugs.sumWrap || a.bugs.sumFinalOverflow) && v.HasInteger():
 						sums[i].addWrapping(v.GetInteger(), &counts[i])
-					case term.agg == stmt.AggSum && a.anyOrder:
-						sums[i].addInAnyOrder(v)
 					default:
-						sums[i].add(v)
+						held := false
+						if len(key) > 0 {
+							if held, err = a.sorted.add(ctx, i, term, key, v); err != nil {
+								yield(nil, err)
+								return
+							}
+						}
+						switch {
+						case held:
+						case term.order.settled || a.bugs.sumsOneOrder:
+							// The planted bug sumsOneOrder has the order in which the rows come decide on an overflow.
+							sums[i].add(v)
+						default:
+							sums[i].addInAnyOrder(v)
+						}
 					}
 				case stmt.AggCountDistinct:
 					v, err := term.eval(evalRow)
@@ -777,7 +790,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					switch term.agg {
 					case stmt.AggCountStar, stmt.AggCount, stmt.AggCountDistinct:
 						firstOut[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
-					case stmt.AggSum, stmt.AggAvg:
+					case stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
 						firstOut[i], err = sums[i].result(term, &a.bugs)
 						if err != nil {
 							yield(nil, err)
@@ -3038,6 +3051,9 @@ func (b build) ordered(ctx context.Context, s *scan, f *Filter, o *Order, l *Lim
 		}
 	}
 	if err := b.totalSubqueries(ctx); err != nil {
+		return nil, err
+	}
+	if err := b.orderSums(ctx, s, b.list, b.agg, false); err != nil {
 		return nil, err
 	}
 	if d != nil {

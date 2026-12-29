@@ -500,7 +500,7 @@ func (m *JoinModel) holds() error {
 	if !m.ranks && m.one && m.grouped() && m.limit >= 0 && slices.ContainsFunc(m.q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == 0 }) &&
 		slices.ContainsFunc(m.q.Results, func(r stmt.ResultColumn) bool {
 			e := r.Value.Expression
-			return computed(e) && (e.Kind != stmt.ExprAggregate || e.Aggregate == stmt.AggSum || computed(e.Operands[0]))
+			return computed(e) && (e.Kind != stmt.ExprAggregate || e.Aggregate.Adds() || computed(e.Operands[0]))
 		}) {
 		// The engine computes the results of a group only where it is among the first of those so far.
 		failed = errors.Join(failed, errors.New("LIMIT on groups that an aggregate orders, with a result that can fail"))
@@ -516,7 +516,7 @@ func holdsSubquery(sub stmt.Select) error {
 	}
 	for _, r := range sub.Results {
 		e := r.Value.Expression
-		if e.Kind == stmt.ExprAggregate && e.Aggregate != stmt.AggSum && (len(e.Operands) == 0 || e.Operands[0].Kind == stmt.ExprColumn) {
+		if e.Kind == stmt.ExprAggregate && !e.Aggregate.Adds() && (len(e.Operands) == 0 || e.Operands[0].Kind == stmt.ExprColumn) {
 			continue
 		}
 		if e.Present() {
@@ -1224,7 +1224,7 @@ func (m *JoinModel) formed(q *stmt.Select, having []string) []string {
 	var calls []string
 	var walk func(e stmt.Expression)
 	walk = func(e stmt.Expression) {
-		if e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg {
+		if e.Aggregate.Adds() {
 			calls = append(calls, "typeof("+m.expression(e)+")")
 			return
 		}
@@ -1298,12 +1298,9 @@ func (m *JoinModel) expression(e stmt.Expression) string {
 		}
 		return m.column(side, position)
 	case stmt.ExprAggregate:
-		if e.Aggregate == stmt.AggCountStar {
-			return "count(*)"
-		}
-		arg := m.expression(e.Operands[0])
-		call := e.Aggregate.Call(arg)
-		if m.sums && (e.Aggregate == stmt.AggSum || e.Aggregate == stmt.AggAvg) {
+		call := aggregateText(e, m.expression)
+		if m.sums && e.Aggregate.Adds() {
+			arg := m.expression(e.Operands[0])
 			// SQLite gives an infinity, or NULL for the difference of two.
 			return fmt.Sprintf("(case when count(%[1]v) > 0 and (%[2]v is null or %[2]v in (9e999, -9e999)) then %[3]v else %[2]v end)", arg, call,
 				fmt.Sprintf("json_extract('{}', '%v in %v (at offset %v)')", JoinNotFinite, e.Aggregate, e.Span.Start))

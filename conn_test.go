@@ -5809,7 +5809,7 @@ func TestSelectList(t *testing.T) {
 			{"select n + 1 as m from items where m > 1", "alias in WHERE (at offset 35)"},
 			{"select n + 1 m from items", "alias without AS (at offset 13)"},
 			{"select n + 1 as 'm' from items", "single-quoted name (at offset 16)"},
-			{"select total(n) from items", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
+			{"select string_agg(n, ',') from items", "aggregate other than count, min, max, sum, avg, or total (at offset 7)"},
 			{"select distinct n from items order by k", "ORDER BY outside the list of SELECT DISTINCT (at offset 38)"},
 			{"delete from items returning (select k from items)", "subquery in RETURNING (at offset 28)"},
 		} {
@@ -6661,9 +6661,10 @@ func TestCountStar(t *testing.T) {
 			{"select sum(distinct id) from users", "DISTINCT in sum or avg (at offset 11)"},
 			{"select count(*) filter (where id > 0) from users", "FILTER clause (at offset 16)"},
 			{"select count(*) over (partition by grp) from users", "aggregate over a window (at offset 7)"},
-			{"select total(id) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
-			{"select group_concat(name) from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
-			{"select string_agg(name, ',') from users", "aggregate other than count, min, max, sum, or avg (at offset 7)"},
+			{"select sum(id / 2.0) from users", "sum of a REAL without ORDER BY in the call (at offset 7)"},
+			{"select grp, avg(id / 2.0 order by grp) from users group by grp", "avg of a REAL under an ORDER BY in the call that can tie (at offset 12)"},
+			{"select group_concat(name) from users", "aggregate other than count, min, max, sum, avg, or total (at offset 7)"},
+			{"select string_agg(name, ',') from users", "aggregate other than count, min, max, sum, avg, or total (at offset 7)"},
 			{"select min(randomblob(4)), min(randomblob(4)) from users", "duplicate aggregate with randomblob (at offset 27)"},
 			{"select id from users where exists (select count(*) from empty)", "aggregate in a subquery (at offset 42)"},
 			{"select count(*)", "aggregate without FROM (at offset 15)"},
@@ -6886,6 +6887,12 @@ func TestSumAvg(t *testing.T) {
 	for _, v := range []any{"1", []byte{1}} {
 		err := p.QueryRowContext(t.Context(), v, v).Scan(new(any), new(any))
 		is.Error(t, s4ql.ErrNotSupported, err)
+	}
+	for _, order := range []string{"i", "k", "k desc"} {
+		var sum, total float64
+		is.NotError(t, db.QueryRowContext(t.Context(), "select sum(case i when 1 then 3.0 when 2 then 1e100 else -1e100 end order by "+order+"), total(i) from t").Scan(&sum, &total))
+		is.Equal(t, 3.0, sum, order)
+		is.Equal(t, 3.0, total)
 	}
 	tx, err := db.BeginTx(t.Context(), nil)
 	is.NotError(t, err)

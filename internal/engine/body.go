@@ -376,7 +376,7 @@ func (l *level) signed(e stmt.Expression) bool {
 		switch e.Aggregate {
 		case stmt.AggMin, stmt.AggMax:
 			return l.signed(e.Operands[0])
-		case stmt.AggSum:
+		case stmt.AggSum, stmt.AggTotal:
 			// It starts at 0.0.
 			return false
 		}
@@ -485,9 +485,7 @@ type level struct {
 	// last columns that only sort its rows.
 	last   bool
 	hidden int
-	// anyOrder is whether a sum of integers of the level fails where some order of its rows overflows.
-	anyOrder bool
-	bugs     bugs
+	bugs   bugs
 	// stands is the min or max of the text that decides on the row that stands for a group once SQLite has written
 	// the bodies into the level, or the zero Expression if it is the one that the plan of the level has.
 	stands stmt.Expression
@@ -992,7 +990,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select, q.Items = len(s.Joins), subqueriesOf(s.Subqueries), s, inner.query.Items
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden, sorted: l.sorted, anyOrder: l.anyOrder, groups: cmp.Or(l.groups, inner.groups)}
+	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden, sorted: l.sorted, groups: cmp.Or(l.groups, inner.groups)}
 }
 
 // extremum is the number, from 1, of the term of a that decides on the row that stands for a group of the level, or 0.

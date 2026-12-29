@@ -29,7 +29,8 @@ func TestExpression_Window(t *testing.T) {
 		is.Equal(t, stmt.ExprWindow, number.Kind)
 		is.Equal(t, stmt.WindowRowNumber, number.Window.Function)
 		is.Equal(t, 2, number.Window.Partitions)
-		is.EqualSlice(t, []bool{true, false, false}, number.Window.Descending)
+		is.EqualSlice(t, []bool{true, false, false}, number.Descending)
+		is.Equal(t, 0, len(number.CallOrder()))
 		is.Equal(t, 5, len(number.Operands))
 		is.Equal(t, 2, len(number.PartitionBy()))
 		is.Equal(t, 3, len(number.OrderBy()))
@@ -129,7 +130,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select count(*) over (rows unbounded preceding) from t", other, 7},
 		{"select count(a) over (partition by b order by k) from t", other, 7},
 		{"select group_concat(a) over (partition by b) from t", other, 7},
-		{"select total(a) over () from t", other, 7},
+		{"select total(a) over () from t", aggregate, 7},
 		{"select json_group_array(a) over () from t", other, 7},
 		{"select jsonb_group_object(b, a) over (order by k) from t", other, 7},
 		{"select sum(a) over () from t", aggregate, 7},
@@ -270,7 +271,7 @@ func TestExpression_Window_refusals(t *testing.T) {
 		{"select a, sum(count(*)) over () from t group by a order by a limit 1", "aggregate over a window with GROUP BY", 10},
 		{"select a, row_number() over (order by a) from t group by a order by a limit 1", "row_number with GROUP BY", 10},
 		{"select row_number() over (order by hex(randomblob(4)), k) from t order by k limit 1", "randomblob in a window", 35},
-		{"select total(a) filter (where a > 1) over () from t", other, 7},
+		{"select total(a) filter (where a > 1) over () from t", "FILTER beside OVER", 7},
 		{"select distinct count(*) over () from t limit 1", "DISTINCT with a window function", 7},
 		{"select distinct count(*) over () from t", "DISTINCT with a window function", 7},
 		{"select count(*) over (), max(a) from t", beside, 25},

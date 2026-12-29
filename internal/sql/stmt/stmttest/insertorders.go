@@ -95,6 +95,9 @@ func (s *insertOrderSequence) next(r Rand) Call {
 	return Call{Src: d.settled(), Query: true}
 }
 
+// order draws the ORDER BY in the call of a sum of z over a body with z, v, and g.
+func (d *orderDraw) order() string { return callOrder(d.pick, "z", "", "v", "g") }
+
 // insert of the rows of a select into the table d, or into w, which has a second unique column, with ON CONFLICT.
 func (d *orderDraw) insert(table string) string {
 	third := map[string]string{"d": "z", "w": "u"}[table]
@@ -184,7 +187,7 @@ func (d *orderDraw) settled() string {
 				// Every row has the value.
 				from, equal = "select k, z, v, g - g as g from m", "0"
 			}
-			over := d.pick("select sum(z) from x", "select sum(v), count(*) from x", "select sum(v), count(*) from x")
+			over := d.pick("select sum(z"+d.order()+") from x", "select sum(v), count(*) from x", "select sum(v), count(*) from x")
 			if d.r.IntN(3) > 0 {
 				// The largest is a zero.
 				from, over = from+" where z <= 0.0", "select max(z), min(z) from x"
@@ -217,7 +220,7 @@ func (d *orderDraw) settled() string {
 	default:
 		body = "select max(z) as z, max(v) as v, g from m" + where + " group by " + d.pick("g, v, k", "g, k, v", "v, g, k", "g, v, z") + " union select 0.5, 1, 9 order by " + d.pick("3 desc, 1 desc, 2 desc", "3 desc, 2 desc, 1", "1 desc, 3 desc, 2", "2, 3 desc, 1 desc") + " limit 9"
 	}
-	return d.over(d.pick("select min(z), max(z) from x", "select distinct z from x", "select sum(z) from x", "select sum(v), count(*) from x", "select g, min(z), max(z) from x group by g", "select z, count(*) from x group by z", "select avg(z), min(z) from x where g < 3"), body)
+	return d.over(d.pick("select min(z), max(z) from x", "select distinct z from x", "select sum(z"+d.order()+") from x", "select sum(v), count(*) from x", "select g, min(z), max(z) from x group by g", "select z, count(*) from x group by z", "select avg(z"+d.order()+"), min(z) from x where g < 3"), body)
 }
 
 // InsertOrderForm names what the statement s of [Profile.InsertOrders] shows the order of, or is "" for another write.

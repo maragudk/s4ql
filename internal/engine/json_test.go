@@ -63,7 +63,7 @@ func TestEngine_json(t *testing.T) {
 			"select d -> '$.b' as b, count(*), max(cast(d ->> '$.n' as integer)) from t group by d -> '$.b' order by b",
 			"select cast(d ->> '$.a' as text) as a, count(*) from t group by cast(d ->> '$.a' as text) having count(d -> '$.a') > 0 order by a",
 			"select n, max(d -> '$.a') from t group by n having max(d -> '$.a') is not null order by n",
-			"select sum(cast(d ->> '$.r' as real)), min(d -> '$.r'), count(cast(d ->> '$.b' as integer)) from t",
+			"select sum(cast(d ->> '$.r' as real) order by k), min(d -> '$.r'), count(cast(d ->> '$.b' as integer)) from t",
 			"select u.k, t.k from u join t on t.k = u.k and cast(u.d ->> '$.t' as integer) = 1 and t.d -> '$.b' = 'true' order by u.k",
 			"select t.k, u.k from t left join u on u.k = t.k and cast(u.d ->> '$.t' as integer) = 1 order by t.k, u.k",
 			"select t.k, u.k from t left join u on u.k = t.k and u.d ->> '$.tag' is not null order by t.k",

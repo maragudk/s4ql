@@ -365,6 +365,7 @@ func (d *conditionalDraw) groups() Call {
 	d.parameters = false
 	fallible := d.fallible
 	aggregate := func() string {
+		mixed := "sum(coalesce(g, r)" + callOrder(d.pick, "k", "k", "g", "h", "s") + ")"
 		return d.pick(
 			"sum(case when "+d.condition(1)+" then 1 else 0 end)",
 			"sum(iif("+d.condition(1)+", h, 0))",
@@ -372,11 +373,11 @@ func (d *conditionalDraw) groups() Call {
 			"count(case when "+d.condition(1)+" then 1 end)",
 			"sum("+d.choice("integer", 2)+")",
 			d.pick("min", "max")+"("+d.choice(d.typ(), 2)+")",
-			"avg("+d.choice(d.pick("integer", "real"), 1)+")",
+			d.pick("avg", "avg", "total")+"("+d.pick(d.choice("integer", 1)+settledOrder(d.pick, "k", "", "g", "h", "s"), d.choice("real", 1)+callOrder(d.pick, "k", "k", "g", "h", "s"))+")",
 			"coalesce("+d.pick("sum", "max", "min")+"(g), 0)",
 			"case when count(*) > 1 then "+d.pick("sum(h)", "max(g)")+" else 0 end",
-			"sum(coalesce(g, r))",
-			d.pick("sum(coalesce(r, 0)) + 1", "-sum(coalesce(g, r))", "coalesce(sum(coalesce(g, r)), 0)", "case when sum(coalesce(g, r)) is null then 1 else 0 end"),
+			mixed,
+			d.pick("sum(coalesce(r, 0)"+callOrder(d.pick, "k", "k", "g", "h", "s")+") + 1", "-"+mixed, "coalesce("+mixed+", 0)", "case when "+mixed+" is null then 1 else 0 end"),
 		)
 	}
 	d.fallible = false
@@ -398,7 +399,7 @@ func (d *conditionalDraw) groups() Call {
 	d.fallible = d.fallible && len(key) == 1 && !strings.HasPrefix(order, " order by n")
 	src := "select " + key + ", " + aggregate() + " as n from goods" + where + " group by " + key
 	if d.r.IntN(3) == 0 {
-		src += " having " + d.pick("coalesce(sum(g), 0) > 0", "sum(coalesce(r, g)) is not null", "case when count(*) > 1 then 1 else 0 end = 1", "nullif(count(*), 1) > 0", "iif(max(h) > 1, max(g), 0) >= 0")
+		src += " having " + d.pick("coalesce(sum(g), 0) > 0", "sum(coalesce(r, g)"+callOrder(d.pick, "k", "k", "h")+") is not null", "case when count(*) > 1 then 1 else 0 end = 1", "nullif(count(*), 1) > 0", "iif(max(h) > 1, max(g), 0) >= 0")
 	}
 	return d.call(src+order, true)
 }

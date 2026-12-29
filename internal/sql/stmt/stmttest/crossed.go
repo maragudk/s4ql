@@ -411,7 +411,7 @@ func (d *crossedDraw) unions() Call {
 	case 7:
 		return d.call(with+"select a, y, count(*)"+of+" group by a, y", true)
 	case 8:
-		return d.call(with+"select "+d.pick("min(z)", "max(y)", "sum(b), min(y)", "sum(z)", "min(a * 0.0)", "max(z + 0.0)", "count(distinct y)")+of, true)
+		return d.call(with+"select "+d.pick("min(z)", "max(y)", "sum(b), min(y)", "sum(z"+callOrder(d.pick, "z", "", "y", "b")+")", "min(a * 0.0)", "max(z + 0.0)", "count(distinct y)")+of, true)
 	}
 	z := "z"
 	if kind == 1 && x != "zeros" {

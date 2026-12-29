@@ -143,10 +143,19 @@ func (n *resolver) resolve(e stmt.Expression) error {
 		} else {
 			n.allowAgg = false
 		}
-		for _, o := range e.Operands {
-			if err := n.resolve(o); err != nil {
-				n.pending = err
-				break
+		// SQLite walks the arguments and then the ORDER BY in the call, each up to its first error, but no ORDER BY of a
+		// call that stands where no aggregate does.
+		order := e.CallOrder()
+		args := e.Operands[:len(e.Operands)-len(order)]
+		if !saved {
+			order = nil
+		}
+		for _, terms := range [][]stmt.Expression{args, order} {
+			for _, o := range terms {
+				if err := n.resolve(o); err != nil {
+					n.pending = err
+					break
+				}
 			}
 		}
 		n.allowAgg = saved
@@ -433,7 +442,7 @@ func expressionClass(e stmt.Expression, b *expr.Bound) class {
 
 // slotClass of the aggregate e, whose results have the slot s.
 func slotClass(e stmt.Expression, s expr.Slot) class {
-	if len(e.Operands) == 1 && (e.Operands[0].Chooses() || e.Operands[0].Function.Computes()) {
+	if len(e.Operands) > 0 && (e.Operands[0].Chooses() || e.Operands[0].Function.Computes()) {
 		return valuesClass(s.Values())
 	}
 	return boundClass(e, s.Type)

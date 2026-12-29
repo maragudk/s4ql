@@ -36,3 +36,20 @@ func TestSpoolSequence(t *testing.T) {
 		is.True(t, len(shapes) > 32)
 	})
 }
+
+func TestWithoutLimit(t *testing.T) {
+	for _, tc := range []struct{ name, sql, whole, unordered string }{
+		{"should leave a select without ORDER BY and LIMIT as it is", "select g from t group by g", "select g from t group by g", "select g from t group by g"},
+		{"should cut a LIMIT, and the ORDER BY before it", "select g from t group by g order by g limit 1", "select g from t group by g order by g ", "select g from t group by g "},
+		{"should leave the ORDER BY of a call", "select g from t group by g having sum(r order by k) > 0 order by g limit 1",
+			"select g from t group by g having sum(r order by k) > 0 order by g ", "select g from t group by g having sum(r order by k) > 0 "},
+		{"should leave the LIMIT of a subquery", "select g from t group by g having max(k) > (select k from t order by k limit 1)",
+			"select g from t group by g having max(k) > (select k from t order by k limit 1)", "select g from t group by g having max(k) > (select k from t order by k limit 1)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			whole, unordered := withoutLimit(tc.sql, len("select g from t"))
+			is.Equal(t, tc.whole, whole)
+			is.Equal(t, tc.unordered, unordered)
+		})
+	}
+}

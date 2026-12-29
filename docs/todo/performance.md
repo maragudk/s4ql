@@ -36,6 +36,7 @@ Built on 2026-12-28 in [`bench/`](../../bench/README.md), with six workloads: `c
 Open:
 
 - **The baseline of 2026-12-28 and what followed from it** are in [statement-cost.md](statement-cost.md).
+- **The baseline must be captured again for `aggregates`.** Since the `avg(late)` of `totals` and `by-pier-and-weather` states its order, s4ql holds the values of the call until their group ends, as SQLite does, also where the scan gives the rows in that order already. The results in `bench/results/` until 2026-12-28 are from before it.
 - **One client only.** Reads in parallel, and reads beside a write, are not measured.
 - **No real bucket.** The latency of a commit there is not measured.
 - **Not measured:** replay, the load of a workload, and allocations.

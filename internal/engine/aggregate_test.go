@@ -429,9 +429,9 @@ func TestEngine_countStar(t *testing.T) {
 			{"select count(*) filter (where a > 0) from t", "FILTER clause"},
 			{"select min(a) filter (where a > 0) from t", "FILTER clause"},
 			{"select max(a) over () from t", "aggregate over a window"},
-			{"select total(a) from t", "aggregate other than count, min, max, sum, or avg"},
-			{"select group_concat(s) from t", "aggregate other than count, min, max, sum, or avg"},
-			{"select string_agg(s, ',') from t", "aggregate other than count, min, max, sum, or avg"},
+			{"select count(a order by k) from t", "ORDER BY clause"},
+			{"select group_concat(s) from t", "aggregate other than count, min, max, sum, avg, or total"},
+			{"select string_agg(s, ',') from t", "aggregate other than count, min, max, sum, avg, or total"},
 			{"select min(randomblob(4)), min(randomblob(4)) from t", "duplicate aggregate with randomblob"},
 			{"select k from t where exists (select count(*) from u)", "aggregate in a subquery"},
 			{"select k from t where exists (select min(a) from u)", "aggregate in a subquery"},
@@ -2139,13 +2139,13 @@ func TestEngine_sumAvg(t *testing.T) {
 		"insert into t values (4, null, null, null, null)",
 	)
 	for _, src := range []string{
-		"select avg(i), sum(r), avg(r) from t",
+		"select avg(i order by k), sum(r order by k), avg(r order by k) from t",
 		"select sum(i), avg(i) from t where k < 1",
 		"select sum(i), avg(i) from t where k = 4",
 		"select sum(i), avg(i) from t where k = 1",
 		"select sum(null), avg(null), sum(k * 2), avg(k) + sum(k) from t",
 		"select k from t where k = (select sum(i) from t where k = 2)",
-		"select k from t where r < (select avg(r) from t)",
+		"select k from t where r < (select avg(r order by k) from t)",
 	} {
 		d.run(src).ok()
 	}
@@ -2176,8 +2176,8 @@ func TestEngine_sumOrder(t *testing.T) {
 		"create index rev on t (j)",
 		"create index by_i on t (i)",
 	)
-	// These reals differ by one bit when summed in reverse. The integer
-	// total overflows only in primary-key order, and v changes the sign of zero.
+	// These reals differ by one bit when summed in reverse. The integers overflow in some orders, among them
+	// that of the primary key, and v changes the sign of zero.
 	ints := []any{int64(math.MaxInt64), int64(1), int64(-1), nil, nil, nil}
 	for n, r := range []float64{-1e100, -2e10, 1, .3, .1, 1e100} {
 		i := ints[n]
@@ -2189,20 +2189,20 @@ func TestEngine_sumOrder(t *testing.T) {
 			path.Forward, path.Backward = !backward, backward
 			d.i.e.SetPath(path)
 			for _, list := range []string{
-				"sum(i)", "sum(r), avg(r), avg(i), sum(i * 0)",
+				"sum(i)", "avg(i)", "sum(r order by k), avg(r order by j, k), total(r order by i, k), avg(i order by k), sum(i * 0)",
 				"min(v * 0.0), max(v * 0.0)", "min(v * ?), max(v * ?)",
 			} {
 				var args []any
 				if strings.Contains(list, "?") {
 					args = []any{0.0, 0.0}
 				}
+				if strings.HasSuffix(list, "(i)") {
+					is.Equal(t, "1/1: integer overflow", d.i.query("select "+list+" from t where k >= 0").err)
+					continue
+				}
 				got := orderedAggregate(t, d, list, " where k >= 0", key, args...)
 				is.Equal(t, path.Index, got.access.Index, list)
-				if list == "sum(i)" && path.Index == "" {
-					is.Equal(t, "1/1: integer overflow", got.err)
-				} else {
-					is.Equal(t, "", got.err, list)
-				}
+				is.Equal(t, "", got.err, list)
 			}
 		}
 	}
@@ -2227,13 +2227,11 @@ func TestEngine_sumGenerated(t *testing.T) {
 		}
 		for _, index := range []string{"", "rev"} {
 			d.i.e.SetPath(engine.Path{Index: index, Full: index == ""})
-			key := "k"
-			if index != "" {
-				key = "k desc"
+			for _, by := range []string{"k", "j, k", "r"} {
+				got := d.run(fmt.Sprintf("select sum(r order by %[1]v), avg(r order by %[1]v), total(r order by %[1]v) from t where k >= 0", by)).got
+				is.Equal(t, "", got.err, fmt.Sprint(n, xs))
+				is.Equal(t, index, got.access.Index)
 			}
-			got := orderedAggregate(t, d, "sum(r), avg(r)", " where k >= 0", key)
-			is.Equal(t, "", got.err, fmt.Sprint(n, xs))
-			is.Equal(t, index, got.access.Index)
 		}
 	}
 }
@@ -2257,25 +2255,26 @@ func TestEngine_sumErrors(t *testing.T) {
 	for k, i := range []int64{math.MinInt64, -1, math.MaxInt64, 2} {
 		d.run("insert into t (k, i, r) values (?, ?, ?)", int64(k), i, math.MaxFloat64).ok()
 	}
-	d.run("select avg(i) from t").ok()
+	d.run("select avg(i order by k) from t").ok()
+	is.Equal(t, "1/1: integer overflow", d.i.query("select avg(i) from t").err)
 	d.run("select sum(i) from t").is("1/1: integer overflow")
 	d.run("select sum(i), 1 / ? from t", int64(0)).is("1/1: integer overflow")
-	d.run("select sum(i), sum(r) from t").is("1/1: integer overflow")
+	d.run("select sum(i), sum(r order by k) from t").is("1/1: integer overflow")
 	for _, f := range []string{"sum", "avg"} {
 		for _, arg := range []string{"r", "-r"} {
-			src := "select " + f + "(" + arg + ") from t"
+			src := "select " + f + "(" + arg + " order by k) from t"
 			want := d.o.run(t, src)
 			is.True(t, len(want.rows) == 1 && strings.Contains(want.rows[0], "Inf"), src)
 			got := d.i.query(src)
 			is.Error(t, expr.ErrNotFinite, got.eval, src)
-			is.Equal(t, f+"("+arg+")", src[got.eval.Span.Start:got.eval.Span.End])
+			is.Equal(t, f+"("+arg+" order by k)", src[got.eval.Span.Start:got.eval.Span.End])
 			is.Equal(t, "s4ql: real result that is not finite in "+f+" (at offset 7)", got.message)
 		}
 	}
 	for _, src := range []string{
 		"select sum(i), avg(1 / (k - 3)) from t",
 		"select sum(i), sum(1 / (k - 3)) from t",
-		"select sum(r), avg(1 / (k - 3)) from t",
+		"select sum(r order by k), avg(1 / (k - 3)) from t",
 	} {
 		got := d.i.query(src)
 		is.Error(t, expr.ErrDivisionByZero, got.eval, src)
@@ -2320,7 +2319,7 @@ func TestEngine_groupBy(t *testing.T) {
 	for _, path := range []engine.Path{{}, {Full: true}, {Primary: true}, {Index: "asc_g"}, {Index: "desc_g"}, {Index: "partial_g"}, {Sort: true}, {Backward: true}} {
 		d.i.e.SetPath(path)
 		for _, src := range []string{
-			"select g, count(*), count(s), sum(k), avg(r), min(b), max(s) from t group by g order by g",
+			"select g, count(*), count(s), sum(k), avg(r order by k), min(b), max(s) from t group by g order by g",
 			"select g, j, count(*) from t group by g, j order by g desc, j",
 			"select g, j, count(*) from t group by g, j order by j desc, g limit 3",
 			"select g, j, count(*) from t group by g, j order by g, j",
@@ -2458,7 +2457,7 @@ func TestEngine_groupByOrder(t *testing.T) {
 			if backward {
 				order = tc.backward
 			}
-			for _, fn := range []string{"sum(r),avg(r),min(v * 0.0),max(v * 0.0)", "sum(i)"} {
+			for _, fn := range []string{"sum(r order by k),avg(r order by j,k),min(v * 0.0),max(v * 0.0)", "sum(i order by k)"} {
 				list := "select " + tc.group + "," + fn + " from "
 				group := " group by " + tc.group + " having count(*) > 0"
 				src := list + "t where k >= 0" + group + tc.order
@@ -2497,7 +2496,7 @@ func TestEngine_groupByDraw(t *testing.T) {
 		"create index by_g on t (g)",
 		"insert into t values(1,1,-1)", "insert into t values(2,1,1)", "insert into t values(3,1,9223372036854775807)",
 		"insert into t values(4,2,1)", "insert into t values(5,3,2)")
-	const src = "select g,sum(i) from t group by g"
+	const src = "select g,sum(i order by k) from t group by g"
 	want := d.o.runAsWritten(t, "select g,sum(i order by k) from t group by g order by g")
 	is.Equal(t, "", want.err)
 	reversed := slices.Clone(want.rows)
@@ -2700,7 +2699,7 @@ func TestEngine_groupByDescending(t *testing.T) {
 		"insert into t values(2,1,1)", "insert into t values(3,1,-1)")
 	d.i.e.SetPath(engine.Path{Index: "gk", Forward: true})
 	for _, q := range []struct{ src, oracle string }{
-		{"select g, sum(i) from t group by g order by g", "select g, sum(i order by k desc) from t group by g order by g"},
+		{"select g, sum(i order by k desc) from t group by g order by g", "select g, sum(i order by k desc) from t group by g order by g"},
 		{"select g, k from t group by g, k order by g", "select g, k from t group by g, k order by g, k desc"},
 	} {
 		got := d.i.query(q.src)
@@ -3064,8 +3063,8 @@ func TestEngine_groupExpressionOrder(t *testing.T) {
 				tie += " desc"
 			}
 			for _, tc := range []struct{ list, order, oracle string }{
-				{"sum(r),avg(r),min(v*0.0),max(v*0.0)", "", tie + ",v*0.0"},
-				{"sum(i)", " order by g+1,v*0.0", "g+1,v*0.0"},
+				{"sum(r order by k),avg(r order by k desc),min(v*0.0),max(v*0.0)", "", tie + ",v*0.0"},
+				{"sum(i order by k)", " order by g+1,v*0.0", "g+1,v*0.0"},
 				{"count(*)", " order by count(*)", "count(*)," + tie + ",v*0.0"},
 				{"max(k)", " order by max(k),z,g+1", "max(k),z,g+1"},
 				{"max(k),v*0.0,(v*0.0)*2.0", " order by g+1,v*0.0", "g+1,v*0.0"},

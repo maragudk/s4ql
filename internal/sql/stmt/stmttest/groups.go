@@ -77,7 +77,7 @@ func groupSequence(r Rand) []Call {
 	add := func(src string, args ...any) {
 		queries = append(queries, Call{Src: src, Args: args, Supported: true, Query: strings.HasPrefix(src, "select")})
 	}
-	const values = "count(*), count(i), min(v * 0.0), max(v * 0.0), sum(r), avg(r)"
+	const values = "count(*), count(i), min(v * 0.0), max(v * 0.0), sum(r order by k), avg(r order by i desc, k)"
 	choose := func(options ...string) string { return options[r.IntN(len(options))] }
 	columns := []string{"g", "j", "h", "s", "b"}
 	// Draw a prefix of a physical key, then a pin or a range on

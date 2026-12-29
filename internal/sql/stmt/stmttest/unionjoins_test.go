@@ -47,7 +47,7 @@ func TestUnionJoinRefusals(t *testing.T) {
 		{"should refuse a UNION of it", "select p.a, x.z" + two("t", u) + " union select a, z from t", [][2]string{{"UNION", "union select"}}},
 		{"should refuse nothing of a DISTINCT that leaves the real out", "select distinct a" + body(u), nil},
 		{"should refuse nothing of a GROUP BY that leaves the real out", "select a, count(*)" + body(u) + " group by a", nil},
-		{"should refuse a sum of a real that is never -0.0", "select sum(z)" + body(sound), [][2]string{{"aggregate", "sum"}}},
+		{"should refuse nothing of a sum", "select sum(z order by z), avg(z order by z), total(z order by z)" + body(u), nil},
 		{"should refuse an expression that can be -0.0 over an integer", "select min(a * 0.0)" + body(whole), [][2]string{{"aggregate", "min"}}},
 		{"should refuse a LIMIT of a compound with a join of one", "select x.z" + two("t", u) + " union all select 1.0 order by 1 limit 7", [][2]string{{"LIMIT", "7"}}},
 		{"should refuse what is over a DISTINCT of it", "select min(z) from (select distinct a, z + 0 as z" + body(sound) + ")", nil},
