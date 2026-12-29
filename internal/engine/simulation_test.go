@@ -5794,6 +5794,7 @@ func (r *run) sums(o *oracle, a *attempt) (failure string, done bool) {
 		r.event("adding: " + a.answer.err + " where the order of a sum of reals is open")
 		return failure, true
 	}
+	rules.answered(a.answer)
 	if s, _ := stmt.Check(a.src); a.query && !a.partial && a.state == succeeded {
 		if _, ok := s.(*stmt.Select); ok {
 			failure = o.sumsMove(r.t, a.src, oracleValues(a.args), a.answer)

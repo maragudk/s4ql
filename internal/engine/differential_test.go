@@ -2385,6 +2385,13 @@ func (p *pair) stepOf(c stmttest.Call) string {
 		step = p.stepJSON
 	}
 	failure := step(c)
+	if failure != "" && len(rules.strict) > 0 && c.Query {
+		rules.answered(p.last)
+		if p.last.err == "1/1: integer overflow" && p.o.trial(p.t, c.Src, oracleArgs(c.Args), false).err == p.last.err {
+			p.count("adding: overflows in another order than SQLite's")
+			failure = ""
+		}
+	}
 	if failure == "" {
 		failure = p.o.unknown
 	}

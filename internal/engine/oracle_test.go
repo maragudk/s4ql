@@ -343,6 +343,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if failure, done := rules.judge(c.Src, c.Args, got); done {
 			return failure
 		}
+		rules.answered(got)
 	}
 	readOnly := slices.Equal(o.unlimited(t, "pragma query_only").rows, []string{"1"})
 	// meets is the refusal of an insert whose rows can meet in an order that nothing in the text decides.
@@ -444,6 +445,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			if fails {
 				return fail("the engine gives %v, and SQLite fails on every path: %v", got, want)
 			}
+		}
+		if sel, ok := s.(*stmt.Select); ok && want.err == "1/1: integer overflow" && groupByAccess(t, o, c.Src, args, sel, got) {
+			o.y.excused(groupByAccessKind)
+			return ""
 		}
 		if ofValue(want.err) {
 			if c.Query {
@@ -964,6 +969,7 @@ func TestPair_excuses(t *testing.T) {
 		{kind: excusedGroupTooBig, setup: []string{"create table g (k int primary key, a text, b text, n int) strict, without rowid", "insert into g values (1, '" + long(350) + "', 'y', 3)"}, src: "select a || a, count(*) from g where k = 1 group by a || a"},
 		{kind: excusedUniqueOrder, setup: []string{"create table q (k int primary key, n int unique, v int) strict, without rowid", "create index qv on q (v desc)", "insert into q values (1, 1, 1), (2, 2, 2)"}, src: "update q set n = n - 1"},
 		{kind: otherZeroKind, setup: []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x desc)", "insert into z values (1, -1.0), (2, 1.0)"}, src: "select x * 0.0, count(*) over () from z group by x * 0.0 order by x * 0.0"},
+		{kind: groupByAccessKind, setup: []string{"create table m (k int primary key, g int, v int) strict, without rowid", "create index mg on m (g desc, k desc)", "insert into m values (1, 1, 5), (2, 1, -9223372036854775808), (3, 2, 6)"}, src: "select g, count(*) over () from (select k, g, abs(v) as a from m) as x group by g, coalesce(g, a) order by coalesce(g, a), g"},
 		{kind: excusedDrop, setup: append(base[:len(base):len(base)], "create index t_u on t (u)"), src: "alter table t drop column u"},
 		{kind: excusedReturningTooBig, setup: []string{"create table l (k int primary key, s text) strict, without rowid", "insert into l values (1, '" + long(600) + "')"}, src: "delete from l where k = 1 returning s, s"},
 		{kind: excusedArithmeticType, setup: base, src: "select k from t where s + 1 = 1"},

@@ -483,6 +483,21 @@ func TestRaisedForm_chain(t *testing.T) {
 	})
 }
 
+func TestSortedWhole(t *testing.T) {
+	for _, test := range []struct{ name, src, expected string }{
+		{"should write a plus before each column of the ORDER BY", `select g, h from t order by g desc, t."h", h * 2`, `select g, h from t order by +g desc, +t."h", h * 2`},
+		{"should write the column for its number", "select g as n, h + 1 from t order by 2, 1 asc", "select g as n, h + 1 from t order by 2, +g asc"},
+		{"should leave the number of a column of a *", "select *, g from t order by 2, 1", "select *, g from t order by 2, 1"},
+		{"should leave the ORDER BY of a body and of a subquery", "select g, (select h from t order by h limit 1) from (select g from t order by g limit 1) order by g", "select g, (select h from t order by h limit 1) from (select g from t order by g limit 1) order by +g"},
+		{"should leave a compound, whose ORDER BY names its columns alone", "select g from t union select h from t order by g", "select g from t union select h from t order by g"},
+		{"should leave a select without ORDER BY", "select g from t", "select g from t"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			is.Equal(t, test.expected, stmttest.SortedWhole(test.src))
+		})
+	}
+}
+
 func TestStrays(t *testing.T) {
 	all := [][]string{{"1", "5", "0"}, {"2", "5", "0"}, {"3", "null", "1"}, {"4", "6", "0"}, {"4", "7", "0"}}
 	for _, test := range []struct {

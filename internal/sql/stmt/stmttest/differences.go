@@ -1320,6 +1320,23 @@ func Differences() []Difference {
 			Decided: "the spec: s4ql's written order decides, and not SQLite's plan",
 		},
 		{
+			ID: "group-by-access", Class: AnswerForError,
+			When:   "a column of a body that a select with a window function names has an error for the first row of a group as SQLite reads the table, by an index, and none for the first by the access of s4ql",
+			Record: "roadmap.md", Words: "the first that s4ql reads, which can be another one than SQLite's when an index gives another order",
+			Excuses: []string{
+				"a group whose first row has an error by the access of SQLite, and none by that of s4ql",
+			},
+			Holds: func(o Observed) bool { return o.Ours.Err == "" && o.Theirs.Err == GivenOverflow },
+			Shown: Shown{
+				Setup:  []string{"create table m (k int primary key, g int, v int) strict, without rowid", "create index mg on m (g desc, k desc)", "insert into m values (1, 1, 5), (2, 1, -9223372036854775808), (3, 2, 6)"},
+				Src:    "select g, count(*) over () from (select k, g, abs(v) as a from m) as x group by g, coalesce(g, a) order by coalesce(g, a), g",
+				Ours:   "[1,2; 2,2]",
+				Theirs: "1/1: integer overflow",
+				Near:   "select g, count(*) over () from (select k, g, abs(v) as a from m) as x group by g order by g",
+			},
+			Decided: "Markus, 2026-12-27: an answer that SQLite gives under one of its plans is SQLite's answer",
+		},
+		{
 			ID: "sum-any-order", Class: ErrorForAnswer,
 			When:   "the integers of a sum, an avg, or a total overflow in some order of the rows that its call leaves open, and not in the one that SQLite reads",
 			Record: "todo/aggregates.md", Words: "fails where any order of the rows overflows",

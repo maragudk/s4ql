@@ -290,6 +290,19 @@ type sumRules struct {
 	due, unsure []string
 	// tied are the offsets of those with an ORDER BY that can tie, and ordered those of all with one.
 	tied, ordered map[int]bool
+	// strict are the offsets of those of integers over a join or a body whose order ties by the engine, which asks more of it than of
+	// the order of a LIMIT, and does not by the rules.
+	strict []int
+}
+
+// answered has the oracle take the calls of integers that are strict as tied where the engine gives got, an overflow: it fails where any
+// order of the rows overflows.
+func (r sumRules) answered(got answer) {
+	if got.err == "1/1: integer overflow" {
+		for _, at := range r.strict {
+			r.tied[at] = true
+		}
+	}
 }
 
 // judge gives what is wrong with the answer got of the engine to the text src, in what the rules say of its sums: one of
@@ -339,9 +352,13 @@ func (o *oracle) sumRules(t testing.TB, src string, s stmt.Statement, args []any
 		open, sure := o.ties(t, c, args)
 		switch {
 		case !open:
-			if q, _ := stmt.Check(c.Limit); c.Real && c.Ordered && (q.(*stmt.Select).Body != nil || q.(*stmt.Select).Joins != nil) {
+			if q, _ := stmt.Check(c.Limit); c.Ordered && (q.(*stmt.Select).Body != nil || q.(*stmt.Select).Joins != nil) {
 				// The engine asks more of the order of a call over a join or a body than of a LIMIT.
-				rules.unsure = append(rules.unsure, c.Refusal())
+				if c.Real {
+					rules.unsure = append(rules.unsure, c.Refusal())
+				} else {
+					rules.strict = append(rules.strict, c.Offset)
+				}
 			}
 		case c.Real && sure:
 			rules.due = append(rules.due, c.Refusal())
@@ -504,6 +521,34 @@ func TestOracle_sumRules(t *testing.T) {
 			}
 			is.EqualSlice(t, due, rules.due, c.src)
 			is.Equal(t, c.due != "", strings.Contains(d.i.query(c.src).message, "of a REAL"), c.src)
+		})
+	}
+}
+
+func TestSumRules_answered(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{
+		"create table x (k int primary key, g int not null) strict, without rowid", "create table y (g int, k int, i int not null, primary key (g, k)) strict, without rowid",
+		"insert into x values (1, 1), (2, 1)", "insert into y values (1, 1, -9223372036854775807), (1, 2, 9223372036854775807), (1, 3, -5)",
+	} {
+		is.Equal(t, "", o.run(t, src).err)
+	}
+	const overflow = "1/1: integer overflow"
+	for _, c := range []struct {
+		name, src string
+		got       answer
+		judged    bool
+	}{
+		{"should take an overflow in another order than SQLite's over a join whose rows add alike where they tie", "select x.g, avg(y.i order by y.k desc) from x join y on y.g = x.g group by x.g order by 1", answer{err: overflow, message: overflow, offset: -1}, true},
+		{"should not where no order overflows", "select x.g, avg(y.i order by y.k desc) from x join y on y.g = x.g where y.k > 2 group by x.g order by 1", answer{err: overflow, message: overflow, offset: -1}, false},
+		{"should not where the order settles the rows of one table", "select avg(y.i order by y.k) from y where g = 1", answer{err: overflow, message: overflow, offset: -1}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err)
+			is.Equal(t, "", o.trial(t, c.src, nil, false).err)
+			failure := judgeText(t, o, stmttest.Call{Src: c.src, Query: true, Supported: true}, s, c.got)
+			is.Equal(t, c.judged, failure == "", failure)
 		})
 	}
 }

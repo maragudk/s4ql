@@ -892,6 +892,10 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 	case got.err == "" && text.err == "1/1: integer overflow" && limitsSums(s) && o.sumsWhole(t, c.Src, args, got):
 		// SQLite sums groups that the LIMIT leaves out where it sorts them after it has formed them, also
 		// over a table.
+	case got.err == "" && text.err == "1/1: integer overflow" && groupByAccess(t, o, c.Src, args, s, got):
+		if count != nil {
+			count(groupByAccessKind)
+		}
 	case got.err == "" && c.Query && text.String() != got.String():
 		if otherZero(t, o, c.Src, args, s, got, text) {
 			if count != nil {
@@ -1096,12 +1100,43 @@ func otherZero(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, 
 	if signless(got) != signless(text) {
 		return false
 	}
-	for _, a := range pathAnswers(t, o, src, args, s) {
-		if a.String() == got.String() {
-			return true
+	return onPath(t, o, src, args, s, got)
+}
+
+// onPath reports whether SQLite gives the engine's answer got, to the bit, on one of the paths of [pathAnswers], or on
+// one after which it sorts every row, also where the path has them in the order of the first terms of the ORDER BY.
+func onPath(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) bool {
+	t.Helper()
+	texts := []string{src}
+	if whole := stmttest.SortedWhole(src); whole != src {
+		texts = append(texts, whole)
+	}
+	for _, text := range texts {
+		for _, a := range pathAnswers(t, o, text, args, s) {
+			if a.String() == got.String() {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// groupByAccessKind counts what [groupByAccess] takes.
+const groupByAccessKind = "a group whose first row has an error by the access of SQLite, and none by that of s4ql"
+
+// groupByAccess reports whether SQLite, which fails for the select s with the text src, gives the engine's answer got to
+// the bit on another path to the tables: the row that stands for a group computes what the select names of a body
+// beside a window function, and it is the first one that is read.
+func groupByAccess(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got answer) bool {
+	t.Helper()
+	for of := s; ; of = of.Body.Select {
+		if of.HasWindow() && of.Body != nil && slices.ContainsFunc(of.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn }) {
+			return onPath(t, o, src, args, s, got)
+		}
+		if of.Body == nil {
+			return false
+		}
+	}
 }
 
 // againstText says how the engine's answer got differs from SQLite's answer text for the text of the statement.
@@ -1450,7 +1485,7 @@ func drewTwice(src, row string) bool {
 	return x != y
 }
 
-// limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum.
+// limitsSums reports whether the select s, or a body in it, has a LIMIT on groups with a sum, an avg, or a total.
 func limitsSums(s *stmt.Select) bool {
 	for ; s != nil; s = s.Body.Select {
 		if s.GroupBy != nil && s.Limited() && slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return sums(r.Value.Expression) }) {
@@ -1497,9 +1532,9 @@ func TestOracle_sumsWhole(t *testing.T) {
 	}
 }
 
-// sums reports whether the expression e calls sum.
+// sums reports whether the expression e calls sum, avg, or total.
 func sums(e stmt.Expression) bool {
-	return e.Aggregate == stmt.AggSum || slices.ContainsFunc(e.Operands, sums)
+	return e.Aggregate.Adds() || slices.ContainsFunc(e.Operands, sums)
 }
 
 // checkBodyModel runs the call c of the select s over a body on both instances of the pair and compares

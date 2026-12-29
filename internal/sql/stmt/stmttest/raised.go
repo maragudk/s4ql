@@ -735,6 +735,36 @@ func (r *Raised) LikeDues() []string {
 	return append(append(r.Queries(), r.LikeLookups()...), r.Text(RaisedForm{Hard: []int{}, Likes: true}))
 }
 
+// SortedWhole gives the select src with a unary plus before each column that its ORDER BY names, or gives the number
+// of, so that SQLite sorts all of its rows, whatever order it reads them in. It is src if there is none.
+func SortedWhole(src string) string {
+	root, _, err := parser.Parse(src)
+	if err != nil || root == nil {
+		return src
+	}
+	s := (&Raised{root: root}).outer()
+	if s == nil || s.OrderBy == nil {
+		return src
+	}
+	for _, term := range slices.Backward(s.OrderBy.Terms) {
+		x := term.X
+		if l, ok := x.(*ast.Literal); ok && l.Value.Kind == token.Integer {
+			// The number of a column of a *, or after one, says nothing here.
+			i, err := strconv.Atoi(l.Value.Text)
+			if err != nil || i < 1 || i > len(s.Columns) || slices.ContainsFunc(s.Columns[:i], func(c *ast.ResultColumn) bool { return c.Expr == nil }) {
+				continue
+			}
+			x = s.Columns[i-1].Expr
+		}
+		if _, ok := x.(*ast.ColumnRef); !ok {
+			continue
+		}
+		at, of := term.X.Bounds(), x.Bounds()
+		src = src[:at.Start] + "+" + src[of.Start:of.End] + src[at.End:]
+	}
+	return src
+}
+
 // Used gives those of the arguments args that the text src has a parameter for.
 func Used(src string, args []any) []any {
 	root, _, err := parser.Parse(src)
