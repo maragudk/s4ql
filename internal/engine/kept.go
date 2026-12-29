@@ -14,7 +14,7 @@ import (
 //
 // A statement resolves its names, tests whether its order is total, and chooses its access from its text and the
 // schema, and from its arguments only in part. The engine keeps the first two and the choice with the plan of the
-// text, as a [resolution], and a run takes a copy of what it changes.
+// text, as a [resolution], and a run takes a copy of what it changes. The second run of a text leaves the first one.
 //
 // Nothing of it can be stale. A resolution holds the message of each table that it was made from and those of its
 // indexes, and every run looks its tables up in its own transaction and takes the resolution only if it gets the
@@ -28,7 +28,8 @@ import (
 // order is total. The values that the scan looks up are those of the run. A run that is refused keeps nothing, so
 // the next one is refused by the schema of its own.
 
-// The most choices that a text keeps, one for each combination of the types of its arguments.
+// The most choices that a text keeps, one for each combination of the types of its arguments. Those after them are made at
+// each run.
 const maxChoices = 4
 
 // resolution of a statement by a schema. Many runs use it, also at the same time, so nothing changes it.
@@ -106,7 +107,7 @@ type keptRun struct {
 
 // keptRunOf a run of p in the transaction of r, with the arguments args.
 func (e *Engine) keptRunOf(ctx context.Context, p *planned, r reader, args []*s4qlpb.Value) *keptRun {
-	if p == nil || e.path != (path{}) || p.unkept.Load() {
+	if p == nil || e.path != (path{}) || !p.again.Load() || p.unkept.Load() {
 		return nil
 	}
 	k := &keptRun{e: e, planned: p, types: typesOf(args)}
@@ -176,6 +177,7 @@ func (k *keptRun) name(ctx context.Context, r reader, res resolution, tables ...
 			if t.indexes, err = r.indexes(ctx, t.name); err != nil {
 				return err
 			}
+			t.indexes = slices.Clone(t.indexes)
 		}
 		res.tables = append(res.tables, t)
 	}
@@ -255,8 +257,8 @@ func (k *keptRun) keep() {
 	if k.made != nil {
 		more := *res
 		more.choices = slices.DeleteFunc(slices.Clone(res.choices), k.same)
-		if n := len(more.choices) - maxChoices + 1; n > 0 {
-			more.choices = more.choices[n:]
+		if len(more.choices) == maxChoices {
+			return
 		}
 		more.choices = append(more.choices, k.made)
 		res = &more

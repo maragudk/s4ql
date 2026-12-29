@@ -42,16 +42,14 @@ type planned struct {
 	// bytes that the value takes with all that it holds, as [bytesLeft] counts them, and resolved those of them
 	// that its resolution takes.
 	bytes, resolved int
-	// kept is whether the value is among those of [plannedTexts].
-	kept bool
-	// resolution of the last run that made one, or nil, and unkept whether none is to be made, since one took too
-	// many bytes.
+	// again is whether a run found the value kept. The first run of a text leaves no resolution, which most texts of an
+	// application that writes its values into them would never use.
+	again atomic.Bool
+	// resolution that the last run that made one left, or nil, and unkept whether none is to be made, since one took too
+	// many bytes or the value is not kept any more.
 	resolution atomic.Pointer[resolution]
 	unkept     atomic.Bool
 }
-
-// messageType is that of the messages of the tables and the indexes, which bytesLeft measures by their fields.
-var messageType = reflect.TypeFor[proto.Message]()
 
 // bytesLeft of the bytes left after those that v points to or holds beside its own, or a negative number if
 // they are not enough, or if v holds something that has no size, such as a function. What v points to twice
@@ -71,7 +69,7 @@ func bytesLeft(v reflect.Value, left int, seen map[unsafe.Pointer]struct{}) int 
 		}
 		if _, ok := seen[v.UnsafePointer()]; !ok {
 			seen[v.UnsafePointer()] = struct{}{}
-			if v.Type().Implements(messageType) {
+			if v.Type().Implements(reflect.TypeFor[proto.Message]()) {
 				m := reflect.NewAt(v.Type().Elem(), v.UnsafePointer()).Interface().(proto.Message)
 				return left - messageBytes(m.ProtoReflect())
 			}
@@ -142,6 +140,7 @@ func (t *plannedTexts) get(key plannedKey) *planned {
 	}
 	t.uses++
 	p.used = t.uses
+	p.again.Store(true)
 	return p
 }
 
@@ -171,12 +170,12 @@ func (t *plannedTexts) keep(key plannedKey, p *planned) {
 		t.byKey = map[plannedKey]*planned{}
 	}
 	t.uses++
-	p.used, p.kept = t.uses, true
+	p.used = t.uses
 	t.byKey[key] = p
 	t.bytes += p.bytes
 }
 
-// makeRoom leaves at most so many texts and so many bytes, those that were used last. The caller holds t.mu.
+// makeRoom leaves at most so many texts and so many bytes, those that were used last. It needs t.mu.
 func (t *plannedTexts) makeRoom(texts, bytes int) {
 	for len(t.byKey) > texts || t.bytes > bytes {
 		var oldest plannedKey
@@ -188,7 +187,7 @@ func (t *plannedTexts) makeRoom(texts, bytes int) {
 		}
 		delete(t.byKey, oldest)
 		t.bytes -= least.bytes
-		least.kept = false
+		least.unkept.Store(true)
 	}
 }
 
@@ -198,7 +197,7 @@ func (t *plannedTexts) resolve(p *planned, res *resolution) {
 	left := bytesLeft(reflect.ValueOf(&res).Elem(), maxPlanBytes, map[unsafe.Pointer]struct{}{})
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !p.kept {
+	if p.unkept.Load() {
 		return
 	}
 	t.resolved++

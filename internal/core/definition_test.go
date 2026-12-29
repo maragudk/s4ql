@@ -2,6 +2,8 @@ package core_test
 
 import (
 	"context"
+	"math"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -87,5 +89,31 @@ func TestReadTx_Table_definitions(t *testing.T) {
 		is.True(t, !same(first, see(t, tx, "t")))
 		is.NotError(t, tx.Rollback(t.Context()))
 		is.True(t, same(first, readAt(t, d, "t")))
+	})
+
+	t.Run("should tell apart definitions that differ in the sign of a zero, while the message of the first is held", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		of := func(value, operand float64) *s4qlpb.CreateTable {
+			ct := withDefault(typedTable("t", s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_REAL), 1, value)
+			return withExpression(ct, 2, operation(s4qlpb.Operator_OPERATOR_NEGATE, constant(operand)))
+		}
+		zero, negative := 0.0, math.Copysign(0, -1)
+		var held []seen
+		for _, test := range [][2]float64{{zero, zero}, {negative, zero}, {zero, negative}, {negative, negative}} {
+			write(t, d, func(tx *core.Tx) {
+				if held != nil {
+					is.NotError(t, tx.DropTable(t.Context(), "t"))
+				}
+				is.NotError(t, tx.CreateTable(t.Context(), of(test[0], test[1])))
+			})
+			s := readAt(t, d, "t")
+			for _, other := range held {
+				is.True(t, s.table != other.table)
+			}
+			is.Equal(t, math.Signbit(test[0]), math.Signbit(s.table.GetColumns()[1].GetDefault().GetLiteral().GetReal()))
+			held = append(held, s)
+		}
+		runtime.KeepAlive(held)
 	})
 }

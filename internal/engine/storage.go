@@ -13,10 +13,11 @@ import (
 // reader is what the operators read: the tables and rows of one transaction. A name of a table is
 // compared as SQLite compares names, without regard to the case of the ASCII letters.
 type reader interface {
-	// table with the name, or nil if there is none. The name sqlite_master is that of [schemaTable].
+	// table with the name, or nil if there is none. The name sqlite_master is that of [schemaTable]. Two
+	// transactions give the same message only for the same definition, and nothing changes it.
 	table(ctx context.Context, name string) (*s4qlpb.CreateTable, error)
 	// indexes of the table with the name, which exists, in the order in which they were created,
-	// which is the same on every instance.
+	// which is the same on every instance. Their messages are as that of a table.
 	indexes(ctx context.Context, name string) ([]*s4qlpb.CreateIndex, error)
 	// index with the name, or nil if there is none.
 	index(ctx context.Context, name string) (*s4qlpb.CreateIndex, error)

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/crc32"
 	"hash/fnv"
 	"io"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -1185,10 +1187,28 @@ func (i *instance) overlaid(src string, got answer) answer {
 	return a
 }
 
-// queryEngine is [instance.queryValues] without the overlay.
+// queryEngine is [instance.queryValues] without the overlay. One select in eight, by its text, runs three times, since the
+// second run of a text leaves what the later ones take, which the generated texts, of which few come again, would hardly
+// reach. All of its runs give one answer.
 func (i *instance) queryEngine(src string, args []*s4qlpb.Value) answer {
 	i.t.Helper()
 	call := i.typed(src, args)
+	a := i.queryCall(src, call)
+	low := strings.ToLower(src)
+	if i.planted || crc32.ChecksumIEEE([]byte(src))%8 != 0 || !strings.HasPrefix(low, "select") && !strings.HasPrefix(low, "with") || strings.Contains(low, "random") || strings.Contains(low, "now") || strings.Contains(low, "returning") {
+		return a
+	}
+	for range 2 {
+		if again := i.queryCall(src, call); !reflect.DeepEqual(a, again) {
+			i.t.Errorf("%q with %v gives %+v, and then %+v", call.src, call.args, a, again)
+		}
+	}
+	return a
+}
+
+// queryCall runs the call of src.
+func (i *instance) queryCall(src string, call typedCall) answer {
+	i.t.Helper()
 	rows, err := i.c.QueryNamed(i.t.Context(), call.src, call.names, call.args...)
 	var res engine.Result
 	if rows != nil {

@@ -355,7 +355,7 @@ A plan is a `*CreateTable`, a `*DropTable`, a `*CreateIndex`, a `*DropIndex`, an
 
 ### What the runs of a text share
 
-The engine keeps the plans of the 256 texts that ran last, in at most 4 MiB (`plannedTexts` in `texts.go`). With each it keeps what the last run worked out from the text and the schema alone (`resolution` in `kept.go`), so that the next run does not work it out again.
+The engine keeps the plans of the 256 texts that ran last, in at most 4 MiB (`plannedTexts` in `texts.go`). With each it keeps what a run worked out from the text and the schema alone (`resolution` in `kept.go`), so that the next run does not work it out again. The second run of a text leaves it, so a text that runs once costs nothing more.
 
 | Kept | What it depends on |
 | --- | --- |
@@ -364,7 +364,7 @@ The engine keeps the plans of the 256 texts that ran last, in at most 4 MiB (`pl
 | The index that serves a table, its direction, and whether it delivers the order; the lookups of a join | these, and the types of the arguments |
 
 - **A resolution is taken only where every table is the same.** It holds the messages of its tables and their indexes, each run looks these up in its own transaction, and the core gives one message for one definition. So another definition by this connection, another one, or another instance gives another message, inside a transaction too, and a rollback gives the old message again. Nothing has to be told that the schema changed.
-- **What depends on a value is computed at each run.** Of the arguments, the choices depend on their types alone, with NULL as a type, so a text keeps up to four choices, one for each combination of types that it ran with. An expression can give NULL for any type, such as `nullif(?, 1)`. So each run tests its own values first: a comparison with NULL reads no row, and such an access is never kept. The values that a scan looks up are those of the run.
+- **What depends on a value is computed at each run.** Of the arguments, the choices depend on their types alone, with NULL as a type, so a text keeps up to four choices, for the first four combinations of types that it runs with. An expression can give NULL for any type, such as `nullif(?, 1)`. So each run tests its own values first: a comparison with NULL reads no row, and such an access is never kept. The values that a scan looks up are those of the run.
 - **A refusal is not kept.** A select whose order can tie is refused anew at each run, by the schema of that run.
 - **A text whose tables take more than 128 KiB with its plan keeps no resolution.** The bytes of the others count towards the 4 MiB.
 - **These keep their plan alone:** a statement with a subquery, a CTE, a subquery in FROM, or a compound, a `distinct`, a window function, a random order, and `insert ... select`.
@@ -373,10 +373,10 @@ The engine keeps the plans of the 256 texts that ran last, in at most 4 MiB (`pl
 
 | Bug | What it does | Symptom | Seeds of 1,000 |
 | --- | --- | --- | --- |
-| `resolvedIndexKept` | takes a resolution though the indexes are others | a scan by a dropped index, or an answer where the text read anew is refused, since its order can tie | @@I |
-| `resolvedTableKept` | takes one though the table has got a column | rows without the column, or an insert of too few values | @@T |
-| `resolvedRolledBack` | takes one made since the last change of the schema, also after its rollback | an answer of the table inside the transaction | @@R |
-| `resolvedRefusal` | gives a refused text its refusal ever after | a refusal of an order that a unique index has made total | @@F |
+| `resolvedIndexKept` | takes a resolution though the indexes are others | a scan by a dropped index, or an answer where the text read anew is refused, since its order can tie | 59 |
+| `resolvedTableKept` | takes one though the table has got a column | rows without the column, or an insert of too few values | 117 |
+| `resolvedRolledBack` | takes one made since the last change of the schema, also after its rollback | an answer of the table inside the transaction | 291 |
+| `resolvedRefusal` | gives a refused text its refusal ever after | a refusal of an order that a unique index has made total | 210 |
 
 ## The storage interface
 

@@ -62,7 +62,7 @@ type conn struct {
 	// keyTables counts those that were made: see [conn.takeKeys].
 	free      []freeKeys
 	keyTables int
-	// definitions gives the messages of tables and indexes that callers get.
+	// definitions gives the messages of tables and indexes of the connections.
 	definitions *definitions
 	// limit is SQLite's limit on the connection for the length of a text, a blob, and a row.
 	limit int
@@ -904,7 +904,7 @@ type table struct {
 	indexes []*index
 	// primary is the name that SQLite gives the index of the primary key.
 	primary string
-	// message and indexMessages describe the table and its indexes to callers, once [conn.message] and
+	// message and indexMessages describe the table and its indexes, once [conn.message] and
 	// [conn.indexMessages] have made them.
 	message       *s4qlpb.CreateTable
 	indexMessages []*s4qlpb.CreateIndex
@@ -969,7 +969,7 @@ func (t *table) createTable() *s4qlpb.CreateTable {
 	return ct.Build()
 }
 
-// message that describes the table t to a caller: that of [definitions], which nothing changes.
+// message that describes the table t: that of [definitions], which nothing changes.
 func (c *conn) message(t *table) *s4qlpb.CreateTable {
 	if t.message == nil {
 		t.message = c.definitions.table(t.createTable())

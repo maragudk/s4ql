@@ -9,6 +9,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -59,7 +60,12 @@ func (e *Engine) TextsResolved() uint64 {
 func (e *Engine) TextsSize() int {
 	e.texts.mu.Lock()
 	defer e.texts.mu.Unlock()
-	return sizeOf(map[unsafe.Pointer]bool{}, reflect.ValueOf(slices.Collect(maps.Values(e.texts.byKey))))
+	seen := map[unsafe.Pointer]bool{}
+	n := sizeOf(seen, reflect.ValueOf(slices.Collect(maps.Values(e.texts.byKey))))
+	for _, p := range e.texts.byKey {
+		n += sizeOf(seen, reflect.ValueOf(p.resolution.Load()))
+	}
+	return n
 }
 
 // ForgetTexts gives up what the engine keeps of its texts.
@@ -100,7 +106,10 @@ func sizeOf(seen map[unsafe.Pointer]bool, v reflect.Value) int {
 	case reflect.Struct:
 		n := 0
 		for i := range v.NumField() {
-			n += sizeOf(seen, v.Field(i))
+			// Every message shares what its state points to, the description of its type.
+			if !strings.HasPrefix(v.Type().Field(i).Type.PkgPath(), "google.golang.org/protobuf/") {
+				n += sizeOf(seen, v.Field(i))
+			}
 		}
 		return n
 	case reflect.Array:

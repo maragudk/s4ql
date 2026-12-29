@@ -117,7 +117,7 @@ func (t *table) createIndex(ix *index) *s4qlpb.CreateIndex {
 	return ci.Build()
 }
 
-// indexMessages describe the indexes of the table t to a caller, in the order in which they were created:
+// indexMessages describe the indexes of the table t, in the order in which they were created:
 // those of [definitions], which nothing changes. It fails as [table.checkIndexed] does.
 func (c *conn) indexMessages(t *table) ([]*s4qlpb.CreateIndex, error) {
 	if err := t.checkIndexed(); err != nil {

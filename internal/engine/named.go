@@ -202,6 +202,7 @@ func (r *resultList) clone() *resultList {
 	n.items, n.keys = slices.Clone(r.items), slices.Clone(r.keys)
 	if r.inputs != nil {
 		inputs := *r.inputs
+		inputs.sortKeys = slices.Clone(inputs.sortKeys)
 		n.inputs = &inputs
 	}
 	return &n

@@ -15,7 +15,7 @@ import (
 func TestEngine_kept(t *testing.T) {
 	const table = "create table t1 (v1 int primary key, v2 int not null, v3 text not null) strict, without rowid"
 
-	t.Run("should resolve and plan a statement once for its schema", func(t *testing.T) {
+	t.Run("should resolve and plan a statement once for its schema, at its second run", func(t *testing.T) {
 		for _, test := range []struct {
 			sql  string
 			args []any
@@ -28,6 +28,7 @@ func TestEngine_kept(t *testing.T) {
 			{"select v1 from t1 where v3 like ? order by v1", []any{"a%"}, 1},
 			{"select v1 from t1 where v1 = ? or v2 in (1, ?) order by v1", []any{1, 2}, 1},
 			{"select v2, sum(v1) from t1 where v1 > ? group by v2 having count(*) > 0 order by v2", []any{1}, 1},
+			{"select v2 + 1 from t1 where v1 > ? group by v2 + 1 order by count(*), v2 + 1", []any{0}, 1},
 			{"select a.v2, b.v3 from t1 as a join t1 as b on b.v1 = a.v2 where a.v1 = ? order by a.v1, b.v1", []any{1}, 1},
 			{"insert into t1 (v3, v1, v2) values (?, 7, 1) on conflict (v1) do update set v2 = v2 + excluded.v2 where v2 < 100 returning v2 + 1", []any{"a"}, 1},
 			{"insert into t1 values (?, 7, 'a') on conflict do nothing", []any{1}, 1},
@@ -42,12 +43,16 @@ func TestEngine_kept(t *testing.T) {
 			is.Equal(t, "", i.exec(table).err)
 			is.Equal(t, "", i.exec("insert into t1 values (1, 2, 'a'), (2, 3, 'ab'), (3, 1, 'b')").err)
 			before := i.e.TextsResolved()
-			for range 5 {
+			for run := range 5 {
 				_, err := runText(t, i.c, test.sql, test.args...)
 				is.NotError(t, err, test.sql)
 				is.NotError(t, i.e.CheckTexts())
+				if run == 0 {
+					is.Equal(t, before, i.e.TextsResolved(), "a text that runs once is not worth it")
+				}
 			}
 			is.Equal(t, test.resolved, i.e.TextsResolved()-before, test.sql)
+			is.Equal(t, test.resolved > 0, i.e.TextsHaveResolution(test.sql), test.sql)
 			kept, bytes := i.e.TextsKept()
 			is.True(t, i.e.TextsSize() <= bytes+kept*1000, fmt.Sprint(test.sql, ": ", i.e.TextsSize(), " bytes, counted as ", bytes))
 		}
@@ -182,8 +187,10 @@ func TestEngine_kept(t *testing.T) {
 			is.Equal(t, "", i.exec(wide(test.columns)).err)
 			sql := func(n int) string { return fmt.Sprint("select v1 from t1 where v1 = ? + ", n) }
 			for n := range 200 {
-				_, err := runText(t, i.c, sql(n), 1)
-				is.NotError(t, err)
+				for range 2 {
+					_, err := runText(t, i.c, sql(n), 1)
+					is.NotError(t, err)
+				}
 			}
 			kept, bytes := i.e.TextsKept()
 			is.True(t, kept > 0)

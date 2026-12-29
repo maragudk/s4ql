@@ -46,15 +46,48 @@ What they gave at the scale medium, from `make bench-profile` before (8c911cee) 
 
 What stays of the text in short reads is mostly the stack of the query's goroutine, which grows under it. What stays of the checkpoint is the checkpoint itself, once the log holds 1,000 frames. In the exact counts of the suite, each small write makes fewer calls into C, such as 8,413 where the 150 operations of the cloakroom made 8,989.
 
+## The third round (built 2026-12-29)
+
+A run of a kept statement no longer works out what its text and the schema decide. No cut changes an answer, an error, a format, or the public API. [What the runs of a text share](../../internal/engine/README.md#what-the-runs-of-a-text-share) says what is kept, on what it depends, and how it is checked. These are the decisions.
+
+- **The core gives one message for one definition of a table or an index,** to all connections of an instance, and nobody may change it. So whether two transactions see the same table is a comparison of pointers, and the engine needs no version of the schema. The definitions are compared when a table is read, which is once for each change of the schema.
+- **What is kept is taken by the tables that a run finds, not dropped by a change of the schema.** A version would have to count changes in a transaction and their rollback too. The pointers do that on their own, and also keep what is still right after a change of another table.
+- **The types of the arguments choose among what is kept, not their values.** NULL counts as a type. No rule of the access or of the order looks at a value otherwise.
+- **A `LIKE` serves no access,** so its pattern does not matter here.
+- **The second run of a text leaves what the later ones take.** An application that writes its values into its texts runs most of them once, and would pay for a resolution that nothing uses. A review found that.
+- **A text keeps the first four combinations of types that it runs with.** The others are planned at each run. To replace the oldest would cost such a text more than it saves.
+- **Two definitions are the same bit by bit.** `proto.Equal` takes a default of 0.0 for one of -0.0, so a table that was created again with the other default gave its rows the old one. Both reviews found that.
+- **One select in eight of the generated ones runs three times,** by its text, and its answers are compared. Few generated texts come again on their own. On 2026-12-29 all of them ran three times once, at the size of the hand tests, and gave one answer each.
+- **With a planted bug other than those of what is kept, the engine still keeps nothing.**
+
+What it gave at the scale medium, from `make bench-profile` before (42081c89) and after. The shares are of the CPU time without the store: `buildQuery` or `buildSink` with all that they call, and of it what is now kept, the resolving of the names and the test of a total order. The objects and bytes are those that Go allocates for one operation. The exact counts of the suite are the same as before.
+
+| Operation | Build | Names | Total order | Objects | Bytes |
+| --- | --- | --- | --- | --- | --- |
+| `cloakroom/find` | 22.8 to 10.3 % | 21.5 % to 0 | 5.3 % to 0 | 165 to 88 | 22,741 to 10,202 |
+| `trails/post` | 30.2 to 10.1 % | 29.3 % to 0 | 8.5 % to 0 | 163 to 85 | 22,476 to 9,808 |
+| `ladders/player` | 24.1 to 9.3 % | 24.1 % to 0 | 9.2 % to 0 | 177 to 86 | 23,016 to 9,776 |
+| `ladders/around` | 20.2 to 8.4 % | 19.8 % to 0 | 7.0 % to 0 | 361 to 188 | 35,967 to 14,671 |
+| `rabbits/heaviest` | 26.5 to 9.3 % | 26.5 % to 0 | 7.7 % to 0 | 270 to 121 | 27,920 to 12,188 |
+| `ranges/by-song` | 27.7 to 8.3 % | 25.3 % to 0 | 1.2 % to 0 | 282 to 129 | 29,093 to 11,730 |
+| `trails/trails-at-post` | 37.8 to 9.7 % | 37.2 % to 0 | 5.3 % to 0 | 476 to 206 | 49,479 to 22,329 |
+| `cloakroom/hang` | 5.8 to 2.2 % | 3.5 % to 0 | | 245 to 206 | 13,938 to 12,419 |
+| `cloakroom/move` | 10.4 to 6.1 % | 3.3 % to 0 | | 311 to 254 | 26,429 to 21,828 |
+| `trails/report-fault` | 14.0 to 7.5 % | 4.4 % to 0 | | 350 to 234 | 25,339 to 18,400 |
+| `rabbits/birth` | 39.2 to 10.5 % | 33.5 % to 0 | 7.8 % to 0 | 3,654 to 1,746 | 353,670 to 167,193 |
+| `ladders/challenge` | 19.5 to 6.9 % | 11.7 % to 0 | 3.4 % to 0 | 1,198 to 790 | 112,041 to 67,822 |
+
+The test of a total order, which #458 added, was 5 to 9 % of the CPU time and 15 to 23 % of the objects of the reads by key, and no sample of it is left.
+
 ## Open
 
 - **Design question: a query that can give one row at most could be read to its end at the first `Next`.** The driver runs the loop over the rows in a task of its own, and each row is two handovers between goroutines, about 2.5 µs for a read by key. Reading the one row and the end at once removes them, but then the read transaction ends, and the event of the statement is logged, before the application has read the row, and an application that closes after one row no longer stops the statement early. The same holds for handing over several rows at a time.
 - **Only the columns that a statement uses need to be read.** A scan reads every column of a row, and each costs about 12 ns in SQLite and as much in Go. The engine reads a row by position in more than a hundred places, so it needs one place that knows which columns a plan reads.
 - **A `distinct`, and the rows of a body in the order of their arrival, still open a temporary SQLite database for each statement,** about 60 µs. `ReadSpool.Held` and `ReadSpool.Replace` find an equal row by the index of that database, and the buffer in Go has no such index.
-- **`buildQuery` resolves the names and chooses the access anew for each run,** about 3 µs for a read by key. Keeping its result would need the version of the schema in the engine, and an operator tree without the state of a run.
-- **`Table` of the core builds a new message for each call,** a twelfth of the allocations of a read by key. Its callers could share one, since the engine changes none, but a test pins that a caller may change what it is given.
 - **`max` under a prefix of an index still reads every row of the prefix,** and an `or` of ranges the whole table. Both are plan rules, not cost per statement.
 - **The commit of the cache is over a third of what is left of a small write,** about 25 µs, and is SQLite's: the write-ahead log and its sync.
+- **A run of a statement with a subquery, a CTE, a subquery in FROM, a compound, a `distinct`, a window function, or an `insert ... select` resolves its names and chooses its access anew.** Each part of such a statement is built on its own, and changes parts of what it was built from.
+- **The types and constants of the expressions are checked at each run,** `expr.Check` and `bindExpression`. They depend on the text, the table, and the types of the arguments, as the choices do, but the check also computes with the values, in an order that decides which error comes first.
 
 ### From the profiles of 2026-12-29
 
@@ -65,4 +98,3 @@ What stays of the text in short reads is mostly the stack of the query's gorouti
 - **A read reads pages again after each commit.** The probable cause is that the read connection has a page cache of its own, which a commit by the write connection empties: `cloakroom/find` reads 4.3 pages where SQLite on one connection reads 1.0, 14 % of its time, and `ladders/around` 15.3 against 5.7, 21 %. The position of the cache, read from its table at each begin, is 11 %.
 - **The commit object is checked for unknown fields in messages that s4ql has just built,** `format.checkKnownAt`: 3 to 7 % of a write and up to 18 % of its allocations. Whether it can go is a question of trust in the format.
 - **The keys that a write touches go through temporary tables and are read back for the commit object:** 13 % of a small write, 29 % of `rabbits/rehouse`.
-- **`isSchema` lowercases the name of the table at each read by key,** under 2 % of `cloakroom/find` without the stack that grows there, and `stmt.asciiLower` allocates 4 to 13 % of the objects of a short read.

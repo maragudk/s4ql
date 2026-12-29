@@ -1027,6 +1027,8 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 		return nil, ofNames(err, r.names)
 	}
 	r.reads(tx, src)
+	// The rows hold the report for as long as the connection holds them.
+	r.planned = nil
 	rows := &Rows{ctx: ctx, tx: tx, src: src, columns: src.columns(), report: r, unsigned: c.e.bugs.zeroSignLost}
 	if c.e.bugs.columnsKept {
 		if p, ok := q.Root.(*Project); ok && p.Star && src.scanned() != nil {
