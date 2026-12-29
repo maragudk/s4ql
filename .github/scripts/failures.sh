@@ -45,7 +45,7 @@ awk -v pkg="${1:?the package of the tests}" -v command="${2:?the command that ra
 	}
 	# whole is the test that ran the part of its seeds of the name, <test>/seeds/<part>, which says nothing alone.
 	function whole(name) {
-		sub(/\/seeds(#[0-9]+)?(\/[0-9]+)?$/, "", name)
+		sub(/\/seeds(\/[0-9]+)?$/, "", name)
 		return name
 	}
 	/^=== (RUN|CONT|NAME) / { current = whole($3) }

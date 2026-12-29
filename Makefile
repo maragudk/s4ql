@@ -252,7 +252,7 @@ test: test-changes
 test-changes:
 	for test in .github/scripts/*_test.sh; do sh $$test || exit 1; done
 
-# test-shard runs the shard SHARD=i/n of the job JOB of CI, such as JOB=test-engine SHARD=2/6, or all of
+# test-shard runs the shard SHARD=i/n of the job JOB of CI, such as JOB=test-engine SHARD=2/7, or all of
 # its tests without SHARD. The jobs are in internal/testshard/shardtest: test-core, test-engine,
 # sql-engine, crosscheck-drivercheck, asan-drivercheck, asan-core, and asan-engine, and browser-test,
 # which test-browser runs. The shards are made from what each test took, in the file testdata/costs.tsv

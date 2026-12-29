@@ -323,8 +323,8 @@ esac
 # shards prints the number of shards for the planted bugs in $tmp/run, a line for each with its workload and profile, a tab,
 # and its name, by what each took in the night by the file of costs $1. A bug, or a control, runs its seeds on the four
 # cores of a runner, beside those of the others. So a shard with bugs of 2,700 s ends in about 12 minutes, and on a slow
-# runner in under 20. Each workload and profile has a control, which counts as the mean of its bugs; those of
-# the core, with no workload here, have theirs in their own time. A bug without a number counts as 600 s. There are no more shards than bugs, as one without a bug fails, and no more than 150: a matrix has 256 at most, and the
+# runner in under 20. Each workload and profile has a control, which counts as the mean of its bugs, once for each
+# shard that it needs; those of the core, with no workload here, have theirs in their own time. A bug without a number counts as 600 s. There are no more shards than bugs, as one without a bug fails, and no more than 150: a matrix has 256 at most, and the
 # account runs 60 jobs at once. See docs/todo/ci.md.
 shards() {
 	at "$head" "$1" | awk -F '\t' '
@@ -335,7 +335,14 @@ shards() {
 		}
 		{ seconds = $2 in took ? took[$2] : 600; bugs++; n[$1]++; sum[$1] += seconds }
 		END {
-			for (cell in n) total += sum[cell] + (cell != "" ? sum[cell] / n[cell] : 0)
+			for (cell in n) {
+				total += sum[cell]
+				if (cell == "") continue
+				control = sum[cell] / n[cell]
+				room = control < 1350 ? 2700 - control : 1350
+				parts = int(sum[cell] / room); if (parts < sum[cell] / room) parts++
+				total += control * (parts < n[cell] ? parts : n[cell])
+			}
 			shards = int(total / 2700); if (shards < total / 2700) shards++
 			if (shards > 150) shards = 150
 			if (shards < 1) shards = 1

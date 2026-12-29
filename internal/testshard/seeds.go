@@ -9,8 +9,8 @@ import (
 // Seeds gives f of each number from 0 to n-1, in order. It runs f in parallel subtests of t,
 // seeds/<part>, each for a few of the numbers, so that a test of many seeds, of which each takes one
 // core, ends as soon as the cores of the machine allow. f must not depend on the order. If f fails its
-// test, or a -run or -skip of go test leaves a part out, Seeds fails t and ends it, so that t never takes a number that did
-// not run for one that found nothing.
+// test, or a -run or -skip of go test leaves a part out, Seeds fails t and ends it, so that t never
+// takes a number that did not run for one that found nothing.
 func Seeds[T any](t *testing.T, n uint64, f func(t *testing.T, k uint64) T) []T {
 	t.Helper()
 	const seedsPerPart = 25
@@ -37,10 +37,11 @@ func Seeds[T any](t *testing.T, n uint64, f func(t *testing.T, k uint64) T) []T 
 }
 
 // Ahead gives a function that gives f of the numbers from 0 to n-1, asked for in their order, for a
-// test that may stop before the last. Most such tests stop after a few, so f runs of the first 8 one
-// after another. From there on it runs of 8 at a time, in parallel subtests of t, so that a test that needs
-// many does not run on one core for as long as all the others take. f must not depend on the order. The
+// test that may stop before the last. f runs of the first 8 one after another, each when it is asked
+// for, and from there on of 8 at a time, in parallel subtests of t. So up to 7 may run that are never
+// asked for, and t fails if f fails its test for one of them. f must not depend on the order. The
 // subtests are seeds/<number>, of which go test numbers the groups after the first: seeds#01/<number>.
+// If a -run or -skip of go test leaves one out, Ahead fails t and ends it, as [Seeds] does.
 func Ahead[T any](t *testing.T, n uint64, f func(t *testing.T, k uint64) T) func(k uint64) T {
 	t.Helper()
 	const batch = 8

@@ -165,11 +165,20 @@ func CheckNight(t testing.TB, root, job string, shares func(shards int) []float6
 		t.Fatal(err)
 	}
 	_, text, _ := strings.Cut(string(workflow), "\n  "+job+":\n")
+	if next := regexp.MustCompile(`\n  [a-z-]+:\n`).FindStringIndex(text); next != nil {
+		text = text[:next[0]]
+	}
 	m := regexp.MustCompile(`\n        shard: \[([0-9, ]+)\]\n`).FindStringSubmatch(text)
 	if m == nil {
 		t.Fatalf("nightly.yml has no job %v in shards", job)
 	}
-	n := strings.Count(m[1], ",") + 1
+	numbers := strings.Split(m[1], ", ")
+	n := len(numbers)
+	for i, number := range numbers {
+		if number != fmt.Sprint(i+1) {
+			t.Fatalf("the shards of the job %v of nightly.yml are %v, and not the numbers from 1 to %v", job, m[1], n)
+		}
+	}
 	minutes := longestOf(shares(n), n) / 4 / 60
 	slow := minutes * 1.45
 	t.Logf("the longest of the %v shards of the job %v of Nightly takes %.0f minutes by %v, and %.0f on a slow runner", n, job, minutes, CostsPath, slow)

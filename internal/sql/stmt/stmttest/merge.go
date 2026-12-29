@@ -72,7 +72,7 @@ func filtersSubtests(test, pattern string) bool {
 
 // MergedRuns gives the sums of what the shards of the test t reached, from the directory of
 // [MergeVariable], or false if that is not set. It fails t unless every shard is there once and the
-// shards together ran every profile once.
+// shards together ran every profile once, and in a run of some profiles alone or one that recounts.
 func MergedRuns(t testing.TB) (map[string]map[string]int, bool) {
 	t.Helper()
 	dir := os.Getenv(MergeVariable)
@@ -81,6 +81,12 @@ func MergedRuns(t testing.TB) (map[string]map[string]int, bool) {
 	}
 	if shard := os.Getenv("S4QL_TEST_SHARD"); shard != "" {
 		t.Fatalf("%v: the shard %v would check its own profiles alone: unset S4QL_TEST_SHARD", MergeVariable, shard)
+	}
+	if profiles := os.Getenv(ProfilesVariable); profiles != "" {
+		t.Fatalf("%v: a run of the profiles %v alone would not check the sums: unset %v", MergeVariable, profiles, ProfilesVariable)
+	}
+	if Recounting() {
+		t.Fatalf("%v: a recount would write what the shards reached, and not what a run reaches: unset %v or %v", MergeVariable, MergeVariable, RecountVariable)
 	}
 	runs, err := mergeRuns(dir, t.Name())
 	if err != nil {

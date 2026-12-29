@@ -8778,6 +8778,7 @@ func TestGenerated(t *testing.T) {
 		if stmttest.Recounting() {
 			t.Errorf("%v=1 needs every sequence of a profile", stmttest.RecountVariable)
 		}
+		stmttest.SaveRuns(t, shard, share, runs)
 		return
 	}
 	if len(runs) == len(stmttest.Profiles) {

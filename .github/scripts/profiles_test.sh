@@ -253,17 +253,17 @@ choose 'expressions' 'echo b >>internal/expr/expr.go' "$none" '' '`internal/expr
 # What is asked for.
 choose 'auto' 'echo b >>internal/core/core.go' 'profiles=none engine=[] core=[1,2,3]' auto
 choose 'none, for a change that has some' 'echo b >>internal/core/core.go' "$none" none
-choose 'all' : 'profiles=all engine=[1,2,3,4,5] core=[1,2,3]' all
+choose 'all' : 'profiles=all engine=[1,2,3,4,5,6] core=[1,2,3]' all
 choose 'names' : 'profiles=json,windows engine=[1,2,3,4,5] core=[]' windows,json
 choose 'a name and the core' : 'profiles=like engine=[1] core=[1,2,3]' core,like
 choose 'a name, for a change that has others' 'echo b >>internal/core/core.go' "$like" like
 choose 'a name beside the rule' 'echo b >>internal/core/core.go' 'profiles=like engine=[1] core=[1,2,3]' auto,like
 choose 'a profile without a planted bug' : 'profiles=empty engine=[] core=[]' empty
 
-# 200 bugs of 600 s, one of 2,700 s, and a control of about 610 s.
+# 200 bugs of 600 s, one of 2,700 s, and a control of about 610 s in each of the 59 shards that leave it room.
 many=$(awk 'BEGIN { for (i = 0; i < 200; i++) printf "		{\"many%d\", hammer, \"replay\", stmttest.JSON, nil},@", i }')
 choose 'more bugs than a shard has the time for' "edit $sim '^.*likeAll.*' '&@$many'; tr @ '\n' <$sim >x; mv x $sim" \
-	"profiles=json engine=[$(awk 'BEGIN { for (i = 1; i <= 46; i++) printf "%s%d", (i > 1 ? "," : ""), i }')] core=[]"
+	"profiles=json engine=[$(awk 'BEGIN { for (i = 1; i <= 59; i++) printf "%s%d", (i > 1 ? "," : ""), i }')] core=[]"
 
 refuse 'an unknown name' windows,window "no profile has the name 'window'"
 for names in , windows, ,windows windows,,like 'windows, like' ' '; do refuse "the names '$names'" "$names" 'has an empty name or a space'; done

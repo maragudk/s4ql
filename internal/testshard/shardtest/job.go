@@ -63,8 +63,8 @@ var (
 )
 
 // jobs in shards, by their name in the workflow CI. TestJobs fails when the longest go test of one
-// would take more than half of its limit on a slow runner: add a shard here and to the matrix then. A job has at most as many shards as each of the tests that it shares
-// out has subtests.
+// would take more than half of its limit on a slow runner: add a shard here and to the matrix then. A
+// job has at most as many shards as each of the tests that it shares out has subtests.
 var jobs = []job{
 	{name: "test-core", shards: 2, pkg: core, kind: "race", split: [][]string{{bugs}, {"TestSimulation"}}, flags: race, limit: 20 * time.Minute},
 	{name: "test-engine", shards: 7, pkg: engine, kind: "race", split: [][]string{{bugs}, generated}, seeded: seeded, flags: race, limit: 20 * time.Minute},
@@ -154,7 +154,8 @@ func (j job) estimate(names []string, costs testshard.Costs) (longest, slow time
 					if holds {
 						sum += seconds[k]
 						// A planted bug and a workload of the core run their seeds one after another. A bug of the engine
-						// runs all but the first few in parallel, and a profile its sequences.
+						// runs all but the first 8 in parallel, and a profile its sequences. The costs do not say how much of
+						// a bug of the engine the first 8 are, so no bound is set for them.
 						if j.pkg == core {
 							one = max(one, seconds[k])
 						}
@@ -181,11 +182,11 @@ func (j job) estimate(names []string, costs testshard.Costs) (longest, slow time
 }
 
 // slowRunner is how much longer a go test takes on a slow runner of GitHub than the mean of what was
-// read, which the costs hold. The most that a go test of three runs took was 1.44 times that, and 1.19
+// read, which the costs hold. The most that a go test of five runs took was 1.44 times that, and 1.25
 // times in the browser, which works on one core of the runner.
 func (j job) slowRunner() float64 {
 	if j.browser {
-		return 1.3
+		return 1.25
 	}
 	return 1.45
 }

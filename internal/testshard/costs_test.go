@@ -136,6 +136,36 @@ func TestKind(t *testing.T) {
 	})
 }
 
+// ending is a recorder of a test that Fatalf ends, with a panic.
+type ending struct{ *recorder }
+
+func (e ending) Fatalf(format string, args ...any) {
+	e.Errorf(format, args...)
+	panic(e)
+}
+
+func TestCheckNight_matrix(t *testing.T) {
+	for name, workflow := range map[string]string{
+		"without a matrix, before one that has it": "jobs:\n  bugs:\n    steps:\n\n  other:\n    strategy:\n      matrix:\n        shard: [1, 2]\n",
+		"with a number twice":                      "jobs:\n  bugs:\n    strategy:\n      matrix:\n        shard: [1, 2, 2]\n",
+		"without the first number":                 "jobs:\n  bugs:\n    strategy:\n      matrix:\n        shard: [2, 3]\n",
+	} {
+		t.Run("should fail for a job "+name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, ".github", "workflows")
+			is.NotError(t, os.MkdirAll(dir, 0o755))
+			is.NotError(t, os.WriteFile(filepath.Join(dir, "nightly.yml"), []byte(workflow), 0o644))
+			r := &recorder{TB: t}
+			var ended bool
+			func() {
+				defer func() { ended = recover() != nil }()
+				testshard.CheckNight(ending{r}, root, "bugs", func(int) []float64 { return []float64{1} })
+			}()
+			is.True(t, ended && len(r.errors) == 1, fmt.Sprint(r.errors))
+		})
+	}
+}
+
 func TestCheckNight(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".github", "workflows")

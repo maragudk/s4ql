@@ -76,6 +76,15 @@ func TestMergedRuns(t *testing.T) {
 		is.True(t, message != "")
 	})
 
+	for _, variable := range []string{stmttest.ProfilesVariable, stmttest.RecountVariable} {
+		t.Run("should fail with "+variable, func(t *testing.T) {
+			dir := save(t, 3)
+			t.Setenv(variable, "1")
+			_, message := merge(t, dir, "")
+			is.True(t, message != "")
+		})
+	}
+
 	t.Run("should give nothing without the variable", func(t *testing.T) {
 		t.Setenv(stmttest.MergeVariable, "")
 		_, ok := stmttest.MergedRuns(t)
