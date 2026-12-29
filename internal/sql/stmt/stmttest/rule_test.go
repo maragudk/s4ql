@@ -217,6 +217,8 @@ func TestConditionRule(t *testing.T) {
 		args    []any
 		want    string
 		missing string
+		// beyond is whether a number of the ORDER BY is of no result column.
+		beyond bool
 	}{
 		{src: "select * from t where a = 'x' and k > 1 and b <= 1.5 and c != x'01'"},
 		{src: "select * from t where a is null and k = ? and c = ?", args: []any{int64(1), nil}},
@@ -232,6 +234,15 @@ func TestConditionRule(t *testing.T) {
 		{src: "select * from t where x is null and k = 'x' and y = 1", missing: "x"},
 		{src: "select a, y from t where x = 1", missing: "y"},
 		{src: "select * from t where k = ?", args: []any{"x", "y"}},
+		// The terms of the ORDER BY come last: a number is one of a result column, and a name can be an alias.
+		{src: "select * from t where k = 'x' order by 2, a", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
+		{src: "select a, * from t where k = 'x' order by 5", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
+		{src: "select k as x from t where k = 'x' order by x", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
+		{src: "select a, count(*) from t where k = 'x' group by a order by count(*) + 1, a", want: "s4ql: not supported: a string literal compared with the column t.k of type INT"},
+		{src: "select a, count(*) from t where k = 'x' group by a order by a, count(y) + 1", missing: "y"},
+		{src: "select * from t where k = 'x' order by 5", beyond: true},
+		{src: "select a, * from t where k = 'x' order by 6", beyond: true},
+		{src: "select * from t where k = 'x' order by k, y", missing: "y"},
 	}
 	for _, c := range cases {
 		t.Run(c.src, func(t *testing.T) {
@@ -240,7 +251,7 @@ func TestConditionRule(t *testing.T) {
 			sel := s.(*stmt.Select)
 			is.Equal(t, c.want, stmttest.ConditionRule("t", columns, sel, c.args))
 			name, status := stmttest.MissingColumn(columns, sel)
-			is.Equal(t, c.missing != "", status == stmttest.NameMissing)
+			is.Equal(t, c.missing != "" || c.beyond, status == stmttest.NameMissing)
 			is.Equal(t, c.missing, name.Value)
 		})
 	}

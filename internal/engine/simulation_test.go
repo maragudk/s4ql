@@ -5777,8 +5777,9 @@ func (r *run) sums(o *oracle, a *attempt) (failure string, done bool) {
 		return "", false
 	}
 	c := a.call
-	if c.Src, c.Query = a.src, a.query; c.Args == nil {
-		// The attempt has no call where another generator than that of the profile gave its statement.
+	if c.Src, c.Query = a.src, a.query; c.Args == nil && !slices.ContainsFunc(a.args, func(v *s4qlpb.Value) bool { return !v.HasKind() }) {
+		// The attempt has no call where another generator than that of the profile gave its statement. A value of no kind stands for an
+		// argument of a type that s4ql refuses.
 		c.Args = oracleValues(a.args)
 	}
 	if open, ok := o.opened(r.t, a.src, c.Args); ok && (!a.partial || a.answer.err == "not supported") {

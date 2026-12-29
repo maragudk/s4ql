@@ -436,7 +436,7 @@ func resultMissing(columns []TableColumn, s *stmt.Select) bool {
 // or misused aggregate replaces it, but any node other than a column, a call, a test for NULL, or
 // an aggregate ends the walk with it, and a literal, a parameter, or a subquery after it too. IN or NOT IN of a list is one such walk, of the
 // side that it tests and then each element, in the order of the text. Then come the columns of the
-// ORDER BY, of slice 13, in their order.
+// ORDER BY in their order, among which the number of a result column that the select does not have counts as one without a name.
 func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus) {
 	for _, name := range s.Columns {
 		if ColumnOf(columns, name) < 0 {
@@ -538,8 +538,30 @@ func MissingColumn(columns []TableColumn, s *stmt.Select) (stmt.Name, NameStatus
 		}
 		return stmt.Name{}, NameMisuse
 	}
+	results := max(len(s.Results), 1)
+	for _, r := range s.Results {
+		if r.Star {
+			results += len(columns) - 1
+		}
+	}
+	if s.Results == nil {
+		results = len(columns)
+	}
 	for _, c := range s.OrderBy {
-		if ColumnOf(columns, c.Name) < 0 {
+		switch {
+		case c.Result > 0:
+		case c.Position != 0:
+			if c.Position < 0 || c.Position > results {
+				return stmt.Name{}, NameMissing
+			}
+		case c.Expression.Present():
+			if name, status := walk(c.Expression); status != NameOK {
+				return name, status
+			}
+			if p.missing != nil {
+				return *p.missing, NameMissing
+			}
+		case ColumnOf(columns, c.Name) < 0:
 			return c.Name, NameMissing
 		}
 	}
@@ -1875,6 +1897,9 @@ func fitAccess(columns []TableColumn, terms []accessTerm, key []int) Access {
 func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, args []any) (Access, bool) {
 	if resultMissing(columns, s) {
 		return Access{}, false
+	}
+	if slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Position > 0 }) {
+		s = Named(s, columns)
 	}
 	if s.Results != nil {
 		if slices.ContainsFunc(s.OrderBy, func(o stmt.OrderColumn) bool { return o.Result == 0 && ColumnOf(columns, o.Name) < 0 }) {

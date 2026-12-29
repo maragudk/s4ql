@@ -4350,6 +4350,9 @@ func reachOrder(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 			count("LIMIT under an ORDER BY that holds the key " + outcome)
 		}
 	}
+	if ordersStar(s) {
+		s = o.named(t, s)
+	}
 	for _, oc := range s.OrderBy {
 		if stmttest.ColumnOf(columns, oc.Name) < 0 {
 			count("ORDER BY of a column that the table does not have " + outcome)

@@ -513,6 +513,9 @@ func (p *pair) reducedSelect(s *stmt.Select, args []any, constants bool) (*stmt.
 func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expression) bool) (*stmt.Select, bool) {
 	t, o := p.t, p.o
 	t.Helper()
+	if ordersStar(s) {
+		s = o.named(t, s)
+	}
 	reduced := *s
 	reduced.Where = nil
 	if s.Results != nil {
