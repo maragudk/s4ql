@@ -2,7 +2,8 @@ package core
 
 import (
 	"bytes"
-	"hash/maphash"
+	"hash/fnv"
+	"io"
 	"slices"
 	"sync"
 	"weak"
@@ -53,7 +54,6 @@ func identical(a, b proto.Message) bool {
 
 // shared messages by a hash of the name of what they define, each while something else holds it.
 type shared[M any] struct {
-	seed   maphash.Seed
 	byName map[uint64][]weak.Pointer[M]
 	// sweep is the number of names at which those without a message are taken out.
 	sweep int
@@ -63,9 +63,11 @@ type shared[M any] struct {
 func (s *shared[M]) get(name string, m *M, equals func(*M) bool) *M {
 	gone := func(p weak.Pointer[M]) bool { return p.Value() == nil }
 	if s.byName == nil {
-		s.seed, s.byName = maphash.MakeSeed(), map[uint64][]weak.Pointer[M]{}
+		s.byName = map[uint64][]weak.Pointer[M]{}
 	}
-	hash := maphash.String(s.seed, name)
+	h := fnv.New64a()
+	_, _ = io.WriteString(h, name)
+	hash := h.Sum64()
 	held := slices.DeleteFunc(s.byName[hash], gone)
 	for _, p := range held {
 		// The message can have gone since.
