@@ -20,7 +20,9 @@ const manifestVersion = 0
 //
 //   - "version": the number 0.
 //   - "branches": an object with the entry "main", an object whose "head" is the [Name] of the
-//     newest commit object, or of [EmptyLog] for a new database.
+//     newest commit object, or of [EmptyLog] for a new database. Its "snapshot", which is optional,
+//     is the [Name] of the head of the newest snapshot of the branch. It is missing when the branch
+//     has no snapshot, and never zero or null, and a branch whose head is [EmptyLog] has none.
 //   - "lease", which is optional: an object with the "holder", a non-empty string; the "duration",
 //     a positive duration in the spelling of [time.Duration.String], such as "30s" or "1m30s";
 //     "renewed", a time in RFC 3339 format; and the "salt", 16 lowercase hexadecimal digits. It is
@@ -37,6 +39,10 @@ const manifestVersion = 0
 type Manifest struct {
 	// Head of the branch "main": the name of the newest commit object, or [EmptyLog].
 	Head Name
+	// Snapshot is the name of the head of the newest snapshot of the branch "main", as
+	// [WriteSnapshot] gives it, or the zero Name if there is none. It is of a commit object of the
+	// log at or before Head.
+	Snapshot Name
 	// Lease, or nil if no instance holds it.
 	Lease *Lease
 
@@ -77,8 +83,10 @@ type branchesJSON struct {
 }
 
 type branchJSON struct {
-	Head    *Name                     `json:"head"`
-	Unknown map[string]jsontext.Value `json:",embed"`
+	Head *Name `json:"head"`
+	// Snapshot is JSON, because a null in a pointer to a [Name] would read as no snapshot.
+	Snapshot jsontext.Value            `json:"snapshot,omitzero"`
+	Unknown  map[string]jsontext.Value `json:",embed"`
 }
 
 // leaseJSON holds the duration, the renewal time, and the salt as strings, because the
@@ -102,6 +110,8 @@ type leaseJSON struct {
 //     an exponent
 //   - missing branches, or a missing main branch
 //   - a head that is not 64 lowercase hexadecimal digits
+//   - a snapshot that is not 64 lowercase hexadecimal digits, or that is all zeros, or of a branch
+//     whose head is [EmptyLog]
 //   - a lease without a holder, without a duration, without a renewal time, or without a salt
 //   - a duration that is not a string, that is not above zero, or that is not spelled exactly as
 //     [time.Duration.String] spells it, such as "90s" for "1m30s", "30000ms" for "30s", or "+30s"
@@ -161,6 +171,15 @@ func ParseManifest(b []byte) (Manifest, error) {
 		unknownBranches: j.Branches.Unknown,
 		unknownMain:     j.Branches.Main.Unknown,
 	}
+	if raw := j.Branches.Main.Snapshot; raw != nil {
+		var err error
+		if m.Snapshot, err = parseSnapshotName(raw); err != nil {
+			return Manifest{}, err
+		}
+		if err := m.checkSnapshot(); err != nil {
+			return Manifest{}, err
+		}
+	}
 	if j.Lease != nil {
 		lease, err := parseLease(*j.Lease)
 		if err != nil {
@@ -169,6 +188,30 @@ func ParseManifest(b []byte) (Manifest, error) {
 		m.Lease = &lease
 	}
 	return m, nil
+}
+
+// parseSnapshotName from the JSON of a snapshot in a branch: a string of a [Name] that is not zero.
+func parseSnapshotName(raw jsontext.Value) (Name, error) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil || raw.Kind() != jsontext.KindString {
+		return Name{}, fmt.Errorf("%w: manifest snapshot %v is not a string", ErrMalformed, raw)
+	}
+	name, err := ParseName(s)
+	if err != nil {
+		return Name{}, fmt.Errorf("manifest snapshot: %w", err)
+	}
+	if name == (Name{}) {
+		return Name{}, fmt.Errorf("%w: manifest snapshot is zero, and a manifest without a snapshot has none", ErrMalformed)
+	}
+	return name, nil
+}
+
+// checkSnapshot of a log that has a commit object, if there is a snapshot.
+func (m Manifest) checkSnapshot() error {
+	if m.Snapshot != (Name{}) && m.Head == EmptyLog {
+		return fmt.Errorf("%w: manifest has a snapshot of the empty log", ErrMalformed)
+	}
+	return nil
 }
 
 // checkManifestVersion is the number 0, and a version above it wraps [ErrNewerVersion].
@@ -299,6 +342,9 @@ func parseSalt(s string) (uint64, error) {
 // characters, so their strings keep their escapes and their numbers their spelling. The names of
 // those fields are written in the shortest form, like the strings of the known fields.
 func (m Manifest) Marshal() ([]byte, error) {
+	if err := m.checkSnapshot(); err != nil {
+		return nil, err
+	}
 	j := manifestJSON{
 		Version: jsontext.Value(fmt.Sprint(manifestVersion)),
 		Branches: &branchesJSON{
@@ -308,6 +354,9 @@ func (m Manifest) Marshal() ([]byte, error) {
 		Unknown: m.unknown,
 	}
 
+	if m.Snapshot != (Name{}) {
+		j.Branches.Main.Snapshot = jsontext.Value(fmt.Sprintf("%q", m.Snapshot))
+	}
 	if m.Lease != nil {
 		if m.Lease.Holder == "" {
 			return nil, fmt.Errorf("%w: manifest lease has no holder", ErrMalformed)

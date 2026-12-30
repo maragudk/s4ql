@@ -299,7 +299,7 @@ recount:
 # race detector and without -short, as CI's job test does. Those tests fail without the settings of
 # the bucket, which come from .env.test and the credentials from .env or the environment: see
 # internal/store/s3test.
-S3PKGS := . ./internal/store/s3store ./internal/store/s3test
+S3PKGS := . ./internal/snapshotcheck ./internal/store/s3store ./internal/store/s3test
 .PHONY: test-s3
 test-s3:
 	go test -race -count 1 -shuffle on $(S3PKGS)
@@ -473,6 +473,14 @@ site-bombadil: site
 			[ ! -f "$$out/$$page-$$size.trace" ] || bombadil trace "$$out/$$page-$$size.trace" | tail -n 60; \
 			mkdir -p "$$out/failed"; ln -f "$$out/$$page-$$size".* "$$out/failed/"; exit $$status; }; \
 	done; done
+
+# snapshot-check checks the newest snapshot of a database in a bucket against the log of the database, with the
+# options SNAPSHOTFLAGS, such as SNAPSHOTFLAGS='-bucket b1 -prefix p1 -region eu-north-1', and credentials from the
+# environment. It only reads the bucket: see internal/snapshotcheck.
+SNAPSHOTFLAGS ?=
+.PHONY: snapshot-check
+snapshot-check:
+	go run ./internal/snapshotcheck $(SNAPSHOTFLAGS)
 
 # site-icons draws the favicons of the site and its web app manifest from the logo into SITEDIR, which
 # commits them: see internal/siteicons.
