@@ -1415,10 +1415,14 @@ func AggregateWrite(src string, s stmt.Statement, args, values []any) (string, [
 	return src, args
 }
 
-// AggregateInput gives SQLite the passing rows in the order of the access.
-// LIMIT prevents flattening, including in an aggregate scalar subquery.
-func AggregateInput(from, passing, read string) string {
-	return " from (select *" + from + passing + read + " limit -1)"
+// AggregateInput gives SQLite the passing rows in the order of the access a, or the first of them where a gives a min or a
+// max by it. LIMIT prevents flattening, including in an aggregate scalar subquery.
+func AggregateInput(a Access, from, passing, read string) string {
+	limit := " limit -1)"
+	if a.End != nil {
+		limit = " limit 1)"
+	}
+	return " from (select *" + from + passing + read + limit
 }
 
 // AggregateFailure asks SQLite to finish each numeric aggregate in text order,

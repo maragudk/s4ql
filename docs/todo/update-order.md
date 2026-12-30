@@ -28,6 +28,7 @@ The order of a one-pass update is that of the access that SQLite's planner choos
 - **Two bounds against one.** `where k > 0 and a > 0 and a < 9` reads by `ia` in SQLite, which bounds it on both sides; the rules take the primary key.
 - **`is null` against `=`.** `where a is null and b = 1` reads by `ib` in SQLite; the rules take `ia`, which they count as pinned by `is null`.
 - **`is not null`.** `where a is not null` is a range of `ia` in SQLite; the rules bound nothing by it.
+- **An `or` of ranges of one index,** since 2026-12-30. SQLite reads each side by its own search, collects the keys, and changes the rows in the order of the primary key, and so does the engine. An `or` of which each side is one `=` of the same column, or an `in` of one value, is an `in` to SQLite, in one pass by the index, and to the engine too. SQLite also joins two sides such as `a < 2 or a = 2` to `a <= 2`, in one pass, and the engine does not.
 
 ## Step 2: what the engine does, and what the generated checks reach
 

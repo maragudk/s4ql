@@ -30,9 +30,7 @@
 22	7	reached: aggregates: max(x) integer
 16	5	reached: aggregates: max(x) with NULL left out
 5	1	reached: aggregates: min/max tie at winner
-2	-	reached: aggregates: min/max winner first
-10	3	reached: aggregates: min/max winner in the middle
-7	2	reached: aggregates: min/max winner last
+16	5	reached: aggregates: min/max winner first
 15	5	reached: argument int64
 3	1	reached: argument string
 17	5	reached: chosen a get
@@ -42,7 +40,7 @@
 6	2	reached: chosen every row, sorted
 27	9	reached: comparison with literal integer ok
 17	5	reached: comparison with literal text ok
-38	12	reached: count(*): by full table scan
+16	5	reached: count(*): by full table scan
 38	12	reached: count(*): ok without alias
 16	5	reached: count(*): ok, all rows without WHERE
 115	38	reached: create index if not exists did its work

@@ -89,13 +89,13 @@
 39	13	reached: or: inner join
 39	13	reached: or: inner join: lookup by the primary key
 333	111	reached: or: or below an aggregate or GROUP BY
-48	16	reached: or: or beside an error: s4ql: division by zero
+47	15	reached: or: or beside an error: s4ql: division by zero
 15	5	reached: or: or beside an error: s4ql: integer overflow
 27	9	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
-774	258	reached: or: or beside the access full_scan
-567	189	reached: or: or beside the access index
+748	249	reached: or: or beside the access full_scan
+584	194	reached: or: or beside the access index
 79	26	reached: or: or beside the access none
-337	112	reached: or: or beside the access primary_key
+347	115	reached: or: or beside the access primary_key
 143	47	reached: or: or between values that is not true
 145	48	reached: or: or between values that is true
 234	78	reached: or: or in HAVING
@@ -107,8 +107,8 @@
 1433	477	reached: or: or in a select of one table
 390	130	reached: or: or in a subquery
 646	215	reached: or: or in an and in an or
-288	96	reached: or: or in delivered order
-239	79	reached: or: or in sorted order
+282	94	reached: or: or in delivered order
+245	81	reached: or: or in sorted order
 410	136	reached: or: or over both tables
 71	23	reached: or: or with a LIMIT that ends it
 71	23	reached: or: refused by the rules: join without a lookup
@@ -121,7 +121,7 @@
 130	43	reached: or: row that a later side lets through beside a NULL of the first
 69	23	reached: or: row that no side lets through, in ON of a left join
 34	11	reached: or: row that no side lets through, in ON of an inner join
-642	214	reached: or: row that no side lets through, in WHERE
+620	206	reached: or: row that no side lets through, in WHERE
 538	179	reached: or: row that the first side lets through
 19	6	reached: or: rows before the error of a select with or
 990	330	reached: or: side between values

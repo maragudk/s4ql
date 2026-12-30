@@ -46,7 +46,7 @@ func (b build) scope(ctx context.Context, n *Scan, s *scan) error {
 			return err
 		}
 		inner := src.(*scan)
-		s.join = &nestedLoop{before: s.join, number: s.join.count() + 1, outer: scan{r: b.r, table: outer, streams: first.streams, body: first.body, held: first.held}, inner: *inner, offset: in.Table.Offset, leftJoin: in.Left, bugs: b.how.bugs}
+		s.join = &nestedLoop{before: s.join, number: s.join.count() + 1, outer: scan{r: b.r, table: outer, streams: first.streams, body: first.body, held: first.held}, inner: *inner, offset: in.Table.Offset, leftJoin: in.Left, names: b.how.names, bugs: b.how.bugs}
 		if b.level != nil && b.level.items != nil {
 			s.join.one, s.join.alike = b.level.items[b.item].one, b.level.items[b.item].alike
 			if in.Table.Raw == "" && s.join.inner.streams {
@@ -220,6 +220,8 @@ type nestedLoop struct {
 	// whatever the rows are.
 	chain []*nestedLoop
 	empty bool
+	// names are those of the text of the statement, or nil.
+	names *textNames
 	// bugs planted in the loops, for the tests of this package.
 	bugs bugs
 }
@@ -383,7 +385,7 @@ func (j *nestedLoop) planLookup(ctx context.Context, cs []condition, places []pl
 	if err != nil {
 		return err
 	}
-	a, err := chooseAccess(t, indexes, j.constraints, orderBy{}, bugs{})
+	a, err := chooseAccess(t, indexes, j.constraints, orderBy{used: j.names.of(t)}, bugs{})
 	if err != nil {
 		return err
 	}
@@ -574,7 +576,7 @@ func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
 		return access{point: pointOf(t, j.constraints)}, nil
 	}
 	scan, err := fit(t, a.index, j.key, j.constraints, bugs{})
-	scan.backward = a.backward
+	scan.backward, scan.columns = a.backward, a.columns
 	return scan, err
 }
 

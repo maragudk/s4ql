@@ -798,6 +798,9 @@ func TestEngine_returningOrder(t *testing.T) {
 		{"should leave out a row that DO NOTHING passes over", "insert into p values (9, 0, 'z'), (2, 1, 'y'), (7, 7, 'w') on conflict (k) do nothing returning k", []string{"9", "7"}},
 		{"should give the rows of an update in the order of the key", "update p set g = 6 - g where g > 1 returning k, g", []string{"1,1", "2,2", "3,2", "4,4"}},
 		{"should do so where the conditions name an index", "update p set s = s || 'q' where g = 4 or g = 5 returning k", []string{"1", "2", "3"}},
+		{"should do so where the sides of an OR are ranges of an index", "update p set s = s || 'q' where g < 3 or g > 4 returning k", []string{"1", "4", "5"}},
+		{"should do so for a delete where each side of an OR is one = of an index", "delete from p where g = 5 or g = 1 or g = 2 returning k, g", []string{"1,5", "4,2", "5,1"}},
+		{"should do so for a delete where the sides of an OR are ranges of an index", "delete from p where s < 'b' or s > 'd' returning k", []string{"1", "5"}},
 		{"should give them in the order of the key before the update where it changes the key", "update p set k = 100 - k where s > 'a' returning k", []string{"99", "98", "97", "96"}},
 		{"should do so for a key of two columns", "update m set b = case b when 'x' then 'z' else 'a' end, a = 3 - a returning b, a", []string{`"z",2`, `"z",1`, `"a",2`, `"a",1`}},
 		{"should give the rows of a delete in the order of the key", "delete from p where s in ('a', 'c', 'e') returning k", []string{"1", "3", "5"}},
@@ -805,6 +808,9 @@ func TestEngine_returningOrder(t *testing.T) {
 		{"should give no row that a cascade changes", "update p set k = k + 50 where g < 3 returning k", []string{"54", "55"}},
 		{"should give no row that a cascade deletes", "delete from p where g < 3 returning k", []string{"4", "5"}},
 		{"should give the rows of a select in its order", "insert into p select k + 10, g, s || 's' from p order by g, k desc returning k", []string{"15", "14", "13", "12", "11"}},
+		{"should do so where the select reads the ranges of an OR", "insert into p select k + 10, g, s || 's' from p where g < 2 or g > 3 order by g desc, k desc returning k", []string{"11", "13", "12", "15"}},
+		{"should do so where an index alone answers the select", "insert into m select k, 'q', g from p order by g, k desc returning a", []string{"5", "4", "3", "2", "1"}},
+		{"should give the row of a max by the end of an index", "insert into p select max(g) + 10, 0, 'z' from p returning k", []string{"15"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for n := range len(indexes) + 2 {

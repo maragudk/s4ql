@@ -1,0 +1,304 @@
+# What hammer/access of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+850	283	NULL values in the log
+2579	859	SQLite's error
+676	225	access: and in an or
+31	10	access: groups that a key gives
+26	8	access: groups that are sorted
+3	1	access: inner join that looks up by 1 of 2 columns of the key
+7	2	access: inner join that looks up by every column of the key
+4	1	access: inner join with GROUP BY
+4	1	access: inner join without a row
+3	1	access: join by range of an index that covers
+2	-	access: join by range of an index that covers, sorted
+4	1	access: join by range of an index, sorted
+20	6	access: join by range of the primary key
+11	3	access: join by range of the primary key, delivered
+21	7	access: join by range of the primary key, sorted
+4	1	access: join by ranges of an index that covers
+17	5	access: join by ranges of an index that covers, sorted
+3	1	access: join by ranges of an index, sorted
+7	2	access: join by ranges of the primary key
+9	3	access: join by ranges of the primary key, delivered
+9	3	access: join by ranges of the primary key, sorted
+22	7	access: join by row
+18	6	access: join by row, delivered
+47	15	access: join by row, sorted
+22	7	access: join by scan of the primary key
+19	6	access: join by scan of the primary key, delivered
+29	9	access: join by scan of the primary key, sorted
+9	3	access: join by search of the primary key
+10	3	access: join by search of the primary key, delivered
+30	10	access: join by search of the primary key, sorted
+3	1	access: join of 3 tables that looks up by 1 of 2 columns of the key
+5	1	access: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+1	-	access: join of 3 tables that looks up by 1 of 3 columns of the key
+3	1	access: join of 3 tables that looks up by a key of one column
+8	2	access: join of 3 tables that looks up by every column of the key
+2	-	access: join of 3 tables with GROUP BY
+7	2	access: join of 3 tables without a row
+3	1	access: join of 3 tables: earlier rows without a match
+2	-	access: left join with an aggregate
+244	81	access: or below an aggregate or GROUP BY
+12	4	access: or beside an error: s4ql: division by zero
+352	117	access: or beside the access full_scan
+186	62	access: or beside the access index
+166	55	access: or beside the access primary_key
+716	238	access: or in WHERE
+35	11	access: or in a select of a left join
+75	25	access: or in a select of an inner join
+616	205	access: or in a select of one table
+10	3	access: or in a subquery
+81	27	access: or in delivered order
+113	37	access: or in sorted order
+54	18	access: or with a LIMIT that ends it
+217	72	access: row that a later side alone lets through
+28	9	access: row that a later side lets through beside a NULL of the first
+119	39	access: row that no side lets through, in WHERE
+207	69	access: row that the first side lets through
+2	-	access: rows before the error of a select with or
+29	9	access: select by 1 of 2 columns of the key
+14	4	access: select by 1 of 2 columns of the key and a range
+21	7	access: select by 1 of 3 columns of the key
+6	2	access: select by 1 of 3 columns of the key and a range
+19	6	access: select by 2 of 3 columns of the key
+3	1	access: select by 2 of 3 columns of the key and a range
+283	94	access: select by a key of one column
+20	6	access: select by a range of the first column of the key
+302	100	access: select by an index
+99	33	access: select by an index and a range
+7	2	access: select by end of an index
+164	54	access: select by end of an index that covers
+9	3	access: select by end of an index that covers, delivered
+8	2	access: select by end of an index that covers, sorted
+170	56	access: select by end of the primary key
+24	8	access: select by end of the primary key, delivered
+2	-	access: select by end of the primary key, sorted
+5	1	access: select by every column of the key
+667	222	access: select by every row
+42	14	access: select by no row
+48	16	access: select by none, delivered
+12	4	access: select by range of an index that covers
+23	7	access: select by range of an index that covers, delivered
+20	6	access: select by range of an index that covers, sorted
+2	-	access: select by range of an index, delivered
+8	2	access: select by range of an index, sorted
+7	2	access: select by range of the primary key
+16	5	access: select by range of the primary key, delivered
+14	4	access: select by range of the primary key, sorted
+3	1	access: select by ranges of an index
+21	7	access: select by ranges of an index that covers
+41	13	access: select by ranges of an index that covers, delivered
+51	17	access: select by ranges of an index that covers, sorted
+6	2	access: select by ranges of an index, delivered
+10	3	access: select by ranges of an index, sorted
+15	5	access: select by ranges of the primary key
+35	11	access: select by ranges of the primary key, delivered
+63	21	access: select by ranges of the primary key, sorted
+3	1	access: select by row
+9	3	access: select by row, delivered
+19	6	access: select by scan of an index that covers, delivered
+8	2	access: select by scan of an index, delivered
+452	150	access: select by scan of the primary key
+287	95	access: select by scan of the primary key, delivered
+363	121	access: select by scan of the primary key, sorted
+3	1	access: select by search of an index
+21	7	access: select by search of an index that covers
+63	21	access: select by search of an index that covers, delivered
+45	15	access: select by search of an index that covers, sorted
+4	1	access: select by search of an index, delivered
+12	4	access: select by search of an index, sorted
+9	3	access: select by search of the primary key
+15	5	access: select by search of the primary key, delivered
+9	3	access: select by search of the primary key, sorted
+51	17	access: select in delivered order
+32	10	access: select in delivered order backward
+14	4	access: select in delivered order backward with LIMIT
+11	3	access: select in delivered order with LIMIT
+74	24	access: select in sorted order
+12	4	access: select in sorted order with LIMIT
+3	1	access: select that fails by end of an index that covers
+6	2	access: select that fails by scan of the primary key
+5	1	access: select that fails by scan of the primary key, delivered
+3	1	access: select that fails by scan of the primary key, sorted
+17	5	access: select that fails: s4ql: division by zero
+182	60	access: select with GROUP BY
+7	2	access: select with LIMIT by range of an index that covers, delivered
+3	1	access: select with LIMIT by range of an index that covers, sorted
+1	-	access: select with LIMIT by range of the primary key, sorted
+10	3	access: select with LIMIT by ranges of an index that covers, delivered
+14	4	access: select with LIMIT by ranges of an index that covers, sorted
+3	1	access: select with LIMIT by ranges of an index, delivered
+11	3	access: select with LIMIT by ranges of the primary key, delivered
+12	4	access: select with LIMIT by ranges of the primary key, sorted
+5	1	access: select with LIMIT by row, delivered
+15	5	access: select with LIMIT by scan of an index that covers, delivered
+2	-	access: select with LIMIT by scan of an index, delivered
+72	24	access: select with LIMIT by scan of the primary key, delivered
+87	29	access: select with LIMIT by scan of the primary key, sorted
+16	5	access: select with LIMIT by search of an index that covers, delivered
+7	2	access: select with LIMIT by search of an index that covers, sorted
+4	1	access: select with LIMIT by search of an index, delivered
+2	-	access: select with LIMIT by search of an index, sorted
+1	-	access: select with LIMIT by search of the primary key, sorted
+756	252	access: select with an aggregate
+88	29	access: select with rows
+3	1	access: select with rows before its error
+233	77	access: select without a row
+176	58	access: side with IN
+133	44	access: side with IS NOT NULL
+83	27	access: side with IS NULL
+754	251	commits
+75	25	commits of more than one statement
+244	81	commits with a parameter
+5049	1683	committed writes
+21	7	count(*) selects that failed with an evaluation error
+15	5	create index: 8/8: attempt to write a readonly database
+871	290	create index: ok
+44	14	deletes read by an index
+1	-	deletes with arithmetic that changed rows of their own
+2	-	deletes with arithmetic that succeeded in a transaction
+1	-	deletes with arithmetic that succeeded of their own
+170	56	distinct: DISTINCT over a table
+58	19	distinct: DISTINCT over a table: duplicates dropped
+30	10	distinct: delivered order
+21	7	distinct: duplicate apart from its first row
+50	16	distinct: duplicate next to its first row
+17	5	distinct: duplicate with a NULL
+28	9	distinct: sorted order
+56	18	drop index: 1/1: no such index: …
+211	70	drop index: ok
+3	1	evaluation errors that SQLite's result of their operator justifies
+201	67	failed: no lease
+626	208	failed: timeout
+2	-	fault: broken read
+31	10	fault: conflict
+14	4	fault: cut-off
+24	8	fault: lost request
+41	13	fault: lost response
+64	21	fault: no answer
+6	2	fault: outage
+83	27	fault: slow way
+16	5	fault: write applied after its caller gave up
+97	32	fault: write stuck in the network
+211	70	indexes dropped while the rows of a query that read by them were open
+40	=	integrity checks after the replay
+40	=	integrity checks at the end
+11907	3969	not run
+6	2	order: open: SELECT with an ORDER BY that can tie
+1	-	order: random: ok
+931	310	query not read to its end
+285	95	read-only transactions
+6	2	refused for the type
+27	9	replays of a log with an index
+1724	574	rows of several columns
+11	3	rows: RETURNING in the order of the text
+5	1	rows: do nothing that writes some of its rows
+2	-	rows: do nothing with RETURNING that writes some of its rows
+3	1	rows: do nothing with RETURNING with parameters
+3	1	rows: do nothing with RETURNING: ok
+8	2	rows: do nothing with parameters
+1	-	rows: do nothing: fails on a later row
+2	-	rows: do nothing: fails on a later row: NOT NULL constraint failed
+3	1	rows: do nothing: fails on the first row: NOT NULL constraint failed
+8	2	rows: do nothing: ok
+25	8	rows: do update that changes a row
+20	6	rows: do update that writes some of its rows
+1	-	rows: do update whose row meets an earlier one
+5	1	rows: do update with RETURNING that changes a row
+3	1	rows: do update with RETURNING that writes some of its rows
+2	-	rows: do update with RETURNING whose row meets an earlier one
+16	5	rows: do update with RETURNING with parameters
+16	5	rows: do update with RETURNING: ok
+64	21	rows: do update with parameters
+1	-	rows: do update: fails on a later row
+1	-	rows: do update: fails on a later row: NOT NULL constraint failed
+2	-	rows: do update: fails on the first row
+3	1	rows: do update: fails on the first row: NOT NULL constraint failed
+64	21	rows: do update: ok
+21	7	rows: fails before its rows: attempt to write a readonly database
+80	26	rows: fails before its rows: no such table
+21	7	rows: insert in a read-only transaction: attempt to write a readonly database
+17	5	rows: insert in a read-only transaction: no such table
+5	1	rows: insert in a write transaction: NOT NULL constraint failed
+2	-	rows: insert in a write transaction: UNIQUE constraint failed
+35	11	rows: insert in a write transaction: no such table
+58	19	rows: insert in a write transaction: ok
+4	1	rows: insert with RETURNING with parameters
+1	-	rows: insert with RETURNING: fails on a later row
+2	-	rows: insert with RETURNING: fails on the first row
+4	1	rows: insert with RETURNING: ok
+9	3	rows: insert with parameters
+3	1	rows: insert: fails on a later row
+4	1	rows: insert: fails on a later row: UNIQUE constraint failed
+3	1	rows: insert: fails on the first row
+3	1	rows: insert: fails on the first row: NOT NULL constraint failed
+9	3	rows: insert: ok
+1124	374	selects read by an index
+411	137	selects with LIMIT that succeeded
+564	188	selects with ORDER BY that gave rows
+1107	369	selects with ORDER BY with SQLite's error
+63	21	selects with arithmetic that succeeded in a transaction
+49	16	selects with arithmetic that succeeded of their own
+38	12	skipped
+13046	4348	statements in a transaction
+1117	372	statements of IF NOT EXISTS or IF EXISTS that did nothing
+629	209	statements of IF NOT EXISTS or IF EXISTS that did their work
+40	13	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+691	230	statements that do nothing in a transaction, compared with SQLite
+426	142	statements that do nothing, compared with SQLite
+348	116	statements with RETURNING
+56	18	statements with RETURNING in a transaction whose rows are compared with SQLite
+33	11	statements with RETURNING of their own that gave rows
+3	1	statements with RETURNING of their own through Query that failed in their write transaction
+3	1	statements with RETURNING of their own through Query whose outcome is unknown
+33	11	statements with RETURNING of their own whose rows are compared with the log
+22	7	statements with RETURNING that gave rows in a transaction
+8	2	statements with RETURNING that gave rows in a transaction that was rolled back
+147	49	statements with RETURNING with SQLite's error
+619	206	statements with arithmetic
+1	-	statements with arithmetic refused for its types of their own
+1	-	statements with arithmetic refused or failed in a transaction, checked by the rules
+17	5	statements with arithmetic that failed: s4ql: division by zero in a transaction
+15	5	statements with arithmetic that failed: s4ql: division by zero of their own
+233	77	statements with arithmetic with SQLite's error
+11912	3970	succeeded
+198	66	texts of several statements in a transaction
+351	117	texts of several statements of their own
+44	14	texts of several statements that failed after a statement succeeded in a transaction
+148	49	texts of several statements that failed after a statement succeeded of their own
+44	14	texts of several statements that failed after a statement succeeded, as SQLite's error
+131	43	texts of several statements that failed after a statement succeeded, as failed
+17	5	texts of several statements that failed after a statement succeeded, as unknown
+33	11	texts of several statements that failed at their first statement in a transaction
+198	66	texts of several statements that failed at their first statement of their own
+121	40	texts of several statements that ran to their end in a transaction
+5	1	texts of several statements that ran to their end of their own
+57	19	texts of several statements with a commit of each of two statements or more
+34	11	texts of several statements with one commit
+642	214	transactions committed
+27	9	transactions not committed
+252	84	transactions rolled back
+7	2	transactions unknown
+54	18	unknown
+838	279	updates and deletes
+165	55	updates and deletes in a transaction whose count of changes is compared with SQLite
+85	28	updates and deletes of their own whose count of changes is compared with SQLite
+98	32	updates and deletes that change no row, compared with SQLite
+179	59	updates and deletes that succeeded and changed rows
+349	116	updates and deletes with SQLite's error
+52	17	updates read by an index
+53	17	updates with arithmetic that changed rows in a transaction
+33	11	updates with arithmetic that changed rows of their own
+86	28	updates with arithmetic that succeeded in a transaction
+82	27	updates with arithmetic that succeeded of their own
+17165	5721	upserts
+5285	1761	upserts in a transaction whose count of changes is compared with SQLite
+170	56	upserts of their own in the log, checked by the rules
+164	54	upserts of their own whose count of changes is compared with SQLite
+791	263	upserts that change no row, compared with SQLite
+2045	681	upserts with DO NOTHING that succeeded and changed a row
+4063	1354	upserts with DO NOTHING that succeeded and changed no row
+107	35	upserts with DO UPDATE that succeeded and changed a row
+30	10	upserts with DO UPDATE that succeeded and changed no row
+330	110	upserts with SQLite's error
+78	26	writes with arithmetic in the log

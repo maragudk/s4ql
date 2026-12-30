@@ -38,6 +38,7 @@ func (p *pair) groupPlan(q *stmt.Select, args []any, path engine.Path) (stmttest
 			is.True(t, ok)
 			forced = &a.Access
 		}
+		forced.Covering = stmttest.Covered(cols, ix, *forced)
 	}
 	plan, err := stmttest.PlanGroups(q, args, cols, ix, forced, path.Sort)
 	is.NotError(t, err)

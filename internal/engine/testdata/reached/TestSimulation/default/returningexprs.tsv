@@ -5,7 +5,6 @@
 1	-	aggregates: max(x) no rows
 2	-	aggregates: max(x) with NULL left out
 1	-	aggregates: min/max tie at winner
-1	-	aggregates: min/max winner in the middle
 2	-	aggregates: min/max winner last
 1	-	aggregates: ok in a write transaction after its own writes
 63	21	close and open
@@ -14,7 +13,7 @@
 124	41	commits of more than one statement
 484	161	commits with a parameter
 1090	363	committed writes
-8	2	count(*) selects by full table scan
+7	2	count(*) selects by full table scan
 1	-	count(*) selects in a read-only transaction
 1	-	count(*) selects in a write transaction after its own writes
 3	1	count(*) selects: all rows without WHERE
@@ -168,7 +167,7 @@
 5	1	rows: insert: fails on a later row: UNIQUE constraint failed
 1	-	rows: insert: fails on the first row
 27	9	rows: insert: ok
-2	-	selects read by an index
+3	1	selects read by an index
 28	9	selects with ORDER BY that gave rows
 43	14	selects with ORDER BY with SQLite's error
 22	7	selects with WHERE in a transaction compared with SQLite

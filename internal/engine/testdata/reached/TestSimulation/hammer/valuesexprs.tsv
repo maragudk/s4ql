@@ -10,16 +10,17 @@
 75	25	aggregates: min(x) text
 39	13	aggregates: min(x) with NULL left out
 25	8	aggregates: min/max tie at winner
-13	4	aggregates: min/max winner first
+40	13	aggregates: min/max winner first
 57	19	aggregates: min/max winner in the middle
-41	13	aggregates: min/max winner last
+14	4	aggregates: min/max winner last
 15	5	aggregates: ok in a write transaction after its own writes
 1660	553	commits
 1104	368	commits of an insert that computed a default expression
 305	101	commits of more than one statement
 1409	469	commits with a parameter
 2369	789	committed writes
-108	36	count(*) selects by full table scan
+80	26	count(*) selects by full table scan
+28	9	count(*) selects by primary key range
 11	3	count(*) selects in a read-only transaction
 15	5	count(*) selects in a write transaction after its own writes
 2	-	count(*) selects: 0 rows on an empty table

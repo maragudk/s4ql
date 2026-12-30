@@ -1174,7 +1174,7 @@ func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward bool, inner [
 			// A DISTINCT has its own rule for the direction.
 			backward = access.Backward
 		}
-		read, bound, order, ok := AccessText(g.tables[0].Columns, g.tables[0].Indexes, access, backward && !aggregated)
+		read, bound, order, ok := AccessText(g.tables[0].Columns, g.tables[0].Indexes, access, backward && !aggregated || access.End != nil && access.Backward)
 		if !ok {
 			return nil, errors.New("no text of the access")
 		}
@@ -1215,6 +1215,10 @@ func (b *BodyModel) run(g *bodySegment, before *bodyRows, backward bool, inner [
 		where = []string{"0"}
 	}
 	from += clause("where", shield(where))
+	if access.End != nil {
+		// The first row that passes has the value, and no row after it is read.
+		from = "(select a.* from " + from + " limit 1) as a"
+	}
 	if g.sel.Distinct {
 		return out, b.distinct(g, from, args, before, backward, out)
 	}
@@ -1876,13 +1880,18 @@ func (b *BodyModel) access(g *bodySegment, m *JoinModel) (Access, error) {
 	if m.none {
 		return Access{None: true, Delivered: ordered && (m.grouped() || g.columnsAlone())}, nil
 	}
-	if len(g.sel.Where) == 0 && !ordered {
-		// Nothing chooses among the ways to read it, and no path forces one.
-		return Access{Full: true}, nil
-	}
 	conditions, err := m.outerTerms()
 	if err != nil {
 		return Access{}, err
+	}
+	ends := m.ends(conditions)
+	forced := b.forced
+	if len(g.sel.Where) == 0 && !ordered {
+		// No path forces a way to read it, and only a min or a max chooses one.
+		if ends == nil || forced != nil && forced.Full {
+			return Access{Full: true}, nil
+		}
+		forced = nil
 	}
 	s := &stmt.Select{Where: conditions, GroupBy: g.sel.GroupBy, OrderBy: g.sel.OrderBy}
 	if g.sel.Limited() {
@@ -1903,12 +1912,12 @@ func (b *BodyModel) access(g *bodySegment, m *JoinModel) (Access, error) {
 	case !g.columnsAlone():
 		s.OrderBy = nil
 	}
-	a, ok := ChosenAccess(columns, indexes, s, nil)
+	a, ok := ChosenAccess(columns, indexes, s, nil, ends...)
 	if !ok {
 		return Access{}, errors.New("no access to the table of a body")
 	}
-	if b.forced != nil && (b.forced.Full || !a.None) {
-		if a, ok = forcedAccess(columns, indexes, s, *b.forced); !ok {
+	if forced != nil && (forced.Full || !a.None) {
+		if a, ok = forcedAccess(columns, indexes, s, *forced, ends...); !ok {
 			return Access{}, errors.New("no index of the name that is forced")
 		}
 	}
@@ -1926,8 +1935,8 @@ func (b *BodyModel) access(g *bodySegment, m *JoinModel) (Access, error) {
 }
 
 // forcedAccess of the select s, whose WHERE has values alone and whose ORDER BY has columns alone, by the
-// key of the index that forced names, or by every row in the order of the primary key.
-func forcedAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, forced Access) (Access, bool) {
+// key of the index that forced names, for the one min or max of ends, or by every row in the order of the primary key.
+func forcedAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, forced Access, ends ...AccessEnd) (Access, bool) {
 	key, ok := AccessKey(columns, indexes, forced)
 	if !ok {
 		return Access{}, false
@@ -1941,6 +1950,16 @@ func forcedAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, f
 		}
 		a = fitAccess(columns, terms, positions)
 		a.Index = forced.Index
+		a.Covering = a.Index != "" && covers(columns, positions)
+		if len(ends) > 0 {
+			var descending []bool
+			for _, k := range key {
+				descending = append(descending, k.Descending)
+			}
+			if a.End, a.Backward = ends[0].placed(columns, terms, positions, descending, a); a.End != nil {
+				return a, true
+			}
+		}
 	}
 	pinned := func(position int) bool {
 		_, ok := pinOf(columns, terms, position, true)

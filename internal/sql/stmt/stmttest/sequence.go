@@ -616,6 +616,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaLookups) {
 		q.keys = newLookupSequence(q.entity(areaLookups, "tables"))
 	}
+	if p.on(areaAccesses) {
+		q.keys = newAccessSequence(q.entity(areaAccesses, "tables"))
+	}
 	if p.on(areaSets) {
 		q.sets = newSetSequence(q.entity(areaSets, "tables"))
 		q.joins = q.sets.tables
@@ -3173,6 +3176,9 @@ func (q *Sequence) next() Call {
 		return q.conditional.next(q.stream(areaConditional))
 	}
 	if q.keys != nil {
+		if q.keys.accesses {
+			return q.keys.next(q.stream(areaAccesses))
+		}
 		if q.keys.lookups {
 			return q.keys.next(q.stream(areaLookups))
 		}

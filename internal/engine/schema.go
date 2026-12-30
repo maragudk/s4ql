@@ -74,6 +74,13 @@ func scanSchema(ctx context.Context, tx objectsTx, s core.IndexScan) cursor {
 			}
 		}
 		slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int { return compareSchema(a, b, key, s) })
+		for _, row := range rows {
+			for position := range row {
+				if s.Columns != nil && !slices.Contains(s.Columns, position) {
+					row[position] = nil
+				}
+			}
+		}
 		return rows, nil
 	}
 	return &heldCursor{load: load, aborted: func() error { return fromCore(tx.Aborted()) }}
@@ -81,6 +88,11 @@ func scanSchema(ctx context.Context, tx objectsTx, s core.IndexScan) cursor {
 
 // within reports whether the row has the values and is within the bounds of the scan s by the columns key.
 func within(row []*s4qlpb.Value, key []int, s core.IndexScan) bool {
+	if len(s.Ranges) > 0 {
+		return slices.ContainsFunc(s.Ranges, func(r core.KeyRange) bool {
+			return within(row, key, core.IndexScan{Equal: r.Equal, Lower: r.Lower, Upper: r.Upper})
+		})
+	}
 	for i, v := range s.Equal {
 		if !v.HasText() || row[key[i]].GetText() != v.GetText() {
 			return false
