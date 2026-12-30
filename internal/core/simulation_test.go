@@ -27,6 +27,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -115,8 +116,8 @@ type workload struct {
 	latency time.Duration
 	// faults of the store.
 	faults simstore.Faults
-	// damaged is the share of the downloads of a commit object, in a thousand, whose bytes are
-	// damaged on their way.
+	// damaged is the share of the downloads of a commit object, or of an object of a snapshot, in a
+	// thousand, whose bytes are damaged on their way.
 	damaged int
 	// faulty is the share of the instances, in percent, whose clocks move.
 	faulty int
@@ -193,6 +194,8 @@ type workload struct {
 	// stalls are the sites, as [host.Host.Yield] names them, at which a goroutine of an instance stalls,
 	// and for how long.
 	stalls map[string]time.Duration
+	// stalled is the name of the one node whose instances stall, or empty for every node.
+	stalled string
 	// scanners is the number of callers of each instance whose write transactions scan slowly while the
 	// instance is cut off from the store: see [run.scanner].
 	scanners int
@@ -408,8 +411,20 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 			t.o.events["catch_up from its spool in part"]++
 		}
 	}
+	if kind == core.EventSnapshot+"/written" {
+		if ints["snapshot.parts_reused"] > 0 {
+			t.o.events["snapshot with parts of the one before"]++
+		}
+		if ints["snapshot.parts"] >= 3 {
+			t.o.events["snapshot of 3 parts or more"]++
+		}
+	}
 	t.o.mu.Unlock()
 	t.h.Trace(ctx, "%v", b.String())
+	if kind == core.EventSnapshot+"/failed" && t.n != nil && t.n.current().Err() == nil {
+		// Every request that fails is sent again, and every object is as it was sent.
+		t.o.violate(ctx, t.h, "a snapshot failed on an instance that goes on: %v", b.String())
+	}
 	if t.n != nil {
 		switch kind {
 		case core.EventLease + "/taken/taken":
@@ -428,8 +443,8 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 	return nil
 }
 
-// damagingStore damages the bytes of some downloads of commit objects on their way: it changes
-// one byte. The store behind it never changes content, and a network can.
+// damagingStore damages the bytes of some downloads of commit objects and of objects of snapshots on
+// their way: it changes one byte. The store behind it never changes content, and a network can.
 type damagingStore struct {
 	store.Store
 	h tracer
@@ -437,14 +452,16 @@ type damagingStore struct {
 	share int
 	mu    sync.Mutex
 	// damaged counts, for each key, the downloads in a row that were damaged, and twice is set when
-	// two in a row were: only then may an instance stop for bytes that do not match their name.
+	// two in a row were, of a commit object: only then may an instance stop for bytes that do not match
+	// their name.
 	damaged map[string]int
 	twice   *atomic.Bool
 }
 
 func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
 	body, version, err := d.Store.Get(ctx, key)
-	if err != nil || !strings.Contains(key, "/commits/") {
+	commit := strings.Contains(key, "/commits/")
+	if err != nil || !commit && !strings.Contains(key, "/snapshots/") {
 		return body, version, err
 	}
 	if intn(d.h, 1000) >= d.share {
@@ -455,7 +472,7 @@ func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, sto
 	}
 	d.mu.Lock()
 	d.damaged[key]++
-	twice := d.damaged[key] >= 2
+	twice := commit && d.damaged[key] >= 2
 	d.mu.Unlock()
 	if twice {
 		d.twice.Store(true)
@@ -660,7 +677,8 @@ func (n *node) faults() int {
 // diskFaultKinds that [run.disk] arms, by their names: a read, a write, a write that finds the disk
 // full, or a sync of the file of the cache or its write-ahead log, a read or a write of a spool
 // file, and a read or a write of the spool file of a catch-up. No name is part of another, so that
-// each is a marker of its own in the trace.
+// each is a marker of its own in the trace. A workload that writes snapshots can add "snapshot read" and
+// "snapshot write", of the spool file of a part, in [workload.diskKinds].
 var diskFaultKinds = []string{"read", "write", "full-disk write", "sync", "spool read", "spool write", "walk read", "walk write"}
 
 // arm a fault of the given kind on the disk of n, with the first matching operations, as many as
@@ -691,6 +709,10 @@ func (n *node) arm(kind string) {
 		n.spools.failReadAfter("walk", intn(n.host, 5))
 	case "walk write":
 		n.spools.failWriteOf("walk", intn(n.host, 5))
+	case "snapshot read":
+		n.spools.failReadAfter("snapshot", intn(n.host, 5))
+	case "snapshot write":
+		n.spools.failWriteOf("snapshot", intn(n.host, 5))
 	default:
 		panic("no fault of the disk is named " + kind)
 	}
@@ -760,6 +782,15 @@ type run struct {
 	closedAt map[string]time.Duration
 	// calm is set at the end of the workload.
 	calm atomic.Bool
+	// snapshots are those that a manifest ever named, in their order, which [run.verifyHistory] collects.
+	snapshots []namedSnapshot
+}
+
+// namedSnapshot is a snapshot that a manifest named, with what [decodedState] makes of its objects.
+type namedSnapshot struct {
+	name  format.Name
+	head  *coretest.DecodedSnapshot
+	state *mstate
 }
 
 // The tables that the callers of a workload use: three names, each in two spellings that SQLite
@@ -1578,7 +1609,7 @@ func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 	n.lost.Store(false)
 	n.checkpointFailed.Store(false)
 	var h host.Host = n.host
-	if r.w.stalls != nil {
+	if r.w.stalls != nil && (r.w.stalled == "" || r.w.stalled == n.name) {
 		h = &stallingHost{Host: n.host, stalls: r.w.stalls}
 	}
 	n.faultsAtOpen.Store(int64(n.faults()))
@@ -1618,8 +1649,10 @@ func (r *run) close(ctx context.Context, n *node, d *core.DB) {
 	if err != nil {
 		r.c.world.Trace(ctx, "close of %v: %v", n.name, err)
 	}
-	if left := n.spools.left("walk"); left > 0 && ctx.Err() == nil {
-		r.o.violate(ctx, r.c.world, "%v left %v spool files of a catch-up open after its close", n.name, left)
+	for kind, what := range map[string]string{"walk": "a catch-up", "snapshot": "a snapshot"} {
+		if left := n.spools.left(kind); left > 0 && ctx.Err() == nil {
+			r.o.violate(ctx, r.c.world, "%v left %v spool files of %v open after its close", n.name, left, what)
+		}
 	}
 	if ctx.Err() != nil {
 		r.o.violate(ctx, r.c.world, "the close of %v did not end: %v", n.name, err)
@@ -2029,6 +2062,7 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 //     position that it records.
 //   - A new instance with an empty cache replays the whole log to the same tables and rows.
 //   - The history of the store agrees: see [run.verifyHistory].
+//   - Every snapshot that a manifest named says what the log says: see [run.verifySnapshots].
 //   - After every instance is closed, the lease is released, or held by one that crashed or could
 //     not release it, or by one whose request for the lease arrived after it was closed: see
 //     [run.verifyLease].
@@ -2916,6 +2950,7 @@ func (r *run) verify(ctx context.Context, live, crashed []*node) {
 	}
 
 	r.verifyHistory(ctx)
+	r.verifySnapshots(ctx)
 	r.verifyLease(ctx)
 	r.verifyReplay(ctx)
 
@@ -2971,6 +3006,7 @@ func (r *run) verifyLease(ctx context.Context) {
 func (r *run) verifyReplay(ctx context.Context) {
 	o, c, m := r.o, r.c, r.model
 	n := &node{name: "replay", host: c.instance("replay"), path: filepath.Join(c.dir, "replay.db"), options: r.w.options.Unplanted()}
+	n.options.SnapshotCommits = 0
 	var sender simstore.Sender
 	if inst, ok := n.host.(*sim.Instance); ok {
 		sender = inst
@@ -3032,13 +3068,22 @@ func (r *run) verifyReplay(ctx context.Context) {
 //     holder's duration and the margin after the write before it. The clock of the store is the true
 //     time of the run, and an instance that waits to take the lease waits no shorter in true time
 //     than by its own clock, because the workload never makes a monotonic clock run fast.
+//   - The snapshot changes only in a renewal by the holder, which moves neither the head nor the lease, to one
+//     whose head and parts are all in the store by then, that [decodedState] can read, and that is of a
+//     commit of the log at or before the head, and after that of the snapshot before.
 func (r *run) verifyHistory(ctx context.Context) {
 	o, h := r.o, r.c.world
+	objects := coretest.SnapshotObjects{}
+	var snapshotOf int
 	var before *format.Manifest
 	var beforeAt time.Duration
 	var beforeVersion store.Version
 	versions := map[store.Version]bool{}
 	for i, write := range r.store.History() {
+		if strings.HasPrefix(write.Key, prefix+"/snapshots/") {
+			objects[format.Name(sha256.Sum256(write.Content))] = write.Content
+			continue
+		}
 		if write.Key != prefix+"/manifest.json" {
 			continue
 		}
@@ -3073,12 +3118,86 @@ func (r *run) verifyHistory(ctx context.Context) {
 		if man.Lease != nil {
 			versions[write.Version] = true
 		}
+		var named format.Name
+		if before != nil {
+			named = before.Snapshot
+		}
+		if man.Snapshot != named {
+			if man.Head != head || man.Lease == nil || before == nil || before.Lease == nil || before.Lease.Holder != man.Lease.Holder {
+				o.violate(ctx, h, "write %v of the store names another snapshot and is no renewal", i+1)
+			}
+			s, state, err := decodedState(objects, man.Snapshot)
+			if err != nil {
+				o.violate(ctx, h, "write %v of the store names a snapshot that is not whole: %v", i+1, err)
+				return
+			}
+			of, _, ok := r.model.at(s.Commit)
+			at, _, _ := r.model.at(man.Head)
+			switch {
+			case !ok || of > at:
+				o.violate(ctx, h, "write %v of the store names a snapshot of the commit %v, which is not in the log up to commit %v", i+1, s.Commit, at)
+			case of <= snapshotOf:
+				o.violate(ctx, h, "write %v of the store names a snapshot of commit %v over one of commit %v", i+1, of, snapshotOf)
+			}
+			snapshotOf = of
+			r.snapshots = append(r.snapshots, namedSnapshot{name: man.Snapshot, head: s, state: state})
+		}
 		if before != nil && before.Lease != nil && man.Lease != nil && before.Lease.Holder != man.Lease.Holder {
 			if stood, need := write.Time-beforeAt, before.Lease.Duration+core.Margin(before.Lease.Duration); stood < need {
 				o.violate(ctx, h, "write %v of the store takes the lease of a holder whose manifest stood still for %v, and the holder's duration and the margin are %v", i+1, stood, need)
 			}
 		}
 		before, beforeAt, beforeVersion = &man, write.Time, write.Version
+	}
+}
+
+// verifySnapshots compares every snapshot that a manifest ever named with the log up to its commit: what the
+// decoder reads in it with the state of the model, its counts with the commit objects, and its name with that
+// of the snapshot of a cache into which that part of the log is replayed, which has the same bytes only if
+// every object of the two has.
+func (r *run) verifySnapshots(ctx context.Context) {
+	if len(r.snapshots) == 0 {
+		return
+	}
+	o, h := r.o, r.c.world
+	left := map[format.Name]namedSnapshot{}
+	for _, s := range r.snapshots {
+		left[s.head.Commit] = s
+	}
+	cache, err := core.OpenScratch(h, filepath.Join(r.c.dir, "snapshots.db"), r.w.options.Unplanted())
+	if err != nil {
+		o.violate(ctx, h, "open a cache for the snapshots: %v", err)
+		return
+	}
+	defer func() { _ = cache.Close() }()
+	var logBytes uint64
+	for i, commit := range r.model.commits() {
+		if len(left) == 0 {
+			return
+		}
+		data, _, _ := r.store.Object(commitKey(prefix, commit))
+		logBytes += uint64(len(data))
+		if err := cache.Replay(ctx, commit, bytes.NewReader(data)); err != nil {
+			o.violate(ctx, h, "the replay of commit %v for the snapshots: %v", i+1, err)
+			return
+		}
+		s, ok := left[commit]
+		if !ok {
+			continue
+		}
+		delete(left, commit)
+		if _, want, _ := r.model.at(commit); s.state.text() != want.text() {
+			o.violate(ctx, h, "the snapshot %v of commit %v does not hold what the log does, but %q, and the log %q", s.name, i+1, s.state.text(), want.text())
+		}
+		if s.head.Commits != uint64(i+1) || s.head.LogBytes != logBytes {
+			o.violate(ctx, h, "the snapshot %v of commit %v says that the log has %v commits of %v bytes, and it has %v bytes", s.name, i+1, s.head.Commits, s.head.LogBytes, logBytes)
+		}
+		if name, _, err := cache.Snapshot(ctx); err != nil || name != s.name {
+			o.violate(ctx, h, "a replay of the log up to commit %v gives the snapshot %v, and the manifest named %v: %v", i+1, name, s.name, err)
+		}
+	}
+	for commit := range left {
+		o.violate(ctx, h, "a manifest named a snapshot of the commit %v, which the log does not hold", commit)
 	}
 }
 

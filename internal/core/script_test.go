@@ -67,7 +67,7 @@ const (
 )
 
 // rule of a [scriptStore]: what to do to the next times requests of the operation op ("get",
-// "create", or "swap") whose key contains key.
+// "create", or "swap", or any if it is empty) whose key contains key.
 type rule struct {
 	op    string
 	key   string
@@ -75,6 +75,8 @@ type rule struct {
 	times int
 	// delay of the answer, for hold, of the request, for late, or of each part of the content, for trickle.
 	delay time.Duration
+	// skip is the number of matching requests that pass before the rule holds.
+	skip int
 	// find is what corrupt looks for in the content: it changes the first byte of it. If it is
 	// empty, corrupt changes the byte in the middle of the content.
 	find string
@@ -114,6 +116,20 @@ func (s *scriptStore) on(op, key string, w what, times int, delay ...time.Durati
 		r.delay = delay[0]
 	}
 	s.rules = append(s.rules, r)
+}
+
+// after n more requests of any kind, do w to the next times of them, with a delay of a second if w is hold.
+func (s *scriptStore) after(n int, w what, times int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rules = append(s.rules, &rule{what: w, times: times, delay: time.Second, skip: n})
+}
+
+// total is the number of requests seen.
+func (s *scriptStore) total() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.seen)
 }
 
 // damage the next times downloads whose key contains key: the first byte of find in the content
@@ -173,7 +189,11 @@ func (s *scriptStore) match(op, key string) rule {
 	defer s.mu.Unlock()
 	s.seen = append(s.seen, op+" "+key)
 	for _, r := range s.rules {
-		if r.op == op && strings.Contains(key, r.key) && r.times != 0 {
+		if (r.op == op || r.op == "") && strings.Contains(key, r.key) && r.times != 0 {
+			if r.skip > 0 {
+				r.skip--
+				continue
+			}
 			if r.times > 0 {
 				r.times--
 			}

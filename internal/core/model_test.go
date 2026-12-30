@@ -1232,6 +1232,18 @@ func (m *model) head() int {
 	return len(m.states) - 1
 }
 
+// commits are the names of the commit objects of the log, oldest first.
+func (m *model) commits() []format.Name {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_ = m.syncLocked()
+	var names []format.Name
+	for _, c := range m.chain {
+		names = append(names, c.name)
+	}
+	return names
+}
+
 // commitKey of the commit object with the given name in the database under the prefix: in a
 // folder named by the first two hexadecimal digits of the name, under the whole name.
 func commitKey(prefix string, name format.Name) string {
