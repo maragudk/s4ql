@@ -32,8 +32,8 @@ func LiteralTerm(v any) stmt.Term {
 }
 
 // wordPattern matches the comments, the literals, the parameters, and the names of a statement, and the `*` with what is
-// before it where it stands for columns.
-var wordPattern = regexp.MustCompile("(?is)--[^\n]*|/\\*.*?\\*/|x'[^']*'|\"(?:[^\"]|\"\")*\"|'(?:[^']|'')*'|`(?:[^`]|``)*`|\\[[^\\]]*\\]|[?:@$]\\w*|\\.?[0-9][\\w.]*|[a-z_\\x{80}-\\x{10ffff}][\\w$\\x{80}-\\x{10ffff}]*|[,.*]")
+// before it where it stands for columns. A byte-order mark before a name is a space.
+var wordPattern = regexp.MustCompile("(?is)--[^\n]*|/\\*.*?\\*/|x'[^']*'|\"(?:[^\"]|\"\")*\"|'(?:[^']|'')*'|`(?:[^`]|``)*`|\\[[^\\]]*\\]|[?:@$]\\w*|\\.?[0-9][\\w.]*|[a-z_\\x{80}-\\x{fefe}\\x{ff00}-\\x{10ffff}][\\w$\\x{80}-\\x{10ffff}]*|[,.*]")
 
 // Unnamed gives the columns of the table of the name with those marked that have no name in the text src of a statement,
 // whatever the names in it are of. A name can be in quotes of any kind, and a `*` that stands for columns names all of
@@ -138,6 +138,17 @@ func AccessKey(columns []TableColumn, indexes []TableIndex, a Access) ([]IndexKe
 		}
 	}
 	return key, true
+}
+
+// Covered reports whether the access a to a table of the columns and the indexes reads by an index whose key has every column
+// that the statement names, as [Unnamed] marks them.
+func Covered(columns []TableColumn, indexes []TableIndex, a Access) bool {
+	key, ok := AccessKey(columns, indexes, a)
+	var positions []int
+	for _, k := range key {
+		positions = append(positions, k.Position)
+	}
+	return ok && a.Index != "" && covers(columns, positions)
 }
 
 // AccessRange of the access a to a table of the columns and the indexes, as [ChosenAccess] gives it:

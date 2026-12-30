@@ -1241,7 +1241,7 @@ func (r *resultList) valueOf(it resultItem, row []*s4qlpb.Value) (*s4qlpb.Value,
 	case it.key >= 0:
 		return row[it.key], nil
 	case it.position >= 0:
-		return row[it.position], nil
+		return row[it.position], asked(row[it.position], it.position)
 	case it.bound != nil:
 		if r.bugs.aggExprFromFirst && len(r.group) == 0 && it.arithmetic.Expression.HasAggregate() && len(r.aggTerms) > 0 && len(row) == 2*len(r.aggTerms) {
 			// The planted bug: compute expressions over aggregate results from the first row's results.

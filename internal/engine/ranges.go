@@ -57,7 +57,11 @@ func servingSides(conditions []condition, limit int) ([]condition, error) {
 			served = append(served, c)
 			continue
 		}
-		or := condition{position: -1, op: stmt.OpOr}
+		first := c.sides[0][0]
+		or := condition{position: -1, op: stmt.OpOr, equals: !slices.ContainsFunc(c.sides, func(side []condition) bool {
+			equal := side[0].op == stmt.OpEqual || side[0].op == stmt.OpIn && len(side[0].list) == 1
+			return len(side) != 1 || !equal || side[0].position != first.position
+		})}
 		for _, side := range c.sides {
 			serving, err := servingOf(side, limit)
 			if err != nil {
@@ -109,9 +113,11 @@ func servingOf(side []condition, limit int) ([]condition, error) {
 }
 
 // rangesOf the OR or, one of [servingSides], in the key of the table t, whose columns are at the positions, for a scan
-// that the other conditions pin to the values of equal: a range for each side, and one for each value of an IN in a side,
-// in the order of the text, or false if a side has no condition on the column of the key after those.
-func rangesOf(t *s4qlpb.CreateTable, key []int, conditions []condition, or condition, equal []*s4qlpb.Value, b bugs) ([]keyRange, bool, error) {
+// that the other conditions pin and bound as around does: a range for each side, and one for each value of an IN in a side,
+// in the order of the text, without those whose value is outside the bounds of around, or false if a side has no
+// condition on the column of the key after the pinned ones.
+func rangesOf(t *s4qlpb.CreateTable, key []int, conditions []condition, or condition, around access, b bugs) ([]keyRange, bool, error) {
+	equal := around.equal
 	if len(equal) == len(key) {
 		return nil, false, nil
 	}
@@ -128,10 +134,8 @@ func rangesOf(t *s4qlpb.CreateTable, key []int, conditions []condition, or condi
 		if never(t, side) {
 			continue
 		}
-		if slices.ContainsFunc(side, func(c condition) bool { return c.unlisted }) {
-			ranges = append(ranges, keyRange{equal: equal})
-			continue
-		}
+		// An IN that fails makes no range: it fails at the first row within the other conditions of its side.
+		side = slices.DeleteFunc(slices.Clone(side), func(c condition) bool { return c.unlisted })
 		a, err := fit(t, "", key, slices.Concat(conditions, side), b)
 		if err != nil {
 			return nil, false, err
@@ -144,7 +148,19 @@ func rangesOf(t *s4qlpb.CreateTable, key []int, conditions []condition, or condi
 			ranges = append(ranges, keyRange{equal: slices.Concat(a.equal, a.points[i:i+1], a.after), lower: a.lower, upper: a.upper})
 		}
 	}
-	return ranges, true, nil
+	if !around.ranged() {
+		return ranges, true, nil
+	}
+	var err error
+	ranges = slices.DeleteFunc(ranges, func(r keyRange) bool {
+		if len(r.equal) == len(equal) {
+			return false
+		}
+		in, e := keyRange{lower: around.lower, upper: around.upper}.has(r.equal[len(equal)])
+		err = cmp.Or(err, e)
+		return !in
+	})
+	return ranges, true, err
 }
 
 // edge is a place among the values of a column, between NULL, which is below every value, and what is above them all:
@@ -352,16 +368,49 @@ func keyOrdered(ranges []keyRange, key []core.KeyColumn, overlapping bool) ([]ke
 	return apart, err
 }
 
+// between reports whether the scan, one of [access.scans], reads the rows between the ranges of the access too, as
+// [sortedRanges] says.
+func (a access) between(scan core.IndexScan) bool {
+	return len(a.ranges) > 1 && len(a.by) > 0 && len(scan.Ranges) == 0
+}
+
+// inRanges reports whether the row of the table is within one of the ranges of the access.
+func (a access) inRanges(row []*s4qlpb.Value) (bool, error) {
+	for _, r := range a.ranges {
+		in := true
+		var err error
+		for i, v := range r.equal {
+			var n int
+			if n, err = compareKey(row[a.places[i]], v); err != nil {
+				return false, err
+			}
+			if in = n == 0; !in {
+				break
+			}
+		}
+		if in && r.bounded() {
+			in, err = r.has(row[a.places[len(r.equal)]])
+		}
+		if in || err != nil {
+			return in, err
+		}
+	}
+	return false, nil
+}
+
 // sortedRanges is the scan of the ranges, one or more, whose rows the storage sorts, as scan says beside them. The storage
-// takes [core.MaxScanRanges] in one scan. Of more it reads all from the least to the greatest value of the first column in
-// which they differ from what the scan pins, and the filter leaves out what is between them, which costs time and changes
-// no row.
+// takes [core.MaxScanRanges] in one scan, with [core.MaxRangeValues]. Of more it reads all from the least to the greatest
+// value of the first column in which they differ from what the scan pins, and [scan.rows] leaves out what is between them.
 func sortedRanges(scan core.IndexScan, ranges []keyRange) core.IndexScan {
 	if len(ranges) == 1 {
 		scan.Equal, scan.Lower, scan.Upper = ranges[0].equal, ranges[0].lower.core(), ranges[0].upper.core()
 		return scan
 	}
-	if len(ranges) > core.MaxScanRanges {
+	values := 0
+	for _, r := range ranges {
+		values += len(r.equal) + 2
+	}
+	if len(ranges) > core.MaxScanRanges || values > core.MaxRangeValues {
 		around := ranges[0].at(len(scan.Equal))
 		for _, r := range ranges[1:] {
 			r = r.at(len(scan.Equal))

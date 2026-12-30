@@ -1864,9 +1864,11 @@ func neverTrue(columns []TableColumn, t accessTerm) bool {
 }
 
 // rangesOf the key for the first OR of the terms of which every side has a term that pins, lists, or bounds the column after
-// the first pinned ones: the access of each side together with the other terms, without those of a side that is never true.
+// the pinned ones of around, the access by the other terms: the access of each side together with these, without those of a side
+// that is never true or gives a value outside the bounds of around.
 // It is nil if no OR has that.
-func rangesOf(columns []TableColumn, terms []accessTerm, key []int, pinned int) []Access {
+func rangesOf(columns []TableColumn, terms []accessTerm, key []int, around Access) []Access {
+	pinned := len(around.Pins)
 	if pinned == len(key) {
 		return nil
 	}
@@ -1887,12 +1889,35 @@ func rangesOf(columns []TableColumn, terms []accessTerm, key []int, pinned int) 
 		ranges := []Access{}
 		for _, side := range or.sides {
 			if !slices.ContainsFunc(side, func(t accessTerm) bool { return neverTrue(columns, t) }) {
-				ranges = append(ranges, fitAccess(columns, slices.Concat(plain, side), key))
+				in := fitAccess(columns, slices.Concat(plain, side), key)
+				if len(in.Pins) > pinned && around.leavesOut(in.Pins[pinned]) {
+					continue
+				}
+				if in.Points != nil && len(in.Pins) == pinned {
+					in.Points = slices.DeleteFunc(slices.Clone(in.Points), around.leavesOut)
+				}
+				ranges = append(ranges, in)
 			}
 		}
 		return ranges
 	}
 	return nil
+}
+
+// leavesOut reports whether v is outside the bounds of a, as NULL is of every bound.
+func (a Access) leavesOut(v any) bool {
+	below := a.Lower != nil && (v == nil || compareValues(v, a.Lower) < 0 || a.LowerOpen && compareValues(v, a.Lower) == 0)
+	above := a.Upper != nil && (v == nil || compareValues(v, a.Upper) > 0 || a.UpperOpen && compareValues(v, a.Upper) == 0)
+	return below || above
+}
+
+// ListsEquals reports whether the OR c is an equality of the same column in each side, or an IN of one value, which SQLite
+// takes for an IN.
+func ListsEquals(columns []TableColumn, c stmt.Condition) bool {
+	return !slices.ContainsFunc(c.Sides, func(side []stmt.Condition) bool {
+		equal := side[0].Operator == stmt.OpEqual || side[0].Operator == stmt.OpIn && len(side[0].List) == 1
+		return len(side) != 1 || !equal || ColumnOf(columns, side[0].Column) != ColumnOf(columns, c.Sides[0][0].Column)
+	})
 }
 
 // fitAccess gives the pins and the bounds of a scan by the key, whose columns are at the positions of
@@ -1937,7 +1962,7 @@ func fitAccess(columns []TableColumn, terms []accessTerm, key []int) Access {
 		break
 	}
 	if a.Points == nil {
-		a.Ranges = rangesOf(columns, terms, key, len(a.Pins))
+		a.Ranges = rangesOf(columns, terms, key, a)
 	}
 	return a
 }

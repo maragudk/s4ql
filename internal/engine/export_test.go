@@ -641,7 +641,7 @@ func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.Crea
 	// that ct does not have does not keep it from one.
 	switch s := s.(type) {
 	case *stmt.Select:
-		if s.Where == nil && s.OrderBy == nil {
+		if s.Where == nil && s.OrderBy == nil && !s.HasAggregate() {
 			return Access{}, false
 		}
 		q := NewPlan(s).(*Query)

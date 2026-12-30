@@ -1135,7 +1135,7 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 		if failure := p.checkAccess(f, args, queried); failure != "" {
 			return failure
 		}
-		if f.HasAggregate() && queried.access.Backward {
+		if f.HasAggregate() && queried.access.Backward && !queried.access.End {
 			return "the engine ran an aggregate query backward"
 		}
 		access = *queried.access

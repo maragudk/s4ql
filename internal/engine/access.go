@@ -54,6 +54,10 @@ type access struct {
 	// key that have no row in common, in its order, which the scan reads one after the other, or none, and the scan then
 	// reads no row. Each begins with the values of equal, and is within lower and upper.
 	ranges []keyRange
+	// places are those of the columns of the key in the table, for an access with ranges.
+	places []int
+	// equals is whether every side of the OR of ranges is one = of the same column, or an IN of one value, so that the OR says what an IN does.
+	equals bool
 	// end is how the scan reads for the one value of a min or a max, or nil.
 	end *keyEnd
 	// columns are the positions of those that the scan asks for, which are all that the statement uses of the table, for
@@ -94,7 +98,7 @@ func (a access) ranged() bool {
 	return a.lower.value != nil || a.upper.value != nil
 }
 
-// full reports whether the access reads every row of the table, or the first or the last of them for a min or a max.
+// full reports whether the access reads every row of the table by its primary key, and not by an end for a min or a max.
 func (a access) full() bool {
 	return !a.none && a.point == nil && a.index == "" && a.pins() == 0 && !a.ranged() && a.ranges == nil && a.end == nil
 }
@@ -128,6 +132,9 @@ func (a access) directed(key []core.KeyColumn) (access, error) {
 	a.descending = a.points != nil && key[len(a.equal)].Descending
 	if a.ranges == nil {
 		return a, nil
+	}
+	for _, c := range key {
+		a.places = append(a.places, c.Position)
 	}
 	var err error
 	a.ranges, err = keyOrdered(a.ranges, key, a.planted.rangesTwice)
@@ -516,12 +523,12 @@ func fit(t *s4qlpb.CreateTable, index string, key []int, conditions []condition,
 		if a.points != nil {
 			break
 		}
-		ranges, ok, err := rangesOf(t, key, conditions, or, a.equal, b)
+		ranges, ok, err := rangesOf(t, key, conditions, or, a, b)
 		if err != nil {
 			return access{}, err
 		}
 		if ok {
-			a.ranges = ranges
+			a.ranges, a.equals = ranges, or.equals
 			break
 		}
 	}

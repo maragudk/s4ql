@@ -90,6 +90,8 @@ func TestEngine_schema(t *testing.T) {
 			{"select name from sqlite_master where name not like 'sqlite!_%' escape '!' and type = 'index' order by name", nil},
 			{"select name from sqlite_master where name is null or type <> 'table' order by name", nil},
 			{"select min(name), max(name) from sqlite_master where type = 'index'", nil},
+			{"select name from sqlite_master where name = 't' or name > 'u' order by name", nil},
+			{"select name from sqlite_master where 1 / (length(name) - 2) < 0 and (name = 't' or name = 'x') order by type, name", nil},
 			{"select t.name, i.name from sqlite_master t join sqlite_master i on i.tbl_name = t.name where t.type = 'table' and i.type = 'index' order by t.name, i.name", nil},
 			{"select t.name, i.name from sqlite_master t left join sqlite_master i on i.tbl_name = t.name and i.type = 'index' where t.type = 'table' order by t.name, i.name", nil},
 			{"select t.a, m.name from t join sqlite_master m on m.type = 'table' order by t.a, m.name", nil},

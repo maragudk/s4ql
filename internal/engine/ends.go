@@ -14,7 +14,8 @@ import (
 // one row. An access whose key has the rows in the order of that column has this row at one of its ends, and the query
 // stops at the first row that passes its filter.
 //
-// The value is that of reading every row. The scan gives the rows of the access by the value of the column, for a max
+// The value is that of reading every row, up to the sign of a zero: of values that are equal it is the first that the scan
+// comes to, from its end of the key. The scan gives the rows of the access by the value of the column, for a max
 // from the greatest down and for a min from the least up, and the rows without a value, those with NULL, last. A key has
 // NULL before every value, which is right for a max; for a min the scan reads the rows with a value first and then those
 // with NULL. So the first row that passes has the greatest or the least value of all that pass, or NULL, and then no row
@@ -122,6 +123,9 @@ func (e *keyEnd) scans(parts iter.Seq[core.IndexScan]) iter.Seq[core.IndexScan] 
 		for scan := range parts {
 			switch {
 			case len(scan.Equal) > e.at:
+				if e.notNull && scan.Equal[e.at].HasNull() {
+					continue
+				}
 				if e.min && scan.Equal[e.at].HasNull() {
 					nulls = append(nulls, scan)
 					continue

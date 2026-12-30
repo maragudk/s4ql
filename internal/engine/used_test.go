@@ -55,6 +55,7 @@ func TestEngine_covering(t *testing.T) {
 		// The index of the first pinned column holds every column of these but r.
 		for _, src := range []string{
 			"select v, r from t where g = 1 order by v, k",
+			"select r as x from t where g = 1 order by v, k",
 			"select r + 1.0 as x from t where g = 1 order by v, k",
 			"select r is null as x from t where g = 1 order by v, k",
 			"select coalesce(r, 2.5) as x from t where g = 1 order by v, k",

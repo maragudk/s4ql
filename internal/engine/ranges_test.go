@@ -1,6 +1,14 @@
 package engine_test
 
-import "testing"
+import (
+	"fmt"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/engine"
+)
 
 func TestEngine_ranges(t *testing.T) {
 	t.Run("should read each range of an OR once, in the order of the key, with overlaps, ties, and NULL", func(t *testing.T) {
@@ -61,5 +69,90 @@ func TestEngine_ranges(t *testing.T) {
 			{"delete from t where k < 4 or k > 107", nil, "t ranges primary_key: 3"},
 		})
 		d.same()
+	})
+
+	t.Run("should read no row that a bound around the OR leaves out, also where a side gives a value", func(t *testing.T) {
+		// A row that is read divides by zero where its n is 0.
+		d, h := readDuo(t, "create table t (k int primary key, g int, n int not null) strict, without rowid",
+			"create index t_g on t (g desc)", "insert into t values (1, 102, 0), (2, 2, 1), (3, null, 0), (4, 7, 1)")
+		checkReads(t, d, h, []readCase{
+			{"select k from t where 1 / n > 0 and g < 10 and (g = 102 or g = 2) order by g desc, k", nil, "t ranges t_g: 1"},
+			{"select k from t where 1 / n > 0 and g < 10 and (g in (102, 7, 2) or g is null) order by g desc, k", nil, "t ranges t_g: 2"},
+			{"select k from t where 1 / n > 0 and g < 10 and (g = 102 or g > 100) order by k", nil, "t ranges t_g: 0"},
+		})
+	})
+
+	t.Run("should keep the other bounds of a side whose IN has a value that is too long", func(t *testing.T) {
+		h := &events{}
+		d := &duo{t: t, i: newInstanceLimited(t, engine.Options{Logger: slog.New(h)}, nil, 1000), o: newOracleLimited(t, 1000)}
+		for _, src := range []string{"create table t (k int primary key, v int, n int not null, s text) strict, without rowid",
+			"create index t_v on t (v desc)", "insert into t values (1, 2, 1, 'a'), (2, 3, 0, 'b'), (3, null, 0, 'c')"} {
+			d.run(src).ok()
+		}
+		for _, n := range []int{997, 998} {
+			checkReads(t, d, h, []readCase{
+				{"select max(v) from t where 1 / n > 0 and v < 3 and (v = 2 or (v = 1 and s in (?, 'b', 'c')))", []any{strings.Repeat("a", n)}, "t end t_v: 1"},
+			})
+		}
+		// A row that reaches the IN fails.
+		d.run("select k from t where v < 3 and (v = 1 or (v = 2 and s in (?, 'b', 'c'))) order by k", strings.Repeat("a", 998)).is(tooBig)
+		d.run("select k from t where s >= 'a' and (v = 1 or v in (2) and s in (?, 'b', 'c')) order by k", strings.Repeat("a", 998)).is(tooBig)
+	})
+
+	t.Run("should not read the rows with NULL for a min of what is not NULL", func(t *testing.T) {
+		d, h := readDuo(t, "create table t (k int primary key, v int, n int not null) strict, without rowid",
+			"create index t_v on t (v desc)", "insert into t values (1, 2, 1), (3, null, 0)")
+		checkReads(t, d, h, []readCase{
+			{"select min(v) from t where 1 / n < 0 and v is not null and (v is null or v = 2) having min(v) is null", nil, "t end t_v: 1"},
+			{"select max(v) from t where 1 / n < 0 and v is not null and (v is null or v = 2) having max(v) is null", nil, "t end t_v: 1"},
+		})
+	})
+
+	t.Run("should test no row between more ranges than the cache reads in one sort", func(t *testing.T) {
+		d, h := readDuo(t, "create table t (k int primary key, g int, n int not null) strict, without rowid",
+			"create index t_g on t (g)", "insert into t values (1, 1000, 0), (2, 2, 1), (3, null, 1), (4, 5, 0), (5, 200, 1)")
+		var sides []string
+		for i := range core.MaxScanRanges + 1 {
+			sides = append(sides, fmt.Sprint("g = ", 2*i))
+		}
+		checkReads(t, d, h, []readCase{
+			{"select k from t where 1 / n > 0 and (g is null or " + strings.Join(sides, " or ") + ") order by n, k", nil, "t ranges t_g: 5"},
+		})
+	})
+
+	t.Run("should sort the ranges of a key with more values than one statement of the cache takes", func(t *testing.T) {
+		var columns, primary, pins, ones []string
+		for i := range 164 {
+			columns = append(columns, fmt.Sprintf("a%v int not null, p%v int not null", i, i))
+			primary, ones = append(primary, fmt.Sprint("p", i)), append(ones, "1, 1")
+			pins = append(pins, fmt.Sprintf("a%v = 1", i))
+			if i < 163 {
+				pins = append(pins, fmt.Sprintf("p%v = 1", i))
+			}
+		}
+		var a []string
+		for i := range 164 {
+			a = append(a, fmt.Sprint("a", i))
+		}
+		d, h := readDuo(t, "create table t ("+strings.Join(columns, ", ")+", q int, primary key ("+strings.Join(primary, ", ")+")) strict, without rowid",
+			"create index t_a on t ("+strings.Join(a, ", ")+")", "insert into t values ("+strings.Join(ones, ", ")+", 7)")
+		var sides []string
+		for i := range core.MaxScanRanges {
+			sides = append(sides, fmt.Sprint("p163 = ", 2*i+1))
+		}
+		checkReads(t, d, h, []readCase{
+			{"select q from t where " + strings.Join(pins, " and ") + " and (" + strings.Join(sides, " or ") + ") order by q, p163", nil, "t ranges t_a: 1"},
+		})
+	})
+
+	t.Run("should change the rows that an OR of = of one column finds in the order of the index, as those of an IN, and those of other ranges by the primary key", func(t *testing.T) {
+		for _, rows := range []string{"(0, 2, 1), (1, 1, 2), (2, 3, 9)", "(0, 2, 2), (1, 1, 1), (2, 3, 9)"} {
+			for _, where := range []string{"g = 1 or g = 2", "g in (1, 2)", "g = 1 or g in (2)", "(g = 1 and u > 0) or g = 2", "g < 2 or (g > 1 and g < 3)", "u + 0 < 5 and (g = 2 or g = 1)"} {
+				d, _ := readDuo(t, "create table t (k int primary key, g int not null, u int) strict, without rowid",
+					"create index t_g on t (g)", "create unique index t_u on t (u)", "insert into t values "+rows)
+				// It fails or not by the order alone, and the duo compares.
+				d.run("update t set u = u + 1 where " + where)
+			}
+		}
 	})
 }

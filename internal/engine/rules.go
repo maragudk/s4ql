@@ -128,8 +128,7 @@ func (o orderBy) candidate(t *s4qlpb.CreateTable, index string, positions []int,
 // covered gives the columns that a scan by the index of the name asks for, if its key has every one that the statement
 // uses, or nil for whole rows, as also where o doesn't know them.
 //
-// The rows are the same as with the lookup of each: SQLite keeps an entry of an index for each row of the table, with
-// the values that the row has in the columns of the key, and writes the two together. What the statement does with a
+// The rows are the same as with the lookup of each, by the contract of [core.IndexScan.Columns]. What the statement does with a
 // row looks at no other column, since its name is not in the text, as [textNames] says. A row has no value in a column
 // that the scan does not ask for, so that a mistake here fails and gives no wrong value.
 func (o orderBy) covered(index string, key []core.KeyColumn, b accessBugs) []int {

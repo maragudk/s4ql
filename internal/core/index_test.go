@@ -2536,6 +2536,7 @@ func TestScanIndex_order(t *testing.T) {
 			{Ranges: []core.KeyRange{one, {Equal: row(nil)}}, Order: orderOf(1)},
 			{Ranges: []core.KeyRange{{Lower: closed("a")}, one}, Order: orderOf(1)},
 			{Columns: []int{4}}, {Columns: []int{-1}}, {Columns: []int{1, 0}}, {Columns: []int{1, 1}},
+			{In: row(1), Columns: []int{1}, Order: orderOf(1)},
 		} {
 			is.Error(t, core.ErrInvalid, onlyErr(t, r.ScanIndex(t.Context(), "t", scan)), describeScan(scan))
 		}

@@ -4347,6 +4347,8 @@ func reachWhere(t testing.TB, o *oracle, s *stmt.Select, c stmttest.Call, got an
 		want = strings.TrimSuffix(want, " that hold no key")
 		var access string
 		if a, ok := engine.AccessOf(c.Src, createTableOf(table, columns), nil, values(c.Args)); ok {
+			// The end of the key for a min or a max alone, whose rule is [stmttest.Ends], is not in this one.
+			a.Full = a.Full || a.End && a.String() == "a scan"
 			access = a.String()
 		}
 		if access != want {
@@ -5575,7 +5577,24 @@ func (p *pair) engineOrder(u *stmt.Update, args []any) (order, index string, ok 
 		return "", "", false
 	}
 	if a.Ranges != nil {
-		return p.changeOrderOf(u, ""), "", true
+		// The OR whose ranges they are: the first with a condition on the next column of the key in each side.
+		key, ok := stmttest.AccessKey(columns, indexes, a)
+		if !ok || len(a.Pins) == len(key) {
+			p.t.Fatalf("%q: the ranges of the index %v have no column", u.Table.Value, a.Index)
+		}
+		next := key[len(a.Pins)].Position
+		or := slices.IndexFunc(u.Where, func(c stmt.Condition) bool {
+			if c.Operator != stmt.OpOr {
+				return false
+			}
+			reduced, ok := stmttest.RangeSides(c, selArgs)
+			return ok && !slices.ContainsFunc(reduced.Sides, func(side []stmt.Condition) bool {
+				return !slices.ContainsFunc(side, func(in stmt.Condition) bool { return stmttest.ColumnOf(columns, in.Column) == next })
+			})
+		})
+		if or < 0 || !stmttest.ListsEquals(columns, u.Where[or]) {
+			return p.changeOrderOf(u, ""), "", true
+		}
 	}
 	return p.changeOrderOf(u, a.Index), a.Index, true
 }
@@ -5602,6 +5621,10 @@ func (p *pair) sqliteOrder(u *stmt.Update, args []any) (order, index string, ok 
 	for _, row := range plan.rows {
 		detail, err := strconv.Unquote(row[strings.LastIndex(row, `,"`)+1:])
 		is.NotError(t, err, row)
+		if detail == "MULTI-INDEX OR" {
+			// It collects the keys of the rows that its searches find.
+			return p.keyOrder(u.Table), "", true
+		}
 		scan, ok := strings.CutPrefix(detail, "SCAN ")
 		if !ok {
 			scan, ok = strings.CutPrefix(detail, "SEARCH ")
@@ -6979,13 +7002,18 @@ func TestPair_orderBy(t *testing.T) {
 			"reached: chosen a get of a table of several indexes, delivered forward: 33",
 			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered backward: 3",
 			"reached: chosen an index with 0 pinned and a range of a table of several indexes, sorted: 54",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 24",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 51",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 12",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 33",
+			"reached: chosen an index with 0 pinned that covers of a table of several indexes, delivered backward: 12",
+			"reached: chosen an index with 0 pinned that covers of a table of several indexes, delivered forward: 18",
 			"reached: chosen an index with 1 pinned and a range of a table of several indexes, delivered backward: 3",
 			"reached: chosen an index with 1 pinned and a range of a table of several indexes, sorted: 6",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 21",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 21",
-			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 69",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 15",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 6",
+			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 48",
+			"reached: chosen an index with 1 pinned that covers of a table of several indexes, delivered backward: 6",
+			"reached: chosen an index with 1 pinned that covers of a table of several indexes, delivered forward: 15",
+			"reached: chosen an index with 1 pinned that covers of a table of several indexes, sorted: 21",
 			"reached: chosen every row of a table of several indexes, delivered backward: 12",
 			"reached: chosen every row of a table of several indexes, delivered forward: 15",
 			"reached: chosen every row of a table of several indexes, sorted: 165",
@@ -9167,8 +9195,8 @@ func TestFuzzIndexes_seeds(t *testing.T) {
 			"value on the left of < finds rows", "delete with a value on the left ok, rows changed",
 		} {
 			is.True(t, slices.ContainsFunc(slices.Collect(maps.Keys(y)), func(got string) bool {
-				// The choice of a select says how it orders its rows too.
-				return strings.NewReplacer(", sorted", "", ", delivered forward", "", ", delivered backward", "").Replace(got) == "reached: "+kind
+				// The choice of a select says how it orders its rows too, and whether its index covers it.
+				return strings.NewReplacer(" that covers", "", ", sorted", "", ", delivered forward", "", ", delivered backward", "").Replace(got) == "reached: "+kind
 			}), kind)
 		}
 		is.Equal(t, 0, y["reached: WHERE run by a sample of its paths"])

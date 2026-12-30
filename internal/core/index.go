@@ -671,10 +671,10 @@ type IndexScan struct {
 	// around that one, which is not after the first that Equal leaves out, and the bounds are on the
 	// column after all of these. Only a scan with Order takes In: the rows of any other are those of one
 	// scan for each value. One of more than [maxScanValues] values reads the rows from the first
-	// value to the last and gives those of In.
+	// value to the last and gives those of In. Columns, if it is not nil, has the column.
 	In   []*s4qlpb.Value
 	InAt int
-	// Ranges, if it is not empty, makes the scan read the rows of several parts of the key, at most [MaxScanRanges], in place
+	// Ranges, if it is not empty, makes the scan read the rows of several parts of the key, at most [MaxScanRanges] with [MaxRangeValues], in place
 	// of those that Equal and the bounds say, which are then empty, as is In. No row may be in two of them, or the scan gives
 	// it twice. Only a scan with Order takes Ranges: the rows of any other are those of one scan for each.
 	Ranges []KeyRange
@@ -694,6 +694,10 @@ type KeyRange struct {
 // MaxScanRanges is the largest number of [IndexScan.Ranges]. Each is a select of its own in the statement of the scan, of
 // which SQLite takes 500.
 const MaxScanRanges = 100
+
+// MaxRangeValues is the largest number of the values of [IndexScan.Ranges] together, with two for the bounds of each. SQLite
+// takes 32,766 parameters.
+const MaxRangeValues = 1 << 14
 
 // part is the scan of the range r alone.
 func (scan IndexScan) part(r KeyRange) IndexScan {
@@ -754,10 +758,15 @@ func (t *table) checkScan(key []KeyColumn, scan IndexScan, limit int) error {
 		if len(scan.Order) == 0 || len(scan.Ranges) > MaxScanRanges || len(scan.Equal)+len(scan.In) > 0 || scan.Lower.Value != nil || scan.Upper.Value != nil {
 			return invalidf("a scan of %v ranges of a key of the table %q, without an order, beside another condition, or more than %v", len(scan.Ranges), t.name, MaxScanRanges)
 		}
+		values := 0
 		for _, r := range scan.Ranges {
 			if err := t.checkScan(key, scan.part(r), limit); err != nil {
 				return err
 			}
+			values += len(r.Equal) + 2
+		}
+		if values > MaxRangeValues {
+			return invalidf("a scan of ranges with %v values of a key of the table %q, more than %v", values, t.name, MaxRangeValues)
 		}
 		return nil
 	}
@@ -767,6 +776,9 @@ func (t *table) checkScan(key []KeyColumn, scan IndexScan, limit int) error {
 	}
 	if len(scan.In) > 0 && (len(scan.Order) == 0 || scan.InAt < 0 || scan.InAt > len(scan.Equal)) {
 		return invalidf("a scan for one of %v values in the column at %v of a key of the table %q, without an order or beyond its pinned columns", len(scan.In), scan.InAt, t.name)
+	}
+	if len(scan.In) > 0 && scan.Columns != nil && !slices.Contains(scan.Columns, int(key[scan.InAt].Position)) {
+		return invalidf("a scan for one of %v values in the column at %v of a key of the table %q, which it does not ask for", len(scan.In), scan.InAt, t.name)
 	}
 	for i, v := range scan.Equal {
 		if err := t.checkValue(key[scan.equalAt(i)].Position, v, limit); err != nil {

@@ -167,13 +167,21 @@ func (s *scan) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 				yield(nil, err)
 				return
 			}
+			between := a.between(lookup)
 			for row, err := range s.r.scan(ctx, name, lookup) {
 				if err == nil {
 					err = ctx.Err()
 				}
+				in := true
+				if err == nil && between {
+					in, err = a.inRanges(row)
+				}
 				if err != nil {
 					yield(nil, err)
 					return
+				}
+				if !in {
+					continue
 				}
 				if !yield(row, nil) {
 					return
@@ -887,6 +895,8 @@ type condition struct {
 	listNull bool
 	// unlisted is whether an IN inside an OR, as [servingOf] gives it, fails for a value of its list that is too long.
 	unlisted bool
+	// equals is whether every side of an OR, as [servingSides] gives it, is one = of the same column.
+	equals bool
 	// set of IN and NOT IN of a subquery, or nil. The list is nil then.
 	set *inSet
 	// not is set for NOT EXISTS.
@@ -2597,8 +2607,9 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 	if err != nil {
 		return changeOrder{}, err
 	}
-	if a.ranges != nil {
-		// It collects the keys of the rows that several searches of the index find.
+	if a.ranges != nil && !a.equals {
+		// SQLite collects the keys of the rows that its searches of the index for the sides of an OR find. It takes an
+		// OR of one = of the same column on each side for an IN, which is one search.
 		return changeOrder{}, nil
 	}
 	i := slices.IndexFunc(indexes, func(ix *s4qlpb.CreateIndex) bool { return ix.GetIndex() == a.index })
