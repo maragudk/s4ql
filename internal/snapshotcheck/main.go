@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -83,6 +84,7 @@ var errDiffers = errors.New("the snapshot differs from the log")
 // directory dir, and write what it finds to w. A snapshot that differs from the log is an error that wraps
 // [errDiffers].
 func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir string) (err error) {
+	out := log.New(w, "", 0)
 	c := &checker{h: h, s: s, prefix: prefix}
 	var man format.Manifest
 	if err := c.fetch(ctx, core.ManifestKey(prefix), func(body io.Reader) error {
@@ -107,7 +109,7 @@ func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir 
 	}); err != nil {
 		return fmt.Errorf("the snapshot %v: %w", man.Snapshot, err)
 	}
-	fmt.Fprintf(w, "snapshot %v of the commit %v\n", man.Snapshot, commit)
+	out.Printf("snapshot %v of the commit %v", man.Snapshot, commit)
 
 	replayed, err := core.OpenScratch(h, filepath.Join(dir, "replayed.db"), core.Options{})
 	if err != nil {
@@ -118,7 +120,7 @@ func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir 
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "replayed %v commits\n", commits)
+	out.Printf("replayed %v commits", commits)
 
 	loaded, err := core.OpenScratch(h, filepath.Join(dir, "loaded.db"), core.Options{})
 	if err != nil {
@@ -148,9 +150,9 @@ func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir 
 	for _, t := range wantHead.GetTables() {
 		rows += t.GetRows()
 	}
-	fmt.Fprintf(w, "the snapshot holds what the log gives: %v tables and %v rows\n", len(wantHead.GetTables()), rows)
+	out.Printf("the snapshot holds what the log gives: %v tables and %v rows", len(wantHead.GetTables()), rows)
 	if got != man.Snapshot {
-		fmt.Fprintf(w, "this version encodes it in another way, as the snapshot %v\n", got)
+		out.Printf("this version encodes it in another way, as the snapshot %v", got)
 	}
 	return nil
 }
@@ -219,43 +221,43 @@ func (c *checker) replay(ctx context.Context, cache *core.Scratch, path string, 
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
 
-	var log []kept
+	var objects []kept
 	var end int64
 	for name := head; name != format.EmptyLog; {
-		if len(log) == 0 && name == last {
-			log = append(log, kept{name: name})
-		} else if len(log) > 0 {
-			log = append(log, kept{name: name, offset: end})
+		if len(objects) == 0 && name == last {
+			objects = append(objects, kept{name: name})
+		} else if len(objects) > 0 {
+			objects = append(objects, kept{name: name, offset: end})
 		}
 		var parent format.Name
 		if err := c.fetch(ctx, core.CommitKey(c.prefix, name), func(body io.Reader) error {
 			copied := &countingWriter{w: io.Discard}
-			if len(log) > 0 {
+			if len(objects) > 0 {
 				copied.w = io.NewOffsetWriter(f, end)
 			}
 			var err error
 			parent, err = parentOf(name, io.TeeReader(body, copied))
-			if len(log) > 0 {
-				log[len(log)-1].size = copied.n
+			if len(objects) > 0 {
+				objects[len(objects)-1].size = copied.n
 			}
 			return err
 		}); err != nil {
 			return 0, fmt.Errorf("the commit object %v: %w", name, err)
 		}
-		if len(log) > 0 {
-			end += log[len(log)-1].size
+		if len(objects) > 0 {
+			end += objects[len(objects)-1].size
 		}
 		name = parent
 	}
-	if len(log) == 0 {
+	if len(objects) == 0 {
 		return 0, fmt.Errorf("%w: it is of the commit %v, which the log that ends at %v does not hold", errDiffers, last, head)
 	}
-	for i := len(log) - 1; i >= 0; i-- {
-		if err := cache.Replay(ctx, log[i].name, io.NewSectionReader(f, log[i].offset, log[i].size)); err != nil {
-			return 0, fmt.Errorf("replay the commit object %v: %w", log[i].name, err)
+	for i := len(objects) - 1; i >= 0; i-- {
+		if err := cache.Replay(ctx, objects[i].name, io.NewSectionReader(f, objects[i].offset, objects[i].size)); err != nil {
+			return 0, fmt.Errorf("replay the commit object %v: %w", objects[i].name, err)
 		}
 	}
-	return len(log), nil
+	return len(objects), nil
 }
 
 // countingWriter counts the bytes that it writes.
