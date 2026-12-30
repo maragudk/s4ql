@@ -223,11 +223,13 @@ func (w *CommitWriter) UpsertRow(table string, columns []uint32, values []*s4qlp
 	return w.upsertRow(table, columns, s4qlpb.Row_builder{Values: values}.Build(), nil)
 }
 
-// UpsertMarshalledRow is [CommitWriter.UpsertRow] of the bytes that [AppendRow] gave for the values, one for each
-// column.
-func (w *CommitWriter) UpsertMarshalledRow(table string, columns []uint32, row []byte) error {
+// UpsertMarshalledRow is [CommitWriter.UpsertRow] of the bytes that [AppendRow] gave for n values.
+func (w *CommitWriter) UpsertMarshalledRow(table string, columns []uint32, n int, row []byte) error {
 	if err := w.startChange(); err != nil {
 		return err
+	}
+	if n != len(columns) {
+		return w.fail(refuse(ErrMalformed, "upsert row has %v values for %v columns", n, len(columns)))
 	}
 	return w.upsertRow(table, columns, nil, row)
 }
@@ -267,11 +269,13 @@ func (w *CommitWriter) DeleteRow(table string, primaryKey []*s4qlpb.Value) error
 	return w.deleteRow(table, len(primaryKey), s4qlpb.PrimaryKey_builder{Values: primaryKey}.Build(), nil)
 }
 
-// DeleteMarshalledRow is [CommitWriter.DeleteRow] of the bytes that [AppendPrimaryKey] gave for a key of n values,
-// which is as many as every key of the table has.
+// DeleteMarshalledRow is [CommitWriter.DeleteRow] of the bytes that [AppendPrimaryKey] gave for a key of n values.
 func (w *CommitWriter) DeleteMarshalledRow(table string, n int, primaryKey []byte) error {
 	if err := w.startChange(); err != nil {
 		return err
+	}
+	if first := w.batch.keySize; w.batch.field == deleteRowsField && w.batch.table == table && n != first {
+		return w.fail(refuse(ErrMalformed, "delete row has %v values, and the first key of its batch has %v", n, first))
 	}
 	return w.deleteRow(table, n, nil, primaryKey)
 }

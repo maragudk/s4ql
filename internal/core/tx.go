@@ -140,6 +140,8 @@ type txTable struct {
 	// held are the rows that the transaction upserted or deleted in a table that existed when it began, by
 	// their primary keys as [orderedKey] gives them, while they are in memory. Their bytes are in rows, which
 	// only grows, so a copy of the entry has what it had. heldSize is the sum of the [heldSize] of all of them.
+	// The commit object is made of them alone, so each must be the row that the cache has: whatever writes a row
+	// calls [Tx.touch] with it, and whatever changes the columns of the table calls [Tx.spillHeld] first.
 	held     map[string]heldRow
 	rows     []byte
 	heldSize int

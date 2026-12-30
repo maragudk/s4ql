@@ -1084,7 +1084,7 @@ func TestAppendRow(t *testing.T) {
 					if marshalled {
 						bs, err := format.AppendRow([]byte("before"), row)
 						is.NotError(t, err)
-						is.NotError(t, w.UpsertMarshalledRow(table, columns, bs[len("before"):]))
+						is.NotError(t, w.UpsertMarshalledRow(table, columns, len(row), bs[len("before"):]))
 					} else {
 						is.NotError(t, w.UpsertRow(table, columns, row))
 					}
@@ -1110,13 +1110,19 @@ func TestAppendRow(t *testing.T) {
 		}
 	})
 
-	t.Run("should refuse the names of a table and the columns that the writer refuses, for marshalled rows and keys too", func(t *testing.T) {
+	t.Run("should refuse the names of a table, the columns, and the numbers of values that the writer refuses, for marshalled rows and keys too", func(t *testing.T) {
 		row, err := format.AppendRow(nil, []*s4qlpb.Value{integer(1)})
 		is.NotError(t, err)
 		for _, write := range []func(w *format.CommitWriter) error{
-			func(w *format.CommitWriter) error { return w.UpsertMarshalledRow("", []uint32{0}, row) },
-			func(w *format.CommitWriter) error { return w.UpsertMarshalledRow("t", nil, row) },
+			func(w *format.CommitWriter) error { return w.UpsertMarshalledRow("", []uint32{0}, 1, row) },
+			func(w *format.CommitWriter) error { return w.UpsertMarshalledRow("t", nil, 0, row) },
 			func(w *format.CommitWriter) error { return w.DeleteMarshalledRow("", 1, row) },
+			// A row with another number of values than there are columns, and a key with another than the one before.
+			func(w *format.CommitWriter) error { return w.UpsertMarshalledRow("t", []uint32{0, 1}, 1, row) },
+			func(w *format.CommitWriter) error {
+				is.NotError(t, w.DeleteMarshalledRow("t", 1, row))
+				return w.DeleteMarshalledRow("t", 2, row)
+			},
 		} {
 			w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, testCommitTime, testRandom)
 			is.NotError(t, err)

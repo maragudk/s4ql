@@ -453,6 +453,9 @@ func (tx *Tx) ExecCache(ctx context.Context, q string) error {
 // to temporary tables.
 const TouchedMemory = touchedMemory
 
+// MaxKeptSets is the most sets of columns that the updates of a table leave out.
+const MaxKeptSets = maxKeptSets
+
 // Touched is the number of rows that the transaction holds in memory of those that it touched, what it counts for
 // them, and the bytes of the rows and of their keys.
 func (tx *Tx) Touched() (rows, counted, bytes int) {

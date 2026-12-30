@@ -144,7 +144,7 @@ type local struct {
 	// spool wraps each spool file of the given kind, "commit", "annotations", "walk", or
 	// "snapshot", when it is created, if it is not nil. It is a pointer, so that [Options] stays comparable.
 	spool *func(kind string, f *os.File) spoolFile
-	// memory replaces [spoolMemory], if it is not nil. It is a pointer, since 0 is a size too.
+	// memory replaces [spoolMemory] and [touchedMemory], if it is not nil. It is a pointer, since 0 is a size too.
 	memory *int
 }
 

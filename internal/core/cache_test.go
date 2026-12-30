@@ -1371,6 +1371,33 @@ func TestTx_Upsert_keptColumns(t *testing.T) {
 		is.True(t, pages(t, 1, table(), createIndex("i1", "t1", 1)) > without, "no page of the index was written")
 	})
 
+	t.Run("should prepare a bounded number of statements for the updates of a table with many indexes, whichever columns stay", func(t *testing.T) {
+		const columns = 8
+		d := newWorld(t).serve(t, "a", core.Options{})
+		table := typedTable("t1", slices.Repeat([]s4qlpb.Type{integer}, 1+columns)...)
+		steps := []step{createWith(table), upsert("t1", slices.Repeat([]any{0}, 1+columns)...)}
+		for i := range columns {
+			steps = append(steps, createIndex(fmt.Sprint("i", i), "t1", 1+i))
+		}
+		transact(t, d, steps...)
+		transact(t, d, func(t *testing.T, tx *core.Tx) {
+			before := tx.Prepared()
+			values := slices.Repeat([]any{0}, 1+columns)
+			for changes := range 1 << columns {
+				for i := range columns {
+					if changes&(1<<i) != 0 {
+						values[1+i] = values[1+i].(int) + 1
+					}
+				}
+				upsert("t1", values...)(t, tx)
+			}
+			is.True(t, tx.Prepared()-before <= core.MaxKeptSets+10, fmt.Sprint(tx.Prepared()-before, " statements were prepared"))
+			got, err := tx.Get(t.Context(), "t1", row(0))
+			is.NotError(t, err)
+			is.Equal(t, text(row(values...)), text(got))
+		})
+	})
+
 	t.Run("should keep the indexes and the values bit for bit for any order of values, as a replay writes them", func(t *testing.T) {
 		n := 60
 		if testing.Short() || raceEnabled || asanEnabled {

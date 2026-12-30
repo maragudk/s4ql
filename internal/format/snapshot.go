@@ -236,7 +236,8 @@ func NewSnapshotPartWriter(w io.Writer, table string, columns, partSize int) *Sn
 // taken the row, if the part is full: the part can then only be closed, and the row begins the next one. The
 // first row of a part is always taken. The writer copies the values before it returns.
 //
-// It refuses what a [SnapshotPartReader] refuses. After an error, every call returns the same error, and
+// It refuses what a [SnapshotPartReader] refuses, but does not look for a field that this version does not know,
+// which only a value that was read can hold. After an error, every call returns the same error, and
 // what was written is no part.
 func (w *SnapshotPartWriter) Row(values []*s4qlpb.Value) (bool, error) {
 	if w.err != nil {

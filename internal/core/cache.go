@@ -898,6 +898,8 @@ type table struct {
 	// heldColumns are the columns of [conn.heldColumns], once it has found them, which heldKnown reports.
 	heldColumns []int
 	heldKnown   bool
+	// keptSets are the sets of columns that [conn.update] has left out, of which there are [maxKeptSets] at most.
+	keptSets [][]int
 	// indexed is whether [conn.loadIndexes] has read indexes and primary from the cache, and found
 	// no index there that this package does not make. Until then both are empty and say nothing of
 	// the table, and [table.checkIndexed] guards what reads them.
@@ -1651,18 +1653,30 @@ func (c *conn) updates(t *table) (bool, error) {
 	return c.constrained(t)
 }
 
+// maxKeptSets is the most sets of columns that the updates of a table leave out, each of which makes a statement
+// of its own: the columns whose values stay can be any of those of [conn.heldColumns].
+const maxKeptSets = 16
+
 // update the row of the table that has the primary key of row, which is there, to row. SQLite checks
 // the constraints of uniqueness that hold a column that is not in the primary key, and never the row
 // against itself. The columns of the key keep their values, so none of them is set but one that holds a
 // zero: 0.0 and -0.0 are one key, and the row can have either sign before. The columns kept, of
 // [conn.compare], are not set either: for an update that sets a column, also to the value that it has, SQLite
 // deletes the entry of the row in each index that holds the column and inserts it again, and reads the
-// parent and the children of the row for each foreign key that does.
+// parent and the children of the row for each foreign key that does. After [maxKeptSets] sets of them, an update that
+// has another sets them all.
 func (c *conn) update(t *table, row []*s4qlpb.Value, kept []int) error {
 	if len(kept) > 0 && len(kept)+len(t.key) == len(t.columns) {
 		// Nothing changes, but only a write has SQLite refuse a row that is larger than it takes, which an added
 		// column can have made it, and which a replay could not write.
 		kept = nil
+	}
+	if len(kept) > 0 && !slices.ContainsFunc(t.keptSets, func(set []int) bool { return slices.Equal(set, kept) }) {
+		if len(t.keptSets) < maxKeptSets {
+			t.keptSets = append(t.keptSets, kept)
+		} else {
+			kept = nil
+		}
 	}
 	var ranged []int
 	if c.mayBeTooBig(row) {

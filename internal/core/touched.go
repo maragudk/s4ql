@@ -22,6 +22,8 @@ type heldRow struct {
 	// says that the transaction deleted it last, as a commit object holds them.
 	start, end int
 	gone       bool
+	// values is the number of values that those bytes hold.
+	values int
 	// existed is whether the table had a row with the key when the transaction began.
 	existed bool
 }
@@ -97,19 +99,16 @@ func heldSize(key, row []*s4qlpb.Value) int {
 
 // hold the row of e with the given key, which the transaction wrote last as row, or deleted for a nil row, and
 // report whether it did, which it does not where the transaction would then hold more than [touchedMemory].
-//
-// Every write of a row goes through [Tx.touch], so the row that is held is the one that the cache has, which gives a
-// value back as it was written. A change of the columns of a table moves its keys out of memory first, by
-// [Tx.spillTouched], since the cache then has other rows.
 func (tx *Tx) hold(t *table, e *txTable, key, row []*s4qlpb.Value, existed bool) (bool, error) {
 	size := heldSize(key, row)
 	if tx.held+size > tx.touchedLimit() {
 		return false, nil
 	}
-	h := heldRow{start: len(e.rows), gone: row == nil, existed: existed}
+	h := heldRow{start: len(e.rows), gone: row == nil, values: len(row), existed: existed}
 	var rows []byte
 	var err error
 	if h.gone {
+		h.values = len(key)
 		rows, err = format.AppendPrimaryKey(e.rows, key)
 	} else {
 		rows, err = format.AppendRow(e.rows, tx.committed(t, row))
@@ -262,7 +261,7 @@ func (tx *Tx) spoolHeld(w *format.CommitWriter, t *table, e *txTable) (int, erro
 				continue
 			}
 			changes++
-			if err := w.DeleteMarshalledRow(t.name, len(t.key), e.rows[h.start:h.end]); err != nil {
+			if err := w.DeleteMarshalledRow(t.name, h.values, e.rows[h.start:h.end]); err != nil {
 				return err
 			}
 		}
@@ -285,7 +284,7 @@ func (tx *Tx) spoolHeld(w *format.CommitWriter, t *table, e *txTable) (int, erro
 			n = 2
 		}
 		for range n {
-			if err := w.UpsertMarshalledRow(t.name, columns, e.rows[h.start:h.end]); err != nil {
+			if err := w.UpsertMarshalledRow(t.name, columns, h.values, e.rows[h.start:h.end]); err != nil {
 				return 0, err
 			}
 		}
