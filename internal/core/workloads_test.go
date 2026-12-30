@@ -1461,6 +1461,35 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"is no net effect"},
 	},
 	{
+		// The commit object then leaves a change out. A key that the transaction touches again is taken for one that it
+		// touches first, so the commit object can delete a row that was never there, before which the log of the model
+		// ends, as in seed 94, and a table that had no row counts as one whose rows it deleted, as in seed 130.
+		bug:      "heldDropped",
+		name:     "a transaction that forgets a key that it touched when the keys go from memory to a temporary table",
+		workload: plant(calm(singleWorkload), "heldDropped"),
+		symptoms: []string{"with the changes", "a read saw at commit", "the cache of", "was acknowledged, and the log does not have it", "the replay of the whole log", "which the log does not hold", "add column: the transaction deleted rows of the table"},
+	},
+	{
+		bug:      "heldReversed",
+		name:     "a commit object that holds the rows of a table that were in memory from the last key to the first",
+		workload: plant(calm(singleWorkload), "heldReversed"),
+		symptoms: []string{"with the changes", "is no net effect"},
+	},
+	{
+		bug:      "heldStale",
+		name:     "a transaction that holds the row that it wrote first for a key, and commits that one",
+		workload: plant(calm(singleWorkload), "heldStale"),
+		symptoms: []string{"with the changes", "a read saw at commit", "the cache of", "the replay of the whole log"},
+	},
+	{
+		// The cache then holds the old value where the commit object holds the new one, or both the old one where the
+		// commit object is read back from the cache, as in seed 1.
+		bug:      "columnKept",
+		name:     "an update that leaves out a column of an index whose value changes",
+		workload: plant(calm(singleWorkload), "columnKept"),
+		symptoms: []string{"a read saw at commit", "the cache of", "with the changes", "a transaction read the row ", "a transaction scanned ", "the replay of the whole log"},
+	},
+	{
 		bug:      "blobCut",
 		name:     "a commit object that cuts a blob at its first zero byte",
 		workload: plant(calm(singleWorkload), "blobCut"),
@@ -1475,12 +1504,13 @@ var plantedBugs = []plantedBug{
 	},
 	{
 		// A transaction then takes keys of an earlier one as its own: it deletes rows that it did not change,
-		// upserts them, or leaves out that a row existed. The model of the test takes no commit that deletes a
-		// row that is not there, so its log ends before one.
+		// upserts them, or leaves out that a row existed, or it takes a table that had no row for one whose rows it
+		// deleted, as in seed 531. The model of the test takes no commit that deletes a row that is not there, so its log
+		// ends before one.
 		bug:      "keysLeft",
 		name:     "a connection that keeps the keys in the temporary tables that it uses again",
 		workload: plant(calm(singleWorkload), "keysLeft"),
-		symptoms: []string{"UNIQUE constraint failed: s4ql_keys_", "and the caller made changes with the net effect", "was acknowledged, and the log does not have it", "which the log does not hold", "a read saw at commit"},
+		symptoms: []string{"UNIQUE constraint failed: s4ql_keys_", "and the caller made changes with the net effect", "was acknowledged, and the log does not have it", "which the log does not hold", "a read saw at commit", "add column: the transaction deleted rows of the table"},
 	},
 	{
 		// A reader that goes on holds a table that a write has changed, and the write connection one that it

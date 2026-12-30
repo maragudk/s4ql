@@ -109,6 +109,17 @@ type bugs struct {
 	// keyTwice makes a commit object list each changed row of a table that the transaction did not
 	// create twice.
 	keyTwice bool
+	// heldDropped makes a transaction forget the last key of those that it touched in a table and held in memory
+	// when they go to temporary tables.
+	heldDropped bool
+	// heldReversed makes a commit object hold the rows that were in memory from the last key to the first.
+	heldReversed bool
+	// heldStale makes a transaction hold the row that it wrote first for a key, and not the last.
+	heldStale bool
+	// heldNotUndone makes a rollback to a savepoint keep the rows that the transaction held after it.
+	heldNotUndone bool
+	// columnKept makes an update take the first column that an index or a foreign key holds as one whose value stays.
+	columnKept bool
 	// schemaKept makes a connection keep the tables that it looked up when another connection has changed
 	// the schema since its last transaction, but for a table that is gone or has another number of columns.
 	schemaKept bool
@@ -391,6 +402,8 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.staleSwap = true
 	case "deletesLast":
 		o.bugs.deletesLast = true
+	case "heldNotUndone":
+		o.bugs.heldNotUndone = true
 	case "swapRefused":
 		o.bugs.swapRefused = true
 	case "uniqueForgotten":
@@ -590,7 +603,7 @@ func (tx *Tx) addedLast(schema []schemaChange) (before, added []schemaChange) {
 	at := len(schema)
 	for at > 0 {
 		c := schema[at-1]
-		if e := tx.order[c.table]; !c.change.HasAddColumn() || e.created || e.touched == "" {
+		if e := tx.order[c.table]; !c.change.HasAddColumn() || e.created || !e.isTouched() {
 			break
 		}
 		at--
@@ -607,6 +620,24 @@ func (tx *Tx) keepChanged(changed []*txTable) {
 		tx.order = append(tx.order, e)
 		if !was.created && !was.dropped {
 			tx.tables[e.folded] = e
+		}
+	}
+}
+
+// keepHeld gives [Tx.order] after a rollback to a savepoint the rows in memory that its entries changed held
+// before it, for the planted bug heldNotUndone.
+func (tx *Tx) keepHeld(changed []*txTable) {
+	for i, was := range changed {
+		if i == len(tx.order) {
+			if was.created || was.dropped || len(was.held) == 0 {
+				return
+			}
+			e := &txTable{place: was.place, folded: was.folded}
+			tx.order = append(tx.order, e)
+			tx.tables[e.folded] = e
+		}
+		if len(was.held) > 0 {
+			tx.order[i].held, tx.order[i].rows = was.held, was.rows
 		}
 	}
 }

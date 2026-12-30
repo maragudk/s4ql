@@ -16,6 +16,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -1295,7 +1296,9 @@ func TestLease_openTx(t *testing.T) {
 			var errs []error
 			resume := make(chan struct{})
 			scanned := make(chan struct{})
-			a, b := idleWhileLost(t, w, core.Options{Logger: events.logger()}, func(a *core.DB) {
+			// A rollback of SQLite ends a scan only where it takes back a change of the schema, here the temporary
+			// tables of the key that the transaction touched, which has no room in memory.
+			a, b := idleWhileLost(t, w, coretest.SpoolMemoryOf(core.Options{Logger: events.logger()}, 1), func(a *core.DB) {
 				var err error
 				tx, err = a.Begin(t.Context())
 				is.NotError(t, err)

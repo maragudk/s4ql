@@ -30,6 +30,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -2309,7 +2310,7 @@ func TestTx_Savepoint_random(t *testing.T) {
 					t.Logf("replay it with: go test %v-run '^TestTx_Savepoint_random$' -v ./internal/core/ -replay %v", mode, seed)
 				}
 			}()
-			all.add(randomSavepoints(t, seed, *replay != ""))
+			all.add(randomSavepoints(t, seed, *replay != "", coretest.SpoolMemoryOf(core.Options{}, seed), func([]byte) {}))
 		})
 	}
 	t.Logf("%v seeds: %+v", n, all)
@@ -2351,9 +2352,9 @@ func TestTx_Savepoint_random(t *testing.T) {
 	}
 }
 
-// randomSavepoints runs the transactions of one seed of [TestTx_Savepoint_random], and returns what
-// they reached.
-func randomSavepoints(t *testing.T, seed uint64, verbose bool) savepointCounts {
+// randomSavepoints runs the transactions of one seed of [TestTx_Savepoint_random] on an instance with the
+// options, and returns what they reached. It hands the bytes of each commit object to written.
+func randomSavepoints(t *testing.T, seed uint64, verbose bool, options core.Options, written func(data []byte)) savepointCounts {
 	t.Helper()
 	ctx := t.Context()
 	r := rand.New(rand.NewPCG(seed, 0x5a7e9014))
@@ -2367,7 +2368,7 @@ func randomSavepoints(t *testing.T, seed uint64, verbose bool) savepointCounts {
 	}
 	var c savepointCounts
 	w := newWorld(t)
-	options := core.Options{LengthLimit: savepointLimit}
+	options.LengthLimit = savepointLimit
 	d := w.serve(t, "a", options)
 	// Three tables, each in two spellings that SQLite takes for the same name, and three shapes, with
 	// a key of any type, and a value of any type that takes NULL or does not.
@@ -2652,6 +2653,7 @@ func randomSavepoints(t *testing.T, seed uint64, verbose bool) savepointCounts {
 				name := w.manifest(t).Head
 				data, _, ok := w.store.Object(commitKey("db", name))
 				is.True(t, ok, "the log names a commit object that the store does not have")
+				written(data)
 				parent, lines, err := changes(name, data)
 				is.NotError(t, err)
 				is.Equal(t, head, parent)
@@ -3788,7 +3790,8 @@ func TestTx_tooBig(t *testing.T) {
 			vfs, err := faultvfs.New()
 			is.NotError(t, err)
 			w := newWorld(t)
-			o := options
+			// No row that the transaction touched stays in memory.
+			o := coretest.SpoolMemoryOf(options, 1)
 			o.VFS = vfs.Name()
 			temp := faultvfs.Fault{Ops: faultvfs.Read | faultvfs.Write, Files: faultvfs.Temp}
 			// The commit object of the step "commit" is one row, which the spool writes to its file at
@@ -4729,7 +4732,8 @@ func TestTx_keyTables(t *testing.T) {
 
 	t.Run("should make the temporary tables once for transactions that need the same, prepare nothing again, and commit what each did", func(t *testing.T) {
 		w := newWorld(t)
-		d := w.serve(t, "a", core.Options{})
+		// No row that a transaction touched stays in memory.
+		d := w.serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, 1))
 		transact(t, d, start...)
 		before := len(w.commits(t))
 		change := func(v int) (made, prepared int) {
@@ -4752,7 +4756,7 @@ func TestTx_keyTables(t *testing.T) {
 
 	t.Run("should go on after a rollback, of the transaction or to a savepoint, that takes back a temporary table, or the keys that one held", func(t *testing.T) {
 		w := newWorld(t)
-		d := w.serve(t, "a", core.Options{})
+		d := w.serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, 1))
 		transact(t, d, start...)
 		before := len(w.commits(t))
 

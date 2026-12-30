@@ -50,7 +50,7 @@ func TestTable_checkIndexed(t *testing.T) {
 				return nil
 			},
 			"upsert": func() error {
-				return c.upsert(tb, key, false)
+				return c.upsert(tb, key, false, nil)
 			},
 			"insert": func() error {
 				_, err := c.insert(tb, key, Conflict{})

@@ -62,6 +62,10 @@ var plantable = map[string]func(b *bugs){
 	"ignoreRollbackOpen":    func(b *bugs) { b.ignoreRollbackOpen = true },
 	"replayCommitsEarly":    func(b *bugs) { b.replayCommitsEarly = true },
 	"keyTwice":              func(b *bugs) { b.keyTwice = true },
+	"heldDropped":           func(b *bugs) { b.heldDropped = true },
+	"heldReversed":          func(b *bugs) { b.heldReversed = true },
+	"heldStale":             func(b *bugs) { b.heldStale = true },
+	"columnKept":            func(b *bugs) { b.columnKept = true },
 	"keysLeft":              func(b *bugs) { b.keysLeft = true },
 	"scansAlike":            func(b *bugs) { b.scansAlike = true },
 	"schemaKept":            func(b *bugs) { b.schemaKept = true },
@@ -443,4 +447,26 @@ func (tx *Tx) ExecCache(ctx context.Context, q string) error {
 	}
 	defer tx.leave(ctx)
 	return tx.c.c.Exec(q)
+}
+
+// TouchedMemory is the number of bytes that a transaction holds of the rows that it touched, before their keys go
+// to temporary tables.
+const TouchedMemory = touchedMemory
+
+// Touched is the number of rows that the transaction holds in memory of those that it touched, what it counts for
+// them, and the bytes of the rows and of their keys.
+func (tx *Tx) Touched() (rows, counted, bytes int) {
+	for _, e := range tx.order {
+		rows += len(e.held)
+		bytes += len(e.rows)
+		for key := range e.held {
+			bytes += len(key)
+		}
+	}
+	return rows, tx.held, bytes
+}
+
+// OrderedKey is [orderedKey].
+func OrderedKey(key []*s4qlpb.Value) []byte {
+	return orderedKey(keyOfZero(key))
 }

@@ -557,6 +557,7 @@ TestSimulation_plantedBugs/groupsReadForward	12.3	36.9	-	-	698.2
 TestSimulation_plantedBugs/groupsRowConstant	64.6	94.3	-	-	733.2
 TestSimulation_plantedBugs/groupsTakeArm	28.4	144.2	-	-	736.3
 TestSimulation_plantedBugs/groupsTurnWindow	19.1	59.7	-	-	807.3
+TestSimulation_plantedBugs/heldNotUndone	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/heldRowsGoOn	6.8	2.9	-	-	186.4
 TestSimulation_plantedBugs/hexLower	6.9	16.7	-	-	539.3
 TestSimulation_plantedBugs/hexNull	20.6	63.4	-	-	539.1

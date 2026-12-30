@@ -243,9 +243,6 @@ func (w *SnapshotPartWriter) Row(values []*s4qlpb.Value) (bool, error) {
 		return false, w.err
 	}
 	row := s4qlpb.Row_builder{Values: values}.Build()
-	if err := checkKnown(row.ProtoReflect()); err != nil {
-		return false, w.fail(in(err, "row"))
-	}
 	if err := checkRow(len(w.columns), values); err != nil {
 		return false, w.fail(in(err, "row"))
 	}
@@ -267,7 +264,7 @@ func (w *SnapshotPartWriter) Row(values []*s4qlpb.Value) (bool, error) {
 		}
 		w.batch = b
 	}
-	if err := w.batch.append(rowsField, row, size); err != nil {
+	if err := w.batch.append(rowsField, row, nil, size); err != nil {
 		return false, w.fail(err)
 	}
 	w.rows++

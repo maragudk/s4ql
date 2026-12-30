@@ -9133,6 +9133,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"selectedUncharged", hammerWorkload, "hammer", stmttest.InsertSelect, []string{"rows of the select of an insert and its groups exceeded "}},
 		// The bugs of the commit object and of its replay.
 		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
+		// The rows that a statement changed before it failed are then in the commit object, though the cache has them no more.
+		{"heldNotUndone", defaultWorkload, "default", stmttest.ForeignKeys, []string{": it deletes the key [", ": it upserts the row "}},
 		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},
 		{"uniqueForgotten", defaultWorkload, "default", stmttest.Unique, append([]string{"the replay of the log holds", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
 		// The bugs of foreign keys. The first four, foreignFirstColumn, and keysForgotten let a row lack its

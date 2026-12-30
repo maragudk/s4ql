@@ -38,8 +38,9 @@ const headroom = 2 * (5 + binary.MaxVarintLen64)
 // about one MiB each. The order of the changes is kept. A batch is written when the next change
 // does not belong to it, when it is full, and on [CommitWriter.Annotate] and [CommitWriter.Close].
 //
-// It refuses what [CommitReader] refuses, so it never writes a commit object that s4ql cannot read.
-// In an annotation, it also refuses a field that this version does not know. It refuses a change
+// It refuses what [CommitReader] refuses, so it never writes a commit object that s4ql cannot read. It
+// does not look for a field that this version does not know in a row, a key, or an annotation: only a message
+// that was read can hold one, and the readers of this package refuse those of rows and keys. It refuses a change
 // after an annotation, so the bytes are those of the whole message. After an error, nothing more is
 // written, every call returns the same error, and what was written is not a valid commit object.
 //
@@ -101,11 +102,16 @@ func (b batch) changeSize(extra int) int {
 	return protowire.SizeTag(b.field) + protowire.SizeBytes(len(b.buf)-headroom+extra)
 }
 
-// append the row or key m, which is the given field of the batch and marshals to size bytes.
-func (b *batch) append(field protowire.Number, m proto.Message, size int) error {
+// append the row or key m, which is the given field of the batch and marshals to size bytes, or for a nil m
+// those that are marshalled already.
+func (b *batch) append(field protowire.Number, m proto.Message, marshalled []byte, size int) error {
 	buf := slices.Grow(b.buf, protowire.SizeTag(field)+protowire.SizeBytes(size))
 	buf = protowire.AppendTag(buf, field, protowire.BytesType)
 	buf = protowire.AppendVarint(buf, uint64(size))
+	if m == nil {
+		b.buf = append(buf, marshalled...)
+		return nil
+	}
 	start := len(buf)
 	buf, err := marshalOptions.MarshalAppend(buf, m)
 	if err != nil {
@@ -131,7 +137,7 @@ func NewCommitWriter(w io.Writer, parent Name, commitTime time.Time, random Rand
 		CommitTime: timestamppb.New(commitTime),
 		Random:     random[:],
 	}.Build()
-	if err := checkHeader(h); err != nil {
+	if err := checkHeaderValues(h); err != nil {
 		return nil, err
 	}
 	if err := cw.writeRecord(headerField, h); err != nil {
@@ -211,22 +217,34 @@ func (w *CommitWriter) UpsertRow(table string, columns []uint32, values []*s4qlp
 	if err := w.startChange(); err != nil {
 		return err
 	}
-	if err := checkIdentifier(table); err != nil {
-		return w.fail(in(err, "upsert row table"))
-	}
-	if err := checkColumnPositions(columns); err != nil {
-		return w.fail(in(err, "upsert row"))
-	}
-	row := s4qlpb.Row_builder{Values: values}.Build()
-	if err := checkKnown(row.ProtoReflect()); err != nil {
-		return w.fail(in(err, "upsert row"))
-	}
 	if err := checkRow(len(columns), values); err != nil {
 		return w.fail(in(err, "upsert row"))
 	}
+	return w.upsertRow(table, columns, s4qlpb.Row_builder{Values: values}.Build(), nil)
+}
 
+// UpsertMarshalledRow is [CommitWriter.UpsertRow] of the bytes that [AppendRow] gave for the values, one for each
+// column.
+func (w *CommitWriter) UpsertMarshalledRow(table string, columns []uint32, row []byte) error {
+	if err := w.startChange(); err != nil {
+		return err
+	}
+	return w.upsertRow(table, columns, nil, row)
+}
+
+// upsertRow adds the row, a message or its bytes, to a batch. The table and the columns are checked for the first
+// row of a batch alone, since those of the others are the same.
+func (w *CommitWriter) upsertRow(table string, columns []uint32, row proto.Message, marshalled []byte) error {
 	same := w.batch.field == upsertRowsField && w.batch.table == table && slices.Equal(w.batch.columns, columns)
-	return w.add(same, rowsField, row, func() (batch, error) {
+	if !same {
+		if err := checkIdentifier(table); err != nil {
+			return w.fail(in(err, "upsert row table"))
+		}
+		if err := checkColumnPositions(columns); err != nil {
+			return w.fail(in(err, "upsert row"))
+		}
+	}
+	return w.add(same, rowsField, row, marshalled, func() (batch, error) {
 		b, err := newBatch(upsertRowsField, s4qlpb.UpsertRows_builder{Table: &table, Columns: columns}.Build())
 		b.table, b.columns = table, slices.Clone(columns)
 		return b, err
@@ -239,35 +257,66 @@ func (w *CommitWriter) DeleteRow(table string, primaryKey []*s4qlpb.Value) error
 	if err := w.startChange(); err != nil {
 		return err
 	}
-	if err := checkIdentifier(table); err != nil {
-		return w.fail(in(err, "delete row table"))
-	}
-	key := s4qlpb.PrimaryKey_builder{Values: primaryKey}.Build()
-	if err := checkKnown(key.ProtoReflect()); err != nil {
-		return w.fail(in(err, "delete row"))
-	}
-
-	same := w.batch.field == deleteRowsField && w.batch.table == table
 	want := len(primaryKey)
-	if same {
+	if w.batch.field == deleteRowsField && w.batch.table == table {
 		want = w.batch.keySize
 	}
 	if err := checkPrimaryKey(want, primaryKey); err != nil {
 		return w.fail(in(err, "delete row"))
 	}
+	return w.deleteRow(table, len(primaryKey), s4qlpb.PrimaryKey_builder{Values: primaryKey}.Build(), nil)
+}
 
-	return w.add(same, primaryKeysField, key, func() (batch, error) {
+// DeleteMarshalledRow is [CommitWriter.DeleteRow] of the bytes that [AppendPrimaryKey] gave for a key of n values,
+// which is as many as every key of the table has.
+func (w *CommitWriter) DeleteMarshalledRow(table string, n int, primaryKey []byte) error {
+	if err := w.startChange(); err != nil {
+		return err
+	}
+	return w.deleteRow(table, n, nil, primaryKey)
+}
+
+// deleteRow adds the key of n values, a message or its bytes, to a batch. The table is checked for the first key of
+// a batch alone, since that of the others is the same.
+func (w *CommitWriter) deleteRow(table string, n int, key proto.Message, marshalled []byte) error {
+	same := w.batch.field == deleteRowsField && w.batch.table == table
+	if !same {
+		if err := checkIdentifier(table); err != nil {
+			return w.fail(in(err, "delete row table"))
+		}
+	}
+	return w.add(same, primaryKeysField, key, marshalled, func() (batch, error) {
 		b, err := newBatch(deleteRowsField, s4qlpb.DeleteRows_builder{Table: &table}.Build())
-		b.table, b.keySize = table, len(primaryKey)
+		b.table, b.keySize = table, n
 		return b, err
 	})
 }
 
-// add the row or key m, which is the given field of its batch, to the current batch if it belongs
-// to it and fits, or else write the batch and start a new one with m. It refuses m if a batch of m
+// AppendRow appends the values of a row to b as a commit object holds them, for
+// [CommitWriter.UpsertMarshalledRow]. It refuses the values that [CommitWriter.UpsertRow] refuses.
+func AppendRow(b []byte, values []*s4qlpb.Value) ([]byte, error) {
+	if err := checkStored(values); err != nil {
+		return nil, in(err, "row")
+	}
+	return marshalOptions.MarshalAppend(b, s4qlpb.Row_builder{Values: values}.Build())
+}
+
+// AppendPrimaryKey is [AppendRow] of the values of a primary key, for [CommitWriter.DeleteMarshalledRow].
+func AppendPrimaryKey(b []byte, values []*s4qlpb.Value) ([]byte, error) {
+	if err := checkPrimaryKey(len(values), values); err != nil {
+		return nil, in(err, "primary key")
+	}
+	return marshalOptions.MarshalAppend(b, s4qlpb.PrimaryKey_builder{Values: values}.Build())
+}
+
+// add the row or key m, or its bytes for a nil m, which is the given field of its batch, to the current batch if
+// it belongs to it and fits, or else write the batch and start a new one with m. It refuses m if a batch of m
 // alone is a record above the limit.
-func (w *CommitWriter) add(same bool, field protowire.Number, m proto.Message, makeBatch func() (batch, error)) error {
-	size := marshalOptions.Size(m)
+func (w *CommitWriter) add(same bool, field protowire.Number, m proto.Message, marshalled []byte, makeBatch func() (batch, error)) error {
+	size := len(marshalled)
+	if m != nil {
+		size = marshalOptions.Size(m)
+	}
 	encodedSize := protowire.SizeTag(field) + protowire.SizeBytes(size)
 
 	if !same || w.batch.rowsSize()+encodedSize > batchSize || w.batch.changeSize(encodedSize) > w.maxRecordSize {
@@ -284,7 +333,7 @@ func (w *CommitWriter) add(same bool, field protowire.Number, m proto.Message, m
 		w.batch, w.rows = b, true
 	}
 
-	if err := w.batch.append(field, m, size); err != nil {
+	if err := w.batch.append(field, m, marshalled, size); err != nil {
 		return w.fail(err)
 	}
 	return nil

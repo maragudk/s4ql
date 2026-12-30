@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
@@ -1314,5 +1316,115 @@ func TestReader_Read_kept(t *testing.T) {
 		is.NotError(t, err)
 		_, err = r.Table(t.Context(), "t1")
 		is.Error(t, core.ErrCacheVersion, err)
+	})
+}
+
+// logPages is the number of frames in the write-ahead log of the cache at path, each of which holds a page.
+func logPages(t *testing.T, path string) int64 {
+	t.Helper()
+	info, err := os.Stat(path + "-wal")
+	is.NotError(t, err)
+	return (info.Size() - 32) / (24 + 4096)
+}
+
+func TestTx_Upsert_keptColumns(t *testing.T) {
+	integer := s4qlpb.Type_TYPE_INT
+	unique := func(ct *s4qlpb.CreateTable, position uint32) *s4qlpb.CreateTable {
+		ct.SetUnique([]*s4qlpb.UniqueConstraint{s4qlpb.UniqueConstraint_builder{Columns: []uint32{position}}.Build()})
+		return ct
+	}
+
+	t.Run("should write no page of an index for a new value of a column that the index does not hold", func(t *testing.T) {
+		const rows = 3000
+		// pages that a transaction writes that changes the column at position 2 of ten rows far apart in a table with
+		// the given indexes, and in one more, position 1.
+		pages := func(t *testing.T, column int, ct *s4qlpb.CreateTable, steps ...step) int64 {
+			t.Helper()
+			w := newWorld(t)
+			var o core.Options
+			o.CheckpointAfter(1 << 30)
+			d := w.serve(t, "a", o)
+			transact(t, d, append([]step{createWith(ct)}, steps...)...)
+			transact(t, d, func(t *testing.T, tx *core.Tx) {
+				for i := range rows {
+					// The entries of an index are in another order than the rows.
+					upsert("t1", i, i*7919%rows, 0)(t, tx)
+				}
+			})
+			before := logPages(t, filepath.Join(w.dir, "a.db"))
+			transact(t, d, func(t *testing.T, tx *core.Tx) {
+				for i := 0; i < rows; i += rows / 10 {
+					values := []any{i, i * 7919 % rows, 0}
+					values[column] = -1 - i
+					upsert("t1", values...)(t, tx)
+				}
+			})
+			return logPages(t, filepath.Join(w.dir, "a.db")) - before
+		}
+		table := func() *s4qlpb.CreateTable { return typedTable("t1", integer, integer, integer) }
+		without := pages(t, 2, table())
+		is.True(t, without > 1, fmt.Sprint(without, " pages"))
+		is.Equal(t, without, pages(t, 2, table(), createIndex("i1", "t1", 1)))
+		is.Equal(t, without, pages(t, 2, table(), createIndex("i1", "t1", 1, 0)))
+		is.Equal(t, without, pages(t, 2, unique(table(), 1)))
+		// The new value of a column that an index holds is written there.
+		is.True(t, pages(t, 1, table(), createIndex("i1", "t1", 1)) > without, "no page of the index was written")
+	})
+
+	t.Run("should keep the indexes and the values bit for bit for any order of values, as a replay writes them", func(t *testing.T) {
+		n := 60
+		if testing.Short() || raceEnabled || asanEnabled {
+			n = 10
+		}
+		for seed := range n {
+			r := rand.New(rand.NewPCG(uint64(seed), 0x1dea))
+			w := newWorld(t)
+			d := w.serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, uint64(seed)))
+			// A zero of either sign comes often, since the two are equal and are not the same value.
+			pick := func(typ s4qlpb.Type) *s4qlpb.Value {
+				if typ == s4qlpb.Type_TYPE_REAL && r.IntN(2) == 0 {
+					return row(math.Copysign(0, float64(r.IntN(2)*2-1)))[0]
+				}
+				return edges[typ][r.IntN(len(edges[typ]))]
+			}
+			a, b, c := types[r.IntN(len(types))], types[r.IntN(len(types))], types[r.IntN(len(types))]
+			steps := []step{createWith(nullableTable(typedTable("t1", integer, a, b, c), 1, 2, 3))}
+			for i, columns := range [][]any{{1}, {2, desc(1)}, {1, 3}} {
+				if r.IntN(2) == 0 {
+					steps = append(steps, createIndex(fmt.Sprint("i", i), "t1", columns...))
+				}
+			}
+			transact(t, d, steps...)
+			// The rows that the table must hold.
+			want := map[int]string{}
+			for range 6 {
+				transact(t, d, func(t *testing.T, tx *core.Tx) {
+					for range 12 {
+						key := r.IntN(4)
+						values := row(key, nil, nil, nil)
+						for i, typ := range []s4qlpb.Type{a, b, c} {
+							if r.IntN(5) > 0 {
+								values[1+i] = pick(typ)
+							}
+						}
+						is.NotError(t, tx.Upsert(t.Context(), "t1", values))
+						want[key] = text(values)
+					}
+				})
+			}
+			var rows []string
+			for _, key := range slices.Sorted(maps.Keys(want)) {
+				rows = append(rows, want[key])
+			}
+			is.NotError(t, d.Close(t.Context()))
+			replayed := w.serve(t, "b", core.Options{})
+			is.NotError(t, replayed.Close(t.Context()))
+			_, own, err := cacheDump(filepath.Join(w.dir, "a.db"))
+			is.NotError(t, err, fmt.Sprint("seed ", seed))
+			for _, row := range rows {
+				is.True(t, strings.Contains(show(own), row), fmt.Sprint("seed ", seed, ": the cache has no row ", row, " in ", show(own)))
+			}
+			is.Equal(t, show(own), cacheState(t, filepath.Join(w.dir, "b.db")), fmt.Sprint("seed ", seed))
+		}
 	})
 }

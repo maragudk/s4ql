@@ -557,9 +557,6 @@ func TestCommitWriter(t *testing.T) {
 		{name: "should refuse an upsert with a value without a kind", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{{}})
 		}, cause: format.ErrMalformed, why: "values[0] has no kind"},
-		{name: "should refuse an upsert with a value of a kind it does not know", write: func(w *format.CommitWriter) error {
-			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{withUnknown(&s4qlpb.Value{}, 6, protowire.VarintType)})
-		}, cause: format.ErrNewerVersion, why: "values[0] holds field 6, which this version of s4ql does not know"},
 		{name: "should refuse an upsert with a real that is NaN", cause: format.ErrMalformed, why: "is a real that is NaN", write: func(w *format.CommitWriter) error {
 			return w.UpsertRow("t", []uint32{0}, []*s4qlpb.Value{realValue(math.NaN())})
 		}},
@@ -590,26 +587,12 @@ func TestCommitWriter(t *testing.T) {
 		{name: "should refuse a delete with a value without a kind", write: func(w *format.CommitWriter) error {
 			return w.DeleteRow("t", []*s4qlpb.Value{{}})
 		}, cause: format.ErrMalformed, why: "values[0] has no kind"},
-		{name: "should refuse a delete with a value with a field it does not know", write: func(w *format.CommitWriter) error {
-			return w.DeleteRow("t", []*s4qlpb.Value{withUnknown(integer(1), 7, protowire.VarintType)})
-		}, cause: format.ErrNewerVersion, why: "values[0] holds field 7, which this version of s4ql does not know"},
 		{name: "should refuse an annotation without a kind", write: func(w *format.CommitWriter) error {
 			return w.Annotate(&s4qlpb.Annotation{})
 		}, cause: format.ErrMalformed, why: "annotation has no kind"},
-		{name: "should refuse an annotation of a kind it does not know", write: func(w *format.CommitWriter) error {
-			return w.Annotate(withUnknown(&s4qlpb.Annotation{}, 2, protowire.BytesType))
-		}, cause: format.ErrNewerVersion, why: "annotation holds field 2, which this version of s4ql does not know"},
-		{name: "should refuse a statement with a field it does not know", write: func(w *format.CommitWriter) error {
-			a := statement("select 1")
-			withUnknown(a.GetStatement(), 3, protowire.VarintType)
-			return w.Annotate(a)
-		}, cause: format.ErrNewerVersion, why: "statement holds field 3, which this version of s4ql does not know"},
 		{name: "should refuse a statement whose SQL is not valid UTF-8", write: func(w *format.CommitWriter) error {
 			return w.Annotate(statement("select '\xff'"))
 		}, cause: format.ErrMalformed, why: "statement.sql is not valid UTF-8"},
-		{name: "should refuse a statement with parameters, which the format no longer holds", write: func(w *format.CommitWriter) error {
-			return w.Annotate(oldStatement("select ?", integer(1)))
-		}, cause: format.ErrNewerVersion, why: "holds field 2"},
 	}
 	for _, test := range refused {
 		t.Run(test.name, func(t *testing.T) {
@@ -1074,4 +1057,70 @@ func (w *failingWriter) Write(p []byte) (int, error) {
 	}
 	w.failAfter--
 	return len(p), nil
+}
+
+func TestAppendRow(t *testing.T) {
+	t.Run("should write the same commit object from marshalled rows and keys as from their values", func(t *testing.T) {
+		rows := [][]*s4qlpb.Value{
+			{integer(1), text("a")}, {integer(math.MinInt64), null()}, {realValue(math.Copysign(0, -1)), blob([]byte{})}, {text(""), blob([]byte{0, 1})},
+			{text(strings.Repeat("a", 1<<20)), integer(2)}, {integer(3), integer(4)},
+		}
+		write := func(marshalled bool) []byte {
+			var b bytes.Buffer
+			w, err := format.NewCommitWriter(&b, format.EmptyLog, testCommitTime, testRandom)
+			is.NotError(t, err)
+			columns := []uint32{0, 1}
+			for _, table := range []string{"t", "u"} {
+				for _, row := range rows {
+					if key := row[:1]; marshalled {
+						bs, err := format.AppendPrimaryKey([]byte("before"), key)
+						is.NotError(t, err)
+						is.NotError(t, w.DeleteMarshalledRow(table, 1, bs[len("before"):]))
+					} else {
+						is.NotError(t, w.DeleteRow(table, key))
+					}
+				}
+				for _, row := range rows {
+					if marshalled {
+						bs, err := format.AppendRow([]byte("before"), row)
+						is.NotError(t, err)
+						is.NotError(t, w.UpsertMarshalledRow(table, columns, bs[len("before"):]))
+					} else {
+						is.NotError(t, w.UpsertRow(table, columns, row))
+					}
+				}
+			}
+			_, err = w.Close()
+			is.NotError(t, err)
+			return b.Bytes()
+		}
+		is.True(t, bytes.Equal(write(false), write(true)), "the bytes differ")
+	})
+
+	t.Run("should refuse the values that the writer refuses", func(t *testing.T) {
+		for _, v := range []*s4qlpb.Value{{}, text("\xff"), text("\x00"), realValue(math.NaN()), realValue(math.Inf(-1))} {
+			_, err := format.AppendRow(nil, []*s4qlpb.Value{integer(1), v})
+			is.Error(t, format.ErrMalformed, err)
+			_, err = format.AppendPrimaryKey(nil, []*s4qlpb.Value{integer(1), v})
+			is.Error(t, format.ErrMalformed, err)
+		}
+		for _, key := range [][]*s4qlpb.Value{nil, {null()}} {
+			_, err := format.AppendPrimaryKey(nil, key)
+			is.Error(t, format.ErrMalformed, err)
+		}
+	})
+
+	t.Run("should refuse the names of a table and the columns that the writer refuses, for marshalled rows and keys too", func(t *testing.T) {
+		row, err := format.AppendRow(nil, []*s4qlpb.Value{integer(1)})
+		is.NotError(t, err)
+		for _, write := range []func(w *format.CommitWriter) error{
+			func(w *format.CommitWriter) error { return w.UpsertMarshalledRow("", []uint32{0}, row) },
+			func(w *format.CommitWriter) error { return w.UpsertMarshalledRow("t", nil, row) },
+			func(w *format.CommitWriter) error { return w.DeleteMarshalledRow("", 1, row) },
+		} {
+			w, err := format.NewCommitWriter(io.Discard, format.EmptyLog, testCommitTime, testRandom)
+			is.NotError(t, err)
+			is.Error(t, format.ErrMalformed, write(w))
+		}
+	})
 }

@@ -177,6 +177,10 @@ func inElement(err error, field string, i int) error {
 // wraps [ErrNewerVersion]. It follows messages no deeper than a reader decodes them, with m as the
 // first, and refuses a deeper message as malformed, so that a tree built in memory, which no
 // decoder has bounded, is not walked deeper than one that is read.
+//
+// It is for messages that are read, and for those of the schema, whose trees and enum values come from elsewhere.
+// A row, a key, an annotation, and a header that this process built have no unknown field, and their messages no
+// enum and no tree, so the writers do not ask.
 func checkKnown(m protoreflect.Message) error {
 	return checkKnownAt(m, 1)
 }
@@ -226,12 +230,17 @@ func checkKnownValue(fd protoreflect.FieldDescriptor, v protoreflect.Value, dept
 	return nil
 }
 
-// checkHeader of a commit object: its fields are known, its version is the one this package reads,
-// its parent is a name, its commit time is set and valid, and its random value is [Random].
+// checkHeader of a commit object that is read: its fields are known, and it is one of [checkHeaderValues].
 func checkHeader(h *s4qlpb.Header) error {
 	if err := checkKnown(h.ProtoReflect()); err != nil {
 		return in(err, "header")
 	}
+	return checkHeaderValues(h)
+}
+
+// checkHeaderValues of a commit object: its version is the one this package reads,
+// its parent is a name, its commit time is set and valid, and its random value is [Random].
+func checkHeaderValues(h *s4qlpb.Header) error {
 	if !h.HasVersion() {
 		return in(refuse(ErrMalformed, "has no version"), "header")
 	}
@@ -1142,7 +1151,7 @@ func checkStored(values []*s4qlpb.Value) error {
 
 // checkValue is one of the values that s4ql stores: it has a known kind, a real is neither NaN,
 // which SQLite stores as NULL, nor infinite, and text is valid UTF-8 and does not hold the character
-// NUL, at which SQLite's functions end text. The caller runs [checkKnown] on it first.
+// NUL, at which SQLite's functions end text. For a value that was read, the caller runs [checkKnown] first.
 func checkValue(v *s4qlpb.Value) error {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case, s4qlpb.Value_Blob_case, s4qlpb.Value_Null_case:
@@ -1164,8 +1173,8 @@ func checkValue(v *s4qlpb.Value) error {
 		}
 		return nil
 	default:
-		// The caller has run checkKnown, which found no field it does not know, so the value holds
-		// nothing.
+		// A value that was read holds no field that this version does not know, which checkKnown found before, so
+		// it holds nothing.
 		return refuse(ErrMalformed, "has no kind")
 	}
 }
@@ -1184,12 +1193,9 @@ func checkIdentifier(name string) error {
 	return nil
 }
 
-// checkAnnotation for writing: it holds only what this version knows, it has a known kind, and its
-// statement has valid text. A reader is more lenient, and skips what it does not know.
+// checkAnnotation for writing: it has a known kind, and its statement has valid text. A reader is more
+// lenient, and skips a kind that it does not know.
 func checkAnnotation(a *s4qlpb.Annotation) error {
-	if err := checkKnown(a.ProtoReflect()); err != nil {
-		return err
-	}
 	switch a.WhichKind() {
 	case s4qlpb.Annotation_Statement_case:
 		s := a.GetStatement()

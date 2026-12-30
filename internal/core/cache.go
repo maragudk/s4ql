@@ -895,6 +895,9 @@ type table struct {
 	// referenced reports.
 	references []reference
 	referenced bool
+	// heldColumns are the columns of [conn.heldColumns], once it has found them, which heldKnown reports.
+	heldColumns []int
+	heldKnown   bool
 	// indexed is whether [conn.loadIndexes] has read indexes and primary from the cache, and found
 	// no index there that this package does not make. Until then both are empty and say nothing of
 	// the table, and [table.checkIndexed] guards what reads them.
@@ -1613,9 +1616,10 @@ func (c *conn) scan(ctx context.Context, t *table) iter.Seq2[[]*s4qlpb.Value, er
 // unique values of the row too, so there the row with the key is updated in place, and SQLite refuses
 // a value that another row holds, with the error of [conn.uniqueError]. A row of a table with a foreign key,
 // or that is the parent of one, is updated in place too: SQLite would look for the parents of the row that
-// it replaces and of the new one, and for all its children twice. existed is whether the table has
-// a row with the key, which only such a table asks, as [conn.updates] says.
-func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
+// it replaces and of the new one, and for all its children twice. A row of a table with any other index is
+// updated in place for its indexes: SQLite would write the entries of the row that it replaces again. existed
+// and kept are what [conn.compare] gives for the row, which only a table asks that [conn.updates] reports.
+func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool, kept []int) error {
 	if err := t.checkIndexed(); err != nil {
 		return err
 	}
@@ -1623,10 +1627,14 @@ func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 	if err != nil {
 		return err
 	}
-	if updates {
-		if existed {
-			return c.update(t, row)
-		}
+	if updates && existed {
+		return c.update(t, row, kept)
+	}
+	constrained, err := c.constrained(t)
+	if err != nil {
+		return err
+	}
+	if t.hasUnique() || constrained {
 		_, err := c.insert(t, row, Conflict{})
 		return err
 	}
@@ -1635,9 +1643,9 @@ func (c *conn) upsert(t *table, row []*s4qlpb.Value, existed bool) error {
 }
 
 // updates reports whether [conn.upsert] updates a row that is there in place: in a table with a
-// constraint of uniqueness, with a unique index, or with a foreign key, and in the parent of one.
+// constraint of uniqueness, with an index, or with a foreign key, and in the parent of one.
 func (c *conn) updates(t *table) (bool, error) {
-	if t.hasUnique() {
+	if len(t.indexes) > 0 {
 		return true, nil
 	}
 	return c.constrained(t)
@@ -1646,14 +1654,11 @@ func (c *conn) updates(t *table) (bool, error) {
 // update the row of the table that has the primary key of row, which is there, to row. SQLite checks
 // the constraints of uniqueness that hold a column that is not in the primary key, and never the row
 // against itself. The columns of the key keep their values, so none of them is set but one that holds a
-// zero: 0.0 and -0.0 are one key, and the row can have either sign before. A column that a foreign key
-// references and whose value stays is not set either, since SQLite reads the children of the row for an
-// update that sets one, also to the value that it has.
-func (c *conn) update(t *table, row []*s4qlpb.Value) error {
-	kept, err := c.unchangedParents(t, row)
-	if err != nil {
-		return err
-	}
+// zero: 0.0 and -0.0 are one key, and the row can have either sign before. The columns kept, of
+// [conn.compare], are not set either: for an update that sets a column, also to the value that it has, SQLite
+// deletes the entry of the row in each index that holds the column and inserts it again, and reads the
+// parent and the children of the row for each foreign key that does.
+func (c *conn) update(t *table, row []*s4qlpb.Value, kept []int) error {
 	if len(kept) > 0 && len(kept)+len(t.key) == len(t.columns) {
 		// Nothing changes, but only a write has SQLite refuse a row that is larger than it takes, which an added
 		// column can have made it, and which a replay could not write.
@@ -1701,32 +1706,66 @@ func (c *conn) update(t *table, row []*s4qlpb.Value) error {
 	return c.uniqueError(t, c.execText(q, args...))
 }
 
-// unchangedParents are the columns of the table t outside its primary key that a foreign key references
-// and that have in row the value that the row with its key has, with the same sign of a zero.
-func (c *conn) unchangedParents(t *table, row []*s4qlpb.Value) ([]int, error) {
+// compare the row with the one of the table that has its primary key: existed is whether there is one, and kept
+// are the columns of [conn.heldColumns] that have in both the same value, with the same sign of a zero.
+func (c *conn) compare(t *table, row []*s4qlpb.Value) (existed bool, kept []int, err error) {
+	held, err := c.heldColumns(t)
+	if err != nil {
+		return false, nil, err
+	}
+	key := t.keyOf(row)
+	if len(held) == 0 {
+		existed, err := c.exists(t, key)
+		return existed, nil, err
+	}
+	q := c.text().add("select ").columns(t, held).add(" from main.").name(t.name).add(" as t where ").keyIs(t)
+	err = c.queryText(q, func(s *sqlite.Stmt) error {
+		existed = true
+		old, err := readRow(s, 0, len(held))
+		if err != nil {
+			return err
+		}
+		for i, position := range held {
+			a, b := old[i], row[position]
+			// (With columnKept, the planted bug.)
+			if proto.Equal(a, b) && math.Signbit(a.GetReal()) == math.Signbit(b.GetReal()) || c.bugs.columnKept && i == 0 {
+				kept = append(kept, position)
+			}
+		}
+		return nil
+	}, values(key)...)
+	return existed, kept, err
+}
+
+// heldColumns are the columns of the table t outside its primary key that an index of it holds, or a foreign key
+// of it or to it. It finds them once for t, which the connection forgets when the schema changes.
+func (c *conn) heldColumns(t *table) ([]int, error) {
+	if t.heldKnown {
+		return t.heldColumns, nil
+	}
+	if err := t.checkIndexed(); err != nil {
+		return nil, err
+	}
 	references, err := c.references(t)
 	if err != nil {
 		return nil, err
 	}
 	var positions []int
-	for _, r := range references {
-		for _, position := range r.columns {
-			if !t.inKey[position] && !slices.Contains(positions, position) {
-				positions = append(positions, position)
-			}
+	for _, ix := range t.indexes {
+		for _, column := range ix.columns {
+			positions = append(positions, column.Position)
 		}
 	}
-	if len(positions) == 0 {
-		return nil, nil
+	for _, k := range t.foreignKeys {
+		positions = append(positions, k.columns...)
 	}
-	old, err := c.get(t, t.keyOf(row))
-	if err != nil || old == nil {
-		return nil, err
+	for _, r := range references {
+		positions = append(positions, r.columns...)
 	}
-	return slices.DeleteFunc(positions, func(position int) bool {
-		a, b := old[position], row[position]
-		return !proto.Equal(a, b) || math.Signbit(a.GetReal()) != math.Signbit(b.GetReal())
-	}), nil
+	slices.Sort(positions)
+	positions = slices.DeleteFunc(slices.Compact(positions), func(position int) bool { return t.inKey[position] })
+	t.heldColumns, t.heldKnown = positions, true
+	return positions, nil
 }
 
 // insert the row into the table, and report whether it did, which it does not where on has it do

@@ -132,7 +132,7 @@ func SyncOff(o Options, _ testonly.Key) Options {
 	return o
 }
 
-// WithSpoolMemory is o with n in place of [spoolMemory], for tests with the package key.
+// WithSpoolMemory is o with n in place of [spoolMemory] and of [touchedMemory], for tests with the package key.
 func WithSpoolMemory(o Options, n int, _ testonly.Key) Options {
 	o.local.memory = &n
 	return o
