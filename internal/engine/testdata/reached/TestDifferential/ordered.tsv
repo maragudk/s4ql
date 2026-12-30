@@ -1,40 +1,40 @@
 # What ordered of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 5324	1774	compared with SQLite
 244	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-262	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+274	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 176	=	excused: evaluation error that SQLite's result of its operator justifies
-252	84	reached: ORDER BY run by every path
-23	7	reached: SET with literal integer ok, rows changed
-7	2	reached: SET with literal real ok, rows changed
-9	3	reached: SET with literal text ok, rows changed
-231	77	reached: WHERE run by a sample of its paths
-252	84	reached: WHERE run by every path
-111	37	reached: WHERE run by every path on a table with an index
-81	27	reached: arithmetic of a select whose due errors the model's access decides
-24	8	reached: arithmetic with a column in SET of a update, ok
+241	80	reached: ORDER BY run by every path
+18	6	reached: SET with literal integer ok, rows changed
+3	1	reached: SET with literal real ok, rows changed
+8	2	reached: SET with literal text ok, rows changed
+225	75	reached: WHERE run by a sample of its paths
+241	80	reached: WHERE run by every path
+107	35	reached: WHERE run by every path on a table with an index
+80	26	reached: arithmetic of a select whose due errors the model's access decides
+44	14	reached: arithmetic with a column in SET of a update, ok
 23	7	reached: arithmetic with a column in WHERE of a delete, ok
-134	44	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
+135	45	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
 48	16	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
-128	42	reached: arithmetic with a column in WHERE of a select, ok
-31	10	reached: arithmetic with a column in WHERE of a update, ok
-98	32	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-5	1	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-182	60	reached: arithmetic: expression compared with a plain value, ok
+127	42	reached: arithmetic with a column in WHERE of a select, ok
+29	9	reached: arithmetic with a column in WHERE of a update, ok
+103	34	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+7	2	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+179	59	reached: arithmetic: expression compared with a plain value, ok
 130	43	reached: arithmetic: s4ql: division by zero in WHERE
 130	43	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
 46	15	reached: arithmetic: s4ql: integer overflow in WHERE
 46	15	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
-23	7	reached: arithmetic: select with LIMIT that failed on a row
-16	5	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
-12	4	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
-5	1	reached: arithmetic: update that computes its key from its row that changed rows
+22	7	reached: arithmetic: select with LIMIT that failed on a row
+17	5	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+9	3	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
+17	5	reached: arithmetic: update that computes its key from its row that changed rows
 6	2	reached: arithmetic: update that copies another column alone that changed rows
-15	5	reached: arithmetic: update that sets a column from itself that changed rows
-322	107	reached: changed both ways
-4	1	reached: chosen an index with 0 pinned and a range
-3	1	reached: chosen an index with 1 pinned
-30	10	reached: chosen every row
-215	71	reached: chosen the primary key with 0 pinned and a range
+33	11	reached: arithmetic: update that sets a column from itself that changed rows
+320	106	reached: changed both ways
+3	1	reached: chosen an index with 0 pinned and a range
+5	1	reached: chosen an index with 1 pinned
+24	8	reached: chosen every row
+209	69	reached: chosen the primary key with 0 pinned and a range
 175	58	reached: create index if not exists did its work
 145	48	reached: create index if not exists did nothing: an index of the name exists
 150	50	reached: create index of 1 columns ok
@@ -51,72 +51,71 @@
 240	80	reached: create table of which some columns outside the key take NULL ok
 240	80	reached: create table with the key at 0 ok
 240	80	reached: create table with two columns of a type ok
-194	64	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-13	4	reached: delete WHERE that reads a scan of every row ok, rows changed
-123	41	reached: delete that changes every row of a table with rows
-5	1	reached: delete that changes no row of a table with rows
+193	64	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+12	4	reached: delete WHERE that reads a scan of every row ok, rows changed
+121	40	reached: delete that changes every row of a table with rows
+6	2	reached: delete that changes no row of a table with rows
 84	28	reached: delete that changes some rows of a table
 3	1	reached: delete with RETURNING * ok
 30	10	reached: delete with RETURNING of names ok
 33	11	reached: delete with RETURNING read by the access that the model chooses
-6	2	reached: delete with RETURNING that gives NULL
+7	2	reached: delete with RETURNING that gives NULL
 8	2	reached: delete with RETURNING that gives a column of BLOB
-28	9	reached: delete with RETURNING that gives a column of INT
+26	8	reached: delete with RETURNING that gives a column of INT
 8	2	reached: delete with RETURNING that gives a column of REAL
-3	1	reached: delete with RETURNING that gives a column of TEXT
-5	1	reached: delete with RETURNING that gives no row
-7	2	reached: delete with RETURNING that gives one row
+2	-	reached: delete with RETURNING that gives a column of TEXT
+7	2	reached: delete with RETURNING that gives no row
+5	1	reached: delete with RETURNING that gives one row
 21	7	reached: delete with RETURNING that gives several rows
 33	11	reached: delete with RETURNING through Query ok
-20	6	reached: delete with RETURNING whose rows came in the order of the key
-17	5	reached: delete with RETURNING whose rows came in the reverse of the order of the key
-10	3	reached: delete with WHERE ok, no row found
-207	69	reached: delete with WHERE ok, rows changed
-70	23	reached: exact write errors: an update or a delete judged by the rules of order
-10	3	reached: groups: HAVING keeps all
-5	1	reached: groups: HAVING keeps none
-18	6	reached: groups: HAVING keeps some
-14	4	reached: groups: LIMIT cuts groups
-14	4	reached: groups: NULL expression key
-44	14	reached: groups: NULL key
+37	12	reached: delete with RETURNING whose rows came in the order of the key
+12	4	reached: delete with WHERE ok, no row found
+205	68	reached: delete with WHERE ok, rows changed
+79	26	reached: exact write errors: an update or a delete judged by the rules of order
+13	4	reached: groups: HAVING keeps all
+9	3	reached: groups: HAVING keeps none
+14	4	reached: groups: HAVING keeps some
+16	5	reached: groups: LIMIT cuts groups
+12	4	reached: groups: NULL expression key
+50	16	reached: groups: NULL key
 13	4	reached: groups: ORDER BY key alias
-45	15	reached: groups: WHERE rejects an input
+49	16	reached: groups: WHERE rejects an input
 2	-	reached: groups: aggregate HAVING before aggregate LIMIT
 13	4	reached: groups: aggregate HAVING on expression groups
-5	1	reached: groups: aggregate HAVING on ranked column groups
-18	6	reached: groups: aggregate HAVING rejects a group
-16	5	reached: groups: aggregate LIMIT cuts groups
-14	4	reached: groups: aggregate and key order
-31	10	reached: groups: aggregate ascending
+4	1	reached: groups: aggregate HAVING on ranked column groups
+17	5	reached: groups: aggregate HAVING rejects a group
+18	6	reached: groups: aggregate LIMIT cuts groups
+12	4	reached: groups: aggregate and key order
+30	10	reached: groups: aggregate ascending
 24	8	reached: groups: aggregate descending
-32	10	reached: groups: aggregate order without LIMIT
-15	5	reached: groups: expression ordered by aggregate
-53	17	reached: groups: expression total order
-69	23	reached: groups: key arithmetic
-2	-	reached: groups: later group enters top N
-23	7	reached: groups: no result
-69	23	reached: groups: one expression
-49	16	reached: groups: one result
-52	17	reached: groups: order by aggregate
+29	9	reached: groups: aggregate order without LIMIT
+12	4	reached: groups: expression ordered by aggregate
+49	16	reached: groups: expression total order
+71	23	reached: groups: key arithmetic
+3	1	reached: groups: later group enters top N
+25	8	reached: groups: no result
+71	23	reached: groups: one expression
+41	13	reached: groups: one result
+51	17	reached: groups: order by aggregate
 3	1	reached: groups: order by aggregate alias
-2	-	reached: groups: order by expression alias
-38	12	reached: groups: order by expression key
-74	24	reached: groups: result alias
-91	30	reached: groups: several results
-20	6	reached: groups: shared NULL key
-3	1	reached: in: NOT IN in WHERE
+3	1	reached: groups: order by expression alias
+34	11	reached: groups: order by expression key
+72	24	reached: groups: result alias
+98	32	reached: groups: several results
+26	8	reached: groups: shared NULL key
+2	-	reached: in: NOT IN in WHERE
 4	1	reached: in: a plain subquery
 5	1	reached: in: in beside an error: s4ql: division by zero
 2	-	reached: in: in beside an error: s4ql: integer overflow
 11	3	reached: in: in in a select of one table
 2	-	reached: in: in in delivered order
-2	-	reached: in: row that NOT IN beside values leaves out
-2	-	reached: in: row that NOT IN beside values lets through
-3	1	reached: in: rows before the error of a select with in
+1	-	reached: in: row that NOT IN beside values leaves out
+1	-	reached: in: row that NOT IN beside values lets through
+4	1	reached: in: rows before the error of a select with in
 4	1	reached: in: subquery with a value twice
 10	3	reached: insert with RETURNING * ok
 55	18	reached: insert with RETURNING of names ok
-29	9	reached: insert with RETURNING that gives NULL
+28	9	reached: insert with RETURNING that gives NULL
 20	6	reached: insert with RETURNING that gives a column of BLOB
 65	21	reached: insert with RETURNING that gives a column of INT
 20	6	reached: insert with RETURNING that gives a column of REAL
@@ -125,7 +124,7 @@
 2	-	reached: insert with RETURNING through Query UNIQUE constraint failed
 65	21	reached: insert with RETURNING through Query ok
 54	18	reached: joins: delivered order
-43	14	reached: joins: delivered order with LIMIT
+39	13	reached: joins: delivered order with LIMIT
 19	6	reached: joins: follows a refusal: pin the first column of a key
 14	4	reached: joins: follows a refusal: write the tables in the other order
 134	44	reached: joins: inner join
@@ -138,169 +137,142 @@
 26	8	reached: joins: left join: lookup by an index
 26	8	reached: joins: left join: lookup by the primary key
 11	3	reached: joins: left join: several matches of one row
-29	9	reached: joins: left row with a match
+28	9	reached: joins: left row with a match
 33	11	reached: joins: left row without a match
 19	6	reached: joins: lookup with a bound from the outer row
 40	13	reached: joins: refused by the rules: LIMIT
 36	12	reached: joins: refused by the rules: join without a lookup
 20	6	reached: joins: refused: pin the first column of a key
 16	5	reached: joins: refused: write the tables in the other order
-36	12	reached: joins: sorted order
+37	12	reached: joins: sorted order
 1	-	reached: like: NULL that like leaves out, in WHERE
-1	-	reached: like: NULL that not like leaves out, in WHERE
-4	1	reached: like: like beside the access full_scan
+1	-	reached: like: like beside the access full_scan
 10	3	reached: like: like in WHERE
 10	3	reached: like: like in a select of one table
 1	-	reached: like: like in sorted order
 3	1	reached: like: not like
 10	3	reached: like: pattern as a literal: text
 1	-	reached: like: row that like alone leaves out, in WHERE
-2	-	reached: like: row that like lets through, in WHERE
-1	-	reached: like: row that not like alone leaves out, in WHERE
-1	-	reached: like: row that not like lets through, in WHERE
-4	1	reached: like: rows before the error of a select with like
+1	-	reached: like: row that like lets through, in WHERE
+6	2	reached: like: rows before the error of a select with like
 10	3	reached: like: tested value of a column of text
 12	4	reached: or: and in an or
-15	5	reached: or: or beside an error: s4ql: division by zero
+16	5	reached: or: or beside an error: s4ql: division by zero
 2	-	reached: or: or beside an error: s4ql: integer overflow
-9	3	reached: or: or beside the access full_scan
+8	2	reached: or: or beside the access full_scan
 26	8	reached: or: or in WHERE
 26	8	reached: or: or in a select of one table
-5	1	reached: or: or in delivered order
-4	1	reached: or: row that a later side alone lets through
+3	1	reached: or: or in delivered order
+3	1	reached: or: row that a later side alone lets through
 1	-	reached: or: row that a later side lets through beside a NULL of the first
-5	1	reached: or: row that no side lets through, in WHERE
-5	1	reached: or: row that the first side lets through
+4	1	reached: or: row that no side lets through, in WHERE
+3	1	reached: or: row that the first side lets through
 9	3	reached: or: rows before the error of a select with or
 34	11	reached: order: open: SELECT of more than one row without ORDER BY
 3	1	reached: order: open: SELECT with an ORDER BY that can tie
 5	1	reached: order: random: ok
 16	5	reached: ordered: delete by a value: several rows
-8	2	reached: ordered: delete by a value: several rows forward
-9	3	reached: ordered: delete with LIKE: several rows
-13	4	reached: ordered: delete with OR: one row
-22	7	reached: ordered: delete with OR: several rows
-10	3	reached: ordered: delete with OR: several rows backward
-10	3	reached: ordered: delete with a correlated subquery: no row
-15	5	reached: ordered: delete with a correlated subquery: several rows
-9	3	reached: ordered: delete with a correlated subquery: several rows backward
+8	2	reached: ordered: delete with LIKE: several rows
+14	4	reached: ordered: delete with OR: one row
+23	7	reached: ordered: delete with OR: several rows
+11	3	reached: ordered: delete with a correlated subquery: no row
+13	4	reached: ordered: delete with a correlated subquery: several rows
 21	7	reached: ordered: delete: several rows
-9	3	reached: ordered: delete: several rows backward
-12	4	reached: ordered: delete: several rows forward
 20	6	reached: ordered: follows a refusal: order by an order
 19	6	reached: ordered: follows a refusal: order by both primary keys
 14	4	reached: ordered: follows a refusal: order by the primary key
 19	6	reached: ordered: follows a refusal: pin the first column of a key
 14	4	reached: ordered: follows a refusal: write the tables in the other order
-38	12	reached: ordered: groups: no row
-75	25	reached: ordered: groups: one row
+34	11	reached: ordered: groups: no row
+76	25	reached: ordered: groups: one row
 69	23	reached: ordered: groups: s4ql: division by zero after no row
 23	7	reached: ordered: groups: s4ql: division by zero after one row
-25	8	reached: ordered: groups: s4ql: division by zero after several rows
+27	9	reached: ordered: groups: s4ql: division by zero after several rows
 49	16	reached: ordered: groups: s4ql: integer overflow after no row
 11	3	reached: ordered: groups: s4ql: integer overflow after one row
-180	60	reached: ordered: groups: several rows
+183	61	reached: ordered: groups: several rows
 65	21	reached: ordered: insert: several rows
-41	13	reached: ordered: insert: several rows backward
-24	8	reached: ordered: insert: several rows forward
-44	14	reached: ordered: join: no row
-9	3	reached: ordered: join: one row
+45	15	reached: ordered: join: no row
+11	3	reached: ordered: join: one row
 105	35	reached: ordered: join: rows with a real
-133	44	reached: ordered: join: several rows
+130	43	reached: ordered: join: several rows
 21	7	reached: ordered: refused: order by an order
 19	6	reached: ordered: refused: order by both primary keys
 16	5	reached: ordered: refused: order by the primary key
 20	6	reached: ordered: refused: pin the first column of a key
 16	5	reached: ordered: refused: write the tables in the other order
-30	10	reached: ordered: select with a subquery: no row
-19	6	reached: ordered: select with a subquery: one row
-111	37	reached: ordered: select with a subquery: rows with a real
-12	4	reached: ordered: select with a subquery: s4ql: division by zero after no row
-139	46	reached: ordered: select with a subquery: several rows
-32	10	reached: ordered: select: no row
+27	9	reached: ordered: select with a subquery: no row
+24	8	reached: ordered: select with a subquery: one row
+114	38	reached: ordered: select with a subquery: rows with a real
+10	3	reached: ordered: select with a subquery: s4ql: division by zero after no row
+135	45	reached: ordered: select with a subquery: several rows
+25	8	reached: ordered: select: no row
 20	6	reached: ordered: select: one row
-18	6	reached: ordered: select: rows with a real
-43	14	reached: ordered: select: s4ql: division by zero after no row
-51	17	reached: ordered: select: s4ql: division by zero after one row
-55	18	reached: ordered: select: s4ql: division by zero after several rows
-26	8	reached: ordered: select: s4ql: integer overflow after no row
-15	5	reached: ordered: select: s4ql: integer overflow after several rows
-87	29	reached: ordered: select: several rows
-10	3	reached: ordered: update by a value: no row
-18	6	reached: ordered: update by a value: several rows
-7	2	reached: ordered: update by a value: several rows forward
-13	4	reached: ordered: update with IN of a subquery: no row
-20	6	reached: ordered: update with IN of a subquery: several rows
-12	4	reached: ordered: update with IN of a subquery: several rows backward
-8	2	reached: ordered: update with IN of a subquery: several rows forward
-22	7	reached: ordered: update with LIKE: several rows
-10	3	reached: ordered: update with LIKE: several rows backward
-12	4	reached: ordered: update with LIKE: several rows forward
+22	7	reached: ordered: select: rows with a real
+49	16	reached: ordered: select: s4ql: division by zero after no row
+47	15	reached: ordered: select: s4ql: division by zero after one row
+57	19	reached: ordered: select: s4ql: division by zero after several rows
+30	10	reached: ordered: select: s4ql: integer overflow after no row
+13	4	reached: ordered: select: s4ql: integer overflow after several rows
+90	30	reached: ordered: select: several rows
+8	2	reached: ordered: update by a value: no row
+17	5	reached: ordered: update by a value: several rows
+12	4	reached: ordered: update with IN of a subquery: no row
+21	7	reached: ordered: update with IN of a subquery: several rows
+21	7	reached: ordered: update with LIKE: several rows
 15	5	reached: ordered: update with OR: no row
-14	4	reached: ordered: update with OR: one row
-37	12	reached: ordered: update with OR: several rows
-18	6	reached: ordered: update with OR: several rows backward
-19	6	reached: ordered: update with OR: several rows forward
-16	5	reached: ordered: update with a correlated subquery: no row
-13	4	reached: ordered: update with a correlated subquery: one row
+11	3	reached: ordered: update with OR: one row
+40	13	reached: ordered: update with OR: several rows
+15	5	reached: ordered: update with a correlated subquery: no row
+15	5	reached: ordered: update with a correlated subquery: one row
 57	19	reached: ordered: update with a correlated subquery: several rows
-28	9	reached: ordered: update with a correlated subquery: several rows backward
-29	9	reached: ordered: update with a correlated subquery: several rows forward
-9	3	reached: ordered: update: one row
-36	12	reached: ordered: update: several rows
-17	5	reached: ordered: update: several rows backward
-19	6	reached: ordered: update: several rows forward
+7	2	reached: ordered: update: one row
+37	12	reached: ordered: update: several rows
 84	28	reached: ordered: upsert: several rows
-40	13	reached: ordered: upsert: several rows backward
-44	14	reached: ordered: upsert: several rows forward
-336	112	reached: path backward
-651	217	reached: path forward
-47	15	reached: path of an index of a descending column
-113	37	reached: path of an index with 0 pinned
-6	2	reached: path of an index with 0 pinned and a range
-2	-	reached: path of an index with 1 pinned
-466	155	reached: path of every row
-400	133	reached: path of the primary key with 0 pinned and a range
-301	100	reached: path that delivers the order
-686	228	reached: path that sorts
-4	1	reached: path with a range on a descending column
-300	100	reached: plan of the cache checked
+323	107	reached: path backward
+625	208	reached: path forward
+46	15	reached: path of an index of a descending column
+111	37	reached: path of an index with 0 pinned
+5	1	reached: path of an index with 0 pinned and a range
+4	1	reached: path of an index with 1 pinned
+445	148	reached: path of every row
+383	127	reached: path of the primary key with 0 pinned and a range
+287	95	reached: path that delivers the order
+661	220	reached: path that sorts
+3	1	reached: path with a range on a descending column
+291	97	reached: plan of the cache checked
 301	100	reached: read both ways
 143	47	reached: replay of indexes into an empty cache
 126	42	reached: restart with indexes in the cache
-68	22	reached: rows: RETURNING in the order of the text
-81	27	reached: rows: RETURNING in the reverse of the order of the text
+149	49	reached: rows: RETURNING in the order of the text
 4	1	reached: rows: do nothing with RETURNING that writes some of its rows
 33	11	reached: rows: do nothing with RETURNING: ok
-8	2	reached: rows: do update with RETURNING that changes a row
+7	2	reached: rows: do update with RETURNING that changes a row
 52	17	reached: rows: do update with RETURNING: ok
-1	-	reached: rows: insert with RETURNING: fails on a later row
-1	-	reached: rows: insert with RETURNING: fails on the first row
+2	-	reached: rows: insert with RETURNING: fails on the first row
 65	21	reached: rows: insert with RETURNING: ok
-1	-	reached: rows: insert: fails on a later row: UNIQUE constraint failed
-1	-	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+2	-	reached: rows: insert: fails on the first row: UNIQUE constraint failed
 126	42	reached: select with arithmetic read by the access that the model chooses
-15	5	reached: update WHERE that reads a scan from a lower bound ok, rows changed
-17	5	reached: update WHERE that reads a scan of every row ok, rows changed
-6	2	reached: update that changes every row of a table with rows
-2	-	reached: update that changes no row of a table with rows
-26	8	reached: update that changes some rows of a table
-4	1	reached: update with RETURNING * ok
-31	10	reached: update with RETURNING of names ok
-35	11	reached: update with RETURNING read by the access that the model chooses
-10	3	reached: update with RETURNING that gives NULL
-12	4	reached: update with RETURNING that gives a column of BLOB
-32	10	reached: update with RETURNING that gives a column of INT
-12	4	reached: update with RETURNING that gives a column of REAL
+9	3	reached: update WHERE that reads a scan from a lower bound ok, rows changed
+12	4	reached: update WHERE that reads a scan of every row ok, rows changed
+2	-	reached: update that changes every row of a table with rows
+1	-	reached: update that changes no row of a table with rows
+19	6	reached: update that changes some rows of a table
+5	1	reached: update with RETURNING * ok
+19	6	reached: update with RETURNING of names ok
+24	8	reached: update with RETURNING read by the access that the model chooses
+5	1	reached: update with RETURNING that gives NULL
+7	2	reached: update with RETURNING that gives a column of BLOB
+21	7	reached: update with RETURNING that gives a column of INT
+7	2	reached: update with RETURNING that gives a column of REAL
 4	1	reached: update with RETURNING that gives a column of TEXT
 3	1	reached: update with RETURNING that gives no row
-7	2	reached: update with RETURNING that gives one row
-25	8	reached: update with RETURNING that gives several rows
-2	-	reached: update with RETURNING that sets a column of an index ok
-35	11	reached: update with RETURNING through Query ok
-26	8	reached: update with RETURNING whose rows came in the order of the key
-28	9	reached: update with RETURNING whose rows came in the reverse of the order of the key
+3	1	reached: update with RETURNING that gives one row
+18	6	reached: update with RETURNING that gives several rows
+5	1	reached: update with RETURNING that sets a column of an index ok
+24	8	reached: update with RETURNING through Query ok
+54	18	reached: update with RETURNING whose rows came in the order of the key
 3	1	reached: update with WHERE ok, no row found
-32	10	reached: update with WHERE ok, rows changed
+21	7	reached: update with WHERE ok, rows changed
 507	169	reached: upsert do nothing on a conflict ok
 2322	774	reached: upsert do nothing without a conflict ok

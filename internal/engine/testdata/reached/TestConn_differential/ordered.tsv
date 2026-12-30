@@ -1,31 +1,31 @@
 # What ordered of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-6484	2161	compared with SQLite
+6479	2159	compared with SQLite
 69	23	delete attempt to write a readonly database
 312	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-233	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-167	=	excused: evaluation error that SQLite's result of its operator justifies
-114	38	reached: WHERE run by every path on a table with an index
-121	40	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-24	8	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-58	19	reached: arithmetic: evaluation error in a write transaction
-265	88	reached: arithmetic: expression compared with a plain value, ok
-129	43	reached: arithmetic: s4ql: division by zero in WHERE
-129	43	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
-38	12	reached: arithmetic: s4ql: integer overflow in WHERE
-38	12	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
-44	14	reached: arithmetic: select with LIMIT that failed on a row
-44	14	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
-15	5	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
-127	42	reached: arithmetic: table read back after an evaluation error in a write transaction
-5	1	reached: arithmetic: update that computes its key from its row that changed rows
-5	1	reached: arithmetic: update that copies another column alone that changed rows
-15	5	reached: arithmetic: update that sets a column from itself that changed rows
-427	142	reached: changed both ways
-89	29	reached: changed both ways in a read-only transaction
+227	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+171	=	excused: evaluation error that SQLite's result of its operator justifies
+110	36	reached: WHERE run by every path on a table with an index
+120	40	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+20	6	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+67	22	reached: arithmetic: evaluation error in a write transaction
+260	86	reached: arithmetic: expression compared with a plain value, ok
+131	43	reached: arithmetic: s4ql: division by zero in WHERE
+131	43	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+40	13	reached: arithmetic: s4ql: integer overflow in WHERE
+40	13	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+41	13	reached: arithmetic: select with LIMIT that failed on a row
+46	15	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+14	4	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
+135	45	reached: arithmetic: table read back after an evaluation error in a write transaction
+17	5	reached: arithmetic: update that computes its key from its row that changed rows
+3	1	reached: arithmetic: update that copies another column alone that changed rows
+27	9	reached: arithmetic: update that sets a column from itself that changed rows
+428	142	reached: changed both ways
+93	31	reached: changed both ways in a read-only transaction
 72	24	reached: commit of a transaction whose statement with RETURNING gave rows
-79	26	reached: commit of a transaction whose update or delete changed rows
+78	26	reached: commit of a transaction whose update or delete changed rows
 64	21	reached: commit of a transaction with a create index or a drop index
-45	15	reached: commit of a transaction with an evaluation error
+50	16	reached: commit of a transaction with an evaluation error
 21	7	reached: create index attempt to write a readonly database
 21	7	reached: create index if not exists attempt to write a readonly database in a read-only transaction
 71	23	reached: create index if not exists did its work in a write transaction
@@ -37,40 +37,39 @@
 89	29	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 14	4	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 15	5	reached: delete with RETURNING through Query ok in a write transaction
-16	5	reached: delete with RETURNING whose rows came in the order of the key
-14	4	reached: delete with RETURNING whose rows came in the reverse of the order of the key
-59	19	reached: exact write errors: an update or a delete judged by the rules of order
-14	4	reached: groups: HAVING keeps all
-5	1	reached: groups: HAVING keeps none
+30	10	reached: delete with RETURNING whose rows came in the order of the key
+62	20	reached: exact write errors: an update or a delete judged by the rules of order
+13	4	reached: groups: HAVING keeps all
+6	2	reached: groups: HAVING keeps none
 12	4	reached: groups: HAVING keeps some
-18	6	reached: groups: LIMIT cuts groups
-15	5	reached: groups: NULL expression key
-58	19	reached: groups: NULL key
-15	5	reached: groups: ORDER BY key alias
-47	15	reached: groups: WHERE rejects an input
-70	23	reached: groups: after own writes
-12	4	reached: groups: aggregate HAVING on expression groups
+17	5	reached: groups: LIMIT cuts groups
+13	4	reached: groups: NULL expression key
+57	19	reached: groups: NULL key
+14	4	reached: groups: ORDER BY key alias
+49	16	reached: groups: WHERE rejects an input
+68	22	reached: groups: after own writes
+10	3	reached: groups: aggregate HAVING on expression groups
 6	2	reached: groups: aggregate HAVING on ranked column groups
-18	6	reached: groups: aggregate HAVING rejects a group
-8	2	reached: groups: aggregate LIMIT cuts groups
-14	4	reached: groups: aggregate and key order
-19	6	reached: groups: aggregate ascending
+16	5	reached: groups: aggregate HAVING rejects a group
+9	3	reached: groups: aggregate LIMIT cuts groups
+13	4	reached: groups: aggregate and key order
+18	6	reached: groups: aggregate ascending
 23	7	reached: groups: aggregate descending
-30	10	reached: groups: aggregate order without LIMIT
-12	4	reached: groups: expression ordered by aggregate
-37	12	reached: groups: expression total order
-62	20	reached: groups: key arithmetic
-3	1	reached: groups: later group enters top N
-78	26	reached: groups: no result
-62	20	reached: groups: one expression
-66	22	reached: groups: one result
-40	13	reached: groups: order by aggregate
+28	9	reached: groups: aggregate order without LIMIT
+11	3	reached: groups: expression ordered by aggregate
+36	12	reached: groups: expression total order
+59	19	reached: groups: key arithmetic
+4	1	reached: groups: later group enters top N
+79	26	reached: groups: no result
+59	19	reached: groups: one expression
+70	23	reached: groups: one result
+39	13	reached: groups: order by aggregate
 2	-	reached: groups: order by aggregate alias
-2	-	reached: groups: order by expression alias
-26	8	reached: groups: order by expression key
-90	30	reached: groups: result alias
-114	38	reached: groups: several results
-34	11	reached: groups: shared NULL key
+3	1	reached: groups: order by expression alias
+25	8	reached: groups: order by expression key
+89	29	reached: groups: result alias
+107	35	reached: groups: several results
+28	9	reached: groups: shared NULL key
 4	1	reached: in: IN in WHERE
 4	1	reached: in: a plain subquery
 3	1	reached: in: in beside an error: s4ql: division by zero
@@ -84,8 +83,8 @@
 2	-	reached: in: select in a write transaction
 3	1	reached: in: subquery with a value twice
 14	4	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
-33	11	reached: insert with RETURNING through Query ok in a write transaction
-42	14	reached: joins: delivered order
+35	11	reached: insert with RETURNING through Query ok in a write transaction
+39	13	reached: joins: delivered order
 41	13	reached: joins: delivered order with LIMIT
 21	7	reached: joins: follows a refusal: pin the first column of a key
 23	7	reached: joins: follows a refusal: write the tables in the other order
@@ -93,16 +92,16 @@
 10	3	reached: joins: inner join: a NULL that supplies the lookup
 55	18	reached: joins: inner join: lookup by an index
 67	22	reached: joins: inner join: lookup by the primary key
-14	4	reached: joins: inner join: several matches of one row
+12	4	reached: joins: inner join: several matches of one row
 111	37	reached: joins: join in a read-only transaction
 53	17	reached: joins: join in a write transaction
-92	30	reached: joins: join in a write transaction after a change of rows
+93	31	reached: joins: join in a write transaction after a change of rows
 63	21	reached: joins: left join
 17	5	reached: joins: left join: a NULL that supplies the lookup
 28	9	reached: joins: left join: lookup by an index
 35	11	reached: joins: left join: lookup by the primary key
 11	3	reached: joins: left join: several matches of one row
-33	11	reached: joins: left row with a match
+31	10	reached: joins: left row with a match
 36	12	reached: joins: left row without a match
 21	7	reached: joins: lookup with a bound from the outer row
 39	13	reached: joins: refused by the rules: LIMIT
@@ -110,11 +109,11 @@
 6	2	reached: joins: refused by the rules: left join without a lookup
 21	7	reached: joins: refused: pin the first column of a key
 23	7	reached: joins: refused: write the tables in the other order
-34	11	reached: joins: sorted order
+33	11	reached: joins: sorted order
 3	1	reached: joins: sorted order with LIMIT
 1	-	reached: like: NULL that like leaves out, in WHERE
 1	-	reached: like: NULL that not like leaves out, in WHERE
-3	1	reached: like: like beside the access full_scan
+5	1	reached: like: like beside the access full_scan
 8	2	reached: like: like in WHERE
 8	2	reached: like: like in a select of one table
 4	1	reached: like: not like
@@ -122,113 +121,101 @@
 1	-	reached: like: row that like alone leaves out, in WHERE
 1	-	reached: like: row that not like alone leaves out, in WHERE
 1	-	reached: like: row that not like lets through, in WHERE
-1	-	reached: like: select in a write transaction
+2	-	reached: like: select in a write transaction
+1	-	reached: like: select in a write transaction after a change of rows
 8	2	reached: like: tested value of a column of text
 10	3	reached: or: and in an or
-8	2	reached: or: or beside an error: s4ql: division by zero
+7	2	reached: or: or beside an error: s4ql: division by zero
 3	1	reached: or: or beside an error: s4ql: integer overflow
-8	2	reached: or: or beside the access full_scan
+9	3	reached: or: or beside the access full_scan
 19	6	reached: or: or in WHERE
 19	6	reached: or: or in a select of one table
 3	1	reached: or: or in delivered order
 1	-	reached: or: or with a LIMIT that ends it
-4	1	reached: or: row that no side lets through, in WHERE
-3	1	reached: or: row that the first side lets through
-3	1	reached: or: rows before the error of a select with or
+1	-	reached: or: row that a later side alone lets through
+5	1	reached: or: row that no side lets through, in WHERE
+4	1	reached: or: row that the first side lets through
+2	-	reached: or: rows before the error of a select with or
 3	1	reached: or: select in a write transaction
-2	-	reached: or: select in a write transaction after a change of rows
+3	1	reached: or: select in a write transaction after a change of rows
 37	12	reached: order: open: SELECT of more than one row without ORDER BY
 4	1	reached: order: open: SELECT with an ORDER BY that can tie
 7	2	reached: order: random: ok
-9	3	reached: ordered: delete by a value: several rows
+10	3	reached: ordered: delete by a value: several rows
 9	3	reached: ordered: delete with LIKE: several rows
 9	3	reached: ordered: delete with OR: no row
-18	6	reached: ordered: delete with OR: several rows
-6	2	reached: ordered: delete with OR: several rows forward
-15	5	reached: ordered: delete with a correlated subquery: no row
-13	4	reached: ordered: delete with a correlated subquery: several rows
+16	5	reached: ordered: delete with OR: several rows
+16	5	reached: ordered: delete with a correlated subquery: no row
+14	4	reached: ordered: delete with a correlated subquery: several rows
 14	4	reached: ordered: delete: 8/8: attempt to write a readonly database
-11	3	reached: ordered: delete: no row
-21	7	reached: ordered: delete: several rows
-14	4	reached: ordered: delete: several rows forward
+12	4	reached: ordered: delete: no row
+20	6	reached: ordered: delete: several rows
 20	6	reached: ordered: follows a refusal: order by an order
 12	4	reached: ordered: follows a refusal: order by both primary keys
 15	5	reached: ordered: follows a refusal: order by the primary key
 21	7	reached: ordered: follows a refusal: pin the first column of a key
 23	7	reached: ordered: follows a refusal: write the tables in the other order
-144	48	reached: ordered: groups: no row
-112	37	reached: ordered: groups: one row
-59	19	reached: ordered: groups: s4ql: division by zero after no row
-21	7	reached: ordered: groups: s4ql: division by zero after one row
-17	5	reached: ordered: groups: s4ql: division by zero after several rows
-24	8	reached: ordered: groups: s4ql: integer overflow after no row
-184	61	reached: ordered: groups: several rows
+145	48	reached: ordered: groups: no row
+116	38	reached: ordered: groups: one row
+62	20	reached: ordered: groups: s4ql: division by zero after no row
+16	5	reached: ordered: groups: s4ql: division by zero after one row
+22	7	reached: ordered: groups: s4ql: division by zero after several rows
+27	9	reached: ordered: groups: s4ql: integer overflow after no row
+174	58	reached: ordered: groups: several rows
 14	4	reached: ordered: insert: 8/8: attempt to write a readonly database
-70	23	reached: ordered: insert: several rows
-33	11	reached: ordered: insert: several rows backward
-37	12	reached: ordered: insert: several rows forward
-46	15	reached: ordered: join: no row
+72	24	reached: ordered: insert: several rows
+50	16	reached: ordered: join: no row
 19	6	reached: ordered: join: one row
 16	5	reached: ordered: join: refused without its index
-107	35	reached: ordered: join: rows with a real
-120	40	reached: ordered: join: several rows
+105	35	reached: ordered: join: rows with a real
+116	38	reached: ordered: join: several rows
 20	6	reached: ordered: refused: order by an order
 19	6	reached: ordered: refused: order by both primary keys
 15	5	reached: ordered: refused: order by the primary key
 21	7	reached: ordered: refused: pin the first column of a key
 23	7	reached: ordered: refused: write the tables in the other order
-67	22	reached: ordered: select with a subquery: no row
-25	8	reached: ordered: select with a subquery: one row
-95	31	reached: ordered: select with a subquery: rows with a real
-10	3	reached: ordered: select with a subquery: s4ql: division by zero after no row
-116	38	reached: ordered: select with a subquery: several rows
-104	34	reached: ordered: select: no row
-35	11	reached: ordered: select: one row
-33	11	reached: ordered: select: rows with a real
-61	20	reached: ordered: select: s4ql: division by zero after no row
-31	10	reached: ordered: select: s4ql: division by zero after one row
-49	16	reached: ordered: select: s4ql: division by zero after several rows
-29	9	reached: ordered: select: s4ql: integer overflow after no row
-10	3	reached: ordered: select: s4ql: integer overflow after several rows
-90	30	reached: ordered: select: several rows
+62	20	reached: ordered: select with a subquery: no row
+28	9	reached: ordered: select with a subquery: one row
+100	33	reached: ordered: select with a subquery: rows with a real
+9	3	reached: ordered: select with a subquery: s4ql: division by zero after no row
+120	40	reached: ordered: select with a subquery: several rows
+105	35	reached: ordered: select: no row
+38	12	reached: ordered: select: one row
+31	10	reached: ordered: select: rows with a real
+56	18	reached: ordered: select: s4ql: division by zero after no row
+32	10	reached: ordered: select: s4ql: division by zero after one row
+52	17	reached: ordered: select: s4ql: division by zero after several rows
+32	10	reached: ordered: select: s4ql: integer overflow after no row
+7	2	reached: ordered: select: s4ql: integer overflow after several rows
+85	28	reached: ordered: select: several rows
 15	5	reached: ordered: update by a value: several rows
 11	3	reached: ordered: update with IN of a subquery: 8/8: attempt to write a readonly database
-15	5	reached: ordered: update with IN of a subquery: no row
-17	5	reached: ordered: update with IN of a subquery: several rows
-6	2	reached: ordered: update with IN of a subquery: several rows forward
-11	3	reached: ordered: update with LIKE: no row
-16	5	reached: ordered: update with LIKE: several rows
-4	1	reached: ordered: update with LIKE: several rows backward
-20	6	reached: ordered: update with OR: 8/8: attempt to write a readonly database
+17	5	reached: ordered: update with IN of a subquery: no row
+16	5	reached: ordered: update with IN of a subquery: several rows
+10	3	reached: ordered: update with LIKE: no row
+19	6	reached: ordered: update with LIKE: several rows
+21	7	reached: ordered: update with OR: 8/8: attempt to write a readonly database
 28	9	reached: ordered: update with OR: no row
-10	3	reached: ordered: update with OR: one row
-19	6	reached: ordered: update with OR: several rows
-11	3	reached: ordered: update with OR: several rows forward
-23	7	reached: ordered: update with a correlated subquery: 8/8: attempt to write a readonly database
-24	8	reached: ordered: update with a correlated subquery: no row
-24	8	reached: ordered: update with a correlated subquery: several rows
-14	4	reached: ordered: update with a correlated subquery: several rows backward
-10	3	reached: ordered: update with a correlated subquery: several rows forward
-12	4	reached: ordered: update: 8/8: attempt to write a readonly database
+9	3	reached: ordered: update with OR: one row
+20	6	reached: ordered: update with OR: several rows
+19	6	reached: ordered: update with a correlated subquery: 8/8: attempt to write a readonly database
+27	9	reached: ordered: update with a correlated subquery: no row
+21	7	reached: ordered: update with a correlated subquery: several rows
+15	5	reached: ordered: update: 8/8: attempt to write a readonly database
 20	6	reached: ordered: update: no row
-9	3	reached: ordered: update: one row
+8	2	reached: ordered: update: one row
 28	9	reached: ordered: update: several rows
-13	4	reached: ordered: update: several rows backward
-15	5	reached: ordered: update: several rows forward
 40	13	reached: ordered: upsert: 8/8: attempt to write a readonly database
 66	22	reached: ordered: upsert: several rows
-41	13	reached: ordered: upsert: several rows backward
-25	8	reached: ordered: upsert: several rows forward
-352	117	reached: path that delivers the order
-794	264	reached: path that sorts
+340	113	reached: path that delivers the order
+779	259	reached: path that sorts
 452	150	reached: read both ways
 112	37	reached: read both ways in a read-only transaction
-38	12	reached: roll back of a transaction whose statement with RETURNING gave rows
-39	13	reached: roll back of a transaction whose update or delete changed rows
+37	12	reached: roll back of a transaction whose statement with RETURNING gave rows
+38	12	reached: roll back of a transaction whose update or delete changed rows
 30	10	reached: roll back of a transaction with a create index or a drop index
-27	9	reached: roll back of a transaction with an evaluation error
-62	20	reached: rows: RETURNING in the order of the text
-74	24	reached: rows: RETURNING in the reverse of the order of the text
+28	9	reached: roll back of a transaction with an evaluation error
+138	46	reached: rows: RETURNING in the order of the text
 1	-	reached: rows: do nothing with RETURNING that writes some of its rows
 30	10	reached: rows: do nothing with RETURNING: ok
 6	2	reached: rows: do update with RETURNING that changes a row
@@ -237,23 +224,21 @@
 33	11	reached: rows: fails before its rows: no such table
 54	18	reached: rows: insert in a read-only transaction: attempt to write a readonly database
 9	3	reached: rows: insert in a read-only transaction: no such table
-3	1	reached: rows: insert in a write transaction: UNIQUE constraint failed
+1	-	reached: rows: insert in a write transaction: UNIQUE constraint failed
 13	4	reached: rows: insert in a write transaction: no such table
-66	22	reached: rows: insert in a write transaction: ok
+68	22	reached: rows: insert in a write transaction: ok
 1	-	reached: rows: insert with RETURNING: fails on a later row
-3	1	reached: rows: insert with RETURNING: fails on the first row
-70	23	reached: rows: insert with RETURNING: ok
+1	-	reached: rows: insert with RETURNING: fails on the first row
+72	24	reached: rows: insert with RETURNING: ok
 1	-	reached: rows: insert: fails on a later row: UNIQUE constraint failed
-3	1	reached: rows: insert: fails on the first row: UNIQUE constraint failed
-1	-	reached: rows: table read back in a write transaction after a later row failed: UNIQUE constraint failed
-218	72	reached: select with arithmetic read by the access that the model chooses
-34	11	reached: statement that succeeded in a write transaction after an evaluation error in it
-7	2	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
-25	8	reached: update with RETURNING through Query ok in a write transaction
-25	8	reached: update with RETURNING whose rows came in the order of the key
-18	6	reached: update with RETURNING whose rows came in the reverse of the order of the key
+1	-	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+214	71	reached: select with arithmetic read by the access that the model chooses
+39	13	reached: statement that succeeded in a write transaction after an evaluation error in it
+5	1	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+18	6	reached: update with RETURNING through Query ok in a write transaction
+43	14	reached: update with RETURNING whose rows came in the order of the key
 624	208	reached: upsert in a read-only transaction attempt to write a readonly database
-336	112	reached: upsert on a conflict ok
-1806	602	reached: upsert without a conflict ok
+335	111	reached: upsert on a conflict ok
+1807	602	reached: upsert without a conflict ok
 58	19	update attempt to write a readonly database
-22	7	update with a parameter attempt to write a readonly database
+23	7	update with a parameter attempt to write a readonly database

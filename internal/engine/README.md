@@ -3256,7 +3256,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `bodyConditionInGroup` | 390 of 1,000, 112 of them by its own violation, "a select over a streamed body with rows too many: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyListByName` | 854 of 1,000, 142 of them by its own violation, "a select over a streamed body with other rows: the engine gives" (on 2026-12-29) | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyShadowIgnored` | 895 of 1,000, 704 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
-| `bodyTurned` | 254 of 1,000, each by its own violation, ", and SQLite" (on 2026-12-29) | none, a bug of a CTE or a subquery in FROM | 0 |
+| `bodyTurned` | 249 of 1,000, each by its own violation, ", and SQLite" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyUncharged` | 277 of 1,000, 277 of them by its own violation, "spools of a body and around it exceeded" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyStarts` | 699 of 1,000, 151 of them by its own violation, "a select over a streamed body with another error: the engine gives" | none, a bug of a CTE or a subquery in FROM | 0 |
 | `bodyTiesTaken` | 532 of 1,000, 203 of them by its own violation, "the engine refuses the statement" | none, a bug of a CTE or a subquery in FROM | 0 |
@@ -3295,15 +3295,15 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `windowBodyScanned` | 135 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
 | `bodyDistinctSorted` | 88 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
 | `bodyGroupsAscend` | 211 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsKnowWhere` | 359 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsLoseBody` | 200 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsReadForward` | 299 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsExistsLast` | 163 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsKnowWhere` | 366 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsLoseBody` | 204 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsReadForward` | 325 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsExistsLast` | 152 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
 | `groupsRowConstant` | 98 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsKnowNothing` | 201 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsTakeArm` | 146 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `groupsTurnWindow` | 79 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
-| `selectedCascaded` | 300 of 1,000, 298 of them by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
+| `groupsKnowNothing` | 195 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsTakeArm` | 152 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `groupsTurnWindow` | 76 of 1,000, each by its own violation, ", and SQLite " | none, a bug of the order of a body | 0 |
+| `selectedCascaded` | 179 of 1,000, each by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
 | `joinedPerRow` | 820 of 1,000, 820 of them by its own violation, "the event of the join has statement.rows_read" | none, a bug of a body as a table of a join | 0 |
 | `joinedTwice` | 750 of 1,000, 728 of them by its own violation, `` the event of the select over a body has statement.bodies.held_rows " `` | none, a bug of a body as a table of a join | 0 |
 | `joinedTwoStates` | 724 of 1,000, 195 of them by its own violation, "join of a held body without some rows: the engine gives" | none, a bug of a body as a table of a join | 0 |
@@ -3586,18 +3586,18 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `carriedGroupWritten` | 143 of 1,000, each by its own violation, "a select over a merged body with another error: the engine gives" | none, a bug of the columns of a body | 0 |
 | `carriedGroupEvery` | 394 of 1,000, each by its own violation, "a select over a merged body with another error: the engine gives" | none, a bug of the columns of a body | 0 |
 | `carriedBeforeHaving` | 202 of 1,000, each by its own violation, "a select over a merged body with another error: the engine gives" | none, a bug of the columns of a body | 0 |
-| `returningFilterSwaps` | 301 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `returningNestedSwaps` | 276 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `returningInsertSwaps` | 527 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returningFilterSwaps` | 321 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returningNestedSwaps` | 259 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returningInsertSwaps` | 564 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedByKey` | 610 of 1,000, each by its own violation, "], and its rows in the order of the text " | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `returnedByNewKey` | 144 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returnedByNewKey` | 147 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedByIndex` | 97 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedBeside` | 135 of 1,000, each by its own violation, "], and its rows in the order of the text " | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `failureAhead` | 425 of 1,000, each by its own violation, "with other rows before its error:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `groupFailureEnds` | 551 of 1,000, 550 of them by its own violation, "by the rules of order the first failure is" (on 2026-12-29) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `groupFailureAlone` | 273 of 1,000, each by its own violation, "got [], and the rules, in their order, [" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `joinWholeReal` | 315 of 1,000, 314 of them by its own violation, "with other rows:" (on 2026-12-29) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `subqueryBlobEmpty` | 104 of 1,000, each by its own violation, "with other rows:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `failureAhead` | 414 of 1,000, each by its own violation, "with other rows before its error:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `groupFailureEnds` | 569 of 1,000, 567 of them by its own violation, "by the rules of order the first failure is" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `groupFailureAlone` | 266 of 1,000, each by its own violation, "got [], and the rules, in their order, [" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `joinWholeReal` | 315 of 1,000, 314 of them by its own violation, "with other rows:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `subqueryBlobEmpty` | 98 of 1,000, each by its own violation, "with other rows:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `openTable` | 307 of 1,000, 279 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openBody` | 436 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openJoin` | 480 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |

@@ -128,8 +128,7 @@
 22	7	reached: create table with a default expression that calls strftime
 160	53	reached: create table with the key at 0 ok
 80	26	reached: create table with two columns of a type ok
-3	1	reached: delete with RETURNING whose rows came in the order of the key
-3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+6	2	reached: delete with RETURNING whose rows came in the order of the key
 559	186	reached: exact write errors: an update or a delete judged by the rules of order
 1	-	reached: exact write errors: the first failure by the rules of order, due and given
 45	15	reached: goqite's send: an insert that leaves out a key with a default and gives the key by RETURNING
@@ -294,8 +293,7 @@
 17	5	reached: update WHERE that reads a get of one key ok, rows changed
 9	3	reached: update that changes no row of a table with rows
 17	5	reached: update that changes some rows of a table
-54	18	reached: update with RETURNING whose rows came in the order of the key
-47	15	reached: update with RETURNING whose rows came in the reverse of the order of the key
+101	33	reached: update with RETURNING whose rows came in the order of the key
 9	3	reached: update with WHERE ok, no row found
 17	5	reached: update with WHERE ok, rows changed
 1	-	reached: upsert do nothing on a conflict ok

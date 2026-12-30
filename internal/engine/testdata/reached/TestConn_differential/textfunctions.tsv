@@ -38,8 +38,7 @@
 12	4	reached: commit of a transaction with a create index or a drop index
 7	2	reached: create index attempt to write a readonly database
 2	-	reached: delete with RETURNING through Query ok in a write transaction
-1	-	reached: delete with RETURNING whose rows came in the order of the key
-1	-	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+2	-	reached: delete with RETURNING whose rows came in the order of the key
 1	-	reached: delete with a subquery ok in a write transaction
 2	-	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
 65	21	reached: exact write errors: an update or a delete judged by the rules of order

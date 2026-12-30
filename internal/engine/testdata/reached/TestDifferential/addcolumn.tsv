@@ -310,8 +310,7 @@
 10	3	reached: delete with RETURNING that gives one row
 24	8	reached: delete with RETURNING that gives several rows
 103	34	reached: delete with RETURNING through Query ok
-13	4	reached: delete with RETURNING whose rows came in the order of the key
-11	3	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+24	8	reached: delete with RETURNING whose rows came in the order of the key
 41	13	reached: delete with WHERE no such column
 191	63	reached: delete with WHERE ok, no row found
 82	27	reached: delete with WHERE ok, rows changed
@@ -405,8 +404,7 @@
 197	65	reached: read both ways
 117	39	reached: replay of indexes into an empty cache
 97	32	reached: restart with indexes in the cache
-55	18	reached: rows: RETURNING in the order of the text
-67	22	reached: rows: RETURNING in the reverse of the order of the text
+123	41	reached: rows: RETURNING in the order of the text
 2	-	reached: rows: a default with randomblob for each row
 20	6	reached: rows: do nothing that writes some of its rows
 9	3	reached: rows: do nothing whose row meets an earlier one
@@ -490,8 +488,7 @@
 35	11	reached: update with RETURNING that sets a column of an index ok
 2	-	reached: update with RETURNING through Query NOT NULL constraint failed
 151	50	reached: update with RETURNING through Query ok
-20	6	reached: update with RETURNING whose rows came in the order of the key
-22	7	reached: update with RETURNING whose rows came in the reverse of the order of the key
+42	14	reached: update with RETURNING whose rows came in the order of the key
 4	1	reached: update with WHERE NOT NULL constraint failed
 57	19	reached: update with WHERE no such column
 174	58	reached: update with WHERE ok, no row found

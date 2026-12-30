@@ -140,7 +140,8 @@ func (d *orderedDraw) returning() Call {
 	case 2, 3:
 		return d.call("delete from items where "+d.condition()+list, true)
 	}
-	set := d.pick("h = h + 1", "g = h", "h = 3", "s = 'b'", "r = 1.5", "g = 2, h = 4", "k = k + 40", "k = 90 - k", "k = 90 - k, h = h + 1", "h = (select count(*) from notes where notes.item = items.k)")
+	// A key that the update moves is that of no other row, and the largest becomes the smallest.
+	set := d.pick("h = h + 1", "g = h", "h = 3", "s = 'b'", "r = 1.5", "g = 2, h = 4", "k = k + 40", "k = 1000 - 3 * k", "k = 1000 - 3 * k, h = h + 1", "h = (select count(*) from notes where notes.item = items.k)")
 	return d.call("update items set "+set+" where "+d.condition()+list, true)
 }
 

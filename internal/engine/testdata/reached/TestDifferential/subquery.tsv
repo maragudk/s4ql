@@ -469,7 +469,7 @@
 23	7	reached: update with RETURNING through Query NOT NULL constraint failed
 8	2	reached: update with RETURNING through Query UNIQUE constraint failed
 444	148	reached: update with RETURNING through Query ok
-1	-	reached: update with RETURNING whose rows came in the reverse of the order of the key
+1	-	reached: update with RETURNING whose rows came in the order of the key
 26	8	reached: update with WHERE NOT NULL constraint failed
 13	4	reached: update with WHERE UNIQUE constraint failed
 34	11	reached: update with WHERE no such column

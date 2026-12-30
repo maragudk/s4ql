@@ -154,7 +154,6 @@
 184	61	reached: read both ways
 149	49	reached: replay of indexes into an empty cache
 155	51	reached: restart with indexes in the cache
-1	-	reached: rows: RETURNING in the order of the text
 1	-	reached: rows: do nothing: fails on the first row: NOT NULL constraint failed
 3	1	reached: rows: fails before its rows:  values for 
 6	2	reached: rows: fails before its rows: 1/1: all VALUES must have the same number of terms

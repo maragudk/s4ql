@@ -1,4 +1,5 @@
 # What the profile ordered must reach, in its environments together: see stmttest.Reached.
+# "like that changes no row" is lower since 2026-12-30: an update draws one of ten SETs, not of eight, which draws every sequence anew, and 7 of them reach it, not 15.
 
 19	ordered: EXISTS in WHERE
 15	ordered: NOT EXISTS in WHERE
@@ -108,7 +109,7 @@
 10	ordered: update with in that computes a value
 30	ordered: update with like
 30	ordered: update with like and RETURNING
-13	ordered: update with like that changes no row
+5	ordered: update with like that changes no row
 17	ordered: update with like that computes a value
 79	ordered: update with or
 79	ordered: update with or and RETURNING

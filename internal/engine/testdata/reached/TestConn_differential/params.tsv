@@ -1,6 +1,6 @@
 # What params of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 5204	1734	compared with SQLite
-698	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+696	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 7	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 4	=	excused: a value of another type than its column, checked against s4ql's rule
 7	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -206,8 +206,7 @@
 29	9	reached: roll back of a transaction whose update or delete changed rows
 24	8	reached: roll back of a transaction with a create index or a drop index
 10	3	reached: roll back of a transaction with an evaluation error
-15	5	reached: rows: RETURNING in the order of the text
-3	1	reached: rows: RETURNING in the reverse of the order of the text
+18	6	reached: rows: RETURNING in the order of the text
 5	1	reached: rows: do nothing that writes some of its rows
 3	1	reached: rows: do nothing with RETURNING that writes some of its rows
 7	2	reached: rows: do nothing with RETURNING with parameters
@@ -267,8 +266,7 @@
 7	2	reached: statement that succeeded in a write transaction after an evaluation error in it
 4	1	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 6	2	reached: update with RETURNING through Query ok in a write transaction
-7	2	reached: update with RETURNING whose rows came in the order of the key
-9	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
+16	5	reached: update with RETURNING whose rows came in the order of the key
 8	2	reached: upsert do update on a conflict in a write transaction ok
 18	6	reached: upsert in a read-only transaction attempt to write a readonly database
 36	12	reached: upsert on a conflict ok

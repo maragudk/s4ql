@@ -212,8 +212,7 @@
 33	11	reached: delete with RETURNING that gives several rows
 23	7	reached: delete with RETURNING through Exec ok
 157	52	reached: delete with RETURNING through Query ok
-20	6	reached: delete with RETURNING whose rows came in the order of the key
-10	3	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+30	10	reached: delete with RETURNING whose rows came in the order of the key
 20	6	reached: delete with WHERE no such column
 195	65	reached: delete with WHERE ok, no row found
 79	26	reached: delete with WHERE ok, rows changed
@@ -373,8 +372,7 @@
 8	2	reached: update with RETURNING through Query NOT NULL constraint failed
 5	1	reached: update with RETURNING through Query UNIQUE constraint failed
 357	119	reached: update with RETURNING through Query ok
-13	4	reached: update with RETURNING whose rows came in the order of the key
-7	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+20	6	reached: update with RETURNING whose rows came in the order of the key
 19	6	reached: update with WHERE NOT NULL constraint failed
 7	2	reached: update with WHERE UNIQUE constraint failed
 61	20	reached: update with WHERE no such column

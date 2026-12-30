@@ -1,6 +1,6 @@
 # What params of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 4316	1438	compared with SQLite
-395	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+392	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 3	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 3	=	excused: a value of another type than its column, checked against s4ql's rule
 4	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
@@ -275,8 +275,7 @@
 28	9	reached: returning: update that returns several rows
 83	27	reached: returning: value
 133	44	reached: returning: value alone
-3	1	reached: rows: RETURNING in the order of the text
-2	-	reached: rows: RETURNING in the reverse of the order of the text
+5	1	reached: rows: RETURNING in the order of the text
 8	2	reached: rows: do nothing that writes some of its rows
 11	3	reached: rows: do nothing with RETURNING that writes some of its rows
 11	3	reached: rows: do nothing with RETURNING with parameters
@@ -342,8 +341,7 @@
 14	4	reached: update with RETURNING that sets a column of an index ok
 5	1	reached: update with RETURNING through Exec ok
 9	3	reached: update with RETURNING through Query ok
-9	3	reached: update with RETURNING whose rows came in the order of the key
-8	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+17	5	reached: update with RETURNING whose rows came in the order of the key
 18	6	reached: update with WHERE ok, no row found
 25	8	reached: update with WHERE ok, rows changed
 21	7	reached: upsert do nothing on a conflict ok

@@ -60,8 +60,7 @@
 50	16	reached: create index attempt to write a readonly database
 9	3	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 18	6	reached: delete with RETURNING through Query ok in a write transaction
-3	1	reached: delete with RETURNING whose rows came in the order of the key
-2	-	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+5	1	reached: delete with RETURNING whose rows came in the order of the key
 3	1	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
 2	-	reached: delete with a subquery ok in a write transaction
 1	-	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
@@ -99,8 +98,7 @@
 1	-	reached: update with RETURNING of the key that moves a row to another key
 22	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 17	5	reached: update with RETURNING through Query ok in a write transaction
-4	1	reached: update with RETURNING whose rows came in the order of the key
-3	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
+7	2	reached: update with RETURNING whose rows came in the order of the key
 6	2	reached: update with a subquery attempt to write a readonly database in a read-only transaction
 5	1	reached: update with a subquery ok in a write transaction
 2	-	reached: update with a value on the left attempt to write a readonly database in a read-only transaction

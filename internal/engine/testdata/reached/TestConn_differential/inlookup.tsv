@@ -36,8 +36,7 @@
 155	51	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 5	1	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 3	1	reached: delete with RETURNING through Query ok in a write transaction
-1	-	reached: delete with RETURNING whose rows came in the order of the key
-3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+4	1	reached: delete with RETURNING whose rows came in the order of the key
 16	5	reached: distinct: DISTINCT in a read-only transaction
 22	7	reached: distinct: DISTINCT in a write transaction
 28	9	reached: distinct: DISTINCT in a write transaction after a change of rows
@@ -188,8 +187,7 @@
 21	7	reached: roll back of a transaction whose update or delete changed rows
 29	9	reached: roll back of a transaction with a create index or a drop index
 4	1	reached: roll back of a transaction with an evaluation error
-5	1	reached: rows: RETURNING in the order of the text
-2	-	reached: rows: RETURNING in the reverse of the order of the text
+7	2	reached: rows: RETURNING in the order of the text
 2	-	reached: rows: do nothing with RETURNING with parameters
 2	-	reached: rows: do nothing with RETURNING: ok
 2	-	reached: rows: do nothing with parameters
@@ -241,8 +239,7 @@
 3	1	reached: statement that succeeded in a write transaction after an evaluation error in it
 9	3	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 3	1	reached: update with RETURNING through Query ok in a write transaction
-10	3	reached: update with RETURNING whose rows came in the order of the key
-11	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
+21	7	reached: update with RETURNING whose rows came in the order of the key
 4	1	reached: upsert do update on a conflict in a write transaction ok
 767	255	reached: upsert in a read-only transaction attempt to write a readonly database
 3186	1062	reached: upsert on a conflict ok

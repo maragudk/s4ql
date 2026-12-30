@@ -19,8 +19,7 @@
 51	17	reached: create table with a default on the key ok in a write transaction
 50	16	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 66	22	reached: delete with RETURNING through Query ok in a write transaction
-6	2	reached: delete with RETURNING whose rows came in the order of the key
-6	2	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+12	4	reached: delete with RETURNING whose rows came in the order of the key
 9	3	reached: drop index attempt to write a readonly database
 7	2	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
 6	2	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed in a write transaction
@@ -48,7 +47,6 @@
 14	4	reached: update with RETURNING of the key that moves a row to another key
 101	33	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 161	53	reached: update with RETURNING through Query ok in a write transaction
-5	1	reached: update with RETURNING whose rows came in the order of the key
-5	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
+10	3	reached: update with RETURNING whose rows came in the order of the key
 129	43	update attempt to write a readonly database
 135	45	update with a parameter attempt to write a readonly database

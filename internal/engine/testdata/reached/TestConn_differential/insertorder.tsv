@@ -2,16 +2,16 @@
 7157	2385	compared with SQLite
 277	92	delete attempt to write a readonly database
 138	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-245	81	reached: ORDER BY that gives rows in a write transaction after a change of rows
-133	44	reached: WHERE run by every path on a table with an index
+198	66	reached: ORDER BY that gives rows in a write transaction after a change of rows
+140	46	reached: WHERE run by every path on a table with an index
 17	5	reached: adding: overflows in another order than SQLite's
 15	5	reached: adding: refused
 2	-	reached: adding: refused, where no model says whether the order can tie
 53	17	reached: arithmetic: update that sets a column from itself that changed rows
-783	261	reached: changed both ways
-186	62	reached: changed both ways in a read-only transaction
-56	18	reached: commit of a transaction whose statement with RETURNING gave rows
-108	36	reached: commit of a transaction whose update or delete changed rows
+767	255	reached: changed both ways
+198	66	reached: changed both ways in a read-only transaction
+44	14	reached: commit of a transaction whose statement with RETURNING gave rows
+100	33	reached: commit of a transaction whose update or delete changed rows
 8	2	reached: commit of a transaction with a create index or a drop index
 4	1	reached: create index attempt to write a readonly database
 4	1	reached: create index if not exists attempt to write a readonly database in a read-only transaction
@@ -32,14 +32,14 @@
 8	2	reached: insertorder: body with a row_number: 1/1: integer overflow
 36	12	reached: insertorder: body with a row_number: ran
 116	38	reached: insertorder: body with a row_number: rows
-357	119	reached: insertorder: read: ran
-629	209	reached: insertorder: read: rows
+439	146	reached: insertorder: read: ran
+547	182	reached: insertorder: read: rows
 24	8	reached: order: open: SELECT of more than one row without ORDER BY
 2	-	reached: order: random: ok
-1593	531	reached: path that delivers the order
-3695	1231	reached: path that sorts
-31	10	reached: roll back of a transaction whose statement with RETURNING gave rows
-53	17	reached: roll back of a transaction whose update or delete changed rows
+1573	524	reached: path that delivers the order
+3687	1229	reached: path that sorts
+22	7	reached: roll back of a transaction whose statement with RETURNING gave rows
+52	17	reached: roll back of a transaction whose update or delete changed rows
 8	2	reached: roll back of a transaction with a create index or a drop index
 35	11	reached: rows: do nothing that writes some of its rows
 266	88	reached: rows: do nothing: ok

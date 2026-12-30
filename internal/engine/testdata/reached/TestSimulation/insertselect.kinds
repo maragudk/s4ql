@@ -1,4 +1,5 @@
 # What the profile insertselect must reach, in its environments together: see stmttest.Reached.
+# Lower since 2026-12-30: an insert with RETURNING needs an order, so eleven in twelve have one, and those without one are refused before a row fails.
 
 # Inserts of the rows of a select, of the profile insertselect: a third of what it reaches.
 6	budget: rows of the select of an insert
@@ -40,7 +41,7 @@
 253	insertselect: insert of its own that changes nothing
 11	insertselect: insert of its own that fails
 267	insertselect: insert of the log
-5	insertselect: insert with RETURNING: NOT NULL constraint failed
+3	insertselect: insert with RETURNING: NOT NULL constraint failed
 43	insertselect: insert with RETURNING: UNIQUE constraint failed
 3	insertselect: insert with RETURNING: an evaluation error of the select
 97	insertselect: insert with RETURNING: no row
@@ -54,7 +55,7 @@
 57	insertselect: not held by a model
 79	insertselect: order: ORDER BY
 45	insertselect: order: ORDER BY and LIMIT
-122	insertselect: order: none
+60	insertselect: order: none
 9	insertselect: refused: cast a number for a column of text
 6	insertselect: refused: cast in the list around a window function
 7	insertselect: refused: order the rows of a LIMIT

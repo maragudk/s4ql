@@ -1,7 +1,7 @@
 # What subquery of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 1071	357	compared with SQLite
 7	2	delete attempt to write a readonly database
-6	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+5	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 109	=	excused: a value of another type than its column, checked against s4ql's rule
 5	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 15	=	excused: subquery that found a second row, which s4ql fails
