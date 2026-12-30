@@ -434,6 +434,34 @@ func TestOpen(t *testing.T) {
 		}
 	})
 
+	t.Run("should write a snapshot after as many commits as the option says, and none by default", func(t *testing.T) {
+		w := newWorld(t)
+		for _, test := range []struct {
+			commits, snapshots int
+		}{{0, 0}, {-1, 0}, {2, 1}} {
+			o := w.options(fmt.Sprint("snapshots-", test.commits))
+			o.Prefix = fmt.Sprint("snapshots-", test.commits)
+			o.SnapshotCommits = test.commits
+			db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+			is.NotError(t, err)
+			is.NotError(t, db.PingContext(t.Context()))
+			exec(t, db, t1)
+			// The snapshot is in the manifest a moment after the commit, which does not wait for it.
+			stored := func() int {
+				data, _, ok := w.store.Object(o.Prefix + "/manifest.json")
+				is.True(t, ok, "there is no manifest")
+				return strings.Count(string(data), `"snapshot"`)
+			}
+			is.Equal(t, 0, stored())
+			exec(t, db, insert1)
+			for stored() < test.snapshots {
+				is.NotError(t, w.host.Sleep(t.Context(), time.Millisecond))
+			}
+			is.NotError(t, db.Close())
+			is.Equal(t, test.snapshots, stored())
+		}
+	})
+
 	t.Run("should fail on local problems only", func(t *testing.T) {
 		w := newWorld(t)
 		file := filepath.Join(w.dir, "file")

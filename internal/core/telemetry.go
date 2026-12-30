@@ -19,15 +19,16 @@ import (
 // and renews logs nothing at the default level, Info, after it has started:
 //
 //   - Debug: a commit that succeeded, also one of nothing; a renewal of the lease that succeeded;
-//     a checkpoint of the cache that did not fail, also one that read transactions held back; and
-//     a call that was refused for lack of a valid lease.
+//     a checkpoint of the cache that did not fail, also one that read transactions held back; a
+//     snapshot that the manifest names; and a call that was refused for lack of a valid lease.
 //   - Info: a change of state: the lease taken, lost, or released, a write transaction ended
-//     because the lease was lost, a catch-up, and a close.
+//     because the lease was lost, a catch-up, a snapshot that the manifest does not name because
+//     the lease was lost or the instance closed meanwhile, and a close.
 //   - Warn: a commit that failed or whose outcome is unknown, a commit whose cache then failed, a
 //     swap of unknown outcome and how it was settled, a renewal, a take, or a release of the lease
 //     that failed, a catch-up that failed, the roll back in the cache of a write transaction
-//     ended for the lease that failed, a checkpoint that failed, and "busy" of the cache after the
-//     busy timeout.
+//     ended for the lease that failed, a checkpoint that failed, a snapshot that failed, and "busy"
+//     of the cache after the busy timeout.
 //   - Error: a stop for good for any cause but a close, with the cause.
 //
 // An event of the call of a caller carries the caller's context. An event of the lease task
@@ -57,6 +58,8 @@ const (
 	// eventCheckpoint is one checkpoint of the cache that the writer ran after a commit to the cache,
 	// also one of a catch-up.
 	eventCheckpoint = "checkpoint"
+	// eventSnapshot is one snapshot that the instance began to write: see [DB.snapshot].
+	eventSnapshot = "snapshot"
 )
 
 // The names of the attributes: lowercase, with dots for namespaces and underscores inside words,
@@ -124,6 +127,22 @@ const (
 	// attrCheckpointMoved the number of them that the checkpoint copied into the file of the cache.
 	attrCheckpointLog   = "checkpoint.log_frames"
 	attrCheckpointMoved = "checkpoint.frames_moved"
+
+	// attrSnapshotName is the name of the head of a snapshot, which is absent until the head is stored, and
+	// attrSnapshotPrevious that of the snapshot that the manifest named before, if it named one.
+	// attrSnapshotCommits is the number of commit objects between the two, or from the start of the log.
+	// attrSnapshotTables, attrSnapshotRows, and attrSnapshotParts are what it holds, attrSnapshotReused the
+	// number of its parts that the snapshot before it has too, attrSnapshotBytes the size of all of its
+	// objects, and attrSnapshotUploaded that of those that were sent.
+	attrSnapshotName     = "snapshot.name"
+	attrSnapshotPrevious = "snapshot.previous"
+	attrSnapshotCommits  = "snapshot.commits_since"
+	attrSnapshotTables   = "snapshot.tables"
+	attrSnapshotRows     = "snapshot.rows"
+	attrSnapshotParts    = "snapshot.parts"
+	attrSnapshotReused   = "snapshot.parts_reused"
+	attrSnapshotBytes    = "snapshot.bytes"
+	attrSnapshotUploaded = "snapshot.uploaded_bytes"
 
 	// attrTxWaited is whether the end of a write transaction for the lease waited for a call of the
 	// transaction that ran.
@@ -203,7 +222,7 @@ func (s *stopwatch) total() slog.Attr {
 // The names of the spans of an instance, all of the kind internal.
 //
 // A unit of work whose event has a duration has a span: a commit, a change of the lease that sends
-// a request (a take, a renewal, a release), a catch-up, and a checkpoint. Two units of the lease
+// a request (a take, a renewal, a release), a catch-up, a checkpoint, and a snapshot. Two units of the lease
 // task that have no event have a span all the same, so that each request to the store that the
 // lease task sends is in one: a watch of the manifest by an instance that does not hold the lease
 // and does not take it, and a read of the manifest that settles the swaps whose outcome is unknown.
@@ -217,7 +236,10 @@ func (s *stopwatch) total() slog.Attr {
 // the span of the context of [Tx.Commit]. The lease task runs on a context without a span, so that
 // its units are never in the trace of the span of the context of [Open], and each unit at the top
 // of one of its steps is the root of a trace of its own: a watch, a take, a renewal, the settling of
-// swaps, a catch-up, and the release when the instance has stopped. A unit of the lease task inside
+// swaps, a catch-up, and the release when the instance has stopped. So is a snapshot, which has a task of
+// its own on such a context, with every request that it sends as a child, and the renewals that it sends as
+// units of the lease inside it. A look at the head of the last snapshot after which none is written has a
+// span too, and no event. A unit of the lease task inside
 // another, such as a renewal or a checkpoint during a catch-up, is a child of it. A take counts its
 // time from before the read of the manifest, as its event does, so its span starts as early as the
 // span of that read's watch, and is not its child.
@@ -228,6 +250,7 @@ const (
 	spanCheckpoint = "s4ql.checkpoint"
 	spanWatch      = "s4ql.watch"
 	spanSettle     = "s4ql.settle"
+	spanSnapshot   = "s4ql.snapshot"
 )
 
 // trace the unit of work with a span of the given name, from the start of the stopwatch on, and

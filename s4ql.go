@@ -346,6 +346,13 @@ type Options struct {
 	// smaller limit, and a limit of 1 keeps nothing. Zero selects the default of 256 MiB.
 	CatchUpSpoolLimit int64
 
+	// SnapshotCommits is the least number of commits between two snapshots of the database. The instance that
+	// holds the lease writes them to the object store in the background, beside the log, which stays whole.
+	// A mebibyte of the log counts as one commit, and after a snapshot of more mebibytes than SnapshotCommits
+	// the next one waits for as many. Zero, the default, and a negative number write none. Nothing deletes a
+	// snapshot, and an instance that opens the database does not read one: it applies the log.
+	SnapshotCommits int
+
 	// CloseTimeout is how long [database/sql.DB.Close] waits for the instance to close and to
 	// release the lease. The default is 10 seconds.
 	CloseTimeout time.Duration

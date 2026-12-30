@@ -20593,3 +20593,1331 @@ Conversation trace saved by fabrik before a auto compaction, 2026-12-24 09:30 UT
   Still working: `row-order` and `shard-time`.
 
   (used Bash)
+
+
+❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+  
+  
+  Summary:
+  ## 1. Primary Request and Intent
+  
+  I am **maragubot**, the **lead** (fabrik:lead) for **s4ql** (`maragu.dev/s4ql`, repo `maragudk/s4ql`, checkout `/Users/maragubot/Developer/s4ql`, host `mini5`, 12 cores). Markus is the product owner. I shape requirements, delegate all building, check and merge the work, record decisions, and relay results in my own words (he sees no sub-agent or builder reports). Concise output style is on. Session model Fable 5.2, session id `86da149d-b0e9-4e3d-992a-21a072c690a1`. It is now 2026-12-29, about 04:10 local (UTC+1).
+  
+  **Phase:** consolidation finished into performance work plus a large design change decided on 28 Dec: **s4ql is deterministic** (see section 2). Markus also asked for a codex second opinion on why iterations slowed; I acted on it (`ci-once`).
+  
+  **Standing working rules (in effect):**
+  - **Builders:** Claude Code on Opus only, in Rex tabs, each in its own worktree under `.claude/worktrees/` on a branch from `main` (`claude --agent fabrik:builder --effort high --permission-mode auto`). "Reserve codex for reviews, only use Claude builders."
+  - **Anything that writes code goes to a builder in a Rex tab, including integration branches and small repairs.** Sub-agents stay for research, README/site/document chores, and read-only verification/review.
+  - **Do not use the word "train"**: say "integration branch".
+  - **Review panel is two:** one Claude sub-agent on Opus, one codex on **Astra 6.3** (`-m gpt-6.3-astra`); check the model in each report. Codex's content filter blocks adversarial wording: plain correctness wording, one topic per prompt.
+  - **Research sub-agents on Opus**; WDOED = "what do other engines do"; research goes to `docs/research/` (indexed in `docs/research/README.md`) and I commit it. When a question matters, have a sub-agent verify rather than answer from memory (Markus: "Are you sure none of those examples support ordering?").
+  - **Questions for Markus:** a message says only that there are N questions; when he says "Hand me the question(s)", one per message with full context, ending with the question in its own paragraph. Details are mine to decide and tell him in a line.
+  - **Spec changes:** `spec` skill: exact wording in a quote block with where it goes, one at a time, written verbatim only after explicit yes, then commit.
+  - **Watch iteration time**; tell Markus what changed. Check a background wait's first output.
+  - **Principles:** "SQLite's answer or an error"; strict and refuse on quirks; **a refusal names the unsupported form only, no advice**; nothing built for state no writer produces.
+  - **New (28 Dec), run nightly-size checks before a change to generated checks or shared engine state lands** (twice a merge that skipped them went red). After `ci-once` (#452) this means: I start `premerge` once on the PR; builders run only hand tests, changed/neighbouring profiles' shards, own planted bugs, own search.
+  
+  **Security-relevant / standing constraints (verbatim in force):**
+  - Outside projects (SQLite, mattn, goqite, glue, Hegel, Tigris, any other) are **read only without Markus's explicit approval**: no issues, comments, pull requests, stars, forks, or messages, also not to report a fault found there. Say so in every brief whose task reads an outside project.
+  - **Licenses:** "Remember the project is open source, we need to adhere to licenses." Nothing is copied or adapted from established benchmarks; none is named in the suite; "I'd rather not venture into a grey area." GPL code is never copied.
+  - Names from his other projects stay out of messages, briefs, and files (conversations are committed to a public repo).
+  - His email address is only for identification; do not send it to external services without approval; it need not be scrubbed from repo documents.
+  - A real pushed credential is reported to him at once. A pre-commit hook checks for secrets.
+  - Each agent deletes only its own scratch subdirectory. **Stop only programs I started, by task or process id, unless the user asks to stop another** (he asked once: "Kill the headless browser sessions.", done).
+  - `sudo -n /usr/bin/killall fseventsd` is the only sudo; use when the hook warns it passed about 10 GB or it holds GBs; tell Markus afterwards (done 26 Dec and 28 Dec).
+  - I did not widen my GitHub token's scope; repo `maragubot/s4ql-bench` is left and not to be brought up.
+  - Merge only after all checks ran and passed on the head (**61** per code PR; 62 when `sqlite-verify` runs because C/SQLite files changed; fewer for documents-only); confirm MERGED before cleanup; **a PR that changes a workflow file is merged locally and pushed**. No pipe between a check and the command depending on it. Merge commits only.
+  - No timing-dependent tests; no self-skipping tests except under `-short`. No mutation round on a developer's machine. Compute is not free. No unmeasured time estimates; no arguing from human effort.
+  - Performance: measured on an idle machine, never in CI; no application chooses what is built or measured.
+  - Site: only roadmap milestones via a small sub-agent; the browser simulator never decides a design.
+  - Gardening PRs and Bluesky posts belong to other sessions.
+  - Read the nightly every day; issue #385 stays open until a nightly passes; close it then.
+  - **Never approve a builder's permission prompt whose command I cannot read in full; do not work around auto mode's blocks** (a builder's `rm $D/*.go` prompt was left to time out).
+  - No attribution lines in commits or PR bodies. JSON via `encoding/json/v2` and `jsontext` only.
+  - Formats and the public API break freely: no upgrade/migration; no application considered.
+  - If a message asks for approval, end with the question in its own paragraph.
+  - An excuse, floor, or accepted symptom of a test changes only with the cause shown (replayed seed).
+  - Go build cache: check at session start and after a round; `go clean -cache` past ~100 GB when nothing of s4ql runs (76 GB at last look).
+  
+  ## 2. Key Technical Concepts
+  
+  - **s4ql:** SQL engine in Go over immutable commits in S3 with a local SQLite cache; strict subset of SQLite's dialect; **SQLite 3.55.0 pinned**.
+  - **Decisions of 28 Dec (all recorded in `docs/todo/oracle.md` as "Decided, not built" unless noted):**
+    1. s4ql does not follow SQLite's row order where the statement does not determine it ("Yes. But maybe also WDOED.").
+    2. Order of means: an order written in the query where the syntax has a place; else an answer that holds for every order; else refusal ("this is probably the preferred approach for similar cases about ordering: we require an explicit query order").
+    3. `sum`/`avg`/`total` over reals need a total `order by` inside the call (`sum(price order by id)`), refused without ("What if we just require an explicit order for those as well?" "in the query" "Yes."). **Built in branch `ordered-sums`, not yet merged.**
+    4. Goal: "it's a nice goal that s4ql is deterministic unless randomness is explicitly desired." He chose option 3: a `select` that can return more than one row needs a total `order by` or is refused ("3, and maybe even without the exceptions if that makes it easier?"; my reading, unobjected: scope is the rows a statement returns; absent `order by` = empty one; single-row results pass via pins; subqueries under `in`/`exists` out of scope). Not built.
+    5. `returning` rows come in the order the statement names them ("2, clearly"): `values` as written, `insert ... select` in its select's (total) order, `update`/`delete` by the primary key before the change; an upsert touching a row twice returns it twice in written order. Matches SQLite 3.55.0's observed behaviour. Not built.
+    6. A `real` column stores no `-0.0` (write fails); where a computed value puts both zeros in one group of `min`/`max`/`distinct`/`group by`/`union` and the choice shows, the statement fails ("Maybe we should refuse storing -0? Then the problem goes away?" → "yes"). Not built.
+    - Integer sums: exact or `integer overflow` if any order overflows (also `avg`, `total` of integers). An `update` of a unique column across rows "fail if any order fails" would reverse the 24 Dec agreement: to bring to Markus separately. Which error comes first across rows, `exists`/`limit 1` over a failing row, and cascade-on-update through several keys are open.
+  - **Generated checks:** `TestDifferential` (`-sequences 400` at nightly size, ~39–63 min locally), `TestConn_differential` (no shards), `TestSimulation` (100 seeds at nightly size), `TestSimulation_plantedBugs` (~659 bugs; 1,000 seeds nightly; controls per profile and workload since #447; shards share clean runs since #450; 36 shards), driver `TestGenerated`, count files in `testdata/reached`, `TestEquivalent` (register of equivalent mutants `equivalent.txt`, in `internal/sql/mutation`, part of `go test ./internal/sql/...`), `TestDifferences`.
+  - **Profile slots used:** … 65 unionorder, 66 insertorder, 67 limittext, 68 bodychains, 69 orderedsums.
+  - **CI:** 61 checks per code PR, ~23–26 min wall; CI on push to `main` now skips when the merged tree equals a fully passed PR head (`.github/scripts/tested.sh`, fails closed). **`premerge.yml`** (new, #452): `gh workflow run premerge.yml -f pr=<n> [-f profiles=a,b|core|auto|all|none]` merges PR with `main`, runs nightly-size differential, simulation, driver generated test, count check, planted bugs of touched profiles (`profiles.sh`); sizes from `long-runs.sh` shared with the nightly; sets status `premerge` on the head. Measured: one profile 207 runner-min / 24 min wall; `all` 1,973 / 62 min (longest job 53 min).
+  - **Benchmark suite** (`bench/`, merged #444): workloads `cloakroom`, `trails`, `ladders`, `rabbits`, `ranges`, `aggregates`; `make bench` (medium) / `BENCHFLAGS='-scale small'`; `cd bench && go run ./cmd/bench compare a.json b.json`. Baseline files `bench/results/2026-12-28-7535c4b5-{small,medium}.{txt,json}` (50fb5d76). Baseline ratios to SQLite small/medium: cloakroom 10.7/9.4, trails 17.3/13.5, ladders 13.5/10.2, rabbits 10.9/7.0, ranges 15.9/130.8 (the `or` of two key ranges `dusk-and-dawn` 300×/9,862×), aggregates 12.5/10.5. After #448: find 17.4→8.2× / 11.3→5.6×; move 11.4→2.6× / 10.6→2.4×; totals 21.9→9.8× / 18.5→8.1×; last-night 66.7→31.8× / 73.9→45.1×.
+  - **Codex second opinion (Astra 6.3, xhigh) on iteration speed:** slowdown "partly warranted"; keep reviews, differential, simulation, searches; cut repetition (run expensive verification once on the integrated tree: done as `ci-once`), make recounts incremental/per-profile (9,518 of 12,336 changed lines of #446 were count files), finish the order redesign and simplify the oracle (rules implemented three times), tier planted-bug seeds (200 for established, 1,000 for rare/affected: measure first), reduce CI duplication, permanent fast replay suite of failing seeds, record per check what it finds for the next ten integrations. Answer at `$S/second-opinion-iterations/answer.md`.
+  
+  ## 3. Files and Code Sections
+  
+  - **Scratchpad** `S=/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad`:
+    - `ci.sh <pr> <ref>` (waits until ≥60 checks and none pending on the head; pass `origin/<branch>` after `git fetch`), `merge.sh <pr> <ref>` (merges if all pass and ≥60; its cleanup line fails harmlessly with `origin/` refs: clean up by hand: `git worktree remove --force .claude/worktrees/X; git branch -D X; git push origin --delete X`).
+    - `handoff-<name>/{brief.md,window.json,block,report.md}`. Block id: `grep -o 'block:[0-9a-f-]*' window.json | /usr/bin/head -1`. **Do not define a shell function named `head`** (I did once; it corrupted block files; use `/usr/bin/head` when in doubt).
+    - Wait: `$(ls -td ~/.claude/plugins/cache/maragu/fabrik/*/ | /usr/bin/head -1)skills/rex-delegate/scripts/rex-agent-wait -t 28800 <block>...` in background. Message a builder: `rex send -b <block> 'Lead here. ...'; sleep 1; rex send-key -b <block> enter`. Close a tab: `rex window close $(grep -o 'window:[0-9a-f-]*' $S/handoff-X/window.json)`. Status: `rex block call -b <block> program_status`.
+    - PR number: `gh pr list --head <branch> --json number -q '.[0].number'`.
+    - In zsh `[ "$a" \> "$b" ]` fails ("condition expected"); use `[[ "$a" > "$b" ]]`.
+  - **`docs/spec.md`** (three changes, each agreed with "yes", written verbatim):
+    - Added after "SQLite's answer or an error" (ec219171): "**The same statement on the same data gives the same result.** Nothing that a statement returns or stores depends on an order that the statement does not state. Where the order of rows could show, the statement must state it, or s4ql gives the answer that holds for every order, or the statement fails. Time and randomness enter only where the statement asks for them."
+    - Added after it (43854896): "**A `real` column holds no negative zero.** `0.0` and `-0.0` are equal and still differ, so which of the two stands for a group would depend on the order of the rows. A write of `-0.0` into a `real` column fails. Where a computed value puts both zeros into one group and the choice would show, the statement fails."
+    - Replaced "Unspecified row order varies" (720bf9a4) with: "**A statement states the order of the rows it returns.** A `select` that can return more than one row needs an `order by` that leaves no two rows tied, and is refused without one. The rows of `returning` come in the order in which the statement names them: those of `values` as written, those of a select in its order, and those of an `update` or a `delete` by primary key."
+    - Line 16 ("SQLite's plan is not part of the oracle … Where a statement's outcome depends on the order in which rows are visited or expressions are computed, s4ql's rule … is written down in the roadmap") left unchanged; may need rewording later.
+  - **`docs/todo/oracle.md`:** five entries "Decided, not built" added (commits 24b2b72b, 50635035, a61d5c43, 8ac7937a, 007b855b) covering decisions 1–6 above with Markus's quotes.
+  - **Research committed:** `docs/research/order-dependent-values-2026-12-28.md` (f847b7bd; its line 212 wrongly says columns hold no `-0.0`), `order-inventory-2026-12-28.md` (cbe3adad; 34 cases), `returning-order-2026-12-28.md` (982b3946), `signed-zeros-2026-12-28.md` (4c0d3a17), `statement-cost-2026-12-28.md` (with #448), `aggregate-order-by-2026-12-28.md` (in `ordered-sums` branch). Two doc/code disagreements to correct: the `-0.0` line above; `docs/todo/aggregates.md:81` says sums never mix types while `results.go:1124` allows it.
+  - **`README.md`** Status updated by sub-agent (7535c4b5) with the `limit` rule sentence.
+  - **Conversation trace** `docs/conversations/2026-12-07-lead-handoff-and-aggregates.txt`: draft -9 appended (24b2b72b). A new draft from the next compaction is appended the same way (blank line, `tail -n +2` of the draft, remove draft, commit).
+  - **`AGENTS.md` Memory:** not yet changed this part. Pending change after #452: the nightly entry's sentence that builders run nightly sizes locally → builders run hand tests, changed/neighbouring profiles' shards, own planted bugs, own search; "It runs no full run at the nightly's sizes, also not after merging `main`. The lead starts `premerge` once, on the branch up to date with `main`, and merges when it and CI pass. If `main` moves, both run again. Count CI's jobs from a pull request's run: a skipped run on `main` lists fewer." (builder's proposed wording; use the `memory` skill; tell Markus).
+  
+  ## 4. Errors and fixes
+  
+  - **My brief for the bench suite described the order-entry workload too closely to an established benchmark**; likeness check found two workloads recognisable; a second builder redesigned all workloads from invented domains (six likeness rounds: 4, 2, 1, 1, 0, 0); branch squashed to one commit; old pushed branch deleted. I told Markus the first version had been public on a branch for about an hour.
+  - **I guessed that new profiles shift planted bugs' seeds**; triage showed `Profile.Seed(k)` depends only on the profile's fixed slot. Corrected to Markus.
+  - **I said other sessions caused part of the load**; Markus: "Nope, your sessions are pretty much the only thing running". Found 20 orphaned headless-browser processes of another project (two weeks old); killed on his word (first attempt failed on zsh word splitting and matched my own shell; second matched by exact executable path).
+  - **I stated flatly that `returning` has no place for an order from memory**; Markus challenged; research verified it (true for the pinned build) and refined option 2.
+  - **I said an `order by` inside `min`/`max` could settle zeros**; inventory and research showed SQLite ignores it.
+  - **#448 (statement-cost) landed without the engine's planted bugs at 1,000 seeds and without `go test ./internal/sql/...`**: CI failed 2 of 62 on `TestEquivalent` (small builder repaired the register: 14 entries removed, 2 repointed, 2 added); builder's plan cache was bounded by text bytes and grew to 6.8 GB in a test (I flagged it from a swap warning; now bounded ~4 MiB per engine, `TestEngine_texts`); afterwards four spool planted bugs were out of reach (fixed in #451). I wrongly blamed #448 for five failing seeds; they came from #446.
+  - **#446 (limit-text) merged with two sequences failing at nightly sizes** (found by the next builder); fixed in #449; five more seeds found by `bug-runs` fixed in #451. Lesson applied to `ordered-sums`: I required full final runs, which found six bug failures before merging.
+  - **Shell function `head` shadowed the command** when starting two builders: block files held garbage; repaired from `window.json`.
+  - **Background wait loop used `[ ... \> ... ]` in zsh** and spun with errors; stopped with TaskStop (`bdx0pzoda`); checked by hand that the nightly had started and merged.
+  - **`merge.sh` cleanup line** always fails with `origin/` refs; clean up by hand.
+  
+  ## 5. Problem Solving
+  
+  **Merged to `main` in this part (each with all checks passed on its head):**
+  - #444 benchmark suite (541c7df5, local; squashed). #445 answers-4 (d4a6b72a; four review findings: cascade-reading insert refused; order-independent answers; profile `bodychains` slot 68). #446 limit-text (f7480d41; pinned columns count for an ordered `limit`; profile `limittext` slot 67; still refused: `on u.id = p.user_id order by p.id limit 10`). #447 nightly-fix (9239c335, local; three causes; per-seed panic containment; controls). #448 statement-cost (bf0b23ec; five cuts; visible: small grouped statement reports no `statement.sort_bytes`; full disk fails at the cache's write). #449 limit-seeds (f0fdd6da; `limit` beside a correlated scalar subquery giving an outer column runs). #450 bug-runs (cc0cfb08, local; planted bugs share clean runs; 36 shards). #451 night-seeds (5782fafe; no engine fault; a wrong check for constants in `exists` lists; symptoms for `noRowMatches`, `orderPlainIndex`, `orderFirstColumn`; spool bugs planted in both halves; `TestEngine_keptState`). #452 ci-once (e14e157e, local, merged after the nightly started; `premerge.yml`, `long-runs.sh`, `profiles.sh`, `tested.sh`; its edit of `nightly.yml` has not yet run at night).
+  - Baseline captured on an idle machine and committed (50fb5d76).
+  - All merged branches, worktrees, and tabs removed except `ordered-sums` (tab closed; worktree and branch remain).
+  
+  **Nightly:** run 52209539740 (28 Dec) failed 12 of 28 planted-bug shards (triaged: no engine fault). **Run 52434638401 started 02:38 UTC 29 Dec on 5782fafe, in progress**: the first on a `main` with every known fix (#447–#451), 36 shards. The next scheduled nightly is the first to use #452's `long-runs.sh`.
+  
+  **`ordered-sums` (branch pushed at a3a44566, with `main` 5782fafe merged; 0 conflicts with new `main` e14e157e):** SQLite 3.55.0 keeps the inner order (≈8.8 million sums compared, 0 differences; `distinct` with another term follows the plan → refused). Refusals: `sum of a REAL without ORDER BY in the call`, `sum of a REAL under an ORDER BY in the call that can tie` (same for `avg`, `total`); `sum(x order by x)` is enough (proved); integer sums exact or `integer overflow` (also `avg`/`total`); window sums over reals stay refused; own search 900,000 statements (533,532 ran, no other answer; 160,609 refused for order); planted bugs found by 243–826 of 1,000; six floors lowered with dated reasons; final runs all pass (full `TestDifferential -sequences 400` 2,944 s; its 11 bugs at 1,000 seeds; 177 bugs of ten profiles at 1,000 seeds; controls 0 failures; `TestSimulation` 100 seeds; hand tests; `./internal/sql/...`; `TestGenerated`); first round had six bug failures (four symptoms added with cause shown; one check fault fixed in `raised.go`: `"TOTAL"` in quotes not known as an aggregate). Review: Opus and codex Astra 6.3; later fixes not re-reviewed. Open: stricter than needed for `sum(t.r order by w.id)` over a join and `sum(r * 2.0)` with pinned `r`; values sorted even where the scan has the order; the `aggregates` bench baseline must be recaptured (builder proposed a spec entry for sums: I judged none needed).
+  
+  **Known open items:** five nightly reds in a row until tonight; `premerge` `all` longest job 53 min; `TestConn_differential` has no shards; models refuse `distinct` of an outer column in `exists`/`in` where the engine runs it; `judgeText` does not demand some errors s4ql gives before the first row; SQLite fixed upstream (2026-12-16) that 3.55.0 refuses `-0.0` in a strict `int` column: the next pin move meets it; skewed keys to add back to a bench workload; statement-cost leftovers in `docs/todo/statement-cost.md` (read only used columns; `distinct` in Go; design question on reading a one-row query to its end at first `Next`: I lean no); late 4.8 GB memory peak of `TestDifferential` unexplained.
+  
+  ## 6. All user messages
+  
+  Carried from earlier summaries (messages 1–223): the handoff and status questions; removing external-volume memory notes; gardening PRs belong to another session; `/fabrik:one-at-a-time`; "That's a bit too low-level for me, I think that's on your table (except if it's a spec thing)."; "Did we just decide a design because of the browser simulator? That's strictly forbidden..."; spec wording exchanges; Neon builders via agy; review-family instructions ("Remember to delegate."); "BTW, we have our first real consumer, a simple uptime app! Breaking changes are still okay. https://github.com/maragudk/uptime"; codex Astra 6.3 builders allowed; `aiusage`; temp-file/spool decisions; fseventsd restarts; "Check the nightly?"; holiday reset; "What do other engines do? (We should have that as an acronym.)"; "Record WDOED in memory"; "Yes, always the written order"; "Refuse first, we'll figure out what to do later"; "Feel free to use Opus 5.6 builders again."; "Favour Opus 5.6 for research subagents"; the AI-written-queries principle; "Build: or and distinct, refuse ignore/replace"; "Add to memory: just tell me when you have questions, not what it is. I don't read all your output. When I say so, give me the questions one at a time with proper context."; "Don't know, too low-level for me, you decide"; "Yes" (three+ table joins); "No, leave it"; "We want to build as much as we can..."; "I don't think I want the params one as-is."; "Also, not sure if insert ... select is something we need. But bulk inserts yes."; "Drop the params builder for now..."; "Should we maybe tackle CTEs after?"; "Maybe also tell builders to use Opus-level self reviewers in addition to the codex/agy ones, to conserve some Fable usage. Until further notice."; "Maybe leave out recursive CTEs for now."; "Excellent. Add multiple CTEs to the list?"; "That should be enough work for now."; "I won't read your output, feel free to keep it concise. I'll let you know when I'm back and need a status. Work independently until then."; "Is everything still running smoothly? ... make sure to check whether iterations start taking too long again."; "Anything more we can build in parallel? ..."; "Also, there's another reset Friday 9pm, so let's be ambitious."; "Give me the questions"; "Yes, build unique"; "yes" ×4; "Don't worry about Claude usage, use as much as you need until Friday 9pm. I'll reset when we're close to 100%. And I just reset codex."; "Reserve codex for reviews, only use Claude builders."; "Could you have an Opus 5.6 subagent try all kinds of weird queries ... Through rex-delegate so we can have it long-running also across restarts."; "Perfect, thanks."; "Hand me questions"; "yes" (multi-row unique update may fail where SQLite succeeds); "I don't get it. How would it get into the log in the first place? Let's not build features around handling that while we're still building heavily. Maybe once everything is more stable."; "WDOED?" (add column); "Yes"; "I'll reset usage as close to 100% as possible without interrupting your work."; "I've cancelled Gemini, use two reviewers, one on Claude and one on Fable"; "sorry, codex"; "One on Claude and one on Codex"; "Do you still have enough work? Plenty of usage left before the reset tonight."; "Be ambitious!"; "Hand me questions"; "In want to keep plain ? working (why would we refuse it?), but refuse mix."; "yes" (`insert ... select`); "yes" (`alter table`); "No pragma, only sqlite_master"; "Should we maybe just add all json functions? Or does a specific subset make sense?"; "I'm a bit worried this will bring in all kinds of legacy bad behavior. Are some of the functions more modern than others?"; "Yes, but research first. Lean towards strictness and modern uses, not legacy functions."; "Yes, start the snapshots design study, but I think having both A and C might make sense."; "Yes, but there may be some judgment calls needed while building. I expect a lot of edge cases. I want you to handle those, I think we agree on the overall goal? Avoid legacy behavior kept for compatibility, quirks, surprising behavior, that sort of thing. If in doubt, lean towards refusal and being strict. That's a good goal for implementing functions generally, so maybe note in memory if not already there."; "So what's the question?"; "yes" (`on update cascade` next); "Yes, definitely A. We want the SQLite cache to be an implementation detail that can be swapped out if needed, not something we rely on as a format."; "No, that sounds wrong. We need to trust the snapshot because our engine wrote it. But obviously, we need to test it very thoroughly."; "Yes, keep every commit"; "Yes, always catch up by commits. But we might want to let a standby instance catch up even when it doesn't have the lease (but still no serving reads/writes etc)"; "WDOED?" (finding recent commits); "Definitely not metadata in names! Names are set."; "What do you mean? Have you found a SQLite bug? it shouldn't be possible to break foreign keys with foreign keys enabled. We should never use it with referential integrity disabled."; "Not sure. Implementation detail, you decide. But from a client perspective, referential integrity is always sound, otherwise it's a bug."; "I don't get it. Why can't we just snapshot and worst case we'll have to traverse commits made after the snapshot? Why introduce another optimization now?"; "I'm worried about drift away from our test oracle. won't that make testing harder?"; "Let's return to it after the research"; "And look for other drifts from the oracle."; "yes" (real sums); "WDOED? I'm leaning matching SQLite, because it's a floating point weirdness, not a SQLite one."; "yes" (negative zero); "I wonder why SQLite made that design choice? Seems to go against ACID no? Within a tx?"; "Yes, keep s4ql's behaviour"; "yes" ×5 (five spec entries); "yes" (Q21); "yes. but note that since snapshots are in scope now, we might change that later, to discard anything before the snapshot. we don't have to change the spec for that case now though."; "yes" (Q23); "Almost 50% usage left and only four hours until reset. Any way to speed things up? To maximize usage use."; "Let's upgrade SQLite."; "And keep it up to date from now on."; "q24: yes"; "actually, drop the q25 catchup feature for now. Save it as an idea for later."; "Hand me the question"; "yes" (a `limit` also runs where tied rows give the same result row); "Should we start an adversarial review or does the hunt one cover that?"; "FYI codex usage ran out but I've refilled"; "Hand me the question"; "yes, no retry"; "BTW when using codex make sure it's Astra 6.3"; "I've cancelled Gemini/agy and won't be renewing it until further notice. Builders should use one self-review and one codex review."; "Concise status since my last message?"; "I'm a bit worried you're taking the advice-for-everything a bit too far. Agents can mostly figure that out themselves, given they can find out what's supported."; "Yes, and not even the obvious rewrite problem. That is for tests in the client to catch, not our sole responsibility. Drop all advice from the code, keep the documents on what's supported. And remember, we'll also create an agent skill, where some of this fits naturally."; "Maybe just drop the memory entry on refusals?"; "Hand me the questions"; "yes" (delete the spec sentence allowing advice in error texts); "Don't build for a corrupt manifest. Why would that happen? It's fine that it hangs if internal state is broken."; "You've started using subagents instead of builders?"; "Yes, let a builder take over the work."; "Can we also drop the "train" terminology?"; "What are your subagents and seven open shells doing?"; "What's next after that?"; "Yes, before. A bit of housekeeping is in order."; "yes, clear the cache, and keep an eye on it once in a while from now on."; "Status?"; "Status since my last message?"; "Hand me the questions"; "yes" (an answer SQLite gives under one of its plans counts as SQLite's answer; the test must show the plan); "yes" (dialect link line in the README); "Feel free to give the whole front page a content update, but don't touch the simulator."; "yes" (planted bugs at full size only on nights when something they cover changed); "Sounds good. It's not perfect but we'll keep refining. What's next?"; "Should we start looking more at performance too? Which will probably naturally lead into index work."; "No, stop focusing on the uptime app. It's trivial and certainly not representative. Baseline should be captured when nothing else is being worked on IMO, so maybe once the next merge to main is done? Maybe we can pull in external OLTP benchmarks and run the parts we support already? Probably don't use CI, its performance varies wildly."; "Just forget about the uptime app. I'll handle breaking changes in a session with it when needed."; "Okay. Remember the project is open source, we need to adhere to licenses. An option may be to create separate repo(s) with just the benchmark(s), adapted to s4ql flavor? They don't necessarily need to be in this repo. I don't think we'll be running them all the time anyway, just regularly or when needed to assess performance."; "Make it at maragubot/s4ql-bench for now, we can always move it later. Public repo."; "Excellent."; "1. Just don't mention it unless we have to? It's our internal use anyway. 2. No idea. 3. Sure, but I'd rather not venture into a grey area. What's important to us isn't the exact benchmarks but having some kind of benchmarking suite we can hillclimb slowly while maintaining correctness."; "Should we maybe keep it in our own repo after all, but not hook into CI?"; "Yes." (delete the empty repo; refused by GitHub); "Just leave the new repo and forget about it".
+  
+  In this part:
+  224. (fabrik resource warning, swap 10 GB, in the user's place: handled, fseventsd restarted)
+  225. "Nope, your sessions are pretty much the only thing running, except whatever MacOS is doing."
+  226. "Kill the headless browser sessions."
+  227. "Hand me the question"
+  228. "Yes. But maybe also WDOED." (stop following SQLite's row order where the statement doesn't determine it)
+  229. "Hand me the questions"
+  230. "What if we just require an explicit order for those as well?"
+  231. "in the query"
+  232. "Yes. And this is probably the preferred approach for similar cases about ordering: we require an explicit query order. Do we have other cases like this right now that we should change?"
+  233. "I think it's a nice goal that s4ql is deterministic unless randomness is explicitly desired."
+  234. (fabrik resource warning, swap 10 GB, in the user's place: handled, the builder's test held 6.8 GB)
+  235. "Give me questions"
+  236. "3, and maybe evwn without the exceptions if that makes it easier?"
+  237. "next"
+  238. "Are you sure none of those examples support ordering?"
+  239. "2, clearly" (`returning` in the order the statement names its rows)
+  240. "This is such an odd one. WDOED?" (zeros)
+  241. "Maybe we should refuse storing -0? Then the problem goes away?"
+  242. "yes" (refuse storing `-0.0`; failure on the data kept for computed values)
+  243. "yes to spec wording" (first spec entry)
+  244. "yes" (second spec entry, replacing "Unspecified row order varies")
+  245. "yes" (third spec entry, negative zero)
+  246. "Maybe ask Codex Astra 6.3 for a second opinion on how to speed up our dev iterations? Things have really slowed down. I just want to make sure it's for good reasons. I'm okay with it if the slowdown is warranted."
+  
+  ## 7. Pending Tasks
+  
+  1. **`ordered-sums`:** open the PR (`gh pr create --head ordered-sums`), wait for 61 checks (optionally start `premerge` to exercise the new workflow; its full local runs already passed), merge, clean up worktree/branch (tab already closed). Tell Markus what callers see (real `sum`/`avg`/`total` without inner order refused; integer `avg`/`total` overflow where SQLite answers). Then recapture the `aggregates` bench baseline on an idle machine.
+  2. **Read nightly 52434638401** (in progress on 5782fafe): if it passes, close issue #385 and tell Markus (first green since 21 Dec); if it fails, same-day triage by a builder with replays. Watch the next nightly, the first using #452's shared `long-runs.sh`.
+  3. **Update `AGENTS.md` memory** (via the `memory` skill) for the new process after #452 (builders no longer run nightly sizes locally; lead starts `premerge`; check counts), and tell Markus the new iteration times against 28 Dec's (2.5–5.3 h per round).
+  4. **Build the remaining determinism decisions, one after another** (they all rewrite the generated checks), each from the landed code, with `premerge`: (a) stated row order: total `order by` for multi-row selects (count first what is newly refused; tell Markus if anything common), `returning` in the statement's order, remove varying order, a way to ask for a random order (detail to settle); (b) negative zero: refuse at the write, fail where computed zeros meet, remove `otherZero`; (c) remove the rules that follow SQLite's order through subqueries (`bodyorder.go` etc.), require the compound's `order by` for `insert ... select ... union ... on conflict`, mixed int/real sums. Update roadmap, dialect, engine README; correct the two document/code disagreements.
+  5. **Follow-ups from the second opinion:** per-profile count files (after `ordered-sums` lands); measure before tiering planted-bug seeds; a permanent fast replay suite of failed seeds; log per check what it finds for the next ten integrations; shard `TestConn_differential`; `premerge` `all` longest job (53 min).
+  6. **Bring to Markus when ready (questions, not yet asked):** the multi-row unique `update` "fail if any order fails" (reverses the 24 Dec agreement, touches the spec); possibly rewording spec line 16; which error comes first across rows.
+  7. **Performance, when the machine is idle:** the `or` of two key ranges (index work; index-use rule is a design question for Markus), `max` under a pinned prefix, statement-cost leftovers; skewed keys back into a bench workload.
+  8. **Later, as agreed:** snapshots in production; `in (select)` and `min`/`max` lookups; the agent skill (`docs/todo/agent-skill.md`); next SQLite pin move (meets the `-0.0` in `int` fix).
+  9. **Housekeeping:** append the next conversation draft to the trace and commit; watch Go cache (76 GB), load, swap, fseventsd; README Status after the next merges via a small sub-agent.
+  
+  ## 8. Current Work
+  
+  Immediately before this summary: I had stopped my broken background wait, confirmed tonight's scheduled nightly (52434638401) had started at 02:38 UTC on 5782fafe, confirmed `ci-once` (#452) had 61 of 61 checks passed on head d4b9805d, **merged it locally and pushed (e14e157e), confirmed MERGED**, removed its worktree and branch, closed the `ordered-sums` tab, and checked that `origin/ordered-sums` (a3a44566) has 0 conflicts with the new `main`. No builder tab is open and no background task of mine should be running. No question to Markus is open. My last message to him said the five-seed fix was merged, `ci-once` was waiting for the nightly to start, and `ordered-sums` was on its final runs; he has not yet been told that `ci-once` is merged or that `ordered-sums`' final runs all passed (with six bug failures found and fixed in its first round).
+  
+  ## 9. Optional Next Step
+  
+  Land `ordered-sums`, in line with my last statement to Markus ("What I asked for before it lands: the full differential run on the final tree, its eleven planted bugs at 1,000 seeds, and the planted bugs of every profile whose draws it changed", all now passed): open its PR, wait for all checks on its head, merge, clean up, and report to Markus that `ci-once` (#452) and `ordered-sums` are merged with what callers see. Then read the nightly (close #385 on a pass), update the `AGENTS.md` memory entry for the `premerge` process ("When that workflow is in, I'll change the memory entry that tells builders to run the nightly's sizes locally, and tell you the new iteration times against today's"), and start the next determinism builder (stated row order and `returning`), "one after another, since they all rewrite the same generated checks".
+  
+  If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/maragubot/.claude/projects/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1.jsonl
+  
+  Of the tools listed above, you can't call these directly unless your tool list has them: WebFetch.
+  Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+  
+  The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+  (used Bash ×3, Read ×2, Edit ×2)
+
+⏺ `ci-once` is merged (#452, e14e157e): 61 of 61 checks passed, and it went in after tonight's nightly had started, so the nightly runs on the old definitions. The memory entries now say the new process (871db880).
+  
+  **The new process, in force from now**
+  - A builder runs its hand tests, its own profiles and planted bugs, and its own search, and no full run at the nightly's sizes.
+  - I start `premerge` once per branch, on the tree that will land, and merge when it and CI pass.
+  - CI no longer reruns on `main` for a tree that was already tested.
+  
+  **`ordered-sums` passed all its final runs** and is in CI. The runs I asked for found six planted bugs failing in its first round, which would have been six red shards tonight. Five needed a symptom, each shown to be caused by the bug. The sixth was a fault in a check, which didn't recognise `"TOTAL"` in quotes as an aggregate and called SQLite's own row wrong. That's fixed.
+  
+  **Tonight's nightly** started at 02:38 UTC on the `main` with all of yesterday's fixes. I'll read it when it finishes.
+  
+  **A slip of mine:** my wait for the nightly's start had a shell comparison that zsh rejects, so it looped without ever seeing the start. I noticed when `ordered-sums` reported, stopped it, and checked by hand. Nothing was merged early or late because of it.
+  
+  Next, once `ordered-sums` lands: per-profile count files, then the stated row order.
+
+❯ <task-notification>
+  <task-id>b3rsbcb7z</task-id>
+  <tool-use-id>toolu_01X26RKUHUTgvwFdnk6HyJeZ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b3rsbcb7z.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the pull request for ordered sums, wait for its checks, and merge if all pass" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `ordered-sums` failed 2 of 61 checks in CI, so it isn't merged. A builder is repairing both.
+  
+  1. **Lint:** one expression that the linter wants simplified. Trivial.
+  2. **An allocation bound, under the address sanitizer.** A test limits how much memory the statement pass uses per element of a long statement. A condition of `not exists` now takes 20,795 bytes against a limit of 20,000. The new analysis for sums probably allocates per condition what it could compute once, or not at all for a subquery without an aggregate.
+  
+  The builder measures the figure on `main` and on the branch, removes the extra allocation if that's the cause, and raises the limit only if the growth is necessary, with the reason. The other 59 checks passed.
+  
+  Tonight's nightly is still running.
+
+❯ <task-notification>
+  <task-id>bmd00536y</task-id>
+  <tool-use-id>toolu_01QrBz6YbTYgtPV6NNM15Adx</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bmd00536y.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Start a builder to repair the two failing checks on the ordered-sums branch, and wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ Both failures on `ordered-sums` are repaired without raising the limit, and it's back in CI.
+  
+  **The cause was a struct that grew, not an analysis that allocates.** A new field made every parsed expression 368 bytes where it was 344, and conditions hold expressions by value. An existing field for windows now serves calls as well, so the size is back to what `main` has. All five figures of the test match `main` again.
+  
+  **One thing the builder found on the way:** on `main`, a condition of `not exists` already sits only 8% under that limit with the sanitizer. Each one holds lists that regrow to three or four times their final size. I've noted it as a small target for the performance work.
+  
+  Tonight's nightly is still running.
+
+❯ <task-notification>
+  <task-id>bdkjrkxa3</task-id>
+  <tool-use-id>toolu_01HNsxXcHuiqC918Ym9woPvJ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bdkjrkxa3.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the repair tab, wait for the ordered-sums pull request's checks on the new head, and merge if all pass" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ `ordered-sums` failed 1 of 61 checks on its repaired head, and the failure is a time limit, not a test. I've rerun that one job and started a builder on the cause.
+  
+  **What happened:** one engine shard ran the planted bugs under the race detector for 20 minutes and hit the limit of `go test`. It had passed on the branch's previous head. Two other engine shards in that run took 26 and 28 minutes as jobs.
+  
+  **This is the growth codex pointed at.** Profiles went from 20 to 61 and planted bugs from 148 to 659 in a week, and the shards are still split by count. The longest test has crept from about 14 minutes of its 20 to past it.
+  
+  **The builder, `shard-time`,**
+  - measures every job and test across the last five CI runs;
+  - splits the work by measured cost, so the longest test stays under half its limit, with a rule that holds as profiles are added;
+  - applies the same to the new `premerge` workflow, whose longest job took 53 minutes.
+  
+  It may not raise a limit or shrink what CI runs without saying so first.
+  
+  If the rerun passes, `ordered-sums` merges, since every check will then have passed on its head. Tonight's nightly is still running.
+
+❯ <task-notification>
+  <task-id>b2x5r8aj1</task-id>
+  <tool-use-id>toolu_01D44EYsQHSgxEKSriKByYA9</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b2x5r8aj1.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Rerun the timed-out job, start a builder that rebalances CI's shards by measured time, then wait for the ordered-sums checks and merge if all pass" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ Ordered sums of reals are merged (#453, 77207254). The rerun of the timed-out job passed, so all 61 checks passed on its head.
+  
+  **What a caller sees from it:** a `sum`, `avg`, or `total` over reals needs a total `order by` inside the call and is refused without one. Integer sums need none and fail with `integer overflow` if any order overflows.
+  
+  **Three builders are running, all under the new process** with no full runs locally:
+  - **`row-order`** builds the stated row order: a `select` that can return more than one row needs a total `order by`.
+    - It first counts which of today's statements the rule refuses, in the hand tests, the dialect page, the benchmark suite, and 200,000 generated statements.
+    - It widens the totality test where an order is provably total and common. The main case is the join shape `on u.id = p.user_id order by p.id`.
+    - The engine's varying of row order goes, and the checks compare rows in sequence.
+    - `returning` and negative zero are later pieces.
+  - **`profile-counts`** moves the count files to one per profile, so a change to one profile no longer rewrites them all.
+  - **`shard-time`** rebalances CI's shards by measured time.
+  
+  Tonight's nightly is still running. I'll read it when it finishes.
+
+❯ <task-notification>
+  <task-id>bq4c327g0</task-id>
+  <tool-use-id>toolu_01SGpJyauDx76dathM3ubMJD</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bq4c327g0.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Clean up the merged branch, start two builders (count files per profile; the stated row order), and wait for the first of the three running builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5, Agent)
+
+⏺ Last night's nightly failed again, but much more narrowly: 52 of 56 jobs passed, and 3 failed. No planted bug failed for a wrong or missing symptom, and no differential or simulation run failed. A triage sub-agent is on the three.
+  
+  **The three failures**
+  - **One planted-bug shard ran into its 150-minute limit.** That's the same disease as the CI timeout: shards split by count, not by cost. The `shard-time` builder is already working on that for CI.
+  - **Two fuzz jobs under the address sanitizer failed** after 18 to 20 minutes. I don't know the cause yet. The performance merge changed the C binding, so the triage checks whether this is a real fault there, a time limit, or a fault in the fuzz script.
+  
+  **Per-profile count files are built** and in CI, with the first real run of `premerge` on a pull request.
+  - Old and new files hold the same numbers, kind by kind: 66,350 rows and 18,088 floors compared.
+  - Recounting one profile takes 13 seconds to 2 minutes, against 16 to 17 minutes for all.
+  - The cut in rewritten lines is smaller than I hoped. The `limit` pull request would have rewritten 7,547 lines where it rewrote 9,518, because its change moved ten other profiles' draws too. A change that really touches one profile goes from 3,558 to 2,306.
+  
+  Still working: `row-order` and `shard-time`.
+
+  (used Bash ×3)
+
+⏺ The triage found no fault in the engine, the binding, or SQLite. All three failures of last night's nightly are faults of the checks, and two builders have them.
+  
+  - **Two fuzz jobs:** each found an input where the test's own expectation is wrong, with no sanitizer report.
+    - One test blanks a trailing comment that s4ql and SQLite both keep in a column's name.
+    - The other expects the wrong missing name for `rollback like null and row is not null`, where SQLite and the engine agree on `row`.
+    - Both inputs reproduce on commits before the performance merge, so the binding change isn't the cause.
+    - A new builder, `fuzz-checks`, fixes both checks and commits the inputs. It also runs the six fuzz tests that were queued behind them and never ran last night.
+  - **The planted-bug shard:** it was too full, with no hanging seed. All 11 bugs of one profile sit in it at 30 to 39 minutes each, and 18 of its 20 subtests finished without a failure. I've added the nightly's shards to `shard-time`'s task.
+  
+  Issue #385 stays open until a nightly passes.
+  
+  Four builders are working: `row-order`, `shard-time`, `fuzz-checks`, and the per-profile count files (#454), which are in CI with the first `premerge` run.
+
+❯ <task-notification>
+  <task-id>b9uo5joor</task-id>
+  <tool-use-id>toolu_01JxLsknn7n2DmPttGMPCW3u</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b9uo5joor.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the pull request for per-profile count files, start the premerge workflow on it, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ Per-profile count files are merged (#454, f7605aff): 61 of 61 CI checks passed, and so did `premerge`.
+  
+  **The first real `premerge` run worked as designed.** It ran the nightly-size differential, simulation, driver test, and a full recount on the merged tree in CI, and nothing ran on a builder's machine. Planted bugs were skipped on purpose, since this change doesn't alter what any profile draws.
+  
+  `row-order` and `shard-time` touch the same test files, so I've told both to merge `main` and regenerate their own counts.
+  
+  Still working: `row-order`, `shard-time`, `fuzz-checks`.
+
+❯ <task-notification>
+  <task-id>bn0ecfd8l</task-id>
+  <tool-use-id>toolu_01UVBHb6sMYoAhJ7zAvk9yre</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bn0ecfd8l.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Tell the shard builder about the nightly's overfull shard, start a builder on the two wrong fuzz checks, and wait for the first of three builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The two fuzz failures are fixed and in CI; only tests changed, and the engine was right in every case.
+  
+  - **The triage's proposed fix for the second one was wrong**, and the builder caught it by checking against SQLite. SQLite treats `like` as a function, so an error in its arguments waits for the next operator, and `a is null and b like 'x'` names `a`. One model of SQLite's name resolution now replaces three, with tables against SQLite for `like`, `in`, `case`, `coalesce`, `cast`, and `and`/`or`.
+  - **The longer fuzz runs found eight more inputs**, all faults of the checks. The notable one: the statement package's checks didn't know `->` and `->>`. All ten inputs are seeds now.
+  - **One gap:** the last fix commit, a wrong prediction that the second review found, hasn't been read by a reviewer. It's test code, and the fuzz runs passed on it afterwards.
+  
+  Still working: `row-order` and `shard-time`.
+
+❯ <task-notification>
+  <task-id>bl2xrvpwa</task-id>
+  <tool-use-id>toolu_01MGt7HDAXTFkWqBg49dKr8e</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bl2xrvpwa.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the fuzz builder's tab, open its pull request, wait for checks, and merge if all pass" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The fuzz-check fixes are merged (#455, 88708430), with 61 of 61 checks passed. All three causes of last night's red nightly are now fixed or in work: the two fuzz checks are merged, and the overfull shard is with `shard-time`.
+  
+  Go's build cache is at 123 GB, past my 100 GB threshold. I'll clear it when no builder is running, since clearing it under them would cost each a full rebuild.
+  
+  Still working: `row-order` and `shard-time`.
+
+❯ When looking at the performance earlier, did you do some real profiling?
+
+  (used Bash, Read)
+
+⏺ Partly. The performance work was measured, but the numbers it acted on didn't come from a profiler.
+  
+  **What it used**
+  - **Exact counts:** how many statements s4ql prepares in the cache's SQLite, and how many times Go calls into C, per operation. A read by key prepared 6 statements and crossed into C 150 times for one row.
+  - **A stage clock:** temporary timers around each stage of the code. The cuts were chosen from this breakdown. It adds 30 to 40 ns per switch, so it overstates stages that switch often, such as reading columns.
+  - **macOS's `sample` tool**, as a cross-check.
+  
+  **What it didn't rely on**
+  The benchmark suite can write Go CPU and allocation profiles (`bench run -dry-run -profile <dir>`), and the builder took them. It then set the CPU profile aside as misleading on macOS, because samples land where a thread returns from the kernel or from C. I haven't checked that claim independently.
+  
+  **The gaps as I see them**
+  - The stage clock only sees stages someone thought to wrap. A profiler finds what nobody suspected.
+  - The allocation profile was written, but nothing in the study reports from it.
+  - No profile was taken on Linux, where Go's CPU profiler is reliable with cgo and where production would run.
+  
+  Do you want a profiling pass next, on Linux in a container on this machine when it's idle, with CPU and allocation profiles per workload?
+
+❯ Yeah, let's try that.
+
+  (used Bash ×2)
+
+⏺ A builder, `profiles`, is on it. It measures only and changes no engine code.
+  
+  **What it builds and takes**
+  - One command that runs the benchmark suite under profilers in a Linux container, with the databases on the container's own filesystem.
+  - CPU profiles per workload, split by operation and by engine, with the time inside SQLite's C attributed to C functions. Go's profiler alone can't see into C, so it tries `perf` or a cgo traceback and says what works in Docker's VM.
+  - Allocation profiles: bytes and objects per operation, and the sites.
+  - Time off the CPU: file calls, `fsync`, goroutine handovers, locks.
+  - The same operations on SQLite alone, for comparison.
+  
+  **What it checks**
+  - The earlier stage-clock breakdown against the profile, for a read by key and a one-row write.
+  - The claim that macOS CPU profiles mislead, by taking the same profile on both systems.
+  
+  **What comes back:** a research note with a ranked list of possible cuts, each with its evidence, and which ones the stage clock had not shown.
+  
+  **One compromise:** the machine isn't idle, since `row-order` and `shard-time` are running. The builder takes a first reading now, because profile shares hold up under load much better than times do, and marks every wall-time figure as taken under load. The rerun is one command, which I'll have run when the machine is idle.
+
+❯ <task-notification>
+  <task-id>bjb4ph3an</task-id>
+  <tool-use-id>toolu_01YNK7uuc2PcJrLdzeBD7LLa</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bjb4ph3an.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the first of the two remaining builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `shard-time` is built and in CI with a `premerge` run. Shards are now packed by measured seconds and no longer by count.
+  
+  | Job | Longest test before | After |
+  |---|---|---|
+  | Engine under the race detector | 1,200 s (timed out) | 533 s |
+  | Engine under the sanitizer | 1,141 s | 655 s |
+  | Driver cross-check | 1,167 s | 510 s |
+  | Core | 863 s | 354 s |
+  
+  - **A CI run** now takes 20 minutes of wall time where it took 25 to 44, at about the same runner-minutes.
+  - **A test enforces the headroom:** it fails when a shard, at the slowest runner seen, would pass half its time limit. The next feature that outgrows a shard fails that test locally, and no longer times out in CI.
+  - **The nightly's planted bugs** go to 40 engine shards packed the same way. The longest is expected at 43 minutes of a 150-minute limit. That's unproven until tonight's run.
+  - **Two things left CI**, both duplicates of what still runs elsewhere:
+    - the driver's generated test without the race detector, which still runs under the race detector and the sanitizer;
+    - a check of eleven outcomes on the tenth-size differential, which the full run keeps.
+  
+  Two margins are thin: the sanitizer's engine job has 8 seconds of room, so `row-order` will need to add a shard. I've told it.
+  
+  Still working: `row-order` and `profiles`.
+
+❯ <task-notification>
+  <task-id>bifgkpxfu</task-id>
+  <tool-use-id>toolu_016QCm5PYecCY2aPWxpP7thB</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bifgkpxfu.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the shard builder's tab, open its pull request, start premerge on it, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ The shard rebalancing is merged (#456, d5ffef51): all CI checks and `premerge` passed on its head. I updated the memory entry on CI's job count, which is now 62.
+  
+  Tonight's nightly is the first with all three of last night's causes fixed, and the first to prove the new nightly shards.
+  
+  Still working: `row-order` and `profiles`.
+
+❯ <task-notification>
+  <task-id>boxwmvol9</task-id>
+  <tool-use-id>toolu_014PQzrXdSTCKkjrfKjUNPdf</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/boxwmvol9.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Start a builder that profiles s4ql on Linux in a container and writes up where time and memory go, and wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ The profiling pass is done and in CI (#457). It found seven things the stage clock hadn't shown, and confirmed that macOS CPU profiles are unusable for shares.
+  
+  **How it works**
+  - A cgo traceback puts SQLite's C functions into Go's CPU profile, split by operation and engine. `perf` didn't work, since its stacks stop at the crossing into C.
+  - On macOS, 99% of a read by key lands on two functions. So the earlier builder was right to set that profile aside.
+  - The stage clock and the profile mostly agree. Where they differ, both are right, and the profile shows CPU where the clock shows latency.
+  
+  **What's new, by CPU share at medium scale**
+  
+  | Finding | Share | Where |
+  |---|---|---|
+  | Row lookups though the index already holds every column used | up to 59% | `last-night`, the sorted join |
+  | Each query's goroutine grows a new stack | 4–12% | short reads |
+  | SQLite re-prepares a kept statement after a parameter of 0 or 1 | 15% | one operation, 3% in another |
+  | Pages reread after a commit on another connection | up to 21% | reads between writes |
+  | SQL text rebuilt to find a kept statement | 1–10% | nearly all |
+  | A pragma for the log's size, prepared again at each commit | 2–8% | every write |
+  | A conversion that runs also where no error occurred | 4–8% | scans, aggregates |
+  
+  **Already known, now with shares**
+  - The two plan problems, `max` under a prefix and the `or` of two ranges, take 79 to 100% of their operations.
+  - Resolving names and choosing the access for each run takes 14 to 30% of most short statements.
+  - Reading and allocating a row's values takes 18 to 55% of scans.
+  
+  **Caveats**
+  - The reading was taken under load, 17.7 at its start. Shares held; times and ratios get replaced by one rerun when the machine is idle.
+  - One thing isn't explained: one write operation writes to files 28 times per run where SQLite writes twice.
+  
+  **Next:** once this merges, I'll start a builder on the small mechanical cuts in the core, which don't collide with `row-order`: the 0-or-1 re-prepare, the pragma, the SQL text, the conversion. The cuts in name resolution and the goroutine wait until `row-order` lands, since they touch the same code.
+  
+  I have one question on index use when you're ready.
+
+❯ <task-notification>
+  <task-id>bpe28va5s</task-id>
+  <tool-use-id>toolu_016G2P6jCtFgJgmgQMHkbmmU</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bpe28va5s.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the profiling pull request's checks and merge if all pass" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The profiling work is merged (#457, e88c51e8), with all checks passed. A builder, `core-cuts`, has started on four small cuts from its list.
+  
+  - **The 0-or-1 re-prepare:** it first shows that the SQLite setting which removes it changes no plan of the cache's statements, and stops on that item if one changes.
+  - **The checkpoint pragma:** replaced by the C function, with the same mode and results.
+  - **The rebuilt SQL text:** the kept statement gets found by a key. The builder must prove the key tells apart every two statements the text told apart, and bound what's kept, with a test.
+  - **The conversion without an error:** checked for no error first.
+  
+  It reports exact counts, allocations, and profile shares before and after, and no times, since the machine is loaded. The timing comparison comes from the idle rerun.
+  
+  Still working: `row-order` and `core-cuts`. I have one question on index use when you're ready.
+
+❯ <task-notification>
+  <task-id>b0cqb5d24</task-id>
+  <tool-use-id>toolu_01Wxq8NSQZEtWvnoy4unJtTF</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b0cqb5d24.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Tell the row-order builder about the coming shard change, and wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent)
+
+⏺ The stated row order is built and in CI (#458), with the full `premerge` run on it and an independent review of its proofs. It isn't merged yet.
+  
+  **What a caller sees**
+  - A `select` that can return more than one row without a total `order by` is refused: `SELECT of more than one row without ORDER BY`, or `SELECT with an ORDER BY that can tie`.
+  - `order by random()`, as the only term, asks for a random order. A `limit` may follow.
+  - `returning` is unchanged; that's the next piece.
+  
+  **How much it refuses, counted before building**
+  
+  | Source | Return rows | Refused |
+  |---|---|---|
+  | Dialect page examples | 70 | 44 |
+  | Benchmark workloads | 42 | 20 |
+  | Driver hand tests | 813 | 202 |
+  | Generated statements | 252,395 | 105,125 |
+  
+  About 86% of the generated refusals simply have no `order by`. The rest have one that can tie.
+  
+  **The commonest forms that stay refused although an order is there**
+  - Groups ordered by an aggregate, such as `group by category order by count(*) desc`. It needs `, category` added, since two counts can tie.
+  - An `order by` of a computed value in place of its columns.
+  - A join of a subquery that can give several rows per row of the other side, ordered by no key of it.
+  
+  **What newly runs:** six widenings of the totality test, each with a proof and hand tests against SQLite. The main ones are columns equal by `=` in `where` or `on`, the `on` of a left join, and groups whose key decides the rest.
+  
+  **The search against SQLite:** 800,000 statements, of which 517,908 ran, each also under seven other plans of SQLite. The only differences were which of two equal zeros stands for a group, which is the negative-zero piece. The search found and closed three holes in the totality test that the `limit` rule already had.
+  
+  **One new refusal beyond the brief:** a returned `real` from a `union all` that can be `-0.0` is refused, also for a `limit`. It goes away when the negative-zero piece is built.
+  
+  The benchmark baseline must be recaptured, since its queries now state orders.
+  
+  I have two questions when you're ready: index use, and a spec sentence for the random order.
+
+  (used Bash)
+
+⏺ The independent review confirmed one fault in the row-order branch, so it doesn't merge yet. A builder is fixing it on the branch.
+  
+  **The fault:** a `row_number()` over a `union all` body whose rows hold both `0.0` and `-0.0`, ordered by that column. s4ql accepts it as totally ordered, and its own answer changes when an index is added: the two zeros swap numbers. That's exactly what the new spec entry forbids. The first builder knew the root cause and left it to the negative-zero piece, without seeing that s4ql's own result moves.
+  
+  The model also disagrees with the engine on the nested form, so a generated check could have failed on it at night.
+  
+  **The fix builder** is to find the general form of the hole, since the first builder had already closed the same one in two other places, and then refuse it. It adds tests with and without the index, and runs a search of 100,000 window statements for results that change with an index.
+  
+  **What the review could not break:** the proofs for NULL in unique sets, `=` between columns, the `on` of a left join, rows that show the same, groups, `distinct`, `row_number()` with `partition by`, compounds, and bodies with `limit`.
+  
+  The full `premerge` run on the current head continues, for early signal on the rest of the change. It runs again on the fixed head.
+  
+  Still working: the row-order fix and `core-cuts`. My two questions stand.
+
+❯ <task-notification>
+  <task-id>bavj1im6u</task-id>
+  <tool-use-id>toolu_01DjcsiBTMyvghAaLUJpqs8W</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bavj1im6u.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Clean up the merged profiling branch and start a builder on four small performance cuts, then wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The four small cuts are built and in CI with a `premerge` run. A caller sees nothing new.
+  
+  | Cut | CPU share before → after |
+  |---|---|
+  | SQLite re-preparing after a parameter of 0 or 1 | `heaviest` 15.0% → 0% |
+  | Checkpoint through the C function, not a pragma | `hang` 7.7% → 3.6%, `move` 5.3% → 1.5% |
+  | SQL text built in one buffer, looked up by its bytes | `rehouse` 9.4% → 2.7%, `repaint` 7.5% → 3.6% |
+  | Error conversion only where there's an error | `dusk-and-dawn` 7.8% → 0.3%, `totals` 7.5% → 0% |
+  
+  - **The plan setting is safe:** no plan changed in 7.2 million `explain query plan` comparisons with and without it. Another 28 statements couldn't be explained at all.
+  - **The text cut kept the whole text as the key.** It only stops allocating it, so no two statements can share a kept one. Objects per operation fell by up to half in writes.
+  - **Both reviewers found one real fault:** the new checkpoint call left a disk failure for the next statement to report. It's fixed with a test.
+  
+  These are shares from profiles under load. Times come from the idle rerun.
+  
+  Still working: the row-order fix. My two questions stand.
+
+❯ <task-notification>
+  <task-id>bx608qkmv</task-id>
+  <tool-use-id>toolu_018Fbm4xKGyHxEwk53cbaW7s</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bx608qkmv.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the row-order tab, open its pull request, start the full premerge run, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ The full `premerge` run on the row-order branch failed, as did 7 of CI's sanitizer shards. That is what the run is for: none of it reached `main`.
+  
+  - **`premerge`:** 68 of 195 jobs failed. Most are planted-bug shards at 1,000 seeds. Five differential shards and the driver's count check failed too.
+  - **CI:** seven sanitizer shards failed on planted bugs. In the one I read, a bug is found by 20 of 100 seeds, but none by its named symptom.
+  
+  **My reading so far, unconfirmed:** the builder ran the planted bugs at default seeds and then changed test code afterwards. Many bugs had symptoms that depended on the drawn row direction, which no statement shows any more. Whether a control or a differential failure points at a real engine fault is the question that matters, and a triage sub-agent is grouping all failures by cause to answer it.
+  
+  **Plan:** the builder on the zero hole finishes first, since it's in the same worktree. Then a fresh builder takes the grouped failures. The branch merges only after a clean `premerge` on its final head.
+  
+  Also in flight: `core-cuts` in CI with its own `premerge`. My two questions stand.
+
+❯ <task-notification>
+  <task-id>bcv90gxa5</task-id>
+  <tool-use-id>toolu_016aRbbjS2FTm6FrFiyWq3hE</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bcv90gxa5.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the cuts builder's tab, open its pull request, start premerge on it, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The four cuts are merged (#459, 9ba32ed7): 64 CI checks and `premerge` passed on its head.
+  
+  Still open: the row-order branch, with its zero-hole fix in work and the triage of its `premerge` failures running. My two questions stand.
+
+  (used Bash ×2)
+
+⏺ The triage of the row-order failures is in: 85 distinct failures, most of them faults of the checks, and three that may be faults of the engine.
+  
+  **Possible engine faults**
+  - **A zero's sign:** `select distinct h * 0.0, g ... order by g, h * 0.0` gives `0.0` where SQLite gives `-0.0` under every plan tried. That's not allowed. The smallest right fix is to refuse it, which is also where the negative-zero decision points.
+  - **Rows where SQLite fails:** a query over a CTE with `abs(v)` returns rows where SQLite reports an integer overflow. s4ql probably skips an expression SQLite computes. Whether this predates the branch isn't established.
+  - **An `avg` over a join that overflows where SQLite answers:** this is probably the agreed rule for integer sums, and the check lacks it.
+  
+  **The check faults, by cause**
+  - 19 planted bugs whose wrong rows under `order by random()` aren't a listed symptom.
+  - 22 where one or two seeds show another symptom.
+  - 10 where the new order refusal speaks before the bug's own symptom.
+  - 21 found by fewer than one seed in twenty.
+  - A few model faults: a panic on a value without a kind, `order by <number>` mistaken for a missing column, and the `row_number()` case the review already found.
+  
+  **Plan:** when the zero-hole builder finishes, a fresh builder takes this. It handles the three possible engine faults first, then the checks group by group, each cause confirmed by replaying a seed before anything is changed. The brief is written.
+  
+  My two questions stand.
+
+❯ <task-notification>
+  <task-id>bec92e648</task-id>
+  <tool-use-id>toolu_0131zqeff5QbbvMT1oo2hZGT</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bec92e648.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Start a builder on the row-order branch to close the hole the review found, and wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The zero hole in the row-order branch is closed, and a fresh builder has started on the 85 failures of the full run.
+  
+  **The hole, in general form:** the rows of a `union all` were told apart by all their columns under `=`, but two equal rows can hold `0.0` and `-0.0`. Three places had been closed before. The window's own order was the fourth, and it escaped because row numbers never repeat, so everything outside trusted them.
+  
+  - **Now refused:** a `row_number()` over a CTE or subquery whose rows can tie in the window's order, where a column shows the zero.
+  - **The test** failed with the fault planted, and a new planted bug is found by 397 of 1,000 seeds.
+  - **The search:** 770,000 window statements, of which 192,782 ran, all with SQLite's rows.
+  - **Codex found one more case** in review, `cast(z as real)`, which is fixed.
+  
+  The search also saw s4ql's own result change with an index for zeros under `distinct`, `group by`, and `union`, in 3,370 statements. That's the known negative-zero piece, decided and not yet built.
+  
+  The new builder first merges `main`, which conflicts in three files, then takes the three possible engine faults, then the checks.
+  
+  My two questions stand.
+
+❯ <task-notification>
+  <task-id>b47l3642q</task-id>
+  <tool-use-id>toolu_01TNaaQuRCykWyX5Zbwa2iNB</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b47l3642q.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the finished tab and start a fresh builder on the row-order branch's failures, then wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, Agent)
+
+⏺ The row-order failures are worked through, and the branch is back in CI with a full `premerge` run. The engine didn't change in this round, only checks and documents.
+  
+  **The three possible engine faults: none is one**, and a caller sees no change.
+  - **Rows where SQLite overflows:** SQLite reads the group's first row by an index and overflows on it, while s4ql reads by the primary key. It predates the branch and is registered as a known difference of access.
+  - **The zero's sign:** SQLite gives s4ql's zero under a plan the check hadn't tried. It tries that plan now.
+  - **The `avg` overflow:** this is the agreed rule for integer sums. The check now accepts only that error.
+  
+  **The check faults**
+  - 54 planted bugs show in other ways under a stated order. They got symptoms, each shown by seed to be the bug's. One bug moved to a profile where it shows, from 7 of 1,000 seeds to 254. None was removed.
+  - The model faults are fixed: `order by <number>`, values without a kind, `row_number()` in a `union all`.
+  - The reviewers' serious findings, mostly excuses that let a wrong answer pass, are fixed.
+  
+  **Still weak:** seven planted bugs are found by their first symptom in only 22 to 37 of 1,000 seeds, under one in twenty. Two checks accept a wrong multiset under `order by random()` without checking the key's type. Both are recorded as open.
+  
+  **This round took about four hours**, of which 94 and 89 minutes were two reruns of the 75 failed bugs. That's the cost of a change that rewrites every profile.
+  
+  **While the machine is idle**
+  - I cleared Go's build cache, which had grown to 146 GB.
+  - A sub-agent is running the benchmark suite and the profiling run, to get real times for the four cuts and to replace the loaded figures.
+  - No builder starts until it finishes.
+  
+  My two questions stand.
+
+❯ <task-notification>
+  <task-id>a3dada163684c9b4d</task-id>
+  <tool-use-id>toolu_01RZvZ29YchXC1Z6pRiSdrJy</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a3dada163684c9b4d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle benchmark and profile rerun" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>111381</subagent_tokens><tool_uses>13</tool_uses><duration_ms>236419</duration_ms></usage>
+  </task-notification>
+
+⏺ The idle benchmark run is under way; its sub-agent is waiting on the suite. Nothing else has changed: the row-order branch is in CI with its full `premerge` run.
+
+❯ <task-notification>
+  <task-id>a3dada163684c9b4d</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a3dada163684c9b4d.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle benchmark and profile rerun" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>115589</subagent_tokens><tool_uses>15</tool_uses><duration_ms>391732</duration_ms></usage>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The idle run is done and committed (4d354af1). The four cuts are real but modest in wall time, and the profile on an idle machine points harder at the goroutine hand-over than the loaded one did.
+  
+  **The four cuts, against the capture after the first performance round (medium scale)**
+  
+  | Operation | µs before → now | × SQLite before → now |
+  |---|---|---|
+  | `heaviest` | 32.2 → 26.3 | 4.27 → 3.57 |
+  | `mend-post` | 63.8 → 57.9 | 2.86 → 2.61 |
+  | `rehouse` | 509.6 → 460.8 | 2.70 → 2.47 |
+  | `birth` | 318.4 → 292.7 | 4.32 → 4.01 |
+  | `repaint` | 213.0 → 197.0 | 6.12 → 5.69 |
+  
+  Nothing got measurably slower. One operation moved from 165.8 to 167.0 µs, which is within noise.
+  
+  **Still over ten times SQLite**
+  - Medium: `dusk-and-dawn` at 4,058× and `last-night` at 45.5×. These are the two plan problems.
+  - Small: those two, plus `trails-at-post` at 11.8× and `stretch` at 10.7×.
+  
+  **The shares didn't all stand.** 24 of 463 moved by more than 5 points. The hand-over between goroutines rose most: from 17.5% to 33.6% of one short read, and from 16.7% to 29.4% of a read by key. So the goroutine per query is a bigger cost than the loaded reading said, about a third of a short read. Why it rose wasn't measured.
+  
+  **Caveats**
+  - The two aggregate operations whose statements changed with ordered sums can't be compared with earlier captures.
+  - The write operations of one workload vary widely between repetitions, before and now.
+  
+  The row-order branch is still in CI with its full `premerge` run. My two questions stand.
+
+❯ <task-notification>
+  <task-id>b47wfdtt8</task-id>
+  <tool-use-id>toolu_016Z7oCGqkAiJ6jMcMpLeyhH</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b47wfdtt8.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the builder's tab, start the full premerge run on the new row-order head, and wait for CI and premerge" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×8)
+
+⏺ The second full `premerge` run on the row-order branch went from 68 failed jobs to 2, and all of CI passed. It still doesn't merge.
+  
+  **What failed:** three planted bugs in two shards, at 1,000 seeds. No control, differential sequence, simulation, or count failed. The last builder ran its 75 bugs before its final commits and not all again afterwards, which is where these slipped through.
+  
+  **A fresh builder** has the two logs and takes the three bugs by the usual rule: replay the seed, and add a symptom only where the bug is shown to cause it. It then reruns every bug of the two affected profiles at 1,000 seeds. After that `premerge` runs once more on the final head.
+  
+  My two questions stand.
+
+❯ <task-notification>
+  <task-id>bsfwdh376</task-id>
+  <tool-use-id>toolu_014qeNBBz3tJ25YCrgNwXDcq</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bsfwdh376.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Start a builder on the three planted bugs that still fail on the row-order branch, and wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The three planted bugs are fixed, and the row-order branch is in CI again with a `premerge` run. None of the three was the engine's.
+  
+  - **Each failed on one seed** with a symptom that wasn't listed, and both seeds pass without the bug. The symptoms were added narrowly.
+  - **All 17 bugs of that profile** pass at 1,000 seeds, with the control at zero failures.
+  - **Both reviewers** found that one added cause was too wide, since it accepted writes. That's fixed.
+  
+  This `premerge` run reruns the differential, simulation, driver, and count checks in full, and the planted bugs of the one profile whose checks changed. The other profiles' bugs passed in the last full run and nothing of theirs changed since.
+  
+  My two questions stand.
+
+❯ Hand me the questions
+
+  (used Bash)
+
+⏺ **Question 1 of 2: how s4ql chooses an index**
+  
+  The two operations still far behind SQLite are plan problems, not cost per statement:
+  - `max(night)` for one microphone reads every row under the key's prefix, where the index's last entry is the answer (45× SQLite).
+  - An `or` of two ranges of a key reads the whole table, where two range scans would do (4,058×).
+  - A third, from the profiles: where an index holds every column a statement uses, s4ql still looks up each row (up to 59% of one operation).
+  
+  Fixing them means adding rules to how s4ql picks its access. Before a builder does that, there's a choice of principle, which the spec doesn't cover.
+  
+  **Option A, fixed rules:** the access follows from the statement and the schema alone, by written rules, never from the data. The same statement always takes the same path, a caller or an agent can tell from the schema whether a query uses an index, and every rule can be tested against SQLite. Its weakness is that it can't adapt: with two usable indexes it picks by rule, not by which is more selective on today's data.
+  
+  **Option B, cost-based:** s4ql keeps statistics and estimates, as SQLite and PostgreSQL do. It adapts to the data, but the same statement can change its path as data grows, and performance becomes harder to predict and to test.
+  
+  Since row order no longer depends on the plan, the choice only affects speed, and which error comes first where two rows fail differently.
+  
+  Today s4ql works as in A, by rules that grew case by case. I recommend A as a stated principle, with the three rules above as the next ones, and a way for a caller to see which access a statement takes.
+  
+  Do you agree with fixed rules from the statement and the schema alone, never from the data?
+
+❯ Is my understanding correct that B wouldn't affect tests, only benchmarks?
+
+⏺ Mostly, but not entirely. For the rows a statement returns, yes: once the row-order branch lands, they don't depend on the plan. Three things besides speed still do.
+  
+  - **Which error comes first.** `select a from t where 6 / (k - 1) <> 0 order by a desc limit 2` returns two rows with an index on `a`, because it stops before reaching the failing row, and gives `division by zero` without it. Under B, that statement could flip between rows and an error as the data grows.
+  - **Resource limits.** A statement that has to sort can fail with `statement spool size limit exceeded`, while the same statement reading in index order doesn't sort at all. So whether it fails depends on the plan.
+  - **Which zero stands for a group**, until the negative-zero piece is built.
+  
+  The first two would make the spec's sentence "the same statement on the same data gives the same result" false under B, unless statistics were an exact function of the data. In practice they're samples that go stale.
+  
+  There's also a test cost. The generated checks model the engine's access in places, to know which errors and limits to expect. Under B the models would need the statistics too.
+  
+  So under B, tests of returned rows are unaffected, and tests of errors and limits are affected.
+  
+  Do you agree with fixed rules from the statement and the schema alone, never from the data?
+
+❯ WDOED?
+
+  (used Agent)
+
+⏺ A research sub-agent is on it. It covers:
+  
+  - **Cost-based engines and how they keep plans stable:** SQLite and its Query Planner Stability Guarantee, PostgreSQL, MySQL, SQL Server, Oracle and its move away from rule-based planning, CockroachDB, TiDB, Spanner, DuckDB.
+  - **Engines that choose by rule, or make the caller choose, or refuse:** DynamoDB, Cassandra's `ALLOW FILTERING`, Firestore's required indexes, FoundationDB's Record Layer, MongoDB.
+  - **Known incidents** of plans flipping after statistics changed, and the opposite pain of rule-based planning.
+  - **Whether any engine lets an error or a limit depend on the plan** and says so.
+  - **How a caller sees the choice**, including engines that refuse a full scan.
+  
+  The findings go to `docs/research/`. I'll bring the question back with them.
+
+❯ <task-notification>
+  <task-id>b11op1wy9</task-id>
+  <tool-use-id>toolu_011rzRD5WrU7BvrT22Xjt1BA</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b11op1wy9.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the builder's tab, start premerge on the new row-order head, and wait for CI and premerge" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent)
+
+⏺ The stated row order is merged (#458, ab399bd3): 63 CI checks and `premerge` passed on its final head.
+  
+  **What a caller sees from now on**
+  - A `select` that can return more than one row needs an `order by` that leaves no two rows tied, and is refused without one.
+  - `order by random()`, as the only term, asks for a random order.
+  - Until the negative-zero piece is built, two narrow forms are also refused: a returned `real` of a `union all` that can be `-0.0`, and a `row_number()` over a body whose rows can tie on such a zero.
+  
+  **What it took:** four builder rounds on one branch and three `premerge` runs, failing 68 jobs, then 2, then none. An independent review found one real hole, where a result changed with an index. All of it was caught before `main`.
+  
+  **Now running, with the machine idle**
+  - The benchmark baseline is being recaptured, since the workloads' queries changed.
+  - The research on how other engines choose an index.
+  
+  No builder starts until the recapture is done. Next are the negative-zero piece, then `returning` in the statement's order.
+  
+  Question 1 waits for the research, and question 2 for your word.
+
+  (used Bash)
+
+⏺ **Question 1 of 2, with the research** (committed as `docs/research/access-choice-2026-12-29.md`)
+  
+  **What other engines do**
+  - **Cost-based engines all let data change a plan**, and each has grown a remedy against it.
+    - SQL Server forces plans, automatically by default in Azure SQL.
+    - Oracle and TiDB keep plan baselines.
+    - Spanner pins the optimizer version and the statistics.
+    - MySQL and CockroachDB use index hints.
+  - **SQLite is the mildest case.** Its plan changes with the data only through `analyze` or `pragma optimize`. Without them, it chooses from the statement and the schema alone.
+  - **By fixed rule:** Oracle up to 9i, early CockroachDB, and FoundationDB's Record Layer. CockroachDB left rules because rules added one by one began to conflict. The Record Layer's newer planner still uses a fixed, ordered list of tie-breaks.
+  - **Refuse a query that would scan:** Cassandra, ScyllaDB, Firestore.
+  - **The caller names the index:** DynamoDB, Datomic.
+  - **rqlite blocks `pragma optimize`**, because statistics that differ per node could make data diverge.
+  
+  **Two findings that bear on the decision**
+  - **Plan-dependent errors exist everywhere.** SQL-92 allows them, PostgreSQL and SQL Server document them, and SQLite 3.55.0 has them: the sub-agent ran a query like ours, which failed with `integer overflow` until an index existed. No engine promises otherwise. So fixed rules don't remove them. Under A, only a schema change can turn an error into rows. Under B, a change in the data can too.
+  - **The known risk of A** is CockroachDB's: rules that grow case by case start to conflict. The answer the Record Layer shows is one ordered list of rules, written in one place, which is what I'd ask a builder for.
+  
+  Not verified: early MySQL, and user complaints about the engines that refuse.
+  
+  My recommendation stands: A, as one ordered, written list of rules, with a way for the caller to see the access. Refusing unindexed scans, as Cassandra does, would be a separate and later question.
+  
+  Do you agree with fixed rules from the statement and the schema alone, never from the data?
+
+  (used Bash ×2)
+
+⏺ The new benchmark baseline is captured on an idle machine and committed (42081c89), and two builders have started.
+  
+  **Baseline after the stated row order, ratio to SQLite**
+  
+  | Workload | Small | Medium |
+  |---|---|---|
+  | cloakroom | 2.0 | 2.5 |
+  | trails | 4.8 | 4.2 |
+  | ladders | 3.5 | 2.9 |
+  | rabbits | 4.3 | 3.1 |
+  | ranges | 7.4 | 54.4 |
+  | aggregates | 5.4 | 4.6 |
+  
+  Four operations are over ten times SQLite: the two plan problems, and at small scale the sorted join and one range read, at 12.6× and 11.2×.
+  
+  **One regression to chase:** point reads take 5 to 10% longer than before the row-order merge. The likely cause is the totality test running at every run of a statement; that isn't confirmed.
+  
+  **Builders now running**
+  - **`no-negative-zero`:** a write of `-0.0` into a `real` column fails, and a statement fails where computed zeros meet in a group and the choice would show. It removes the temporary refusals and the zero excuses. Its acceptance test: s4ql's result must be identical with and without every index.
+  - **`kept-access`:** finds what a kept statement still recomputes at each run and keeps it with the statement. That's name resolution and access choice, at 14 to 30% of short statements, plus whatever the row-order rule added. A caller sees nothing new.
+  
+  Both run every planted bug of their changed profiles at 1,000 seeds on their final tree, which is the lesson from today's 68 failed jobs.
+  
+  Question 1, on index choice, is with you.
+
+❯ <task-notification>
+  <task-id>bz49p0tss</task-id>
+  <tool-use-id>toolu_01HGjHqSpbWnr8WXca9Kioer</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bz49p0tss.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Commit the new benchmark baseline, start two builders (no negative zero in real columns; what a kept statement recomputes), and wait for the first" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `kept-access` is built and in CI with a `premerge` run. A run of a kept statement no longer resolves names, tests its order, or chooses its access. A caller sees nothing new.
+  
+  **CPU share of building the statement, and objects per run, before → after**
+  
+  | Operation | Build | Objects | Bytes |
+  |---|---|---|---|
+  | Read by key (`find`) | 22.8% → 10.3% | 165 → 88 | 22.7k → 10.2k |
+  | `post` | 30.2% → 10.1% | 163 → 85 | 22.5k → 9.8k |
+  | `player` | 24.1% → 9.3% | 177 → 86 | 23.0k → 9.8k |
+  | One-row write (`move`) | 10.4% → 6.1% | 311 → 254 | 26.4k → 21.8k |
+  
+  - **The row-order cost on point reads is gone**, by the profile. The totality test took 5 to 9% of those reads, which confirms the suspected cause.
+  - **Staleness needs no signal.** Each run looks up its tables in its own transaction and takes the kept state only if the definitions are the same. That covers DDL, another instance's DDL, and a rollback.
+  - **Bounded** at 4 MiB in all and 128 KiB per text.
+  - **Both reviewers found one serious fault:** a table recreated with a default of `-0.0` in place of `0.0` could keep the old default. It's fixed, test first.
+  - **Four new planted bugs** for stale kept state are found by 59 to 291 of 1,000 seeds.
+  
+  **Still recomputed at each run:** subqueries, CTEs, compounds, `distinct`, windows, and `insert ... select`. Times come from the next idle run.
+  
+  `no-negative-zero` is still working. Question 1 is with you.
+
+❯ <task-notification>
+  <task-id>bto7t4zem</task-id>
+  <tool-use-id>toolu_01Gk6Ybb84cC4QgvMJLNZvtx</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bto7t4zem.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the builder's tab, open the kept-access pull request, start premerge, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `kept-access` is merged (#460, 15af8e00): 63 CI checks and the `premerge` run passed on its head.
+  
+  Tonight's nightly will run on a `main` that holds everything from today, each piece through `premerge`: the fuzz-check fixes, shards packed by time, the stated row order, and the two rounds of cuts. It's the first real test of the new nightly shards.
+  
+  I've told `no-negative-zero` that `main` moved, with one point to mind: nothing that depends on a parameter's value, such as a `-0.0`, may be kept with a statement's text. It tests that by running one text twice.
+  
+  Still working: `no-negative-zero`. Question 1 is with you.
+
+❯ <task-notification>
+  <task-id>bxjekkl1c</task-id>
+  <tool-use-id>toolu_01KERYgSL7oQV25SoxajAjyT</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bxjekkl1c.output</output-file>
+  <status>failed</status>
+  <summary>Background command "Wait for the negative-zero builder" failed with exit code 1</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ The nightly passed in every job, the first green one since 21 December. I closed issue #385.
+  
+  - **The run:** 60 jobs passed and 1 was skipped by design, on the `main` with all of yesterday's merges.
+  - **The new shards held:** the longest planted-bug shard took 69 minutes of its 150-minute limit. The night before, one ran into that limit.
+  
+  **`no-negative-zero` is still working, and too slowly.** Its code and its other checks are done. Its last step, every planted bug of its changed profiles at 1,000 seeds, has run for nearly four hours on this machine, because the change touches almost every profile. That instruction was mine, from yesterday's 68 failed jobs, and for a change this wide it repeats what `premerge` does in CI in about an hour.
+  
+  **What I'll change for the next wide change:** the builder runs its own new bugs and a CI-size pass locally, pushes, and waits in its tab. I start `premerge`, and any failures go back to the same builder with its context intact. The heavy run then happens once, in CI.
+  
+  Question 1, on index choice, is with you.
+
+❯ Give me the question again.
+
+⏺ **Question 1 of 2: how s4ql chooses an index**
+  
+  **Why now:** the two operations still far behind SQLite are plan problems. `max(night)` for one microphone reads every row under the key's prefix (45× SQLite), and an `or` of two key ranges reads the whole table (4,058×). Fixing them means adding rules for how s4ql picks its access, and the spec doesn't say what kind of rules those are.
+  
+  **Option A, fixed rules:** the access follows from the statement and the schema alone, by one ordered, written list of rules, never from the data. The same statement always takes the same path, and a caller can tell from the schema whether a query uses an index. Its weakness: with two usable indexes it picks by rule, not by which is more selective on today's data.
+  
+  **Option B, cost-based:** s4ql keeps statistics and estimates. It adapts to the data, but the same statement can change its path as the data grows.
+  
+  **What depends on the choice besides speed:** which error comes first, and whether a statement hits a resource limit. Under B, a change in the data could turn rows into an error or back, which would break the spec's "the same statement on the same data gives the same result". Under A, only a schema change can.
+  
+  **What other engines do**
+  - Every cost-based engine has grown a remedy against plans that flip: plan forcing in SQL Server, baselines in Oracle and TiDB, pinned statistics in Spanner, hints in MySQL and CockroachDB.
+  - SQLite without `analyze` already chooses from the statement and the schema alone.
+  - The known risk of A is CockroachDB's: rules added one by one began to conflict. FoundationDB's Record Layer answers that with one fixed, ordered list of tie-breaks.
+  
+  Today s4ql works as in A, by rules that grew case by case. I recommend A as a stated principle: one ordered list, written in one place, with a way for a caller to see which access a statement takes.
+  
+  Do you agree with fixed rules from the statement and the schema alone, never from the data?
+
+❯ Yeah, let's try that for now. We can revisit cost-based later if needed.
+
+  (used Bash ×2)
+
+⏺ Recorded as a trial in `docs/todo/access.md` (8591bbcb), with your words, and not in the spec while it's a trial. I'll start a builder on the ordered list of rules and the three new ones.
+  
+  **Question 2 of 2: a spec sentence for the random order**
+  
+  The spec entry on row order says a `select` that can return more than one row "needs an `order by` that leaves no two rows tied, and is refused without one". Since yesterday's merge, `order by random()` as the only term runs and gives the rows in a random order. That's the explicit randomness you asked for, but read literally the entry forbids it. An earlier entry says "Time and randomness enter only where the statement asks for them", which allows it in spirit without naming the form.
+  
+  Proposed, under **A statement states the order of the rows it returns**, after the sentence that ends "and is refused without one.":
+  
+  > `order by random()`, as the only term, asks for a random order instead.
+  
+  Agree to that wording?
+
+❯ yes
+
+  (used Read, Edit, Bash ×2)
+
+⏺ The spec sentence is written verbatim and committed (18dfc6f6). Both questions are answered, and a builder, `access-rules`, has started on the first.
+  
+  **What it builds**
+  - **One ordered list of access rules**, written in one place in the code and in the roadmap. It first writes down the rules as they are today, and makes one rule wherever two places decide the same thing differently or a choice depends on a value.
+  - **Proof that nothing moved:** the access of every statement in the hand tests, the benchmark suite, and 200,000 generated statements is recorded before and after, with each difference explained.
+  - **Three new rules**, each with a proof and tests against SQLite:
+    - `max` and `min` under a pinned prefix read one index entry;
+    - an `or` of ranges reads the ranges, merged so that no row comes twice;
+    - an index that holds every column a statement uses answers without looking up the row.
+  - **The caller sees the access** as an attribute on the statement's span. An `explain` statement stays an open item.
+  
+  It works under the new process: it runs its own checks, pushes, and waits in its tab while I run the full `premerge` in CI.
+  
+  Still working: `no-negative-zero`, in its last local run.
+
+❯ Can we build stuff in parallel again? We have a lot of usage left before Friday. Also on codex.
+
+  (used Bash ×7, Agent)
+
+⏺ Six builders are running now, all on Claude. The codex builders didn't start, and that needs one action from you.
+  
+  **Running in parallel**
+  
+  | Builder | Work |
+  |---|---|
+  | `no-negative-zero` | In its last local run |
+  | `access-rules` | The ordered list of access rules, and the three new ones |
+  | `returning-order` | `returning` rows in the order the statement names them, and an order for `insert ... select` where it shows |
+  | `query-pull` | A query without a goroutine of its own, which is about a third of a short read's CPU |
+  | `write-cuts` | A small write's side work: touched keys through temporary tables, a check on self-built messages, pages reread after a commit |
+  | `snapshot-holder` | Snapshots, steps 3 and 4: the holder writes and names them, and the check of a real log |
+  
+  - **The new process applies to all of them:** each runs its own checks, pushes, and waits in its tab while CI does the full run.
+  - **`query-pull` may stop after its first step.** If moving row production into the caller's goroutine means rewriting every operator, it comes back with a design note and a question.
+  - **Landing will be the bottleneck.** Each engine change needs a `premerge` run on the tree that will land, so branches that finish together land one after another, or together on one integration branch.
+  
+  **Codex:** I started `query-pull` and `write-cuts` as codex builders on Astra 6.3. Both stopped at codex's startup prompt, "Hooks need review: 1 hook is new or changed", and my permission mode refused to let me choose "Trust all and continue" for them. I closed those tabs and restarted both as Claude builders. Codex stays at 0% of its week, used only for reviews, until that prompt is accepted once in a codex session.
+  
+  **Usage:** Claude is at 42% of the week with two days and nine hours left, and Fable at 21%.
+
+❯ <task-notification>
+  <task-id>bik33jv04</task-id>
+  <tool-use-id>toolu_01QUDB7tVp7XKQZSLC3tEYMC</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bik33jv04.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the first of the four new builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `query-pull` came back with a design question after its first step, as its brief allowed. I've answered it, and it's building.
+  
+  **What it found**
+  - The goroutine exists for one reason: the engine pushes rows and `database/sql` pulls them. Cancellation and `Close` don't need it.
+  - Removing it for every query means rewriting all 26 operators of the engine.
+  
+  **What I chose:** its partial design, as the first step towards a cursor for every operator. Three kinds of operator get a cursor now:
+  - scans;
+  - the five that pass rows on, such as filter, projection, and `limit`;
+  - those that read all their input before the first row, such as sorts and an aggregate without `group by`.
+  
+  One function decides by the operators alone which queries qualify. That covers every statement of the benchmark suite except three with `group by`, and about 66% of the driver's generated queries.
+  
+  Left on the goroutine for now: `group by`, joins, windows, `distinct`, and compounds that give rows as they read.
+  
+  **My conditions**
+  - The work on a row is one function that both forms call.
+  - The cursor path gets planted bugs of its own.
+  - The generated checks run both paths.
+  - What stays on the goroutine is recorded as open, with `group by` first.
+  
+  I chose against the full rewrite now because three other builders are changing the engine's operators at the same time.
+  
+  Five other builders are still working.
+
+❯ codex fixed
+
+  (used Bash ×5, Agent ×2)
+
+⏺ What's left is to choose "Trust all and continue" in the `seed-replays` and `front-end-gaps` tabs, so that the two codex builders start.
+
+  (used Bash)
+
+⏺ The milestone needs no new feature in s4ql: every statement of glue and goqite either runs today or runs after a change on their side. The note is committed (7affbe7e).
+  
+  **The count:** 45 distinct statements, of which 32 run as written and 13 are refused. None gives a different answer than SQLite 3.55.0.
+  - goqite: 15 statements, 11 run.
+  - glue, with its migration and session libraries: 30 statements, 21 run.
+  
+  **The 13 refusals, by cause.** Each has a changed text that ran the same on s4ql and SQLite.
+  
+  | Cause | Statements |
+  |---|---|
+  | Table not `strict, without rowid` | 6 |
+  | `select` without `order by` | 3 |
+  | The migration library's table has no primary key | 1 |
+  | goqite's Receive needs `, id` in its `order by` | 1 |
+  | goqite's trigger | 1 |
+  | The session library's `replace into`, with `julianday($3)` behind it | 1 |
+  
+  With those changes, apart from the session store, copies of both projects passed their own SQLite tests on s4ql.
+  
+  **Three things where their design meets ours**
+  - **goqite's Receive:** with `, id` added, messages sent in the same millisecond come in random order, since the id is random.
+  - **goqite's trigger** sets `updated`. Without triggers, Receive and Extend would set it themselves.
+  - **glue's sessions:** the library uses `replace into`, which we rejected, so glue would need its own session store with an upsert. glue also hard-codes the `sqlite3` driver and would have to accept a `*sql.DB`.
+  
+  Three s4ql features would let the last two run unchanged: triggers (deferred), `replace into` (rejected), and time values other than `'now'` (open). None has agreed requirements. I haven't touched either project.
+  
+  **The two codex tabs, `seed-replays` and `front-end-gaps`, are still stopped at the hooks prompt.** They show the same prompt as before your fix, and I can't answer it. They start as soon as "Trust all and continue" is chosen in each tab. Say the word and I'll move them to Claude builders instead.
+  
+  Six Claude builders are working.
+
+❯ The fabrik plugin sent a message:
+  Resource warning (informational, no reply needed):
+  - Swap in use is 10989 MB. Swap lives on the main disk, so it grows into the main disk's free space.
+  These are machine-wide readings, and many agent sessions usually run on this machine at once, so other sessions or processes may be the cause, not necessarily this session.
+  
+  This is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.
+
+  (used Bash ×2)
+
+⏺ The load is from my six builders, and I've throttled them. Memory isn't short.
+  
+  - **Load:** 67 on 12 cores. Each builder was running one or two engine test processes, each using every core.
+  - **Memory:** 33% of the 32 GB is free, and all processes together hold 12 GB. The largest single process is a test at 2.8 GB. The 11 GB of swap looks left over from earlier peaks, not from current pressure. `fseventsd` is at 8 MB.
+  
+  **What I did:** told all six builders to run one test process at a time on three cores. That should bring the load to around 20 and make their runs predictable again. Nothing was stopped.
+  
+  This is the pattern from 23 December, when five builders at once slowed every run. So I'm not adding builders beyond these six. The two codex tabs stay parked at their startup prompt until some of the six have landed.
+
+❯ <task-notification>
+  <task-id>bdmpc41f8</task-id>
+  <tool-use-id>toolu_017rmpTD9k87HsGWPDx3up8U</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bdmpc41f8.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Answer the query-pull builder's design question in its tab and wait again for the four builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ The load is down to about 25 from 67 since the throttle, and the first of the six builders is ready: `snapshot-holder` is in CI with a `premerge` run.
+  
+  **What it built, snapshot steps 3 and 4**
+  - **The holder writes and names snapshots.** With `Options.SnapshotCommits` set, the instance holding the lease writes a snapshot when one is due, in a task of its own, and names it in the manifest with a lease renewal. Nothing happens by default.
+  - **The check of a real log** (`make snapshot-check`) compares a snapshot with the replay of its commits. On test logs it passes the clean one and names the difference for 14 planted content bugs. It hasn't run on a real log yet, and that has to happen before step 5.
+  - **Three planted bugs** of writing and naming are found by 189 to 1,000 of 1,000 seeds, with controls at zero.
+  - **One measurement:** 5,000 one-row commits beside an open snapshot leave 10,699 write-ahead log frames (42 MiB), against 1,048 without. That's about two frames per commit while the snapshot's read transaction holds the log open.
+  
+  **Gaps it reported**
+  - The engine's full test run didn't complete on the loaded machine, so CI is its first complete run.
+  - The 1,000-seed runs came before its last merge and review fixes.
+  - Codex flagged one behaviour, left as it is: a snapshot whose context ended can still be named, since it's whole.
+  
+  The builder waits in its tab for the `premerge` result. Five builders are still working.
+
+❯ <task-notification>
+  <task-id>b8kg4v7n6</task-id>
+  <tool-use-id>toolu_01BA8Kbkw1kXbcizDXYmqUnV</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b8kg4v7n6.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the snapshot pull request, start premerge on it, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The snapshot branch failed 5 checks, and the failures went straight back to its builder, which was waiting in its tab with its context intact.
+  
+  - **CI:** four jobs failed, three in the core's tests and one engine shard.
+  - **`premerge`:** one job failed, the recount of the simulation's counts. The other 44 passed.
+  
+  This is the new process working as intended: the complete run happened once, in CI, and the builder that knows the change takes the failures. It says which were its own and which were there before, fixes them, and waits again.
+  
+  Five other builders are still working.
+
+❯ <task-notification>
+  <task-id>bvyyz1u6z</task-id>
+  <tool-use-id>toolu_01ErHVyx6xjmUaXEqszGT77t</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bvyyz1u6z.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Send the failed jobs back to the snapshot builder in its tab and wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The snapshot builder fixed all five failures in twenty minutes, and the branch is back in CI and `premerge`. All five were its own, and none was a fault in s4ql's code.
+  
+  - **Three core tests raced.** The lease task looks for a due snapshot only after it says the instance serves, so a test's wait could return before the task existed. The builder reproduced CI's failures with a planted delay and fixed the tests to wait on the task itself. They pass with the delay in place, 20 rounds under the race detector.
+  - **Two were counts of the `snapshots` profile.** Writing a snapshot yields before each table, which gives the same statements another schedule. It showed that a recount without that one line leaves every file as on `main`, then recounted that profile alone.
+  
+  Worth knowing: in that profile, two rare kinds are now reached too seldom to keep a floor. Other profiles still reach them.
+  
+  Five other builders are still working.
+
+❯ <task-notification>
+  <task-id>bj3pwbi3g</task-id>
+  <tool-use-id>toolu_019TfGjMxpwRniMjpTstPWzN</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bj3pwbi3g.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the first of the five builders still working" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `write-cuts` is ready for `premerge`. I'm holding it until the snapshot branch lands, so that it runs once on the tree that will land, not twice.
+  
+  **What it explained**
+  - **The 28 file writes of `repaint`:** the update rewrote 9 pages of an index whose column hadn't changed, because it named the unchanged column. SQLite writes 1.1 pages there.
+  - **The reread pages are confirmed.** A read by key misses 4.3 pages per run on a second connection and 1.0 on one connection.
+  
+  **What it cut**
+  - **Touched rows stay in memory** as commit-object bytes up to 256 KiB, and go to temporary tables only past that.
+  - **Updates leave out unchanged columns** of indexes and foreign keys. `repaint` goes from 11.1 pages to 2.1.
+  - **Writers skip the unknown-field check** on messages they just built. Readers still check, and the reader tests fail if any of four reading checks is removed.
+  
+  | Operation | Statements prepared | Calls into C | Commit object, CPU |
+  |---|---|---|---|
+  | `move` | 11 → 5 | 2,867 → 2,161 | 14% → 7% |
+  | `repaint` | 34 → 21 | 10,369 → 7,631 | 14% → 8% |
+  | `rehouse` | 16 → 3 | 30,265 → 21,355 | 25% → 4% |
+  
+  **Proof that nothing changed:** 34,505 commit objects from the savepoint and differential tests hash the same before and after. Five new planted bugs are found by 104 to 405 of 1,000 seeds.
+  
+  **It stopped on rereading pages,** as the brief allowed: reading on the writing connection would block writes. That's noted as open.
+  
+  **One thing a caller could see:** a row that is too long for an index and also duplicates a unique value can now give the duplicate error where it gave the size error. That's closer to SQLite, which has no such size limit, so I'm keeping it.
+  
+  Four builders are still working, and the snapshot branch is in CI.
+
+❯ <task-notification>
+  <task-id>b00p3bo2o</task-id>
+  <tool-use-id>toolu_01BGBuc1HgxhoTPfqJxP4Scu</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b00p3bo2o.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Start premerge on the snapshot branch's new head and wait for CI and premerge" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ Snapshot steps 3 and 4 are merged (#461, 50eed484): 63 CI checks and `premerge` passed on the fixed head.
+  
+  **What a caller sees:** one new option, `Options.SnapshotCommits`. With it set, the lease holder writes and names snapshots. Nothing changes by default, and nothing opens from a snapshot yet.
+  
+  **Open before step 5:** the check has to run on a real log, and four measurements need an idle machine, among them commits beside a 1 GB snapshot.
+  
+  **How the round went under the new process:** the builder reported ready, CI found five failures, the same builder fixed them in twenty minutes with its context intact, and the second run was clean. No full run happened on this machine.
+  
+  `write-cuts` is merging the new `main` now, then goes to CI and `premerge`. Four builders are still working.
+
+❯ <task-notification>
+  <task-id>b0vrfj7ao</task-id>
+  <tool-use-id>toolu_01EFZBLyssBUtQLfRmhD5CZB</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b0vrfj7ao.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the first of the four builders still working" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `query-pull` is ready for `premerge`. Queries made of scans, pass-through operators, and sorts now run in the caller's goroutine, with no goroutine or channel of their own.
+  
+  **CPU share of the hand-over and of stack growth, before → after**
+  
+  | Operation | Hand-over | Stack growth | Objects |
+  |---|---|---|---|
+  | `find` | 20.2% → 0 | 6.6% → 0 | 87.8 → 71.8 |
+  | `player` | 23.8% → 0 | 11.9% → 0 | 85.5 → 69.0 |
+  | `post` | 15.7% → 0 | 9.7% → 0 | 85.3 → 69.2 |
+  | `around` | 13.1% → 0 | 4.7% → 0 | 187.6 → 159.4 |
+  
+  These are shares under load. Times come from the idle run.
+  
+  - **Coverage:** 58% of generated queries take the cursor, 23% take the loop although they qualify, so both paths are compared, and 19% don't qualify. No profile takes only one form.
+  - **Unchanged for the caller:** one test compares cursor and loop call by call for errors, panics, cancellation, `Close`, and open reads and spools. It passes 50 rounds under the race detector.
+  - **Six planted bugs** of the cursor path are all found.
+  - **Codex found three real faults** in review, all fixed test first. One of them: `Conn.Close` succeeded after the read's end had failed.
+  - **Still on a goroutine:** `group by`, `distinct`, joins, bodies, `union all`, and windows, recorded as open in that order.
+  
+  **Landing:** `write-cuts` and `query-pull` both touch the core, so I'll land them together on one tree with one CI and one `premerge` run, once `write-cuts` has merged the new `main`. Both builders stay in their tabs for failures.
+  
+  Three builders are still on their first round.
+
+❯ I've accepted the codex prompts
+
+  (used Bash)

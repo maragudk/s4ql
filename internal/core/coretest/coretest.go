@@ -29,6 +29,11 @@ func SpoolMemoryOf(o core.Options, draw uint64) core.Options {
 	return o
 }
 
+// SnapshotPart is o with n as the size in bytes at which a part of a snapshot ends.
+func SnapshotPart(o core.Options, n int) core.Options {
+	return core.WithSnapshotPart(o, n, testonly.Key{})
+}
+
 // PlantHandover sets a named handover fault and reports whether it recognized the name.
 func PlantHandover(o *core.Options, name string) bool {
 	return core.PlantHandover(o, name, testonly.Key{})
