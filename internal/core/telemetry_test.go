@@ -604,6 +604,8 @@ func TestSpans(t *testing.T) {
 			// An instance that looks at the head and finds that none is due has a span for it, and no event.
 			d = w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, o)
 			is.NotError(t, d.Wait(t.Context()))
+			// The lease task looks for a snapshot that is due after it has said that the instance serves.
+			synctest.Wait()
 			is.NotError(t, d.WaitSnapshot(t.Context()))
 			looked := last(t, spansNamed(spans, core.SpanSnapshot, core.AttrOutcome, "not_due"))
 			is.Equal(t, "store.get", children(spans, looked))

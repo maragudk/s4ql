@@ -257,18 +257,22 @@ func TestOptions_SnapshotCommits(t *testing.T) {
 			transact(t, d, create("t1", 1, "k"))
 			for i := range 4 {
 				transact(t, d, upsert("t1", i))
+				is.NotError(t, d.WaitSnapshot(t.Context()))
 			}
-			is.NotError(t, d.WaitSnapshot(t.Context()))
 			is.NotError(t, d.Close(t.Context()))
 			first := w.manifest(t).Snapshot
-			is.True(t, first != format.Name{})
+			named, _ := w.named(t)
+			is.Equal(t, uint64(4), named.Commits)
 
 			b := w.serve(t, "b", core.Options{SnapshotCommits: 4})
+			// The lease task looks for a snapshot that is due after it has said that the instance serves.
+			synctest.Wait()
 			is.NotError(t, b.WaitSnapshot(t.Context()))
 			is.Equal(t, first, w.manifest(t).Snapshot)
 			is.NotError(t, b.Close(t.Context()))
 
 			c := w.serve(t, "b", core.Options{SnapshotCommits: 1})
+			synctest.Wait()
 			is.NotError(t, c.WaitSnapshot(t.Context()))
 			s, _ := w.named(t)
 			is.Equal(t, uint64(5), s.Commits)
@@ -536,6 +540,8 @@ func TestDB_snapshots_failures(t *testing.T) {
 			sent := s.count("create", "/snapshots/")
 			d = w.openOn(t, "a", s, core.Options{SnapshotCommits: 10})
 			is.NotError(t, d.Wait(t.Context()))
+			// The lease task looks for a snapshot that is due after it has said that the instance serves.
+			synctest.Wait()
 			is.NotError(t, d.WaitSnapshot(t.Context()))
 			is.True(t, s.count("create", "/snapshots/") > sent, "no snapshot is tried after the reopen")
 		})
