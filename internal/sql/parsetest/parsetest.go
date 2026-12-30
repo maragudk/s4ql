@@ -344,9 +344,12 @@ func Test(t testing.TB, p Parser, sqls []string) Report {
 	return r
 }
 
-// CompareAction checks the codes and message of an error raised during preparation
+// CompareAction checks the codes, message, and offset of an error raised during preparation
 // against SQLite's first verdict. The grammar's verdict may still be [oracle.NotSaid].
-func CompareAction(v oracle.Verdict, code, extended int, message string) error {
+func CompareAction(v oracle.Verdict, code, extended int, message string, offset int) error {
+	if offset != v.Offset {
+		return fmt.Errorf("SQLite gave %q at offset %d, got %q at %d", v.Message, v.Offset, message, offset)
+	}
 	if code != int(v.Code.Primary()) || extended != int(v.Code) || message != v.Message {
 		return fmt.Errorf("SQLite gave %d/%d %q, got %d/%d %q", v.Code.Primary(), v.Code, v.Message, code, extended, message)
 	}

@@ -14,7 +14,7 @@ Package `parser`:
 
 - `Parse(src)` reads the first statement of a text as `sqlite3_prepare_v2` does: up to the first NUL byte, skipping empty statements. It returns the statement and the tail, which is the offset after the statement's semicolon or the end of the text. A text with no statement gives a nil statement, no error, and the tail at the end.
 - `ParseAt(src, at, end)` reads the first statement of `src[:end]` from the offset `at`, as `Parse` of `src[at:end]` reads it, with the offsets in the whole text.
-- `ParseForCheck(src, at, end)` gives the tree and tail of `ParseAt`, a separate declaration message (empty if none wins), and the parse error. A complete tree lets the pass defer a duplicate column to the engine when the statement is supported.
+- `ParseForCheck(src, at, end)` gives the tree and tail of `ParseAt`, a separate declaration error (nil if none wins), and the parse error. A complete tree lets the pass defer a duplicate column to the engine when the statement is supported.
 - `ParseAll(src)` reads each statement from where the last one ended, until the end of the text or the first error.
 - `Tokens(src, stmt)` gives the tokens that the parser read for a statement, from the tokenizer. The ownership check compares the tree with them.
 - `Error` holds SQLite's `Message` and `Offset`, with -1 where SQLite gives no offset. `Limit` is true for a limit of this parser, whose message starts with `s4ql: `.

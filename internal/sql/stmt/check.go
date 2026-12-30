@@ -64,13 +64,13 @@ func statementAt(src string, at int, single bool) (Statement, int, error) {
 	// A supported declaration checks its columns against the actual schema,
 	// including IF NOT EXISTS. On a refusal or a broken tree, the first error
 	// on the empty database wins.
-	if action != "" {
+	if action != nil {
 		if tree != nil && (!single || firstToken(src, tail) == len(src)) {
 			if s, ns := recognize(src, tree); ns == nil {
 				return s, tail, nil
 			}
 		}
-		return nil, 0, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: action, Offset: -1}
+		return nil, 0, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: action.Message, Offset: action.Offset}
 	}
 	if err != nil {
 		// The parser gives only errors of its own type.

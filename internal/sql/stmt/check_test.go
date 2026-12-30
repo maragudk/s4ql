@@ -125,7 +125,7 @@ func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 		if se == nil {
 			t.Fatalf("%q: got %v, want %q", src, err, empty.Message)
 		}
-		if diff := parsetest.CompareAction(empty, se.Code, se.ExtendedCode, se.Message); diff != nil {
+		if diff := parsetest.CompareAction(empty, se.Code, se.ExtendedCode, se.Message, se.Offset); diff != nil {
 			t.Fatalf("%q: %v", src, diff)
 		}
 		if s == nil {
@@ -6194,7 +6194,7 @@ func TestCheck_actions(t *testing.T) {
 		se, ok := errors.AsType[*sqlerr.Error](err)
 		if !ok {
 			t.Errorf("%q gives %v, want %q", src, err, v.Message)
-		} else if diff := parsetest.CompareAction(v, se.Code, se.ExtendedCode, se.Message); diff != nil {
+		} else if diff := parsetest.CompareAction(v, se.Code, se.ExtendedCode, se.Message, se.Offset); diff != nil {
 			t.Errorf("%q: %v", src, diff)
 		}
 	}
@@ -6291,7 +6291,7 @@ func TestCheck_declarations(t *testing.T) {
 				t.Errorf("%q: got %v, want %q", src, err, v.Message)
 				continue
 			}
-			if diff := parsetest.CompareAction(v, e.Code, e.ExtendedCode, e.Message); diff != nil {
+			if diff := parsetest.CompareAction(v, e.Code, e.ExtendedCode, e.Message, e.Offset); diff != nil {
 				t.Errorf("%q: %v", src, diff)
 			}
 			switch {
@@ -6327,7 +6327,7 @@ func TestCheck_competingActions(t *testing.T) {
 		}
 		if e == nil {
 			t.Errorf("%q: SQLite gave %q, got %v", src, v.Message, err)
-		} else if diff := parsetest.CompareAction(v, e.Code, e.ExtendedCode, e.Message); diff != nil {
+		} else if diff := parsetest.CompareAction(v, e.Code, e.ExtendedCode, e.Message, e.Offset); diff != nil {
 			t.Errorf("%q: %v", src, diff)
 		}
 	}

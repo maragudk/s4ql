@@ -312,6 +312,16 @@ func TestEngine_schemaEvent(t *testing.T) {
 }
 
 func TestEngine_schemaRefusals(t *testing.T) {
+	for _, test := range []struct{ src, want string }{
+		{"pragma other.index_list(t)", "1/1: unknown database other"},
+		{"create table sqlite_master (a int primary key) strict, without rowid", "1/1: object name reserved for internal use: sqlite_master"},
+		{"create table SQLITE_x (a int primary key) strict, without rowid", "1/1: object name reserved for internal use: SQLITE_x"},
+	} {
+		t.Run(test.src, func(t *testing.T) {
+			pin(t, nil, test.src, test.want)
+		})
+	}
+
 	for _, test := range []struct {
 		src, want string
 	}{
@@ -373,7 +383,6 @@ func TestEngine_schemaRefusals(t *testing.T) {
 		{src: "select name from pragma_index_list('t', 'temp')", want: "pragma_index_list (at offset 17)"},
 		{src: "select name from pragma_index_list('t', 'main')", want: "pragma_index_list (at offset 17)"},
 		{src: "select name from pragma_index_list('t', ?)", want: "table-valued function (at offset 17)"},
-		{src: "pragma other.index_list(t)", want: "PRAGMA (at offset 0)"},
 		{src: "select m.name, p.name from sqlite_master m join pragma_index_list(m.name) p where m.type = 'table' and p.origin <> 'pk'", want: "pragma_index_list (at offset 48)"},
 		{src: "select name, (select count(*) from pragma_index_list(m.name) where origin <> 'pk') from sqlite_master m", want: "pragma_index_list (at offset 35)"},
 		{src: "select i.name, x.name from sqlite_master i join pragma_index_list(i.name) x where i.type = 'table' and x.origin <> 'pk'", want: "pragma_index_list (at offset 48)"},
@@ -389,8 +398,6 @@ func TestEngine_schemaRefusals(t *testing.T) {
 		{src: "insert into sqlite_schema (name) values ('x')", want: "reserved table name (at offset 12)"},
 		{src: "update sqlite_master set name = 'x'", want: "reserved table name (at offset 7)"},
 		{src: "delete from sqlite_master", want: "reserved table name (at offset 12)"},
-		{src: "create table sqlite_master (a int primary key) strict, without rowid", want: "reserved table name (at offset 13)"},
-		{src: "create table SQLITE_x (a int primary key) strict, without rowid", want: "reserved table name (at offset 13)"},
 		{src: "create index j on sqlite_master (name)", want: "reserved table name (at offset 18)"},
 		{src: "drop table sqlite_master", want: "reserved table name (at offset 11)"},
 		{src: "alter table sqlite_master add x int", want: "reserved table name (at offset 12)"},

@@ -12,6 +12,8 @@ On 2026-12-30 the existing tests caught all three faults tried in each judge, on
 
 ## Errors on an empty database, 2026-12-30
 
+The rule agreed on 2026-11-18 still applies. In s4ql a syntax error never depends on the database. For example, if table `t` exists, SQLite can give `table t already exists` before a later syntax error in CREATE TABLE. The pass gives the syntax error that SQLite finds on an empty database.
+
 The [statement pass](../../internal/sql/stmt/README.md#the-errors-that-sqlite-raises-in-grammar-actions) gives six errors of SQLite 3.55.0 on an empty database even for an unsupported or malformed statement. They cover an unknown table option, a duplicate column, an unknown database, a reserved object name, a TEMP name qualified with `main`, and a second primary key. The first token to raise an error decides, and the last message on that token wins. A supported CREATE TABLE still checks the actual schema before it reports a duplicate column, so IF NOT EXISTS can do nothing.
 
 `Check` and `Split` give `statement too long` (18/18) for more than 1,000,000,000 bytes before parsing. The [results](../../internal/sql/stmt/README.md#results) include a search of 200,000 declarations.

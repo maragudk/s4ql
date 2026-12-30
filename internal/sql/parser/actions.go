@@ -9,10 +9,10 @@ import (
 )
 
 // ParseForCheck is [ParseAt] with the declaration checks SQLite makes while
-// reading the grammar. It also gives the first such message on an empty
+// reading the grammar. It also gives the first such error on an empty
 // database, if it wins over a grammar error. Keep the tree for a complete
 // statement because IF NOT EXISTS can suppress a column error at execution.
-func ParseForCheck(src string, at, end int) (*ast.Statement, int, string, error) {
+func ParseForCheck(src string, at, end int) (*ast.Statement, int, *Error, error) {
 	p := newParser(src, at, end)
 	p.actions = &actions{}
 	tree, tail, err := p.run()
@@ -20,9 +20,9 @@ func ParseForCheck(src string, at, end int) (*ast.Statement, int, string, error)
 	// An illegal token never reaches the grammar. Otherwise the syntax error
 	// on the token that triggered an action replaces the action's message.
 	if p.err != nil && p.errAt <= a.trigger || p.pending != nil && p.pending.trigger < a.trigger {
-		return tree, tail, "", err
+		return tree, tail, nil, err
 	}
-	return tree, tail, a.message, err
+	return tree, tail, a.err, err
 }
 
 // actions records the first failure at a reduction, even if a later error
@@ -32,7 +32,7 @@ type actions struct {
 	// error is then unreachable.
 	stopped                        bool
 	strict, without, autoincrement bool
-	message                        string
+	err                            *Error
 	trigger                        int
 	table                          string
 	columns                        map[string]*declaredColumn
@@ -48,9 +48,9 @@ type declaredColumn struct {
 	resolution                              token.Kind
 }
 
-func (p *parser) action(message string) {
-	if !p.actions.stopped && p.actions.message == "" {
-		p.actions.message = message
+func (p *parser) action(message string, offset int) {
+	if !p.actions.stopped && p.actions.err == nil {
+		p.actions.err = &Error{Message: message, Offset: offset}
 		p.actions.trigger = p.i
 	}
 }
@@ -85,7 +85,7 @@ func (p *parser) database(schema ast.Token) {
 		switch foldName(identifier(schema)) {
 		case "main", "temp":
 		default:
-			p.action("unknown database " + schema.Text)
+			p.action("unknown database "+schema.Text, schema.Offset)
 		}
 	}
 }
@@ -95,11 +95,11 @@ func (p *parser) database(schema ast.Token) {
 func (p *parser) startTable(q ast.QualifiedName, temp bool) {
 	p.database(q.Schema)
 	if temp && q.Schema.Present() && foldName(identifier(q.Schema)) != "temp" {
-		p.action("temporary table name must be unqualified")
+		p.action("temporary table name must be unqualified", -1)
 	}
 	name := identifier(q.Name)
 	if strings.HasPrefix(foldName(name), "sqlite_") {
-		p.action("object name reserved for internal use: " + name)
+		p.action("object name reserved for internal use: "+name, -1)
 	}
 }
 
@@ -113,7 +113,7 @@ func (p *parser) column(c *ast.ColumnDef) {
 		return
 	}
 	if a.columns[key] != nil {
-		p.action("duplicate column name: " + name)
+		p.action("duplicate column name: "+name, -1)
 	}
 	typ := columnTypeName(c)
 	switch typ {
@@ -127,7 +127,7 @@ func (p *parser) column(c *ast.ColumnDef) {
 
 func (p *parser) primaryKey() {
 	if p.actions.primary {
-		p.action(`table "` + p.actions.table + `" has more than one primary key`)
+		p.action(`table "`+p.actions.table+`" has more than one primary key`, -1)
 	}
 	p.actions.primary = true
 }
@@ -144,7 +144,7 @@ func (p *parser) endCommand(cmd ast.Cmd) {
 		// On the last option, sqlite3EndTable can replace the option
 		// error on the very same semicolon.
 		if a.trigger == p.i && a.endTableError(c) {
-			a.message = ""
+			a.err = nil
 		}
 	case *ast.CreateIndex:
 		for _, term := range c.Columns {
@@ -193,7 +193,7 @@ func (p *parser) checkOption(o *ast.TableOption) {
 		want = "rowid"
 	}
 	if foldName(o.Name.Text) != want {
-		p.action("unknown table option: " + o.Name.Text)
+		p.action("unknown table option: "+o.Name.Text, -1)
 	} else if o.Without.Present() {
 		p.actions.without = true
 	} else {

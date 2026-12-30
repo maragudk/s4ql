@@ -62,7 +62,7 @@ The functions, from the whole run down to one comparison:
 - `Run(p, sqls)` compares the parser with SQLite on every text and gives a `Report`.
 - `Check(p, src)` judges one text and compares. It gives the disagreement, whether there is one, and SQLite's verdict.
 - `Compare(src, verdict, result)` compares a result with a verdict that is already there.
-- `CompareAction(verdict, code, extended, message)` checks both result codes and the message against `oracle.JudgeEmpty`. The [statement tests](../stmt/README.md#how-it-is-tested) use it even when SQLite stopped too early to judge the grammar.
+- `CompareAction(verdict, code, extended, message, offset)` checks both result codes, the message, and the offset against `oracle.JudgeEmpty`. The [statement tests](../stmt/README.md#how-it-is-tested) use it even when SQLite stopped too early to judge the grammar.
 - `Oracle()` is SQLite itself as a `Parser`, for tests of the harness and for stand-ins.
 
 ## The report

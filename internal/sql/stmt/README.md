@@ -1634,7 +1634,7 @@ A statement that writes to `sqlite_master`, or that drops, indexes, or alters a 
 
 ### The errors that SQLite raises in grammar actions
 
-SQLite 3.55.0 can stop before it has read the whole statement. On an unsupported or malformed statement the pass gives the first of these six errors that SQLite reports on an empty database, with both codes 1 and offset -1.
+SQLite 3.55.0 can stop before it has read the whole statement. On an unsupported or malformed statement the pass gives the first of these six errors that SQLite reports on an empty database, with both codes 1. The offset is the first byte of the schema name for `unknown database`, and -1 for the other five messages.
 
 - `unknown table option: foo` for an option other than the bare words STRICT or WITHOUT ROWID.
 - `duplicate column name: X` for a second column `X` after `x`. SQLite compares the dequoted names ignoring ASCII case and prints the later name.
@@ -1750,7 +1750,7 @@ SQLite is the judge, through the oracle in [`internal/sql/oracle`](../oracle/REA
 `verify` in `check_test.go` checks one text, and every test layer below but the allow-list calls it:
 
 - Text with a NUL byte or a byte that is not UTF-8 is not supported, with the right name and offset, and no other text is rejected for those.
-- If either side reports one of the six declaration errors, `parsetest.CompareAction` checks the message and both codes against SQLite on an empty database. If `oracle.Judge` used setup to read further, `oracle.JudgeEmpty` recovers the first error. For a supported CREATE TABLE the comparison uses `ColumnsError()`.
+- If either side reports one of the six declaration errors, `parsetest.CompareAction` checks the offset, message, and both codes against SQLite on an empty database. If `oracle.Judge` used setup to read further, `oracle.JudgeEmpty` recovers the first error. For a supported CREATE TABLE the comparison uses `ColumnsError()`.
 - A syntax error is SQLite's, with its message and the codes 1 and 1. Where SQLite does not say, as in the [known gap](#known-gaps), the syntax error must still be one of SQLite's three messages, and the tests count it apart.
 - A text that SQLite parses is never a syntax error.
 - A "not supported" text is never a syntax error in SQLite. Where SQLite does not say whether it parses, the tests count it apart.

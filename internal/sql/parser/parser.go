@@ -24,7 +24,7 @@ import (
 	"maragu.dev/s4ql/internal/sql/token"
 )
 
-// Error of the parser: a syntax error in SQLite's words, or a limit of this parser.
+// Error of the parser: a syntax or declaration error in SQLite's words, or a limit of this parser.
 type Error struct {
 	// Message of the error. A syntax error has one of SQLite's three messages, `near "X": syntax
 	// error`, `incomplete input`, or `unrecognized token: "X"`. A limit of this parser has a message
