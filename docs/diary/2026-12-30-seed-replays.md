@@ -194,3 +194,47 @@ CI will supply the measurement on a runner. No workflow was started here.
 ### Future work
 
 Recheck pins when a profile's draws change.
+
+## Step 5: Merge #463
+
+**Author:** seed-replays
+
+### Prompt Context
+
+**Verbatim prompt:** "Merge origin/main, run your replay suite and the pinned examples on the merged tree (one process, GOMAXPROCS=3), and for each record that changed say why (a bug removed, a symptom renamed, a seed that draws another statement) and mark or retire it by your own rules; no record is edited to pass without its cause."
+
+**Interpretation:** Compare every record before and after the cursor and write changes.
+
+**Inferred intent:** The next integration should inherit only verified replays.
+
+### What I did
+
+Merged 4d97fea4c as ce6d337a5. Ran TestSeedReplays, TestPinnedExamples and TestReplayDefaults serially with `GOMAXPROCS=3 go test -p 1 -count=1 -json`. Compared each named replay with the earlier run, including its SQL digest match and whether the planted bug was detected.
+
+### Why
+
+A changed schedule can affect which statements run even if a generator stays the same.
+
+### What worked
+
+All 537 replays and 65 pins passed. No record changed. The 352 original, 107 changed and 78 unknown statements belonged to exactly the same seeds, as did the 63 misses. TestJobs and both TestReachedFiles passed.
+
+### What didn't work
+
+As expected, `go test -p 1 -count=1 -run '^TestSimulation$' -v ./internal/engine/ -replay 4611686018427413112 -workload default -bug renamedEntryKept -once=true` failed with `changes 0 rows in SQLite, and its caller was told 4`. Its clean control passed.
+
+### What I learned
+
+#463 added a width error to the list for renamedEntryKept. The recorded seed still gives the earlier row-count violation on statement 93. No core record uses keysLeft, the other bug whose symptoms changed.
+
+### What was tricky
+
+Comparing totals alone could have hidden two records changing in opposite directions.
+
+### What warrants review
+
+No fixture, floor, or symptom changed on this branch for #463.
+
+### Future work
+
+Compare each record again after the next integration.
