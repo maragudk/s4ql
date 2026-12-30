@@ -106,3 +106,47 @@ Check the reduced tallies again after the other branches change the draws. Run T
 ### Future work
 
 The lead decides the sizes after integration and measures the time of the replay step in CI.
+
+## Step 3: Review the replays
+
+**Author:** seed-replays
+
+### Prompt Context
+
+**Verbatim prompt:** Same request as step 1. "From now on run one test process at a time, with GOMAXPROCS=3 in its environment (for go test and for a test binary alike; also go test -p 1), and no -count above 20 for a whole package."
+
+**Interpretation:** Apply the new process limit to all remaining tests.
+
+**Inferred intent:** Leave room for the other builders.
+
+### What I did
+
+Claude Opus 5.6 and OpenAI gpt-6.3-astra independently read 1d99c639. Both checked that the pinned seeds reach the original comparison code. Both found that a seed that gave two traces could pass if it ran just once, and that defaults would always report changed SQL. A replay now repeats a trace failure as often as its original check did. The defaults check offers each statement it runs to the digest comparison.
+
+### Why
+
+A clean result cannot by itself reproduce a failure of determinism. A digest must be of the statement that failed.
+
+### What worked
+
+A failure with no quoted statement no longer borrows the last digest of its seed. A quoted name followed by a quoted argument in the trace no longer takes the place of the failing statement. Cases of a workload in the same mode share one address for the cache of clean runs.
+
+### What didn't work
+
+`GOMAXPROCS=3 go test -p 1 -run '^(TestReplayDefaults|TestSimulationFailures|TestFailures)$' ./internal/testshard/replay ./internal/engine` first gave `Expected "trace", but got "both"`, `Expected "-", but got "3cf988cc782b44bc24ceb17e"`, and `undefined: differentialDefaultsSeen`. These tests now pass. I interrupted the earlier race run after the change of process limit (`signal: interrupt`) and started it again with three cores.
+
+### What I learned
+
+The ordinary CI replay cannot faithfully reproduce an instrumented build. The importer refuses a replay command with -asan or -race.
+
+### What was tricky
+
+In a verbose run the failed subtest follows its diagnostic. Without -v it can precede the diagnostic.
+
+### What warrants review
+
+The results of the race runs and the measured cost of CI's new step.
+
+### Future work
+
+After a few integrations, compare findings to the cost files over the same runs.

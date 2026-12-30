@@ -15,6 +15,7 @@ import (
 func TestFailures(t *testing.T) {
 	t.Run("should read a sequence and a simulation from the failed job without treating a routine detection as a failure", func(t *testing.T) {
 		log := `differential (2)	UNKNOWN STEP	2026-12-29T18:33:58.2164360Z     differential_test.go:101: seed 10377, after
+        insert into "t" values (?) -- with []interface {}{"x"}
         "select 1" with []: the engine gives
     --- FAIL: TestDifferential/sequences/arguments-10377 (0.01s)
     simulation_test.go:20: seed 7 finds: a listed symptom
@@ -81,6 +82,7 @@ func TestAdd(t *testing.T) {
 		is.NotError(t, os.WriteFile(path, []byte("# failures\n"), 0o644))
 		const log = `sql-engine (2)	Test	2026-12-29T11:00:00Z     --- FAIL: TestDifferential/sequences/arguments-10377 (0.01s)
     differential_test.go:101: seed 10377, after
+        insert into "t" values (?) -- with []interface {}{"x"}
         "select 1" with []: the engine gives
 `
 		args := []string{"add", "458", "local", "A different answer."}
@@ -93,5 +95,35 @@ func TestAdd(t *testing.T) {
 		is.Equal(t, 1, len(rows))
 		is.Equal(t, "2026-12-29", rows[0].Date)
 		is.Equal(t, testshard.Digest("select 1"), rows[0].SQL)
+	})
+}
+
+func TestSimulationFailures(t *testing.T) {
+	t.Run("should keep trace failures distinct from ordinary failures", func(t *testing.T) {
+		rows, err := failures(strings.NewReader(`    simulation_test.go:7040: seed 10 gives two traces; replay it with: go test -run '^TestSimulation$' -v ./internal/engine/ -replay 10 -workload hammer
+    workloads_test.go:2325: seed 12 gave another trace when run again; replay it with: go test -run '^TestSimulation$' -v ./internal/core/ -replay 12 -bug skipUnreadable
+`))
+		is.NotError(t, err)
+		is.Equal(t, 2, len(rows))
+		for _, r := range rows {
+			is.Equal(t, "trace", r.Mode)
+		}
+	})
+	t.Run("should not reuse the previous failure's SQL for a different bug on the same seed", func(t *testing.T) {
+		rows, err := failures(strings.NewReader(`    simulation_test.go:23: seed 30 finds the bug by another violation: the statement 5, "select 2", failed
+        replay it with: go test -run '^TestSimulation$' -v ./internal/engine/ -replay 30 -workload hammer -bug a -once=true
+    simulation_test.go:23: seed 30 finds the bug by another violation: a commit is missing
+        replay it with: go test -run '^TestSimulation$' -v ./internal/engine/ -replay 30 -workload hammer -bug b -once=true
+`))
+		is.NotError(t, err)
+		is.Equal(t, 2, len(rows))
+		is.Equal(t, testshard.Digest("select 2"), rows[0].SQL)
+		is.Equal(t, "-", rows[1].SQL)
+	})
+	t.Run("should refuse a replay that needs a different build", func(t *testing.T) {
+		for _, flag := range []string{"-asan", "-race"} {
+			_, err := failures(strings.NewReader("replay it with: go test " + flag + " -run '^TestSimulation$' -v ./internal/engine/ -replay 10 -workload hammer\n"))
+			is.True(t, err != nil)
+		}
 	})
 }

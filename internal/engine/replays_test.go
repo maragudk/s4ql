@@ -21,7 +21,17 @@ func TestSeedReplays(t *testing.T) {
 	is.NotError(t, err)
 	bugs := simulationBugs(t)
 	clean := cleanRuns{simulate: simulate}
+	// A fixed address per workload and mode lets the clean runs share a
+	// result even where the bug now runs in a different mode.
+	controls := map[[2]string]*workload{}
 	for _, r := range rows {
+		key := [2]string{r.Workload, r.Mode}
+		if r.Workload != "-" && controls[key] == nil {
+			w := replayWork(t, r.Workload)
+			w.once = r.Mode == "once"
+			controls[key] = &w
+		}
+		control := controls[key]
 		t.Run(r.Name(), func(t *testing.T) {
 			t.Parallel()
 			t.Logf("%s #%s (%s): %s", r.Date, r.PR, r.Source, r.Reason)
@@ -38,17 +48,19 @@ func TestSeedReplays(t *testing.T) {
 			case "TestDifferential", "TestConn_differential":
 				replaySequence(t, r.Test, r.Seed, r.SQL, see)
 			case "TestDifferential_defaults":
-				if f := differentialDefaults(t, r.Seed, tally{}); f != "" {
+				is.Equal(t, defaultsRuns[r.Seed%2], r.Profile)
+				if f := differentialDefaultsSeen(t, r.Seed, tally{}, see); f != "" {
 					t.Fatal(f)
 				}
 			case "TestSimulation", "TestSimulation_plantedBugs":
-				is.True(t, r.Mode == "once" || r.Mode == "both", r.Mode)
-				w := replayWork(t, r.Workload)
-				w.once = r.Mode == "once"
+				w := *control
 				if r.Bug != "-" && r.State != "retired" {
 					w.bugs = []string{r.Bug}
 				}
 				s := simulate(t, r.Seed, w)
+				if r.Mode == "trace" {
+					is.EqualSlice(t, s.lines, simulate(t, r.Seed, w).lines)
+				}
 				if s.r != nil {
 					for _, a := range s.r.attempts {
 						see(a.src)
@@ -72,12 +84,6 @@ func TestSeedReplays(t *testing.T) {
 					t.Fatalf("no matching bug %s", r.Name())
 				}
 				b := bugs[j]
-				control := b.w
-				if control.once != w.once {
-					c := *control
-					c.once = w.once
-					control = &c
-				}
 				if why := clean.violations(t, r.Seed, control); len(why) > 0 {
 					t.Fatal(why)
 				}
@@ -170,4 +176,16 @@ func TestPinnedExamples(t *testing.T) {
 			e.Check(t, replaySequence(t, e.Test, e.Seed, "-", nil))
 		})
 	}
+}
+
+func TestReplayDefaults(t *testing.T) {
+	var seen []string
+	if f := differentialDefaultsSeen(t, 35, tally{}, func(sql string) {
+		seen = append(seen, sql)
+	}); f != "" {
+		t.Fatal(f)
+	}
+	is.True(t, len(seen) > 1)
+	is.True(t, strings.HasPrefix(strings.ToLower(seen[0]), "create table"))
+	is.True(t, strings.HasPrefix(strings.ToLower(seen[len(seen)-1]), "insert"))
 }

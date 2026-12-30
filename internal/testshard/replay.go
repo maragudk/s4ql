@@ -81,13 +81,16 @@ func (r Replay) validRun() bool {
 	case "TestDifferential", "TestConn_differential", "TestDifferential_defaults":
 		return r.Profile != "-" && r.Workload == "-" && r.Bug == "-" && r.Mode == "-"
 	case "TestSimulation", "TestSimulation_plantedBugs":
-		if r.Profile == "-" { // core
+		if r.Profile == "-" {
 			if r.Test == "TestSimulation" {
 				return r.Workload != "-" && r.Bug == "-" && r.Mode == "-"
 			}
-			return r.Workload == "-" && r.Bug != "-" && (r.Mode == "-" || r.Mode == "control" || r.Mode == "clean")
+			return r.Workload == "-" && r.Bug != "-" && (r.Mode == "-" || r.Mode == "control" || r.Mode == "clean" || r.Mode == "trace")
 		}
-		return r.Workload != "-" && (r.Mode == "both" || r.Mode == "once") && (r.Test != "TestSimulation" || r.Bug == "-" && r.Mode == "both")
+		if r.Test == "TestSimulation" {
+			return r.Workload != "-" && r.Bug == "-" && (r.Mode == "both" || r.Mode == "trace")
+		}
+		return r.Workload != "-" && (r.Mode == "both" || r.Mode == "once")
 	default:
 		return false
 	}
@@ -95,7 +98,7 @@ func (r Replay) validRun() bool {
 
 var attemptID = regexp.MustCompile(`^((?:[\s;]|--[^\n]*\n|/\*(?:[^*]|\*+[^*/])*\*+/)*[a-zA-Z]+) /\* id [0-9]+ \*/ `)
 
-// Digest of the SQL, without the changing attempt number that a simulation inserts.
+// Digest of the SQL without the attempt number after the first keyword.
 func Digest(sql string) string {
 	h := sha256.Sum256([]byte(attemptID.ReplaceAllString(sql, "$1")))
 	return hex.EncodeToString(h[:12])

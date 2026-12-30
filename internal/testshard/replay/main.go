@@ -112,7 +112,10 @@ func failures(in io.Reader) ([]testshard.Replay, error) {
 		if m := message.FindStringSubmatch(line); m != nil {
 			after = m[1]
 		}
-		if after != "" {
+		// The trace before the diagnostic contains unquoted SQL, including
+		// quoted identifiers and argument strings. Only the diagnostic quotes
+		// the failing statement itself.
+		if after != "" && !strings.Contains(line, " -- with []") {
 			if q := quotedSQL.FindString(line); q != "" {
 				if sql, err := strconv.Unquote(q); err == nil {
 					digests[after] = testshard.Digest(sql)
@@ -124,6 +127,9 @@ func failures(in io.Reader) ([]testshard.Replay, error) {
 		if m := sequence.FindStringSubmatch(line); m != nil {
 			r.Test, r.Profile, number = m[1], m[2], m[3]
 		} else if m := command.FindStringSubmatch(line); m != nil {
+			if strings.Contains(m[0], "go test -asan ") || strings.Contains(m[0], "go test -race ") {
+				return nil, fmt.Errorf("instrumented simulation in a plain replay: %s", m[0])
+			}
 			number = m[2]
 			r.Test = "TestSimulation"
 			if m[1] == "engine" {
@@ -155,6 +161,9 @@ func failures(in io.Reader) ([]testshard.Replay, error) {
 					return nil, fmt.Errorf("unknown replay flag %q", flags[0])
 				}
 			}
+			if strings.Contains(line, "gives two traces; replay it with:") || strings.Contains(line, "gave another trace when run again; replay it with:") {
+				r.Mode = "trace"
+			}
 		} else {
 			continue
 		}
@@ -168,6 +177,7 @@ func failures(in io.Reader) ([]testshard.Replay, error) {
 		}
 		if digest := digests[number]; digest != "" {
 			r.SQL = digest
+			delete(digests, number)
 		}
 		if !seen[r.Name()] {
 			rows = append(rows, r)
