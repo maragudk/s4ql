@@ -4,7 +4,7 @@
 
 The grammar is SQLite's own `src/parse.y`, with the compile options of the binding in [`internal/sqlite`](../../sqlite/README.md). The parser is a hand-written recursive descent for that grammar. Every non-trivial function names the rules of `parse.y` that it reads.
 
-The parser keeps everything as written. It rejects only what SQLite's grammar rejects. The pass after the parser, [`internal/sql/stmt`](../stmt/README.md), rejects what s4ql does not support; its README defines what it supports. Of the errors that SQLite's grammar actions raise, it reproduces `duplicate column name` and `too many columns on` through `CreateTable.ColumnsError()` and `duplicate WITH table name`, `ORDER BY clause should come after UNION not before`, and `too many terms in compound SELECT` through `Select.WithError()`, and does not yet raise the rest. [docs/todo/sql-front-end.md](../../../docs/todo/sql-front-end.md) lists what of that pass is open, and the four checks of the parser, of which the first three are built: agreement with SQLite, the ownership of every token, and the shape of the tree, which [`internal/sql/shapetest`](../shapetest/README.md) compares with SQLite.
+The parser keeps everything as written. `Parse` checks the grammar. The [statement pass](../stmt/README.md) uses `ParseForCheck` to learn which declaration error SQLite would give even if the rest of the statement fails to parse. [The SQL front end](../../../docs/todo/sql-front-end.md) lists the checks of the parser and the remaining gaps.
 
 SQLite's verdicts come from the oracle in [`internal/sql/oracle`](../oracle/README.md), through the harness in [`internal/sql/parsetest`](../parsetest/README.md).
 
@@ -14,6 +14,7 @@ Package `parser`:
 
 - `Parse(src)` reads the first statement of a text as `sqlite3_prepare_v2` does: up to the first NUL byte, skipping empty statements. It returns the statement and the tail, which is the offset after the statement's semicolon or the end of the text. A text with no statement gives a nil statement, no error, and the tail at the end.
 - `ParseAt(src, at, end)` reads the first statement of `src[:end]` from the offset `at`, as `Parse` of `src[at:end]` reads it, with the offsets in the whole text.
+- `ParseForCheck(src, at, end)` gives the tree and tail of `ParseAt`, a separate declaration message (empty if none wins), and the parse error. A complete tree lets the pass defer a duplicate column to the engine when the statement is supported.
 - `ParseAll(src)` reads each statement from where the last one ended, until the end of the text or the first error.
 - `Tokens(src, stmt)` gives the tokens that the parser read for a statement, from the tokenizer. The ownership check compares the tree with them.
 - `Error` holds SQLite's `Message` and `Offset`, with -1 where SQLite gives no offset. `Limit` is true for a limit of this parser, whose message starts with `s4ql: `.
@@ -207,7 +208,7 @@ The limit never rejects what SQLite parses, and it affects no entry of the corpu
 
 ### Length
 
-`MaxLength` is 1,000,000,000 bytes, SQLite's SQLITE_LIMIT_SQL_LENGTH. The parser counts the tokens it reads, spaces and comments included. The error is `s4ql: the statement is longer than the limit of 1000000000 bytes`. The parser counts from where its parse starts, as SQLite does for each prepare. SQLite also refuses a whole text longer than that before it parses, and the oracle does not say on such texts.
+`MaxLength` is 1,000,000,000 bytes, SQLite's SQLITE_LIMIT_SQL_LENGTH. The parser counts the tokens it reads, spaces and comments included. The error is `s4ql: the statement is longer than the limit of 1000000000 bytes`. The parser counts from where its parse starts, as SQLite does for each prepare. Before parsing, `stmt.Check` and `stmt.Split` check the whole text and give SQLite's `statement too long` (18/18) above that limit. The grammar oracle gives `NotSaid` then.
 
 ### Memory and time
 
@@ -217,9 +218,7 @@ Time is linear in the length and in the nesting. `BenchmarkParse_long` shows a c
 
 ## Errors left to the pass after the parser
 
-SQLite runs the actions of its grammar while it parses, and some actions raise errors that are not syntax errors. The parser accepts every statement whose only fault is such an error. The tree keeps all that the pass needs to raise the error at the moment SQLite does.
-
-Of these errors, the pass, [`internal/sql/stmt`](../stmt/README.md), reproduces `duplicate column name` and `too many columns on` through `CreateTable.ColumnsError()`, and `duplicate WITH table name` through `Select.WithError()`, which also gives `circular reference`, an error that SQLite raises after the parse. It does not raise the rest, and rejects a statement whose only fault is another of them as "not supported".
+SQLite runs grammar actions while it parses. A declaration error can stop it before a later syntax error. `Parse` and `ParseAt` still read the grammar alone. Since 2026-12-30, `ParseForCheck` also records the token that triggers a declaration check in [actions.go](actions.go), even when a later error leaves no tree. The [statement pass](../stmt/README.md#the-errors-that-sqlite-raises-in-grammar-actions) uses the message for six errors on an empty database, checked against SQLite 3.55.0.
 
 This list is researched from SQLite's source and is partly verified against SQLite. The file and line references are to `src/` of SQLite 3.54.1. In a message, `%s`, `%T`, `%d`, and the like are SQLite's format verbs. The marks are:
 

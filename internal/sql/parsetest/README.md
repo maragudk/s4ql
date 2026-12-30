@@ -62,6 +62,7 @@ The functions, from the whole run down to one comparison:
 - `Run(p, sqls)` compares the parser with SQLite on every text and gives a `Report`.
 - `Check(p, src)` judges one text and compares. It gives the disagreement, whether there is one, and SQLite's verdict.
 - `Compare(src, verdict, result)` compares a result with a verdict that is already there.
+- `CompareAction(verdict, code, extended, message)` checks both result codes and the message against `oracle.JudgeEmpty`. The [statement tests](../stmt/README.md#how-it-is-tested) use it even when SQLite stopped too early to judge the grammar.
 - `Oracle()` is SQLite itself as a `Parser`, for tests of the harness and for stand-ins.
 
 ## The report
@@ -76,7 +77,7 @@ A disagreement has one of five kinds:
 
 `Run` groups the disagreements by kind and key, so that those with the same likely cause can be worked through together. The key holds the pattern of SQLite's message, of the parser's, or of both, as `Pattern` gives it: the quoted token of a syntax error becomes its kind, as in `near ID: syntax error` or `unrecognized token: STRING...`, and in any other message the part after the first colon becomes `...`. For an offset or a tail the key also holds the difference: `offset +1`, `SQLite -1` or `parser -1` where one side gives no offset, and `tail +9`.
 
-The groups are sorted with the largest first, and each keeps its five shortest texts as examples. Texts on which SQLite does not say are never compared. They are counted apart, grouped by the reason and the pattern of SQLite's message. The report is the same for the same texts in any order.
+The groups are sorted with the largest first, and each keeps its five shortest texts as examples. The grammar comparison omits texts on which SQLite does not say. They are counted apart, grouped by the reason and the pattern of SQLite's message. The report is the same for the same texts in any order.
 
 This is the report for a parser that accepts everything, on four texts:
 
@@ -136,6 +137,8 @@ The generator has no test in this package; the parser's tests check it. `TestGra
 - A parser that gives no offset disagrees on the offset of a `#N` error at the end of a statement, which SQLite gives (`TestRun`).
 - A stand-in parser is SQLite's verdict with one known fault. Each fault is reported with the right count in the right group: a parser that accepts everything, one that is off by one in the offset, one that gives an offset where SQLite gives none, one that differs in one message, one that rejects valid statements, and one that ignores the semicolon.
 - `FuzzMutants` checks that mutants are reproducible and that SQLite agrees with itself on them. `make fuzz` runs it.
+
+On 2026-12-30 the existing tests caught three temporary faults in `Compare`, each tried on its own. It always reported agreement, ignored a difference in the message, or ignored a difference in the tail.
 
 ## Run times
 

@@ -72,15 +72,17 @@ Tests in `oracle_test.go` pin the parser depth and the expression depth.
 
 ## The empty schema
 
+`JudgeEmpty(src)` returns the first verdict, before `Judge` creates or attaches anything. Even a `NotSaid` about the grammar carries the codes and message that stopped preparation. For example, `create table aux.t (x, x)` first gives `unknown database aux`. Attaching `aux` exposes the duplicate column. The [statement tests](../stmt/README.md#how-it-is-tested) use `IsActionMessage` to recognise six declaration errors and compare them with that first verdict.
+
 Some statements must name an object that exists, and in an empty database SQLite stops them early:
 
 - CREATE TRIGGER always stops at BEGIN, with `no such table`.
 - ALTER TABLE ... ADD COLUMN with column constraints stops before its end, with `no such table`.
 - A name in an unknown schema stops at the next token, with `unknown database`.
 
-On such a `NotSaid`, `Judge` creates what is missing and judges again: the table (`create table "name" (c)`), a view for an INSTEAD OF trigger, or an attached `:memory:` database for the unknown schema. It does this at most three times for one statement, and `Verdict.Setup` lists the statements it ran. The grammar does not depend on the schema, so a `Parses` or a `SyntaxError` found this way holds for the empty database too.
+On such a `NotSaid`, `Judge` creates what is missing and judges again: the table (`create table "name" (c)`), a view for an INSTEAD OF trigger, or an attached `:memory:` database for the unknown schema. It does this at most three times for one statement, and `Verdict.Setup` lists the statements it ran. This answers the question about the grammar. The error SQLite reports on an empty database can differ.
 
-One verdict found with setup does not hold for the empty database: the syntax error of a variable `#N` that came with the statement's end. In the empty database, `create view aux.v as select #1` gives `unknown database aux`. The action raises that error on the same end token, and it replaces the `#N` error. Once `aux` is attached, the text gives `near "#1": syntax error` at 28. The syntax error is not SQLite's verdict on the empty database, so a `#N` error found with setup is `NotSaid`, `Overwritten`, when it came with the statement's end. A `#N` error raised before the end, as in a step of a trigger that needed a table, stays a `SyntaxError`.
+A variable `#N` at the end of a statement needs special care. In the empty database, `create view aux.v as select #1` gives `unknown database aux`. The action raises that error on the same end token, and it replaces the `#N` error. Once `aux` is attached, the text gives `near "#1": syntax error` at 28. The syntax error is not SQLite's verdict on the empty database, so a `#N` error found with setup is `NotSaid`, `Overwritten`, when it came with the statement's end. A `#N` error raised before the end, as in a step of a trigger that needed a table, stays a `SyntaxError`.
 
 ## The loaded schema
 
@@ -143,6 +145,8 @@ Setup was needed for 1,543 statements and settled 1,523 of them: most are CREATE
   5. Bytes after a NUL byte change nothing.
 - `FuzzJudge` checks the same properties, and that two calls give the same verdict. `make fuzz` runs it.
 
+On 2026-12-30 the existing tests failed for each of three temporary changes to the oracle. We made it report `Parses` for syntax errors, report `NotSaid` for statements that parse, and drop error offsets, one change at a time.
+
 ## What the parser must match
 
 These are the facts about SQLite's messages, offsets, and tails that are easy to get wrong. Each example is a text and SQLite's verdict on it.
@@ -158,6 +162,6 @@ These are the facts about SQLite's messages, offsets, and tails that are easy to
 - `/*` as the last two bytes of the text, or right before a NUL byte, is the two tokens `/` and `*`: `select 1 /*` gives `near "*": syntax error` at 10.
 - A NUL byte ends the text: `select 1\x00 frm` parses with the tail 8, and `\x00select 1` has no statement.
 - The tail of a statement that parses is after its semicolon, or at the end of the text. Empty statements before it are skipped: `;; select 1;` has the tail 12.
-- Some messages look like syntax errors but come from actions, so a pass after the parser must raise them, not the parser: `syntax error after column name "a"` (a COLLATE or ASC/DESC in the column list of a CTE or a view), `unknown table option`, `ORDER BY clause should come after UNION not before`, and `variable number must be between ?1 and ?32766`.
+- Grammar actions raise `syntax error after column name "a"` (a COLLATE or ASC/DESC in the column list of a CTE or a view), `unknown table option`, `ORDER BY clause should come after UNION not before`, and `variable number must be between ?1 and ?32766`.
 - `select cast.* from t` is a syntax error at the `.`, and so is the same with `raise`, `current_date`, `current_time`, and `current_timestamp`. `select abort.* from t` parses.
 - The limit on the parser's stack is a limit of the parse, not syntax: 2,494 nested parentheses give `Recursion limit`.
