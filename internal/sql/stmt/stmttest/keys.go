@@ -616,9 +616,9 @@ func (d *keyDraw) refused() Call {
 		const why = "name a column of a PRIMARY KEY once"
 		return create(why, "column named twice in a PRIMARY KEY", other.create(key+", "+t.key[0]))
 	case 3:
-		const why = "write one PRIMARY KEY"
-		wrong := strings.Replace(other.create(key), "primary key (", "primary key ("+t.key[0]+"), primary key (", 1)
-		return create(why, "second PRIMARY KEY", wrong)
+		const why = "leave a PRIMARY KEY unnamed"
+		wrong := strings.Replace(other.create(key), "primary key (", "constraint pk primary key (", 1)
+		return create(why, "CONSTRAINT name of a PRIMARY KEY", wrong)
 	case 4:
 		const why = "write ON CONFLICT in the INSERT"
 		return create(why, "ON CONFLICT … in a …", strings.Replace(other.create(key), ")) strict", ") on conflict ignore) strict", 1))

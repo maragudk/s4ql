@@ -89,3 +89,47 @@ Look for competing errors around the final option, the schema lookup of an other
 ### Future work
 
 Review the integrated branch and run the SQL packages, checks of the shards, and focused race tests.
+
+## Step 3. Check competing errors
+
+**Author** front-end-gaps
+
+### Prompt Context
+
+**Verbatim brief excerpt** “Fix what matters, each with a test that fails first.”
+
+**Interpretation** Check each reviewer's examples on an empty database before changing the parser.
+
+**Inferred intent** Avoid giving the right words for an error SQLite would never reach.
+
+### What I did
+
+Claude Opus 5.6 and GPT-6.3 Astra reviewed 4e1e4f84 independently. I checked the order of reductions when a table or column constraint fails, when SQLite strips GENERATED ALWAYS from a type, and when a view or trigger checks the database name. The Split comparison now checks declaration errors from either side.
+
+### Why
+
+An invalid constraint can prevent a later check. A name lookup on the very token that triggers a window error can replace its message.
+
+### What worked
+
+The 205 combinations in TestCheck_competingActions and the 200,000 texts of TestCheck_declarations agreed on all the declaration errors. The hand checks passed 50 runs with the race detector. The merged core found the same two planted bugs at the same rates.
+
+### What didn't work
+
+Before the fixes, `go test -count=1 -run '^TestCheck_(actions|priorActions)$' ./internal/sql/stmt` gave `duplicate column name: a` for `create table t(a as (1) bogus, a)`. SQLite gave `error in generated column "a"`. The initial `go test -p 1 -count=1 -timeout 30m ./internal/sql/...` also failed TestCall_JudgeRefusal because a second primary key now gives SQLite's error.
+
+### What I learned
+
+The keys profile draws a refusal followed by a supported form. I replaced its second key with a named constraint, which is still refused. Only keys changed in TestNewSequence. In `S4QL_PROFILES=keys go test -count=1 -run '^TestDifferential$' ./internal/engine`, the 15 refusals moved to the new name. The required minima stay the same.
+
+### What was tricky
+
+A second primary key remains a parser test. An example in the list of unsupported forms would misstate the result, so I removed that example and used s4ql_notes for the reserved-name refusal.
+
+### What warrants review
+
+The parser handles six declaration errors. It can still encounter other errors that the grammar judge leaves undecided.
+
+### Future work
+
+Check the keys profile in CI with the other changes on the integration branch.
