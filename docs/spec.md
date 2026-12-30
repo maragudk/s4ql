@@ -25,7 +25,7 @@ This document holds only what Markus and maragubot have explicitly agreed to wri
 - **Time and randomness come from the host.** A statement reads the host's clock once, so `'now'` has one value throughout it. Inside a transaction, each statement reads the clock again, as in SQLite. Every call for random bytes gives new bytes from the host's source of randomness.
 - **Strict tables only.** Only `STRICT` tables are supported. Other restrictions may be added as they are found.
 - **The `database/sql` driver is the only public API.** An application uses s4ql through Go's `database/sql`, and s4ql has no API of its own next to it.
-- **A statement states the order of the rows it returns.** A `select` that can return more than one row needs an `order by` that leaves no two rows tied, and is refused without one. The rows of `returning` come in the order in which the statement names them: those of `values` as written, those of a select in its order, and those of an `update` or a `delete` by primary key.
+- **A statement states the order of the rows it returns.** A `select` that can return more than one row needs an `order by` that leaves no two rows tied, and is refused without one. `order by random()`, as the only term, asks for a random order instead. The rows of `returning` come in the order in which the statement names them: those of `values` as written, those of a select in its order, and those of an `update` or a `delete` by primary key.
 
 Which SQL is supported today, and what comes next, is in the working document [roadmap.md](roadmap.md).
 
