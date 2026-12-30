@@ -1105,7 +1105,7 @@ func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 		return s.Put(ctx, []*s4qlpb.Value{integerValue(w.counts.rows)}, row)
 	}
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		for row, err := range readSpoolFrom(ctx, w.source, open, put) {
+		for row, err := range cursorRows(&spoolCursor{ctx: ctx, src: w.source, open: open, put: put}) {
 			if err != nil {
 				yield(nil, err)
 				return

@@ -24,7 +24,7 @@ type reader interface {
 	// scan the rows of the table with the name by one of its indexes, or by its primary key, as s
 	// says: see [core.IndexScan]. The rows come in the order of the key of the index, or in its
 	// reverse.
-	scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error]
+	scan(ctx context.Context, name string, s core.IndexScan) cursor
 	// get the row of the table with the name that has the primary key, or nil if there is none.
 	get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error)
 	// rowsRead is the number of rows that the transaction has read from the storage so far, by its
@@ -301,11 +301,11 @@ func (c coreReadTx) index(ctx context.Context, name string) (*s4qlpb.CreateIndex
 	return lookUpIndex(ctx, name, c.r.Index)
 }
 
-func (c coreReadTx) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+func (c coreReadTx) scan(ctx context.Context, name string, s core.IndexScan) cursor {
 	if isSchema(name) {
 		return scanSchema(ctx, c.r, s)
 	}
-	return fromCoreSeq(c.r.ScanIndex(ctx, name, s))
+	return coreCursor{c.r.IndexCursor(ctx, name, s)}
 }
 
 func (c coreReadTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
@@ -356,11 +356,11 @@ func (c coreTx) index(ctx context.Context, name string) (*s4qlpb.CreateIndex, er
 	return lookUpIndex(ctx, name, c.tx.Index)
 }
 
-func (c coreTx) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+func (c coreTx) scan(ctx context.Context, name string, s core.IndexScan) cursor {
 	if isSchema(name) {
 		return scanSchema(ctx, c.tx, s)
 	}
-	return fromCoreSeq(c.tx.ScanIndex(ctx, name, s))
+	return coreCursor{c.tx.IndexCursor(ctx, name, s)}
 }
 
 func (c coreTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {

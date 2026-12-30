@@ -227,3 +227,49 @@ The test rejects success, refusal, a changed message, a wrong extended code and 
 ### Future work
 
 Merge main at 4d97fea4 and repeat the checks.
+
+## Step 6. Merge the cursor and write changes
+
+**Author** front-end-gaps
+
+### Prompt Context
+
+**Verbatim brief excerpt** “Merge origin/main with your fix of the three sequences, since premerge runs again on the merged tree anyway.”
+
+**Interpretation** Bring 4d97fea4 into the branch with 9c020b58 and verify both areas the merge touched.
+
+**Inferred intent** Give premerge the tree intended to land.
+
+### What I did
+
+I merged origin/main and adapted the fault insertIgnored to the new argument of touch. Only when the fault is planted does Insert read back the unchanged row.
+
+### Why
+
+The core holds row bytes now. Passing the proposed row could record a value the conflict kept out. Passing nil would mean a delete.
+
+### What worked
+
+With GOMAXPROCS=3 and go test -p 1 throughout, the three replays passed. I ran `S4QL_TEST_SHARD=7/16 S4QL_PROFILES=mixed go test -p 1 -count=1 -run '^TestDifferential$' -timeout 40m -v ./internal/engine -sequences 400` and the same for 13/16 and several. All 2,000 and 800 sequences passed. The two profiles compared 75,339 and 40,466 calls with SQLite and ran queries by cursor and loop.
+
+### What didn't work
+
+After a clean textual merge, `GOMAXPROCS=3 go test -p 1 -count=1 -short -run '^TestTx_Savepoint$' ./internal/core` gave `internal/core/tx.go:1072:68: not enough arguments in call to tx.touch`. Also, `main module (maragu.dev/s4ql) does not contain package maragu.dev/s4ql/internal/sqlite/crosscheck/drivercheck` when I ran TestReachedFiles from the root. Running it from internal/sqlite/crosscheck passed.
+
+### What I learned
+
+The same 974 and 851 seeds out of 1,000 detected the two Insert faults after the merge, and zero failed clean. I used `GOMAXPROCS=3 S4QL_SIM_SEEDS=1000 go test -p 1 -count=1 -parallel 2 -v -timeout 30m -run '^TestSimulation_plantedBugs$/.*insert' ./internal/core`.
+
+### What was tricky
+
+A merge without conflicts left a call with the old signature in the skipped-insert path.
+
+### What warrants review
+
+TestJobs and both TestReachedFiles passed with the existing costs and counts. The savepoint, insert, cursor, changed engine hand tests and equivalent mutant checks passed.
+
+The driver's short tests passed. Lint of the changes in internal/core and internal/engine reported no issues.
+
+### Future work
+
+The lead reruns premerge on the merged tree.
