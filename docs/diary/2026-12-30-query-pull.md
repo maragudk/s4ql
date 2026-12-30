@@ -75,3 +75,112 @@ The rule in the note that says which query has a cursor, and its list of what is
 ### Future work
 
 The lead's decision on the design, and then the build.
+
+## Step 2: Cursors for most queries
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:**
+
+> Lead here. Build the partial design you recommend (1, 2, and 3), as the first step towards a cursor for every operator, not as a fork that stays. Conditions: (a) one function decides which queries have a cursor, by the operators alone, and the rule is written in the engine's README; (b) wherever a cursor form and a push form of one operator exist, the work on a row is one function that both call, and a test fails if an operator has a form that does not go through it; (c) the cursor path gets planted bugs of its own, since queries wrapped by a planted bug stay on the goroutine: a cursor that drops its last row, a limit off by one in the cursor form, a filter's error given at another call than before, a close that leaves the read transaction or a spool open, a sort's first next that stops its input early; each found by the generated checks or a hand test that fails with the fault planted; (d) the differential and simulation checks must run both paths: say how many of the generated queries take each, and make sure no profile takes only one where it could take both (for example by running a share of covered queries through the push form too, compared row for row); (e) cancellation, Close before the last row, and where errors come, tested for the cursor path as the brief's step 3 says, under -race with -count=50; (f) record in docs/todo/statement-cost.md what stays on the goroutine (group by first: it is a third of the generated queries) as open, in the order you would convert it. Then the rest of the brief: shares, goroutines and objects before and after, review, merge main, push, and STATUS: question with ready for premerge.
+
+**Interpretation:** Give the scan, the operators that pass rows on, and those that hold all their rows a cursor. Keep the loop for the rest, and make the generated checks run both.
+
+**Inferred intent:** Most of the gain for short reads now, in a shape in which each further operator can move alone, and without a second implementation that drifts from the first.
+
+### What I did
+
+The core has a `Cursor` in `/internal/core/index.go`, and its sequences loop over it. The engine has `/internal/engine/cursor.go`, whose `cursorOf` holds the rule. `Rows.Next` reads a row, and `Rows.All` loops over it where there is a cursor, so every generated check runs the cursor. The driver's `/rows.go` calls `Rows.Next` on the goroutine of the caller, and keeps its task for the other queries.
+
+The hook `Options.loops` gives one in four of the queries with a cursor by a loop in the generated checks. The differential checks run one select in eight both ways and compare. `checkForms` logs the counts and fails for a profile that takes one form alone.
+
+`TestRows_Next` in `/internal/engine/cursor_internal_test.go` drives both forms call by call and compares the row, the error, the panic, and what is still open. `TestCursorOf_oneImplementation` parses the package and fails for an operator with a second implementation. Six bugs are planted in the cursors.
+
+### Why
+
+`Rows.All` over the cursor means that the generated checks cover the path that the driver uses. A cursor of its own in the driver would have been checked by the driver's tests alone.
+
+### What worked
+
+Comparing the two forms at every call, with what they hold, found every planted bug, and later a difference that a reviewer named, after one field was added to what is compared.
+
+### What didn't work
+
+`go test -short ./internal/engine` ran into the limit of 10 minutes on the loaded machine. I ran the hand tests with `-skip` for the generated ones, and those by profile.
+
+`make lint` failed once with `Error: parallel golangci-lint is running`, because another builder's was.
+
+A background run started inside a shell command ended with that command, without a line of output. The `-race -count=50` run of the engine had to be started again.
+
+### What I learned
+
+An operator that reads all its input at its first `next` can run ordinary loops inside that call. So joins, groups, and compounds below a sort needed no change.
+
+### What was tricky
+
+A panic, an early stop, and an error each leave a loop by another path, and its defers do the closing. The cursor has to do the same work by hand and in the same order, since the budgets of the connection are a stack.
+
+A sort, and an aggregate without `group by`, have left the scan below them when they give an error, where a loop stands in it until the next call. A sorted scan then counts its unread rows before the error and not after it. `database/sql` closes the rows as soon as `Next` gives an error, so I left it, and `/internal/engine/README.md` says so.
+
+### What warrants review
+
+`Rows.step`, `Rows.leave`, and `Cursor.release`, and the list of what differs in the section "Cursors" of `/internal/engine/README.md`.
+
+### Future work
+
+The operators that a loop still reads, in the order of `/docs/todo/statement-cost.md`. Once the last has a cursor, the task in `/rows.go` can go.
+
+## Step 3: Review
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The same as that of step 2; the brief asks for "two reviewers: one Claude reviewer **on Opus** and one codex reviewer **on `gpt-6.3-astra`** (plain correctness wording, one narrow topic per prompt)".
+
+**Interpretation:** One reviewer of each family, codex with a prompt for each of the core, the engine, and the driver.
+
+**Inferred intent:** Find what the comparison of the two forms cannot see.
+
+### What I did
+
+Fixed, the first three each with a test that failed first:
+
+- After an error of the end of the read, as when the instance has stopped, `Conn.Close` closed the connection, where it had refused while the loop held the error. Both codex reviewers of the engine and the driver found it. Only the driver's own interfaces can reach it.
+- `Rows.Next` inside a loop over `Rows.All` read on behind the loop's back.
+- The core's cursor kept the connection when it was called again after an error.
+- The comparison after a commit or a rollback threw away what it saw of that call.
+- The comparison let every query end its scan early at an error, and not only an aggregate.
+- Comments still said "that a loop reads" where the rule is now "being read". `access.scans` had no user left but a test. Two places stated the rule for a scan in different words.
+
+Left: a log handler that panics also on the event of a panic, which leaves rows registered (the loop ended the process there); `core.ReadTx.ScanIndex`, which only tests call now and which is the sequence that the cursor is compared with.
+
+### Why
+
+Each fixed point is one that a later operator with a cursor would meet too.
+
+### What worked
+
+One narrow topic for each codex prompt. The two that shared a border found the same fault independently.
+
+### What didn't work
+
+Nothing failed in the review itself. The test of the core's cursor took 60 s to fail, because the next scan waits for the connection that the first one holds.
+
+### What I learned
+
+The loop held an error until it was resumed, and the state between the two calls is part of what has to stay.
+
+### What was tricky
+
+The panel's third point on the engine, the scan that ends before a sort's error, is true, and no caller through `database/sql` can see it.
+
+### What warrants review
+
+Whether that difference should stay.
+
+### Future work
+
+None beyond that of step 2.
