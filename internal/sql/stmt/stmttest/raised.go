@@ -3,8 +3,8 @@ package stmttest
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"iter"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"

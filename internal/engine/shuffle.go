@@ -40,6 +40,10 @@ type shuffledRows struct {
 }
 
 func (r *shuffledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return cursorRows(r.cursor(ctx))
+}
+
+func (r *shuffledRows) cursor(ctx context.Context) *spoolCursor {
 	put := func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
 		n := r.random()
 		if r.how.bugs.randomSettled {
@@ -56,5 +60,5 @@ func (r *shuffledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 		}
 		return nil
 	}
-	return readBuffered(ctx, r.source, r.how.e, r.how.usage, []bool{false}, put)
+	return bufferedSpool(ctx, r.source, r.how.e, r.how.usage, []bool{false}, put)
 }

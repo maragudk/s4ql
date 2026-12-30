@@ -400,7 +400,7 @@ func (a access) inRanges(row []*s4qlpb.Value) (bool, error) {
 
 // sortedRanges is the scan of the ranges, one or more, whose rows the storage sorts, as scan says beside them. The storage
 // takes [core.MaxScanRanges] in one scan, with [core.MaxRangeValues]. Of more it reads all from the least to the greatest
-// value of the first column in which they differ from what the scan pins, and [scan.rows] leaves out what is between them.
+// value of the first column in which they differ from what the scan pins, and [scanCursor.next] leaves out what is between them.
 func sortedRanges(scan core.IndexScan, ranges []keyRange) core.IndexScan {
 	if len(ranges) == 1 {
 		scan.Equal, scan.Lower, scan.Upper = ranges[0].equal, ranges[0].lower.core(), ranges[0].upper.core()

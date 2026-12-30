@@ -5,13 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"maps"
 	"math"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -416,6 +416,49 @@ func (o *Options) OnStatement(f func()) {
 	o.started = &f
 }
 
+// Forms of the rows of the queries of some engines: how many queries a cursor gave, and how many a loop. An
+// engine whose options have them reads one in four of the queries that have a cursor by a loop, as a
+// draw of the seed and the number of the query says, unless [Forms.Force] chose the form.
+type Forms struct {
+	Seed uint64
+	// Cursors is the number of the queries that a cursor gave, Loops that of those that have a cursor and
+	// that a loop gave, and LoopsOnly that of those that have none.
+	Cursors, Loops, LoopsOnly atomic.Int64
+	forced                    atomic.Pointer[bool]
+}
+
+// Force the form of the next queries that have a cursor: a loop or the cursor. Nil draws it again.
+func (f *Forms) Force(loop *bool) {
+	f.forced.Store(loop)
+}
+
+// loops chooses the form of a query, which has a cursor or not.
+func (f *Forms) loops(cursor bool) bool {
+	if !cursor {
+		f.LoopsOnly.Add(1)
+		return true
+	}
+	// The mix of splitmix64.
+	draw := f.Seed + uint64(f.Cursors.Load()+f.Loops.Load())*0x9e3779b97f4a7c15
+	draw = (draw ^ draw>>30) * 0xbf58476d1ce4e5b9
+	draw = (draw ^ draw>>27) * 0x94d049bb133111eb
+	loop := (draw^draw>>31)%4 == 0
+	if forced := f.forced.Load(); forced != nil {
+		loop = *forced
+	}
+	if loop {
+		f.Loops.Add(1)
+	} else {
+		f.Cursors.Add(1)
+	}
+	return loop
+}
+
+// Forms makes the engines of the options o choose and count the forms of their queries by f.
+func (o *Options) Forms(f *Forms) {
+	o.loops = new(f.loops)
+}
+
 // ForcedPath is the path that every statement of the engine e reads its rows by, as [Engine.SetPath]
 // and [Options.ScanAll] force it, or the zero Path.
 func (e *Engine) ForcedPath() Path {
@@ -573,7 +616,10 @@ func (a Access) scanString() string {
 func exported(a access) Access {
 	var scans []core.IndexScan
 	if !a.none && a.point == nil {
-		scans = slices.Collect(a.scans())
+		n, scan := a.scanCount()
+		for i := range n {
+			scans = append(scans, scan(i))
+		}
 	}
 	var ranges []core.KeyRange
 	if a.ranges != nil {
@@ -717,7 +763,7 @@ func (t tableOf) index(context.Context, string) (*s4qlpb.CreateIndex, error) {
 	return nil, nil
 }
 
-func (t tableOf) scan(context.Context, string, core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+func (t tableOf) scan(context.Context, string, core.IndexScan) cursor {
 	panic("engine: a scan of a table of AccessOf")
 }
 
@@ -737,6 +783,12 @@ func (t tableOf) end(context.Context) error { return nil }
 var plantable = map[string]func(b *bugs){
 	"heldRowsGoOn":          func(b *bugs) { b.heldRowsGoOn = true },
 	"skipUnique":            func(b *bugs) { b.skipUnique = true },
+	"cursorDropsLast":       func(b *bugs) { b.cursorDropsLast = true },
+	"cursorLimitMore":       func(b *bugs) { b.cursorLimitMore = true },
+	"cursorErrorEarly":      func(b *bugs) { b.cursorErrorEarly = true },
+	"cursorSortStops":       func(b *bugs) { b.cursorSortStops = true },
+	"cursorKeepsRead":       func(b *bugs) { b.cursorKeepsRead = true },
+	"cursorKeepsSpool":      func(b *bugs) { b.cursorKeepsSpool = true },
 	"ackUnknown":            func(b *bugs) { b.ackUnknown = true },
 	"checkOutside":          func(b *bugs) { b.checkOutside = true },
 	"keepOpen":              func(b *bugs) { b.keepOpen = true },

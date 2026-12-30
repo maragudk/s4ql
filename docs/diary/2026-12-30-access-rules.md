@@ -105,3 +105,49 @@ An update that changes the column by which it finds its rows. By an OR of `=` of
 ### Future work
 
 None beyond the open items in `/docs/todo/access.md`.
+
+## Step 3: The merge with the cursors and the cheaper writes
+
+**Author:** access-rules (fabrik:builder)
+
+### Prompt Context
+
+**Verbatim prompt:** "main is at 4d97fea4 now: #463 landed [...] Merge origin/main now and resolve: your rules decide the access, the cursor only changes how its rows are handed on, so the three new rules must hold on both paths; check that a read by the end of the key, by the ranges of an or, and by an index alone runs as a cursor where it qualifies, and that statement.reads is set on both paths."
+**Interpretation:** Put the three rules into the one place that now reads a table, `scanCursor`, and test both forms of the rows.
+**Inferred intent:** No read should lose a rule, or its place in the telemetry, because of how the driver takes the rows.
+
+### What I did
+
+I resolved the five conflicts. `access.scanCount` in `/internal/engine/access.go` gives the scans of points, ranges, and the end of a key by their number, as the cursor asks for them, in place of a sequence. `scanCursor.next` in `/internal/engine/cursor.go` leaves out the rows between ranges that are read as one, `project` tests that a column was asked for, and `indexSteps.next` in `/internal/core/index.go` reads the columns that the scan asks for.
+
+### Why
+
+`scan.rows` is only a loop over `scanCursor` for a table, so one place holds for both forms.
+
+### What worked
+
+`checkReads`, by which the tests of the three rules compare the rows read and `statement.reads`, now runs each query by a cursor and by a loop, so every case of those tests covers both. `TestRows_Next` reads seven more queries, of the three rules, call by call in both forms.
+
+### What didn't work
+
+`go test .` in `/bench` failed with "Expected \"rows_read\": 41895, but got \"rows_read\": 37365": `/bench/testdata/counts.json` came from `main`, whose reads do not know the rules. Written again, it differs from that of `main` only in the operations `last-night` and `dusk-and-dawn` and their sum.
+
+My first form of the test of both forms gave the engine a counter of its own, which `newInstance` replaces by that of the instance, so it counted no cursor: "Expected "7", but got "0"". It reads the counter of the instance now.
+
+No other check failed. `TestDifferential`, `TestConn_differential`, `TestSimulation`, and the driver check passed over all profiles without a new count, and so did 1,500 sequences from fresh seeds. My planted bugs and those of the cursors are found at 1,000 seeds, mine at the rates of step 2. `cursorKeepsSpool` is no bug of the simulation, and `TestRows_Next` finds it.
+
+### What I learned
+
+A `max` by the end of a key is an aggregate without GROUP BY, so it has a cursor of the one row, whose first call runs the loop below it. What the end of the key saves is the same.
+
+### What was tricky
+
+`keyEnd.scans` needs to know every part of the key before it can put the rows with NULL last, so it gives a list where the other scans are made one at a time. A list has at most two scans for each point or range of the statement.
+
+### What warrants review
+
+`scanCount`, `parts`, and `keyEnd.scans`, which were written anew for this merge.
+
+### Future work
+
+None beyond the open items in `/docs/todo/access.md`.

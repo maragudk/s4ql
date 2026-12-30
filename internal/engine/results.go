@@ -1207,32 +1207,29 @@ func (p *resultRows) columns() []Column {
 }
 
 func (p *resultRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var sequence int64
-		for row, err := range p.src.rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			out := make([]*s4qlpb.Value, len(p.list.items))
-			for i, it := range p.list.items {
-				if out[i], err = p.list.valueOf(it, row); err != nil {
-					yield(nil, err)
-					return
-				}
-			}
-			if record := p.list.record; record != nil {
-				if err := record.check(row[len(p.list.aggTerms):], out, sequence); err != nil {
-					yield(nil, err)
-					return
-				}
-				sequence++
-			}
-			if !yield(out, nil) {
-				return
+	return passRows(ctx, p)
+}
+
+func (p *resultRows) below() source { return p.src }
+
+func (p *resultRows) pass(context.Context) (passing, error) {
+	var sequence int64
+	return func(row []*s4qlpb.Value) ([]*s4qlpb.Value, bool, error) {
+		out := make([]*s4qlpb.Value, len(p.list.items))
+		for i, it := range p.list.items {
+			var err error
+			if out[i], err = p.list.valueOf(it, row); err != nil {
+				return nil, false, err
 			}
 		}
-	}
+		if record := p.list.record; record != nil {
+			if err := record.check(row[len(p.list.aggTerms):], out, sequence); err != nil {
+				return nil, false, err
+			}
+			sequence++
+		}
+		return out, false, nil
+	}, nil
 }
 
 // valueOf the item it of the list for the row, which it computes unless a sort has.

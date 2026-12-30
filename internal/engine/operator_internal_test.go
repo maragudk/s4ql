@@ -210,8 +210,9 @@ func (f *fake) index(name, table string, positions ...int) *fake {
 // names an index, records its call: "range" for one by the primary key, or "index" and the name of
 // the index, then the name of the table, "= " and the value for each pinned column, and each bound
 // as an operator and an integer. A scan backward records "backward" last. A scan of every row
-// forward records nothing.
-func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+// forward records nothing. A scan of several ranges records their number. A row has a value only for the
+// columns that the scan asks for.
+func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) cursor {
 	t := x.f.tables[fold(name)]
 	var key []int
 	descending := map[int]bool{}
@@ -253,8 +254,17 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2
 	if call != "range "+name {
 		x.f.calls = append(x.f.calls, call)
 	}
+	if len(s.Ranges) > 0 {
+		x.f.calls = append(x.f.calls, fmt.Sprintf("%v ranges", len(s.Ranges)))
+	}
 	in, pins := lookedUp(key, s)
-	within := func(row []*s4qlpb.Value) bool {
+	var within func(row []*s4qlpb.Value, s core.IndexScan) bool
+	within = func(row []*s4qlpb.Value, s core.IndexScan) bool {
+		if len(s.Ranges) > 0 {
+			return slices.ContainsFunc(s.Ranges, func(r core.KeyRange) bool {
+				return within(row, core.IndexScan{Equal: r.Equal, Lower: r.Lower, Upper: r.Upper})
+			})
+		}
 		if in >= 0 && !slices.ContainsFunc(s.In, func(v *s4qlpb.Value) bool { return row[in].GetInteger() == v.GetInteger() }) {
 			return false
 		}
@@ -271,7 +281,7 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2
 		above := s.Upper.Value != nil && (k > s.Upper.Value.GetInteger() || k == s.Upper.Value.GetInteger() && s.Upper.Open)
 		return !below && !above
 	}
-	return func(yield func([]*s4qlpb.Value, error) bool) {
+	return pulled(func(yield func([]*s4qlpb.Value, error) bool) {
 		x.f.scans++
 		x.f.scanned++
 		defer func() { x.f.scans-- }()
@@ -291,7 +301,7 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2
 		if s.Backward {
 			slices.Reverse(rows)
 		}
-		rows = slices.DeleteFunc(rows, func(row []*s4qlpb.Value) bool { return !within(row) })
+		rows = slices.DeleteFunc(rows, func(row []*s4qlpb.Value) bool { return !within(row, s) })
 		for i, row := range rows {
 			if i == x.f.scanPanics {
 				panic("the scan panics")
@@ -301,10 +311,44 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2
 				return
 			}
 			x.f.rowsGiven++
+			if s.Columns != nil {
+				// A scan of an index alone has no other column.
+				row = slices.Clone(row)
+				for position := range row {
+					if !slices.Contains(s.Columns, position) {
+						row[position] = nil
+					}
+				}
+			}
 			if !yield(row, nil) {
 				return
 			}
 		}
+	})
+}
+
+// pulled gives the rows of a sequence as a cursor.
+func pulled(seq iter.Seq2[[]*s4qlpb.Value, error]) cursor {
+	return &pulledCursor{seq: seq}
+}
+
+type pulledCursor struct {
+	seq  iter.Seq2[[]*s4qlpb.Value, error]
+	pull func() ([]*s4qlpb.Value, error, bool)
+	stop func()
+}
+
+func (c *pulledCursor) next() ([]*s4qlpb.Value, error) {
+	if c.pull == nil {
+		c.pull, c.stop = iter.Pull2(c.seq)
+	}
+	row, err, _ := c.pull()
+	return row, err
+}
+
+func (c *pulledCursor) close(bool) {
+	if c.stop != nil {
+		c.stop()
 	}
 }
 

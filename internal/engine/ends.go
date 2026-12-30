@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"iter"
 	"math"
 	"slices"
 
@@ -114,40 +113,33 @@ type keyEnd struct {
 	served bool
 }
 
-// scans that read the parts of a key, which come in the direction of e, with the rows whose value is NULL last. Those rows
+// scans that read the n parts of a key, which part gives by their place and which come in the direction of e, with the rows whose value is NULL last. Those rows
 // come first in a key for a min, so a part that has both is read in two scans. A part without them is read as it is, and so
 // is one for a max, whose end has the values, unless a condition leaves the rows with NULL out: then they are not read.
-func (e *keyEnd) scans(parts iter.Seq[core.IndexScan]) iter.Seq[core.IndexScan] {
-	return func(yield func(core.IndexScan) bool) {
-		var nulls []core.IndexScan
-		for scan := range parts {
-			switch {
-			case len(scan.Equal) > e.at:
-				if e.notNull && scan.Equal[e.at].HasNull() {
-					continue
-				}
-				if e.min && scan.Equal[e.at].HasNull() {
-					nulls = append(nulls, scan)
-					continue
-				}
-			case e.nullable && (e.min || e.notNull) && scan.Lower.Value == nil && scan.Upper.Value == nil:
-				if !e.notNull {
-					without := scan
-					without.Equal = append(slices.Clip(scan.Equal), null())
-					nulls = append(nulls, without)
-				}
-				scan.Lower = core.Bound{Value: e.lowest}
+func (e *keyEnd) scans(n int, part func(i int) core.IndexScan) []core.IndexScan {
+	var scans, nulls []core.IndexScan
+	for i := range n {
+		scan := part(i)
+		switch {
+		case len(scan.Equal) > e.at:
+			if e.notNull && scan.Equal[e.at].HasNull() {
+				continue
 			}
-			if !yield(scan) {
-				return
+			if e.min && scan.Equal[e.at].HasNull() {
+				nulls = append(nulls, scan)
+				continue
 			}
+		case e.nullable && (e.min || e.notNull) && scan.Lower.Value == nil && scan.Upper.Value == nil:
+			if !e.notNull {
+				without := scan
+				without.Equal = append(slices.Clip(scan.Equal), null())
+				nulls = append(nulls, without)
+			}
+			scan.Lower = core.Bound{Value: e.lowest}
 		}
-		for _, scan := range nulls {
-			if !yield(scan) {
-				return
-			}
-		}
+		scans = append(scans, scan)
 	}
+	return append(scans, nulls...)
 }
 
 // lowestValues are those of [lowest], which every run shares.

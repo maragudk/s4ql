@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"context"
-	"iter"
 	"slices"
 
 	"maragu.dev/s4ql/internal/core"
@@ -159,64 +158,55 @@ func (a access) atMostOne(t *s4qlpb.CreateTable) bool {
 	return a.none || a.point != nil || a.index == "" && pins == len(t.GetPrimaryKey())
 }
 
-// scans of the access, which is neither none nor a point, as the storage reads them, one after the
-// other: one, or for an access with points or ranges one for each, in the order in which the key holds them, or in
-// its reverse where the scan reads that column of the key backward. So the rows come as those of one
-// scan of the key that leaves the other values out. The storage sorts the rows of all of them in one
-// scan. For a min or a max they come as [keyEnd.scans] says.
-func (a access) scans() iter.Seq[core.IndexScan] {
+// scanCount gives the number of the scans by which the storage reads the access, which is neither none
+// nor a point, and each by its place among them, from 0. It is one, or for an access with points or ranges one for
+// each, in the order in which the key holds them, or in its reverse where the scan reads that column of
+// the key backward. So the rows come as those of one scan of the key that leaves the other values out. The
+// storage sorts the rows of all the points or ranges in one scan. For a min or a max they come as [keyEnd.scans] says.
+func (a access) scanCount() (int, func(i int) core.IndexScan) {
 	scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by, Columns: a.columns}
-	switch {
-	case a.end != nil:
-		return a.end.scans(a.inParts(scan))
-	case a.points == nil && a.ranges == nil:
-		return func(yield func(core.IndexScan) bool) { yield(scan) }
+	n, part := a.parts(scan)
+	if a.end == nil {
+		return n, part
 	}
-	return a.inParts(scan)
+	scans := a.end.scans(n, part)
+	return len(scans), func(i int) core.IndexScan { return scans[i] }
 }
 
-// inParts gives the scans of the access, whose scan is that of its pinned values and its bounds: one for each of its points
-// or ranges, or scan itself for an access without either.
-func (a access) inParts(scan core.IndexScan) iter.Seq[core.IndexScan] {
-	return func(yield func(core.IndexScan) bool) {
-		switch at := len(a.equal); {
-		case a.points == nil && a.ranges == nil:
-			yield(scan)
-			return
-		case len(a.points) == 0 && len(a.ranges) == 0:
-			return
-		case a.ranges != nil && len(a.by) > 0:
-			yield(sortedRanges(scan, a.ranges))
-			return
-		case a.ranges != nil:
-			for i := range a.ranges {
-				if a.backward {
-					i = len(a.ranges) - 1 - i
-				}
-				scan.Equal, scan.Lower, scan.Upper = a.ranges[i].equal, a.ranges[i].lower.core(), a.ranges[i].upper.core()
-				if !yield(scan) {
-					return
-				}
+// parts gives the scans of the access as [access.scanCount] does, whose scan is that of its pinned values and its
+// bounds: one for each of its points or ranges, or scan itself for an access without either.
+func (a access) parts(scan core.IndexScan) (int, func(i int) core.IndexScan) {
+	at := len(a.equal)
+	switch {
+	case a.points == nil && a.ranges == nil:
+	case len(a.points) == 0 && len(a.ranges) == 0:
+		return 0, nil
+	case a.ranges != nil && len(a.by) > 0:
+		scan = sortedRanges(scan, a.ranges)
+	case a.ranges != nil:
+		return len(a.ranges), func(i int) core.IndexScan {
+			if a.backward {
+				i = len(a.ranges) - 1 - i
 			}
-			return
-		case len(a.by) > 0:
-			scan.Equal, scan.In, scan.InAt = slices.Concat(a.equal, a.after), a.planted.in(a.points, true), at
-			yield(scan)
-			return
+			r := a.ranges[i]
+			scan.Equal, scan.Lower, scan.Upper = r.equal, r.lower.core(), r.upper.core()
+			return scan
 		}
+	case len(a.by) > 0:
+		scan.Equal, scan.In, scan.InAt = slices.Concat(a.equal, a.after), a.planted.in(a.points, true), at
+	default:
 		turned := a.backward && !a.planted.pointsForward
 		descending := a.descending && !a.planted.pointsDescending
 		points := a.planted.in(a.points, false)
-		for i := range points {
+		return len(points), func(i int) core.IndexScan {
 			if descending != turned {
 				i = len(points) - 1 - i
 			}
 			scan.Equal = a.planted.pinned(a.equal, points[i:i+1], a.after)
-			if !yield(scan) {
-				return
-			}
+			return scan
 		}
 	}
+	return 1, func(int) core.IndexScan { return scan }
 }
 
 // orderBy is the ORDER BY and the LIMIT of a query, as the rules of the access read them. The zero

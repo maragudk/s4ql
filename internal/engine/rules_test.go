@@ -3,10 +3,12 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 )
 
@@ -41,14 +43,24 @@ type readCase struct {
 	want string
 }
 
-// checkReads runs each case on the engine and SQLite, which must give the same answer, and compares how the engine read.
+// checkReads runs each case on the engine and SQLite, which must give the same answer, and compares how the engine read. A
+// query whose rows a cursor gives runs by a loop too, and reads the same.
 func checkReads(t *testing.T, d *duo, h *events, cases []readCase) {
 	t.Helper()
+	defer d.i.forms.Force(nil)
 	for _, c := range cases {
-		got := d.run(c.src, c.args...)
-		is.Equal(t, "", got.got.err, fmt.Sprint(c.src, ": ", got.got.message))
-		e, _ := h.last(t)
-		is.Equal(t, c.want, fmt.Sprintf("%v: %v", e[engine.AttrReads], e[engine.AttrRowsRead]), fmt.Sprint(c.src, " with ", c.args))
+		for _, loop := range []bool{false, true} {
+			d.i.forms.Force(&loop)
+			cursors := d.i.forms.Cursors.Load()
+			got := d.run(c.src, c.args...)
+			is.Equal(t, "", got.got.err, fmt.Sprint(c.src, ": ", got.got.message))
+			e, _ := h.last(t)
+			is.Equal(t, c.want, fmt.Sprintf("%v: %v", e[engine.AttrReads], e[engine.AttrRowsRead]), fmt.Sprint(c.src, " with ", c.args, ", by a loop: ", loop))
+			if d.i.forms.Cursors.Load() == cursors {
+				// No cursor gave the rows, so there is no other form.
+				break
+			}
+		}
 	}
 }
 
@@ -68,6 +80,27 @@ func TestEngine_reads(t *testing.T) {
 			{"select a, (select max(v) from t where t.g = u.g) from u order by g", nil, "u scan primary_key,t end t_gv covering: 5"},
 			{"with c as (select g, count(*) as n from t where v = 3 group by g) select n from c order by g", nil, "t scan t_gv covering: 9"},
 		})
+	})
+
+	t.Run("should read by a cursor what the end of a key, the ranges of an OR, or an index alone gives", func(t *testing.T) {
+		d, h := readDuo(t, readsSetUp...)
+		// More ranges than the storage takes in one scan, which reads what is between them too.
+		many := make([]string, core.MaxScanRanges+1)
+		for i := range many {
+			many[i] = fmt.Sprint("k > ", 1000+2*i, " and k < ", 1002+2*i)
+		}
+		cases := []readCase{
+			{"select max(v) from t where g = 1", nil, "t end t_gv covering: 1"},
+			{"select min(v) from t where g = 2", nil, "t end t_gv covering: 1"},
+			{"select v from t where g = 1 and v > 3 or g = 4 order by g, v, k", nil, "t ranges t_gv covering: 4"},
+			{"select r from t where g = 1 and v > 3 or g = 4 order by k", nil, "t ranges t_gv: 4"},
+			{"select r from t where k = 1 or k = 9 or " + strings.Join(many, " or ") + " order by v, k", nil, "t ranges primary_key: 9"},
+			{"select v from t where g = 1 order by v, k", nil, "t search t_gv covering: 5"},
+			{"select v from t where g = 1 order by k", nil, "t search t_gv covering: 5"},
+		}
+		before := d.i.forms.Cursors.Load()
+		checkReads(t, d, h, cases)
+		is.Equal(t, int64(len(cases)), d.i.forms.Cursors.Load()-before)
 	})
 
 	t.Run("should read as the text of the statement says where it is one of several", func(t *testing.T) {
