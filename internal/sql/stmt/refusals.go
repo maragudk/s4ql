@@ -169,7 +169,7 @@ var Refusals = []Refusal{
 	{Name: "LIKE in a DEFAULT", Clause: ClauseTables, Example: "create table notes (id int primary key, b int default ('a' like 'b')) strict, without rowid"},
 	{Name: "parentheses around a column of a PRIMARY KEY", Clause: ClauseTables, Example: "create table notes (a int, primary key ((a))) strict, without rowid"},
 	{Name: "parentheses around a column of a UNIQUE", Clause: ClauseTables, Example: "create table notes (a int primary key, b int, unique ((b))) strict, without rowid"},
-	{Name: "second PRIMARY KEY", Clause: ClauseTables},
+	{Name: "second PRIMARY KEY", Clause: ClauseTables, Example: "create table notes (id int, primary key (missing), primary key (id)) strict, without rowid"},
 	{Name: "second UNIQUE on the same columns", Clause: ClauseTables, Example: "create table notes (id int primary key, b int unique, unique (b)) strict, without rowid"},
 	{Name: "the column …, whose default is a CAST, on the table …, which has rows", Clause: ClauseTables},
 	{Name: "the column …, which only a table without rows takes, on the table …, whose rows the transaction deleted", Clause: ClauseTables},

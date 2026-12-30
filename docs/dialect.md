@@ -86,6 +86,8 @@ return tx.Commit()
 
 Every table is `STRICT, WITHOUT ROWID` and has a primary key of one or more columns. The types are `INT`, `INTEGER`, `REAL`, `TEXT`, and `BLOB`. A column can be `NOT NULL` and `UNIQUE`, and can have a `DEFAULT`: a literal, `CURRENT_TIMESTAMP`, `CURRENT_DATE`, `CURRENT_TIME`, or an expression in parentheses. Nothing numbers the rows, not even for `INTEGER PRIMARY KEY`: an `INSERT` without the key, into a table whose key has no `DEFAULT`, fails.
 
+If SQLite reaches a second primary key, s4ql gives its error, as in `table "notes" has more than one primary key`. In the refusal example below, SQLite stops earlier because the first key names a missing column.
+
 A foreign key is `REFERENCES p (id)` on a column, or `FOREIGN KEY (a, b) REFERENCES p (x, y)` after the columns. It takes `ON DELETE CASCADE`, `ON DELETE SET NULL`, and `ON UPDATE CASCADE`; without an action, or with `NO ACTION`, a change that leaves a row without its parent fails. It is always enforced, at the end of each statement. It references the table itself or one that exists, by the columns of its primary key, of a `UNIQUE`, or of a unique index, and each column has the type of the one that it references.
 
 An index, unique or not, is on up to 250 columns, each `ASC` or `DESC`.
@@ -204,6 +206,7 @@ drop table if exists follows;
 - LIKE in a DEFAULT: `create table notes (id int primary key, b int default ('a' like 'b')) strict, without rowid`
 - parentheses around a column of a PRIMARY KEY: `create table notes (a int, primary key ((a))) strict, without rowid`
 - parentheses around a column of a UNIQUE: `create table notes (a int primary key, b int, unique ((b))) strict, without rowid`
+- second PRIMARY KEY: `create table notes (id int, primary key (missing), primary key (id)) strict, without rowid`
 - second UNIQUE on the same columns: `create table notes (id int primary key, b int unique, unique (b)) strict, without rowid`
 - COLLATE … in a …: `create table notes (a text, primary key (a collate nocase)) strict, without rowid`
 - COLLATE in a UNIQUE INDEX: `create unique index i on users (name collate nocase)`
@@ -238,7 +241,6 @@ drop table if exists follows;
 - UNIQUE
 - column name
 - DROP
-- second PRIMARY KEY
 - the column …, whose default is a CAST, on the table …, which has rows
 - the column …, which only a table without rows takes, on the table …, whose rows the transaction deleted
 - comparison of values of several types in a DEFAULT
