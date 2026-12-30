@@ -7991,7 +7991,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"cursorDropsLast", defaultWorkload, "default", stmttest.Order, []string{", and in SQLite columns ", shuffledRows}},
 		{"cursorLimitMore", defaultWorkload, "default", stmttest.Order, []string{", and in SQLite columns "}},
 		{"cursorSortStops", defaultWorkload, "default", stmttest.RowOrder, []string{", and SQLite ", shuffledRows}},
-		{"cursorErrorEarly", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows before its error: "}},
+		// The bug reads one row ahead, so the error of the first row after a LIMIT comes too.
+		{"cursorErrorEarly", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows before its error: ", " with another error: "}},
 		// A statement that runs with other arguments than its caller gave writes other rows than SQLite
 		// does with its caller's, which the annotation does not show, since it holds no arguments. Every
 		// value of the profile of the arguments is a parameter: 97 of 200 seeds find the bug, 95 of them
@@ -9403,6 +9404,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// causes are the violations of a bug that others give too, by the text that is among its finds, with what the statement
 	// must hold for the bug to cause it.
 	causes := map[string]map[string]*regexp.Regexp{
+		"cursorErrorEarly": {" with another error: ": regexp.MustCompile(`(?s)(?i: limit ).* with another error: the engine gives the error "s4ql: .*, and SQLite the error "" and the rows `)},
 		"sumEmptyZero":     {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},
 		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder,

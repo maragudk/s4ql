@@ -167,7 +167,11 @@ One narrow topic for each codex prompt. The two that shared a border found the s
 
 ### What didn't work
 
-Nothing failed in the review itself. The test of the core's cursor took 60 s to fail, because the next scan waits for the connection that the first one holds.
+The test of the core's cursor took 60 s to fail, because the next scan waits for the connection that the first one holds.
+
+On the final tree two tests failed. `TestEquivalent` in `/internal/sql/mutation` listed mutants of `conn.scanIndex` that no longer exist, since its loop is now `indexSteps`. I moved the entries that still hold, with their reasons, and dropped the others. `cursorErrorEarly` failed at 1,000 seeds with "finds the bug by another violation" for 20 of the 364 seeds that find it: the bug reads one row ahead, so a query whose `limit` ends before the row that fails gives that row's error. All 20 are such queries, and the test now accepts that error only for a statement with a `limit` that SQLite answers.
+
+`TestOpen_realBucket` fails here for want of credentials, as it should.
 
 ### What I learned
 
