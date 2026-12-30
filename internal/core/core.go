@@ -95,6 +95,15 @@ type Options struct {
 	// twice. The default is 256 MiB.
 	CatchUpSpoolLimit int64
 
+	// SnapshotCommits is the least number of commits between two snapshots of the log, which the holder of
+	// the lease writes to the store in the background. A mebibyte of commit objects counts as one commit, and
+	// a snapshot of more mebibytes than SnapshotCommits is followed by the next one only after as many. The
+	// default is that none is written, as with a negative number.
+	SnapshotCommits int
+
+	// snapshotPart is the size in bytes at which a part of a snapshot ends. The default is
+	// [format.SnapshotPartSize].
+	snapshotPart int
 	// syncs says how SQLite syncs the cache to disk, which tests change: see [SyncOff].
 	syncs syncs
 	// definitions that the connections of the instance share.
@@ -191,6 +200,9 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if o.LengthLimit == 0 {
 		o.LengthLimit = maxLength
+	}
+	if o.snapshotPart == 0 {
+		o.snapshotPart = format.SnapshotPartSize
 	}
 	if o.checkpointAfter == 0 {
 		// SQLite's default for its automatic checkpoint, SQLITE_DEFAULT_WAL_AUTOCHECKPOINT, which
@@ -348,8 +360,13 @@ type DB struct {
 	// whether a Close has come to its end.
 	closing, closed bool
 	closeErrs       []error
+	// snapshots is what the instance knows of the snapshots of its log, and the task that writes one.
+	snapshots snapshots
 	// racy is the counter of the planted data race.
 	racy int
+
+	// background is the context of the tasks that outlive [Open]: its context, without its end and its span.
+	background context.Context
 
 	// leaseTask is the goroutine that runs for as long as the instance does: see [DB.leaseLoop].
 	leaseTask host.Task
@@ -439,8 +456,8 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 	// The task outlives the context of this call, and ends when the instance stops. Its work is
 	// not part of this call, so its context carries no span, also not a remote one: each unit of
 	// work of the task is in a trace of its own.
-	background := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
-	d.leaseTask = h.Go(background, "lease of "+d.id, d.leaseLoop)
+	d.background = trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
+	d.leaseTask = h.Go(d.background, "lease of "+d.id, d.leaseLoop)
 	return d, nil
 }
 
@@ -573,6 +590,9 @@ func (d *DB) stopLocked(cause error) (first bool, err error) {
 		close(d.done)
 		if d.cancelWork != nil {
 			d.cancelWork()
+		}
+		if d.snapshots.cancel != nil {
+			d.snapshots.cancel()
 		}
 		d.wakeLocked()
 	}
@@ -916,6 +936,8 @@ func (d *DB) Close(ctx context.Context) error {
 	// that try would do.
 	first, _ := d.stopLocked(ErrClosed)
 	d.closing = true
+	// The stop has ended the snapshot that the instance writes, and none starts after it.
+	snapshot := d.snapshots.task
 	if d.cancelTask != nil {
 		d.cancelTask()
 	}
@@ -934,6 +956,11 @@ func (d *DB) Close(ctx context.Context) error {
 
 	if err := d.leaseTask.Wait(ctx); err != nil {
 		return errors.Join(d.closeErrors(false), releaseErr, fmt.Errorf("close: the lease task: %w", err))
+	}
+	if snapshot != nil {
+		if err := snapshot.Wait(ctx); err != nil {
+			return errors.Join(d.closeErrors(false), releaseErr, fmt.Errorf("close: the snapshot: %w", err))
+		}
 	}
 	if err := d.waitClosed(ctx); err != nil {
 		return errors.Join(d.closeErrors(false), releaseErr, fmt.Errorf("close: a call still uses the cache, which is closed when the call ends: %w", err))

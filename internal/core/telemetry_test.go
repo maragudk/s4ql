@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -481,7 +482,7 @@ func agree(t *testing.T, event map[string]any, span sdktrace.ReadOnlySpan) {
 }
 
 // unitEvents are the events of the units of work that have a span.
-var unitEvents = []string{core.EventCommit, core.EventLease, core.EventCatchUp, core.EventCheckpoint}
+var unitEvents = []string{core.EventCommit, core.EventLease, core.EventCatchUp, core.EventCheckpoint, core.EventSnapshot}
 
 // checkTrace checks what holds for every span and event of a test: each span of the core is of the
 // kind internal, names the database and one of the instances, and is not in the trace of the span
@@ -499,7 +500,7 @@ func checkTrace(t *testing.T, spans *s3test.Spans, opened trace.SpanContext, ins
 	for _, span := range spans.Ended() {
 		byID[span.SpanContext().SpanID()] = span
 	}
-	roots := []string{core.SpanLease, core.SpanWatch, core.SpanSettle, core.SpanCatchUp, core.SpanCommit}
+	roots := []string{core.SpanLease, core.SpanWatch, core.SpanSettle, core.SpanCatchUp, core.SpanCommit, core.SpanSnapshot}
 	for _, span := range spans.Ended() {
 		parent, hasParent := byID[span.Parent().SpanID()]
 		switch {
@@ -539,6 +540,90 @@ func checkTrace(t *testing.T, spans *s3test.Spans, opened trace.SpanContext, ins
 }
 
 func TestSpans(t *testing.T) {
+	t.Run("should trace a snapshot in a trace of its own, with each request and renewal as a child, and say what it holds", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			o := core.Options{Logger: events.logger(), Tracer: tracer, SnapshotCommits: 2}
+			o.SnapshotPartSize(1)
+			d := w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, o)
+			is.NotError(t, d.Wait(t.Context()))
+			callerCtx, caller := tracer.Start(t.Context(), "caller")
+			for i := range 2 {
+				tx, err := d.Begin(callerCtx)
+				is.NotError(t, err)
+				if i == 0 {
+					create("t1", 1, "k")(t, tx)
+				}
+				upsert("t1", i)(t, tx)
+				s.on("create", "/snapshots/", hold, 1, 200*time.Millisecond)
+				is.NotError(t, tx.Commit(callerCtx))
+			}
+			caller.End()
+			is.NotError(t, d.WaitSnapshot(t.Context()))
+			first := last(t, spansNamed(spans, core.SpanSnapshot, core.AttrOutcome, "written"))
+			is.True(t, !first.Parent().IsValid())
+			is.Equal(t, "store.create store.create store.create s4ql.lease", children(spans, first))
+			is.Equal(t, codes.Unset, first.Status().Code)
+			name := w.manifest(t).Snapshot
+			attrs := attrsOf(first)
+			is.Equal[any](t, name.String(), attrs["snapshot.name"])
+			is.Equal[any](t, w.manifest(t).Head.String(), attrs[core.AttrCommit])
+			_, previous := attrs["snapshot.previous"]
+			is.True(t, !previous, "the first snapshot has one before it")
+			size := 0
+			for _, object := range storedSnapshots(w.store) {
+				size += len(object)
+			}
+			for key, want := range map[string]int64{
+				"snapshot.commits_since": 2, "snapshot.tables": 1, "snapshot.rows": 2, "snapshot.parts": 2, "snapshot.parts_reused": 0,
+				"snapshot.bytes": int64(size), "snapshot.uploaded_bytes": int64(size), "attempts": 4,
+			} {
+				is.Equal[any](t, want, attrs[key], key)
+			}
+			is.True(t, attrs["duration.upload_ms"].(float64) >= 200, "the upload took no time")
+			_, swapped := attrs["duration.swap_ms"].(float64)
+			is.True(t, swapped)
+
+			// The next one leaves out the parts that this one has, and its event is only for debugging.
+			transact(t, d, upsert("t1", 5))
+			transact(t, d, upsert("t1", 6))
+			is.NotError(t, d.WaitSnapshot(t.Context()))
+			second := last(t, spansNamed(spans, core.SpanSnapshot, "snapshot.previous", name.String()))
+			is.Equal(t, "store.create store.create store.create s4ql.lease", children(spans, second))
+			is.Equal[any](t, int64(2), attrsOf(second)["snapshot.parts_reused"])
+			is.Equal[any](t, int64(4), attrsOf(second)["snapshot.parts"])
+			is.True(t, attrsOf(second)["snapshot.uploaded_bytes"].(int64) < attrsOf(second)["snapshot.bytes"].(int64), "the reused parts count as uploaded")
+			written := events.with(core.EventSnapshot, core.AttrOutcome, "written")
+			is.Equal(t, 2, len(written))
+			is.Equal[any](t, slog.LevelDebug, written[0]["level"])
+			is.NotError(t, d.Close(t.Context()))
+
+			// An instance that looks at the head and finds that none is due has a span for it, and no event.
+			d = w.openIn(t, t.Context(), "a", &tracedStore{Store: s, tracer: tracer}, o)
+			is.NotError(t, d.Wait(t.Context()))
+			is.NotError(t, d.WaitSnapshot(t.Context()))
+			looked := last(t, spansNamed(spans, core.SpanSnapshot, core.AttrOutcome, "not_due"))
+			is.Equal(t, "store.get", children(spans, looked))
+			is.Equal(t, 2, len(events.named(core.EventSnapshot)))
+
+			// One that fails is an event at Warn, and its span has failed.
+			s.on("create", "/snapshots/", lose, 1)
+			s.on("get", "/snapshots/", corrupt, -1)
+			transact(t, d, upsert("t1", 7))
+			transact(t, d, upsert("t1", 8))
+			is.NotError(t, d.WaitSnapshot(t.Context()))
+			is.True(t, failedWith(last(t, spansNamed(spans, core.SpanSnapshot, core.AttrOutcome, "failed")), "snapshot failed"))
+			ids := map[string]bool{}
+			for _, span := range spansNamed(spans, core.SpanSnapshot) {
+				ids[fmt.Sprint(attrsOf(span)[core.AttrInstance])] = true
+			}
+			checkTrace(t, spans, trace.SpanContext{}, slices.Collect(maps.Keys(ids)), events.all())
+		})
+	})
+
 	t.Run("should trace each unit of work with a span that agrees with its event, in the trace of its caller or in one of its own", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			spans := s3test.Trace(t)
