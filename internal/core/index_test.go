@@ -2112,6 +2112,117 @@ func orderOf(columns ...any) []core.KeyColumn {
 	return order
 }
 
+// TestCursor checks what a [core.Cursor] does beside the scans of [TestScanIndex], whose loop runs over one.
+func TestCursor(t *testing.T) {
+	// serve an instance with the rows 1 to 5 of the table t, whose v falls as k grows.
+	serve := func(t *testing.T) *core.DB {
+		t.Helper()
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		steps := []step{create("t", 1, "k", "v")}
+		for k := 1; k <= 5; k++ {
+			steps = append(steps, upsert("t", k, 10-k))
+		}
+		transact(t, d, steps...)
+		return d
+	}
+	sorted := core.IndexScan{Order: orderOf(1)}
+	next := func(t *testing.T, c *core.Cursor) int64 {
+		t.Helper()
+		row, err := c.Next()
+		is.NotError(t, err)
+		if row == nil {
+			return 0
+		}
+		return row[0].GetInteger()
+	}
+
+	t.Run("should give the rows one for each call, and nil after the last, again and again", func(t *testing.T) {
+		d := serve(t)
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{Backward: true})
+		for _, want := range []int64{5, 4, 3, 2, 1, 0, 0} {
+			is.Equal(t, want, next(t, c))
+		}
+		is.Equal(t, int64(5), r.RowsRead())
+		c.Close()
+		is.Equal(t, int64(5), r.RowsRead())
+		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should count at an early close the rows that a sort read, once, and none if it is abandoned", func(t *testing.T) {
+		d := serve(t)
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		c := r.IndexCursor(t.Context(), "t", sorted)
+		is.Equal(t, int64(5), next(t, c))
+		is.Equal(t, int64(1), r.RowsRead())
+		c.Close()
+		is.Equal(t, int64(5), r.RowsRead())
+		c.Close()
+		is.Equal(t, int64(0), next(t, c))
+		is.Equal(t, int64(5), r.RowsRead())
+
+		c = r.IndexCursor(t.Context(), "t", sorted)
+		is.Equal(t, int64(5), next(t, c))
+		c.Abandon()
+		c.Close()
+		is.Equal(t, int64(6), r.RowsRead())
+		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should hold nothing before its first row, and after an error until it is closed", func(t *testing.T) {
+		d := serve(t)
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		// Closed before its first row, it reads nothing.
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
+		c.Close()
+		is.Equal(t, int64(0), next(t, c))
+
+		c = r.IndexCursor(t.Context(), "nope", core.IndexScan{})
+		_, err = c.Next()
+		is.Error(t, core.ErrNoTable, err)
+		row, err := c.Next()
+		is.NotError(t, err)
+		is.True(t, row == nil)
+		c.Close()
+
+		is.Equal(t, int64(0), r.RowsRead())
+		// The reader goes on.
+		is.Equal(t, 5, len(scanBy(t, r, "t", core.IndexScan{})))
+		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should end with ErrTxDone at its next row once its transaction has ended, and keep the reader in use until it is closed", func(t *testing.T) {
+		d := serve(t)
+		reader, err := d.Reader(t.Context())
+		is.NotError(t, err)
+		r, err := reader.Read(t.Context())
+		is.NotError(t, err)
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
+		is.Equal(t, int64(1), next(t, c))
+		is.NotError(t, r.Close(t.Context()))
+		is.Error(t, core.ErrReaderInUse, reader.Close(t.Context()))
+		_, err = c.Next()
+		is.Error(t, core.ErrTxDone, err)
+		c.Close()
+		is.NotError(t, reader.Close(t.Context()))
+
+		tx, err := d.Begin(t.Context())
+		is.NotError(t, err)
+		c = tx.IndexCursor(t.Context(), "t", core.IndexScan{})
+		is.Equal(t, int64(1), next(t, c))
+		is.NotError(t, tx.Rollback(t.Context()))
+		_, err = c.Next()
+		is.Error(t, core.ErrTxDone, err)
+		c.Close()
+		// The writer is free.
+		transact(t, d, upsert("t", 6, 0))
+	})
+}
+
 func TestScanIndex_order(t *testing.T) {
 	// The table t has the key c0, the integer c1 and the text c2, which take NULL, and the real c3.
 	// Its index i is on c1 and c2 descending, so its key is c1, c2 descending, c0, and its index j is

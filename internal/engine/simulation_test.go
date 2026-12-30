@@ -7986,6 +7986,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// connection. The profile of the selects with WHERE weighs the queries, some of which a caller
 		// closes unread: 149 of 200 seeds find the bug, 78 of them by its own violation.
 		{"keepRead", defaultWorkload, "default", stmttest.Where, []string{"a read transaction left open after the end of the workload", "the reader has a read transaction open", "the rows of an earlier query of the connection are open"}},
+		// The bugs of the cursors of the queries, which a loop over the rows of the same operators does not have.
+		{"cursorKeepsRead", defaultWorkload, "default", stmttest.Where, []string{"a read transaction left open after the end of the workload", "the reader has a read transaction open", "the rows of an earlier query of the connection are open"}},
+		{"cursorDropsLast", defaultWorkload, "default", stmttest.Order, []string{", and in SQLite columns ", shuffledRows}},
+		{"cursorLimitMore", defaultWorkload, "default", stmttest.Order, []string{", and in SQLite columns "}},
+		{"cursorSortStops", defaultWorkload, "default", stmttest.RowOrder, []string{", and SQLite ", shuffledRows}},
+		{"cursorErrorEarly", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows before its error: "}},
 		// A statement that runs with other arguments than its caller gave writes other rows than SQLite
 		// does with its caller's, which the annotation does not show, since it holds no arguments. Every
 		// value of the profile of the arguments is a parameter: 97 of 200 seeds find the bug, 95 of them
