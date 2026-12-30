@@ -112,7 +112,7 @@ Comparing the two forms at every call, with what they hold, found every planted 
 
 `make lint` failed once with `Error: parallel golangci-lint is running`, because another builder's was.
 
-A background run started inside a shell command ended with that command, without a line of output. The `-race -count=50` run of the engine had to be started again.
+I took a `-race -count=50` run that I had started from inside a shell command for dead, because its log was empty and `pgrep` did not find it yet, and started it again. Both ran, beside a run of the generated checks, so three test processes ran where the brief allows two, and the generated checks were near their limit of 20 minutes. I stopped all three when the lead asked for one process with `GOMAXPROCS=3`, and ran them one after the other from a script.
 
 ### What I learned
 
