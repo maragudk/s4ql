@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"context"
-	"iter"
 	"slices"
 
 	"maragu.dev/s4ql/internal/core"
@@ -134,39 +133,32 @@ func (a access) atMostOne(t *s4qlpb.CreateTable) bool {
 	return a.none || a.point != nil || a.index == "" && pins == len(t.GetPrimaryKey())
 }
 
-// scans of the access, which is neither none nor a point, as the storage reads them, one after the
-// other: one, or for an access with points one for each, in the order in which the key holds them, or in
-// its reverse where the scan reads that column of the key backward. So the rows come as those of one
-// scan of the key that leaves the other values out. The storage sorts the rows of all the points in one
-// scan.
-func (a access) scans() iter.Seq[core.IndexScan] {
-	return func(yield func(core.IndexScan) bool) {
-		scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by}
-		at := len(a.equal)
-		switch {
-		case a.points == nil:
-			yield(scan)
-			return
-		case len(a.points) == 0:
-			return
-		case len(a.by) > 0:
-			scan.Equal, scan.In, scan.InAt = slices.Concat(a.equal, a.after), a.planted.in(a.points, true), at
-			yield(scan)
-			return
+// scanCount gives the number of the scans by which the storage reads the access, which is neither none
+// nor a point, and each by its place among them, from 0. It is one, or for an access with points one for
+// each, in the order in which the key holds them, or in its reverse where the scan reads that column of
+// the key backward. So the rows come as those of one scan of the key that leaves the other values out. The
+// storage sorts the rows of all the points in one scan.
+func (a access) scanCount() (int, func(i int) core.IndexScan) {
+	scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by}
+	at := len(a.equal)
+	if len(a.points) > 0 && len(a.by) > 0 {
+		scan.Equal, scan.In, scan.InAt = slices.Concat(a.equal, a.after), a.planted.in(a.points, true), at
+	} else if a.points != nil {
+		if len(a.points) == 0 {
+			return 0, nil
 		}
 		turned := a.backward && !a.planted.pointsForward
 		descending := a.descending && !a.planted.pointsDescending
 		points := a.planted.in(a.points, false)
-		for i := range points {
+		return len(points), func(i int) core.IndexScan {
 			if descending != turned {
 				i = len(points) - 1 - i
 			}
 			scan.Equal = a.planted.pinned(a.equal, points[i:i+1], a.after)
-			if !yield(scan) {
-				return
-			}
+			return scan
 		}
 	}
+	return 1, func(int) core.IndexScan { return scan }
 }
 
 // orderBy is the ORDER BY and the LIMIT of a query, as the rules of the access read them. The zero

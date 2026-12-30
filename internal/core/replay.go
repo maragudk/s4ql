@@ -270,17 +270,17 @@ type displaced struct {
 // each row with another key that has its unique values. It fails as [conn.upsert] does.
 func (d *displaced) upsert(t *table, row []*s4qlpb.Value) error {
 	key := t.keyOf(row)
-	existed, err := d.c.exists(t, key)
+	existed, kept, err := d.c.compare(t, row)
 	if err != nil {
 		return err
 	}
-	err = d.c.upsert(t, row, existed)
+	err = d.c.upsert(t, row, existed, kept)
 	var duplicate *UniqueError
 	if errors.As(err, &duplicate) && !d.refuses {
 		if err := d.displace(t, row); err != nil {
 			return err
 		}
-		err = d.c.upsert(t, row, existed)
+		err = d.c.upsert(t, row, existed, kept)
 	}
 	if err != nil {
 		return err

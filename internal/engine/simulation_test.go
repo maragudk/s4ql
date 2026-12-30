@@ -411,7 +411,9 @@ type run struct {
 	w          workload
 	world      *sim.Scheduler
 	// seed of the scheduler, from which each engine gets the seed of the orders of the rows of RETURNING.
-	seed  uint64
+	seed uint64
+	// forms of the rows of the queries of its engines.
+	forms engine.Forms
 	store *simstore.Store
 	dir   string
 
@@ -779,6 +781,7 @@ func (r *run) open(ctx context.Context, n *node) error {
 	if p := r.q.Profile(); p == stmttest.Time || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs {
 		h = attemptClock{clocked: inst, r: r}
 	}
+	options.Forms(&r.forms)
 	e := engine.New(d, h, options)
 	e.SetSortBuffer(engine.SortBufferOf(draw >> 32))
 	e.SetReturningMemory(engine.ReturningMemoryOf(draw >> 32))
@@ -2705,7 +2708,7 @@ func (r *run) checkLost(ctx context.Context, n *node, c *engine.Conn, tx *txReco
 
 // do the workload, and check what happened: see [run.verify].
 func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir string, t testing.TB) *run {
-	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, timed: map[uint64]*attempt{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
+	r := &run{t: t, w: w, world: world, seed: seed, forms: engine.Forms{Seed: seed}, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, timed: map[uint64]*attempt{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
 		store: simstore.New(world, simstore.Options{Latency: 50 * time.Millisecond, Faults: w.faults}), q: newSequence(t, seed)}
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
@@ -2818,6 +2821,7 @@ func (r *run) determined(ctx context.Context, n *node) bool {
 	var options engine.Options
 	options.Seed(r.seed)
 	options.PlantAny(r.w.bugs)
+	options.Forms(&r.forms)
 	e := engine.New(d, clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}, options)
 	c := e.Conn()
 	defer func() { _ = c.Close(ctx) }()
@@ -6434,6 +6438,7 @@ func tallyOf(s simulation) map[string]int {
 			}
 		}
 	}
+	tally(counts).forms(&r.forms)
 	counts["statements"] = len(r.order)
 	for _, a := range r.order {
 		counts[a.state.String()]++
@@ -7043,6 +7048,7 @@ func TestSimulation(t *testing.T) {
 				}
 				return ""
 			})
+			checkForms(t, of)
 			if t.Failed() {
 				return
 			}
@@ -7989,6 +7995,13 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// connection. The profile of the selects with WHERE weighs the queries, some of which a caller
 		// closes unread: 149 of 200 seeds find the bug, 78 of them by its own violation.
 		{"keepRead", defaultWorkload, "default", stmttest.Where, []string{"a read transaction left open after the end of the workload", "the reader has a read transaction open", "the rows of an earlier query of the connection are open"}},
+		// The bugs of the cursors of the queries, which a loop over the rows of the same operators does not have.
+		{"cursorKeepsRead", defaultWorkload, "default", stmttest.Where, []string{"a read transaction left open after the end of the workload", "the reader has a read transaction open", "the rows of an earlier query of the connection are open"}},
+		{"cursorDropsLast", defaultWorkload, "default", stmttest.Order, []string{", and in SQLite columns ", shuffledRows}},
+		{"cursorLimitMore", defaultWorkload, "default", stmttest.Order, []string{", and in SQLite columns "}},
+		{"cursorSortStops", defaultWorkload, "default", stmttest.RowOrder, []string{", and SQLite ", shuffledRows}},
+		// The bug reads one row ahead, so the error of the first row after a LIMIT comes too.
+		{"cursorErrorEarly", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows before its error: ", " with another error: "}},
 		// A statement that runs with other arguments than its caller gave writes other rows than SQLite
 		// does with its caller's, which the annotation does not show, since it holds no arguments. Every
 		// value of the profile of the arguments is a parameter: 97 of 200 seeds find the bug, 95 of them
@@ -9068,8 +9081,10 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"renameForgotten", defaultWorkload, "default", stmttest.AlterRename, append([]string{", is not in the log"}, renamed...)},
 		{"renamesReversed", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the column ", "the log is broken: it renames a column of the table ", " renames what the log does not have there: "}, renamed...)},
 		{"renamedTwice", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the replay of the log holds", "the log is broken: it renames the ", `the event of the join has statement.access "`}, renamed...)},
-		// The instance stops, or refuses its cache, with an error that says what does not agree.
-		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", "the log is broken: ", ": commit: sqlite: no such column: ", "sqlite: table temp.s4ql_keys_", "rows in SQLite, and its caller was told "}, renamed...)},
+		// The instance stops, or refuses its cache, with an error that says what does not agree. Where two tables swap
+		// names, the rows that the transaction wrote to the one are taken for those of the other, and the writer of the
+		// commit object refuses them if the two have different numbers of columns, as with seed 4611686018427416536.
+		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", ": commit: invalid: malformed: upsert row has ", "the log is broken: ", ": commit: sqlite: no such column: ", "sqlite: table temp.s4ql_keys_", "rows in SQLite, and its caller was told "}, renamed...)},
 		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		// The engine takes a table, an index, a unique set, or a default for another after a rename of its own.
@@ -9142,6 +9157,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"selectedUncharged", hammerWorkload, "hammer", stmttest.InsertSelect, []string{"rows of the select of an insert and its groups exceeded "}},
 		// The bugs of the commit object and of its replay.
 		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
+		// The rows that a statement changed before it failed are then in the commit object, though the cache has them no more.
+		{"heldNotUndone", defaultWorkload, "default", stmttest.ForeignKeys, []string{": it deletes the key [", ": it upserts the row "}},
 		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},
 		{"uniqueForgotten", defaultWorkload, "default", stmttest.Unique, append([]string{"the replay of the log holds", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
 		// The bugs of foreign keys. The first four, foreignFirstColumn, and keysForgotten let a row lack its
@@ -9400,6 +9417,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 	// causes are the violations of a bug that others give too, by the text that is among its finds, with what the statement
 	// must hold for the bug to cause it.
 	causes := map[string]map[string]*regexp.Regexp{
+		"cursorErrorEarly": {" with another error: ": regexp.MustCompile(`(?s)(?i: limit ).* with another error: the engine gives the error "s4ql: .*, and SQLite the error "" and the rows `)},
 		"sumEmptyZero":     {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},
 		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder,
