@@ -60,6 +60,10 @@ func Unnamed(table string, columns []TableColumn, src string) []TableColumn {
 			return columns
 		}
 		before = name
+		if strings.Contains(".0123456789?:@$", word[:1]) || strings.HasPrefix(name, "x'") {
+			// A number, a parameter, or a blob, which is the name of no column that is called so.
+			continue
+		}
 		if q := word[:1]; strings.Contains("\"'`", q) {
 			name = asciiFold(strings.ReplaceAll(word[1:len(word)-1], q+q, q))
 		} else if q == "[" {

@@ -362,7 +362,7 @@ type bugs struct {
 	// minTakesNull makes min(x) treat NULL as smaller than every non-NULL value instead of skipping it.
 	minTakesNull bool
 	// maxByLength makes max(x) compare text and blob values by byte length first, breaking ties
-	// bytewise.
+	// bytewise, and read on from the end of a key to compare every row.
 	maxByLength bool
 	// maxDropLast makes max(x) leave out the last row when at least one row matched.
 	maxDropLast bool

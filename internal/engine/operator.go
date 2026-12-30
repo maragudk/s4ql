@@ -795,7 +795,8 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					}
 				}
 			}
-			if a.one {
+			// The planted bug maxByLength compares every row, also where the first from the end of a key has the max.
+			if a.one && !a.bugs.maxByLength {
 				break
 			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
