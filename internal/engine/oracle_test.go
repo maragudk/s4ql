@@ -941,6 +941,10 @@ func settleText(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.St
 // TestPair_excuses reaches every excuse of the pair with a statement that has its difference, and shows that the pair
 // takes no invented answer for it but SQLite's own.
 func TestPair_excuses(t *testing.T) {
+	t.Run("should give SQLite's duplicate column error before a later syntax error without an excuse", func(t *testing.T) {
+		pin(t, nil, "create table n (a int, a int) )", "1/1: duplicate column name: a")
+	})
+
 	long := func(n int) string { return strings.Repeat("x", n) }
 	base := []string{
 		"create table t (k int primary key, s text, u text, v text) strict, without rowid", "create index t_s on t (s)", "insert into t values (1, 'a', 'b', 'c')",
@@ -998,7 +1002,7 @@ func TestPair_excuses(t *testing.T) {
 		{kind: excusedEmptied, setup: base, src: "alter table t add c int not null", inTx: true},
 		{kind: acceptedStartedTable, setup: base, src: "create table t (v1 int primary key) x y"},
 		{kind: "error about the database before a syntax error" + knownGapSuffix, setup: base, src: "alter table nosuch add v1 int primary key x y"},
-		{kind: "syntax error where SQLite does not say" + knownGapSuffix, setup: base, src: "create table n (a int, a int) )"},
+		{kind: "syntax error where SQLite does not say" + knownGapSuffix, setup: base, src: "create table n (a int default (b), )"},
 	}
 	kinds := map[string]bool{}
 	for _, test := range tests {

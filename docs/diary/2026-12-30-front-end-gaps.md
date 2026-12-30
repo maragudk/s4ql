@@ -176,6 +176,10 @@ The four cases compare both codes, the message, and the offset through pin. For 
 
 The hand run also showed that TestPair_excuses used a duplicate column as a gap and TestEngine_renameNames expected CREATE and RENAME to reject sqlite_x the same way. TestKnownGap used to excuse a missed duplicate or unknown table option. I tightened that comparison and checked the remaining gap with a nonconstant default that stops SQLite before a later syntax error.
 
+The lead approved both further test changes. TestPair_excuses pins the duplicate error against SQLite and still tests the excuse with the nonconstant default. TestEngine_renameNames checks CREATE against SQLite, then RENAME on SQLite with and without the source table. Only with the table does SQLite reach the reserved name. s4ql still refuses RENAME to that name. Both tests passed with `GOMAXPROCS=3 go test -p 1 -short -count=1 -run '^(TestPair_excuses|TestEngine_renameNames)$' ./internal/engine`.
+
+The engine hand tests passed with `GOMAXPROCS=3 go test -p 1 -short -count=1 -timeout 20m -run '^Test' -skip '^(TestConn_differential|TestDifferential|TestSimulation)' ./internal/engine`. Lint found no issues.
+
 ### Future work
 
 The lead runs premerge.
