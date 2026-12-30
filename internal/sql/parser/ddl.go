@@ -46,6 +46,11 @@ func (p *parser) createTable(start int, create, temp ast.Token) *ast.CreateTable
 	t := &ast.CreateTable{Create: create, Temp: temp, Table: p.advance()}
 	t.IfNotExists = p.ifNotExists()
 	t.Name = p.qualifiedName()
+	if p.actions != nil {
+		p.startTable(t.Name, t.Temp.Present())
+		p.actions.table = identifier(t.Name.Name)
+		p.actions.columns = make(map[string]bool)
+	}
 	if p.is(token.As) {
 		t.As = p.advance()
 		t.Select = p.selectStmt(nil)
@@ -64,7 +69,11 @@ func (p *parser) createTable(start int, create, temp ast.Token) *ast.CreateTable
 	}
 	if constraints {
 		for {
-			t.Constraints = append(t.Constraints, p.tableConstraint())
+			constraint := p.tableConstraint()
+			t.Constraints = append(t.Constraints, constraint)
+			if p.actions != nil {
+				p.tableAction(constraint)
+			}
 			if p.is(token.Comma) {
 				// After a comma a constraint must follow; tableConstraint fails at any other token.
 				t.Commas = append(t.Commas, p.advance())
@@ -97,6 +106,9 @@ func (p *parser) tableOption() *ast.TableOption {
 		o.Without = p.advance()
 	}
 	o.Name = p.nm()
+	if p.actions != nil {
+		p.checkOption(o)
+	}
 	return finish(p, o, start)
 }
 
@@ -116,12 +128,18 @@ func (p *parser) columnDef() *ast.ColumnDef {
 	start := p.mark()
 	c := &ast.ColumnDef{Name: p.nm()}
 	c.Type = p.typeToken()
+	if p.actions != nil && p.actions.columns != nil {
+		p.column(c)
+	}
 	for {
 		cc := p.columnConstraint()
 		if cc == nil {
 			return finish(p, c, start)
 		}
 		c.Constraints = append(c.Constraints, cc)
+		if p.actions != nil && p.actions.columns != nil {
+			p.columnAction(c, cc)
+		}
 	}
 }
 
@@ -482,6 +500,9 @@ func (p *parser) createTrigger(start int, create, temp ast.Token) *ast.CreateTri
 		t.When = p.advance()
 		t.WhenX = p.expr()
 	}
+	if p.actions != nil && !t.Temp.Present() && !stopsBeforeName(t.WhenX, false) {
+		p.database(t.Name.Schema)
+	}
 	t.Begin = p.expect(token.Begin)
 	for {
 		t.Steps = append(t.Steps, p.triggerCmd())
@@ -538,6 +559,9 @@ func (p *parser) createVirtualTable(start int, create ast.Token) *ast.CreateVirt
 	v.Name = p.qualifiedName()
 	v.Using = p.expect(token.Using)
 	v.Module = p.nm()
+	if p.actions != nil {
+		p.startTable(v.Name, false)
+	}
 	if !p.is(token.LP) {
 		return finish(p, v, start)
 	}

@@ -369,3 +369,12 @@ func words(src string) []string {
 	}
 	return words
 }
+
+func TestCompareAction(t *testing.T) {
+	v := oracle.JudgeEmpty("create table t(a,A) bad")
+	is.Equal(t, oracle.NotSaid, v.Kind)
+	is.NotError(t, parsetest.CompareAction(v, 1, 1, "duplicate column name: A"))
+	is.True(t, parsetest.CompareAction(v, 0, 1, v.Message) != nil)
+	is.True(t, parsetest.CompareAction(v, 1, 257, v.Message) != nil)
+	is.True(t, parsetest.CompareAction(v, 1, 1, "duplicate column name: a") != nil)
+}

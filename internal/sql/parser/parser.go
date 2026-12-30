@@ -186,6 +186,7 @@ type parser struct {
 	err      *Error
 	errAt    int
 	pending  *pendingError
+	actions  *actions
 }
 
 // textEnd of src: the offset of its first NUL byte, or its length.

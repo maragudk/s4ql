@@ -28,6 +28,9 @@ func (p *parser) statement() *ast.Statement {
 		}
 	}
 	s.Cmd = p.cmd()
+	if p.actions != nil {
+		p.endCommand(s.Cmd)
+	}
 	if !p.is(token.Semi) {
 		p.fail()
 	}

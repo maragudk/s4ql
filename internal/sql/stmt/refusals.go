@@ -683,7 +683,6 @@ var Refusals = []Refusal{
 	{Name: "the …, whose statement in the cache is longer than the length limit", Clause: ClauseLimits},
 	{Name: "the column … of the table …, for which the cache or SQLite writes a statement that may be longer than the length limit", Clause: ClauseLimits},
 	{Name: "more than 250 columns in a …", Clause: ClauseLimits},
-	{Name: "text longer than SQLite's limit", Clause: ClauseLimits},
 	{Name: "statement beyond a limit of the parser", Clause: ClauseLimits},
 	{Name: "expression deeper than SQLite's limit", Clause: ClauseLimits},
 	{Name: "more than 1000 aggregates", Clause: ClauseLimits},

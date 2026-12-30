@@ -1058,7 +1058,6 @@ SQLite's limits hold: 32,766 parameters in a statement, 2,000 columns in a table
 - the …, whose statement in the cache is longer than the length limit
 - the column … of the table …, for which the cache or SQLite writes a statement that may be longer than the length limit
 - more than 250 columns in a …
-- text longer than SQLite's limit
 - statement beyond a limit of the parser
 - expression deeper than SQLite's limit
 - more than 1000 aggregates

@@ -114,6 +114,24 @@ func verify(t testing.TB, src string) (outcome, stmt.Statement) {
 	}
 
 	v := oracle.Judge(src)
+	empty := v
+	if len(v.Setup) > 0 {
+		empty = oracle.JudgeEmpty(src)
+	}
+	if errors.As(err, &se) && oracle.IsActionMessage(se.Message) || oracle.IsActionMessage(empty.Message) {
+		if c, ok := s.(*stmt.CreateTable); ok {
+			se = c.ColumnsError()
+		}
+		if se == nil {
+			t.Fatalf("%q: got %v, want %q", src, err, empty.Message)
+		}
+		if diff := parsetest.CompareAction(empty, se.Code, se.ExtendedCode, se.Message); diff != nil {
+			t.Fatalf("%q: %v", src, diff)
+		}
+		if s == nil {
+			return syntaxError, nil
+		}
+	}
 	switch {
 	case errors.As(err, &se):
 		if se.Code != 1 || se.ExtendedCode != 1 || !oracle.IsSyntaxMessage(se.Message) {
@@ -325,7 +343,7 @@ func TestCheck_corpus(t *testing.T) {
 	if slow() {
 		sqls = every(sqls, 10)
 	}
-	excused(t, verifyAll(t, sqls), 42, 187)
+	excused(t, verifyAll(t, sqls), 36, 143)
 }
 
 // TestCheck_corpusMutants checks the pass against SQLite on one-token mutants of the corpus.
@@ -338,7 +356,7 @@ func TestCheck_corpusMutants(t *testing.T) {
 	for i, sql := range entries {
 		sqls = append(sqls, parsetest.Mutants(sql, *seed+uint64(i), 1)...)
 	}
-	excused(t, verifyAll(t, sqls), 66, 165)
+	excused(t, verifyAll(t, sqls), 53, 150)
 }
 
 var grammarCount = flag.Int("grammar", 20000, "sentences of the grammar in TestCheck_grammar")
@@ -367,7 +385,7 @@ func TestCheck_grammar(t *testing.T) {
 		sqls = append(sqls, s)
 		sqls = append(sqls, parsetest.Mutants(s, *seed+uint64(i), 1)...)
 	}
-	excused(t, verifyAll(t, sqls), 2356, 1473)
+	excused(t, verifyAll(t, sqls), 2208, 1330)
 }
 
 // FuzzCheck checks the pass against SQLite on any text.
@@ -566,11 +584,11 @@ var checkCases = []checkCase{
 	{name: "strict twice", src: "create table t (v int primary key) strict, strict, without rowid", err: "s4ql: not supported: table option (at offset 43)"},
 	{name: "without rowid twice", src: "create table t (v int primary key) without rowid, without rowid", err: "s4ql: not supported: table option (at offset 50)"},
 	{name: "a third option", src: "create table t (v int primary key) strict, without rowid, strict", err: "s4ql: not supported: table option (at offset 56)"},
-	{name: "an empty first option and an unknown option", src: "create table t (v int primary key), foo", err: "s4ql: not supported: empty table option (at offset 34)"},
+	{name: "an empty first option and an unknown option", src: "create table t (v int primary key), foo", err: "unknown table option: foo"},
 	{name: "an empty first option", src: "create table t (v int primary key), strict, without rowid", err: "s4ql: not supported: empty table option (at offset 34)"},
-	{name: "an unknown option", src: "create table t (v int primary key) strict, without rowid, foo", err: "s4ql: not supported: table option (at offset 56)"},
-	{name: "rowid in quotes", src: `create table t (v int primary key) strict, without "rowid"`, err: "s4ql: not supported: table option (at offset 51)"},
-	{name: "strict in quotes", src: `create table t (v int primary key) "strict", without rowid`, err: "s4ql: not supported: table option (at offset 35)"},
+	{name: "an unknown option", src: "create table t (v int primary key) strict, without rowid, foo", err: "unknown table option: foo"},
+	{name: "rowid in quotes", src: `create table t (v int primary key) strict, without "rowid"`, err: `unknown table option: "rowid"`},
+	{name: "strict in quotes", src: `create table t (v int primary key) "strict", without rowid`, err: `unknown table option: "strict"`},
 	{name: "the type integer", src: "create table t (v integer primary key) strict, without rowid",
 		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 60}, Table: name("t", "t", 13), Columns: []stmt.Column{{Name: name("v", "v", 16), Type: stmt.TypeInteger, PrimaryKey: true}}}},
 	{name: "the type real in upper case", src: "CREATE TABLE t (v REAL PRIMARY KEY) STRICT, WITHOUT ROWID",
@@ -1124,18 +1142,18 @@ var checkCases = []checkCase{
 	{name: "a column that is not the primary key and not NOT NULL, before the primary key", src: "create table t (a int, b int primary key) strict, without rowid",
 		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 63}, Table: name("t", "t", 13), Columns: []stmt.Column{
 			column("a", "a", 16, stmt.TypeInt, false, false), column("b", "b", 23, stmt.TypeInt, true, false)}}},
-	{name: "two primary keys", src: "create table t (a int primary key, b int primary key) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY (at offset 41)"},
-	{name: "primary key twice on a column", src: "create table t (a int primary key primary key) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY (at offset 34)"},
-	{name: "a constraint before a second primary key", src: "create table t (a int primary key not null on conflict abort, b int primary key) strict, without rowid", err: "s4ql: not supported: ON CONFLICT clause (at offset 43)"},
+	{name: "two primary keys", src: "create table t (a int primary key, b int primary key) strict, without rowid", err: `table "t" has more than one primary key`},
+	{name: "primary key twice on a column", src: "create table t (a int primary key primary key) strict, without rowid", err: `table "t" has more than one primary key`},
+	{name: "a constraint before a second primary key", src: "create table t (a int primary key not null on conflict abort, b int primary key) strict, without rowid", err: `table "t" has more than one primary key`},
 	{name: "no primary key in columns that say NOT NULL", src: "create table t (a int not null, b int not null) strict, without rowid", err: "s4ql: not supported: table without PRIMARY KEY (at offset 46)"},
 	{name: "NOT NULL twice", src: "create table t (a int not null not null primary key) strict, without rowid", err: "s4ql: not supported: NULL or NOT NULL constraint (at offset 31)"},
 	{name: "NULL on the primary key", src: "create table t (a int primary key null) strict, without rowid", err: "s4ql: not supported: NULL constraint (at offset 34)"},
 	{name: "NULL on a column", src: "create table t (a int primary key, b int null) strict, without rowid", err: "s4ql: not supported: NULL constraint (at offset 41)"},
 	{name: "NOT NULL with ON CONFLICT", src: "create table t (a int primary key, b int not null on conflict ignore) strict, without rowid", err: "s4ql: not supported: ON CONFLICT clause (at offset 50)"},
 	{name: "NOT NULL with ON CONFLICT in a table without a primary key", src: "create table t (a int, b int not null on conflict abort) strict, without rowid", err: "s4ql: not supported: ON CONFLICT clause (at offset 38)"},
-	{name: "ASC before a second primary key on a column", src: "create table t (a int primary key asc primary key) strict, without rowid", err: "s4ql: not supported: ASC or DESC (at offset 34)"},
-	{name: "ON CONFLICT before a second primary key on a column", src: "create table t (k int primary key, a int not null on conflict abort primary key) strict, without rowid", err: "s4ql: not supported: ON CONFLICT clause (at offset 50)"},
-	{name: "a primary key as a table constraint after the columns", src: "create table t (a int primary key, b int not null, primary key (b)) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY (at offset 51)"},
+	{name: "ASC before a second primary key on a column", src: "create table t (a int primary key asc primary key) strict, without rowid", err: `table "t" has more than one primary key`},
+	{name: "ON CONFLICT before a second primary key on a column", src: "create table t (k int primary key, a int not null on conflict abort primary key) strict, without rowid", err: `table "t" has more than one primary key`},
+	{name: "a primary key as a table constraint after the columns", src: "create table t (a int primary key, b int not null, primary key (b)) strict, without rowid", err: `table "t" has more than one primary key`},
 	{name: "a unique table constraint", src: "create table t (a int primary key, b int not null, unique (b)) strict, without rowid",
 		want: &stmt.CreateTable{Span: stmt.Span{Start: 0, End: 84}, Table: name("t", "t", 13), Columns: []stmt.Column{
 			column("a", "a", 16, stmt.TypeInt, true, false), column("b", "b", 35, stmt.TypeInt, false, true)},
@@ -1183,7 +1201,7 @@ var checkCases = []checkCase{
 		want: keyed("t", 13, 64, []stmt.Name{name(`"zz"`, "zz", 36)}, column("a", "a", 16, stmt.TypeInt, false, false))},
 	{name: "a column named twice before a missing column of the primary key, which SQLite refuses for the name", src: `create table t (a int, A int, primary key (a, zz)) strict, without rowid`,
 		want: keyed("t", 13, 72, []stmt.Name{name("a", "a", 43), name("zz", "zz", 46)}, column("a", "a", 16, stmt.TypeInt, true, false), column("A", "A", 23, stmt.TypeInt, false, false))},
-	{name: "a primary key twice as a table constraint", src: "create table t (a int, b int, primary key (a), primary key (b)) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY (at offset 47)"},
+	{name: "a primary key twice as a table constraint", src: "create table t (a int, b int, primary key (a), primary key (b)) strict, without rowid", err: `table "t" has more than one primary key`},
 	{name: "a primary key with a name", src: "create table t (a int, b int, constraint pk primary key (a, b)) strict, without rowid", err: "s4ql: not supported: CONSTRAINT name of a PRIMARY KEY (at offset 28)"},
 	{name: "a name of another table constraint", src: "create table t (a int primary key, constraint u unique (a)) strict, without rowid", err: "s4ql: not supported: CONSTRAINT name of a UNIQUE (at offset 33)"},
 	{name: "a name of no table constraint", src: "create table t (a int primary key, constraint u) strict, without rowid", err: "s4ql: not supported: table constraint (at offset 33)"},
@@ -2746,8 +2764,8 @@ var checkCases = []checkCase{
 	{name: "create table if not exists as select", src: "create table if not exists t as select 1", err: "s4ql: not supported: CREATE TABLE AS (at offset 29)"},
 	{name: "create table if not exists of a table that is not strict", src: "create table if not exists t (v int primary key) without rowid", err: "s4ql: not supported: table without STRICT (at offset 62)"},
 	{name: "create table if not exists with an unknown type", src: "create table if not exists t (v foo primary key) strict, without rowid", err: "s4ql: not supported: column type other than INT, INTEGER, REAL, TEXT, or BLOB (at offset 32)"},
-	{name: "create table if not exists with a second primary key", src: "create table if not exists t (v int primary key, w int primary key) strict, without rowid", err: "s4ql: not supported: second PRIMARY KEY (at offset 55)"},
-	{name: "create table if not exists of a reserved name", src: "create table if not exists sqlite_x (v int primary key) strict, without rowid", err: "s4ql: not supported: reserved table name (at offset 27)"},
+	{name: "create table if not exists with a second primary key", src: "create table if not exists t (v int primary key, w int primary key) strict, without rowid", err: `table "t" has more than one primary key`},
+	{name: "create table if not exists of a reserved name", src: "create table if not exists sqlite_x (v int primary key) strict, without rowid", err: "object name reserved for internal use: sqlite_x"},
 	{name: "create table if not exists of the name of a virtual table of SQLite", src: "create table if not exists json_each (v int primary key) strict, without rowid", err: "s4ql: not supported: name of a virtual table of SQLite (at offset 27)"},
 	{name: "drop table if exists of a table in main", src: "drop table if exists main.t", err: "s4ql: not supported: schema name (at offset 21)"},
 	{name: "drop table if exists of a table in a database that does not exist, which SQLite accepts", src: "drop table if exists nosuch.t", err: "s4ql: not supported: schema name (at offset 21)"},
@@ -4868,16 +4886,16 @@ func TestCheck(t *testing.T) {
 			{"create table if not exists u (" + manyColumns + ") strict, without rowid", "too many columns on u", "too many columns on u", "", false},
 			{"create table if not exists u (v int primary key) strict, without rowid", "", "attempt to write a readonly database", "", true},
 			{"create table if not exists t (a foo primary key) strict, without rowid", "", "", "column type other than INT, INTEGER, REAL, TEXT, or BLOB", false},
-			{"create table if not exists t (a int primary key, b int primary key) strict, without rowid", "", "", "second PRIMARY KEY", false},
+			{"create table if not exists t (a int primary key, b int primary key) strict, without rowid", "", "", `table "t" has more than one primary key`, false},
 			{"create table if not exists t (a int) strict, without rowid", "", "", "table without PRIMARY KEY", false},
 			{"create table if not exists t (a int primary key)", "", "", "table without STRICT and WITHOUT ROWID", false},
 			{"create table if not exists t (a int primary key autoincrement) strict, without rowid", "", "", "AUTOINCREMENT", false},
 			{"create table if not exists t (a int primary key collate nosuch) strict, without rowid", "", "", "COLLATE", false},
 			{"create table if not exists t as select 1", "", "", "CREATE TABLE AS", false},
-			{"create table if not exists t (a int primary key) strict, without rowid, foo", "unknown table option: foo", "unknown table option: foo", "table option", false},
+			{"create table if not exists t (a int primary key) strict, without rowid, foo", "unknown table option: foo", "unknown table option: foo", "unknown table option: foo", false},
 			{"create table if not exists i (a int primary key) strict, without rowid", "there is already an index named i", "there is already an index named i", "", false},
 			{"create table if not exists if (a int primary key) strict, without rowid", `malformed database schema (if) - near "(": syntax error`, "attempt to write a readonly database", "bare name IF after IF NOT EXISTS", false},
-			{"create table if not exists sqlite_x (a int primary key) strict, without rowid", "object name reserved for internal use: sqlite_x", "object name reserved for internal use: sqlite_x", "reserved table name", false},
+			{"create table if not exists sqlite_x (a int primary key) strict, without rowid", "object name reserved for internal use: sqlite_x", "object name reserved for internal use: sqlite_x", "object name reserved for internal use: sqlite_x", false},
 			// With the index, SQLite looks for the table and for a table of the name of the index first.
 			{"create index if not exists i on t (v)", "", "", "", false},
 			{"create index if not exists I on t (nosuch)", "", "", "", false},
@@ -4932,6 +4950,8 @@ func TestCheck(t *testing.T) {
 			_, err := stmt.Check(c.src)
 			if c.pass == "" {
 				is.NotError(t, err, c.src)
+			} else if oracle.IsActionMessage(c.pass) {
+				is.Equal(t, c.pass, fmt.Sprint(err), c.src)
 			} else {
 				var ne *stmt.NotSupportedError
 				is.True(t, errors.As(err, &ne), c.src)
@@ -6145,5 +6165,108 @@ func BenchmarkCheck_long(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+func TestCheck_actions(t *testing.T) {
+	for _, src := range []string{
+		"create table aux.t (x, x)", "create virtual table [aux].t using f(x)",
+		"create temp table main.t (x)", "create table [sqlite_t] (x)",
+		"create table t (x, X) foo bar", "create table t (x) without 'rowid'",
+		"create table t (x primary key, y primary key)", "create table t (x) foo bar",
+		"create trigger aux.tr after insert on X begin bad", "create table t (x) foo, bar",
+		"create table t (x) foo @", "create table t (x, x +", "create table t (x, x, +",
+		"create view aux.v as select #1", "create index aux.i on t(x)",
+		"vacuum aux into f(order by 1) over win", "create table t(a int primary key, A int) strict, without rowid; select 1",
+		"create table t (a int primary key, a int primary key) strict, without rowid",
+		"create table t (a primary key primary key, )", "create table t (a, primary key(a), primary key(a))",
+	} {
+		v := oracle.JudgeEmpty(src)
+		_, err := stmt.Check(src)
+		se, ok := errors.AsType[*sqlerr.Error](err)
+		if !ok {
+			t.Errorf("%q gives %v, want %q", src, err, v.Message)
+		} else if diff := parsetest.CompareAction(v, se.Code, se.ExtendedCode, se.Message); diff != nil {
+			t.Errorf("%q: %v", src, diff)
+		}
+	}
+}
+
+var declarationCount = flag.Int("declarations", 4000, "number of generated texts in TestCheck_declarations")
+
+// TestCheck_declarations checks both orders of the action and grammar errors.
+// One text in four gets a token mutation, including in the prefix that selects
+// which action SQLite reaches. The comparison never retries with a schema.
+func TestCheck_declarations(t *testing.T) {
+	n := *declarationCount
+	if slow() {
+		n /= 10
+	}
+	g := parsetest.NewGenerator(readGrammar(t), *seed)
+	pick := func(words ...string) string { return words[g.IntN(len(words))] }
+	counts := map[string]int{}
+	for i := range n {
+		id := fmt.Sprintf("n%d", i)
+		name := pick(id, "["+id+"]", "'"+id+"'", "`"+id+"`", "\""+id+"\"", "\"a\"\""+id+"\"", "abort", "ø")
+		col := pick("a", "abort", "[x]", "'b'", "\"c\"\"d\"", "`x``y`")
+		head := pick("", ";; ", "explain ", "explain query plan ") + "create " + pick("", "/*x*/ ")
+		guard := pick("", "if not exists ")
+		table := head + "table " + guard + name
+		suffix := pick("", ";", " /*x*/", " x y", " ,", " , strict", " )", " @", " ; select 2")
+		var src string
+		switch i % 8 {
+		case 0:
+			src = table + " (" + col + pick("", " integer primary key", " text", " int not null") + ") " + pick("without ", "strict, ", "", ", ") + pick(name, "\"strict\"", "[rowid]", "'rowid'")
+		case 1:
+			src = table + " (" + col + pick("", " text", " int primary key") + ", " + pick(col, strings.ToUpper(col)) + pick(")", " int, )", " int primary key)", " text +", " varchar(2),", " int) bad")
+		case 2:
+			src = head + pick("table "+guard+name+".t (a)", "virtual table "+name+".t using f(x)", "index "+name+".i on t(a)", "view "+name+".v as select 1", "trigger "+name+".tr after insert on t begin select 1; end")
+		case 3:
+			reserved := pick("sqlite_"+id, "[SQLite_"+id+"]", "\"SQLITE_"+id+"\"")
+			src = head + pick("table "+guard+reserved+" (", "virtual table "+reserved+" using f(x)", "view "+reserved+" as select 1")
+		case 4:
+			src = head + pick("temp ", "temporary ") + pick("table ", "view ") + guard + pick("main.", "\"MAIN\".", "[main].") + name + pick(" as select 1", " (a)", " (")
+		case 5:
+			src = table + pick(" (a primary key primary key)", " (a primary key, b int primary key, )", " (a int primary key, primary key(a))", " (a, primary key(a), primary key(a))")
+		case 6:
+			src = table + " (" + col + " int, " + col + " " + pick("primary key", "not null", "unique", "default 1", "int") + pick(")", ",", " +", " @")
+		case 7:
+			src = pick("analyze "+name+".t", "vacuum "+name, "pragma "+name+".user_version", "reindex "+name+".t", "create view "+name+".v as select #1")
+		}
+		src += suffix
+		if g.IntN(4) == 0 {
+			src = parsetest.Mutants(src, *seed+uint64(i), 1)[0]
+		}
+		v := oracle.JudgeEmpty(src)
+		s, err := stmt.Check(src)
+		e, _ := errors.AsType[*sqlerr.Error](err)
+		if c, ok := s.(*stmt.CreateTable); ok {
+			e = c.ColumnsError()
+		}
+		if oracle.IsActionMessage(v.Message) || e != nil && oracle.IsActionMessage(e.Message) || v.Kind == oracle.SyntaxError {
+			if e == nil {
+				t.Errorf("%q: got %v, want %q", src, err, v.Message)
+				continue
+			}
+			if diff := parsetest.CompareAction(v, e.Code, e.ExtendedCode, e.Message); diff != nil {
+				t.Errorf("%q: %v", src, diff)
+			}
+			switch {
+			case v.Kind == oracle.SyntaxError:
+				counts["syntax"]++
+			case strings.HasPrefix(v.Message, "table \""):
+				counts["primary"]++
+			default:
+				first, _, _ := strings.Cut(v.Message, " ")
+				second, _, _ := strings.Cut(strings.TrimPrefix(v.Message, first+" "), " ")
+				counts[first+" "+second]++
+			}
+		} else {
+			counts["other"]++
+		}
+	}
+	t.Logf("%d texts: %v", n, counts)
+	for _, key := range []string{"unknown table", "duplicate column", "unknown database", "object name", "temporary table", "primary", "syntax"} {
+		is.True(t, counts[key] > 0, key)
 	}
 }

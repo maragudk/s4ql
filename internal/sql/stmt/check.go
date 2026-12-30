@@ -8,16 +8,13 @@ import (
 	"maragu.dev/s4ql/internal/sql/token"
 )
 
-// lengthLimit is [parser.MaxLength], and smaller in tests.
-var lengthLimit = parser.MaxLength
-
 // Check the SQL text src, and give the statement that it holds if s4ql supports it.
 //
 // The answer is one of four, checked in this order:
 //
-//  1. A [*NotSupportedError] for text that is longer than [parser.MaxLength], which SQLite refuses
-//     before it parses, and for text that is not valid UTF-8 or that has a NUL byte, at the first
-//     byte that is either.
+//  1. A [*sqlerr.Error] for text that is longer than [parser.MaxLength], which SQLite refuses
+//     before it parses, and a [*NotSupportedError] for text that is not valid UTF-8 or that has a NUL byte, at the
+//     first byte that is either.
 //  2. A [*sqlerr.Error] if the text is a syntax error in SQLite, with SQLite's result codes and
 //     message. A text that the parser refuses for one of its limits, which SQLite refuses too with
 //     an error that is not a syntax error, is not supported.
@@ -30,10 +27,10 @@ var lengthLimit = parser.MaxLength
 // even if the second one is a syntax error, since SQLite prepares the first statement without
 // reading the second.
 func Check(src string) (Statement, error) {
-	if err := checkWhole(src); err != nil {
+	if err := checkWhole(src, parser.MaxLength); err != nil {
 		return nil, err
 	}
-	s, tail, err := statementAt(src, 0)
+	s, tail, err := statementAt(src, 0, true)
 	if err != nil || s == nil {
 		return nil, err
 	}
@@ -43,11 +40,11 @@ func Check(src string) (Statement, error) {
 	return s, nil
 }
 
-// checkWhole is the check of the text src before it is parsed: [NotSupportedError] for a text longer
+// checkWhole is the check of the text src before it is parsed: [sqlerr.Error] for a text longer
 // than SQLite's limit, and then as [checkText] says; otherwise nil.
-func checkWhole(src string) error {
+func checkWhole(src string, lengthLimit int) error {
 	if len(src) > lengthLimit {
-		return &NotSupportedError{What: "text longer than SQLite's limit", Offset: lengthLimit}
+		return &sqlerr.Error{Code: sqlerr.CodeTooBig, ExtendedCode: sqlerr.CodeTooBig, Message: "statement too long", Offset: -1}
 	}
 	if err := checkText(src); err != nil {
 		return err
@@ -60,9 +57,21 @@ func checkWhole(src string) error {
 // [Check] after the checks of the whole text, with their offsets in src: SQLite's syntax error, and
 // "not supported" for a limit of the parser and for a statement that s4ql does not support. A rest
 // without a statement gives no statement and no error, with the tail at the end of the text.
-func statementAt(src string, at int) (Statement, int, error) {
+// With single set, a second statement precludes deferring a column error to execution.
+func statementAt(src string, at int, single bool) (Statement, int, error) {
 	// checkWhole has refused a NUL byte.
-	tree, tail, err := parser.ParseAt(src, at, len(src))
+	tree, tail, action, err := parser.ParseForCheck(src, at, len(src))
+	// A supported declaration checks its columns against the actual schema,
+	// including IF NOT EXISTS. On a refusal or a broken tree, the first error
+	// on the empty database wins.
+	if action != "" {
+		if tree != nil && (!single || firstToken(src, tail) == len(src)) {
+			if s, ns := recognize(src, tree); ns == nil {
+				return s, tail, nil
+			}
+		}
+		return nil, 0, &sqlerr.Error{Code: sqlerr.CodeError, ExtendedCode: sqlerr.CodeError, Message: action, Offset: -1}
+	}
 	if err != nil {
 		// The parser gives only errors of its own type.
 		e := err.(*parser.Error)

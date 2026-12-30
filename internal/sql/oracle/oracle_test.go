@@ -484,3 +484,26 @@ func equal(t *testing.T, expected, actual oracle.Verdict) {
 	is.Equal(t, expected.Reason, actual.Reason, "reason")
 	is.EqualSlice(t, expected.Setup, actual.Setup, "setup")
 }
+
+func TestJudgeEmpty(t *testing.T) {
+	for _, test := range []struct{ src, want string }{
+		{"create table aux.t (x, x)", "unknown database aux"},
+		{"create virtual table [aux].t using f(x)", "unknown database [aux]"},
+		{"create temp table main.t (x)", "temporary table name must be unqualified"},
+		{"create table [sqlite_t] (x)", "object name reserved for internal use: sqlite_t"},
+		{"create table t (x, X) foo bar", "duplicate column name: X"},
+		{"create table t (x) without 'rowid'", "unknown table option: 'rowid'"},
+		{"create table t (x primary key, y primary key)", "table \"t\" has more than one primary key"},
+		{"create table t (x) foo bar", "near \"bar\": syntax error"},
+		{"alter table nosuch add v1 int primary key x y", "no such table: nosuch"},
+		{"create trigger tr instead of insert on X begin bad", "no such table: main.X"},
+		{"create trigger aux.tr after insert on X begin bad", "unknown database aux"},
+		{"create trigger sqlite_tr after insert on X begin bad", "no such table: main.X"},
+		{"create index sqlite_i on t (x)", "no such table: main.t"},
+	} {
+		v := oracle.JudgeEmpty(test.src)
+		is.Equal(t, test.want, v.Message, test.src)
+		is.Equal(t, 1, int(v.Code), test.src)
+		is.Equal(t, 0, len(v.Setup), test.src)
+	}
+}
