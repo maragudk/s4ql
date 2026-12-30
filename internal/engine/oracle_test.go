@@ -46,6 +46,46 @@ func inventedAnswers() []invented {
 	}
 }
 
+func TestPair_queryDeclaration(t *testing.T) {
+	// mixed-26080, several-17038 and several-15630 query several statements.
+	// SQLite skips the first declaration only on the populated database.
+	const first = "create table if not exists t (a int primary key, A text) strict, without rowid"
+	const want = "1/1: duplicate column name: A"
+	c := stmttest.Call{Src: first + "; select ?", Statements: 2, Query: true, Args: []any{int64(1)}}
+	newPairWithTable := func(t *testing.T) *pair {
+		t.Helper()
+		p := newPair(t, newInstance(t, engine.Options{}), tally{})
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table t (k int primary key) strict, without rowid", Supported: true}))
+		return p
+	}
+	t.Run("should compare the first declaration with SQLite on the empty database for a query of several statements", func(t *testing.T) {
+		p := newPairWithTable(t)
+		is.True(t, p.o.prepare(t, c.Src) == nil)
+		is.Equal(t, want, sqliteText(t, p.empty.prepare(t, c.Src)))
+		before := p.y[comparedWithSQLite]
+		is.Equal(t, "", p.step(c))
+		is.Equal(t, want, p.last.err)
+		is.Equal(t, before+1, p.y[comparedWithSQLite])
+		// In an Exec the statements run one at a time against the actual schema.
+		is.Equal(t, "", p.step(stmttest.Call{Src: first + "; insert into t values (1)", Statements: 2, Each: true, Supports: []bool{true, true}}))
+	})
+	for _, wrong := range []invented{
+		{"success", answer{}},
+		{"a refusal", answer{err: "not supported"}},
+		{"a different message", answer{err: "1/1: duplicate column name: a", offset: -1}},
+		{"a different extended code", answer{err: "1/257: duplicate column name: A", offset: -1}},
+		{"a different offset", answer{err: want, offset: 0}},
+	} {
+		t.Run("should reject "+wrong.name+" even if SQLite accepts the declaration on the populated database", func(t *testing.T) {
+			p := newPairWithTable(t)
+			for _, i := range []*instance{p.i, p.other} {
+				i.overlay = func(string, answer) answer { return wrong.answer }
+			}
+			is.True(t, p.step(c) != "")
+		})
+	}
+}
+
 func TestPair_invented(t *testing.T) {
 	big := []any{strings.Repeat("a", 600), strings.Repeat("a", 600)}
 	one := []any{int64(1), int64(1)}

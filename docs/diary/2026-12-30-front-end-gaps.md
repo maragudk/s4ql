@@ -183,3 +183,47 @@ The engine hand tests passed with `GOMAXPROCS=3 go test -p 1 -short -count=1 -ti
 ### Future work
 
 The lead runs premerge.
+
+## Step 5. Replay the three premerge failures
+
+**Author** front-end-gaps
+
+### Prompt Context
+
+**Verbatim brief excerpt** “the model should predict SQLite's error rather than excuse it.”
+
+**Interpretation** Replay each failure on both heads and check the failing profiles at 400 sequences on their own shards.
+
+**Inferred intent** Preserve the strength of the comparison.
+
+### What I did
+
+I read the failure excerpts of jobs 163416843236 and 163416843670 of premerge 52794683591. I ran `GOMAXPROCS=3 go test -p 1 -count=1 -run '^TestDifferential$' ./internal/engine -seed "$seed" -sequences 1` for 26080, 17038 and 15630. Each failed on c7992601 and passed on main at 95bd017fc.
+
+### Why
+
+Each Query starts with CREATE TABLE IF NOT EXISTS for a table that already exists. The populated SQLite accepted it. Preparing the same text on an empty database gave exactly what s4ql gave, before it could refuse a second statement.
+
+### What worked
+
+The model now prepares the first statement of a multi-statement Query on empty SQLite and compares the declaration error, both codes and the offset. The three replays passed. With GOMAXPROCS=3 and -p 1, TestDifferential at -sequences 400 passed mixed on 7/16 (2,000 sequences) and several on 13/16 (800).
+
+### What didn't work
+
+The engine gave `1/1: duplicate column name: window` for mixed-26080, `1/1: duplicate column name: cascade` for several-17038 and `1/1: duplicate column name: ovEr` for several-15630. The model expected `columns "", rows []`. Before the fix, `GOMAXPROCS=3 go test -p 1 -count=1 -short -run '^TestPair_queryDeclaration$' ./internal/engine` reproduced the mismatch with `1/1: duplicate column name: A`.
+
+### What I learned
+
+Exec can run the same first declaration on the live schema. The regression test exercises both paths.
+
+### What was tricky
+
+A successful prepare on the existing table hid the error in the first statement even though its text alone decides what Query gives.
+
+### What warrants review
+
+The test rejects success, refusal, a changed message, a wrong extended code and a wrong offset. It passed under -race -count=10. Lint passed. The engine and the accepted differences are unchanged.
+
+### Future work
+
+Merge main at 4d97fea4 and repeat the checks.
