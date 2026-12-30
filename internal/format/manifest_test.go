@@ -22,7 +22,10 @@ import (
 
 var update = flag.Bool("update", false, "write the sample files in testdata again")
 
-var testHead = format.Name(sha256.Sum256([]byte("head"))).String()
+var (
+	testHead     = format.Name(sha256.Sum256([]byte("head"))).String()
+	testSnapshot = format.Name(sha256.Sum256([]byte("snapshot"))).String()
+)
 
 func TestParseManifest(t *testing.T) {
 	t.Run("should read a manifest with a lease", func(t *testing.T) {
@@ -143,6 +146,16 @@ func TestParseManifest(t *testing.T) {
 		is.True(t, bytes.Contains(b, []byte(`"salt": "c41d07a9e2b35f68",
     "expires": "2026-11-11T12:00:30Z"
   }`)), string(b))
+	})
+
+	t.Run("should read the snapshot of the branch main, and none where the manifest names none", func(t *testing.T) {
+		m, err := format.ParseManifest([]byte(`{"version":0,"branches":{"main":{"head":"` + testHead + `","snapshot":"` + testSnapshot + `"}}}`))
+		is.NotError(t, err)
+		is.Equal(t, testSnapshot, m.Snapshot.String())
+
+		m, err = format.ParseManifest([]byte(`{"version":0,"branches":{"main":{"head":"` + testHead + `"}}}`))
+		is.NotError(t, err)
+		is.Equal(t, format.Name{}, m.Snapshot)
 	})
 
 	t.Run("should keep the fields it does not know at every level", func(t *testing.T) {
@@ -283,6 +296,12 @@ func TestParseManifest(t *testing.T) {
 		name  string
 		input string
 	}{
+		{name: "should refuse a snapshot that is null", input: `{"version":0,"branches":{"main":{"head":"` + testHead + `","snapshot":null}}}`},
+		{name: "should refuse a snapshot that is not a string", input: `{"version":0,"branches":{"main":{"head":"` + testHead + `","snapshot":7}}}`},
+		{name: "should refuse a snapshot that is not a name", input: `{"version":0,"branches":{"main":{"head":"` + testHead + `","snapshot":"` + testSnapshot[1:] + `"}}}`},
+		{name: "should refuse a snapshot in uppercase", input: `{"version":0,"branches":{"main":{"head":"` + testHead + `","snapshot":"` + strings.ToUpper(testSnapshot) + `"}}}`},
+		{name: "should refuse a snapshot of zeros, which means none", input: `{"version":0,"branches":{"main":{"head":"` + testHead + `","snapshot":"` + zeros + `"}}}`},
+		{name: "should refuse a snapshot of the empty log", input: `{"version":0,"branches":{"main":{"head":"` + zeros + `","snapshot":"` + testSnapshot + `"}}}`},
 		{name: "should refuse an empty document", input: ``},
 		{name: "should refuse a document that is not JSON", input: `{"version":0,`},
 		{name: "should refuse a document that is not an object", input: `[]`},
@@ -401,6 +420,32 @@ func TestManifest_Marshal(t *testing.T) {
   }
 }
 `, string(b))
+	})
+
+	t.Run("should write the snapshot after the head, and nothing for none", func(t *testing.T) {
+		m := format.Manifest{Head: format.Name(sha256.Sum256([]byte("head"))), Snapshot: format.Name(sha256.Sum256([]byte("snapshot")))}
+		b, err := m.Marshal()
+		is.NotError(t, err)
+		is.Equal(t, `{
+  "version": 0,
+  "branches": {
+    "main": {
+      "head": "`+testHead+`",
+      "snapshot": "`+testSnapshot+`"
+    }
+  }
+}
+`, string(b))
+
+		m.Snapshot = format.Name{}
+		b, err = m.Marshal()
+		is.NotError(t, err)
+		is.True(t, !bytes.Contains(b, []byte("snapshot")), string(b))
+	})
+
+	t.Run("should refuse a snapshot of the empty log", func(t *testing.T) {
+		_, err := format.Manifest{Snapshot: format.Name{1}}.Marshal()
+		is.Error(t, format.ErrMalformed, err)
 	})
 
 	t.Run("should write the lease with its holder, duration, renewal time, and salt, in that order", func(t *testing.T) {
@@ -536,6 +581,10 @@ func TestManifestSamples(t *testing.T) {
 				Salt:     0xc41d07a9e2b35f68,
 			},
 		}},
+		{file: "manifest-v0-snapshot.json", manifest: format.Manifest{
+			Head:     format.Name(sha256.Sum256([]byte("sample"))),
+			Snapshot: format.Name(sha256.Sum256([]byte("snapshot"))),
+		}},
 	}
 
 	for _, sample := range samples {
@@ -554,6 +603,7 @@ func TestManifestSamples(t *testing.T) {
 			m, err := format.ParseManifest(stored)
 			is.NotError(t, err)
 			is.Equal(t, sample.manifest.Head, m.Head)
+			is.Equal(t, sample.manifest.Snapshot, m.Snapshot)
 			is.Equal(t, sample.manifest.Lease == nil, m.Lease == nil)
 			if m.Lease != nil {
 				is.Equal(t, sample.manifest.Lease.Holder, m.Lease.Holder)
@@ -576,7 +626,7 @@ func TestManifestSamples(t *testing.T) {
 }
 
 func FuzzParseManifest(f *testing.F) {
-	for _, file := range []string{"manifest-v0-new.json", "manifest-v0-lease.json", "manifest-v0-unknown.json"} {
+	for _, file := range []string{"manifest-v0-new.json", "manifest-v0-lease.json", "manifest-v0-snapshot.json", "manifest-v0-unknown.json"} {
 		b, err := os.ReadFile(filepath.Join("testdata", file))
 		if err != nil {
 			f.Fatal(err)

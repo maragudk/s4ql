@@ -348,10 +348,10 @@ func unreadable(err error) bool {
 // have is an error that wraps [ErrLogBroken].
 func (d *DB) download(ctx context.Context, name format.Name, downloads *int, use func(body io.Reader) error) error {
 	*downloads++
-	err := d.fetchOnce(ctx, name, use)
+	err := d.fetchOnce(ctx, d.commitKey(name), use)
 	if errors.Is(err, format.ErrNameMismatch) && !d.bugs.skipUnreadable {
 		*downloads++
-		err = d.fetchOnce(ctx, name, use)
+		err = d.fetchOnce(ctx, d.commitKey(name), use)
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		return brokenf("the commit object %v is not in the store", name)
@@ -359,14 +359,14 @@ func (d *DB) download(ctx context.Context, name format.Name, downloads *int, use
 	return err
 }
 
-// fetchOnce downloads the commit object with the given name and hands its content to use. The store has
+// fetchOnce downloads the object at the key, a commit object or one of a snapshot, and hands its content to use. The store has
 // [Options.ObjectTimeout] to answer, and as long again for each part of the content. How long use takes
 // has no limit but that of ctx: a commit object that takes long to apply would otherwise be downloaded
 // and applied from its start again, for ever.
-func (d *DB) fetchOnce(ctx context.Context, name format.Name, use func(body io.Reader) error) error {
+func (d *DB) fetchOnce(ctx context.Context, key string, use func(body io.Reader) error) error {
 	rctx, timer, cancel := d.host.WithIdleTimeout(ctx, d.options.ObjectTimeout)
 	defer cancel()
-	body, _, err := d.store.Get(rctx, d.commitKey(name))
+	body, _, err := d.store.Get(rctx, key)
 	if err != nil {
 		return err
 	}

@@ -114,6 +114,30 @@ var diskIdleWorkload = func() workload {
 	return w
 }()
 
+// snapshotting is the workload w, whose instances write a snapshot every three commits, in parts of some
+// hundred bytes.
+func snapshotting(w workload) workload {
+	w.options.SnapshotCommits = 3
+	w.options.SnapshotPartSize(200)
+	return w
+}
+
+// snapshotWorkload is [fullWorkload] with snapshots, and callers that write more, and snapshotDiskWorkload
+// is [diskWorkload] with them, whose disk fails the spool files of snapshots too.
+var (
+	snapshotWorkload = func() workload {
+		w := snapshotting(fullWorkload)
+		w.writes, w.ops = 60, 20
+		return w
+	}()
+	snapshotDiskWorkload = func() workload {
+		w := snapshotting(diskWorkload)
+		w.writes = 60
+		w.diskKinds = append(slices.Clone(diskFaultKinds), "snapshot read", "snapshot write")
+		return w
+	}()
+)
+
 // What each workload must reach, at least, in the seeds of the default run of [TestSimulation]:
 // each kind of result, fault, and event, by the names of [tally.reached]. A minimum is a quarter of
 // what the seeds reached on 2026-11-18, for each kind that they reached four times at least. A run
@@ -133,6 +157,46 @@ var diskIdleWorkload = func() workload {
 // five commit objects or more, and the faults of the spool are a quarter of what the seeds reached on
 // 2026-12-25, when a catch-up got a spool.
 var (
+	// snapshotReaches, snapshotDiskReaches, and snapshotStallReaches hold what the cells with snapshots add to
+	// those without, which hold the rest: the kinds of a snapshot, and what must come between two of them. The
+	// 20 seeds of the last reached 2 superseded snapshots on 2026-12-30, which keep a minimum of 1.
+	snapshotReaches = map[string]int64{
+		"commits":                                     188,
+		"crashes":                                     7,
+		"damaged downloads":                           4,
+		"event commit/unknown":                        1,
+		"event lease/lost/lost":                       3,
+		"event lease/renewed/unknown":                 54,
+		"event snapshot of 3 parts or more":           4,
+		"event snapshot with parts of the one before": 6,
+		"event snapshot/failed":                       1,
+		"event snapshot/written":                      60,
+		"instances closed and opened":                 15,
+		"restarts after a crash":                      7,
+	}
+	snapshotDiskReaches = map[string]int64{
+		"commits":                                     107,
+		"crashes":                                     5,
+		"event checkpoint/checkpointed":               90,
+		"event checkpoint/held_back":                  7,
+		"event snapshot of 3 parts or more":           5,
+		"event snapshot with parts of the one before": 5,
+		"event snapshot/failed":                       2,
+		"event snapshot/written":                      32,
+		"failed reads of a snapshot's spool":          1,
+		"failed writes of a snapshot's spool":         1,
+		"stops for a failed snapshot read":            1,
+	}
+	snapshotStallReaches = map[string]int64{
+		"commits":                                     312,
+		"event lease/lost/lost":                       30,
+		"event lease/taken/taken":                     40,
+		"event snapshot of 3 parts or more":           5,
+		"event snapshot with parts of the one before": 5,
+		"event snapshot/lease_lost":                   11,
+		"event snapshot/superseded":                   1,
+		"event snapshot/written":                      49,
+	}
 	// singleReaches is what the 40 seeds of the default run of [singleWorkload] must reach. On
 	// 2026-11-29 the random value in the header of each commit object, two draws for each commit,
 	// moved the draws after it, and the 40 seeds reached 3 renewals of unknown outcome and 2
@@ -795,6 +859,10 @@ var markers = map[string]string{
 	"damaged reads of a catch-up's spool":         "gives a byte that was not written",
 	"writes of a catch-up's spool to a full disk": "finds the disk full",
 	"catch-ups whose spool found the disk full":   "catch_up.disk_full=true",
+	"failed reads of a snapshot's spool":          "failed a snapshot read",
+	"failed writes of a snapshot's spool":         "failed a snapshot write",
+	"stops for a failed snapshot read":            "stopped for the failed snapshot read",
+	"stops for a failed snapshot write":           "stopped for the failed snapshot write",
 	"failed spool reads":                          "failed a spool read",
 	"failed spool writes":                         "failed a spool write",
 	"stops for a failed read":                     "stopped for the failed read",
@@ -956,7 +1024,7 @@ func (y *tally) log(t *testing.T, w workload) {
 // [TestTx_Savepoint_random], which reads only -replay.
 var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation and TestTx_Savepoint_random, and nothing else, and log its trace or its steps")
-	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, idle, disk, or disk-idle")
+	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, idle, disk, disk-idle, snapshot, snapshot-disk, or snapshot-stall")
 	replayBug      = flag.String("bug", "", "planted bug whose workload the replay runs")
 	replayControl  = flag.Bool("control", false, "replay the control of the bug")
 	replayClean    = flag.Bool("clean", false, "replay the workload of the bug without the bug")
@@ -989,6 +1057,9 @@ func TestSimulation(t *testing.T) {
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while their instance is cut off", workload: idling(func(w *workload) {}), replay: "idle", seeds: 20, reaches: idleReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with a disk that fails reads, writes, and syncs of the cache, and of the spool files, and fills up", workload: diskWorkload, replay: "disk", seeds: 40, reaches: diskReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with write transactions that sit idle while a disk that fails stops their instance", workload: diskIdleWorkload, replay: "disk-idle", seeds: 40, reaches: diskIdleReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with snapshots, instances that compete, clocks that move, crashes, and buggify", workload: snapshotWorkload, replay: "snapshot", seeds: 30, reaches: snapshotReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with snapshots and a disk that fails", workload: snapshotDiskWorkload, replay: "snapshot-disk", seeds: 20, reaches: snapshotDiskReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with snapshots that take longer than their instance has the lease", workload: stalledSnapshots(3*time.Minute, handingBack), replay: "snapshot-stall", seeds: 20, reaches: snapshotStallReaches},
 	}
 	var names, subtests []string
 	for _, test := range tests {
@@ -1114,6 +1185,12 @@ func replaySeed(t *testing.T) {
 		w = diskWorkload
 	case "disk-idle":
 		w = diskIdleWorkload
+	case "snapshot":
+		w = snapshotWorkload
+	case "snapshot-disk":
+		w = snapshotDiskWorkload
+	case "snapshot-stall":
+		w = stalledSnapshots(3*time.Minute, handingBack)
 	default:
 		t.Fatalf("no workload is named %v", *replayWorkload)
 	}
@@ -1226,6 +1303,26 @@ func lateWrites(change func(w *workload)) workload {
 	return w
 }
 
+// stalledSnapshots is a workload aimed at a snapshot that takes long: two instances that compete for the
+// lease, and write a snapshot every three commits that waits for the stall before it reads each table, so
+// that callers commit meanwhile, and other instances take the lease and write snapshots of their own.
+func stalledSnapshots(stall time.Duration, change func(w *workload)) workload {
+	w := snapshotting(competing(func(w *workload) {}))
+	w.writes = 60
+	w.stalls = map[string]time.Duration{"core: a snapshot before a table": stall}
+	change(&w)
+	return w
+}
+
+// handingBack changes a workload of two instances so that the lease often goes from the first, which stalls, to
+// the second, and back.
+func handingBack(w *workload) {
+	w.stalled = "a"
+	w.ops, w.think = 60, 10*time.Second
+	w.durations = []time.Duration{20 * time.Second}
+	w.faults.CutOff, w.faults.CutOffFor = 0.04, time.Minute
+}
+
 // calm is a workload on a store without faults.
 func calm(w workload) workload {
 	w.faults = simstore.Faults{}
@@ -1246,6 +1343,37 @@ const (
 // needs one ability of the harness or one fault also holds a control: the same workload without it,
 // with which no seed may find the bug.
 var plantedBugs = []plantedBug{
+	{
+		// Every snapshot with a part is named too early, so the first one of a run is found.
+		bug:      "namedEarly",
+		name:     "a manifest that names a snapshot before its last part is stored",
+		workload: plant(stalledSnapshots(0, func(*workload) {}), "namedEarly"),
+		control:  new(plant(stalledSnapshots(0, func(w *workload) { w.options.SnapshotCommits = 0 }), "namedEarly")),
+		symptoms: []string{"names a snapshot that is not whole"},
+	},
+	{
+		// It takes an instance that loses the lease while it writes a snapshot, and has it back before it
+		// names that, and another that wrote a newer one in between. So only one of the two is slow, the leases are
+		// short, and each client is often cut off for as long as a lease and the wait after it.
+		bug:      "namedOverOther",
+		name:     "a snapshot that is named over the newer one of another instance",
+		workload: plant(stalledSnapshots(3*time.Minute, handingBack), "namedOverOther"),
+		control: new(plant(stalledSnapshots(3*time.Minute, func(w *workload) {
+			handingBack(w)
+			w.options.SnapshotCommits = 0
+		}), "namedOverOther")),
+		symptoms: []string{"names a snapshot of commit"},
+	},
+	{
+		// It takes a commit between two tables of a snapshot, that changes one that is still to be read.
+		bug:      "snapshotUnpinned",
+		name:     "a snapshot whose every table is read in a transaction of its own",
+		workload: plant(stalledSnapshots(10*time.Second, func(*workload) {}), "snapshotUnpinned"),
+		control:  new(plant(stalledSnapshots(10*time.Second, func(w *workload) { w.options.SnapshotCommits = 0 }), "snapshotUnpinned")),
+		// The decoder finds rows of a later commit, and the write of a part refuses rows whose table has got or
+		// lost a column since its schema was read.
+		symptoms: []string{"does not hold what the log does", "a snapshot failed on an instance that goes on"},
+	},
 	{
 		// A renewal is in flight together with a commit only if it is sent while callers commit,
 		// which they do every few seconds, so that a renewal is seldom due after 20 seconds. So the

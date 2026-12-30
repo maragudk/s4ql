@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -2089,7 +2088,7 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 		}
 		// The transaction is committed in the log and in the cache, so a checkpoint that fails stops
 		// the instance and still leaves the commit acknowledged. The phase of the cache includes it.
-		if outcome == "committed" && d.checkpoint(ctx) != nil {
+		if outcome == "committed" && (d.checkpoint(ctx) != nil || d.considerSnapshot(ctx) != nil) {
 			outcome = "committed_and_stopped"
 		}
 		report.phase(clock.phase(attrDurationCache))
@@ -2135,108 +2134,21 @@ func (r *commitReport) attrs(outcome string, attempts int, total slog.Attr, err 
 	return append(attrs, slog.String(attrOutcome, outcome), slog.Int(attrAttempts, attempts), total, errAttr(err))
 }
 
-// spoolReader reads the spool of an object, and keeps the first error of its file, so that a
-// failure of the file is told from a failure of what the bytes go to, such as an upload.
-type spoolReader struct {
-	s   *spool
-	err error
-}
-
-func (r *spoolReader) Read(p []byte) (int, error) {
-	n, err := r.s.Read(p)
-	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
-		r.err = err
-	}
-	return n, err
-}
-
-func (r *spoolReader) Seek(offset int64, whence int) (int64, error) {
-	n, err := r.s.Seek(offset, whence)
-	if err != nil && r.err == nil {
-		r.err = err
-	}
-	return n, err
-}
-
-// upload the commit object under its name, with its checksum, if no object is there. An object
-// that is there already is this commit object, left by an upload that reported a failure, if its
-// content as it is read has the checksum that is the name, and the upload then counts as success.
-// Content without it was damaged on its way, which another read can tell, or is another object,
-// which only a tool outside s4ql can put there and which the log must never name: after ten reads
-// in a row that do not have the checksum, the upload fails, and nothing is committed. An upload or
-// a read that ends without an answer is sent again until ctx is done, which is harmless, because
-// the object is named by its content and created only if absent. An upload that the store refuses
-// as too large fails at once with [ErrTooLarge].
+// upload the commit object, as [DB.upload] does, while the instance is usable. One that the store refuses as
+// too large fails with [ErrTooLarge].
 func (tx *Tx) upload(ctx context.Context, out *spooled, attempts *int) error {
 	d := tx.d
-	sum := store.Checksum(out.name)
-	wait := retrySoon
-	var mismatches, others int
-	// exists is whether the store has said that an object is at the key, which stays there: no
-	// object of the log is deleted.
-	var exists bool
-	for {
-		if err := d.usable(); err != nil {
-			return err
-		}
-		var err error
-		if exists {
-			var same bool
-			if same, err = tx.uploaded(ctx, out); err == nil {
-				if same {
-					return nil
-				}
-				err = fmt.Errorf("the object at the key %v is not the commit object: its content does not have the checksum that is the commit object's name", d.commitKey(out.name))
-				if others++; others == 10 {
-					return err
-				}
-			}
-		} else {
-			if err := out.spool.rewind(); err != nil {
-				return d.spoolError(ctx, err)
-			}
-			content := &spoolReader{s: out.spool}
-			*attempts++
-			rctx, cancel := d.host.WithTimeout(ctx, d.options.ObjectTimeout)
-			_, err = d.store.Create(rctx, d.commitKey(out.name), content, &sum)
-			cancel()
-			switch {
-			case content.err != nil:
-				return d.spoolError(ctx, content.err)
-			case err == nil:
-				return nil
-			case errors.Is(err, store.ErrExists):
-				exists = true
-				continue
-			case errors.Is(err, store.ErrTooLarge):
-				// Every attempt sends the same bytes, so none can succeed.
-				return fmt.Errorf("%w: %v", ErrTooLarge, err)
-			case errors.Is(err, store.ErrChecksum):
-				// The bytes may have been damaged on their way once. Twice, it is the file.
-				if mismatches++; mismatches == 2 {
-					return d.spoolError(ctx, fmt.Errorf("the commit object read back from it does not have its checksum: %w", err))
-				}
-			}
-		}
-		if sleepErr := d.host.Sleep(ctx, wait); sleepErr != nil {
-			return fmt.Errorf("upload of the commit object %v: %w", out.name, after(sleepErr, err))
-		}
-		wait = min(2*wait, retryAfter)
+	if err := out.spool.rewind(); err != nil {
+		return d.spoolError(ctx, err)
 	}
-}
-
-// uploaded reports whether the object at the key of the commit object out is that commit object:
-// whether its content has the length of the spool and the checksum that is the name. It reads
-// at most one byte more than the spool holds.
-func (tx *Tx) uploaded(ctx context.Context, out *spooled) (bool, error) {
-	var same bool
-	err := tx.d.fetchOnce(ctx, out.name, func(body io.Reader) error {
-		h := sha256.New()
-		n, err := io.Copy(h, io.LimitReader(body, out.spool.size+1))
-		same = n == out.spool.size && store.Checksum(h.Sum(nil)) == store.Checksum(out.name)
-		return err
-	})
-	return same && err == nil, err
+	err := d.upload(ctx, upload{
+		kind: "commit object", key: d.commitKey(out.name), name: out.name,
+		size: out.spool.size, content: out.spool, allowed: d.usable,
+	}, attempts)
+	if errors.Is(err, store.ErrTooLarge) {
+		return fmt.Errorf("%w: %v", ErrTooLarge, err)
+	}
+	return err
 }
 
 // publishing is what became of the manifest swap of a commit.

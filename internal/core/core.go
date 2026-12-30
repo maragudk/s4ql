@@ -95,6 +95,15 @@ type Options struct {
 	// twice. The default is 256 MiB.
 	CatchUpSpoolLimit int64
 
+	// SnapshotCommits is the least number of commits between two snapshots of the log, which the holder of
+	// the lease writes to the store in the background. A mebibyte of commit objects counts as one commit, and
+	// a snapshot of more mebibytes than SnapshotCommits is followed by the next one only after as many. The
+	// default is that none is written, as with a negative number.
+	SnapshotCommits int
+
+	// snapshotPart is the size in bytes at which a part of a snapshot ends. The default is
+	// [format.SnapshotPartSize].
+	snapshotPart int
 	// syncs says how SQLite syncs the cache to disk, which tests change: see [SyncOff].
 	syncs syncs
 	// definitions that the connections of the instance share.
@@ -135,6 +144,12 @@ func SyncOff(o Options, _ testonly.Key) Options {
 // WithSpoolMemory is o with n in place of [spoolMemory] and of [touchedMemory], for tests with the package key.
 func WithSpoolMemory(o Options, n int, _ testonly.Key) Options {
 	o.local.memory = &n
+	return o
+}
+
+// WithSnapshotPart is o with n in place of [format.SnapshotPartSize], for tests with the package key.
+func WithSnapshotPart(o Options, n int, _ testonly.Key) Options {
+	o.snapshotPart = n
 	return o
 }
 
@@ -191,6 +206,9 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if o.LengthLimit == 0 {
 		o.LengthLimit = maxLength
+	}
+	if o.snapshotPart == 0 {
+		o.snapshotPart = format.SnapshotPartSize
 	}
 	if o.checkpointAfter == 0 {
 		// SQLite's default for its automatic checkpoint, SQLITE_DEFAULT_WAL_AUTOCHECKPOINT, which
@@ -348,8 +366,13 @@ type DB struct {
 	// whether a Close has come to its end.
 	closing, closed bool
 	closeErrs       []error
+	// snapshots is what the instance knows of the snapshots of its log, and the task that writes one.
+	snapshots snapshots
 	// racy is the counter of the planted data race.
 	racy int
+
+	// background is the context of the tasks that outlive [Open]: its context, without its end and its span.
+	background context.Context
 
 	// leaseTask is the goroutine that runs for as long as the instance does: see [DB.leaseLoop].
 	leaseTask host.Task
@@ -398,7 +421,7 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 		bugs:        options.bugs,
 		id:          fmt.Sprintf("%016x%016x", h.Uint64(), h.Uint64()),
 		prefix:      prefix,
-		manifestKey: key(prefix, "manifest.json"),
+		manifestKey: ManifestKey(prefix),
 		done:        make(chan struct{}),
 		waiters:     map[uint64]context.CancelFunc{},
 	}
@@ -439,8 +462,8 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 	// The task outlives the context of this call, and ends when the instance stops. Its work is
 	// not part of this call, so its context carries no span, also not a remote one: each unit of
 	// work of the task is in a trace of its own.
-	background := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
-	d.leaseTask = h.Go(background, "lease of "+d.id, d.leaseLoop)
+	d.background = trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
+	d.leaseTask = h.Go(d.background, "lease of "+d.id, d.leaseLoop)
 	return d, nil
 }
 
@@ -478,13 +501,30 @@ func key(prefix, name string) string {
 	return prefix + "/" + name
 }
 
-// commitKey of the commit object with the given name: in a folder named by the first two
-// hexadecimal digits of the name, and with the whole name, so that a tool that copies the bucket to
-// a disk does not make one folder of every commit object, and a file that is copied alone still
+// ManifestKey is the key of the manifest of the database under the prefix.
+func ManifestKey(prefix string) string {
+	return key(prefix, "manifest.json")
+}
+
+// CommitKey of the commit object with the given name in the database under the prefix: in a folder named by
+// the first two hexadecimal digits of the name, and with the whole name, so that a tool that copies the
+// bucket to a disk does not make one folder of every commit object, and a file that is copied alone still
 // names itself.
-func (d *DB) commitKey(name format.Name) string {
+func CommitKey(prefix string, name format.Name) string {
 	s := name.String()
-	return key(d.prefix, "commits/"+s[:2]+"/"+s)
+	return key(prefix, "commits/"+s[:2]+"/"+s)
+}
+
+// SnapshotKey of the head or the part of a snapshot with the given name in the database under the prefix, in a
+// folder as that of [CommitKey].
+func SnapshotKey(prefix string, name format.Name) string {
+	s := name.String()
+	return key(prefix, "snapshots/"+s[:2]+"/"+s)
+}
+
+// commitKey is the [CommitKey] of the instance.
+func (d *DB) commitKey(name format.Name) string {
+	return CommitKey(d.prefix, name)
 }
 
 // spoolDir and spoolPattern say where a transaction and a catch-up keep their files: next to the
@@ -573,6 +613,9 @@ func (d *DB) stopLocked(cause error) (first bool, err error) {
 		close(d.done)
 		if d.cancelWork != nil {
 			d.cancelWork()
+		}
+		if d.snapshots.cancel != nil {
+			d.snapshots.cancel()
 		}
 		d.wakeLocked()
 	}
@@ -916,6 +959,8 @@ func (d *DB) Close(ctx context.Context) error {
 	// that try would do.
 	first, _ := d.stopLocked(ErrClosed)
 	d.closing = true
+	// The stop has ended the snapshot that the instance writes, and none starts after it.
+	snapshot := d.snapshots.task
 	if d.cancelTask != nil {
 		d.cancelTask()
 	}
@@ -934,6 +979,11 @@ func (d *DB) Close(ctx context.Context) error {
 
 	if err := d.leaseTask.Wait(ctx); err != nil {
 		return errors.Join(d.closeErrors(false), releaseErr, fmt.Errorf("close: the lease task: %w", err))
+	}
+	if snapshot != nil {
+		if err := snapshot.Wait(ctx); err != nil {
+			return errors.Join(d.closeErrors(false), releaseErr, fmt.Errorf("close: the snapshot: %w", err))
+		}
 	}
 	if err := d.waitClosed(ctx); err != nil {
 		return errors.Join(d.closeErrors(false), releaseErr, fmt.Errorf("close: a call still uses the cache, which is closed when the call ends: %w", err))

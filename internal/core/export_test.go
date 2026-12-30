@@ -59,6 +59,9 @@ var plantable = map[string]func(b *bugs){
 	"settleByRead":          func(b *bugs) { b.settleByRead = true },
 	"serveUnknown":          func(b *bugs) { b.serveUnknown = true },
 	"lostMeansFailed":       func(b *bugs) { b.lostMeansFailed = true },
+	"namedEarly":            func(b *bugs) { b.namedEarly = true },
+	"namedOverOther":        func(b *bugs) { b.namedOverOther = true },
+	"snapshotUnpinned":      func(b *bugs) { b.snapshotUnpinned = true },
 	"ignoreRollbackOpen":    func(b *bugs) { b.ignoreRollbackOpen = true },
 	"replayCommitsEarly":    func(b *bugs) { b.replayCommitsEarly = true },
 	"keyTwice":              func(b *bugs) { b.keyTwice = true },
@@ -205,6 +208,28 @@ func (r *ReadTx) LoseCacheTx() error {
 // checkpoints the cache after a commit.
 func (o *Options) CheckpointAfter(frames int) {
 	o.checkpointAfter = frames
+}
+
+// SnapshotPartSize makes the instance end a part of a snapshot with the batch that takes it to n bytes.
+func (o *Options) SnapshotPartSize(n int) {
+	o.snapshotPart = n
+}
+
+// SnapshotDue reports whether a snapshot is due: see [snapshotDue].
+func SnapshotDue(least int, commits, logBytes, size int64) bool {
+	return snapshotDue(least, commits, logBytes, size)
+}
+
+// WaitSnapshot waits until the snapshot that the instance writes has ended, if it writes one, or until ctx
+// is done.
+func (d *DB) WaitSnapshot(ctx context.Context) error {
+	d.mu.Lock()
+	task := d.snapshots.task
+	d.mu.Unlock()
+	if task == nil {
+		return nil
+	}
+	return task.Wait(ctx)
 }
 
 // AutoCheckpoint is SQLite's setting wal_autocheckpoint of the write connection and of the
@@ -399,6 +424,7 @@ const (
 	EventStop       = eventStop
 	EventTxEnded    = eventTxEnded
 	EventCheckpoint = eventCheckpoint
+	EventSnapshot   = eventSnapshot
 
 	AttrOutcome         = attrOutcome
 	AttrTransition      = attrTransition
@@ -420,6 +446,7 @@ const (
 	SpanCheckpoint = spanCheckpoint
 	SpanWatch      = spanWatch
 	SpanSettle     = spanSettle
+	SpanSnapshot   = spanSnapshot
 )
 
 // CacheVersion that this package makes.
