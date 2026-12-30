@@ -273,3 +273,49 @@ The driver's short tests passed. Lint of the changes in internal/core and intern
 ### Future work
 
 The lead reruns premerge on the merged tree.
+
+## Step 7. Check the key of each snapshot row before sorting
+
+**Author** front-end-gaps
+
+### Prompt Context
+
+**Verbatim brief excerpt** “Fix with the cause shown by a replayed seed; no floor is lowered and no symptom listed without it. Run every planted bug of the core at 1,000 seeds once on your final tree, since your model change touches them all.”
+
+**Interpretation** Reproduce the failure of premerge 52804345930 and check the same seed with the fault removed and with its control.
+
+**Inferred intent** Keep the simulation able to detect malformed snapshots without mistaking a panic for detection.
+
+### What I did
+
+Job 163450931295 failed on snapshotUnpinned. On cacb10a3, `GOMAXPROCS=3 S4QL_SIM_SEEDS=1000 go test -p 1 -count=1 -run '^TestSimulation_plantedBugs$/^should_find_a_snapshot_whose_every_table' -timeout 150m -v ./internal/core` reproduced `seed 217 panicked with the bug: [scheduler: task main panicked: a key of kind null`.
+
+I replayed `GOMAXPROCS=3 go test -p 1 -count=1 -run '^TestSimulation$' -v ./internal/core -replay 217 -bug snapshotUnpinned`, then with -clean and -control separately. Both passed. In a diagnostic replay I compared the head, rows and log after the writes had ended.
+
+### Why
+
+The planted fault opens a fresh read transaction before each table. Commit 3 had a table whose key was columns 3 and 2. Commit 6 dropped it. After another create and drop, commit 18 created a table of the same name and width with key columns 1 and 2. Commit 19 held rows `1,-1,null` and `1,0,25`. The snapshot had commit 3's schema and those later rows. This workload does not enable Insert.
+
+### What worked
+
+The test decoder checks for NULL in each primary key column before comparing rows. In the replay, write 45 now reports `batch 0 has a row with NULL in primary key column "k1"`. The fault still produced the existing snapshot failure. The regression test, which puts the old schema over the later rows, passed ten runs under -race. The focused snapshot tests and lint passed too.
+
+### What didn't work
+
+Before the fix, `GOMAXPROCS=3 go test -p 1 -count=1 -short -run '^TestWriteSnapshot$/^should_detect_a_NULL' ./internal/core` failed with `Not true` and `<nil>`. The decoder had accepted the NULL.
+
+### What I learned
+
+The decoder's ordering check saw a zero for the NULL and accepted the two rows. The model's sort assumes a key has a value of its column's kind. A malformed key can reach that comparison in either position because the rows came from a map.
+
+### What was tricky
+
+A check of the width alone cannot distinguish the two tables. The regression test first verifies that the NULL is valid under the later schema.
+
+### What warrants review
+
+I ran `GOMAXPROCS=3 S4QL_SIM_SEEDS=1000 S4QL_TEST_SHARD="$shard/19" go test -p 1 -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v ./internal/core` for each shard in turn. The logs matched the 77 names in testdata/costs.tsv exactly once each, in 8,608 seconds in total. All 1,000 seeds detected snapshotUnpinned, 977 by a failed snapshot and 933 by a difference from the log, with overlap. No clean run or control found a violation. No floor or symptom changed.
+
+### Future work
+
+The lead reruns premerge.

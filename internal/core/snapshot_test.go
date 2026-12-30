@@ -85,6 +85,31 @@ func (c closing) Close() error {
 }
 
 func TestWriteSnapshot(t *testing.T) {
+	t.Run("should detect a NULL in a snapshot key before the model sorts the rows", func(t *testing.T) {
+		// In snapshotUnpinned seed 217 the head has the schema of commit 3
+		// and the rows are from commit 19, after the table was recreated.
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, createWith(nullableTable(tableOf("t", 2, "a", "b", "v"), 2)), upsert("t", 1, -1, nil), upsert("t", 1, 0, 25))
+		objects := coretest.SnapshotObjects{}
+		name, err := snapshotOf(t, d, objects, format.SnapshotPartSize)
+		is.NotError(t, err)
+		_, _, err = decodedState(objects, name)
+		is.NotError(t, err)
+
+		head := &s4qlpb.Snapshot{}
+		is.NotError(t, proto.Unmarshal(objects[name], head))
+		older := tableOf("t", 0, "v", "k2", "k1")
+		older.SetPrimaryKey([]uint32{2, 1})
+		head.GetTables()[0].SetTable(older)
+		var b bytes.Buffer
+		name, err = format.WriteSnapshot(&b, head)
+		is.NotError(t, err)
+		objects[name] = b.Bytes()
+		_, _, err = decodedState(objects, name)
+		is.True(t, err != nil && strings.Contains(err.Error(), `NULL in primary key column "k1"`), fmt.Sprint(err))
+	})
+
 	t.Run("should write the schema and the rows of the commit that the transaction reads, and nothing of a later one", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
