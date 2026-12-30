@@ -494,7 +494,7 @@ func (c *Conn) queryText(ctx context.Context, r *report, src string, names []str
 	}
 	// The rows own the spool. In a transaction they also hold the connection,
 	// as those of a query do. A standalone write is already committed.
-	rows := &Rows{ctx: ctx, tx: ret, src: ret, columns: ret.columns(), report: r, result: res, free: c.tx == nil}
+	rows := &Rows{ctx: ctx, tx: ret, src: ret, cursor: c.e.cursor(ctx, ret), columns: ret.columns(), report: r, result: res, free: c.tx == nil}
 	if c.tx != nil {
 		ret.tx, ret.db, rows.write = c.tx.write, c.e.db, c.tx.write
 		c.rows = rows
@@ -1029,7 +1029,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 	r.reads(tx, src)
 	// The rows hold the report for as long as the connection holds them.
 	r.planned = nil
-	rows := &Rows{ctx: ctx, tx: tx, src: src, columns: src.columns(), report: r, unsigned: c.e.bugs.zeroSignLost}
+	rows := &Rows{ctx: ctx, tx: tx, src: src, cursor: c.e.cursor(ctx, src), columns: src.columns(), report: r, unsigned: c.e.bugs.zeroSignLost}
 	if c.e.bugs.columnsKept {
 		if p, ok := q.Root.(*Project); ok && p.Star && src.scanned() != nil {
 			// The planted bug returns the first SELECT * metadata.
@@ -1047,6 +1047,10 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 // row or an error, when the loop over it stops early or panics, or when [Rows.Close] is called
 // outside a loop over All. Rows are not safe for concurrent use.
 //
+// Rows that [Rows.Pulls] is true of can be read by [Rows.Next] in place of a loop, which needs nothing
+// that runs between two rows. They hold the transaction as a loop does, from the first call of Next to
+// the call after an error, the one that gives the end, or [Rows.Stop].
+//
 // A loop over All holds the transaction while it runs, also while it is suspended in the body of
 // the loop, so Close during the loop cannot end it: it makes the loop end at its next row, and the
 // transaction ends then. An iterator that is suspended must be resumed, or stopped, for the
@@ -1058,12 +1062,17 @@ type Rows struct {
 	tx interface {
 		end(ctx context.Context) error
 	}
-	src     source
+	src source
+	// cursor over the rows of src, or nil where only a loop over All reads them: see [Rows.Pulls].
+	cursor  cursor
 	columns []Column
 	report  *report
-	// reading is set while a loop over All runs, closing when Close was called during it, and done
-	// once the rows have ended.
-	reading, closing, done bool
+	// reading is set from the first row that is read to the end of the rows, looping while a loop over
+	// All runs, closing when Close was called during one, or the transaction of the rows ended while
+	// they were read, and done once the rows have ended.
+	reading, looping, closing, done bool
+	// failed is the error that Next gave last.
+	failed error
 	// endErr is the error of the end of the read transaction after an early end of the loop, which
 	// Close gives.
 	endErr error
@@ -1111,7 +1120,7 @@ func (r *Rows) All() iter.Seq2[[]*s4qlpb.Value, error] {
 		if r.done || r.reading {
 			return
 		}
-		r.reading = true
+		r.reading, r.looping = true, true
 		var err error
 		// returned is set when the loop below returns, and consuming while the body of the loop over
 		// All runs. A panic at any other time is in the engine.
@@ -1119,11 +1128,11 @@ func (r *Rows) All() iter.Seq2[[]*s4qlpb.Value, error] {
 		// The read transaction ends here when the loop stops early, panics, or meets an error. A
 		// failure of that end is the error of Close.
 		defer func() {
-			r.reading = false
+			r.looping = false
 			if !returned && !consuming {
 				err = errPanicked
 			}
-			r.endErr = r.end(err)
+			r.leave(err, !returned)
 		}()
 		consume := func(row []*s4qlpb.Value, err error) bool {
 			consuming = true
@@ -1131,51 +1140,166 @@ func (r *Rows) All() iter.Seq2[[]*s4qlpb.Value, error] {
 			consuming = false
 			return more
 		}
-		r.read(consume, &err)
+		if r.cursor != nil {
+			r.reading = false
+			for {
+				var row []*s4qlpb.Value
+				if row, err = r.Next(); row == nil && err == nil || !consume(row, err) || err != nil {
+					break
+				}
+			}
+		} else {
+			r.read(consume, &err)
+		}
 		returned = true
 	}
 }
 
 // read the rows of the query, and give each to yield, up to the first error, which read sets in
-// failed before it gives it. After the last row, it ends the read transaction, and a failure of
-// that end, or else the stop of the instance, as [Rows.stopped] gives it, is the last error.
+// failed before it gives it.
 func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 	for row, err := range r.src.rows(r.ctx) {
-		if err != nil {
-			err = ofNames(err, r.report.names)
+		if row, err = r.taken(row, err); err != nil {
 			*failed = err
 			yield(nil, err)
 			return
-		}
-		if err := r.aborted(); err != nil {
-			*failed = err
-			yield(nil, err)
-			return
-		}
-		r.report.rows++
-		if r.unsigned {
-			row = unsigned(row)
 		}
 		if !yield(row, nil) {
 			return
 		}
-		if r.cut != nil {
-			*failed = r.cut
-			yield(nil, r.cut)
+		if more, err := r.goesOn(); !more {
+			if err != nil {
+				*failed = err
+				yield(nil, err)
+			}
 			return
 		}
-		if r.closing {
-			return
-		}
-		r.report.e.host.Yield(r.ctx, "engine: between two rows of a query")
 	}
+	if err := r.finish(); err != nil {
+		yield(nil, err)
+	}
+}
+
+// Pulls reports whether [Rows.Next] reads the rows. The operators of the query decide it, as [cursorOf]
+// says.
+func (r *Rows) Pulls() bool {
+	return r.cursor != nil
+}
+
+// Next row of rows that [Rows.Pulls] is true of, or nil after the last and on rows that have ended. Its
+// rows and errors are those of a loop over [Rows.All], one for each call. After an error the rows have
+// not ended yet: the next call ends them, as [Rows.Stop] does, and gives nil. A panic of the engine ends
+// them.
+func (r *Rows) Next() ([]*s4qlpb.Value, error) {
+	if r.done {
+		return nil, nil
+	}
+	panicked := true
+	defer func() {
+		if panicked {
+			r.leave(errPanicked, true)
+		}
+	}()
+	row, err := r.next()
+	panicked = false
+	return row, err
+}
+
+func (r *Rows) next() ([]*s4qlpb.Value, error) {
+	if !r.reading {
+		r.reading = true
+	} else if more, err := r.goesOn(); !more {
+		if err == nil {
+			r.leave(r.failed, false)
+		}
+		r.failed = err
+		return nil, err
+	}
+	row, err := r.cursor.next()
+	if row == nil && err == nil {
+		r.cursor.close(false)
+		err := r.finish()
+		r.reading = false
+		return nil, err
+	}
+	if row, err = r.taken(row, err); err != nil {
+		r.failed = err
+		return nil, err
+	}
+	return row, nil
+}
+
+// Stop the reading of the rows by [Rows.Next], as a loop over [Rows.All] that stops early: the read
+// transaction ends, and a failure of that end is the error of [Rows.Close]. It does nothing to rows
+// that Next has not begun or has ended.
+func (r *Rows) Stop() {
+	if !r.looping {
+		r.leave(r.failed, false)
+	}
+}
+
+// leave the reading of the rows, which ended with err, early or by a panic, unless they are not read.
+func (r *Rows) leave(err error, panicked bool) {
+	if !r.reading {
+		return
+	}
+	closed := r.cursor == nil
+	defer func() {
+		r.reading = false
+		if !closed {
+			err = errPanicked
+		}
+		if r.cursor != nil && r.report.e.bugs.cursorKeepsRead {
+			// The planted bug: the rows end, and their read transaction does not.
+			r.tx = inTx{}
+		}
+		r.endErr = r.end(err)
+	}()
+	if !closed {
+		r.cursor.close(panicked)
+		closed = true
+	}
+}
+
+// taken gives the row that the source gave, or the error, as the rows give it.
+func (r *Rows) taken(row []*s4qlpb.Value, err error) ([]*s4qlpb.Value, error) {
+	if err != nil {
+		return nil, ofNames(err, r.report.names)
+	}
+	if err := r.aborted(); err != nil {
+		return nil, err
+	}
+	r.report.rows++
+	if r.unsigned {
+		row = unsigned(row)
+	}
+	return row, nil
+}
+
+// goesOn reports, before the next row is read, whether the rows go on after what they gave last. If not,
+// they end with the error, or without one.
+func (r *Rows) goesOn() (bool, error) {
+	if r.failed != nil {
+		return false, nil
+	}
+	if r.cut != nil {
+		return false, r.cut
+	}
+	if r.closing {
+		return false, nil
+	}
+	r.report.e.host.Yield(r.ctx, "engine: between two rows of a query")
+	return true, nil
+}
+
+// finish the rows after the last one: it ends the read transaction, and gives a failure of that end, or
+// else the stop of the instance, as [Rows.stopped] gives it, which is then the last error.
+func (r *Rows) finish() error {
 	stop := r.stopped()
 	if err := r.aborted(); stop == nil && !errors.Is(err, core.ErrClosed) {
 		stop = err
 	}
-	if err := first(r.end(stop), stop); err != nil {
-		yield(nil, err)
-	}
+	return first(r.end(stop), stop)
 }
 
 // aborted is the error with which the rows of a statement in a write transaction that spans statements end,
@@ -1197,10 +1321,11 @@ func (r *Rows) aborted() error {
 // RETURNING or of a statement that is no query outside a transaction are the exception, as
 // [Rows.stopped] says.
 func (r *Rows) Close() error {
-	if r.reading {
+	if r.looping {
 		r.closing = true
 		return r.stopped()
 	}
+	r.Stop()
 	if err := r.endErr; err != nil {
 		r.endErr = nil
 		return err

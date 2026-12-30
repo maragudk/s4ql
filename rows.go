@@ -17,17 +17,18 @@ import (
 // close of their connector. The rows of a RETURNING outside a transaction hold only their spool, as
 // [engine.Rows.Holds] says, so the connector does not hold them, and its close does not close them.
 //
-// The engine gives its rows by pushing them into a loop, and [rows.Next] is asked for one row at a
-// time, so the loop runs in a task of its own, which waits between two rows; see [loop]. The read
-// transaction ends when the loop does, so the close ends the loop.
+// [rows.Next] is asked for one row at a time. Where the engine can give one, as [engine.Rows.Pulls]
+// says, Next asks it for the row on the goroutine that calls it. The engine gives the rows of every
+// other query by pushing them into a loop, which runs in a task of its own and waits between two rows;
+// see [loop]. The read transaction ends when the reading of the rows does, so the close ends it.
 //
-// A panic in the loop, in a turn that Next gave the task, is raised again on the goroutine that
-// calls Next, so that an application that recovers panics can recover it. The rows are closed then,
-// and the read transaction has ended. A panic in a turn that a close gave the task, at the end of
-// the loop, is not raised, because database/sql closes rows also from a goroutine of its own, when
-// the context of their query ends, where a panic would end the process: Close gives it as an
-// internal error, and the close by the connector drops it. The task logs every panic that it
-// recovers, with the stack where it came, as the event "panic" at Error.
+// A panic of the engine at Next goes on, or is raised again, on the goroutine that calls Next, so that
+// an application that recovers panics can recover it. The rows are closed then, and the read
+// transaction has ended. A panic at the end of the reading, which a close asks for, is not raised,
+// because database/sql closes rows also from a goroutine of its own, when the context of their query
+// ends, where a panic would end the process: Close gives it as an internal error, and the close by the
+// connector drops it. Every panic is logged, with the stack where it came, as the event "panic" at
+// Error.
 type rows struct {
 	// ctx of the query.
 	ctx context.Context
@@ -38,10 +39,10 @@ type rows struct {
 
 	// mu is held by Next, Close, and the close by the connector, which can come beside either.
 	mu sync.Mutex
-	// loop over the rows, from the first call of Next on.
+	// loop over the rows, from the first call of Next on, or nil for rows that need none.
 	loop *loop
 	// closed is set once the rows are closed, byConnector if the connector closed them before
-	// [rows.Close] was called, and panicked if Next raised a panic of the loop.
+	// [rows.Close] was called, and panicked if Next raised a panic of the engine.
 	closed, byConnector, panicked bool
 }
 
@@ -86,7 +87,7 @@ func (r *rows) start(ctx context.Context) *loop {
 		// The engine has ended the read transaction then.
 		defer func() {
 			if v := recover(); v != nil {
-				r.c.log.ErrorContext(ctx, "panic", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+				r.logPanic(ctx, v)
 				l.panic = v
 			}
 			l.row, l.err, l.ended = nil, nil, true
@@ -102,6 +103,11 @@ func (r *rows) start(ctx context.Context) *loop {
 		}
 	})
 	return l
+}
+
+// logPanic logs the panic v of the engine, in the deferred function that recovered it.
+func (r *rows) logPanic(ctx context.Context, v any) {
+	r.c.log.ErrorContext(ctx, "panic", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
 }
 
 // Columns gives the names of the columns, as SQLite gives them for the query.
@@ -122,8 +128,8 @@ func (r *rows) ColumnTypeDatabaseTypeName(index int) string {
 
 // Next row into dest, or [io.EOF] after the last. On rows that the connector has closed, it gives
 // the stop if the instance stopped for a failure before its close, and else the error of an instance
-// that was closed, and never the end of the rows. It raises a panic of the loop over the rows, after
-// it has closed them, and gives an internal error after that.
+// that was closed, and never the end of the rows. It raises a panic of the engine, after it has closed
+// the rows, and gives an internal error after that.
 func (r *rows) Next(dest []driver.Value) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -137,31 +143,12 @@ func (r *rows) Next(dest []driver.Value) error {
 		return r.c.public(r.ctx, errClosed)
 	}
 
-	// The waits of the loop do not end with the context of the query, which the engine watches.
-	ctx := context.WithoutCancel(r.ctx)
-	switch {
-	case r.loop == nil:
-		r.loop = r.start(ctx)
-	case r.loop.ended:
-		return io.EOF
-	default:
-		r.loop.turn.Release(ctx)
-	}
-	_ = r.loop.given.Acquire(ctx)
-
-	if v := r.loop.panic; v != nil {
-		r.loop.panic = nil
-		r.panicked = true
-		// The loop has ended, so the close only closes the rows of the engine, which have ended too.
-		_ = r.close()
-		panic(v)
-	}
-	row, err := r.loop.row, r.loop.err
-	if r.loop.ended {
-		return io.EOF
-	}
+	row, err := r.next()
 	if err != nil {
 		return r.c.public(r.ctx, err)
+	}
+	if row == nil {
+		return io.EOF
 	}
 	if len(row) != len(dest) {
 		return r.c.public(r.ctx, fmt.Errorf("%w: a row has %v values for %v columns", engine.ErrInternal, len(row), len(dest)))
@@ -174,12 +161,75 @@ func (r *rows) Next(dest []driver.Value) error {
 	return nil
 }
 
+// next row of the engine, with mu held, or nil after the last and after an error.
+func (r *rows) next() ([]*s4qlpb.Value, error) {
+	if !r.rows.Pulls() {
+		return r.pushed()
+	}
+	defer func() {
+		if v := recover(); v != nil {
+			r.logPanic(context.WithoutCancel(r.ctx), v)
+			r.panicked = true
+			// The rows of the engine have ended.
+			_ = r.close()
+			panic(v)
+		}
+	}()
+	return r.rows.Next()
+}
+
+// pushed is [rows.next] of rows that need a loop.
+func (r *rows) pushed() ([]*s4qlpb.Value, error) {
+	// The waits of the loop do not end with the context of the query, which the engine watches.
+	ctx := context.WithoutCancel(r.ctx)
+	switch {
+	case r.loop == nil:
+		r.loop = r.start(ctx)
+	case r.loop.ended:
+		return nil, nil
+	default:
+		r.loop.turn.Release(ctx)
+	}
+	_ = r.loop.given.Acquire(ctx)
+
+	if v := r.loop.panic; v != nil {
+		r.loop.panic = nil
+		r.panicked = true
+		// The loop has ended, so the close only closes the rows of the engine, which have ended too.
+		_ = r.close()
+		panic(v)
+	}
+	return r.loop.row, r.loop.err
+}
+
+// stop the reading of the rows of the engine, with mu held, which ends their read transaction, and give
+// the value of a panic in that end, or nil.
+func (r *rows) stop() (panicked any) {
+	ctx := context.WithoutCancel(r.ctx)
+	if l := r.loop; l != nil {
+		if !l.ended {
+			// The task waits for its turn, and holds the transaction until the loop ends.
+			l.stop = true
+			l.turn.Release(ctx)
+			_ = l.given.Acquire(ctx)
+		}
+		return l.panic
+	}
+	defer func() {
+		if panicked = recover(); panicked != nil {
+			r.logPanic(ctx, panicked)
+		}
+	}()
+	r.rows.Stop()
+	return nil
+}
+
 // Close the rows, and end the read transaction of the query, unless it has ended. It gives the
 // error of the end of the transaction, and else, on an instance that has stopped for a cause other
 // than the close of the database, an error that matches [ErrStopped] and carries the cause, as
 // [engine.Rows.Close] says (also when the connector closed the rows after that failure stop), but
 // for the rows of a RETURNING outside a transaction, whose statement is committed. It gives an
-// internal error if the loop over the rows panicked in that end, or else the error of the close of
+// internal error if the engine panicked in that end, or else the error of the close of
 // the connection, if that was left to the rows; see [conn.Close].
 func (r *rows) Close() error {
 	r.mu.Lock()
@@ -191,8 +241,8 @@ func (r *rows) Close() error {
 	return r.c.public(r.ctx, r.close())
 }
 
-// shut is the close of the rows by the connector. It drops the error of the close: the task has
-// logged a panic, and [rows.Close] and [rows.Next] ask the connector for a failure stop of the
+// shut is the close of the rows by the connector. It drops the error of the close: a panic is
+// logged, and [rows.Close] and [rows.Next] ask the connector for a failure stop of the
 // instance afterwards; see [connector.failed].
 //
 // database/sql makes no call of the rows while a call of their connection runs, but the connector
@@ -234,7 +284,7 @@ func (r *rows) shutClose() {
 }
 
 // close the rows, unless they are closed, with mu held. It gives the error of the end of the
-// transaction, and an internal error if the loop panicked in the turn that it gives the task.
+// transaction, and an internal error if the engine panicked at the end of the reading.
 func (r *rows) close() (err error) {
 	if r.closed {
 		return nil
@@ -246,17 +296,11 @@ func (r *rows) close() (err error) {
 			err = closeErr
 		}
 	}()
-	if l := r.loop; l != nil && !l.ended {
-		// The task waits for its turn, and holds the transaction until the loop ends.
-		ctx := context.WithoutCancel(r.ctx)
-		l.stop = true
-		l.turn.Release(ctx)
-		_ = l.given.Acquire(ctx)
-	}
+	panicked := r.stop()
 	r.c.release(r)
 	err = r.rows.Close()
-	if l := r.loop; l != nil && l.panic != nil {
-		err = fmt.Errorf("%w: the query panicked: %v", engine.ErrInternal, l.panic)
+	if panicked != nil {
+		err = fmt.Errorf("%w: the query panicked: %v", engine.ErrInternal, panicked)
 	}
 	return err
 }

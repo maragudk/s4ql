@@ -73,7 +73,7 @@ func (s uniqueSet) holder(ctx context.Context, r reader, t *s4qlpb.CreateTable, 
 			return nil, nil
 		}
 	}
-	for found, err := range r.scan(ctx, t.GetTable(), core.IndexScan{Index: s.index, Equal: values}) {
+	for found, err := range cursorRows(r.scan(ctx, t.GetTable(), core.IndexScan{Index: s.index, Equal: values})) {
 		return found, err
 	}
 	return nil, nil

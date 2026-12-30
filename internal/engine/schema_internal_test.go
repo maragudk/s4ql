@@ -55,7 +55,7 @@ func TestScanSchema(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var names []string
-			for row, err := range scanSchema(t.Context(), list, test.scan) {
+			for row, err := range cursorRows(scanSchema(t.Context(), list, test.scan)) {
 				is.NotError(t, err)
 				names = append(names, row[1].GetText())
 			}
@@ -65,7 +65,7 @@ func TestScanSchema(t *testing.T) {
 
 	t.Run("should stop where its caller does", func(t *testing.T) {
 		n := 0
-		for _, err := range scanSchema(t.Context(), list, core.IndexScan{}) {
+		for _, err := range cursorRows(scanSchema(t.Context(), list, core.IndexScan{})) {
 			is.NotError(t, err)
 			n++
 			break
@@ -75,7 +75,7 @@ func TestScanSchema(t *testing.T) {
 
 	t.Run("should end at its next row with the error of the transaction", func(t *testing.T) {
 		var got []string
-		for row, err := range scanSchema(t.Context(), &listedTx{objects: objects, ended: core.ErrTxLeaseLost, left: 3}, core.IndexScan{}) {
+		for row, err := range cursorRows(scanSchema(t.Context(), &listedTx{objects: objects, ended: core.ErrTxLeaseLost, left: 3}, core.IndexScan{})) {
 			if err != nil {
 				is.Error(t, core.ErrTxLeaseLost, err)
 				got = append(got, "ended")
@@ -97,7 +97,7 @@ func TestScanSchema(t *testing.T) {
 			{&listedTx{err: broken}, core.IndexScan{}, "broken"},
 		} {
 			n := 0
-			for row, err := range scanSchema(t.Context(), test.list, test.scan) {
+			for row, err := range cursorRows(scanSchema(t.Context(), test.list, test.scan)) {
 				n++
 				is.True(t, row == nil)
 				is.True(t, strings.Contains(err.Error(), test.want), err.Error())

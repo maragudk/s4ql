@@ -707,6 +707,7 @@ type bugs struct {
 	nameBugs
 	columnBugs
 	renameBugs
+	cursorBugs
 	keyBugs
 	pointBugs
 	bodyBugs
@@ -1553,7 +1554,7 @@ func holdByFirst(ctx context.Context, w writer, s sink) (bool, error) {
 				return false, err
 			}
 			from, to := int(k.GetColumns()[0]), columnPositions(parent)[fold(k.GetParentColumns()[0])]
-			for row, err := range w.scan(ctx, name, core.IndexScan{}) {
+			for row, err := range cursorRows(w.scan(ctx, name, core.IndexScan{})) {
 				if err != nil {
 					return false, err
 				}
@@ -1561,7 +1562,7 @@ func holdByFirst(ctx context.Context, w writer, s sink) (bool, error) {
 					continue
 				}
 				found := false
-				for other, err := range w.scan(ctx, k.GetParent(), core.IndexScan{}) {
+				for other, err := range cursorRows(w.scan(ctx, k.GetParent(), core.IndexScan{})) {
 					if err != nil {
 						return false, err
 					}
@@ -1647,7 +1648,7 @@ func (f *uniqueFaults) write(ctx context.Context, name string, row []*s4qlpb.Val
 	}
 	for _, s := range sets[1:] {
 		holds := func(columns []int, nulls bool) (bool, error) {
-			for other, err := range f.scan(ctx, name, core.IndexScan{}) {
+			for other, err := range cursorRows(f.scan(ctx, name, core.IndexScan{})) {
 				if err != nil {
 					return false, err
 				}
@@ -1885,7 +1886,7 @@ func partOfKey(t *s4qlpb.CreateTable, a access) bool {
 // firstOfPart gives the first row of the table of the name whose first column of the primary key is that of
 // key, or nil.
 func firstOfPart(ctx context.Context, r reader, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	for row, err := range r.scan(ctx, name, core.IndexScan{Equal: key[:1]}) {
+	for row, err := range cursorRows(r.scan(ctx, name, core.IndexScan{Equal: key[:1]})) {
 		return row, err
 	}
 	return nil, nil
@@ -1904,7 +1905,7 @@ func (p partKeys) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]
 	return p.reader.get(ctx, name, key)
 }
 
-func (p partKeys) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+func (p partKeys) scan(ctx context.Context, name string, s core.IndexScan) cursor {
 	if n := len(s.Equal); p.bugs.keyRangePast && s.Index == "" && n > 0 {
 		if s.Lower.Value == nil && s.Upper.Value == nil {
 			s.Equal, s.Lower = s.Equal[:n-1], core.Bound{Value: s.Equal[n-1]}
@@ -2113,7 +2114,7 @@ func (o otherSchema) Objects(ctx context.Context) ([]core.Object, error) {
 // listing gives the objects of the rows of sqlite_master that r reads.
 func listing(ctx context.Context, r reader) ([]core.Object, error) {
 	var objects []core.Object
-	for row, err := range r.scan(ctx, schemaName, core.IndexScan{}) {
+	for row, err := range cursorRows(r.scan(ctx, schemaName, core.IndexScan{})) {
 		if err != nil {
 			return nil, err
 		}
@@ -2173,7 +2174,7 @@ func (o otherSchema) changed(objects []core.Object) []core.Object {
 	return changed
 }
 
-func (o otherSchema) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+func (o otherSchema) scan(ctx context.Context, name string, s core.IndexScan) cursor {
 	if !isSchema(name) {
 		return o.reader.scan(ctx, name, s)
 	}
@@ -2310,17 +2311,16 @@ func (r committedReader) outside(ctx context.Context, name string, f func(readTx
 	return errors.Join(err, c.close(ctx))
 }
 
-func (r committedReader) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var rows [][]*s4qlpb.Value
-		err := r.outside(ctx, name, func(tx readTx) error {
+func (r committedReader) scan(ctx context.Context, name string, s core.IndexScan) cursor {
+	return &heldCursor{load: func() (rows [][]*s4qlpb.Value, err error) {
+		err = r.outside(ctx, name, func(tx readTx) error {
 			if s.Index != "" {
 				// An index that the transaction made serves no row outside it.
 				if ix, err := tx.index(ctx, s.Index); err != nil || ix == nil {
 					return err
 				}
 			}
-			for row, err := range tx.scan(ctx, name, s) {
+			for row, err := range cursorRows(tx.scan(ctx, name, s)) {
 				if err != nil {
 					return err
 				}
@@ -2328,16 +2328,8 @@ func (r committedReader) scan(ctx context.Context, name string, s core.IndexScan
 			}
 			return nil
 		})
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-		for _, row := range rows {
-			if !yield(row, nil) {
-				return
-			}
-		}
-	}
+		return rows, err
+	}}
 }
 
 func (r committedReader) get(ctx context.Context, name string, key []*s4qlpb.Value) (row []*s4qlpb.Value, err error) {
@@ -2693,6 +2685,81 @@ type renameBugs struct {
 	// table with such a name.
 	renamedDefaultLost bool
 	renamed            *renamedNames
+}
+
+// cursorBugs are the planted bugs of the cursors of the queries, which the push form of the same rows does not
+// have.
+type cursorBugs struct {
+	// cursorDropsLast leaves out the last of several rows.
+	cursorDropsLast bool
+	// cursorLimitMore gives a row more than a LIMIT of at least one row.
+	cursorLimitMore bool
+	// cursorErrorEarly gives the error of a condition in place of the row before it.
+	cursorErrorEarly bool
+	// cursorSortStops makes the first call of a cursor over a sort take no more than two rows of its source.
+	cursorSortStops bool
+	// cursorKeepsRead leaves the read transaction open where the rows of a cursor end before the last one.
+	cursorKeepsRead bool
+	// cursorKeepsSpool does not close the spool of a cursor.
+	cursorKeepsSpool bool
+}
+
+// in gives the cursor c of a query with the planted bugs.
+func (b cursorBugs) in(c cursor) cursor {
+	if b == (cursorBugs{}) {
+		return c
+	}
+	if c = b.below(c); b.cursorDropsLast {
+		return &aheadCursor{cursor: c, dropsLast: true}
+	}
+	return c
+}
+
+func (b cursorBugs) below(c cursor) cursor {
+	switch c := c.(type) {
+	case *spoolCursor:
+		c.stops, c.keeps = b.cursorSortStops, b.cursorKeepsSpool
+	case *passCursor:
+		c.src = b.below(c.src)
+		if l, ok := c.p.(*limit); ok && b.cursorLimitMore && l.n > 0 {
+			c.p = &limit{src: l.src, n: l.n + 1}
+		}
+		if _, ok := c.p.(*filter); ok && b.cursorErrorEarly {
+			return &aheadCursor{cursor: c, errorEarly: true}
+		}
+	}
+	return c
+}
+
+// aheadCursor reads a row ahead of the one that it gives, for the planted bugs cursorDropsLast and
+// cursorErrorEarly.
+type aheadCursor struct {
+	cursor
+	dropsLast, errorEarly bool
+	started               bool
+	row                   []*s4qlpb.Value
+	err                   error
+}
+
+func (c *aheadCursor) next() ([]*s4qlpb.Value, error) {
+	first := !c.started
+	if first {
+		c.started = true
+		c.advance()
+	}
+	row, err := c.row, c.err
+	if row == nil || err != nil {
+		return nil, err
+	}
+	c.advance()
+	if c.errorEarly && c.err != nil || c.dropsLast && !first && c.row == nil && c.err == nil {
+		return nil, c.err
+	}
+	return row, nil
+}
+
+func (c *aheadCursor) advance() {
+	c.row, c.err = c.cursor.next()
 }
 
 // renamedNames are the new names of the tables by the folds of the old ones, and the folds of the new names of
@@ -3829,7 +3896,7 @@ type openBounds struct {
 	reader
 }
 
-func (o openBounds) scan(ctx context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+func (o openBounds) scan(ctx context.Context, name string, s core.IndexScan) cursor {
 	s.Lower.Open = s.Lower.Open || s.Lower.Value != nil
 	s.Upper.Open = s.Upper.Open || s.Upper.Value != nil
 	return o.reader.scan(ctx, name, s)

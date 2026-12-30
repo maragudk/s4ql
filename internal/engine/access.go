@@ -141,32 +141,37 @@ func (a access) atMostOne(t *s4qlpb.CreateTable) bool {
 // scan.
 func (a access) scans() iter.Seq[core.IndexScan] {
 	return func(yield func(core.IndexScan) bool) {
-		scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by}
-		at := len(a.equal)
-		switch {
-		case a.points == nil:
-			yield(scan)
-			return
-		case len(a.points) == 0:
-			return
-		case len(a.by) > 0:
-			scan.Equal, scan.In, scan.InAt = slices.Concat(a.equal, a.after), a.planted.in(a.points, true), at
-			yield(scan)
-			return
-		}
-		turned := a.backward && !a.planted.pointsForward
-		descending := a.descending && !a.planted.pointsDescending
-		points := a.planted.in(a.points, false)
-		for i := range points {
-			if descending != turned {
-				i = len(points) - 1 - i
-			}
-			scan.Equal = a.planted.pinned(a.equal, points[i:i+1], a.after)
-			if !yield(scan) {
+		n, lookup := a.scanCount()
+		for i := range n {
+			if !yield(lookup(i)) {
 				return
 			}
 		}
 	}
+}
+
+// scanCount gives the number of the scans of [access.scans], and each by its place among them, from 0.
+func (a access) scanCount() (int, func(i int) core.IndexScan) {
+	scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by}
+	at := len(a.equal)
+	if len(a.points) > 0 && len(a.by) > 0 {
+		scan.Equal, scan.In, scan.InAt = slices.Concat(a.equal, a.after), a.planted.in(a.points, true), at
+	} else if a.points != nil {
+		if len(a.points) == 0 {
+			return 0, nil
+		}
+		turned := a.backward && !a.planted.pointsForward
+		descending := a.descending && !a.planted.pointsDescending
+		points := a.planted.in(a.points, false)
+		return len(points), func(i int) core.IndexScan {
+			if descending != turned {
+				i = len(points) - 1 - i
+			}
+			scan.Equal = a.planted.pinned(a.equal, points[i:i+1], a.after)
+			return scan
+		}
+	}
+	return 1, func(int) core.IndexScan { return scan }
 }
 
 // orderBy is the ORDER BY and the LIMIT of a query, as the rules of the access read them. The zero
@@ -605,6 +610,8 @@ type path struct {
 	// [delivers] says, and is sorted otherwise. With the kind pathRules, the access is the one that
 	// the rules choose for the statement without its ORDER BY.
 	sort bool
+	// loops reads the rows of every query by a loop, also those of a query that has a cursor.
+	loops bool
 }
 
 // pathKind is the kind of access that a [path] forces.

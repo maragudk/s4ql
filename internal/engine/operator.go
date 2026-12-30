@@ -136,51 +136,25 @@ func tableColumns(t *s4qlpb.CreateTable) []Column {
 
 func (s *scan) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
+		if s.access.none || s.held == nil && !s.streams {
+			cursorRows(s.cursor(ctx))(yield)
+			return
+		}
 		if err := ctx.Err(); err != nil {
 			yield(nil, err)
 			return
 		}
-		name, a := s.table.GetTable(), s.access
-		switch {
-		case a.none:
-			if err := s.begin(ctx); err != nil {
-				yield(nil, err)
-			}
-			return
-		case s.held != nil:
+		if s.held != nil {
 			s.held.find(ctx, s)(yield)
 			return
-		case s.streams:
-			s.body.rows(ctx)(yield)
-			return
-		case a.point != nil:
-			row, err := s.r.get(ctx, name, a.point)
-			if err != nil {
-				yield(nil, err)
-			} else if row != nil {
-				yield(row, nil)
-			}
-			return
 		}
-		for lookup := range a.scans() {
-			if err := ctx.Err(); err != nil {
-				yield(nil, err)
-				return
-			}
-			for row, err := range s.r.scan(ctx, name, lookup) {
-				if err == nil {
-					err = ctx.Err()
-				}
-				if err != nil {
-					yield(nil, err)
-					return
-				}
-				if !yield(row, nil) {
-					return
-				}
-			}
-		}
+		s.body.rows(ctx)(yield)
 	}
+}
+
+// cursor over the rows of a scan of a table, or of an access of no row.
+func (s *scan) cursor(ctx context.Context) *scanCursor {
+	return &scanCursor{ctx: ctx, s: s}
 }
 
 // values gives rows of constants.
@@ -220,21 +194,19 @@ func (p *project) columns() []Column {
 }
 
 func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		for row, err := range p.src.rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			out := make([]*s4qlpb.Value, len(p.positions))
-			for i, position := range p.positions {
-				out[i] = row[position]
-			}
-			if !yield(out, nil) {
-				return
-			}
+	return passRows(ctx, p)
+}
+
+func (p *project) below() source { return p.src }
+
+func (p *project) pass(context.Context) (passing, error) {
+	return func(row []*s4qlpb.Value) ([]*s4qlpb.Value, bool, error) {
+		out := make([]*s4qlpb.Value, len(p.positions))
+		for i, position := range p.positions {
+			out[i] = row[position]
 		}
-	}
+		return out, false, nil
+	}, nil
 }
 
 // aggInput is one bound aggregate term computed by an [aggregate] operator: count(*), count(x),
@@ -950,24 +922,23 @@ func (f *filter) scanned() *scan {
 }
 
 func (f *filter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return f.bugs.repeated(f, func(yield func([]*s4qlpb.Value, error) bool) {
-		for row, err := range f.src.rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			ok, err := f.holds(row)
-			if err != nil {
-				if !f.crossed.failedRowGiven || yield(row, nil) {
-					yield(nil, err)
-				}
-				return
-			}
-			if ok && !yield(row, nil) {
-				return
-			}
+	return f.bugs.repeated(f, passRows(ctx, f))
+}
+
+func (f *filter) below() source { return f.src }
+
+func (f *filter) pass(context.Context) (passing, error) {
+	return func(row []*s4qlpb.Value) ([]*s4qlpb.Value, bool, error) {
+		ok, err := f.holds(row)
+		if err != nil && f.crossed.failedRowGiven {
+			// The planted bug.
+			return row, false, err
 		}
-	})
+		if err != nil || !ok {
+			return nil, false, err
+		}
+		return row, false, nil
+	}, nil
 }
 
 // holds reports whether every condition is true of the row.
@@ -1428,29 +1399,23 @@ func (l *limit) scanned() *scan {
 }
 
 func (l *limit) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		if err := ctx.Err(); err != nil {
-			yield(nil, err)
-			return
-		}
-		if l.n <= 0 {
-			if err := l.src.scanned().begin(ctx); err != nil {
-				yield(nil, err)
-			}
-			return
-		}
-		var given int64
-		for row, err := range l.src.rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			given++
-			if !yield(row, nil) || given == l.n {
-				return
-			}
-		}
+	return passRows(ctx, l)
+}
+
+func (l *limit) below() source { return l.src }
+
+func (l *limit) pass(ctx context.Context) (passing, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	if l.n <= 0 {
+		return nil, l.src.scanned().begin(ctx)
+	}
+	var given int64
+	return func(row []*s4qlpb.Value) ([]*s4qlpb.Value, bool, error) {
+		given++
+		return row, given == l.n, nil
+	}, nil
 }
 
 // insertCounts are what an insert counts for the event of its statement.

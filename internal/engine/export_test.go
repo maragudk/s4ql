@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"maps"
 	"math"
 	"reflect"
@@ -317,6 +316,8 @@ type Path struct {
 	// which. With none of the three, Sort gives the access that the rules choose for the statement
 	// without its ORDER BY.
 	Sort bool
+	// Loops reads the rows of every query by a loop, also those of a query that has a cursor.
+	Loops bool
 }
 
 func (p Path) path() path {
@@ -329,7 +330,7 @@ func (p Path) path() path {
 	case p.Index != "":
 		q.kind, q.index = pathIndex, p.Index
 	}
-	q.limited, q.pins, q.sort = p.Limited, p.Pins, p.Sort
+	q.limited, q.pins, q.sort, q.loops = p.Limited, p.Pins, p.Sort, p.Loops
 	switch {
 	case p.Forward:
 		q.direction = directionForward
@@ -419,7 +420,7 @@ func (o *Options) OnStatement(f func()) {
 // and [Options.ScanAll] force it, or the zero Path.
 func (e *Engine) ForcedPath() Path {
 	q := e.path
-	p := Path{Full: q.kind == pathFull, Primary: q.kind == pathPrimary, Limited: q.limited, Pins: q.pins, Sort: q.sort,
+	p := Path{Full: q.kind == pathFull, Primary: q.kind == pathPrimary, Limited: q.limited, Pins: q.pins, Sort: q.sort, Loops: q.loops,
 		Forward: q.direction == directionForward, Backward: q.direction == directionBackward}
 	if q.kind == pathIndex {
 		p.Index = q.index
@@ -699,7 +700,7 @@ func (t tableOf) index(context.Context, string) (*s4qlpb.CreateIndex, error) {
 	return nil, nil
 }
 
-func (t tableOf) scan(context.Context, string, core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+func (t tableOf) scan(context.Context, string, core.IndexScan) cursor {
 	panic("engine: a scan of a table of AccessOf")
 }
 
@@ -719,6 +720,12 @@ func (t tableOf) end(context.Context) error { return nil }
 var plantable = map[string]func(b *bugs){
 	"heldRowsGoOn":          func(b *bugs) { b.heldRowsGoOn = true },
 	"skipUnique":            func(b *bugs) { b.skipUnique = true },
+	"cursorDropsLast":       func(b *bugs) { b.cursorDropsLast = true },
+	"cursorLimitMore":       func(b *bugs) { b.cursorLimitMore = true },
+	"cursorErrorEarly":      func(b *bugs) { b.cursorErrorEarly = true },
+	"cursorSortStops":       func(b *bugs) { b.cursorSortStops = true },
+	"cursorKeepsRead":       func(b *bugs) { b.cursorKeepsRead = true },
+	"cursorKeepsSpool":      func(b *bugs) { b.cursorKeepsSpool = true },
 	"ackUnknown":            func(b *bugs) { b.ackUnknown = true },
 	"checkOutside":          func(b *bugs) { b.checkOutside = true },
 	"keepOpen":              func(b *bugs) { b.keepOpen = true },

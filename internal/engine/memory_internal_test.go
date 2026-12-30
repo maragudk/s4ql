@@ -239,8 +239,8 @@ func compareNullable(a, b *s4qlpb.Value) int {
 // the pinned ones. For a scan with an order, it then sorts those rows by the columns of the order, and the
 // rows that tie by the primary key, or by its reverse for a scan backward, and counts every one of
 // them as read before it gives the first, as the core does.
-func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
+func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) cursor {
+	return pulled(func(yield func([]*s4qlpb.Value, error) bool) {
 		t := x.named(name)
 		var key []int
 		descending := map[int]bool{}
@@ -341,7 +341,7 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) iter.S
 				return
 			}
 		}
-	}
+	})
 }
 
 // lookedUp gives the position of the column whose values In of the scan has, or -1, and the other columns of

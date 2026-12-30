@@ -496,37 +496,9 @@ func (r *returned) ended() error {
 // has already run, and the scan needs no access to the cache. Before each
 // row, and after the last, they end with the error of [returned.ended].
 func (r *returned) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		n := int64(len(r.data))
-		if r.spool != nil {
-			n = r.spool.Rows()
-		}
-		for i := int64(0); ; i++ {
-			if err := r.ended(); err != nil {
-				yield(nil, err)
-				return
-			}
-			if i == n {
-				return
-			}
-			var row []*s4qlpb.Value
-			if r.spool != nil {
-				var err error
-				row, err = r.spool.Next(ctx)
-				if err != nil {
-					yield(nil, err)
-					return
-				}
-			} else {
-				row = r.data[i]
-			}
-			// The planted bug omits the last row in change order.
-			if r.dropLast && n > 1 && (r.backward && i == 0 || !r.backward && i == n-1) {
-				continue
-			}
-			if !yield(row, nil) {
-				return
-			}
-		}
-	}
+	return cursorRows(r.cursor(ctx))
+}
+
+func (r *returned) cursor(ctx context.Context) cursor {
+	return &returnedCursor{ctx: ctx, r: r}
 }

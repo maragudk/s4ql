@@ -211,7 +211,7 @@ func (f *fake) index(name, table string, positions ...int) *fake {
 // the index, then the name of the table, "= " and the value for each pinned column, and each bound
 // as an operator and an integer. A scan backward records "backward" last. A scan of every row
 // forward records nothing.
-func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
+func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) cursor {
 	t := x.f.tables[fold(name)]
 	var key []int
 	descending := map[int]bool{}
@@ -271,7 +271,7 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2
 		above := s.Upper.Value != nil && (k > s.Upper.Value.GetInteger() || k == s.Upper.Value.GetInteger() && s.Upper.Open)
 		return !below && !above
 	}
-	return func(yield func([]*s4qlpb.Value, error) bool) {
+	return pulled(func(yield func([]*s4qlpb.Value, error) bool) {
 		x.f.scans++
 		x.f.scanned++
 		defer func() { x.f.scans-- }()
@@ -305,6 +305,31 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) iter.Seq2
 				return
 			}
 		}
+	})
+}
+
+// pulled gives the rows of a sequence as a cursor.
+func pulled(seq iter.Seq2[[]*s4qlpb.Value, error]) cursor {
+	return &pulledCursor{seq: seq}
+}
+
+type pulledCursor struct {
+	seq  iter.Seq2[[]*s4qlpb.Value, error]
+	pull func() ([]*s4qlpb.Value, error, bool)
+	stop func()
+}
+
+func (c *pulledCursor) next() ([]*s4qlpb.Value, error) {
+	if c.pull == nil {
+		c.pull, c.stop = iter.Pull2(c.seq)
+	}
+	row, err, _ := c.pull()
+	return row, err
+}
+
+func (c *pulledCursor) close(bool) {
+	if c.stop != nil {
+		c.stop()
 	}
 }
 
