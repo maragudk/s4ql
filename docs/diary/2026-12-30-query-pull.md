@@ -188,3 +188,49 @@ Whether that difference should stay.
 ### Future work
 
 None beyond that of step 2.
+
+## Step 4: Merge with `write-cuts` and the snapshots
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:**
+
+> Lead here. You land together with the branch write-cuts (origin/write-cuts at 135a0587, which holds main at 95bd017f with #461, snapshots): one tree, one CI and premerge run. Merge origin/write-cuts into query-pull. Expect a conflict in docs/todo/statement-cost.md (keep both branches' entries). write-cuts changes the core: touched rows held in memory as commit-object bytes up to 256 KiB, updates that leave out unchanged columns of indexes and foreign keys, writers that skip checkKnown; #461 adds a task that writes snapshots through a read transaction. Check that your cursor's hold on a connection and on a read's end still fits both. Then rerun, one test process with GOMAXPROCS=3: the core's tests, TestRows_Next, your six planted bugs, the engine shards your merge touches, TestJobs and TestReachedFiles (follow them with make test-costs or make recount PROFILES=<name>), lint. Push, add a line at the top of the report on what the merge needed, and wait again.
+
+**Interpretation:** Merge, read the two changes of the core against the cursor, and run what the two branches together can break.
+
+**Inferred intent:** One tree to land, checked once in CI.
+
+### What I did
+
+I merged, and kept the entries of both branches in `/docs/todo/statement-cost.md`, but for the item on the stack of a query's goroutine, which this branch has built. I counted the planted bug `heldNotUndone` in `/internal/engine/README.md`. No code needed a change.
+
+### Why
+
+A snapshot reads through a `Reader` of its own and by `ReadTx.Scan`, a loop over a cursor, so it holds that reader as before and none of a query. The rows that a transaction touched are copied to bytes at the write, and a cursor shares nothing with them.
+
+### What worked
+
+Every shard of the engine passes at CI's sizes on the merged tree, with the counts of what is reached as `write-cuts` has them.
+
+### What didn't work
+
+Nothing failed.
+
+### What I learned
+
+The tests in `/bench` check the statements and the calls of C of each workload against `/bench/testdata/counts.json`. They pass, so a cursor makes the same calls as the loop did.
+
+### What was tricky
+
+Nothing beyond reading the two changes.
+
+### What warrants review
+
+The merged section "Open" of `/docs/todo/statement-cost.md`.
+
+### Future work
+
+None beyond that of step 2.
