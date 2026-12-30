@@ -248,7 +248,7 @@ There is no difference from SQLite to list: a snapshot adds no statement, and ch
 ### How it is checked
 
 - `TestSnapshot_faults` runs one written snapshot again for every request and every kind of fault, and closes the instance at each. `TestDB_Snapshot_lease` and `TestDB_snapshots_failures` hold the rest of the table of failures.
-- `TestSimulation` has three cells with snapshots: every fault, a failing disk, and a writer that is slower than its lease. The seeds of the other cells give the traces that they gave before. In every run, `run.verifyHistory` holds invariant e, and `run.verifySnapshots` holds b and c for every snapshot that a manifest ever named. A snapshot that fails while its instance goes on is a violation.
+- `TestSimulation` has three cells with snapshots: every fault, a failing disk, and a writer that is slower than its lease. The seeds of the other cells give the traces that they gave before. The engine's simulation writes its snapshots by the same `writeSnapshot`, which gives way before each table, so the seeds of its profile `snapshots` are scheduled anew and its counts were taken again. In every run, `run.verifyHistory` holds invariant e, and `run.verifySnapshots` holds b and c for every snapshot that a manifest ever named. A snapshot that fails while its instance goes on is a violation.
 - `internal/snapshotcheck` is checked against a log with each planted bug of the content, a clean one, a server of S3 in memory, and the bucket of the tests.
 
 | Planted bug | Seeds of 1,000 that find it | Symptom |

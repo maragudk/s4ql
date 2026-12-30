@@ -117,3 +117,51 @@ Those three, in `DB.Snapshot` and `snapshotWork.renew`.
 ### Future work
 
 None from the review.
+
+## Step 3: The failures of CI
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:**
+
+> Lead here. Pull request #461 on your head 89871f05: CI failed four jobs (asan-core (1), asan-core (2), test-core (1), sql-engine (4)) and premerge run 52749493241 failed one, whole (counts-simulation). Read their logs with gh (gh pr checks 461; gh run view --job <id> --log-failed, filtered: never print a whole log; premerge: gh run view 52749493241 --json jobs), find each cause, fix it with the cause shown, and say which were yours and which were there before you (compare with main's last run if in doubt). A count that changed because your snapshots profile draws more is recounted with make recount PROFILES=<name>, not edited. Keep to one test process on GOMAXPROCS=3. Then push, update the report with a section on these failures, and wait again with STATUS: question, ready for premerge.
+
+**Interpretation:** Show the cause of each failure before changing anything, and recount only what a recount explains.
+
+**Inferred intent:** The branch lands without a test that fails by chance.
+
+### What I did
+
+Three tests of `/internal/core` looked for the task that writes a snapshot before the lease task had started it. They wait with `synctest.Wait` now. The counts of the profile `snapshots` in `/internal/engine/testdata/reached/TestSimulation` were taken again with `make recount PROFILES=snapshots`.
+
+### Why
+
+The lease task calls `DB.considerSnapshot` after it has said that the instance serves, so `DB.Wait` can return before the task exists. `ReadTx.writeSnapshot` yields before each table, and the engine's simulation writes its snapshots through it.
+
+### What worked
+
+A delay in real time before `considerSnapshot`, made with `syscall.Select`, gave CI's failures at every run. A recount without the yield left every file as it was on `main`, which shows that the yield alone moved the counts.
+
+### What didn't work
+
+A delay on the fake clock made `TestSnapshot_faults` fail with "the close waited for the store", which was the delay's own doing. `TestOptions_SnapshotCommits` did not fail with the delay at first, since its first snapshot held the fifth commit and not the fourth. With the fourth awaited it failed as in CI: `Expected "5", but got "4"`.
+
+A run of 20 rounds under the race detector ended with `panic: test timed out after 10m0s`: `TestSnapshot_replay` takes 45 seconds in each.
+
+### What I learned
+
+A goroutine in a system call does not count as blocked in a bubble of `synctest`, so a delay by a system call widens a race without moving the fake clock.
+
+### What was tricky
+
+The local runs had passed each time, because on this machine the lease task always came first.
+
+### What warrants review
+
+The changed counts. `order: random: ok` is no longer reached by the profile in the default environment.
+
+### Future work
+
+None.
