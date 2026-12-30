@@ -22,8 +22,8 @@
         "commit_bytes": 0,
         "store_requests": 128,
         "store_bytes": 0,
-        "prepared": 57,
-        "c_calls": 8427
+        "prepared": 35,
+        "c_calls": 6874
       }
     },
     "results": [
@@ -67,8 +67,8 @@
           "commit_bytes": 0,
           "store_requests": 56,
           "store_bytes": 0,
-          "prepared": 11,
-          "c_calls": 2867
+          "prepared": 5,
+          "c_calls": 2161
         }
       },
       {
@@ -89,8 +89,8 @@
           "commit_bytes": 0,
           "store_requests": 30,
           "store_bytes": 0,
-          "prepared": 6,
-          "c_calls": 906
+          "prepared": 1,
+          "c_calls": 601
         }
       },
       {
@@ -111,8 +111,8 @@
           "commit_bytes": 0,
           "store_requests": 42,
           "store_bytes": 0,
-          "prepared": 26,
-          "c_calls": 2117
+          "prepared": 15,
+          "c_calls": 1575
         }
       }
     ]
@@ -140,8 +140,8 @@
         "commit_bytes": 0,
         "store_requests": 276,
         "store_bytes": 0,
-        "prepared": 114,
-        "c_calls": 55368
+        "prepared": 66,
+        "c_calls": 49657
       }
     },
     "results": [
@@ -251,8 +251,8 @@
           "commit_bytes": 0,
           "store_requests": 120,
           "store_bytes": 0,
-          "prepared": 7,
-          "c_calls": 4222
+          "prepared": 1,
+          "c_calls": 2881
         }
       },
       {
@@ -273,8 +273,8 @@
           "commit_bytes": 0,
           "store_requests": 50,
           "store_bytes": 0,
-          "prepared": 26,
-          "c_calls": 4214
+          "prepared": 10,
+          "c_calls": 3268
         }
       },
       {
@@ -295,8 +295,8 @@
           "commit_bytes": 0,
           "store_requests": 58,
           "store_bytes": 0,
-          "prepared": 24,
-          "c_calls": 3049
+          "prepared": 11,
+          "c_calls": 2363
         }
       },
       {
@@ -317,8 +317,8 @@
           "commit_bytes": 0,
           "store_requests": 48,
           "store_bytes": 0,
-          "prepared": 34,
-          "c_calls": 10369
+          "prepared": 21,
+          "c_calls": 7631
         }
       }
     ]
@@ -346,8 +346,8 @@
         "commit_bytes": 0,
         "store_requests": 102,
         "store_bytes": 0,
-        "prepared": 94,
-        "c_calls": 14363
+        "prepared": 45,
+        "c_calls": 11520
       }
     },
     "results": [
@@ -369,8 +369,8 @@
           "commit_bytes": 0,
           "store_requests": 102,
           "store_bytes": 0,
-          "prepared": 78,
-          "c_calls": 13212
+          "prepared": 29,
+          "c_calls": 10369
         }
       },
       {
@@ -442,8 +442,8 @@
         "commit_bytes": 0,
         "store_requests": 118,
         "store_bytes": 0,
-        "prepared": 93,
-        "c_calls": 43175
+        "prepared": 51,
+        "c_calls": 31235
       }
     },
     "results": [
@@ -465,8 +465,8 @@
           "commit_bytes": 0,
           "store_requests": 62,
           "store_bytes": 0,
-          "prepared": 36,
-          "c_calls": 9777
+          "prepared": 18,
+          "c_calls": 7374
         }
       },
       {
@@ -487,8 +487,8 @@
           "commit_bytes": 0,
           "store_requests": 20,
           "store_bytes": 0,
-          "prepared": 23,
-          "c_calls": 2050
+          "prepared": 12,
+          "c_calls": 1423
         }
       },
       {
@@ -509,8 +509,8 @@
           "commit_bytes": 0,
           "store_requests": 36,
           "store_bytes": 0,
-          "prepared": 16,
-          "c_calls": 30265
+          "prepared": 3,
+          "c_calls": 21355
         }
       },
       {

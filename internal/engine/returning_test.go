@@ -824,6 +824,9 @@ func TestEngine_returningOrder(t *testing.T) {
 						is.Equal(t, "", m.exec(src).err, src)
 					}
 					is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
+					// One instance gives the rows by a loop, and the other by the cursor.
+					i.forms.Force(new(reverse == "on"))
+					m.forms.Force(new(reverse == "off"))
 					is.EqualSlice(t, test.rows, i.query(test.src).rows, fmt.Sprint(on))
 					is.EqualSlice(t, test.rows, m.query(test.src).rows, fmt.Sprint(on))
 					is.EqualSlice(t, test.rows, o.run(t, test.src).rows, fmt.Sprint("SQLite, ", on, ", reverse_unordered_selects = ", reverse))

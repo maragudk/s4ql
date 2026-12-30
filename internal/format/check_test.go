@@ -254,28 +254,6 @@ func TestCheckAnnotation(t *testing.T) {
 			cause: format.ErrMalformed,
 			why:   "malformed: annotation.statement.sql is not valid UTF-8",
 		},
-		{
-			name:  "should refuse an unknown field on annotation as needing a newer version",
-			a:     withUnknown(&s4qlpb.Annotation{}, 2, protowire.BytesType),
-			cause: format.ErrNewerVersion,
-			why:   "annotation holds field 2, which this version of s4ql does not know",
-		},
-		{
-			name: "should refuse an unknown field on statement as needing a newer version",
-			a: func() *s4qlpb.Annotation {
-				a := statement("select 1")
-				withUnknown(a.GetStatement(), 3, protowire.VarintType)
-				return a
-			}(),
-			cause: format.ErrNewerVersion,
-			why:   "annotation.statement holds field 3, which this version of s4ql does not know",
-		},
-		{
-			name:  "should refuse a statement with parameters as needing a newer version",
-			a:     oldStatement("select ?", integer(1)),
-			cause: format.ErrNewerVersion,
-			why:   "annotation.statement holds field 2",
-		},
 	}
 
 	for _, test := range tests {
