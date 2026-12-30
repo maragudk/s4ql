@@ -498,11 +498,9 @@ func (w *snapshotWork) finish(ctx context.Context, clock *stopwatch, size *logSi
 	d.finish(ctx, clock, level, eventSnapshot, err, append(attrs, clock.total(), errAttr(err))...)
 }
 
-// snapshotKey of the head or the part of a snapshot with the given name, in a folder as that of
-// [DB.commitKey].
+// snapshotKey is the [SnapshotKey] of the instance.
 func (d *DB) snapshotKey(name format.Name) string {
-	s := name.String()
-	return key(d.prefix, "snapshots/"+s[:2]+"/"+s)
+	return SnapshotKey(d.prefix, name)
 }
 
 // logSize that the cache counts at its position.

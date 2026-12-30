@@ -147,6 +147,12 @@ func WithSpoolMemory(o Options, n int, _ testonly.Key) Options {
 	return o
 }
 
+// WithSnapshotPart is o with n in place of [format.SnapshotPartSize], for tests with the package key.
+func WithSnapshotPart(o Options, n int, _ testonly.Key) Options {
+	o.snapshotPart = n
+	return o
+}
+
 // local is how an instance reaches its spool files. The zero value is the files of the operating
 // system. A value is a field of [Options] that is not exported.
 type local struct {
@@ -415,7 +421,7 @@ func Open(ctx context.Context, h host.Host, s store.Store, path, prefix string, 
 		bugs:        options.bugs,
 		id:          fmt.Sprintf("%016x%016x", h.Uint64(), h.Uint64()),
 		prefix:      prefix,
-		manifestKey: key(prefix, "manifest.json"),
+		manifestKey: ManifestKey(prefix),
 		done:        make(chan struct{}),
 		waiters:     map[uint64]context.CancelFunc{},
 	}
@@ -495,13 +501,30 @@ func key(prefix, name string) string {
 	return prefix + "/" + name
 }
 
-// commitKey of the commit object with the given name: in a folder named by the first two
-// hexadecimal digits of the name, and with the whole name, so that a tool that copies the bucket to
-// a disk does not make one folder of every commit object, and a file that is copied alone still
+// ManifestKey is the key of the manifest of the database under the prefix.
+func ManifestKey(prefix string) string {
+	return key(prefix, "manifest.json")
+}
+
+// CommitKey of the commit object with the given name in the database under the prefix: in a folder named by
+// the first two hexadecimal digits of the name, and with the whole name, so that a tool that copies the
+// bucket to a disk does not make one folder of every commit object, and a file that is copied alone still
 // names itself.
-func (d *DB) commitKey(name format.Name) string {
+func CommitKey(prefix string, name format.Name) string {
 	s := name.String()
-	return key(d.prefix, "commits/"+s[:2]+"/"+s)
+	return key(prefix, "commits/"+s[:2]+"/"+s)
+}
+
+// SnapshotKey of the head or the part of a snapshot with the given name in the database under the prefix, in a
+// folder as that of [CommitKey].
+func SnapshotKey(prefix string, name format.Name) string {
+	s := name.String()
+	return key(prefix, "snapshots/"+s[:2]+"/"+s)
+}
+
+// commitKey is the [CommitKey] of the instance.
+func (d *DB) commitKey(name format.Name) string {
+	return CommitKey(d.prefix, name)
 }
 
 // spoolDir and spoolPattern say where a transaction and a catch-up keep their files: next to the

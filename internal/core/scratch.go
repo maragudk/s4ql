@@ -21,11 +21,15 @@ type Scratch struct {
 }
 
 // OpenScratch opens the cache in the SQLite database at path, which it creates if there is none, with the
-// limits and the faults of the options.
+// limits and the faults of the options. SQLite does not sync it to disk, unless a test asks for that: a scratch
+// cache that a crash leaves is of no use.
 func OpenScratch(h host.Host, path string, options Options) (*Scratch, error) {
 	options, err := options.withDefaults()
 	if err != nil {
 		return nil, err
+	}
+	if options.syncs == syncsDefault {
+		options.syncs = syncsOff
 	}
 	options.definitions = &definitions{}
 	c, err := openConn(sqlite.OpenVFS, path, options)
@@ -43,8 +47,10 @@ func OpenScratch(h host.Host, path string, options Options) (*Scratch, error) {
 // Replay the commit object with the given name, which body gives. It must be the one after the position of the
 // cache. It fails as an instance does that meets the commit object in its log, and the cache then stays as it is.
 func (s *Scratch) Replay(ctx context.Context, name format.Name, body io.Reader) error {
-	_, err := replay(s.d.w, name, body, ctx.Err, s.d.bugs, nil)
-	return s.d.cacheError(ctx, "replay", err)
+	if _, err := replay(s.d.w, name, body, ctx.Err, s.d.bugs, nil); err != nil {
+		return s.d.cacheError(ctx, "replay", err)
+	}
+	return s.d.checkpoint(ctx)
 }
 
 // Load the snapshot with the given name into the cache, which must be at [format.EmptyLog], with its objects from
