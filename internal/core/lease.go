@@ -47,7 +47,9 @@ type flight struct {
 }
 
 // newFlight is a swap that this instance sends as the holder: the manifest as it knows it, with a
-// new lease entry, and with the commit object commit as the new head if isCommit. Every write of
+// new lease entry, and with the commit object commit as the new head if isCommit. A renewal also names the
+// snapshot that waits for one, if there is one and the manifest still names the snapshot that it was begun
+// from, so that an older one never replaces a newer one. Every write of
 // a lease entry carries a new salt, so that it changes the bytes of the manifest, and with them its
 // version: an instance that watches then sees that the holder is alive, and no version of a
 // manifest with a lease entry ever comes back, so a swap that is sent from one can be applied only
@@ -70,6 +72,13 @@ func (d *DB) newFlight(commit format.Name, isCommit bool) (*flight, error) {
 	next.Lease = &lease
 	if isCommit {
 		next.Head = commit
+	} else {
+		d.mu.Lock()
+		if w := d.snapshots.waiting; w != nil && (next.Snapshot == w.base || d.bugs.namedOverOther) {
+			// (With namedOverOther, the planted bug.)
+			next.Snapshot = w.name
+		}
+		d.mu.Unlock()
 	}
 	data, err := next.Marshal()
 	if err != nil {
@@ -158,6 +167,7 @@ func (d *DB) adopt(f *flight, version store.Version) {
 	d.mu.Lock()
 	expired := d.holder && d.serving && d.refusalLocked() != ""
 	d.holder, d.sent, d.expired = true, sent, ""
+	d.snapshots.named = f.man.Snapshot
 	if expired && d.refusalLocked() == "" {
 		// The lease had run out by a clock, and is valid again.
 		d.wakeLocked()
@@ -256,7 +266,7 @@ func (d *DB) observe(ctx context.Context) (observed, *flight, format.Manifest, e
 func (d *DB) lose(ctx context.Context, m format.Manifest) {
 	d.version, d.flights = "", nil
 	d.mu.Lock()
-	d.holder, d.serving = false, false
+	d.holder, d.serving, d.snapshots.waiting = false, false, nil
 	d.wakeLocked()
 	d.mu.Unlock()
 
@@ -607,6 +617,8 @@ func (d *DB) resumeLocked(ctx context.Context) time.Duration {
 		d.wakeLocked()
 	}
 	d.mu.Unlock()
+	// A failure of the cache has stopped the instance.
+	_ = d.considerSnapshot(ctx)
 	return 0
 }
 

@@ -20,6 +20,7 @@ func TestFreeRunning(t *testing.T) {
 		{name: "should run the workload with one instance with the scheduler off and no violations", workload: singleWorkload, runs: 30},
 		{name: "should run instances that compete for the lease, with buggify, with the scheduler off and no violations", workload: fullWorkload, runs: 30},
 		{name: "should run callers that never pause with the scheduler off and no violations", workload: hammerWorkload, runs: 30},
+		{name: "should write snapshots while callers never pause with the scheduler off and no violations", workload: snapshotting(hammerWorkload), runs: 20},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

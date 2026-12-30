@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -62,6 +63,12 @@ type bugs struct {
 	valueSetForgotten bool
 	// snapshot are the bugs of writing and loading a snapshot.
 	snapshot snapshotBugs
+	// namedEarly names a snapshot in the manifest before its last part is stored.
+	namedEarly bool
+	// namedOverOther names a snapshot also when the manifest names another one than when it was begun.
+	namedOverOther bool
+	// snapshotUnpinned reads each table of a snapshot in a read transaction of its own.
+	snapshotUnpinned bool
 	// commitsMiscounted makes replay move the position of the cache and not count the commit object.
 	commitsMiscounted bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
@@ -780,4 +787,46 @@ func (d *DB) keptWalk(from format.Name) ([]walked, bool) {
 	}
 	slices.Reverse(missing)
 	return missing, true
+}
+
+// putNamedEarly is [snapshotWork.put] under the planted bug namedEarly: it keeps the last part back until the
+// manifest names the snapshot.
+func (w *snapshotWork) putNamedEarly(ctx context.Context, u upload) error {
+	data, err := io.ReadAll(u.content)
+	if err != nil {
+		return err
+	}
+	u.content = bytes.NewReader(data)
+	held := w.held
+	if _, err := format.ReadSnapshot(bytes.NewReader(data), u.name); err != nil {
+		// A part. The one before it is not the last.
+		w.held = &u
+	} else {
+		if err := w.d.upload(ctx, u, &w.attempts); err != nil {
+			return err
+		}
+		if err := w.publish(ctx, u.name); err != nil {
+			return err
+		}
+	}
+	if held == nil {
+		return nil
+	}
+	return w.d.upload(ctx, *held, &w.attempts)
+}
+
+// unpin is the planted bug snapshotUnpinned: the read transaction goes on with the state that the cache has now.
+func (r *ReadTx) unpin() error {
+	// The instance may have been closed since the last call.
+	if err := r.d.use(r.c); err != nil {
+		return err
+	}
+	defer r.d.unuse(r.c)
+	if err := r.c.rollback(); err != nil {
+		return err
+	}
+	if err := r.c.exec("begin"); err != nil {
+		return err
+	}
+	return r.c.refresh()
 }
