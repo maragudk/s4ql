@@ -90,6 +90,8 @@ const (
 
 // workload that callers run against instances of one database.
 type workload struct {
+	// inserts mixes inserts that ignore conflicts with upserts.
+	inserts bool
 	// instances that run at the start, each with its own cache.
 	instances int
 	// callers is the number of tasks that use each instance at the same time.
@@ -1151,6 +1153,21 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 		values := randomRow(h, t.create)
 		key := t.key(values)
 		switch {
+		case r.w.inserts && pick < 47:
+			// Give some inserts a key already present, also one untouched in this transaction.
+			if len(t.rows) > 0 && pick < 38 {
+				values = t.sorted()[0]
+			}
+			want := m.insert(name, values)
+			inserted, err := tx.Insert(ctx, name, values, core.Conflict{Any: true})
+			r.c.world.Trace(ctx, "insert %v into %q, inserted: %v %v", text(values), name, inserted, err)
+			if err != nil {
+				return refused("insert", err)
+			}
+			if inserted != want {
+				r.o.violate(ctx, r.c.world, "insert of %v into %q gave %v, and the model %v", text(values), name, inserted, want)
+			}
+
 		case pick < 60:
 			// Now and then a NULL in a column that does not take it, which the core refuses, and
 			// after which the transaction goes on.

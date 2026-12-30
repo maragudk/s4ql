@@ -2518,20 +2518,30 @@ func randomSavepoints(t *testing.T, seed uint64, verbose bool) savepointCounts {
 						values = append(values, row(nil)[0])
 					}
 				}
-				logf("upsert %v %v", name, text(values))
 				firstTouch := first(folded, key)
-				err := tx.Upsert(ctx, name, values)
-				if m.upsert(name, values) {
-					count(folded, key)
-					if slices.ContainsFunc(values, isNull) {
-						c.nulls++
+				if k < 35 && m.now.tables[folded] != nil {
+					logf("insert %v %v", name, text(values))
+					inserted, err := tx.Insert(ctx, name, values, core.Conflict{Any: true})
+					is.NotError(t, err)
+					is.Equal(t, m.insert(name, values), inserted)
+					if !inserted {
+						break
+					}
+				} else {
+					logf("upsert %v %v", name, text(values))
+					err := tx.Upsert(ctx, name, values)
+					if !m.upsert(name, values) {
+						is.Error(t, core.ErrNoTable, err)
+						break
 					}
 					is.NotError(t, err)
-					changedSince = true
-					touchedFirst = touchedFirst || (saved != nil && firstTouch)
-				} else {
-					is.Error(t, core.ErrNoTable, err)
 				}
+				count(folded, key)
+				if slices.ContainsFunc(values, isNull) {
+					c.nulls++
+				}
+				changedSince = true
+				touchedFirst = touchedFirst || (saved != nil && firstTouch)
 
 			case k < 52:
 				// A row that the table cannot hold, which changes nothing.

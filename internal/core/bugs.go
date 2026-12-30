@@ -106,6 +106,10 @@ type bugs struct {
 	ignoreRollbackOpen bool
 	// replayCommitsEarly makes replay keep what it applied of a commit object that breaks off.
 	replayCommitsEarly bool
+	// insertForgotten omits the key of a successful insert. insertIgnored records
+	// the key even when the insert did nothing.
+	insertForgotten, insertIgnored bool
+
 	// keyTwice makes a commit object list each changed row of a table that the transaction did not
 	// create twice.
 	keyTwice bool
