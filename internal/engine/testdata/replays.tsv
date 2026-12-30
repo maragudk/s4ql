@@ -1,5 +1,5 @@
 # Date	Fix PR	Source	Test	Profile	Seed	Workload	Bug	Mode	SQL digest	State	Reason
-# Add with go run ./internal/testshard/replay add <fix-pr> <run-or-local> <reason> < failure.log
+# Add with go run ./internal/testshard/replay add <fix-pr> <run-or-local> <reason> [YYYY-MM-DD] < failure.log
 # miss still runs the bug and its clean control. Only a listed detection or no violation is allowed.
 # retired runs clean because the planted bug no longer runs on that profile and workload.
 # ! marks SQL absent at the last check. A dash means no failing statement was available.

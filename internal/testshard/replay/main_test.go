@@ -127,3 +127,21 @@ func TestSimulationFailures(t *testing.T) {
 		}
 	})
 }
+
+func TestAddLocal(t *testing.T) {
+	t.Run("should record the day of a local failure only when given", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		const path = "internal/core/testdata/replays.tsv"
+		is.NotError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		is.NotError(t, os.WriteFile(path, []byte("# failures\n"), 0o644))
+		const log = "    replay it with: go test -run '^TestSimulation$' -v ./internal/core/ -replay 10 -workload single\n"
+		args := []string{"add", "458", "local", "Different traces."}
+		is.True(t, run(args, strings.NewReader(log), io.Discard) != nil)
+		is.NotError(t, run(append(args, "2026-12-25"), strings.NewReader(log), io.Discard))
+		data, err := os.ReadFile(path)
+		is.NotError(t, err)
+		rows, err := testshard.Replays(string(data))
+		is.NotError(t, err)
+		is.Equal(t, "2026-12-25", rows[0].Date)
+	})
+}

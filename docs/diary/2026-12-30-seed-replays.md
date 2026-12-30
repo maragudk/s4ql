@@ -60,7 +60,7 @@ Measure the examples before proposing any changes in size.
 
 Added 537 records from the failed nights (279), premerge (239) and the diary (19), keeping a single entry per test, profile, workload, bug, mode and seed. The 523 engine cases include 57 differential sequences, 31 simulations and 435 planted-bug cases, of which 52 were controls. The 14 core cases include seven controls. The replay uses the same checks for a listed symptom as the original test. The first shard of sql-engine runs both packages.
 
-To add a failure from the engine or core, run `go run ./internal/testshard/replay add 458 52579988261 'A missed overflow' < failure.log` with the fixing PR, run number (or local), and reason. Give it the failing test's output. It refuses a duplicate. The findings command reads the concatenated output of `gh run view <run> --log` on standard input and reports the last day each named check failed. A dash means no failure in that input. A failed comparison can expose a mistake in the check itself. Expected detections, timeouts and failed builds alone do not count.
+To add a failure from the engine or core, run `go run ./internal/testshard/replay add 458 52579988261 'A missed overflow' < failure.log` with the fixing PR, run number (or local), and reason. For a log without a timestamp, give the failure date as YYYY-MM-DD after the reason. Give it the failing test's output. It refuses a duplicate. The findings command reads the concatenated output of `gh run view <run> --log` on standard input and reports the last day each named check failed. A dash means no failure in that input. A failed comparison can expose a mistake in the check itself. Expected detections, timeouts and failed builds alone do not count.
 
 ### Why
 
@@ -72,7 +72,7 @@ With four workers and the race run on the same machine, `go test -count=1 -paral
 
 ### What didn't work
 
-`gh run view 49701093177` gave `log not found: 153098352131`. Run 51491269048 named only TestDifferential. For some older runs the fixing PR follows from the integration history. The first `make lint` found `time.Now reads the real clock; use host.Host.Wall or host.Host.Monotonic`. The command now uses the production host's wall clock.
+`gh run view 49701093177` gave `log not found: 153098352131`. Run 51491269048 named only TestDifferential. For some older runs the fixing PR follows from the integration history. The first `make lint` found `time.Now reads the real clock; use host.Host.Wall or host.Host.Monotonic`. Using the production host then gave `host.New makes the production host; run on the host.Host that the code is given`. The command now takes the date of a local failure as an argument.
 
 ### What I learned
 
@@ -150,3 +150,47 @@ The results of the race runs and the measured cost of CI's new step.
 ### Future work
 
 After a few integrations, compare findings to the cost files over the same runs.
+
+## Step 4: Final checks
+
+**Author:** seed-replays
+
+### Prompt Context
+
+**Verbatim prompt:** Same request and process limit as step 3.
+
+**Interpretation:** Verify the final cases serially under GOMAXPROCS=3.
+
+**Inferred intent:** Check repeatability without crowding the other work on the machine.
+
+### What I did
+
+Ran the new tests under `go test -p 1 -race -count=20`. Ran `go test -p 1 -count=1 ./internal/testshard/...`, TestJobs, both TestReachedFiles, the engine tests of clean runs and night shares, `make test-changes` and `make lint`.
+
+### Why
+
+The control cache and the pinned comparisons share code with the full checks. Each replay should give the same result under load.
+
+### What worked
+
+All passed. The twenty engine passes took 4,912.425s, with 7,040 instances of the original SQL and 2,140 changed, the same split each time. The final plain run of `go test -p 1 -count=1 -run '^TestSeedReplays$' ./internal/engine ./internal/core` took 59.954s and 1.397s on this machine.
+
+### What didn't work
+
+After the lint failure in step 2, `go test -p 1 -run '^TestAddLocal$' ./internal/testshard/replay` gave `Not true` before the importer required the date of a local log. It now passes without a clock.
+
+### What I learned
+
+Record the failure date when importing a saved log, even if it is imported much later.
+
+### What was tricky
+
+The driver checks run in the separate module at /internal/sqlite/crosscheck. From the repository root Go reported `main module (maragu.dev/s4ql) does not contain package maragu.dev/s4ql/internal/sqlite/crosscheck/drivercheck`.
+
+### What warrants review
+
+CI will supply the measurement on a runner. No workflow was started here.
+
+### Future work
+
+Recheck pins when a profile's draws change.

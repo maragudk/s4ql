@@ -1,11 +1,12 @@
 // Command replay records failures from go test or gh run view --log-failed.
 //
-//	go run ./internal/testshard/replay add <fix-pr> <run-or-local> <reason> < failure.log
+//	go run ./internal/testshard/replay add <fix-pr> <run-or-local> <reason> [YYYY-MM-DD] < failure.log
 //	go run ./internal/testshard/replay findings < actions.log
 //
 // Give add the output of the failing test alone. It records every seed in that
-// output with the same reason. A GitHub log supplies its date, otherwise add
-// uses today in UTC. Run at the root of the repository. For findings, concatenate
+// output with the same reason. A GitHub log supplies its date. Otherwise,
+// give the date of the failure after the reason. Run at the root of the
+// repository. For findings, concatenate
 // the output of gh run view <run> --log for the CI and nightly runs of interest.
 // A dash means no failure in these logs. A failed check can be an oracle fault.
 // The command reads test outcomes only, so a failed build or timeout alone
@@ -21,9 +22,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
-	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -39,8 +38,8 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 1 && args[0] == "findings" {
 		return findings(in, out)
 	}
-	if len(args) != 4 || args[0] != "add" {
-		return fmt.Errorf("give add <fix-pr> <run-or-local> <reason> or findings")
+	if (len(args) != 4 && len(args) != 5) || args[0] != "add" {
+		return fmt.Errorf("give add <fix-pr> <run-or-local> <reason> [YYYY-MM-DD] or findings")
 	}
 	rows, err := failures(in)
 	if err != nil {
@@ -65,7 +64,10 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			return fmt.Errorf("give the reason on one line without tabs")
 		}
 		if r.Date == "" {
-			r.Date = host.New().Wall().UTC().Format(time.DateOnly)
+			if len(args) != 5 {
+				return fmt.Errorf("no date in the log: give YYYY-MM-DD after the reason")
+			}
+			r.Date = args[4]
 		}
 		r.State = "active"
 		text.WriteString(r.String())
