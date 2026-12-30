@@ -253,9 +253,11 @@ There is no difference from SQLite to list: a snapshot adds no statement, and ch
 
 | Planted bug | Seeds of 1,000 that find it | Symptom |
 | --- | --- | --- |
-| `namedEarly` | EARLY | the manifest names a snapshot that is not whole |
-| `namedOverOther` | OTHER | the manifest names a snapshot of an older commit than before |
-| `snapshotUnpinned` | UNPINNED | the snapshot does not hold what the log does, or its write fails for rows that do not fit the schema |
+| `namedEarly` | 1,000 | the manifest names a snapshot that is not whole |
+| `namedOverOther` | 189 | the manifest names a snapshot of an older commit than before |
+| `snapshotUnpinned` | 1,000 | the snapshot does not hold what the log does, or its write fails for rows that do not fit the schema |
+
+The same seeds find nothing without the bug, and nothing with the bug where no snapshot is written.
 
 ### What was measured
 
