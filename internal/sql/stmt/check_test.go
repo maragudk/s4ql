@@ -6180,6 +6180,14 @@ func TestCheck_actions(t *testing.T) {
 		"vacuum aux into f(order by 1) over win", "create table t(a int primary key, A int) strict, without rowid; select 1",
 		"create table t (a int primary key, a int primary key) strict, without rowid",
 		"create table t (a primary key primary key, )", "create table t (a, primary key(a), primary key(a))",
+		"create table t(a int generated always) strict, bogus",
+		"create table t(a integer generated always primary key autoincrement, a)",
+		"create table t(a default (b in ()), a)",
+		"create table t(a default (b and 0), a)",
+		"create view aux.v as select f(distinct x) over ()",
+		"create trigger aux.tr after insert on t when f(distinct x) over () begin select 1; end",
+		"create table t(a, check(b > 1)) bogus",
+		"create table t(a integer, primary key(a autoincrement)) bogus",
 	} {
 		v := oracle.JudgeEmpty(src)
 		_, err := stmt.Check(src)
@@ -6188,6 +6196,41 @@ func TestCheck_actions(t *testing.T) {
 			t.Errorf("%q gives %v, want %q", src, err, v.Message)
 		} else if diff := parsetest.CompareAction(v, se.Code, se.ExtendedCode, se.Message); diff != nil {
 			t.Errorf("%q: %v", src, diff)
+		}
+	}
+}
+
+// Another check can fail before the declaration error or replace its message
+// on the last token. The pass refuses these forms for the unsupported clause.
+func TestCheck_priorActions(t *testing.T) {
+	for _, src := range []string{
+		"create table t(a text, primary key(a autoincrement), primary key(a))",
+		"create table t(a integer, primary key(a autoincrement)) without rowid, bogus",
+		"create table t(a as (1) bogus, a)",
+		"create table t(a default (f() over ()), a)",
+		"create table t(a default (1 in x), a)",
+		"create table t(a default (raise(ignore)), a)",
+		"create table t(a references p(x desc), a)",
+		"create table t(a unique on conflict ignore unique on conflict replace, a)",
+		"create table t(a check (f(distinct 1) over ()), a)",
+		"create table t(a, unique (a collate nosuch), primary key (a), primary key (a))",
+		"create table t(a, check(b)) bogus",
+		"create index aux.i on t(f(distinct x) over ())",
+		"create index aux.i on t(?0)",
+		"vacuum aux into ?0",
+		"create view aux.v as select (select 1 order by 1 union select 2)",
+		"create view aux.v as select * from a left foo join b",
+		"create table t(a as (1)) bogus",
+		"create table t(a as (1) primary key, a)",
+		"create table t(a primary key as (1), a)",
+		"create table t(a default 0 as (1), a)",
+		"create table t(a as (1) default 0, a)",
+		"create table t(a as (1), primary key(a), primary key(a))",
+	} {
+		v := oracle.JudgeEmpty(src)
+		_, err := stmt.Check(src)
+		if _, ok := errors.AsType[*stmt.NotSupportedError](err); !ok || oracle.IsActionMessage(v.Message) || v.Message == "" {
+			t.Errorf("%q: SQLite gave %q, got %v", src, v.Message, err)
 		}
 	}
 }
@@ -6268,5 +6311,41 @@ func TestCheck_declarations(t *testing.T) {
 	t.Logf("%d texts: %v", n, counts)
 	for _, key := range []string{"unknown table", "duplicate column", "unknown database", "object name", "temporary table", "primary", "syntax"} {
 		is.True(t, counts[key] > 0, key)
+	}
+}
+
+// TestCheck_competingActions varies the check that may stop SQLite before
+// a duplicate, a second primary key, or the database name is reached.
+func TestCheck_competingActions(t *testing.T) {
+	check := func(src string) {
+		t.Helper()
+		v := oracle.JudgeEmpty(src)
+		_, err := stmt.Check(src)
+		e, _ := errors.AsType[*sqlerr.Error](err)
+		if !oracle.IsActionMessage(v.Message) && (e == nil || !oracle.IsActionMessage(e.Message)) {
+			return
+		}
+		if e == nil {
+			t.Errorf("%q: SQLite gave %q, got %v", src, v.Message, err)
+		} else if diff := parsetest.CompareAction(v, e.Code, e.ExtendedCode, e.Message); diff != nil {
+			t.Errorf("%q: %v", src, diff)
+		}
+	}
+	for _, typ := range []string{"text", "integer", "int generated always"} {
+		for _, clause := range []string{"as (1) stored", "as (1) foo", "default 0 as (1)", "references p(x desc)", "unique on conflict ignore unique on conflict replace", "check (b)", "collate binary", "collate xyz", "primary key autoincrement"} {
+			for _, end := range []string{", a)", ", b primary key primary key)", ") foo", ") strict, foo"} {
+				check("create table t(a " + typ + " " + clause + end)
+			}
+		}
+		for _, key := range []string{"primary key (a autoincrement)", "unique(a collate nosuch)", "unique(a collate binary)"} {
+			for _, end := range []string{", primary key(a), primary key(a))", ") without rowid, foo", ") foo"} {
+				check("create table t(a " + typ + ", " + key + end)
+			}
+		}
+	}
+	for _, expr := range []string{"?0", "?32767", "?1", "f(distinct x) over ()", "f() over ()", "1 in x", "b in ()", "b and 0", "raise(ignore)", "(select 1 order by 1 union select 2)"} {
+		for _, form := range []string{"create table t(a default (%s), a)", "create table t(a check (%s), a)", "create index aux.i on t(%s)", "create view aux.v as select %s", "create view aux.v as select (%s)", "create trigger aux.tr after insert on t when %s begin select 1; end", "vacuum aux into %s"} {
+			check(fmt.Sprintf(form, expr))
+		}
 	}
 }

@@ -6,8 +6,8 @@
 // precedence, its %fallback of keywords to names, its %wildcard, and its token classes. This package
 // is a hand-written recursive-descent parser for that grammar, with precedence climbing for
 // expressions. Every non-trivial function names the rule or rules of parse.y that it reads. The
-// parser keeps everything as written; a pass after it rejects what s4ql does not support, and raises
-// the errors that SQLite's grammar actions raise, which are not syntax errors. The README next to this
+// parser keeps everything as written. [ParseForCheck] also records declaration errors that
+// SQLite raises in grammar actions on an empty database. The README next to this
 // file lists those errors, the limits of the parser, and the places where SQLite's behaviour is not
 // what one would guess.
 //

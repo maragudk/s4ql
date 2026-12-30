@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"strconv"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/ast"
@@ -28,14 +29,23 @@ func ParseForCheck(src string, at, end int) (*ast.Statement, int, string, error)
 // prevents the parser from returning a tree at all.
 type actions struct {
 	// stopped means a different action failed first. A later declaration
-	// error is then unreachable, even for an otherwise unsupported statement.
+	// error is then unreachable.
 	stopped                        bool
 	strict, without, autoincrement bool
 	message                        string
 	trigger                        int
 	table                          string
-	columns                        map[string]bool
+	columns                        map[string]*declaredColumn
+	current                        *declaredColumn
+	generated                      int
+	badType                        bool
+	checks                         []ast.Expr
 	primary                        bool
+}
+
+type declaredColumn struct {
+	integer, primary, generated, hasDefault bool
+	resolution                              token.Kind
 }
 
 func (p *parser) action(message string) {
@@ -45,8 +55,7 @@ func (p *parser) action(message string) {
 	}
 }
 
-// identifier gives a name as sqlite3NameFromToken reads it, including forms
-// that the grammar accepts and the statement pass may refuse.
+// identifier gives a name as sqlite3NameFromToken reads it.
 func identifier(t ast.Token) string {
 	s := t.Text
 	if len(s) < 2 {
@@ -103,10 +112,17 @@ func (p *parser) column(c *ast.ColumnDef) {
 		a.stopped = true
 		return
 	}
-	if a.columns[key] {
+	if a.columns[key] != nil {
 		p.action("duplicate column name: " + name)
 	}
-	a.columns[key] = true
+	typ := columnTypeName(c)
+	switch typ {
+	case "int", "integer", "text", "real", "blob", "any":
+	default:
+		a.badType = true
+	}
+	a.current = &declaredColumn{integer: typ == "integer"}
+	a.columns[key] = a.current
 }
 
 func (p *parser) primaryKey() {
@@ -120,14 +136,14 @@ func (p *parser) primaryKey() {
 func (p *parser) endCommand(cmd ast.Cmd) {
 	switch c := cmd.(type) {
 	case *ast.CreateView:
-		if !stopsBeforeName(c, true) {
+		if !earlierAction(c, true, p.lastEnd) {
 			p.startTable(c.Name, c.Temp.Present())
 		}
 	case *ast.CreateTable:
 		a := p.actions
 		// On the last option, sqlite3EndTable can replace the option
 		// error on the very same semicolon.
-		if a.trigger == p.i && (a.strict && invalidStrictType(c) || a.without && (!a.primary || a.autoincrement)) {
+		if a.trigger == p.i && a.endTableError(c) {
 			a.message = ""
 		}
 	case *ast.CreateIndex:
@@ -136,7 +152,7 @@ func (p *parser) endCommand(cmd ast.Cmd) {
 				return
 			}
 		}
-		if p.pending == nil {
+		if p.pending == nil && !earlierAction(c, false, 0) {
 			p.database(c.Name.Schema)
 		}
 	case *ast.Pragma:
@@ -146,10 +162,28 @@ func (p *parser) endCommand(cmd ast.Cmd) {
 	case *ast.Reindex:
 		p.database(c.Name.Schema)
 	case *ast.Vacuum:
-		if p.pending == nil && !stopsBeforeName(c.File, false) {
+		if p.pending == nil && !earlierAction(c.File, false, 0) {
 			p.database(c.Schema)
 		}
 	}
+}
+
+// endTableError checks for a replacement message on the last option.
+// With an error already pending, CHECK name resolution sees the root
+// expression but stops before descending into its operands.
+func (a *actions) endTableError(c *ast.CreateTable) bool {
+	if a.strict && a.badType || a.without && (!a.primary || a.autoincrement) || a.generated > 0 && a.generated == len(c.Columns) {
+		return true
+	}
+	for _, x := range a.checks {
+		if ref, ok := x.(*ast.ColumnRef); ok {
+			name := foldName(identifier(ref.Column))
+			if a.columns[name] == nil && name != "true" && name != "false" && (a.without || name != "rowid" && name != "oid" && name != "_rowid_") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // checkOption compares the spelling itself, with quotes still in place.
@@ -167,58 +201,73 @@ func (p *parser) checkOption(o *ast.TableOption) {
 	}
 }
 
-// invalidStrictType reports whether STRICT will fail at the end of the table.
-func invalidStrictType(t *ast.CreateTable) bool {
-	for _, c := range t.Columns {
-		if c.Type == nil || c.Type.LParen.Present() {
-			return true
-		}
-		names := c.Type.Names
-		// GENERATED ALWAYS is part of the type in the grammar. SQLite
-		// removes it when AS supplies a generated expression.
-		for _, cc := range c.Constraints {
-			if g, ok := cc.(*ast.GeneratedConstraint); ok && !g.Generated.Present() {
-				if len(names) >= 2 && names[len(names)-2].Kind == token.Generated && names[len(names)-1].Kind == token.Always {
-					names = names[:len(names)-2]
-				}
-			}
-		}
-		if len(names) != 1 {
-			return true
-		}
-		switch foldName(identifier(names[0])) {
-		case "int", "integer", "text", "real", "blob", "any":
-		default:
-			return true
-		}
+// columnTypeName gives the single word SQLite compares with its standard
+// type names. It strips a trailing GENERATED ALWAYS even without an AS.
+func columnTypeName(c *ast.ColumnDef) string {
+	if c.Type == nil || c.Type.LParen.Present() {
+		return ""
 	}
-	return false
+	names := c.Type.Names
+	if n := len(names); n >= 2 && names[n-2].Kind == token.Generated && names[n-1].Kind == token.Always {
+		names = names[:n-2]
+	}
+	if len(names) != 1 {
+		return ""
+	}
+	return foldName(identifier(names[0]))
 }
 
 // columnAction follows the constraints in declaration order. An earlier
 // error that needs a different check must not become a duplicate name.
-func (p *parser) columnAction(c *ast.ColumnDef, cc ast.ColumnConstraint) {
+func (p *parser) columnAction(cc ast.ColumnConstraint) {
 	a := p.actions
+	col := a.current
+	if earlierAction(cc, false, 0) {
+		a.stopped = true
+	}
 	switch x := cc.(type) {
+	case *ast.CheckConstraint:
+		a.checks = append(a.checks, x.X)
+	case *ast.UniqueConstraint:
+		if x.Conflict != nil {
+			resolution := x.Conflict.Resolution.Kind
+			if col.resolution != 0 && col.resolution != resolution {
+				a.stopped = true
+			}
+			col.resolution = resolution
+		}
 	case *ast.PrimaryKeyConstraint:
 		p.primaryKey()
+		col.primary = true
+		if col.generated {
+			a.stopped = true
+		}
 		if x.Autoincrement.Present() {
 			a.autoincrement = true
-			if c.Type == nil || len(c.Type.Names) != 1 || c.Type.LParen.Present() || foldName(identifier(c.Type.Names[0])) != "integer" || x.Order.Kind == token.Desc {
+			if !col.integer || x.Order.Kind == token.Desc {
 				a.stopped = true
 			}
 		}
 	case *ast.CollateConstraint:
-		switch foldName(identifier(x.Name)) {
-		case "binary", "nocase", "rtrim":
-		default:
+		if !knownCollation(x.Name) {
 			a.stopped = true
 		}
 	case *ast.ReferencesConstraint:
 		if cols := x.References.Columns; cols != nil && len(cols.Columns) != 1 {
 			a.stopped = true
 		}
+	case *ast.GeneratedConstraint:
+		storage := foldName(x.Storage.Text)
+		if col.hasDefault || col.generated || col.primary || storage != "" && storage != "virtual" && storage != "stored" {
+			a.stopped = true
+		}
+		col.generated = true
+		a.generated++
 	case *ast.DefaultConstraint:
+		col.hasDefault = true
+		if col.generated {
+			a.stopped = true
+		}
 		if x.LParen.Present() {
 			ast.Walk(x.X, func(n ast.Node) bool {
 				switch v := n.(type) {
@@ -227,7 +276,17 @@ func (p *parser) columnAction(c *ast.ColumnDef, cc ast.ColumnConstraint) {
 					if v.Table.Present() || s != "true" && s != "false" {
 						a.stopped = true
 					}
-				case *ast.Variable, *ast.Select:
+				case *ast.FuncCall:
+					a.stopped = v.Over != nil || v.Filter != nil
+				case *ast.InList:
+					// SQLite replaces IN () with a constant before
+					// checking whether the expression is constant.
+					return len(v.List) != 0
+				case *ast.Binary:
+					if v.Op.Kind == token.And && (literalZero(v.X) || literalZero(v.Y)) {
+						return false
+					}
+				case *ast.Variable, *ast.Select, *ast.InTable, *ast.Raise:
 					a.stopped = true
 				}
 				return !a.stopped
@@ -236,12 +295,33 @@ func (p *parser) columnAction(c *ast.ColumnDef, cc ast.ColumnConstraint) {
 	}
 }
 
+func literalZero(x ast.Expr) bool {
+	n, ok := x.(*ast.Literal)
+	return ok && n.Value.Text == "0"
+}
+
+func knownCollation(t ast.Token) bool {
+	switch foldName(identifier(t)) {
+	case "binary", "nocase", "rtrim":
+		return true
+	}
+	return false
+}
+
 func (p *parser) tableAction(tc ast.TableConstraint) {
 	a := p.actions
 	var terms []*ast.OrderingTerm
+	var primary, auto bool
+	if earlierAction(tc, false, 0) {
+		a.stopped = true
+	}
 	switch c := tc.(type) {
+	case *ast.CheckConstraint:
+		a.checks = append(a.checks, c.X)
 	case *ast.TablePrimaryKey:
 		p.primaryKey()
+		primary, auto = true, c.Autoincrement.Present()
+		a.autoincrement = a.autoincrement || auto
 		terms = c.Columns
 	case *ast.TableUnique:
 		terms = c.Columns
@@ -250,7 +330,7 @@ func (p *parser) tableAction(tc ast.TableConstraint) {
 			a.stopped = true
 		}
 		for _, column := range c.Columns.Columns {
-			if !a.columns[foldName(identifier(column.Name))] {
+			if a.columns[foldName(identifier(column.Name))] == nil {
 				a.stopped = true
 			}
 		}
@@ -263,6 +343,9 @@ func (p *parser) tableAction(tc ast.TableConstraint) {
 				x = v.X
 				continue
 			case *ast.Collate:
+				if !knownCollation(v.Name) {
+					a.stopped = true
+				}
 				x = v.X
 				continue
 			}
@@ -279,21 +362,49 @@ func (p *parser) tableAction(tc ast.TableConstraint) {
 				name = v.Value
 			}
 		}
-		if term.Nulls.Present() || !name.Present() || !a.columns[foldName(identifier(name))] {
+		col := a.columns[foldName(identifier(name))]
+		if term.Nulls.Present() || !name.Present() || col == nil || primary && col.generated || auto && (len(terms) != 1 || !col.integer) {
 			a.stopped = true
 		}
 	}
 }
 
-// stopsBeforeName checks reductions inside a view, a trigger's WHEN, or
-// VACUUM INTO that can stop SQLite before it checks the database name.
-func stopsBeforeName(root ast.Node, view bool) bool {
+// earlierAction checks reductions inside a declaration. A view or trigger
+// can replace an error raised on the very token that triggers its name
+// lookup. In that case last is the end of the token before the lookup.
+func earlierAction(root ast.Node, view bool, last int) bool {
 	stopped := false
 	ast.Walk(root, func(n ast.Node) bool {
 		if stopped {
 			return false
 		}
 		switch x := n.(type) {
+		case *ast.Select:
+			previous := x.First
+			for _, compound := range x.Compounds {
+				if sel, ok := previous.(*ast.SimpleSelect); ok && (sel.OrderBy != nil || sel.Limit != nil) {
+					stopped = x.Bounds().End != last
+					break
+				}
+				previous = compound.Core
+			}
+		case *ast.JoinOp:
+			var inner, outer, side bool
+			for _, word := range x.Words {
+				switch foldName(word.Text) {
+				case "left", "right", "full":
+					outer, side = true, true
+				case "outer":
+					outer = true
+				case "inner", "cross":
+					inner = true
+				case "natural":
+				default:
+					stopped = true
+					return false
+				}
+			}
+			stopped = outer && (inner || !side)
 		case *ast.ColumnName:
 			stopped = x.Collate.Present() || x.Order.Present()
 		case *ast.With:
@@ -309,10 +420,16 @@ func stopsBeforeName(root ast.Node, view bool) bool {
 		case *ast.Variable:
 			// A #N is a syntax error, never a numbered parameter.
 			s := x.Name.Text
-			stopped = view && !(len(s) > 1 && s[0] == '#' && s[1] >= '0' && s[1] <= '9')
+			numbered := len(s) > 1 && s[0] == '#' && s[1] >= '0' && s[1] <= '9'
+			stopped = view && !numbered
+			if len(s) > 1 && s[0] == '?' {
+				if i, err := strconv.Atoi(s[1:]); err != nil || i < 1 || i > 32766 {
+					stopped = x.Bounds().End != last
+				}
+			}
 		case *ast.FuncCall:
 			// SQLite drops ORDER BY for a function with no arguments.
-			stopped = len(x.Args) > 1000 || x.Over != nil && (x.OrderBy != nil && len(x.Args) > 0 || x.Distinct.Kind == token.Distinct)
+			stopped = x.Bounds().End != last && (len(x.Args) > 1000 || x.Over != nil && (x.OrderBy != nil && len(x.Args) > 0 || x.Distinct.Kind == token.Distinct))
 		case *ast.Frame:
 			end := token.Current
 			if x.End != nil && x.End.Direction.Present() {

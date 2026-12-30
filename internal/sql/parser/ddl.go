@@ -49,7 +49,7 @@ func (p *parser) createTable(start int, create, temp ast.Token) *ast.CreateTable
 	if p.actions != nil {
 		p.startTable(t.Name, t.Temp.Present())
 		p.actions.table = identifier(t.Name.Name)
-		p.actions.columns = make(map[string]bool)
+		p.actions.columns = make(map[string]*declaredColumn)
 	}
 	if p.is(token.As) {
 		t.As = p.advance()
@@ -138,7 +138,7 @@ func (p *parser) columnDef() *ast.ColumnDef {
 		}
 		c.Constraints = append(c.Constraints, cc)
 		if p.actions != nil && p.actions.columns != nil {
-			p.columnAction(c, cc)
+			p.columnAction(cc)
 		}
 	}
 }
@@ -500,7 +500,7 @@ func (p *parser) createTrigger(start int, create, temp ast.Token) *ast.CreateTri
 		t.When = p.advance()
 		t.WhenX = p.expr()
 	}
-	if p.actions != nil && !t.Temp.Present() && !stopsBeforeName(t.WhenX, false) {
+	if p.actions != nil && !t.Temp.Present() && !earlierAction(t.WhenX, false, p.lastEnd) {
 		p.database(t.Name.Schema)
 	}
 	t.Begin = p.expect(token.Begin)

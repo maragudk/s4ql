@@ -634,7 +634,7 @@ func checkSplit(t testing.TB, src string, parts []stmt.Part, err error) string {
 		}
 		if i == len(parts) {
 			switch {
-			case oracle.IsActionMessage(s.message):
+			case oracle.IsActionMessage(s.message) || se != nil && oracle.IsActionMessage(se.Message):
 				if se == nil || se.Message != s.message {
 					t.Fatalf("%q: got %v, want %q", src, err, s.message)
 				}

@@ -169,7 +169,7 @@ drop table if exists follows;
 - table option: `create table notes (id int primary key) strict, strict, without rowid`
 - empty table option: `create table notes (id int primary key) , strict, without rowid`
 - bare name IF after IF NOT EXISTS: `create table if not exists if (id int primary key) strict, without rowid`
-- reserved table name: `create table sqlite_notes (id int primary key) strict, without rowid`
+- reserved table name: `create table s4ql_notes (id int primary key) strict, without rowid`
 - reserved index name: `create index sqlite_i on posts (views)`
 - index on an expression: `create index i on users (lower(email))`
 - partial index: `create index i on posts (views) where views > 0`
@@ -204,7 +204,6 @@ drop table if exists follows;
 - LIKE in a DEFAULT: `create table notes (id int primary key, b int default ('a' like 'b')) strict, without rowid`
 - parentheses around a column of a PRIMARY KEY: `create table notes (a int, primary key ((a))) strict, without rowid`
 - parentheses around a column of a UNIQUE: `create table notes (a int primary key, b int, unique ((b))) strict, without rowid`
-- second PRIMARY KEY: `create table notes (id int primary key, b int primary key) strict, without rowid`
 - second UNIQUE on the same columns: `create table notes (id int primary key, b int unique, unique (b)) strict, without rowid`
 - COLLATE … in a …: `create table notes (a text, primary key (a collate nocase)) strict, without rowid`
 - COLLATE in a UNIQUE INDEX: `create unique index i on users (name collate nocase)`
@@ -239,6 +238,7 @@ drop table if exists follows;
 - UNIQUE
 - column name
 - DROP
+- second PRIMARY KEY
 - the column …, whose default is a CAST, on the table …, which has rows
 - the column …, which only a table without rows takes, on the table …, whose rows the transaction deleted
 - comparison of values of several types in a DEFAULT
