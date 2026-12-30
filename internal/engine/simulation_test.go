@@ -9072,8 +9072,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"renameForgotten", defaultWorkload, "default", stmttest.AlterRename, append([]string{", is not in the log"}, renamed...)},
 		{"renamesReversed", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the log is broken: it renames the column ", "the log is broken: it renames a column of the table ", " renames what the log does not have there: "}, renamed...)},
 		{"renamedTwice", defaultWorkload, "default", stmttest.AlterRename, append([]string{"the replay of the log holds", "the log is broken: it renames the ", `the event of the join has statement.access "`}, renamed...)},
-		// The instance stops, or refuses its cache, with an error that says what does not agree.
-		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", "the log is broken: ", ": commit: sqlite: no such column: ", "sqlite: table temp.s4ql_keys_", "rows in SQLite, and its caller was told "}, renamed...)},
+		// The instance stops, or refuses its cache, with an error that says what does not agree. Where two tables swap
+		// names, the rows that the transaction wrote to the one are taken for those of the other, and the writer of the
+		// commit object refuses them if the two have different numbers of columns, as with seed 4611686018427416536.
+		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", ": commit: invalid: malformed: upsert row has ", "the log is broken: ", ": commit: sqlite: no such column: ", "sqlite: table temp.s4ql_keys_", "rows in SQLite, and its caller was told "}, renamed...)},
 		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		// The engine takes a table, an index, a unique set, or a default for another after a rename of its own.
