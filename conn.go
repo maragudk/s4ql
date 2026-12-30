@@ -50,7 +50,7 @@ type connector struct {
 	store io.Closer
 	// stopSeen logs the first answer of a stop.
 	stopSeen sync.Once
-	// queries counts the queries whose rows were read, for the names of their tasks.
+	// queries counts the queries whose rows a task reads by a loop, for the names of the tasks.
 	queries atomic.Uint64
 
 	mu sync.Mutex

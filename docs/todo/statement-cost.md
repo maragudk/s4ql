@@ -106,8 +106,8 @@ Since 2026-12-30 most queries give their rows at `Next`, without a goroutine: [C
 2. **`distinct`** (`aggregate` with `firstRow` over `distinctRows`). The aggregate is that of 1. `distinctRows` groups the rows of a delivered order as they come, and those that a sort orders come from a spool, whose cursor is there. The arms of a `union` go through it too.
 3. **Joins whose rows come in the order of the outer table** (`nestedLoop`, for two tables and for more). The state is the row and the lookup of each table, so the cursor holds one scan for each table at once. They close inner first, which the stack of the core's budgets requires.
 4. **A body whose rows run through** (`scan.streams`, and the rows that `held` finds for a join). The cursor of the body's operators does it, once 1 to 3 have theirs. The names and errors of a body are those of its own level.
-5. **`union all`** (`compoundRows`). It is the cursors of the arms, one after the other.
-6. **Windows** (`windowRows`, `windowGroups`). The rows are held for a partition, or in a spool, and the numbers are computed between two of them.
+5. **`union all`** (`arms`). It is the cursors of the arms, one after the other.
+6. **Windows** (`windowInput`, `windowNumbers`, `windowTotals`, `windowGroups`). The rows are held for a partition, or in a spool, and the numbers are computed between two of them.
 
 After the last, `rows.go` loses its task, `Rows.All` stays as the loop over `Rows.Next`, and `Options.loops` and `checkForms` go with the loops.
 
