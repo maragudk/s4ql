@@ -87,3 +87,49 @@ A statement that is refused, followed by one that shows the way around it: `inse
 ### Future work
 
 None from this step.
+
+## Step 3: The review, and what it found
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** As in step 1, and then: "Lead here. The machine's load is 67 on 12 cores with six builders, and swap is nearly full. From now on run one test process at a time, with GOMAXPROCS=3 in its environment (for go test and for a test binary alike), and no -count above 20 for a whole package. Nothing else changes; carry on."
+**Interpretation:** Review the commit with one Claude reviewer on Opus and codex on `gpt-6.3-astra`, fix what matters with a test that fails first, and keep the load low.
+**Inferred intent:** Find what the author of the change did not see, in the engine and in the checks.
+
+### What I did
+
+Codex reviewed twice, once the engine and once the checks. Between them the reviewers found two rows that `on conflict` took for the same and that are not, both in `apart` of `/internal/engine/insertselect.go`, and both older than this change. A row that a `union all` gives twice has two values of a `randomblob`. And a zero that goes through `cast(z as real)` over a body can have either sign, which the check missed because it asked the level for the types of its columns before the level had them. Both are refused now.
+
+`statement.order.unique` named an index that the insert did not need: the test for one sequence recorded its indexes before the test for the rows that meet had its turn. `decides` now asks both, and names what neither can do without.
+
+Codex also found nine places where a check was weaker than it reads. The worst: `pair.step` in `/internal/engine/differential_test.go` dropped the verdict on an `insert` that was refused for its order, and the driver's check took any row from `QueryRow` where the first is due.
+
+### Why
+
+A check that throws a verdict away is worse than none, since it counts as one that passed.
+
+### What worked
+
+One narrow topic for each codex prompt. The review of the checks alone found the most.
+
+### What didn't work
+
+The first runs of the planted bugs expected `, and SQLite, in the order of its writes,`, and the message has no comma before it, so every seed counted as an unknown failure. An uncapped `make recount` beside five other builders filled the swap, and was stopped.
+
+### What I learned
+
+The model of the compounds called itself unsure wherever a real column was in play. `Tied` already follows the sign of a zero, so the model now asks it with every result column in the `order by`.
+
+### What was tricky
+
+The same select has two tests, one for all rows and one for the rows that meet, and each needs indexes of its own.
+
+### What warrants review
+
+`build.decides`, `build.meetsNone`, and `build.apart` in `/internal/engine/insertselect.go`.
+
+### Future work
+
+None from this step.
