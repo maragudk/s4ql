@@ -118,6 +118,10 @@ One narrow topic for each codex prompt. The review of the checks alone found the
 
 The first runs of the planted bugs expected `, and SQLite, in the order of its writes,`, and the message has no comma before it, so every seed counted as an unknown failure. An uncapped `make recount` beside five other builders filled the swap, and was stopped.
 
+The generated updates `k = 90 - k` failed the driver's check once, with `19/1555: UNIQUE constraint failed: items.k, and the rows of its condition the error ""`: two of the keys that an insert writes add up to 90, and the model of such an update has no constraints. They are `k = 1000 - 3 * k` now, which no other key has.
+
+`TestSimulation` said that `bodychains: insert of the parents: ran` was reached 0 times. Those upserts join two arms without an `order by`, so all of them were refused for their order, which also hid the refusal that they are there for. Most have an `order by` now, and `selectedCascaded` is found by 179 of 1,000 seeds.
+
 ### What I learned
 
 The model of the compounds called itself unsure wherever a real column was in play. `Tied` already follows the sign of a zero, so the model now asks it with every result column in the `order by`.

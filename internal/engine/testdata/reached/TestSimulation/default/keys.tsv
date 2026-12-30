@@ -156,8 +156,7 @@
 40	13	refused for the type
 21	7	replays of a log with an index
 755	251	rows of several columns
-9	3	rows: RETURNING in the order of the text
-7	2	rows: RETURNING in the reverse of the order of the text
+15	5	rows: RETURNING in the order of the text
 4	1	rows: do nothing that writes some of its rows
 1	-	rows: do nothing whose row meets an earlier one
 2	-	rows: do nothing with RETURNING that writes some of its rows

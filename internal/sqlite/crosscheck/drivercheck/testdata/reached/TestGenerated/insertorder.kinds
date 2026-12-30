@@ -1,4 +1,5 @@
 # What the profile insertorder must reach: see stmttest.Reached.
+# Lower or gone since 2026-12-30: a compound with ON CONFLICT needs an order, and three in four draw one.
 
 # The order of the rows of an insert and of a body, of the profile insertorder: a third of what it reaches.
 27	reached: insertorder: body of a compound: ran
@@ -7,14 +8,12 @@
 93	reached: insertorder: body with GROUP BY: ran
 4	reached: insertorder: body with a row_number: 1/1: integer overflow
 65	reached: insertorder: body with a row_number: ran
-15	reached: insertorder: insert of a UNION ALL: ran
-13	reached: insertorder: insert of a UNION ALL: refused
-14	reached: insertorder: insert of a UNION and a UNION ALL: refused
+4	reached: insertorder: insert of a UNION ALL: refused
+5	reached: insertorder: insert of a UNION and a UNION ALL: refused
 3	reached: insertorder: insert of a UNION, ordered: 19/1555: UNIQUE constraint failed: w.k
 5	reached: insertorder: insert of a UNION, ordered: 19/2067: UNIQUE constraint failed: w.u
 48	reached: insertorder: insert of a UNION, ordered: ran
 9	reached: insertorder: insert of a UNION, ordered: refused in a read-only transaction
-29	reached: insertorder: insert of a UNION: ran
 5	reached: insertorder: insert of a UNION: refused in a read-only transaction
 4	reached: insertorder: insert of a table, ordered: 19/1555: UNIQUE constraint failed: w.k
 6	reached: insertorder: insert of a table, ordered: 19/2067: UNIQUE constraint failed: w.u

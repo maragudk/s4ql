@@ -2,7 +2,7 @@
 9891	3297	compared with SQLite
 296	98	delete attempt to write a readonly database
 1497	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-96	32	reached: ORDER BY that gives rows in a write transaction after a change of rows
+128	42	reached: ORDER BY that gives rows in a write transaction after a change of rows
 33	11	reached: adding: overflows in another order than SQLite's
 91	30	reached: adding: refused
 33	11	reached: adding: refused, where no model says whether the order can tie
@@ -10,8 +10,8 @@
 20	6	reached: bodychains: read: 1/1: no such table: children
 103	34	reached: bodychains: read: 1/1: no such table: d
 20	6	reached: bodychains: read: 1/1: no such table: parents
-461	153	reached: bodychains: read: ran
-618	206	reached: bodychains: read: rows
+444	148	reached: bodychains: read: ran
+635	211	reached: bodychains: read: rows
 103	34	reached: bodychains: select over 2 bodies: 1/1: integer overflow
 63	21	reached: bodychains: select over 2 bodies: 1/1: no such table: m
 9	3	reached: bodychains: select over 2 bodies: 1/1: no such table: p
@@ -34,7 +34,7 @@
 13	4	reached: bodychains: select over more bodies: rows
 484	161	reached: changed both ways
 139	46	reached: changed both ways in a read-only transaction
-108	36	reached: commit of a transaction whose update or delete changed rows
+111	37	reached: commit of a transaction whose update or delete changed rows
 17	5	reached: create table if not exists attempt to write a readonly database in a read-only transaction
 135	45	reached: create table if not exists did its work in a write transaction
 220	73	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
@@ -45,7 +45,7 @@
 8	2	reached: order: random: ok
 1510	503	reached: path that delivers the order
 3009	1003	reached: path that sorts
-56	18	reached: roll back of a transaction whose update or delete changed rows
+57	19	reached: roll back of a transaction whose update or delete changed rows
 89	29	reached: rows: do nothing that writes some of its rows
 432	144	reached: rows: do nothing: ok
 44	14	reached: rows: fails before its rows: attempt to write a readonly database

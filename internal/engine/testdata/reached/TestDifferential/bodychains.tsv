@@ -15,8 +15,8 @@
 29	9	reached: adding: refused, where no model says whether the order can tie
 143	47	reached: arithmetic with a column in SET of a update, ok
 115	38	reached: arithmetic: update that sets a column from itself that changed rows
-417	139	reached: bodychains: read: ran
-555	185	reached: bodychains: read: rows
+398	132	reached: bodychains: read: ran
+574	191	reached: bodychains: read: rows
 85	28	reached: bodychains: select over 2 bodies: 1/1: integer overflow
 194	64	reached: bodychains: select over 2 bodies: refused
 258	86	reached: bodychains: select over 2 bodies: rows
@@ -45,11 +45,11 @@
 600	200	reached: create table with the key at 0 ok
 600	200	reached: create table with two columns of a type ok
 125	41	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-783	261	reached: delete that changes every row of a table with rows
+802	267	reached: delete that changes every row of a table with rows
 125	41	reached: delete that changes some rows of a table
 125	41	reached: delete with WHERE ok, rows changed
-649	216	reached: delete without WHERE ok, no row found
-783	261	reached: delete without WHERE ok, rows changed
+630	210	reached: delete without WHERE ok, no row found
+802	267	reached: delete without WHERE ok, rows changed
 143	47	reached: exact write errors: an update or a delete judged by the rules of order
 38	12	reached: order: open: SELECT of more than one row without ORDER BY
 29	9	reached: order: open: SELECT with an ORDER BY that can tie
@@ -69,6 +69,7 @@
 480	160	reached: rows: do nothing: ok
 756	252	reached: rows: insert: ok
 972	324	reached: select * of 3 columns ok
+1	-	reached: select * with NULL ok
 972	324	reached: select read by the access that the model chooses
 378	126	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 1680	560	reached: several statements: a statement that ran on a table that an earlier statement of the text created

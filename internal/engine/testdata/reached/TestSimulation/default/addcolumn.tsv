@@ -238,8 +238,7 @@
 59	19	refused for the type
 20	6	replays of a log with an index
 277	92	rows of several columns
-9	3	rows: RETURNING in the order of the text
-10	3	rows: RETURNING in the reverse of the order of the text
+17	5	rows: RETURNING in the order of the text
 3	1	rows: a default with randomblob for each row
 5	1	rows: do nothing that writes some of its rows
 3	1	rows: do nothing whose row meets an earlier one
