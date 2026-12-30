@@ -975,6 +975,8 @@ type instance struct {
 	// events records the events of the statements of the engines of the instance whose options have
 	// no logger of their own, while it is on, or is nil before the first such engine.
 	events *recorder
+	// forms of the rows of the queries of the engines of the instance.
+	forms *engine.Forms
 	// overlay, if not nil, gives the answer that the instance reports for the statement src instead of
 	// got, so that a test shows what the oracle says of a wrong answer. See [instance.overlaid].
 	overlay func(src string, got answer) answer
@@ -1005,6 +1007,10 @@ func (i *instance) directed(options engine.Options) engine.Options {
 		i.clock = &clock{at: standing}
 	}
 	options.OnStatement(i.clock.statement)
+	if i.forms == nil {
+		i.forms = &engine.Forms{Seed: i.seed}
+	}
+	options.Forms(i.forms)
 	if options.Logger == nil {
 		if i.events == nil {
 			i.events = &recorder{}
@@ -1189,7 +1195,7 @@ func (i *instance) overlaid(src string, got answer) answer {
 
 // queryEngine is [instance.queryValues] without the overlay. One select in eight, by its text, runs three times, since the
 // second run of a text leaves what the later ones take, which the generated texts, of which few come again, would hardly
-// reach. All of its runs give one answer.
+// reach. The last two read its rows by a cursor and by a loop, where it has a cursor. All of its runs give one answer.
 func (i *instance) queryEngine(src string, args []*s4qlpb.Value) answer {
 	i.t.Helper()
 	call := i.typed(src, args)
@@ -1201,9 +1207,11 @@ func (i *instance) queryEngine(src string, args []*s4qlpb.Value) answer {
 		slices.ContainsFunc([]string{"insert", "update", "delete", "random", "now", "date", "time", "current"}, differs) {
 		return a
 	}
-	for range 2 {
+	defer i.forms.Force(nil)
+	for _, loop := range []bool{false, true} {
+		i.forms.Force(&loop)
 		if again := i.queryCall(src, call); !reflect.DeepEqual(a, again) {
-			i.t.Errorf("%q with %v gives %+v, and then %+v", call.src, call.args, a, again)
+			i.t.Errorf("%q with %v gives %+v, and then %+v, by a loop: %v", call.src, call.args, a, again, loop)
 		}
 	}
 	return a
@@ -1421,6 +1429,40 @@ func (y tally) compared() {
 	}
 }
 
+// The kinds under which a tally counts the queries by what gave their rows: a cursor, a loop for a query
+// that has a cursor, and a loop for one that has none.
+const (
+	readByCursor   = "read by a cursor"
+	readByLoop     = "read by a loop in place of a cursor"
+	readByLoopOnly = "read by a loop, without a cursor"
+)
+
+// forms counts the queries of f.
+func (y tally) forms(f *engine.Forms) {
+	if y != nil {
+		y[readByCursor] += int(f.Cursors.Load())
+		y[readByLoop] += int(f.Loops.Load())
+		y[readByLoopOnly] += int(f.LoopsOnly.Load())
+	}
+}
+
+// checkForms requires of each run that it read queries that have a cursor both by the cursor and by a
+// loop, logs how many, and takes these counts out of the tallies.
+func checkForms(t *testing.T, runs map[string]tally) {
+	t.Helper()
+	for _, name := range slices.Sorted(maps.Keys(runs)) {
+		y := runs[name]
+		cursors, loops, only := y[readByCursor], y[readByLoop], y[readByLoopOnly]
+		t.Logf("%v reads %v queries by a cursor, %v that have one by a loop, and %v that have none", name, cursors, loops, only)
+		if cursors+loops >= 40 && (cursors == 0 || loops == 0) {
+			t.Errorf("%v reads the queries that have a cursor in one form alone: %v by it and %v by a loop", name, cursors, loops)
+		}
+		for _, kind := range []string{readByCursor, readByLoop, readByLoopOnly} {
+			delete(y, kind)
+		}
+	}
+}
+
 // acceptedStartedTable is the kind of a text that [startedTable] accepts, and knownGapSuffix ends the
 // kind of a text of a [knownGap], after the gap.
 const (
@@ -1607,6 +1649,10 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	p.dropsColumns(q.Profile())
 	// The other instance ends with the sequence.
 	defer p.other.end()
+	defer func() {
+		y.forms(i.forms)
+		y.forms(p.other.forms)
+	}()
 	// A sequence of the profile of snapshots writes them of its cache, and starts from one of the last at every
 	// second restart.
 	var snaps *snapshots
@@ -6316,6 +6362,9 @@ func TestDifferential(t *testing.T) {
 	})
 	if len(names) == 0 {
 		t.Fatal("no sequence ran: -sequences is 0, or below 10 under -short, the race detector, or the address sanitizer")
+	}
+	if !merging {
+		checkForms(t, runs)
 	}
 	for _, name := range names {
 		t.Logf("%v, %v statements or the full opening in each sequence: %v", name, *length, runs[name])

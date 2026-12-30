@@ -29,13 +29,13 @@ type cursor interface {
 }
 
 // cursor gives the cursor over the rows of the source of a query, as [cursorOf] does, or nil also where the
-// tests of this package ask for the push form of a query that has a cursor.
+// hook of the tests asks for the push form of a query that has a cursor.
 func (e *Engine) cursor(ctx context.Context, src source) cursor {
 	c := cursorOf(ctx, src)
-	if c == nil || e.path.loops || e.host.Buggify(ctx, "engine: read a query that has a cursor by a loop") {
+	if loops := e.loops; loops != nil && (*loops)(c != nil) || c == nil {
 		return nil
 	}
-	return e.bugs.cursorBugs.in(c)
+	return e.bugs.in(c)
 }
 
 // cursorOf gives a cursor over the rows of the source of a query, or nil for a query whose rows only

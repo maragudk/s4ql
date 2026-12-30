@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -316,8 +317,6 @@ type Path struct {
 	// which. With none of the three, Sort gives the access that the rules choose for the statement
 	// without its ORDER BY.
 	Sort bool
-	// Loops reads the rows of every query by a loop, also those of a query that has a cursor.
-	Loops bool
 }
 
 func (p Path) path() path {
@@ -330,7 +329,7 @@ func (p Path) path() path {
 	case p.Index != "":
 		q.kind, q.index = pathIndex, p.Index
 	}
-	q.limited, q.pins, q.sort, q.loops = p.Limited, p.Pins, p.Sort, p.Loops
+	q.limited, q.pins, q.sort = p.Limited, p.Pins, p.Sort
 	switch {
 	case p.Forward:
 		q.direction = directionForward
@@ -416,11 +415,54 @@ func (o *Options) OnStatement(f func()) {
 	o.started = &f
 }
 
+// Forms of the rows of the queries of some engines: how many queries a cursor gave, and how many a loop. An
+// engine whose options have them reads one in four of the queries that have a cursor by a loop, as a
+// draw of the seed and the number of the query says, unless [Forms.Force] chose the form.
+type Forms struct {
+	Seed uint64
+	// Cursors is the number of the queries that a cursor gave, Loops that of those that have a cursor and
+	// that a loop gave, and LoopsOnly that of those that have none.
+	Cursors, Loops, LoopsOnly atomic.Int64
+	forced                    atomic.Pointer[bool]
+}
+
+// Force the form of the next queries that have a cursor: a loop or the cursor. Nil draws it again.
+func (f *Forms) Force(loop *bool) {
+	f.forced.Store(loop)
+}
+
+// loops chooses the form of a query, which has a cursor or not.
+func (f *Forms) loops(cursor bool) bool {
+	if !cursor {
+		f.LoopsOnly.Add(1)
+		return true
+	}
+	// The mix of splitmix64.
+	draw := f.Seed + uint64(f.Cursors.Load()+f.Loops.Load())*0x9e3779b97f4a7c15
+	draw = (draw ^ draw>>30) * 0xbf58476d1ce4e5b9
+	draw = (draw ^ draw>>27) * 0x94d049bb133111eb
+	loop := (draw^draw>>31)%4 == 0
+	if forced := f.forced.Load(); forced != nil {
+		loop = *forced
+	}
+	if loop {
+		f.Loops.Add(1)
+	} else {
+		f.Cursors.Add(1)
+	}
+	return loop
+}
+
+// Forms makes the engines of the options o choose and count the forms of their queries by f.
+func (o *Options) Forms(f *Forms) {
+	o.loops = new(f.loops)
+}
+
 // ForcedPath is the path that every statement of the engine e reads its rows by, as [Engine.SetPath]
 // and [Options.ScanAll] force it, or the zero Path.
 func (e *Engine) ForcedPath() Path {
 	q := e.path
-	p := Path{Full: q.kind == pathFull, Primary: q.kind == pathPrimary, Limited: q.limited, Pins: q.pins, Sort: q.sort, Loops: q.loops,
+	p := Path{Full: q.kind == pathFull, Primary: q.kind == pathPrimary, Limited: q.limited, Pins: q.pins, Sort: q.sort,
 		Forward: q.direction == directionForward, Backward: q.direction == directionBackward}
 	if q.kind == pathIndex {
 		p.Index = q.index

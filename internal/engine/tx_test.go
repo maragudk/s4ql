@@ -623,6 +623,9 @@ func TestConn_differential(t *testing.T) {
 		txDifferential(t, seed, 60, y)
 		return ""
 	})
+	if !merging {
+		checkForms(t, runs)
+	}
 	for _, name := range names {
 		t.Logf("%v, in transactions: %v", name, runs[name])
 		for kind, count := range runs[name] {
@@ -667,6 +670,10 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	p.dropsColumns(q.Profile())
 	p.addsColumns(q.Profile())
 	defer p.other.close()
+	defer func() {
+		y.forms(i.forms)
+		y.forms(p.other.forms)
+	}()
 	var log []string
 	fail := func(format string, args ...any) {
 		t.Helper()

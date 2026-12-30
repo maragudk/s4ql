@@ -85,6 +85,9 @@ type Options struct {
 	// time, or nil: for each statement, and also for a text of several and for a refused statement,
 	// which read no time. It is a pointer, so that options stay comparable.
 	started *func()
+	// loops is the hook of the tests that is told of each query whether it has a cursor, and says whether a
+	// loop gives its rows also then, or nil. It is a pointer for the same reason.
+	loops *func(cursor bool) bool
 	// Directions, if not nil, is the seed of the directions in which the engine gives the rows of RETURNING,
 	// forward or backward: see [Engine.draw]. With it the engine draws nothing from its host for them, and
 	// the n-th RETURNING of two engines with one seed has the same direction, so a run that must be had
@@ -130,6 +133,8 @@ type Engine struct {
 	observe func(context.Context, []*s4qlpb.Value) []*s4qlpb.Value
 	// started is the hook of the tests of [Options.started], or nil.
 	started *func()
+	// loops is the hook of the tests of [Options.loops], or nil.
+	loops *func(cursor bool) bool
 	// kept stores subquery values by plan and defaults, table definitions,
 	// indexes, and column descriptions by table for the planted bugs.
 	kept sync.Map
@@ -158,7 +163,7 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 	if _, off := tracer.(noop.Tracer); off {
 		tracer = nil
 	}
-	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started, sortBuffer: defaultSortBuffer, keepsTexts: options.bugs.keepsTexts()}
+	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started, loops: options.loops, sortBuffer: defaultSortBuffer, keepsTexts: options.bugs.keepsTexts()}
 	if options.Directions != nil {
 		e.seeded = true
 		e.draws.Store(*options.Directions)

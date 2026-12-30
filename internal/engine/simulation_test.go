@@ -411,7 +411,9 @@ type run struct {
 	w          workload
 	world      *sim.Scheduler
 	// seed of the scheduler, from which each engine gets the seed of the orders of the rows of RETURNING.
-	seed  uint64
+	seed uint64
+	// forms of the rows of the queries of its engines.
+	forms engine.Forms
 	store *simstore.Store
 	dir   string
 
@@ -779,6 +781,7 @@ func (r *run) open(ctx context.Context, n *node) error {
 	if p := r.q.Profile(); p == stmttest.Time || p == stmttest.ReturningExprs || p == stmttest.ValuesExprs {
 		h = attemptClock{clocked: inst, r: r}
 	}
+	options.Forms(&r.forms)
 	e := engine.New(d, h, options)
 	e.SetSortBuffer(engine.SortBufferOf(draw >> 32))
 	e.SetReturningMemory(engine.ReturningMemoryOf(draw >> 32))
@@ -2705,7 +2708,7 @@ func (r *run) checkLost(ctx context.Context, n *node, c *engine.Conn, tx *txReco
 
 // do the workload, and check what happened: see [run.verify].
 func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir string, t testing.TB) *run {
-	r := &run{t: t, w: w, world: world, seed: seed, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, timed: map[uint64]*attempt{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
+	r := &run{t: t, w: w, world: world, seed: seed, forms: engine.Forms{Seed: seed}, dir: dir, attempts: map[uint64]*attempt{}, events: map[string]int{}, endedForLease: map[string][]uint64{}, timed: map[uint64]*attempt{}, ways: map[string]string{}, engines: map[string]*engine.Engine{},
 		store: simstore.New(world, simstore.Options{Latency: 50 * time.Millisecond, Faults: w.faults}), q: newSequence(t, seed)}
 	switch r.q.Profile() {
 	case stmttest.Aggregates:
@@ -2818,6 +2821,7 @@ func (r *run) determined(ctx context.Context, n *node) bool {
 	var options engine.Options
 	options.Seed(r.seed)
 	options.PlantAny(r.w.bugs)
+	options.Forms(&r.forms)
 	e := engine.New(d, clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}, options)
 	c := e.Conn()
 	defer func() { _ = c.Close(ctx) }()
@@ -6434,6 +6438,7 @@ func tallyOf(s simulation) map[string]int {
 			}
 		}
 	}
+	tally(counts).forms(&r.forms)
 	counts["statements"] = len(r.order)
 	for _, a := range r.order {
 		counts[a.state.String()]++
@@ -7037,6 +7042,7 @@ func TestSimulation(t *testing.T) {
 				}
 				return ""
 			})
+			checkForms(t, of)
 			if t.Failed() {
 				return
 			}

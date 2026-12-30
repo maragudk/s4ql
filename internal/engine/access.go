@@ -610,8 +610,6 @@ type path struct {
 	// [delivers] says, and is sorted otherwise. With the kind pathRules, the access is the one that
 	// the rules choose for the statement without its ORDER BY.
 	sort bool
-	// loops reads the rows of every query by a loop, also those of a query that has a cursor.
-	loops bool
 }
 
 // pathKind is the kind of access that a [path] forces.
