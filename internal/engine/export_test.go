@@ -607,7 +607,10 @@ func (a Access) scanString() string {
 func exported(a access) Access {
 	var scans []core.IndexScan
 	if !a.none && a.point == nil {
-		scans = slices.Collect(a.scans())
+		n, scan := a.scanCount()
+		for i := range n {
+			scans = append(scans, scan(i))
+		}
 	}
 	return Access{Scans: scans, Points: a.points, After: a.after, None: a.none, Point: a.point, Full: a.full(), Index: a.index, Equal: a.equal,
 		Lower: a.lower.value, Upper: a.upper.value, LowerOpen: a.lower.open, UpperOpen: a.upper.open, Backward: a.backward,

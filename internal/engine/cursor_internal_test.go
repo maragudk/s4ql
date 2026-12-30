@@ -62,15 +62,9 @@ var pulledQueries = []string{
 	"delete from t where k > 2 returning k",
 }
 
-// pushedQueries are queries that only a loop gives, one for each operator that has no cursor.
-var pushedQueries = []string{
-	"select v, count(*) from t group by v order by v",
-	"select distinct v from t order by v",
-	"select t.k, u.k from t join u on u.k = t.v order by t.k, u.k",
-	"select t.k, u.k from t left join u on u.k = t.v order by t.k, u.k",
-	"select distinct v + 1 as x from t order by x",
-	"select k from t union select k from u order by 1",
-	"select k, row_number() over (order by k) from t order by k",
+// oneGroup reports whether the query of [pulledQueries] is an aggregate without GROUP BY.
+func oneGroup(src string) bool {
+	return strings.HasPrefix(src, "select count(*)") || strings.HasPrefix(src, "select sum(")
 }
 
 // stepped is an engine on a fake with two tables, whose spools are those of a real core.
@@ -147,17 +141,19 @@ func (p *stepped) spoolsOpen() int {
 	return n
 }
 
-// sighting is what a caller of the rows, and what they hold, look like after a call.
+// sighting is what a call of the rows gave, and what the rows hold after it.
 type sighting struct {
 	call, row, err, panicked    string
 	open, scans, spools, events int
 	given                       int64
+	// busy is whether the rows hold their connection, which then does not close.
+	busy bool
 }
 
-// is reports whether a cursor looks as a loop does. One that gives one row at most has ended its scan before
-// it gives an error, where the loop stands in it until the next call.
-func (s sighting) is(loop sighting) bool {
-	if s.err != "" && s.scans < loop.scans {
+// is reports whether a cursor looks as a loop does. An aggregate without GROUP BY, which one tells, has ended
+// its scan when it gives an error, where the loop stands in it until the next call.
+func (s sighting) is(loop sighting, one bool) bool {
+	if one && s.scans < loop.scans {
 		s.scans = loop.scans
 	}
 	return s == loop
@@ -165,6 +161,7 @@ func (s sighting) is(loop sighting) bool {
 
 func (p *stepped) at(call string, row []*s4qlpb.Value, err error, panicked any) sighting {
 	m := sighting{call: call, row: rowText(row), open: p.f.open, scans: p.f.scans, spools: p.spoolsOpen(), events: len(p.events.events), given: p.f.rowsGiven}
+	m.busy = p.c.rows != nil && p.c.rows.reading
 	if err != nil {
 		m.err = err.Error()
 	}
@@ -196,7 +193,7 @@ func (p *stepped) read(src string, calls int, between map[int]func(*stepped)) []
 	}
 	next, stop := rows.Next, rows.Stop
 	if !rows.Pulls() {
-		// One row at a time from the loop, as a caller that runs it beside itself has them.
+		// One row at a time from the loop, which stands still between two calls.
 		pull, end := iter.Pull2(rows.All())
 		next = func() ([]*s4qlpb.Value, error) {
 			row, err, _ := pull()
@@ -266,7 +263,7 @@ func TestRows_Next(t *testing.T) {
 			both[i] = append(both[i], p.at("end", nil, nil, nil))
 		}
 		for i := range both[0] {
-			if i >= len(both[1]) || !both[1][i].is(both[0][i]) {
+			if i >= len(both[1]) || !both[1][i].is(both[0][i], oneGroup(src)) {
 				return fmt.Sprintf("%q with %v at %v, %v calls, in a transaction: %v: call %v: by a loop\n%+v\nand by a cursor\n%+v", src, tr.name, event, calls, tx, i, both[0], both[1])
 			}
 		}
@@ -322,7 +319,7 @@ func TestRows_Next(t *testing.T) {
 		for _, src := range pulledQueries {
 			for _, commit := range []bool{false, true} {
 				for after := range 4 {
-					var both [2][]sighting
+					var both, ends [2][]sighting
 					for i, loop := range []bool{true, false} {
 						p := newStepped(t, d, bugs{}, loop)
 						is.NotError(t, p.c.Begin(p.ctx))
@@ -332,11 +329,13 @@ func TestRows_Next(t *testing.T) {
 								end = p.c.Commit
 							}
 							err := end(p.ctx)
-							both[i] = append(both[i], p.at("end of the transaction", nil, err, nil))
+							ends[i] = append(ends[i], p.at("end of the transaction", nil, err, nil))
 						}})
 						is.Equal(t, 0, p.f.open, src)
+						is.Equal(t, 1, len(ends[i]), src)
 					}
-					is.True(t, slices.EqualFunc(both[1], both[0], sighting.is), fmt.Sprintf("%q after %v: %+v and by a cursor %+v", src, after, both[0], both[1]))
+					is.True(t, ends[1][0].is(ends[0][0], oneGroup(src)), fmt.Sprintf("%q after %v: %+v and by a cursor %+v", src, after, ends[0], ends[1]))
+					is.True(t, slices.EqualFunc(both[1], both[0], func(s, loop sighting) bool { return s.is(loop, oneGroup(src)) }), fmt.Sprintf("%q after %v: %+v and by a cursor %+v", src, after, both[0], both[1]))
 				}
 			}
 		}
@@ -356,6 +355,9 @@ func TestRows_Next(t *testing.T) {
 			// A stop is for rows that Next reads, and Close ends the loop at its next row.
 			rows.Stop()
 			is.Equal(t, 1, p.f.open)
+			nested, err := rows.Next()
+			is.NotError(t, err)
+			is.True(t, nested == nil)
 			if n == 3 {
 				is.NotError(t, rows.Close())
 			}
@@ -386,7 +388,15 @@ func TestCursorOf(t *testing.T) {
 	})
 
 	t.Run("should give none for a query with another operator that gives its rows as it reads", func(t *testing.T) {
-		for _, src := range pushedQueries {
+		for _, src := range []string{
+			"select v, count(*) from t group by v order by v",
+			"select distinct v from t order by v",
+			"select t.k, u.k from t join u on u.k = t.v order by t.k, u.k",
+			"select t.k, u.k from t left join u on u.k = t.v order by t.k, u.k",
+			"select distinct v + 1 as x from t order by x",
+			"select k from t union select k from u order by 1",
+			"select k, row_number() over (order by k) from t order by k",
+		} {
 			is.True(t, !pulls(t, src), src)
 		}
 	})

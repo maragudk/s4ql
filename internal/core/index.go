@@ -1238,7 +1238,7 @@ func readScanIndex(ctx context.Context, tx readTx, name string, scan IndexScan) 
 }
 
 // planIndex gives the index of a table that the scan names, or nil for the primary key, and the scan, for
-// [readScan].
+// a [Cursor].
 func planIndex(tx readTx, scan IndexScan) func(t *table) (*index, IndexScan, error) {
 	return func(t *table) (*index, IndexScan, error) {
 		c := tx.conn()
@@ -1253,7 +1253,8 @@ func planIndex(tx readTx, scan IndexScan) func(t *table) (*index, IndexScan, err
 func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (*index, IndexScan, error)) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		c := &Cursor{ctx: ctx, tx: tx, name: name, plan: plan}
-		// A panic in the loop, or in the scan, gives the statement back and counts nothing.
+		// A panic in the loop, or in the scan, gives the statement back, and does not count the rows that a sort read
+		// and did not give.
 		defer c.release()
 		for {
 			row, err := c.Next()
@@ -1272,14 +1273,14 @@ func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (
 	}
 }
 
-// Cursor over the rows of a scan of a transaction, which gives one row for each call of [Cursor.Next],
-// so that the caller needs no loop that runs between two rows. Its rows, its errors, and what it
-// counts are those of the sequence of [ReadTx.ScanIndex], whose loop runs over a Cursor.
+// Cursor over the rows of a scan of a transaction, which gives one row for each call of [Cursor.Next].
+// Its rows, its errors, and what it counts are those of the sequence of [ReadTx.ScanIndex], whose loop
+// runs over a Cursor.
 //
-// From its first row to [Cursor.Close], or to the end of its rows, it uses the connection of the
-// transaction as a loop over the sequence does while its body runs: the transaction can be closed
-// meanwhile, and its reader stays busy until the cursor is closed. The cursors of a transaction are
-// closed in the reverse order of their first rows. A Cursor is not safe for concurrent use.
+// From the first call of Next to [Cursor.Close], to the end of its rows, or to the call of Next after
+// an error, it uses the connection of the transaction as a loop over the sequence does while its body
+// runs: the transaction can be closed meanwhile, and its reader stays busy. The cursors of a transaction
+// are closed in the reverse order of their first calls of Next. A Cursor is not safe for concurrent use.
 type Cursor struct {
 	ctx  context.Context
 	tx   readTx
@@ -1304,11 +1305,12 @@ type Cursor struct {
 
 const scanOperation = "scan"
 
-// Next row of the scan, or nil after the last, and after an error.
+// Next row of the scan, or nil after the last, and after an error, when it gives back what the cursor holds.
 func (c *Cursor) Next() ([]*s4qlpb.Value, error) {
 	gave := c.gave
 	c.gave = false
 	if c.ended {
+		c.release()
 		return nil, nil
 	}
 	row, err := c.next(gave)
@@ -1331,7 +1333,7 @@ func (c *Cursor) next(gave bool) ([]*s4qlpb.Value, error) {
 			return nil, err
 		}
 	} else if gave && !tx.open() {
-		// The caller ended the transaction, so do not step the statement again.
+		// The transaction has ended, so do not step the statement again.
 		return nil, tx.Aborted()
 	}
 	conn := tx.conn()

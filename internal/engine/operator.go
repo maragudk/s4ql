@@ -136,7 +136,7 @@ func tableColumns(t *s4qlpb.CreateTable) []Column {
 
 func (s *scan) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		if s.access.none || s.held == nil && !s.streams {
+		if !s.runsThrough() {
 			cursorRows(s.cursor(ctx))(yield)
 			return
 		}
@@ -152,7 +152,13 @@ func (s *scan) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	}
 }
 
-// cursor over the rows of a scan of a table, or of an access of no row.
+// runsThrough reports whether the rows are those of a body as it gives them, or those that s.held finds. The
+// rows of a table, and an access of no row, have a [scanCursor].
+func (s *scan) runsThrough() bool {
+	return !s.access.none && (s.held != nil || s.streams)
+}
+
+// cursor over the rows of a scan for which runsThrough is false.
 func (s *scan) cursor(ctx context.Context) *scanCursor {
 	return &scanCursor{ctx: ctx, s: s}
 }

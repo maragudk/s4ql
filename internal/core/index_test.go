@@ -2172,9 +2172,11 @@ func TestCursor(t *testing.T) {
 		is.NotError(t, r.Close(t.Context()))
 	})
 
-	t.Run("should hold nothing before its first row, and after an error until it is closed", func(t *testing.T) {
+	t.Run("should hold nothing before its first row, and after an error until its next call or its close", func(t *testing.T) {
 		d := serve(t)
-		r, err := startRead(t, d)
+		reader, err := d.Reader(t.Context())
+		is.NotError(t, err)
+		r, err := reader.Read(t.Context())
 		is.NotError(t, err)
 		// Closed before its first row, it reads nothing.
 		c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
@@ -2187,12 +2189,17 @@ func TestCursor(t *testing.T) {
 		row, err := c.Next()
 		is.NotError(t, err)
 		is.True(t, row == nil)
-		c.Close()
 
 		is.Equal(t, int64(0), r.RowsRead())
 		// The reader goes on.
 		is.Equal(t, 5, len(scanBy(t, r, "t", core.IndexScan{})))
+		c = r.IndexCursor(t.Context(), "nope", core.IndexScan{})
+		_, err = c.Next()
+		is.Error(t, core.ErrNoTable, err)
 		is.NotError(t, r.Close(t.Context()))
+		is.Error(t, core.ErrReaderInUse, reader.Close(t.Context()))
+		c.Close()
+		is.NotError(t, reader.Close(t.Context()))
 	})
 
 	t.Run("should end with ErrTxDone at its next row once its transaction has ended, and keep the reader in use until it is closed", func(t *testing.T) {

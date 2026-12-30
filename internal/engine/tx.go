@@ -265,10 +265,10 @@ func (c *Conn) ready(ctx context.Context) error {
 // matches [core.ErrStopped] and carries the cause, on an instance that has stopped for a cause other
 // than its close.
 //
-// Rows of a query of the transaction that no loop reads are closed first. Rows that a loop reads end
-// at the next row of the loop with [ErrTxDone], and the transaction ends then; a write transaction
+// Rows of a query of the transaction that are not being read are closed first. Rows that are being
+// read, by [Rows.All] or [Rows.Next], end at their next row with [ErrTxDone], and the transaction ends then; a write transaction
 // is not committed in that case, but rolled back, and Commit fails with an error that matches
-// [ErrRowsOpen]. A read-only transaction whose rows a loop reads gives the error of the stop then,
+// [ErrRowsOpen]. A read-only transaction whose rows are being read gives the error of the stop then,
 // on an instance that has stopped for a cause other than its close. Commit fails with [ErrNoTx] on a
 // connection without a transaction.
 func (c *Conn) Commit(ctx context.Context) error {
@@ -315,7 +315,7 @@ func (c *Conn) commit(ctx context.Context, t *transaction) error {
 // its lease or has been closed, and the error of the stop, which matches [core.ErrStopped] and
 // carries the cause, on an instance that has stopped for another cause, whether the stop or the loss
 // of the lease came first. It treats rows of the transaction as [Conn.Commit] does, and a transaction
-// whose rows a loop reads ends at the next row of the loop, with [ErrTxDone]: Rollback then returns
+// whose rows are being read ends at their next row, with [ErrTxDone]: Rollback then returns
 // the error of the stop if the instance has stopped for a cause other than its close, and nil
 // otherwise, and [Rows.Close] gives the error of the end, which those rows make. It fails with
 // [ErrNoTx] on a connection without a transaction.
@@ -357,15 +357,15 @@ func (c *Conn) rollback(ctx context.Context, t *transaction) error {
 	return err
 }
 
-// rowsRead reports whether a loop over the rows of the last query of the connection runs.
+// rowsRead reports whether the rows of the last query of the connection are being read.
 func (c *Conn) rowsRead() bool {
 	return c.rowsOpen() && c.rows.reading
 }
 
 // leaveEnd ends the rows of the transaction t, which ends by how, and reports whether it left the
-// end of t to them. Rows that no loop reads end now. Rows that a loop reads hold the scan of a
-// statement of t until the loop ends, so the end of t is theirs: they end at the next row of the
-// loop with [ErrTxDone], and end t after the scan has ended, and log its event then, with err, or
+// end of t to them. Rows that are not being read end now. Rows that are hold the scan of a
+// statement of t until their reading ends, so the end of t is theirs: they end at their next row
+// with [ErrTxDone], and end t after the scan has ended, and log its event then, with err, or
 // with the error of that end.
 func (c *Conn) leaveEnd(t *transaction, how string, err error) bool {
 	r := c.rows
@@ -380,8 +380,8 @@ func (c *Conn) leaveEnd(t *transaction, how string, err error) bool {
 	return true
 }
 
-// ending is the end of the transaction t, which ended by how with err while a loop over its rows
-// ran, and which those rows run when the loop ends. prev, if non-nil, is an earlier end action on
+// ending is the end of the transaction t, which ended by how with err while its rows were
+// being read, and which those rows run when their reading ends. prev, if non-nil, is an earlier end action on
 // those rows (such as [outsideRead]) that runs before t ends.
 type ending struct {
 	t    *transaction

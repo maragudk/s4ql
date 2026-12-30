@@ -32,7 +32,7 @@ import (
 // It logs what the driver decides itself, through the logger of the options: the event "open" when
 // the instance is opened, at Info; "close" when it is closed, at Info, and at Warn if the close
 // failed, which includes a lease that is not released; "stop_seen" the first time that it answers
-// a call with [ErrStopped], at Warn; and "panic" for a panic in the loop over the rows of a query
+// a call with [ErrStopped], at Warn; and "panic" for a panic while the rows of a query are read
 // (see [rows]) and for one in the close of rows by Close, at Error, with its value as "panic" and
 // the stack where it came as "stack". Each event has the prefix of the database as "db.prefix", and
 // one of a failure has it as "error". The event "open" has the bound of the pool that the instance opens with as "pool.max_open_conns", 0
@@ -157,10 +157,10 @@ func (c *connector) Driver() driver.Driver {
 // not close in that time or if the lease is not released, which then runs out by itself.
 //
 // It first closes the rows that are open, but for the rows of a RETURNING outside a transaction,
-// which hold only their spool and stay open. The loop over the rows of a query is a call on the
+// which hold only their spool and stay open. The reading of the rows of a query is a call on the
 // instance, which the close of the instance waits for. The next row of such rows then gives the
 // stop, if the instance stopped for a failure before its close, and else the error of an instance
-// that was closed. A panic of a loop that it ends is logged and not raised, so that
+// that was closed. A panic of a reading that it ends is logged and not raised, so that
 // the close goes on. So is a panic of the close of rows itself, which then fails as an internal
 // error with the value of the panic, unless the close of the instance fails, whose error it then
 // gives.
@@ -674,7 +674,7 @@ func (c *conn) CheckNamedValue(nv *driver.NamedValue) error {
 // one, and its transaction, if one is open, which the close rolls back.
 //
 // database/sql closes a connection after the rows of its queries are closed. Through the driver's
-// own interfaces, rows of the connection that a loop reads can still be open, which the engine
+// own interfaces, rows of the connection that are being read can still be open, which the engine
 // does not close the connection beside: they hold the scan of their query, and the end of their
 // transaction, if it ended while they were read. Then the close is left to the close of the last of
 // those rows, and Close returns nil; see [rows.close].

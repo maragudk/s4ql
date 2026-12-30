@@ -9,8 +9,7 @@ import (
 )
 
 // The rows of an operator come in one of two forms. The push form is [rowSource.rows], a loop that
-// calls its caller for each row, and so needs a goroutine of its own where the caller asks for one row
-// at a time. The other is a [cursor], which gives a row for each call and holds nothing on a stack
+// yields each row, and stands on its stack until the yield returns. The other is a [cursor], which gives a row for each call and holds nothing on a stack
 // between two of them.
 //
 // Every operator has the push form, and [cursorOf] says which queries have a cursor. An operator with
@@ -65,7 +64,7 @@ func cursorOf(ctx context.Context, src source) cursor {
 	case *limit:
 		return passCursorOf(ctx, s)
 	case *scan:
-		if s.streams || s.held != nil {
+		if s.runsThrough() {
 			return nil
 		}
 		return s.cursor(ctx)

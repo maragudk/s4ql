@@ -3,7 +3,6 @@ package engine
 import (
 	"cmp"
 	"context"
-	"iter"
 	"slices"
 
 	"maragu.dev/s4ql/internal/core"
@@ -134,23 +133,11 @@ func (a access) atMostOne(t *s4qlpb.CreateTable) bool {
 	return a.none || a.point != nil || a.index == "" && pins == len(t.GetPrimaryKey())
 }
 
-// scans of the access, which is neither none nor a point, as the storage reads them, one after the
-// other: one, or for an access with points one for each, in the order in which the key holds them, or in
-// its reverse where the scan reads that column of the key backward. So the rows come as those of one
-// scan of the key that leaves the other values out. The storage sorts the rows of all the points in one
-// scan.
-func (a access) scans() iter.Seq[core.IndexScan] {
-	return func(yield func(core.IndexScan) bool) {
-		n, lookup := a.scanCount()
-		for i := range n {
-			if !yield(lookup(i)) {
-				return
-			}
-		}
-	}
-}
-
-// scanCount gives the number of the scans of [access.scans], and each by its place among them, from 0.
+// scanCount gives the number of the scans by which the storage reads the access, which is neither none
+// nor a point, and each by its place among them, from 0. It is one, or for an access with points one for
+// each, in the order in which the key holds them, or in its reverse where the scan reads that column of
+// the key backward. So the rows come as those of one scan of the key that leaves the other values out. The
+// storage sorts the rows of all the points in one scan.
 func (a access) scanCount() (int, func(i int) core.IndexScan) {
 	scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by}
 	at := len(a.equal)
