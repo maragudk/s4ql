@@ -966,75 +966,89 @@ func (t *table) countSQL(q *sqlText, ix *index, scan IndexScan, bugs bugs) []any
 // scan says, which [table.checkScan] has accepted, in the order of the key or its reverse. It adds
 // one to read, if that is not nil, for each row that the cache gives. A scan with Order has read
 // every row within its bounds when it gives its first row, and still adds one for each row that it
-// gives: [conn.unread] counts the rest. The statement is given back also when a panic or
-// [runtime.Goexit] in the loop over the scan unwinds through it: a statement that stays stepped
+// gives: [conn.unread] counts the rest. The statement must be given back, by [indexSteps.close], also
+// when a panic or [runtime.Goexit] ends the reading of the rows: a statement that stays stepped
 // would hold its transaction's snapshot and locks, and the connection could not close.
 //
-// SQLite stops the first step of the scan once ctx has ended, as [conn.step] says, and the sequence
-// then ends with the error of ctx. The steps after the first each read one row, from the index or
+// SQLite stops the first step of the scan once ctx has ended, as [conn.step] says, and the rows
+// then end with the error of ctx. The steps after the first each read one row, from the index or
 // from the sort, and run to their end.
-func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		q := c.text()
-		args, sorting, err := t.scanSQL(q, ix, scan, c.bugs)
-		if err != nil {
-			yield(nil, err)
-			return
+func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64) *indexSteps {
+	return &indexSteps{ctx: ctx, c: c, t: t, ix: ix, scan: scan, read: read}
+}
+
+// indexSteps are the rows of [conn.scanIndex], one for each call of next. Whoever makes them calls
+// close, also after the end and after an error.
+type indexSteps struct {
+	ctx  context.Context
+	c    *conn
+	t    *table
+	ix   *index
+	scan IndexScan
+	read *int64
+	// s is the statement of the scan from the first call of next on, and nil once it is given back.
+	s       *cacheStmt
+	started bool
+}
+
+// next row of the scan, or nil after the last. It is not called again after that or after an error.
+func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
+	var ok bool
+	var err error
+	if !i.started {
+		i.started = true
+		ok, err = i.first()
+	} else {
+		ok, err = i.s.Step()
+	}
+	if err != nil {
+		if i.s != nil {
+			_ = i.s.Finalize()
+			i.s = nil
 		}
-		s, err := c.prepareText(q)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-		if err := bind(s.Stmt, args...); err != nil {
-			_ = c.rest(s)
-			yield(nil, err)
-			return
-		}
-		// s is nil once it is given back.
-		defer func() {
-			if s != nil {
-				_ = c.rest(s)
-			}
-		}()
-		first := true
-		for {
-			var ok bool
-			var err error
-			if first {
-				ok, err = c.step(ctx, s.Stmt, sorting)
-				first = false
-			} else {
-				ok, err = s.Step()
-			}
-			if err != nil {
-				_ = s.Finalize()
-				s = nil
-				yield(nil, err)
-				return
-			}
-			if !ok {
-				err := c.rest(s)
-				s = nil
-				if err != nil {
-					yield(nil, err)
-				}
-				return
-			}
-			if read != nil {
-				*read++
-			}
-			row, err := readRow(s.Stmt, 0, len(t.columns))
-			if err != nil {
-				_ = c.rest(s)
-				s = nil
-				yield(nil, err)
-				return
-			}
-			if !yield(row, nil) {
-				return
-			}
-		}
+		return nil, err
+	}
+	if !ok {
+		s := i.s
+		i.s = nil
+		return nil, i.c.rest(s)
+	}
+	if i.read != nil {
+		*i.read++
+	}
+	row, err := readRow(i.s.Stmt, 0, len(i.t.columns))
+	if err != nil {
+		i.close()
+		return nil, err
+	}
+	return row, nil
+}
+
+// first prepares the statement of the scan and steps it to its first row. A statement whose step
+// fails stays in s.
+func (i *indexSteps) first() (bool, error) {
+	q := i.c.text()
+	args, sorting, err := i.t.scanSQL(q, i.ix, i.scan, i.c.bugs)
+	if err != nil {
+		return false, err
+	}
+	s, err := i.c.prepareText(q)
+	if err != nil {
+		return false, err
+	}
+	i.s = s
+	if err := bind(s.Stmt, args...); err != nil {
+		i.close()
+		return false, err
+	}
+	return i.c.step(i.ctx, s.Stmt, sorting)
+}
+
+// close gives the statement of the scan back, unless next has.
+func (i *indexSteps) close() {
+	if s := i.s; s != nil {
+		i.s = nil
+		_ = i.c.rest(s)
 	}
 }
 
@@ -1201,6 +1215,16 @@ func (tx *Tx) ScanIndex(ctx context.Context, name string, scan IndexScan) iter.S
 	return readScanIndex(ctx, tx, name, scan)
 }
 
+// IndexCursor is [ReadTx.ScanIndex] as a [Cursor]. The first call of its Next starts the scan.
+func (r *ReadTx) IndexCursor(ctx context.Context, name string, scan IndexScan) *Cursor {
+	return &Cursor{ctx: ctx, tx: r, name: name, plan: planIndex(r, scan)}
+}
+
+// IndexCursor is [Tx.ScanIndex] as a [Cursor]. The first call of its Next starts the scan.
+func (tx *Tx) IndexCursor(ctx context.Context, name string, scan IndexScan) *Cursor {
+	return &Cursor{ctx: ctx, tx: tx, name: name, plan: planIndex(tx, scan)}
+}
+
 // readScanRange reads the rows of the table whose primary key is within lower and upper.
 func readScanRange(ctx context.Context, tx readTx, name string, lower, upper Bound) iter.Seq2[[]*s4qlpb.Value, error] {
 	return readScan(ctx, tx, name, func(t *table) (*index, IndexScan, error) {
@@ -1210,91 +1234,202 @@ func readScanRange(ctx context.Context, tx readTx, name string, lower, upper Bou
 
 // readScanIndex reads the rows of the table by the index or primary key that scan names.
 func readScanIndex(ctx context.Context, tx readTx, name string, scan IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
-	return readScan(ctx, tx, name, func(t *table) (*index, IndexScan, error) {
+	return readScan(ctx, tx, name, planIndex(tx, scan))
+}
+
+// planIndex gives the index of a table that the scan names, or nil for the primary key, and the scan, for
+// [readScan].
+func planIndex(tx readTx, scan IndexScan) func(t *table) (*index, IndexScan, error) {
+	return func(t *table) (*index, IndexScan, error) {
 		c := tx.conn()
 		ix, err := scanned(t, scan, c.limit, c.bugs)
 		return ix, scan, err
-	})
+	}
 }
 
 // readScan of the table with the given name by the index, or the primary key, and as the scan says
-// that plan gives for the table, or ends the sequence with the error of plan.
+// that plan gives for the table, or ends the sequence with the error of plan. It is a loop over a
+// [Cursor].
 func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (*index, IndexScan, error)) iter.Seq2[[]*s4qlpb.Value, error] {
-	const operation = "scan"
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		if err := tx.check(ctx, operation); err != nil {
-			yield(nil, err)
-			return
-		}
-		defer tx.leave(ctx)
-		t, err := tableFor(ctx, tx, operation, name)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-		ix, scan, err := plan(t)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-		c := tx.conn()
-		read := tx.rowsRead()
-		var given int64
-		stopped := false
-		// in is the position of the column of a scan for more values than its statement binds.
-		in := -1
-		if len(scan.In) > maxScanValues {
-			in = int(t.scanKey(ix, c.bugs)[scan.InAt].Position)
-		}
-		for row, err := range c.scanIndex(ctx, t, ix, scan, read) {
-			ok, err := c.harmless(ctx, tx.open(), err)
-			if ok {
-				// SQLite stopped a read for the context, which left the transaction as it was.
-				yield(nil, err)
-				return
-			}
+		c := &Cursor{ctx: ctx, tx: tx, name: name, plan: plan}
+		// A panic in the loop, or in the scan, gives the statement back and counts nothing.
+		defer c.release()
+		for {
+			row, err := c.Next()
 			if err != nil {
-				if _, ok := tx.(*Tx); ok && c.bugs.scanEndsAtError {
-					// The planted bug.
-					return
-				}
-				yield(nil, tx.fail(ctx, operation, err))
-				return
-			}
-			if err := tx.Aborted(); err != nil {
 				yield(nil, err)
 				return
 			}
-			given++
-			if in >= 0 && !scan.has(row[in]) {
-				if err := ctx.Err(); err != nil {
-					yield(nil, err)
-					return
-				}
-				continue
+			if row == nil {
+				return
 			}
 			if !yield(row, nil) {
-				// The loop over the scan stopped early, and the statement of the scan is at rest once
-				// this loop has ended.
-				stopped = true
-				break
-			}
-			if !tx.open() {
-				// The loop ended the transaction, so do not step the statement again.
-				yield(nil, tx.Aborted())
+				c.Close()
 				return
 			}
 		}
-		if stopped && tx.open() && ctx.Err() == nil {
-			// The sequence has ended, so an error of the count cannot be given through it. A local
-			// failure still stops the instance, and fails a write transaction, while the error of the
-			// context does not.
-			unread, err := c.unread(ctx, t, ix, scan, given)
-			*read += unread
-			if ok, err := c.harmless(ctx, tx.open(), err); !ok {
-				_ = tx.fail(ctx, operation, err)
-			}
+	}
+}
+
+// Cursor over the rows of a scan of a transaction, which gives one row for each call of [Cursor.Next],
+// so that the caller needs no loop that runs between two rows. Its rows, its errors, and what it
+// counts are those of the sequence of [ReadTx.ScanIndex], whose loop runs over a Cursor.
+//
+// From its first row to [Cursor.Close], or to the end of its rows, it uses the connection of the
+// transaction as a loop over the sequence does while its body runs: the transaction can be closed
+// meanwhile, and its reader stays busy until the cursor is closed. The cursors of a transaction are
+// closed in the reverse order of their first rows. A Cursor is not safe for concurrent use.
+type Cursor struct {
+	ctx  context.Context
+	tx   readTx
+	name string
+	plan func(t *table) (*index, IndexScan, error)
+
+	started bool
+	// entered is set while the cursor uses the connection of the transaction, which release gives back.
+	entered bool
+	// ended is set once the rows have ended, with an error or without one, and gave while the last call
+	// of Next gave a row.
+	ended, gave bool
+	t           *table
+	ix          *index
+	scan        IndexScan
+	rows        *indexSteps
+	// in is the position of the column of a scan for more values than its statement binds, or -1, and
+	// given the number of the rows that the statement gave.
+	in    int
+	given int64
+}
+
+const scanOperation = "scan"
+
+// Next row of the scan, or nil after the last, and after an error.
+func (c *Cursor) Next() ([]*s4qlpb.Value, error) {
+	gave := c.gave
+	c.gave = false
+	if c.ended {
+		return nil, nil
+	}
+	row, err := c.next(gave)
+	c.gave = row != nil
+	if row == nil {
+		c.ended = true
+	}
+	if row == nil && err == nil {
+		c.release()
+	}
+	return row, err
+}
+
+// next is [Cursor.Next] of rows that have not ended. gave is whether the call before gave a row.
+func (c *Cursor) next(gave bool) ([]*s4qlpb.Value, error) {
+	ctx, tx := c.ctx, c.tx
+	if !c.started {
+		c.started = true
+		if err := c.start(); err != nil {
+			return nil, err
 		}
+	} else if gave && !tx.open() {
+		// The caller ended the transaction, so do not step the statement again.
+		return nil, tx.Aborted()
+	}
+	conn := tx.conn()
+	for {
+		row, err := c.rows.next()
+		ok, err := conn.harmless(ctx, tx.open(), err)
+		if ok {
+			// SQLite stopped a read for the context, which left the transaction as it was.
+			return nil, err
+		}
+		if err != nil {
+			if _, ok := tx.(*Tx); ok && conn.bugs.scanEndsAtError {
+				// The planted bug.
+				return nil, nil
+			}
+			return nil, tx.fail(ctx, scanOperation, err)
+		}
+		if row == nil {
+			return nil, nil
+		}
+		if err := tx.Aborted(); err != nil {
+			return nil, err
+		}
+		c.given++
+		if c.in >= 0 && !c.scan.has(row[c.in]) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		return row, nil
+	}
+}
+
+// start the scan: find its table and its index, and make the rows of its statement.
+func (c *Cursor) start() error {
+	ctx, tx := c.ctx, c.tx
+	if err := tx.check(ctx, scanOperation); err != nil {
+		return err
+	}
+	c.entered = true
+	t, err := tableFor(ctx, tx, scanOperation, c.name)
+	if err != nil {
+		return err
+	}
+	ix, scan, err := c.plan(t)
+	if err != nil {
+		return err
+	}
+	conn := tx.conn()
+	c.t, c.ix, c.scan, c.in = t, ix, scan, -1
+	if len(scan.In) > maxScanValues {
+		c.in = int(t.scanKey(ix, conn.bugs)[scan.InAt].Position)
+	}
+	c.rows = conn.scanIndex(ctx, t, ix, scan, tx.rowsRead())
+	return nil
+}
+
+// Close the cursor, which gives back the statement of the scan and the connection. If the rows have
+// not ended, it is a loop over the sequence that stops early, and it counts the rows that a scan with
+// [IndexScan.Order] read and did not give. Closing a closed cursor does nothing.
+func (c *Cursor) Close() {
+	defer c.release()
+	if !c.gave || c.ended {
+		return
+	}
+	c.gave = false
+	c.rows.close()
+	ctx, tx := c.ctx, c.tx
+	if !tx.open() || ctx.Err() != nil {
+		return
+	}
+	// The rows have ended, so an error of the count cannot be given through them. A local failure still
+	// stops the instance, and fails a write transaction, while the error of the context does not.
+	conn := tx.conn()
+	unread, err := conn.unread(ctx, c.t, c.ix, c.scan, c.given)
+	*tx.rowsRead() += unread
+	if ok, err := conn.harmless(ctx, tx.open(), err); !ok {
+		_ = tx.fail(ctx, scanOperation, err)
+	}
+}
+
+// Abandon the cursor when a panic ends the reading of its rows: it is [Cursor.Close] without the
+// count.
+func (c *Cursor) Abandon() {
+	c.release()
+}
+
+// release what the cursor holds, once.
+func (c *Cursor) release() {
+	c.ended = true
+	if !c.entered {
+		return
+	}
+	c.entered = false
+	defer c.tx.leave(c.ctx)
+	if c.rows != nil {
+		c.rows.close()
 	}
 }
 

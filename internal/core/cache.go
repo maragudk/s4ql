@@ -1604,7 +1604,20 @@ func (t *table) checkBounds(limit int, bounds ...Bound) error {
 
 // scan every row of the table in the order of its primary key, as [conn.scanIndex] reads them.
 func (c *conn) scan(ctx context.Context, t *table) iter.Seq2[[]*s4qlpb.Value, error] {
-	return c.scanIndex(ctx, t, nil, IndexScan{}, nil)
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		rows := c.scanIndex(ctx, t, nil, IndexScan{}, nil)
+		defer rows.close()
+		for {
+			row, err := rows.next()
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if row == nil || !yield(row, nil) {
+				return
+			}
+		}
+	}
 }
 
 // upsert the row into the table: insert it, or replace the row with the same primary key. The
