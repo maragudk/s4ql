@@ -58,7 +58,7 @@ func (e *endOf) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []
 	column := t.GetColumns()[e.position]
 	a.backward = backward != a.planted.endOther
 	a.end = &keyEnd{
-		at: at, position: e.position, min: e.min, nullable: column.GetNullable() && !(e.min && a.planted.endNull), lowest: lowest(column.GetType()),
+		at: at, position: e.position, min: e.min, nullable: column.GetNullable() && (!e.min || !a.planted.endNull), lowest: lowest(column.GetType()),
 		notNull: slices.ContainsFunc(conditions, func(c condition) bool { return c.op == stmt.OpIsNotNull && c.position == e.position }),
 		served:  !e.filtered && a.servesAll(t, key, conditions, e.position),
 	}

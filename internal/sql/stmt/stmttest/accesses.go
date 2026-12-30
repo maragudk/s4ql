@@ -96,12 +96,12 @@ func (d *accessDraw) equal(ref, name string) string {
 	if !slices.Contains(d.t.key, name) && d.r.IntN(6) == 0 {
 		return ref + name + " is null"
 	}
-	return ref + name + " = " + d.written(d.lookupDraw.value(name))
+	return ref + name + " = " + d.written(d.value(name))
 }
 
 // bound is one that bounds it.
 func (d *accessDraw) bound(ref, name string) string {
-	return ref + name + d.pick(" > ", " >= ", " < ", " <= ") + d.written(d.lookupDraw.value(name))
+	return ref + name + d.pick(" > ", " >= ", " < ", " <= ") + d.written(d.value(name))
 }
 
 // side of an OR: what makes a range of the column of the name.
@@ -115,7 +115,7 @@ func (d *accessDraw) side(ref, name string, rest []string) string {
 		cs = append(cs, d.in(ref, name, " in ("))
 		d.plain = false
 	case 4, 5:
-		cs = append(cs, ref+name+d.pick(" > ", " >= ")+d.written(d.lookupDraw.value(name)), ref+name+d.pick(" < ", " <= ")+d.written(d.lookupDraw.value(name)))
+		cs = append(cs, ref+name+d.pick(" > ", " >= ")+d.written(d.value(name)), ref+name+d.pick(" < ", " <= ")+d.written(d.value(name)))
 	case 6:
 		if d.r.IntN(3) == 0 {
 			// A side that is never true.
