@@ -51,6 +51,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [tracing-core.md](todo/tracing-core.md): the spans of the storage core, their keys, and which outcomes are errors.
 - [tracing-engine.md](todo/tracing-engine.md): the spans of the engine, for a statement and a transaction, and the text of a statement without its literals.
 - [row-order.md](todo/row-order.md): the piece of work the order of the rows of a `select`, which is refused unless its rows have one order, and `order by random()`.
+- [negative-zero.md](todo/negative-zero.md): the piece of work negative zero, which no `real` column holds, and the failure of a statement where the order of the rows decides between `0.0` and `-0.0`.
 - [limit-order.md](todo/limit-order.md): the piece of work the order under a `limit`, which must be total, and a `limit` without `order by`, which is refused.
 - [subquery-rows.md](todo/subquery-rows.md): the piece of work a scalar subquery that finds more than one row, which fails, and reads forward.
 - [exact-errors.md](todo/exact-errors.md): the piece of work exact errors, which judges which evaluation error a statement gives by the rules of order.

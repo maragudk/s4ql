@@ -10,13 +10,13 @@ SQLite 3.55.0 is the oracle of the generated checks and the engine of the cache,
 | --- | --- | --- | --- |
 | `update t set u = v`, where a row of `t` references `u` and the update leaves it without its parent | runs | `FOREIGN KEY constraint failed` | follows, as it did before |
 | `update t set b = a`, which changes no value, in a table that references its own `b` | `FOREIGN KEY constraint failed` | runs | follows, as it did before |
-| `insert into t (k, r) values (1, -0.0)`, and any other way to store -0.0 in a `real` column, a key and a default included | stores 0.0 | stores -0.0, and gives it back | follows |
+| `insert into t (k, r) values (1, -0.0)`, and any other way to store -0.0 in a `real` column, a key and a default included | stores 0.0 | stores -0.0, and gives it back | followed until 2026-12-29, when such a write [began to fail](negative-zero.md) |
 | `abs(-0.0)`, `round(-0.4)`, `round(-0.004, 2)` | -0.0 | 0.0 | follows |
 | `round(0.49999999999999994)` | 1.0 | 0.0 | follows |
 | `substr(x'', 1)`, `substr(x'', 1, 1)`, `substring(x'', 0)` | NULL | `x''` | follows |
 | `substr('abc', -9223372036854775808)`, also of a blob | `'ab'` | `'abc'` | follows |
 | `cast('inf' as real)`, in any case and with a sign or spaces before it | 0.0 | an infinity | refuses, `real result that is not finite in cast`, as for `cast('1e999' as real)`. `cast('inf' as integer)` stays 0 |
-| `select r, min(w) from t group by r`, where a group holds both zeros | 0.0, since a column held no -0.0 | the zero of the row that the last `min` or `max` takes, and without one that of the first row | follows, but where an index gives SQLite the groups backward, as below |
+| `select r, min(w) from t group by r`, where a group holds both zeros | 0.0, since a column held no -0.0 | the zero of the row that the last `min` or `max` takes, and without one that of the first row | fails since 2026-12-29 where [the zero shows](negative-zero.md) |
 | `1e228951821647873`, `1e-228951821647873`, and other exponents that its arithmetic of 48 bits wraps to a small one | an infinity, `0.0` | `10.0`, `0.1` | refuses, as an infinite real number, like `1e999` |
 | `strftime('%Y')`, `'%F'`, and `'%G'` before the year 0 | `-005` | `-0005` | follows. No host's clock gives such a year |
 | `strftime('%g')` before the year 0 | `-13` | `13` | follows |
@@ -41,7 +41,7 @@ Outside s4ql, `mattn/go-sqlite3` v1.14.55 gives for a text that ends in an empty
 By the lead on 2026-12-25, but for the second:
 
 - **s4ql keeps the transaction where SQLite ends it for `string or blob too big`.** [The spec](../spec.md) says that a statement that fails leaves its transaction as it was. The core writes the cache in forms for which SQLite holds a statement journal: `insert ... select ... where true`, and `update ... where k between ? and ?` for one key. So SQLite's own order of errors still decides between `UNIQUE constraint failed`, `do nothing`, and `string or blob too big`, which a length computed in Go would have to copy.
-- **A `real` column keeps the sign of a zero.** Markus decided it, to match SQLite. The commit object holds -0.0. Its version is not raised, since a build from before refuses it as malformed in a row, a primary key, and a default that is the literal alone. It reads a default that is an expression, and stores 0.0 where that gives -0.0. The live cache, a replay from the start, and a cache that is opened again agree bit for bit.
+- **A `real` column keeps the sign of a zero (until 2026-12-29, when a write of `-0.0` [began to fail](negative-zero.md)).** Markus decided it, to match SQLite. The commit object holds -0.0. Its version is not raised, since a build from before refuses it as malformed in a row, a primary key, and a default that is the literal alone. It reads a default that is an expression, and stores 0.0 where that gives -0.0. The live cache, a replay from the start, and a cache that is opened again agree bit for bit.
 - **The known rewrite for a `real` column in a `case` or a function of `returning` is `r * 1.0`** and no longer `r + 0.0`, which loses the sign of -0.0.
 - **`round`, `abs`, `substr`, and `strftime` follow, and `cast` of a text `inf` is refused,** since an infinity is refused everywhere else.
 - **A stored default is redefined in place,** as the next section says.
@@ -68,7 +68,7 @@ The file format is the same: https://sqlite.org/fileformat2.html names no change
 
 Of the other differences in that study, these changed:
 
-- Rows 48, 49, and 50, on which zero of two equal ones a `union`, a `distinct`, a `group by`, `min`, and `max` show, now hold for plain `real` columns too. A column held no -0.0 before. The rule is unchanged: the first row that the access reads, in the order of its key where no `order by` decides the direction. Around a body or the arms of a compound, that row follows the direction that the engine draws for them, so the sign can differ between two runs, as [cte.md](cte.md) says.
+- Rows 48, 49, and 50, on which zero of two equal ones a `union`, a `distinct`, a `group by`, `min`, and `max` show, held for plain `real` columns too until 2026-12-29. Since then a statement [fails](negative-zero.md) where that shows.
 - Row 9, a default of `cast('12' as int)` on a table with rows, also covers `cast(null as int)` with `references`, as the table above says.
 - No other row changed. 63 statements after the examples of the study, at two length limits each, give the same rows, errors, and states on both versions.
 
@@ -91,10 +91,5 @@ Of the other differences in that study, these changed:
 
 - [The parser's README](../../internal/sql/parser/README.md) lists the errors of SQLite's grammar actions by file and line of 3.54.1. The lines have moved. The checks against the corpus found no message that is missing.
 - s4ql refuses `add column c int default (cast(null as int)) references p (id)` on a table with rows, where SQLite 3.55.0 now takes it. `default null` runs.
-- **The zero of a group under `order by r desc`, a known difference.** With an index on `r`, SQLite reads `select r, count(*) from t group by r order by r desc` backward, so the first row of the group of zeros is the last in the order of the index. s4ql reads the rows of a group forward and shows the zero of the first, which SQLite gives without the index. The same holds for the first of two equal values of a `max`.
-- **The generated checks reach a group of a plain `real` column with both zeros rarely.** The nightly found that s4ql showed the zero of the first row, and not that of the row of the `min`, in 2 of its sequences. The groups of `stmttest.Aggregates` hold one of the two zeros each.
-- **A real term of a `group by` beside a `min` or `max`, refused where the row whose zero SQLite shows cannot be told.** SQLite writes the body into the query, and then compares the calls and the terms by the texts of the values of the body. s4ql compares the names of the columns, and gave the wrong zero for some of these before the move, too. [aggregates.md](aggregates.md) has the list. Any other computed term shows SQLite's zero: that of the first row in its last place, and beside a window function that of the row of the `min` or `max` in every place.
-- **No generated check compares the zeros of a `group by` over a body.** The tables of the profile of the common table expressions have no `real` column. A search outside the tree over 12,273 queries, 7,776 of which show a -0.0, found no difference to SQLite. In 542 of them the drawn direction of a body had to be another one, as the first point here says. The next move of the pin should repeat it, since the rule follows how SQLite compares expressions.
 - **The models of `stmttest` do not know the refusal of an exponent that wraps in a `cast`,** which they take for a real. No generator draws such a text.
-- **No generated check compares which zero a `distinct` over a `real` column shows.** `stmttest.DistinctModel` holds no `real` column of a table, so such a statement is compared with SQLite with the signs of its zeros left out. `TestEngine_distinctZeros` alone fails when the engine shows the other zero.
 - A replay of an upsert that lists the primary key alone writes the row again where the key holds a zero, also if the stored zero has that sign. If an added column has made that row longer than the length limit, the replay fails with `string or blob too big`. No writer gives such an upsert: the core lists every column.

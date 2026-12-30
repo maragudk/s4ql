@@ -173,6 +173,7 @@ drop table if exists follows;
 - reserved index name: `create index sqlite_i on posts (views)`
 - index on an expression: `create index i on users (lower(email))`
 - partial index: `create index i on posts (views) where views > 0`
+- DEFAULT of negative zero: `create table notes (id int primary key, price real not null default -0.0) strict, without rowid`
 - DEFAULT of another type than its column: `create table notes (id int primary key, price real not null default 0) strict, without rowid`
 - name after DEFAULT: `create table notes (id int primary key, s text default active) strict, without rowid`
 - second DEFAULT: `create table notes (id int primary key, b int default 1 default 2) strict, without rowid`
@@ -661,7 +662,6 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
 - min or max of two values that differ only in the join that they come from, with an expression in GROUP BY and a window function
 - min or max of a column written with its table and of one without, in a subquery with GROUP BY
 - min or max of a value with more than 1,000 parts beside another, with an expression in GROUP BY and a window function
-- GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
 
 <!-- end -->
 
@@ -732,7 +732,6 @@ select id, title, views from posts where views <= :views and (views < :views or 
 - LIMIT without ORDER BY: `select id from users limit 2`
 - LIMIT under an ORDER BY that can tie: `select id from posts order by views desc limit 2`
 - LIMIT on a join without ORDER BY on all primary keys: `select p.id, q.title from posts as p join posts as q on q.user_id = p.user_id order by p.id limit 2`
-- GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain: `select min(v) from (select parent, max(rating) as v from (select * from posts order by id desc limit 9) group by parent, id) where parent = 1`
 - LIMIT on SELECT DISTINCT without ORDER BY: `select distinct name from users limit 1`
 - LIMIT on SELECT DISTINCT under an ORDER BY that can tie: `select distinct name, age from users order by name limit 1`
 - LIMIT on a compound SELECT without ORDER BY: `select id from users union all select user_id from posts limit 1`
@@ -747,7 +746,8 @@ select id, title, views from posts where views <= :views and (views < :views or 
 - ORDER BY an expression after \* in the list of SELECT DISTINCT
 - ordering term
 - LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY
-- … over a join of a UNION ALL whose order shows
+- GROUP BY over a GROUP BY whose order shows
+- GROUP BY over a join of a UNION ALL whose order shows
 - LIMIT clause
 
 <!-- end -->

@@ -63,19 +63,19 @@ It writes each row as its `select` gives it, so the order is that of the `select
 - **The rows of a compound with a `union` go in ascending** where the statement has an `on conflict`. Without one, two rows that meet fail the statement in any order.
 - **Every other order that the text does not decide is refused,** if two rows can meet: `ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet`, and `ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY`. The offset is that of the `on conflict`.
 - **Rows can meet** if nothing says that they do not: a unique set of the table that is filled from a key of the table read, from the terms of a `group by`, or with one row in all. A unique column that is left out holds `null` or its default, and only `null`, or a random value of 8 bytes or more that the default shows whole, keeps two rows apart. A `do update` that sets a column of a unique set can make any two rows meet.
-- **Two rows that are the same in every column may come in any order,** but not where they can differ in the sign of a zero.
+- **Two rows that are the same in every column may come in any order.** Where they differ in the sign of a zero, the `insert` [fails](negative-zero.md) if it stores it.
 - **The rule is the one of a `limit`,** and needs the same unique indexes to stay (`needs`).
 
 ### Known differences from SQLite
 
 - **More is refused than has to be,** since s4ql reads the text and the schema, and no rows. `insert into d select g, v from t where true on conflict (k) do nothing` is refused also where no two rows of `t` have the same `g`. `select g, 7 from t` runs, since the rows that meet are the same.
-- **The zero that a `union` shows** of two equal rows of one arm is that of the first one read, and SQLite reads an arm by an index where one helps its sort. The stored zero can then be the other one, as in a [`select`](../roadmap.md#order-of-rows-and-expressions).
+- **A `union` of rows with 0.0 and -0.0** gives an error where the zero would be stored in a `real` column: see [the two zeros](negative-zero.md).
 
 ### Checks
 
 - **By hand:** `TestEngine_insertSelectOnConflict`, against SQLite.
 - **The profile `insertorder`** of `stmttest`, in slot 66, draws such inserts, and selects over [a body whose order shows](aggregates.md#the-order-of-a-body-2026-12-27), in the four generated checks. [Its README](../../internal/sql/stmt/stmttest/README.md#the-order-of-the-rows-of-an-insert-and-of-a-body) has the forms and the judge.
-- **Six planted bugs:** `meetsTaken`, `meetsInKey`, `meetsUnmoved`, `meetsZeroSame`, `mergedDrawn`, and `mergedDescends`.
+- **Five planted bugs:** `meetsTaken`, `meetsInKey`, `meetsUnmoved`, `mergedDrawn`, and `mergedDescends`.
 
 ## A `select` that reads what a cascade changes, 2026-12-28
 
@@ -88,7 +88,7 @@ It writes each row as its `select` gives it, so the order is that of the `select
 - **No other action comes into it.** An `insert` deletes no row and `do update` neither, so `on delete cascade` and `on delete set null` do not fire.
 - **A statement of `update` or `delete` has no body** in it: `with` before one, a CTE in a subquery, and a subquery in the `from` of a subquery are refused. The form of the cascade in an `update` was refused [before](schema.md#decisions-of-the-builder-of-on-update-cascade).
 
-**Rows of a `union all` that a zero alone tells apart.** `insert into d select k, v, z from (select 1 as k, v, z from m union all select 8, 1, 1.0) where true order by k, v, z on conflict (k) do nothing` stored the zero of another sign than SQLite. Rows that tie in every column may come in any order only if they are the same, and `0.0` and `-0.0` tie. The rule looked at the keys of a table, which the rows of a `union all` do not have. Such an `insert` is refused as one whose rows can meet and tie.
+**Rows of a `union all` that a zero alone tells apart.** `insert into d select k, v, z from (select 1 as k, v, z from m union all select 8, 1, 1.0) where true order by k, v, z on conflict (k) do nothing` stored the zero of another sign than SQLite. No `real` column holds `-0.0` since 2026-12-29, and an `insert` that would store a computed one, or one of two zeros by the order of the rows, [fails](negative-zero.md). So such an `insert` runs.
 
 ### Known differences from SQLite
 
