@@ -142,6 +142,8 @@ func TestRaisedForm(t *testing.T) {
 		Once: func(src string) bool { return !strings.Contains(src, "t.") },
 		Keys: func(string) [][]string { return [][]string{{"k"}} },
 	}
+	ends := form
+	ends.Any = true
 	tests := []struct {
 		name, src string
 		form      stmttest.RaisedForm
@@ -168,7 +170,19 @@ func TestRaisedForm(t *testing.T) {
 		{"should test the conditions around a body after it without the form", "select x.k from (select k from t where a / 0 = 1) as x where x.k = 99", stmttest.RaisedForm{}, true},
 		{"should read no row for a column compared with a NULL of the statement", "select k from t where a / 0 = 1 and a = null", form, false},
 		{"should read no row for a column compared with a NULL of a subquery", "select k from t where a / 0 = 1 and a > (select max(a) from u where a = 99)", form, false},
-		{"should compute the values of max for every row", "select max(k) from t where 1 / (t.k - 1) < 5 or t.k = 0", form, true},
+		{"should test every row for a max without the form", "select max(k) from t where 1 / (t.k - 1) < 5 or t.k = 0", form, true},
+		{"should raise nothing for a max of a key that a row gives", "select max(k) from t where 1 / (t.k - 1) < 5 or t.k = 0", ends, false},
+		{"should raise nothing for a min of a key in a subquery that a row gives", "select 1 where 0 = (select min(x.k) from t as x where 1 / (x.k - 1) < 5)", ends, false},
+		{"should raise for a max of a key that no row gives", "select max(k) from t where 1 / (t.k - 1) < 5 and t.k = 1", ends, true},
+		{"should raise for a max that no key has", "select max(a) from t where 1 / (t.k - 1) < 5 or t.k = 0", ends, true},
+		{"should raise for a max beside another aggregate", "select max(k), count(*) from t where 1 / (t.k - 1) < 5 or t.k = 0", ends, true},
+		{"should raise for a select beside a max of its subquery", "select a from t where 1 / (t.k - 1) < 5 and a in (select max(k) from u group by a)", ends, true},
+		{"should raise for a max of an expression", "select max(k + 0) from t where 1 / (t.k - 1) < 5 or t.k = 0", ends, true},
+		{"should raise nothing for a row in no range of an or", "select k from t where 1 / (t.k - 1) < 5 and t.a >= 0 and k = 0 or k > 7", form, false},
+		{"should raise for a row in a range of an or", "select k from t where 1 / (t.k - 1) < 5 and k <= 1 or k > 7", form, true},
+		{"should raise nothing for a condition after an or whose ranges leave the row out", "select k from t where 1 / (t.k - 1) < 5 and (k = 0 or k > 7)", form, false},
+		{"should raise for an or with a side that no key has", "select k from t where 1 / (t.k - 1) < 5 and k = 0 or a > 7", form, true},
+		{"should raise for a row in no range of an or without the form", "select k from t where 1 / (t.k - 1) < 5 and (k = 0 or k > 7)", stmttest.RaisedForm{}, true},
 		{"should test a served column that is null first", "select k from t where a / 0 = 1 and k is null", form, false},
 		{"should test another column that is null in its place", "select k from t where a / 0 = 1 and a is null", form, true},
 		{"should raise nothing in an exists that another row makes true", "select k from t where exists (select 1 from t u where 1 / u.k = 1)", stmttest.RaisedForm{Any: true}, false},

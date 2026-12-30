@@ -3,6 +3,7 @@ package stmttest
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"iter"
 	"regexp"
 	"slices"
@@ -47,6 +48,8 @@ type Raised struct {
 	// WHERE by each of those ONs.
 	joined  map[*ast.Where][]ast.Expr
 	whereOf map[*ast.JoinOn]*ast.Where
+	// extremes has the one min or max of a select by its WHERE.
+	extremes map[*ast.Where]extreme
 	// runs has every body in FROM that s4ql can run as a select of its own.
 	runs map[*ast.Select]bool
 	// returning is set while collect is in a RETURNING.
@@ -56,6 +59,12 @@ type Raised struct {
 	// Tied are the offsets of the sums whose ORDER BY in the call leaves rows tied. The texts have none for them, so that
 	// [AnyOrder] finds them.
 	Tied map[int]bool
+}
+
+// extreme is the column of the one min or max that a select computes over the rows of from, as [extremeOf] gives it.
+type extreme struct {
+	column *ast.ColumnRef
+	from   *ast.FromItem
 }
 
 // source is a table in a FROM, or that of a write, by its name and by the name that a column has before its dot. A body
@@ -111,7 +120,7 @@ func Raise(src string, limit int) (*Raised, error) {
 	if root == nil {
 		return nil, errors.New("no statement")
 	}
-	r := &Raised{src: src, root: root, limit: limit, number: map[ast.Node]int{}, variables: map[ast.Node]int{}, parameters: map[string]int{}, operands: map[ast.Node]bool{}, around: map[*ast.Where]around{}, bodies: map[*ast.SimpleSelect]bool{}, sources: map[*ast.ColumnRef]*source{}, joined: map[*ast.Where][]ast.Expr{}, whereOf: map[*ast.JoinOn]*ast.Where{}, runs: map[*ast.Select]bool{}}
+	r := &Raised{src: src, root: root, limit: limit, number: map[ast.Node]int{}, variables: map[ast.Node]int{}, parameters: map[string]int{}, operands: map[ast.Node]bool{}, around: map[*ast.Where]around{}, bodies: map[*ast.SimpleSelect]bool{}, sources: map[*ast.ColumnRef]*source{}, joined: map[*ast.Where][]ast.Expr{}, whereOf: map[*ast.JoinOn]*ast.Where{}, extremes: map[*ast.Where]extreme{}, runs: map[*ast.Select]bool{}}
 	r.collect(root, nil, false, nil)
 	r.bodiesIn()
 	r.locate(root, nil)
@@ -187,6 +196,9 @@ func (r *Raised) locate(n ast.Node, around [][]*source) {
 			}
 		}
 		within(sources...)
+		if c := extremeOf(n); c != nil && n.Where != nil {
+			r.extremes[n.Where] = extreme{column: c, from: n.From.Items[0]}
+		}
 		if on := innerOn(n); on != nil && n.Where != nil {
 			r.joined[n.Where] = on
 			for _, item := range n.From.Items {
@@ -625,7 +637,8 @@ type RaisedForm struct {
 	// an equality pins each column before it, and so guards the conditions before it. Nil is none.
 	Keys func(table string) [][]string
 	// Any has an EXISTS that a row makes true without an error raise none, since the order in which s4ql reads its
-	// rows says whether it reaches one with an error before that.
+	// rows says whether it reaches one with an error before that. So does the WHERE of a select of one min or max that
+	// Keys lets s4ql read by the end of a key, where a row with a value passes it.
 	Any bool
 	// Likes has a subquery check each LIKE of its WHERE that is in no OR, and whose pattern and escape character have
 	// no column, before it reads a row.
@@ -1088,6 +1101,12 @@ func (r *Raised) write(n ast.Node, f RaisedForm) string {
 				f.Failing, f.failing = false, true
 			}
 			where := r.conditions(split(n.X), false, f, r.guards(n, f))
+			if e, ok := r.extremes[n]; ok && f.Any && f.Keys != nil && f.columns == nil && r.fails(n, f) && r.chooses(e.column, f, false) {
+				some := f.quiet()
+				some.Any = false
+				rows := r.conditions(split(n.X), false, some, nil)
+				where = "(case when exists (select 1 from " + r.text(e.from, f) + " where " + rows + " and " + r.text(e.column, f) + " is not null) then " + r.conditions(split(n.X), false, f.soft(), r.guards(n, f)) + " else " + where + " end)"
+			}
 			if on := r.joined[n]; f.WhereFirst && on != nil {
 				keys := slices.DeleteFunc(slices.Clone(on), func(x ast.Expr) bool { return r.rank(x, true, f) == 2 })
 				rest := slices.DeleteFunc(slices.Clone(on), func(x ast.Expr) bool { return r.rank(x, true, f) < 2 })
@@ -1445,6 +1464,44 @@ func comparison(b *ast.Binary) bool {
 	return false
 }
 
+// ranges gives the text that is true for a row in one of the ranges that the OR x reads by one key, or "" if it reads
+// none: each side has a condition of the same column that [Raised.serves].
+func (r *Raised) ranges(x ast.Expr, f RaisedForm) string {
+	sides := either(x)
+	if len(sides) < 2 {
+		return ""
+	}
+	served := make([]map[string][]string, len(sides))
+	for i, side := range sides {
+		served[i] = map[string][]string{}
+		for _, c := range split(side) {
+			ast.Walk(c, func(n ast.Node) bool {
+				ref, ok := n.(*ast.ColumnRef)
+				if ok && r.serves(inside(c), f) {
+					name := unquoted(ref.Column.Text)
+					served[i][name] = append(served[i][name], "("+r.text(c, f.soft())+")")
+				}
+				return true
+			})
+		}
+	}
+	var texts []string
+	for _, name := range slices.Sorted(maps.Keys(served[0])) {
+		var ranges []string
+		for _, side := range served {
+			if side[name] == nil {
+				ranges = nil
+				break
+			}
+			ranges = append(ranges, "("+strings.Join(side[name], " and ")+")")
+		}
+		if ranges != nil {
+			texts = append(texts, "("+strings.Join(ranges, " or ")+")")
+		}
+	}
+	return strings.Join(texts, " and ")
+}
+
 // serves reports whether x compares a column alone that f serves with a value of the statement or with a list of them, or
 // tests one for NULL.
 func (r *Raised) serves(x ast.Expr, f RaisedForm) bool {
@@ -1728,6 +1785,49 @@ func aggregates(s *ast.SimpleSelect) bool {
 		})
 	}
 	return grouped
+}
+
+// extremeOf gives the column of the one min or max of a column alone that s computes over the rows of one table, and
+// nothing else, or nil.
+func extremeOf(s *ast.SimpleSelect) *ast.ColumnRef {
+	if s.From == nil || len(s.From.Items) != 1 || s.GroupBy != nil || s.Distinct.Text != "" {
+		return nil
+	}
+	if _, ok := s.From.Items[0].Source.(*ast.TableSource); !ok {
+		return nil
+	}
+	var column *ast.ColumnRef
+	var of stmt.Aggregate
+	others := false
+	for _, n := range ast.Children(s) {
+		ast.Walk(n, func(n ast.Node) bool {
+			call, ok := n.(*ast.FuncCall)
+			if !ok {
+				_, inner := n.(*ast.Select)
+				return !inner
+			}
+			a, ok := aggregateOf(call)
+			if !ok {
+				others = others || call.Over != nil
+				return true
+			}
+			if a != stmt.AggMin && a != stmt.AggMax || len(call.Args) != 1 {
+				others = true
+				return false
+			}
+			c, ok := call.Args[0].(*ast.ColumnRef)
+			if !ok || column != nil && (a != of || unquoted(c.Column.Text) != unquoted(column.Column.Text)) {
+				others = true
+				return false
+			}
+			column, of = c, a
+			return false
+		})
+	}
+	if others {
+		return nil
+	}
+	return column
 }
 
 // innerOn gives the conditions of each ON of s, or none where a join is a left one, whose ON leaves no row out.
@@ -2015,21 +2115,36 @@ func (r *Raised) conditions(all []ast.Expr, on bool, f RaisedForm, guards []stri
 			}
 		}
 	}
-	for _, x := range all {
+	// The ranges of an OR leave rows out before s4ql tests the conditions that choose none.
+	var between []string
+	chosen := slices.IndexFunc(all, func(x ast.Expr) bool { return r.rank(x, on, f) == 2 })
+	if !on && chosen >= 0 {
+		for _, x := range all[chosen:] {
+			if text := r.ranges(x, f); text != "" {
+				between = append(between, text)
+			}
+		}
+	}
+	// places has that of each condition among the texts.
+	var places []int
+	for i, x := range all {
+		if i == chosen {
+			texts = append(texts, between...)
+		}
 		form := f
 		if f.last != nil && x != f.last {
 			form = f.soft()
 		}
+		places = append(places, len(texts))
 		texts = append(texts, "("+r.text(x, form)+")")
 	}
 	if texts == nil {
 		return "1"
 	}
 	if failing {
-		// The conditions are the last of the texts.
 		for i, x := range all {
 			if codes := r.failures(x, f); codes != nil {
-				at := len(texts) - len(all) + i
+				at := places[i]
 				texts[at] = "(" + strings.Join(codes, ") is not null or (") + ") is not null then 1 when " + texts[at]
 			}
 		}

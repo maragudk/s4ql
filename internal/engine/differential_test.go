@@ -4961,9 +4961,6 @@ func checkChoice(t testing.TB, o *oracle, s *stmt.Select, args []any, c stmttest
 		if want.End != nil {
 			kind += " and an end"
 		}
-		if want.Covering {
-			kind += " that covers"
-		}
 	}
 	if len(cis) > 1 {
 		kind += " of a table of several indexes"
@@ -7002,18 +6999,13 @@ func TestPair_orderBy(t *testing.T) {
 			"reached: chosen a get of a table of several indexes, delivered forward: 33",
 			"reached: chosen an index with 0 pinned and a range of a table of several indexes, delivered backward: 3",
 			"reached: chosen an index with 0 pinned and a range of a table of several indexes, sorted: 54",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 12",
-			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 33",
-			"reached: chosen an index with 0 pinned that covers of a table of several indexes, delivered backward: 12",
-			"reached: chosen an index with 0 pinned that covers of a table of several indexes, delivered forward: 18",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered backward: 24",
+			"reached: chosen an index with 0 pinned of a table of several indexes, delivered forward: 51",
 			"reached: chosen an index with 1 pinned and a range of a table of several indexes, delivered backward: 3",
 			"reached: chosen an index with 1 pinned and a range of a table of several indexes, sorted: 6",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 15",
-			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 6",
-			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 48",
-			"reached: chosen an index with 1 pinned that covers of a table of several indexes, delivered backward: 6",
-			"reached: chosen an index with 1 pinned that covers of a table of several indexes, delivered forward: 15",
-			"reached: chosen an index with 1 pinned that covers of a table of several indexes, sorted: 21",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered backward: 21",
+			"reached: chosen an index with 1 pinned of a table of several indexes, delivered forward: 21",
+			"reached: chosen an index with 1 pinned of a table of several indexes, sorted: 69",
 			"reached: chosen every row of a table of several indexes, delivered backward: 12",
 			"reached: chosen every row of a table of several indexes, delivered forward: 15",
 			"reached: chosen every row of a table of several indexes, sorted: 165",
@@ -9195,8 +9187,8 @@ func TestFuzzIndexes_seeds(t *testing.T) {
 			"value on the left of < finds rows", "delete with a value on the left ok, rows changed",
 		} {
 			is.True(t, slices.ContainsFunc(slices.Collect(maps.Keys(y)), func(got string) bool {
-				// The choice of a select says how it orders its rows too, and whether its index covers it.
-				return strings.NewReplacer(" that covers", "", ", sorted", "", ", delivered forward", "", ", delivered backward", "").Replace(got) == "reached: "+kind
+				// The choice of a select says how it orders its rows too.
+				return strings.NewReplacer(", sorted", "", ", delivered forward", "", ", delivered backward", "").Replace(got) == "reached: "+kind
 			}), kind)
 		}
 		is.Equal(t, 0, y["reached: WHERE run by a sample of its paths"])

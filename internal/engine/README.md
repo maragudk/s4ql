@@ -2133,7 +2133,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `countOutsideTx` | An aggregate query misses the write transaction's own changes. | Hammer, `aggregates` |
    | `countArgCountsNull` | `count(x)` counts NULLs. | Hammer, `aggregates` |
    | `minTakesNull` | `min` takes NULL as smaller than every other value. | Hammer, `aggregates` |
-   | `maxByLength` | `max` compares text and blobs by byte length first. | Hammer, `aggregates` |
+   | `maxByLength` | `max` compares text and blobs by byte length first, and reads every row where it could stop at the end of a key. | Hammer, `aggregates` |
    | `maxDropLast` | `max` leaves out the last passing row. | Hammer, `aggregates` |
    | `aggNoCopyWinner` | `min` and `max` keep the winner in a buffer that the next row reuses. | Hammer, `aggregates` |
    | `aggExprFromFirst` | An outer expression uses the aggregate values after the first passing row. | Hammer, `aggregates` |
@@ -3065,9 +3065,9 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `countOutsideTx` | 728 of 1,000, 281 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
 | `countArgCountsNull` | 405 of 1,000, 375 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `minTakesNull` | 138 of 1,000, 84 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `maxByLength` | 95 of 1,000, 73 of them by its own violation, "and the rules" (on 2026-12-29) | none, a bug of aggregates | 0 |
-| `maxDropLast` | 619 of 1,000, 474 of them by its own violation, "and the rules, in their order" (on 2026-12-29) | none, a bug of aggregates | 0 |
-| `aggNoCopyWinner` | 630 of 1,000, 438 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
+| `maxByLength` | 100 of 1,000, 73 of them by its own violation, "and the rules" (on 2026-12-30) | none, a bug of aggregates | 0 |
+| `maxDropLast` | 649 of 1,000, 489 of them by its own violation, "and the rules, in their order" (on 2026-12-30) | none, a bug of aggregates | 0 |
+| `aggNoCopyWinner` | 544 of 1,000, 394 of them by its own violation, "and the rules, in their order" (on 2026-12-30) | none, a bug of aggregates | 0 |
 | `aggExprFromFirst` | 553 of 1,000, 489 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `aggSubqueryOutsideTx` | 438 of 1,000, 360 of them by its own violation, "the engine computes" | none, a bug of aggregates | 0 |
 | `aggSubqueryOwnChanges` | 508 of 1,000, 313 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
@@ -3079,7 +3079,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `avgInteger` | 244 of 1,000, 243 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `avgCountsNull` | 208 of 1,000, 201 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `sumEmptyZero` | 531 of 1,000, 443 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `maxLastReal` | 401 of 1,000, 400 of them by its own violation, "and the rules, in their order" (on 2026-12-29) | none, a bug of aggregates | 0 |
+| `maxLastReal` | 401 of 1,000, 400 of them by its own violation, "and the rules, in their order" (on 2026-12-30) | none, a bug of aggregates | 0 |
 | `groupNull` | 272 of 1,000, 270 of them by its own violation, "and the rules, in their order," (on 2026-12-29) | none, a bug of grouping | 0 |
 | `groupNullTail` | 254 of 1,000, each by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |
 | `groupFoldText` | 208 of 1,000, 207 of them by its own violation, "and the rules, in their order," | none, a bug of grouping | 0 |

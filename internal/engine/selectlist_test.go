@@ -1141,7 +1141,7 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 		access = *queried.access
 	}
 	directions := []bool{false, true}
-	if access.Delivered {
+	if access.Delivered || access.End {
 		directions = []bool{access.Backward}
 	} else if f.HasAggregate() {
 		directions = []bool{false}

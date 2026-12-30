@@ -202,9 +202,11 @@
 340	113	reached: changed both ways
 1	-	reached: chosen a get
 5	1	reached: chosen a get of a table of several indexes
-1	-	reached: chosen an index with 0 pinned and a range
-1	-	reached: chosen an index with 1 pinned
-5	1	reached: chosen an index with 1 pinned of a table of several indexes
+5	1	reached: chosen an index with 0 pinned and a range
+4	1	reached: chosen an index with 1 pinned
+2	-	reached: chosen an index with 1 pinned and a range
+14	4	reached: chosen an index with 1 pinned of a table of several indexes
+4	1	reached: chosen an index with 2 pinned
 2	-	reached: chosen every row
 4	1	reached: chosen every row of a table of several indexes
 1	-	reached: chosen the primary key with 0 pinned and a range

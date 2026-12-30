@@ -1,7 +1,7 @@
 # What or of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 7936	2645	compared with SQLite
 230	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-290	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+289	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 25	8	reached: != on another column ok
 25	8	reached: <= on another column ok
 16	5	reached: ORDER BY ascending ok
@@ -65,13 +65,13 @@
 19	6	reached: or: follows a refusal: write the opposite operator
 314	104	reached: or: or below an aggregate or GROUP BY
 8	2	reached: or: or beside an error: 18/18: string or blob too big
-53	17	reached: or: or beside an error: s4ql: division by zero
+52	17	reached: or: or beside an error: s4ql: division by zero
 14	4	reached: or: or beside an error: s4ql: integer overflow
 24	8	reached: or: or beside an error: s4ql: subquery used as a value gave more than one row
-678	226	reached: or: or beside the access full_scan
-568	189	reached: or: or beside the access index
+655	218	reached: or: or beside the access full_scan
+582	194	reached: or: or beside the access index
 91	30	reached: or: or beside the access none
-281	93	reached: or: or beside the access primary_key
+291	97	reached: or: or beside the access primary_key
 139	46	reached: or: or between values that is not true
 152	50	reached: or: or between values that is true
 211	70	reached: or: or in HAVING
@@ -83,8 +83,8 @@
 1278	426	reached: or: or in a select of one table
 361	120	reached: or: or in a subquery
 639	213	reached: or: or in an and in an or
-303	101	reached: or: or in delivered order
-249	83	reached: or: or in sorted order
+300	100	reached: or: or in delivered order
+252	84	reached: or: or in sorted order
 416	138	reached: or: or over both tables
 76	25	reached: or: or with a LIMIT that ends it
 40	13	reached: or: refused by the rules: join without a lookup
@@ -97,7 +97,7 @@
 135	45	reached: or: row that a later side lets through beside a NULL of the first
 74	24	reached: or: row that no side lets through, in ON of a left join
 43	14	reached: or: row that no side lets through, in ON of an inner join
-629	209	reached: or: row that no side lets through, in WHERE
+614	204	reached: or: row that no side lets through, in WHERE
 531	177	reached: or: row that the first side lets through
 26	8	reached: or: rows before the error of a select with or
 990	330	reached: or: side between values
