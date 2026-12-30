@@ -14,7 +14,6 @@ import (
 	"maragu.dev/s4ql/internal/core/internal/testonly"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
-	"maragu.dev/s4ql/internal/sqlite"
 )
 
 // ErrSnapshotBroken is wrapped by the error of a load of a snapshot whose objects are whole and that does
@@ -39,22 +38,13 @@ func WriteSnapshot(ctx context.Context, r *ReadTx, partSize int, put func(name f
 // there, and no instance may use it. An instance that opens it afterwards starts from the commit of the
 // snapshot.
 func LoadSnapshot(ctx context.Context, path string, options Options, name format.Name, get getObject, _ testonly.Key) error {
-	options, err := options.withDefaults()
+	s, err := OpenScratch(nil, path, options)
 	if err != nil {
 		return err
 	}
-	c, err := openConn(sqlite.OpenVFS, path, options)
-	if err != nil {
-		return openError(err)
-	}
-	err = c.setUp(options.syncs == syncsOff, options.Identity)
-	if err != nil {
-		err = openError(err)
-	} else {
-		err = loadSnapshot(ctx, c, name, get)
-	}
+	err = loadSnapshot(ctx, s.d.w, name, get)
 	// As with [DB.closeCache], the write-ahead log is left as it is after a local failure.
-	if closeErr := c.close(classify(err) == kindLocal); err == nil {
+	if closeErr := s.d.w.close(classify(err) == kindLocal); err == nil {
 		err = closeErr
 	}
 	return err

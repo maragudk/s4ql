@@ -817,6 +817,11 @@ func (w *snapshotWork) putNamedEarly(ctx context.Context, u upload) error {
 
 // unpin is the planted bug snapshotUnpinned: the read transaction goes on with the state that the cache has now.
 func (r *ReadTx) unpin() error {
+	// The instance may have been closed since the last call.
+	if err := r.d.use(r.c); err != nil {
+		return err
+	}
+	defer r.d.unuse(r.c)
 	if err := r.c.rollback(); err != nil {
 		return err
 	}
