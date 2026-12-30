@@ -3,9 +3,12 @@ package core_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -17,6 +20,9 @@ import (
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sim"
+	"maragu.dev/s4ql/internal/store"
 	"maragu.dev/s4ql/internal/store/simstore"
 )
 
@@ -586,4 +592,98 @@ func TestDB_snapshots_failures(t *testing.T) {
 			is.NotError(t, d.Err())
 		})
 	})
+}
+
+// gatedStore holds back each object of a snapshot until the gate is closed.
+type gatedStore struct {
+	store.Store
+	gate chan struct{}
+}
+
+func (s gatedStore) Create(ctx context.Context, key string, content io.ReadSeeker, sum *store.Checksum) (store.Version, error) {
+	if strings.Contains(key, "/snapshots/") {
+		<-s.gate
+	}
+	return s.Store.Create(ctx, key, content, sum)
+}
+
+// BenchmarkDB_Snapshot measures commits of an update of one row, spread over a table of 100,000 rows of about
+// 200 bytes, with syncs on, as an instance has them by default: alone, beside snapshots that are written one
+// after another, and beside one that is open until the end, as over a network that is slower than the
+// commits. It reports the most frames that the write-ahead log had, and with -benchtime 5000x those are the same
+// in each run but for the second.
+func BenchmarkDB_Snapshot(b *testing.B) {
+	const rows = 100_000
+	for _, beside := range []string{"no snapshot", "snapshots", "an open snapshot"} {
+		b.Run(beside, func(b *testing.B) {
+			h := sim.NewFree(sim.Buggify{})
+			gate := make(chan struct{})
+			if beside == "snapshots" {
+				close(gate)
+			}
+			path := filepath.Join(b.TempDir(), "a.db")
+			d, err := core.Open(b.Context(), h, gatedStore{Store: simstore.New(h, simstore.Options{}).Client("bench", nil), gate: gate}, path, "db", core.Options{})
+			is.NotError(b, err)
+			defer func() { is.NotError(b, d.Close(b.Context())) }()
+			is.NotError(b, d.Wait(b.Context()))
+			commit := func(f func(tx *core.Tx)) {
+				tx, err := d.Begin(b.Context())
+				is.NotError(b, err)
+				f(tx)
+				is.NotError(b, tx.Commit(b.Context()))
+			}
+			filler := strings.Repeat("s4ql", 50)
+			commit(func(tx *core.Tx) {
+				is.NotError(b, tx.CreateTable(b.Context(), typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)))
+			})
+			for from := 0; from < rows; from += 1000 {
+				commit(func(tx *core.Tx) {
+					for k := from; k < from+1000; k++ {
+						is.NotError(b, tx.Upsert(b.Context(), "t1", row(k, filler)))
+					}
+				})
+			}
+
+			ctx, cancel := context.WithCancel(b.Context())
+			var snapshots int
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				for beside != "no snapshot" && ctx.Err() == nil {
+					if _, _, err := d.Snapshot(ctx); err == nil {
+						snapshots++
+					}
+				}
+			}()
+			if beside == "an open snapshot" {
+				for d.Readers() == 0 {
+					runtime.Gosched()
+				}
+			}
+			var frames int64
+			k := 0
+			for b.Loop() {
+				k++
+				commit(func(tx *core.Tx) {
+					is.NotError(b, tx.Upsert(b.Context(), "t1", row(k*7919%rows, fmt.Sprint(k, filler))))
+				})
+				if k%100 == 0 {
+					b.StopTimer()
+					info, err := os.Stat(path + "-wal")
+					is.NotError(b, err)
+					frames = max(frames, info.Size()/(4096+24))
+					b.StartTimer()
+				}
+			}
+			b.StopTimer()
+			cancel()
+			if beside == "an open snapshot" {
+				close(gate)
+			}
+			<-done
+			b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "commits/s")
+			b.ReportMetric(float64(frames), "wal-frames")
+			b.ReportMetric(float64(snapshots), "snapshots")
+		})
+	}
 }
