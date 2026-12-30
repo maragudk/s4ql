@@ -3,7 +3,6 @@ package drivercheck_test
 import (
 	"database/sql"
 	"fmt"
-	"slices"
 	"testing"
 
 	"maragu.dev/is"
@@ -99,8 +98,8 @@ func (p *pair) selectedOutcome(src string, c call, s *stmt.Insert, args, raw []a
 			want = run(tb, o, single, src, [][]any{raw}, mattnText)
 		}
 		want.call, r.call = "", ""
-		if c == callQueryRow && r.failed == "" && want.failed == "" && len(r.rows) == 1 && slices.Contains(want.rows, r.rows[0]) {
-			want.rows = r.rows
+		if c == callQueryRow && r.failed == "" && len(want.rows) > 1 {
+			want.rows = want.rows[:1]
 		}
 		if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {
 			return fmt.Sprintf("SQLite gives %v", want.full())
@@ -116,6 +115,9 @@ func (p *pair) selectedOutcome(src string, c call, s *stmt.Insert, args, raw []a
 			return fmt.Sprintf("the model of the insert: %v", err)
 		}
 		p.selectedReached("not held by a model")
+		if refusal := p.selectedRefusal(s, args, o); refusal != "" && r.err == "" {
+			return fmt.Sprintf("the rules refuse the insert with %q", refusal)
+		}
 		return same(first, raw)
 	}
 	failed := r.err
@@ -156,6 +158,9 @@ func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, event map[st
 	}
 	if err != nil && (!p.inserting || p.join.Follows != "") {
 		p.selectedReached("not held by a model")
+		if refusal := p.selectedRefusal(s, boundArgs(args), o); refusal != "" {
+			return fail(fmt.Sprintf("the rules refuse the insert with %q", refusal))
+		}
 		return firstStatement(src), args, ""
 	}
 	if err != nil {
@@ -171,6 +176,20 @@ func (p *pair) selectedOpen(src string, s *stmt.Insert, args []any, event map[st
 		return fail("its select gives none")
 	}
 	return text, bound, ""
+}
+
+// selectedRefusal is [stmttest.OpenRefusal] of the select of the insert s with a RETURNING, with the arguments args on o, or "" where
+// no model holds that either.
+func (p *pair) selectedRefusal(s *stmt.Insert, args []any, o runner) string {
+	p.tb.Helper()
+	if !s.Returning.Present() {
+		return ""
+	}
+	refusal, err := stmttest.OpenRefusal(s.Select, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }, args)
+	if err != nil {
+		return ""
+	}
+	return refusal
 }
 
 // TestPair_insertSelect runs inserts of the rows of a select through every call, and compares them with SQLite.

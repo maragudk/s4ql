@@ -229,12 +229,15 @@ func (d *paramDraw) statement() (string, bool) {
 			"(s, k, m, n) values ("+d.text()+", "+d.integer()+", "+d.integer()+", "+d.integer()+"), ("+d.text()+", "+d.place(d.parameter(int64(6+d.r.IntN(4))))+", "+d.integer()+", "+d.integer()+")",
 		) + d.pick("", " on conflict (k) do nothing", " on conflict (k) do update set n = excluded.n + "+d.integer()+", s = "+d.text()+" where k <> "+d.integer())
 		returning := d.returning()
+		d.ordered = returning != ""
 		return src + returning, returning != ""
 	case 14, 15:
 		returning := d.returning()
+		d.ordered = returning != ""
 		return "update p set n = " + d.integer() + ", s = " + d.text() + d.pick("", ", m = m + "+d.integer(), ", m = "+d.largest(), ", m = "+d.failing("m")) + " where " + d.condition("") + returning, returning != ""
 	case 16:
 		returning := d.pick("", " returning k, "+d.integer())
+		d.ordered = returning != ""
 		return "delete from " + d.pick("p", "q") + " where k = " + d.integer() + " or k = " + d.integer() + " and s <> " + d.text() + returning, returning != ""
 	}
 	// An error of SQLite.

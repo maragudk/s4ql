@@ -8821,21 +8821,20 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// [stmttest.BodyModel] names it.
 		// With more rows a group can fail a count(*) = 1 in HAVING, and without a condition that pins a column,
 		// an index can deliver the order of a body.
-		{"bodyConditionDropped", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(holding, "with rows too many", "with other rows", "without some rows", "with another error", "with other rows before its error"), bodyEvents("access", "index", "bodies.rows", "direction", "bodies.direction"), []string{`the engine refuses the select with "join without a lookup on `})},
+		{"bodyConditionDropped", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(holding, "with rows too many", "with other rows", "without some rows", "with another error", "with other rows before its error"), bodyEvents("access", "index", "bodies.rows"), []string{`the engine refuses the select with "join without a lookup on `})},
 		// The two conditions fail on one row, or the later fails on a row that the earlier leaves out.
 		{"bodyConditionLast", defaultWorkload, "default", stmttest.CTE, bodyFinds(holding, "with another error", "with other rows before its error")},
 		// Without its LIMIT a body can be read by another access, one that does not deliver its order, and the event
 		// of such a body names it.
-		{"bodyConditionBeforeLimit", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with rows too many", "with other rows", "without some rows", "with another error"), bodyEvents("bodies.rows", "access", "index", "bodies.direction"))},
+		{"bodyConditionBeforeLimit", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with rows too many", "with other rows", "without some rows", "with another error"), bodyEvents("bodies.rows", "access", "index"))},
 		// Without its LIMIT 0 a body reads its table.
 		{"bodyLimitLate", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with rows too many", "with other rows", "without some rows", "with another error"), bodyEvents("bodies.rows", "access", "index"))},
 		{"bodyConditionInGroup", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with rows too many", "with other rows", "without some rows", "with another error"), bodyEvents("bodies.rows", "access", "index"), []string{`the engine refuses the select with "`})},
-		// The columns can have other types, a name that is on two columns leaves none for the third, and an
-		// ORDER BY of another column can draw no direction, around a body or in one.
+		// The columns can have other types, a name that is on two columns leaves none for the third.
 		// Whether a body is merged is decided by the right names, so the bug can put an IN of a merged body into a
 		// comparison.
 		// In seed 31004 the name gets the column of a comparison, and is an operand of arithmetic.
-		{"bodyListByName", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with other rows", "with rows too many", "without some rows", "with another error", "with its rows in another order"), bodyEvents("bodies.rows", "order", "access", "index", "bodies", "direction", "bodies.direction"), []string{oneByModel, "internal error: an expression of kind 0", "the engine gives columns ", "the engine gives 1/1: no such column: ", `the engine refuses the select with "`, " operands in a comparison", "internal error: comparison of the operator "})},
+		{"bodyListByName", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with other rows", "with rows too many", "without some rows", "with another error", "with its rows in another order"), bodyEvents("bodies.rows", "order", "access", "index", "bodies"), []string{oneByModel, "internal error: an expression of kind 0", "the engine gives columns ", "the engine gives 1/1: no such column: ", `the engine refuses the select with "`, " operands in a comparison", "internal error: comparison of the operator "})},
 		// The table can lack the columns, or be missing, or have columns of other types.
 		{"bodyShadowIgnored", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(anyBody, "with another error", "with other rows", "with rows too many", "without some rows", "with its rows in another order"), bodyEvents("bodies", "access"), []string{"the engine gives 1/1: no such column: ", " values for ", ", and SQLite 1/1: no such table: ", "the engine gives columns ", `the engine refuses the select with "`})},
 		// Of rows that tie, another one is under the LIMIT, whose list can fail.

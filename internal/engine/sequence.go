@@ -83,10 +83,7 @@ func (b build) tying(ctx context.Context, s *scan, conditions []condition, order
 	for i, l := range s.join.loops() {
 		t.items[i+1].left = l.leftJoin
 	}
-	if b.level != nil && b.level.query != nil {
-		t.random = b.subs.draws()
-		expressionsOf(b.level.query, func(e stmt.Expression, _ clause) { t.random = t.random || e.Random() })
-	}
+	t.random = b.draws()
 	for position := range s.table.GetColumns() {
 		t.equal[position] = orders(position) || b.pins.has(position)
 		t.present[position] = b.pins.has(position)
@@ -424,6 +421,16 @@ func (c OrderColumn) offset() int {
 		return c.Expression.Span.Start
 	}
 	return c.Column.Offset
+}
+
+// draws reports whether an expression of the select over bodies, or of a subquery that runs for each of its rows, calls randomblob.
+func (b build) draws() bool {
+	if b.level == nil || b.level.query == nil {
+		return false
+	}
+	random := b.subs.draws()
+	expressionsOf(b.level.query, func(e stmt.Expression, _ clause) { random = random || e.Random() })
+	return random
 }
 
 // twice reports whether a body gives two rows for one of t that have different numbers of a row_number, or whose random values differ.

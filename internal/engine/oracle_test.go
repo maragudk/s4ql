@@ -378,11 +378,11 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 				due = stmttest.BodiesTiedRefusals(s)
 			}
 		case stmttest.Meets(got.message):
-			if due = nil; meets != "" && strings.HasPrefix(got.message, meets) {
+			if due = nil; !readOnly && meets != "" && strings.HasPrefix(got.message, meets) {
 				due = []string{got.message}
 			}
 		case inserts && opens(got):
-			if due = nil; got.message == open || !known {
+			if due = nil; !readOnly && (got.message == open || !known) {
 				due = []string{got.message}
 			}
 		default:

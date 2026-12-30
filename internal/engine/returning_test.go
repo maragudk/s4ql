@@ -267,7 +267,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 					is.NotError(t, i.c.Begin(t.Context()))
 					is.Equal(t, "", i.exec("insert into t (k) values (50)").err)
 					is.Equal(t, want, run(c.src, values(c.args)).message, c.src)
-					is.Equal(t, `["1" "2" "3" "50"]`, fmt.Sprintf("%q", slices.Sorted(slices.Values(i.query("select k from t order by k").rows))), c.src)
+					is.Equal(t, `["1" "2" "3" "50"]`, fmt.Sprintf("%q", i.query("select k from t order by k").rows), c.src)
 					is.NotError(t, i.c.Rollback(t.Context()))
 				}
 			}
@@ -481,7 +481,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 			a := i.query("insert into t (k) values (1), (2) returning k, b, randomblob(2), randomblob(2)")
 			is.Equal(t, "", a.err, a.message)
 			want := []string{"1," + at(1) + "," + at(2) + "," + at(3), "2," + at(4) + "," + at(5) + "," + at(6)}
-			is.Equal(t, fmt.Sprintf("%q", want), fmt.Sprintf("%q", slices.Sorted(slices.Values(a.rows))))
+			is.Equal(t, fmt.Sprintf("%q", want), fmt.Sprintf("%q", a.rows))
 			is.Equal(t, 6, drawn())
 			is.Equal(t, 2, len(i.query("update t set k = k returning randomblob(2) = b").rows))
 			is.Equal(t, 8, drawn())
@@ -493,7 +493,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 			is.Equal(t, 0, len(i.query("delete from t where k = 9 returning randomblob(2)").rows))
 			is.Equal(t, 11, drawn())
 			// What the table holds is the default's, and not what RETURNING drew.
-			is.Equal(t, fmt.Sprintf("%q", []string{at(1), at(4)}), fmt.Sprintf("%q", slices.Sorted(slices.Values(i.query("select b from t order by k").rows))))
+			is.Equal(t, fmt.Sprintf("%q", []string{at(1), at(4)}), fmt.Sprintf("%q", i.query("select b from t order by k").rows))
 		}
 	})
 
@@ -519,7 +519,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 				reads := i.clock.count()
 				a := i.query(c.src)
 				is.Equal(t, "", a.err, a.message)
-				is.Equal(t, c.rows, fmt.Sprintf("%q", slices.Sorted(slices.Values(a.rows))), c.src)
+				is.Equal(t, c.rows, fmt.Sprintf("%q", a.rows), c.src)
 				is.Equal(t, c.reads, i.clock.count()-reads, c.src)
 			}
 		}
@@ -839,11 +839,13 @@ func TestEngine_returningOrder(t *testing.T) {
 		}
 		rows, err := i.c.Query(t.Context(), "update p set k = 100 - k returning k")
 		is.NotError(t, err)
+		var first []int64
 		for row, err := range rows.All() {
 			is.NotError(t, err)
-			is.Equal(t, int64(99), row[0].GetInteger())
+			first = append(first, row[0].GetInteger())
 			break
 		}
+		is.EqualSlice(t, []int64{99}, first)
 		is.NotError(t, rows.Close())
 		is.EqualSlice(t, []string{"95", "96", "97", "98", "99"}, i.query("select k from p order by k").rows)
 	})

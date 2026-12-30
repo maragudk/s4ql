@@ -552,6 +552,42 @@ func TestEngine_insertSelect(t *testing.T) {
 		is.NotError(t, d.i.c.Rollback(t.Context()))
 	})
 
+	t.Run("should log the unique indexes that the order of the select needs, and be refused without each of them alone", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{Logger: slog.New(h)})
+		for _, src := range []string{
+			"create table o (k int primary key, u int not null, w int not null, n int) strict, without rowid",
+			"create table d (k int primary key, v int) strict, without rowid",
+			"create unique index o_u on o (u)",
+			"create unique index o_w on o (w)",
+		} {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		tests := []struct{ src, unique string }{
+			{"insert into d select n, k from o where n is not null order by u on conflict (k) do nothing", "o_u"},
+			{"insert into d select k, n from o order by u returning k", "o_u"},
+			{"insert into d select k, n from o order by u on conflict (k) do nothing returning k", "o_u"},
+			// No two rows meet, or those that do are the same.
+			{"insert into d select k, n from o order by u on conflict (k) do nothing", ""},
+			{"insert into d select n, 7 from o where n is not null order by u on conflict (k) do update set v = excluded.v", ""},
+			// The one index tells the rows that meet apart, and the other all rows.
+			{"insert into d select w, n from o order by u on conflict (k) do nothing", ""},
+		}
+		for _, test := range tests {
+			got := i.exec(test.src)
+			is.Equal(t, "", got.err, test.src+": "+got.message)
+			event, _ := h.last(t)
+			is.Equal(t, test.unique, event[engine.AttrOrderUnique], test.src)
+		}
+		for name, column := range map[string]string{"o_u": "u", "o_w": "w"} {
+			is.Equal(t, "", i.exec("drop index "+name).err)
+			for _, test := range tests {
+				is.Equal(t, map[bool]string{true: "not supported"}[test.unique == name], i.exec(test.src).err, name+": "+test.src)
+			}
+			is.Equal(t, "", i.exec("create unique index "+name+" on o ("+column+")").err)
+		}
+	})
+
 	t.Run("should compute a default anew for each row, and a literal one", func(t *testing.T) {
 		d := newDuo(t, 0,
 			"create table s (k int primary key) strict, without rowid",
@@ -848,7 +884,7 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 		// SQLite can read the tables another way than s4ql does. Where nothing states the order of the rows, it shows in which constraint
 		// of which row fails first, and in nothing else.
 		promised := s.Select.OrderBy != nil || got.err == "" || want.err == "" || decided != nil && len(decided.Rows) < 2
-		zeros := promised && got.err == "" && want.err == "" && sameButZeros(nil, false, got.rows, want.rows) && sameButZeros(nil, true, tables[0], o.unlimited(t, table).rows)
+		zeros := promised && got.err == "" && want.err == "" && sameButZeros(nil, true, got.rows, want.rows) && sameButZeros(nil, true, tables[0], o.unlimited(t, table).rows)
 		end(true)
 		if zeros && insertsOnPath(t, o, c.Src, args, s, table, got, p.i.changes, tables[0]) {
 			count(otherZeroKind)
@@ -887,14 +923,14 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 }
 
 // insertsOnPath reports whether SQLite, on one of the paths of [pathAnswers] of the select of the insert s of the text src, gives the
-// rows of the answer got in any order and as many changes as given, and leaves the rows that the query table gives as stored. The database stays as it was.
+// rows of the answer got and as many changes as given, and leaves the rows that the query table gives as stored. The database stays as it was.
 func insertsOnPath(t testing.TB, o *oracle, src string, args []any, s *stmt.Insert, table string, got answer, given int64, stored []string) bool {
 	t.Helper()
 	is.Equal(t, "", o.run(t, "savepoint s4ql_path").err)
 	defer func() { is.Equal(t, "", o.run(t, "release s4ql_path").err) }()
 	for _, want := range pathAnswers(t, o, src, args, s.Select) {
 		changes, _ := o.changes(t)
-		same := want.err == "" && got.columns == want.columns && given == changes && slices.Equal(slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows))) && slices.Equal(stored, o.unlimited(t, table).rows)
+		same := want.err == "" && got.columns == want.columns && given == changes && slices.Equal(got.rows, want.rows) && slices.Equal(stored, o.unlimited(t, table).rows)
 		is.Equal(t, "", o.run(t, "rollback to s4ql_path").err)
 		if same {
 			return true
@@ -965,6 +1001,9 @@ func (r *run) insertSelect(o *oracle, a *attempt, s *stmt.Insert, src string, ar
 		want := o.run(r.t, src, args...)
 		if known && got.err != want.err || !known && want.err != "" {
 			return fmt.Sprintf("the engine does not give the answer of SQLite, %v", want)
+		}
+		if refusal, _ := openRefusal(r.t, o, s, args); refusal != "" && (!known || got.err == "") {
+			return fmt.Sprintf("the rules refuse the insert with %q", refusal)
 		}
 		return ""
 	}
@@ -1173,6 +1212,11 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 			{tie, "insert into d (k, v) select s.g, j.v from s join j on j.a = s.g order by s.k" + update},
 			{tie, "insert into d (k, z) select g, z from s union all select 1, 0.0 order by 1, 2 on conflict (k) do nothing"},
 			{tie, "insert into d (k, v) select g, v from s union all select 1, 2 order by 1" + update},
+			// A row that comes twice has two random values, and one that comes with either zero shows it through a CAST too.
+			{none, "insert into d (k, v) select k, instr(hex(randomblob(4)), '0') from (select 1 as k union all select 1) where true on conflict (k) do nothing"},
+			{tie, "insert into d (k, v) select k, instr(hex(randomblob(4)), '0') from (select 1 as k union all select 1) as u order by k on conflict (k) do nothing"},
+			{tie, "insert into d (k, v) select u.k, j.v from (select 1 as k union all select 1) as u left join j on j.a = u.k and j.b = length(randomblob(1)) order by u.k on conflict (k) do nothing"},
+			{tie, "insert into d (k, z) select u.g, cast(u.z as real) as x from (select g, z from s where k < 3 union all select g, z from s where k > 2) as u order by x on conflict (k) do nothing"},
 		} {
 			d.refused(c.what, "on conflict", c.src)
 		}

@@ -2770,7 +2770,7 @@ type Call struct {
 	Errors []string
 	// Typed is Src with its parameters as numbers or names, or nil for a call that [Retype] can write anew.
 	Typed *Typed
-	// Ordered reports whether the ORDER BY of a query of [Params] leaves no two rows tied.
+	// Ordered reports whether the rows of a query of [Params] come in one order: its ORDER BY leaves no two tied, or it is a write.
 	Ordered bool
 	// Mistyped are the arguments of a call of [Params], by their number from 1, that their place refuses for
 	// their type, or as a NULL for a LIMIT.

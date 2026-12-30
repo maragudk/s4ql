@@ -113,7 +113,7 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 			p.Refusals = append(p.Refusals, "s4ql: not supported: "+refusal)
 		case ReadsNested(s.Select):
 			// The engine knows less of what the bodies in a body keep.
-			p.Unsure = append(p.Unsure, "s4ql: not supported: "+OpenUnordered, "s4ql: not supported: "+OpenTied)
+			p.Unsure = append(p.Unsure, "s4ql: not supported: "+openText(s.Select))
 		}
 	}
 	outcomes, refusals, err := selectOutcomes(s.Select, args, table, forced, rows)
@@ -248,15 +248,17 @@ func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args 
 		if err != nil {
 			return false, false
 		}
-		zero := false
+		every := *s
+		every.OrderBy = nil
 		for k := range width {
+			every.OrderBy = append(every.OrderBy, stmt.OrderColumn{Position: k + 1})
 			if !slices.Contains(set, k) && !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == k }) {
 				return false, true
 			}
-			zero = zero || reals(k)
 		}
-		// The model does not follow the sign of a zero.
-		return !zero || s.Distinct, !zero || s.Distinct
+		// The rows that meet show the same, but for the sign of a zero.
+		tied, err := Tied(&every, table, args)
+		return !tied, err == nil
 	}
 	if givesOne(s) {
 		// Over a join or a body the engine takes a LIMIT whose rows that tie are the same, and asks more of the order here.

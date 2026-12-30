@@ -3,7 +3,6 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"testing"
 
@@ -792,8 +791,6 @@ func TestEngine_orWrites(t *testing.T) {
 			src += " returning k, a"
 			got, want := d.i.queryValues(src, values(c.args)), d.o.run(t, src, oracleArgs(c.args)...)
 			is.Equal(t, "", got.err, src+": "+got.message)
-			slices.Sort(got.rows)
-			slices.Sort(want.rows)
 			is.EqualSlice(t, want.rows, got.rows, src)
 			is.Equal(t, len(found), len(got.rows), src)
 			d.same()

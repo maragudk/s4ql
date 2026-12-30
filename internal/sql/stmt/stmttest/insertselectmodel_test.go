@@ -118,6 +118,36 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		is.True(t, strings.HasSuffix(plan.Refusals[0], " (at offset 54)") && stmttest.Meets(plan.Refusals[0]), plan.Refusals[0])
 	})
 
+	t.Run("should ask for the refusal where the rows of a compound that meet can have either zero, and for none where they cannot", func(t *testing.T) {
+		for src, want := range map[string]int{
+			"insert into b (k, h) select g, h * -1.0 from a where g > 0 union all select 1, 0.0 order by 1, 2 on conflict (k) do nothing": 1,
+			"insert into b (k, h) select g, h * -1.0 from a where g > 0 union select 1, 0.0 order by 1, 2 on conflict (k) do nothing":     0,
+			"insert into b (k, h) select g, h from a where g > 0 union all select 1, 0 order by 1, 2 on conflict (k) do nothing":          0,
+		} {
+			plan, err := planSelected(t, src)
+			if want == 0 && err != nil {
+				is.True(t, strings.Contains(err.Error(), "a value of another type than its column"), src+": "+err.Error())
+				continue
+			}
+			is.NotError(t, err, src)
+			is.Equal(t, want, len(plan.Refusals), src)
+			is.Equal(t, 0, len(plan.Unsure), src)
+		}
+	})
+
+	t.Run("should leave open the refusal of the order over a body in a body, but for that of the form at its offset alone", func(t *testing.T) {
+		plan, err := planSelected(t, "insert into b select k + 10, 1, 2 from (select k from (select k from a)) as x order by k returning k")
+		is.NotError(t, err)
+		for refusal, want := range map[string]bool{
+			"SELECT with an ORDER BY that can tie (at offset 87)":         true,
+			"SELECT with an ORDER BY that can tie (at offset 14)":         false,
+			"SELECT of more than one row without ORDER BY (at offset 14)": false,
+		} {
+			_, failure := plan.Judge(stmttest.SelectedAnswer{ValuesAnswer: stmttest.ValuesAnswer{Err: "s4ql: not supported: " + refusal}})
+			is.Equal(t, want, failure == "", refusal)
+		}
+	})
+
 	t.Run("should ask for the refusal of a RETURNING whose rows the select leaves open, at the offset of its order", func(t *testing.T) {
 		for src, want := range map[string]string{
 			"insert into b select k + 10, g, h from a returning k":                                         "SELECT of more than one row without ORDER BY (at offset 14)",

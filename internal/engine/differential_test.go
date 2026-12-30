@@ -2317,7 +2317,7 @@ func (p *pair) step(c stmttest.Call) string {
 	}
 	p.last = answer{}
 	failure := p.stepOf(c)
-	if ok && c.Statements == 0 && (opens(p.last) || p.walking && open.random) {
+	if ok && c.Statements == 0 && !open.insert && (opens(p.last) || p.walking && open.random) {
 		failure, _ = open.judge(p.t, p.o, c, p.last, p.count)
 	}
 	return failure
