@@ -73,3 +73,47 @@ The naming. A renewal of unknown outcome from before the snapshot is sent again 
 ### Future work
 
 Opening from a snapshot is step 5, and the default of 1,000 commits is step 6. `docs/todo/snapshots.md` lists what an idle machine must measure. The check has not run on a real log.
+
+## Step 2: Self-review
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** The section "Review" of the brief in step 1.
+
+**Interpretation:** Two reviewers, Claude on Opus and codex on `gpt-6.3-astra`, each with three narrow topics: a snapshot named before its parts are stored, a snapshot of a state that no commit gives, and a task that outlives `Close`.
+
+**Inferred intent:** Reasoning over the paths that the simulation reaches only by chance, from two model families.
+
+### What I did
+
+I ran both on each topic over the diff at 14ce82947. Neither found a fault on the first two topics. On the third I fixed three things: the error of a superseded snapshot is `core.ErrSuperseded` and documented, a call with a context that is done starts no task, and the gate of `BenchmarkDB_Snapshot` ends with its context.
+
+### Why
+
+An error that the doc comment does not name cannot be told from an unknown failure.
+
+### What worked
+
+One topic for each prompt. The reports follow the paths and say why each is safe, which can be checked.
+
+### What didn't work
+
+The first test for a context that is done passed without the fix, because it looked for an event, and a task that ends that early leaves a span alone. With the span it failed: `outcome="failed"`, `exception.message="context canceled"`.
+
+### What I learned
+
+A renewal of an earlier `DB.Snapshot` whose answer was lost can be found applied during the next one. The next one is then dropped although it is newer. The manifest is right, and the next due snapshot replaces the older one.
+
+### What was tricky
+
+Three findings of codex are true and left. A snapshot whose context ended can still be named until the call returns, and is then reported as failed. The name is of a whole snapshot, and the caller learns that its context ended. A stop that comes after the name is in the manifest is not reported by the call, as with a commit.
+
+### What warrants review
+
+Those three, in `DB.Snapshot` and `snapshotWork.renew`.
+
+### Future work
+
+None from the review.
