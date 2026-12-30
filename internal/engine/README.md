@@ -2973,9 +2973,9 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `nullDefault` | 680 of 1,000, 668 of them by its own violation, ", and in SQLite" | 70 (63) | 0 |
 | `unturnedBound` | 643 of 1,000, 449 of them by its own violation, ", and in SQLite" (on 2026-12-29) | 53 (28) | 0 |
 | `argsNext` | 455 of 1,000, 447 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the annotation as text only | 0 |
-| `turnMixed` | 217 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
+| `turnMixed` | 239 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
 | `limitFirst` | 394 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
-| `ascendLast` | 516 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
+| `ascendLast` | 465 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
 | `rowsOfFailed` | 375 of 1,000, each by its own violation, "is not in the log" | none, a bug of slice 14 | 0 |
 | `oldValues` | 785 of 1,000, 285 of them by its own violation, "gives the rows of RETURNING" | none, a bug of slice 14 | 0 |
 | `dropLast` | 727 of 1,000, 645 of them by its own violation, ", and in SQLite" | none, a bug of slice 14 | 0 |
@@ -3327,7 +3327,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `paramMixed` | 935 of 1,000, 935 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
 | `paramPrefixes` | 747 of 1,000, 571 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
 | `paramOuterCollides` | 129 of 1,000, 63 of them by its own violation, "s4ql: not supported: argument " | none, a bug of parameters | 0 |
-| `selectedReadsOwn` | 768 of 1,000, 724 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
+| `selectedReadsOwn` | 757 of 1,000, 721 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
 | `selectedPartial` | 109 of 1,000, 107 of them by its own violation, "and the select fails with" | none, a bug of `insert ... select` | 0 |
 | `selectedByName` | 422 of 1,000, 86 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
 | `selectedReversed` | 673 of 1,000, 516 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
@@ -3336,7 +3336,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `selectedUnchecked` | 253 of 1,000, each by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the" | none, a bug of `insert ... select` | 0 |
 | `selectedDeduplicated` | 373 of 1,000, 240 of them by its own violation, "the insert gives the error "" | none, a bug of `insert ... select` | 0 |
 | `selectedCounted` | 511 of 1,000, 433 of them by its own violation, "the insert counts" | none, a bug of `insert ... select` | 0 |
-| `selectedUnordered` | 831 of 1,000, 818 of them by its own violation, "the insert gives "s4ql: not supported: ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY" | none, a bug of `insert ... select` | 0 |
+| `selectedUnordered` | 905 of 1,000, 881 of them by its own violation, "the insert gives "s4ql: not supported: SELECT of more than one row without ORDER BY" | none, a bug of `insert ... select` | 0 |
 | `selectedUncharged` | 265 of 1,000, each by its own violation, "rows of the select of an insert and its groups exceeded" | none, a bug of `insert ... select` | 0 |
 | `valuesTimePerRow` | 818 of 1,000, 629 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
 | `valuesTimeApart` | 748 of 1,000, 526 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
@@ -3611,7 +3611,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `sequenceTwice` | 301 of 1,000, 231 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `numberAlone` | 414 of 1,000, 341 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `numbersZeros` | 397 of 1,000, each by its own violation, ", and the rules number two zeros" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceTurned` | 820 of 1,000, each by its own violation, ", and in SQLite columns" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceTurned` | 822 of 1,000, each by its own violation, ", and in SQLite columns" | none, a bug of the order of the rows of a select | 0 |
 | `randomSettled` | 538 of 1,000, each by its own violation, "runs give one order in place of a random one" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `randomRepeats` | 395 of 1,000, each by its own violation, "in a random order, and SQLite" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 

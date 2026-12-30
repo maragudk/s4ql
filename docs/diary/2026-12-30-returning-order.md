@@ -139,3 +139,49 @@ The same select has two tests, one for all rows and one for the rows that meet, 
 ### Future work
 
 None from this step.
+
+## Step 4: What CI and premerge found
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Pull request #462 on your head d9f9b94a, still running: CI run 52769701191 has failed test-engine (3) and test-engine (6) so far, and the premerge run (gh run list --workflow premerge.yml --limit 1) has failed bugs-engine (40), (52), and (91) with 73 jobs still to finish. Start on these now: read the failing tests with gh, filtered, reproduce each seed locally (one test process, GOMAXPROCS=3), find the cause, and fix it with the cause shown; a floor, an excuse, or a list of symptoms changes only with the replayed seed that shows why. Do not push yet: I send the rest of the failures when both runs have finished, and you push once."
+**Interpretation:** Fix the planted bugs that no longer show their own symptom, and leave the symptoms alone where the check is what changed.
+**Inferred intent:** A list of symptoms that grows without a reason stops saying anything.
+
+### What I did
+
+Five planted bugs failed. `sequenceTurned`, `turnMixed`, and `ascendLast` turn the rows of a `select`. The check of a statement in a transaction asked first whether the rows of `returning` are in another order, and asked it of every query, so a turned `select` got the message of a write. It asks only a statement with `returning` now, and the three have their own symptom back.
+
+`selectedUnordered` drops the `order by` of an insert's `select`, which with `returning` is a refusal since this change. Seed 4611686018427388079 shows it, and the refusal is a symptom now.
+
+`selectedReadsOwn` left another table than SQLite in seed 4611686018427404879, in one seed of a thousand. The statement was `insert into posts select k, row_number() over (order by k), 6 / h, s from (...) as x order by g desc, k desc on conflict (k) do update set g = ? where g is not null`. The first write moves its row behind the other in the order, so the bug gives that row again and never the second. Every count is right, and only the final comparison of the tables sees it. That comparison is a symptom now.
+
+### Why
+
+The first three were a fault of the check, and the last two follow from the bug itself.
+
+### What worked
+
+Running the bugs with 1,000 seeds on the machine gave the same violations as CI.
+
+### What didn't work
+
+Only the bugs of the profiles whose generators had changed ran before the first push. The check that all of them share had changed too, so the bugs of `order` should have run as well.
+
+### What I learned
+
+The check of an insert compares counts, not rows, where the caller knows the outcome.
+
+### What was tricky
+
+The trace of a replay names no statement, so the text of statement 57 took a build that prints it.
+
+### What warrants review
+
+The two symptoms, in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+None from this step.
