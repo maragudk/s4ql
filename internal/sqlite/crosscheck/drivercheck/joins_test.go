@@ -875,6 +875,15 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		case meets != "" && sure:
 			rules = append(rules, meets)
 		}
+		if insert.Returning.Present() {
+			open, err := stmttest.OpenRefusal(insert.Select, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }, args)
+			switch {
+			case err == nil && open != "":
+				rules = append(rules, "s4ql: not supported: "+open)
+			case r.opens() && (err != nil || stmttest.ReadsNested(insert.Select)):
+				rules = append(rules, r.err)
+			}
+		}
 	}
 	if len(rules) > 0 && !r.notSupported() {
 		return fmt.Sprintf("the rules refuse it with one of %q", rules)

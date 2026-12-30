@@ -74,12 +74,6 @@ const (
 	// attrRenamedTo is the new name that a rename of a table or of a column gives, as its value. The later
 	// statements on a renamed table have it as their [attrTable].
 	attrRenamedTo = "statement.renamed_to"
-	// attrDirection is the direction that the engine drew for the rows of an update, a delete, or an insert of several rows
-	// with RETURNING through [Conn.Query], forward or backward, as [Engine.draw] draws it, so that a run whose rows depend
-	// on it can be told from its event. Through [Conn.Exec], which gives no rows, the draw is made and the statement has
-	// none. A statement without RETURNING, one whose path the tests force, and one without the attribute [attrAccess],
-	// such as an insert of one row, have none.
-	attrDirection = "statement.direction"
 	// attrOrder reports whether the key delivered the requested order
 	// of rows or groups, or the storage sorted the whole access first.
 	// A delivered order of groups can still sort within each group.
@@ -237,7 +231,7 @@ const (
 	attrInsertRows = "statement.insert.rows"
 	// attrInsertSelect is the name of the first table that the select of an insert names, or empty for a select without
 	// FROM. Only an insert of the rows of a select has it. It then has the attributes of a select too, which say how
-	// that read its rows, but for [attrDirection], which is that of its RETURNING as for any insert.
+	// that read its rows.
 	attrInsertSelect = "statement.insert.select"
 	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. Of an
 	// insert that succeeded, the rest of [attrRows] are rows that it inserted, and the rest of
@@ -416,9 +410,6 @@ type report struct {
 	lookups *int
 	reader  reader
 	before  int64
-	// direction is the direction that the engine drew for the rows of RETURNING, forward or backward, or empty for a
-	// statement that drew none.
-	direction string
 	// order is how the rows or groups came in order, as [attrOrder] says.
 	order string
 	// subqueries is the number of subqueries, scalar or of EXISTS, of the statement, and read what each read, once
@@ -866,17 +857,6 @@ func (r *report) doesNothing(s sink) bool {
 	return ok
 }
 
-// drew records the order of the rows of a RETURNING, if the engine drew it.
-func (r *report) drew(order returnedOrder) {
-	switch {
-	case !order.drawn:
-	case order.backward:
-		r.direction = "backward"
-	default:
-		r.direction = "forward"
-	}
-}
-
 // wrote records what the sink s counted beside its rows, if it is that of an insert, an update, or a delete, and how the select of
 // an insert read its rows, if it has one that began.
 func (r *report) wrote(s sink) {
@@ -1096,9 +1076,6 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.kind == "create_index" {
 		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))
-	}
-	if (r.access != "" && !r.selects || r.given > 1) && r.direction != "" {
-		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
 		attrs = append(attrs, slog.String(attrOrder, r.order))

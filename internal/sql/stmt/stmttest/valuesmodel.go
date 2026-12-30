@@ -448,11 +448,9 @@ func (p *ValuesPlan) checkText(src string, args []any) error {
 type ValuesAnswer struct {
 	// Err is its error as run gives one of SQLite, or its message for one of s4ql, or "".
 	Err string
-	// Rows are those of its RETURNING, where Read reports that they are known, and Backward whether they
-	// come in the reverse of the order of the text, or nil.
-	Rows     []string
-	Read     bool
-	Backward *bool
+	// Rows are those of its RETURNING, where Read reports that they are known.
+	Rows []string
+	Read bool
 	// Changes is its count of changes, or nil.
 	Changes *int64
 	// Event has the attributes of its event, or is nil.
@@ -510,13 +508,8 @@ func (p *ValuesPlan) Judge(got ValuesAnswer) string {
 		return fmt.Sprintf("the event of the insert has %q updated rows, and by the rules %v", updated, p.Walk.Updated)
 	}
 	if got.Read && !p.bare {
-		want := p.Walk.Rows
-		if got.Backward != nil && *got.Backward {
-			want = slices.Clone(want)
-			slices.Reverse(want)
-		}
-		if !slices.Equal(got.Rows, want) {
-			return fmt.Sprintf("the insert gives the rows %v, and by the rules %v", got.Rows, want)
+		if !slices.Equal(got.Rows, p.Walk.Rows) {
+			return fmt.Sprintf("the insert gives the rows %v, and by the rules %v", got.Rows, p.Walk.Rows)
 		}
 	}
 	return ""

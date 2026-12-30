@@ -382,14 +382,6 @@ func TestPair_groups(t *testing.T) {
 				is.Equal(t, "", p.step(c), src)
 				s, err := stmt.Check(src)
 				is.NotError(t, err)
-				if q := s.(*stmt.Select); len(p.last.rows) > 1 && stmttest.OmitsGroup(q) {
-					// Judge the reported direction without forcing the scan.
-					p.i.e.SetPath(engine.Path{})
-					wrong := p.last
-					wrong.direction = map[bool]string{true: "forward", false: "backward"}[back]
-					is.True(t, p.listedOutcome(c, s, nil, wrong, nil, false) != "", src)
-					p.i.e.SetPath(engine.Path{Backward: back, Forward: !back})
-				}
 				wrong := p.last
 				if wrong.err == "" {
 					wrong.rows = []string{"wrong"}

@@ -181,7 +181,7 @@ func TestConn_schema(t *testing.T) {
 
 	for _, write := range []bool{true, false} {
 		t.Run(fmt.Sprintf("should end a loop over the schema at its next row with ErrTxDone when the transaction rolls back, for write=%v", write), func(t *testing.T) {
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			for _, src := range []string{"create table t (a int primary key) strict, without rowid", "create table u (a int primary key) strict, without rowid"} {
 				is.Equal(t, "", i.exec(src).err)
 			}
@@ -426,7 +426,7 @@ func TestEngine_schemaColumns(t *testing.T) {
 }
 
 // sameSchema gives what differs from SQLite in sqlite_master of either instance of the pair after the
-// statement src, or "". Its query reads forward, so it draws no direction, and moves none of the sequence.
+// statement src, or "".
 func (p *pair) sameSchema(src string) string {
 	p.t.Helper()
 	want := p.o.run(p.t, allObjects)

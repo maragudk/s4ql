@@ -52,13 +52,10 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		{name: "should insert the rows of the select, and count them", src: "insert into b select k + 10, g, h from a",
 			right: []stmttest.ValuesAnswer{{Changes: new(int64(4))}},
 			wrong: []stmttest.ValuesAnswer{{Changes: new(int64(3))}, {Err: "sqlite: UNIQUE constraint failed: b.k (code 1555)"}, {Err: "s4ql: not supported: anything"}}},
-		{name: "should give the rows of RETURNING in the order of the select or its reverse", src: "insert into b (h, k) select k, k + 10 from a order by k desc limit 2 returning k",
-			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"14", "13"}}, {Read: true, Rows: []string{"13", "14"}, Backward: new(true)}},
+		{name: "should give the rows of RETURNING in the order of the select", src: "insert into b (h, k) select k, k + 10 from a order by k desc limit 2 returning k",
+			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"14", "13"}}},
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"13", "14"}}, {Read: true, Rows: []string{"14"}}, {Read: true}}},
-		{name: "should take the order of the key for a select that has none", src: "insert into b select k + 10, g, h from a returning k",
-			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"11", "12", "13", "14"}}, {Read: true, Rows: []string{"14", "13", "12", "11"}, Backward: new(true)}},
-			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"14", "13", "12", "11"}}}},
-		{name: "should read the table as it was before the statement", src: "insert into b select k + 4, g, h from b returning k",
+		{name: "should read the table as it was before the statement", src: "insert into b select k + 4, g, h from b order by k returning k",
 			right: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"5", "6", "7", "8"}, Changes: new(int64(4))}},
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"5", "6", "7", "8", "9"}, Changes: new(int64(5))}}},
 		{name: "should give the error of the select before that of a row, and no row that failed", src: "insert into b select 1, 1, 6 / h from a order by k",
@@ -83,7 +80,7 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		{name: "should count the rows that the select gave before its error", src: "insert into b select k + 10, g, 6 / (k - 3) from a order by k",
 			right: []stmttest.ValuesAnswer{{Err: "s4ql: division by zero in / (at offset 32)", Event: map[string]string{"statement.insert.rows": "2"}}},
 			wrong: []stmttest.ValuesAnswer{{Err: "s4ql: division by zero in / (at offset 32)", Event: map[string]string{"statement.insert.rows": "0"}}}},
-		{name: "should do nothing for a select without rows", src: "insert into b select * from a where 1 = 0 returning k",
+		{name: "should do nothing for a select without rows", src: "insert into b select * from a where 1 = 0 order by k returning k",
 			right: []stmttest.ValuesAnswer{{Read: true, Changes: new(int64(0)), Event: map[string]string{"statement.insert.rows": "0"}}},
 			wrong: []stmttest.ValuesAnswer{{Read: true, Rows: []string{"1"}}, {Changes: new(int64(1))}, {Err: "sqlite: UNIQUE constraint failed: b.k (code 1555)"}, {Event: map[string]string{"statement.insert.rows": "1"}}}},
 	} {
@@ -121,11 +118,25 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		is.True(t, strings.HasSuffix(plan.Refusals[0], " (at offset 54)") && stmttest.Meets(plan.Refusals[0]), plan.Refusals[0])
 	})
 
-	t.Run("should put the rows of a UNION in ascending order", func(t *testing.T) {
-		plan, err := planSelected(t, "insert into b select 9, k, h from a where k > 2 union select 9, 2, 5 on conflict (k) do nothing")
-		is.NotError(t, err)
-		is.Equal(t, 1, len(plan.Outcomes))
-		is.Equal(t, "9,2,5", plan.Outcomes[0].Rows[0])
+	t.Run("should ask for the refusal of a RETURNING whose rows the select leaves open, at the offset of its order", func(t *testing.T) {
+		for src, want := range map[string]string{
+			"insert into b select k + 10, g, h from a returning k":                                         "SELECT of more than one row without ORDER BY (at offset 14)",
+			"insert into b select k + 10, g, h from a order by g returning k":                              "SELECT with an ORDER BY that can tie (at offset 50)",
+			"insert into b select 1, 2, 3 union all select 9, 2, 3 returning k":                            "SELECT of more than one row without ORDER BY (at offset 14)",
+			"insert into b select k, g, h from a where true on conflict do nothing":                        "",
+			"insert into b select k + 10, g, h from a where k = 3 returning k":                             "",
+			"insert into b select max(k) + 10, 1, 2 from a returning k":                                    "",
+			"insert into b select k + 10, g, h from a order by g, k returning k":                           "",
+			"insert into b select k, 1, 2 from a union select k, 1, 2 from b order by 1, 2, 3 returning k": "",
+		} {
+			plan, err := planSelected(t, src)
+			is.NotError(t, err, src)
+			if want == "" {
+				is.Equal(t, 0, len(plan.Refusals), src)
+				continue
+			}
+			is.EqualSlice(t, []string{"s4ql: not supported: " + want}, plan.Refusals, src)
+		}
 	})
 
 	t.Run("should give the insert of the rows as VALUES, and none for one that fails or writes none", func(t *testing.T) {
@@ -171,10 +182,10 @@ func TestSelectedPlan_Judge(t *testing.T) {
 
 	t.Run("should not hold a part of RETURNING that is computed before the select", func(t *testing.T) {
 		for src, want := range map[string]error{
-			"insert into b (k, h) select k + 10, h from a returning 1 / (1 - 1) as n":                    stmttest.ErrSelectNotHeld,
-			"insert into b (k, h) select k + 10, h from a returning k + (1 + 2) as n":                    stmttest.ErrSelectNotHeld,
-			"insert into b (k, h) select k + 10, h from a returning case when k = 1 then 1 + 2 end as n": stmttest.ErrSelectNotHeld,
-			"insert into b (k, h) select k + 10, h from a returning case when k = 1 then h end as n":     nil,
+			"insert into b (k, h) select k + 10, h from a order by k returning 1 / (1 - 1) as n":                    stmttest.ErrSelectNotHeld,
+			"insert into b (k, h) select k + 10, h from a order by k returning k + (1 + 2) as n":                    stmttest.ErrSelectNotHeld,
+			"insert into b (k, h) select k + 10, h from a order by k returning case when k = 1 then 1 + 2 end as n": stmttest.ErrSelectNotHeld,
+			"insert into b (k, h) select k + 10, h from a order by k returning case when k = 1 then h end as n":     nil,
 		} {
 			_, err := planSelected(t, src)
 			is.Error(t, want, err, src)

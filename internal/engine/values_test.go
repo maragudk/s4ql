@@ -48,7 +48,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 			{"insert into t (k, n) values (15, 1), (15 + 1, 2), (17, 3), (9 + 9, 4) returning k", nil, "15 16 17 18; 4"},
 		}
 		for _, memory := range []bool{false, true} {
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			if memory {
 				i = newMemoryInstance(t)
 				i.e.SetPath(engine.Path{Forward: true})
@@ -63,7 +63,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 				// The log has the values, so a replay computes nothing, at another time too.
 				i.clock.set(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
 				drawn, _ := i.random.drawn()
-				i.restart(empty, forward())
+				i.restart(empty, engine.Options{})
 				is.Equal(t, want, i.state(), "after a replay")
 				after, _ := i.random.drawn()
 				is.Equal(t, drawn, after)
@@ -85,7 +85,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 	})
 
 	t.Run("should read the clock once for the rows, their defaults, and DO UPDATE", func(t *testing.T) {
-		i := newInstance(t, forward())
+		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec("create table c (k int primary key, a text, b text default (strftime('%f')), c real default (julianday()), d real) strict, without rowid").err)
 		i.clock.tick(time.Second)
 		reads := i.clock.count()
@@ -98,7 +98,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 	})
 
 	t.Run("should draw a value for each row and each place", func(t *testing.T) {
-		i := newInstance(t, forward())
+		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec("create table b (k int primary key, a blob, b blob, c blob default (randomblob(8))) strict, without rowid").err)
 		i.random.count()
 		is.Equal(t, "", i.exec("insert into b (k, a, b) values (1, randomblob(8), randomblob(8)), (2, randomblob(8), randomblob(8)), (3, randomblob(8), randomblob(8))").err)
@@ -113,7 +113,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 	})
 
 	t.Run("should read the clock once for the rows, their defaults, and RETURNING, and draw for each place of both", func(t *testing.T) {
-		i := newInstance(t, forward())
+		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec("create table c (k int primary key, a text, b text default (strftime('%f')), r blob, d blob default (randomblob(8))) strict, without rowid").err)
 		i.clock.tick(time.Second)
 		i.random.count()
@@ -177,7 +177,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 	})
 
 	t.Run("should give excluded the computed value", func(t *testing.T) {
-		checkRowsSteps(t, newInstance(t, forward()), newOracle(t), computedSetUp, []rowsStep{
+		checkRowsSteps(t, newInstance(t, engine.Options{}), newOracle(t), computedSetUp, []rowsStep{
 			{"insert into t (k, n, s) values (0 + 1, 2 * 3, lower('X') || 'y') on conflict (k) do update set n = n + excluded.n, s = excluded.s || s returning n, s", nil, `16,"xya"; 1`},
 			{"insert into t (k, n) values (4, 1), (2 + 2, 2), (5 - 1, 3) on conflict (k) do update set n = n * 10 + excluded.n where excluded.n > 1 returning k, n", nil, "4,1 4,12 4,123; 3"},
 			{"insert into t (k, n) values (4 * 1, 9), (5, 9) on conflict (k) do nothing returning k", nil, "5; 1"},
@@ -185,7 +185,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 	})
 
 	t.Run("should give SQLite's errors of the names, the numbers of values, and the constraints, in SQLite's order", func(t *testing.T) {
-		checkRowsSteps(t, newInstance(t, forward()), newOracle(t), computedSetUp, []rowsStep{
+		checkRowsSteps(t, newInstance(t, engine.Options{}), newOracle(t), computedSetUp, []rowsStep{
 			{"insert into t (k, n) values (3, n)", nil, "1/1: no such column: n; 2"},
 			{"insert into t (k, n) values (3, t.n)", nil, "1/1: no such column: t.n; 2"},
 			{"insert into t (k, n) values (3, excluded.n + 1) on conflict (k) do nothing", nil, "1/1: no such column: excluded.n; 2"},
@@ -318,7 +318,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 					for _, argument := range arguments {
 						n := strings.Count(e, "?")
 						args := slices.Repeat([]any{argument}, n)
-						set, insert := newInstance(t, forward()), newInstance(t, forward())
+						set, insert := newInstance(t, engine.Options{}), newInstance(t, engine.Options{})
 						for _, i := range []*instance{set, insert} {
 							is.Equal(t, "", i.exec("create table t (k int primary key, n int, r real, s text, b blob) strict, without rowid").err)
 						}
@@ -352,7 +352,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 
 	t.Run("should insert in a transaction as SQLite does, with the time of each statement, and commit and roll back", func(t *testing.T) {
 		for _, commit := range []bool{true, false} {
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			p := newPair(t, i, nil)
 			step := func(src string, args ...any) {
 				t.Helper()
@@ -370,7 +370,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 			step("select * from t order by k")
 			p.endTx(commit)
 			is.Equal(t, p.o.state(t), i.state())
-			i.restart(true, forward())
+			i.restart(true, engine.Options{})
 			is.Equal(t, p.o.state(t), i.state())
 		}
 	})
@@ -378,7 +378,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 	t.Run("should measure the record of a row before it holds its values, with RETURNING", func(t *testing.T) {
 		i := &instance{t: t, host: sim.NewFree(sim.Buggify{}), dir: t.TempDir(), limit: 1000, spoolLimit: 1100}
 		i.store = simstore.New(i.host, simstore.Options{})
-		i.open(true, forward())
+		i.open(true, engine.Options{})
 		t.Cleanup(func() {
 			i.close()
 			is.NotError(t, i.c.Close(context.WithoutCancel(t.Context())))
@@ -388,7 +388,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 	})
 
 	t.Run("should close what it holds where the random bytes of a later row panic", func(t *testing.T) {
-		i := newInstance(t, forward())
+		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec(computedSetUp[0]).err)
 		var held *core.ReadSpool
 		i.e.SetReturningMemory(0)
@@ -465,7 +465,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 		}
 		i := &instance{t: t, host: sim.NewFree(sim.Buggify{}), dir: t.TempDir(), spoolLimit: 100_000}
 		i.store = simstore.New(i.host, simstore.Options{})
-		i.open(true, forward())
+		i.open(true, engine.Options{})
 		t.Cleanup(func() {
 			i.close()
 			is.NotError(t, i.c.Close(context.WithoutCancel(t.Context())))
@@ -505,7 +505,7 @@ func TestEngine_valuesExpressions(t *testing.T) {
 
 	t.Run("should log the row whose expression failed", func(t *testing.T) {
 		h := &events{}
-		options := forward()
+		options := engine.Options{}
 		options.Logger = slog.New(h)
 		i := newInstance(t, options)
 		for _, s := range computedSetUp {
@@ -709,9 +709,6 @@ func checkValuesChoice(d *duo, src string, args []any, query bool) (kind, failur
 	if !query {
 		want.columns, want.rows = "", nil
 	}
-	if got.backward != nil && *got.backward {
-		slices.Reverse(got.rows)
-	}
 	if changes, _ := d.o.changes(d.t); got.String() != want.String() || changes != d.i.changes {
 		return fail("the engine gives %v and %v changes, and SQLite %v and %v", got, d.i.changes, want, changes)
 	}
@@ -724,7 +721,7 @@ func checkValuesChoice(d *duo, src string, args []any, query bool) (kind, failur
 // TestEngine_valuesChoices checks CASE and the functions that give one of their arguments in VALUES.
 func TestEngine_valuesChoices(t *testing.T) {
 	t.Run("should store what each form gives as SQLite does, with one row and several, and replay", func(t *testing.T) {
-		i, o := newInstance(t, forward()), newOracle(t)
+		i, o := newInstance(t, engine.Options{}), newOracle(t)
 		checkRowsSteps(t, i, o, computedSetUp, []rowsStep{
 			{"insert into t (k, n, s) values (?, coalesce(?, 0), case when ? > 0 then 'a' else 'b' end) returning k, n, s", []any{int64(3), nil, int64(1)}, `3,0,"a"; 1`},
 			{"insert into t (k, n, r, s) values (4, nullif(5, ?), ifnull(null, 0.5), iif(? = 'x', 'y', 'z')), (coalesce(null, 5), case ? when 1 then 10 when 2 then 20 end, null, if(1 = 2, 'n')) returning k, n, r, s",
@@ -736,7 +733,7 @@ func TestEngine_valuesChoices(t *testing.T) {
 			{"insert into t (k, n) values (6, coalesce(1, 1 / ?)), (7, iif(1 = 1, 2, 9223372036854775807 + 1)) returning n", []any{int64(0)}, "1 2; 2"},
 		})
 		want := i.state()
-		i.restart(true, forward())
+		i.restart(true, engine.Options{})
 		is.Equal(t, want, i.state())
 	})
 
@@ -894,7 +891,7 @@ func valuesPlan(t testing.TB, o *oracle, src string, s *stmt.Insert, args []any,
 // valuesAnswer is the answer a of the engine to an insert with expressions in VALUES, with its count of
 // changes and its event, or nil for either that is not known. read reports whether its rows are known.
 func valuesAnswer(a answer, read bool, changes *int64, event map[string]string) stmttest.ValuesAnswer {
-	got := stmttest.ValuesAnswer{Err: a.err, Rows: a.rows, Read: read, Backward: a.backward, Changes: changes, Event: event}
+	got := stmttest.ValuesAnswer{Err: a.err, Rows: a.rows, Read: read, Changes: changes, Event: event}
 	if a.message != "" && (a.err == "not supported" || a.err == evaluationError || a.dflt != nil) {
 		got.Err = a.message
 	}
@@ -1033,11 +1030,11 @@ func (p *pair) checkInsertValues(c stmttest.Call, s *stmt.Insert) string {
 		want.columns, want.rows = "", nil
 	}
 	for n, got := range answers {
-		if got.String() != want.String() || got.offset != want.offset {
-			return fail("the engine %v gives %v (at %v), and SQLite %v (at %v)", n, got, got.offset, want, want.offset)
-		}
 		if failure := returnedAs(got, want); failure != "" {
 			return fail("%v", failure)
+		}
+		if got.String() != want.String() || got.offset != want.offset {
+			return fail("the engine %v gives %v (at %v), and SQLite %v (at %v)", n, got, got.offset, want, want.offset)
 		}
 	}
 	p.prev = changes

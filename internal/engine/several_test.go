@@ -392,8 +392,7 @@ func TestConn_ExecAll(t *testing.T) {
 				seed := p.Seed(k)
 				q, err := stmttest.NewSequence(seed)
 				is.NotError(t, err)
-				// Both draw the orders of the rows of RETURNING from the same seed, so that they give them alike.
-				one, all := sameDirections(t, seed), sameDirections(t, seed)
+				one, all := memoryOf(t, seed), memoryOf(t, seed)
 				r := q.Stream("transactions")
 				inTx := false
 				for n := range 120 {
@@ -443,16 +442,16 @@ func TestConn_ExecAll(t *testing.T) {
 	})
 }
 
-// sameDirections is an instance of the engine on a database in memory, whose engine draws the
-// orders of the rows of RETURNING from seed.
-func sameDirections(t *testing.T, seed uint64) *instance {
+// memoryOf is an instance of the engine on a database in memory, whose engine draws the
+// sizes of its buffers from seed.
+func memoryOf(t *testing.T, seed uint64) *instance {
 	t.Helper()
 	i := &instance{t: t, seed: seed}
 	i.openMemory()
 	return i
 }
 
-// closeMemory closes the connection of an instance of [sameDirections], after which nothing holds it.
+// closeMemory closes the connection of an instance of [memoryOf], after which nothing holds it.
 func (i *instance) closeMemory() {
 	i.t.Helper()
 	is.NotError(i.t, i.c.Close(context.WithoutCancel(i.t.Context())))

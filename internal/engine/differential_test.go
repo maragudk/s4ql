@@ -42,7 +42,6 @@ import (
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
-	"maragu.dev/s4ql/internal/sql/token"
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
@@ -55,9 +54,9 @@ var (
 	sequences = flag.Int("sequences", 40, "sequences of statements of each profile of TestDifferential, and twice as many of some: see sequencesOf")
 	length    = flag.Int("length", 48, "statements in each sequence of TestDifferential")
 	scanAll   = flag.Bool("scanall", false, "read every row of its table in each query of TestDifferential and FuzzDifferential_core, and not the rows by the key")
-	// directions replays a failure that depends on the order of the rows of RETURNING: a test that fails
+	// buffers replays a failure that depends on where an instance holds its rows: a test that fails
 	// logs the seed of each of its instances.
-	directions = flag.Uint64("directions", 0, "seed of the orders of the rows of RETURNING of every instance of the tests, or 0 for a seed that each instance draws")
+	buffers = flag.Uint64("buffers", 0, "seed of the sizes of the buffers of every instance of the tests, or 0 for a seed that each instance draws")
 )
 
 // atDefault reports whether each flag of names has its default value, for which the pinned numbers
@@ -95,13 +94,9 @@ type answer struct {
 	// null reports whether a value of the rows is NULL. It is not in the text of the answer, which
 	// holds each NULL.
 	null bool
-	// access of the rows of a query of the engine, as [engine.Rows.Access] gives it with the
-	// direction that the engine drew, or nil. It is not in the text of the answer.
-	access    *engine.Access
-	direction string
-	// backward is the direction of the rows of a statement with RETURNING of the engine, as
-	// [engine.Rows.Backward] gives it, or nil. It is not in the text of the answer.
-	backward *bool
+	// access of the rows of a query of the engine, as [engine.Rows.Access] gives it, or nil. It is not in
+	// the text of the answer.
+	access *engine.Access
 	// eval is the engine's evaluation error of arithmetic, or nil. It is not in the text of the answer.
 	eval *expr.Error
 	// dflt is the engine's evaluation error of the default of a column that an insert leaves out, or
@@ -110,7 +105,7 @@ type answer struct {
 	// result is the engine's result of the statement, or the zero value. It is not in the text of the
 	// answer.
 	result engine.Result
-	// open is whether the statement leaves the order of its rows open, as [leavesOpen] says.
+	// open is whether the statement leaves the order of its rows open, as [stmttest.OrderedAtRandom] says.
 	open bool
 	// before holds the rows that a query of the engine gave before it failed, each as its values, and
 	// is nil for every other answer. It is not in the text of the answer.
@@ -130,21 +125,6 @@ func (a answer) String() string {
 		rows = slices.Sorted(slices.Values(rows))
 	}
 	return fmt.Sprintf("columns %q, rows %q", a.columns, slices.Concat([]string{}, rows))
-}
-
-// leavesOpen reports whether the statement of src leaves the order of the rows that it gives open: one that writes, with
-// RETURNING, and a select with ORDER BY random().
-func leavesOpen(src string) bool {
-	for _, t := range token.Tokens(src) {
-		switch t.Kind {
-		case token.Space, token.Comment, token.Semi:
-			continue
-		case token.Insert, token.Update, token.Delete, token.Replace:
-			return true
-		}
-		break
-	}
-	return stmttest.OrderedAtRandom(src)
 }
 
 // standing is the time at which the clock of every instance and of every oracle of the tests stands
@@ -551,7 +531,7 @@ func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 			return sqliteAnswer(t, err)
 		}
 	}
-	a.columns, a.open = strings.Join(columns, ", "), leavesOpen(src)
+	a.columns, a.open = strings.Join(columns, ", "), stmttest.OrderedAtRandom(src)
 	for {
 		ok, err := s.Step()
 		if err != nil {
@@ -980,27 +960,23 @@ type instance struct {
 	overlay func(src string, got answer) answer
 }
 
-// seeded gives the instance the seed of the flag -directions, or one that it draws, and logs it if
-// the test fails, so that the directions of the failure can be had again.
+// seeded gives the instance the seed of the flag -buffers, or one that it draws, and logs it if
+// the test fails, so that the buffers of the failure can be had again.
 func (i *instance) seeded() {
-	i.seed = *directions
+	i.seed = *buffers
 	if i.seed == 0 {
 		i.seed = sim.NewFree(sim.Buggify{}).Uint64()
 	}
 	i.t.Cleanup(func() {
 		if i.t.Failed() {
-			i.t.Logf("an instance of the engine drew the orders of the rows of RETURNING from the seed %v: run the test again with -directions=%v", i.seed, i.seed)
+			i.t.Logf("an instance of the engine drew the sizes of its buffers from the seed %v: run the test again with -buffers=%v", i.seed, i.seed)
 		}
 	})
 }
 
-// directed is options with the seed of the next engine of the instance, unless they have one, and
-// with the logger of [instance.events], unless they have one, and with the start of each statement
-// given to the clock of the instance.
-func (i *instance) directed(options engine.Options) engine.Options {
-	if !options.Seeded() {
-		options.Seed(i.seed + i.opens)
-	}
+// opening is options of the next engine of the instance, with the logger of [instance.events], unless
+// they have one, and with the start of each statement given to the clock of the instance.
+func (i *instance) opening(options engine.Options) engine.Options {
 	if i.clock == nil {
 		i.clock = &clock{at: standing}
 	}
@@ -1027,7 +1003,7 @@ func newMemoryInstance(t testing.TB) *instance {
 // All table reads and writes still use the in-memory database.
 func (i *instance) openMemory() {
 	spoolDB := sync.OnceValue(func() *core.DB { return newInstance(i.t, engine.Options{}).d })
-	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.directed(engine.Options{}), spoolDB)
+	i.e, i.memory = engine.NewMemory(i.clocked(sim.NewFree(sim.Buggify{})), i.opening(engine.Options{}), spoolDB)
 	i.e.SetSortBuffer(engine.SortBufferOf(i.seed + i.opens))
 	i.c = i.e.Conn()
 }
@@ -1063,14 +1039,14 @@ func newInstanceLimited(t testing.TB, options engine.Options, coreLog *slog.Logg
 	return newInstanceSeeded(t, options, coreLog, limit, 0)
 }
 
-// newInstanceSeeded is [newInstanceLimited] whose engines draw the orders of the rows of RETURNING from
-// seed, unless it is 0 or the flag -directions gives one, as [instance.seeded] says.
+// newInstanceSeeded is [newInstanceLimited] whose engines draw the sizes of their buffers from
+// seed, unless it is 0 or the flag -buffers gives one, as [instance.seeded] says.
 func newInstanceSeeded(t testing.TB, options engine.Options, coreLog *slog.Logger, limit int, seed uint64) *instance {
 	t.Helper()
 	h := sim.NewFree(sim.Buggify{})
 	i := &instance{t: t, host: h, store: simstore.New(h, simstore.Options{}), dir: t.TempDir(), coreLog: coreLog, limit: limit}
 	i.seeded()
-	if seed != 0 && *directions == 0 {
+	if seed != 0 && *buffers == 0 {
 		i.seed = seed
 	}
 	i.open(true, options)
@@ -1078,10 +1054,10 @@ func newInstanceSeeded(t testing.TB, options engine.Options, coreLog *slog.Logge
 	return i
 }
 
-// newInstanceDirected is [newInstanceLimited] whose engines draw the orders of the rows of RETURNING from
-// a seed that the seed of a sequence gives, unless the flag -directions gives one, so that what a
-// generated test counts of those orders is a function of the seeds of its sequences, as every other count is.
-func newInstanceDirected(t testing.TB, options engine.Options, limit int, seed uint64) *instance {
+// newInstanceBuffered is [newInstanceLimited] whose engines draw the sizes of their buffers from
+// a seed that the seed of a sequence gives, unless the flag -buffers gives one, so that what a
+// generated test counts is a function of the seeds of its sequences, as every other count is.
+func newInstanceBuffered(t testing.TB, options engine.Options, limit int, seed uint64) *instance {
 	t.Helper()
 	return newInstanceSeeded(t, options, nil, limit, seed*0x9e3779b97f4a7c15+0x5ca1ab1e)
 }
@@ -1101,7 +1077,7 @@ func (i *instance) open(empty bool, options engine.Options) {
 	if i.c != nil {
 		is.NotError(i.t, i.c.Close(ctx))
 	}
-	i.d, i.e = d, engine.New(d, i.clocked(i.host), i.directed(options))
+	i.d, i.e = d, engine.New(d, i.clocked(i.host), i.opening(options))
 	i.e.SetSortBuffer(engine.SortBufferOf(i.seed + i.opens))
 	i.e.SetReturningMemory(engine.ReturningMemoryOf(i.seed + i.opens))
 	i.c = i.e.Conn()
@@ -1225,7 +1201,7 @@ func (i *instance) queryCall(src string, call typedCall) answer {
 		a.result = res
 		return a
 	}
-	a := answer{result: res, open: leavesOpen(src)}
+	a := answer{result: res, open: stmttest.OrderedAtRandom(src)}
 	var columns []string
 	for _, c := range rows.Columns() {
 		columns = append(columns, c.Name+" "+c.DeclType)
@@ -1237,13 +1213,10 @@ func (i *instance) queryCall(src string, call typedCall) answer {
 	if access, ok := rows.Access(); ok {
 		a.access = &access
 	}
-	if backward, ok := rows.Backward(); ok {
-		a.backward = &backward
-	}
 	for row, err := range rows.All() {
 		if err != nil {
 			failed := i.errAnswer(src, call.err(err))
-			failed.result, failed.access, failed.backward, failed.before = res, a.access, a.backward, a.rows
+			failed.result, failed.access, failed.before = res, a.access, a.rows
 			return failed
 		}
 		values := make([]string, len(row))
@@ -1566,7 +1539,7 @@ func differential(t testing.TB, seed uint64, n int, restarts bool, limit int, y 
 	t.Helper()
 	// The instance closes at the end of the sequence, so that a test of many sequences does not keep
 	// the files of each open until it ends.
-	i := newInstanceDirected(t, generatedOptions(), limit, seed)
+	i := newInstanceBuffered(t, generatedOptions(), limit, seed)
 	defer i.close()
 	differentialOn(t, seed, n, restarts, y, i)
 }
@@ -1897,7 +1870,7 @@ type pair struct {
 	// inserting is set for one of [stmttest.InsertSelect], for the names of what it counts.
 	inserting bool
 	// repaired is whether [pair.checkInsertSelect] gave the other instance the rows of the instance, in statements of its
-	// own, after an insert whose drawn order decided on the rows. The two logs then differ, as they may.
+	// own, after an insert that no model holds. The two logs then differ, as they may.
 	repaired bool
 	// correlated is set for one of [stmttest.CorrelatedSubqueries], whose statements [pair.checkLateral] judges.
 	correlated bool
@@ -1966,7 +1939,7 @@ type pair struct {
 
 // newPair of the instance i and SQLite, with the length limit of i, and a second instance of the
 // engine of the kind of i, on a database in memory or on the core with the length limit of i and with
-// directions that follow from the seed of i.
+// buffers that follow from the seed of i.
 func newPair(t testing.TB, i *instance, y tally) *pair {
 	t.Helper()
 	return newPairWith(t, i, y, engine.Options{})
@@ -2172,7 +2145,7 @@ func (p *pair) of(profile *stmttest.Profile) {
 }
 
 // orderedReached gives count what the answer a to the call c of [stmttest.Ordered] reached: its form with the outcome,
-// how many rows it has, also before an error, and the direction in which the engine gives those of RETURNING. A
+// how many rows it has, also before an error. A
 // refusal must be one that the call was drawn for. It gives what is wrong, or "".
 func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
 	s, _ := stmt.Check(c.Src)
@@ -2218,9 +2191,6 @@ func orderedReached(c stmttest.Call, a answer, count func(kind string)) string {
 	count("ordered: " + form + ": " + rows(len(a.rows)))
 	if _, ok := s.(*stmt.Select); ok && slices.ContainsFunc(a.rows, func(row string) bool { return strings.Contains(row, "real ") }) {
 		count("ordered: " + form + ": rows with a real")
-	}
-	if a.backward != nil && len(a.rows) > 1 {
-		count("ordered: " + form + ": several rows " + map[bool]string{false: "forward", true: "backward"}[*a.backward])
 	}
 	if c.Follows != "" {
 		count("ordered: follows a refusal: " + c.Follows)
@@ -2791,6 +2761,9 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 		case plannerOrder:
 			p.y.excused(excusedPlannerOrder)
 		default:
+			if failure := returnedAs(got, want); stmttest.ReturningOf(u).Present() && failure != "" {
+				return fmt.Sprintf("%q with the arguments %v: %v", src, args, failure)
+			}
 			return fmt.Sprintf("%q with the arguments %v: the engine gives\n%v\nand SQLite\n%v", src, args, got, want)
 		}
 	}
@@ -2999,51 +2972,35 @@ func termArg(term stmt.Term, args []any) any {
 }
 
 // checkReturned of the rows got of the engine of s, an update or a delete with RETURNING, which
-// SQLite gives as well, by inOrder, the rows of [pair.returnedInOrder]: they must be inOrder, or its
-// reverse where the engine drew backward, as [engine.Rows.Backward] says. Where the reverse differs,
-// it counts by the kind of s which of the two came, so
-// that an engine whose rows of one kind never vary cannot hide behind those of the other. It gives what
-// differs, or "".
+// SQLite gives as well: they must be inOrder, the rows of [pair.returnedInOrder]. It counts by the
+// kind of s those of several rows whose order shows, and gives what differs, or "".
 func (p *pair) checkReturned(s stmt.Statement, got answer, inOrder []string) string {
-	if got.backward == nil || inOrder == nil || len(got.rows) < 2 {
+	if inOrder == nil || len(got.rows) < 2 {
 		return ""
+	}
+	if !slices.Equal(got.rows, inOrder) {
+		return fmt.Sprintf("the engine gives the rows of RETURNING\n%v\nand SQLite, in the order of the key,\n%v", got.rows, inOrder)
 	}
 	kind := "update"
 	if _, ok := s.(*stmt.Delete); ok {
 		kind = "delete"
 	}
-	want, turned := inOrder, slices.Clone(inOrder)
-	slices.Reverse(turned)
-	if *got.backward {
-		want = turned
-	}
-	if !slices.Equal(got.rows, want) {
-		return fmt.Sprintf("the engine gives the rows of RETURNING\n%v\nbackward: %v, and SQLite, in the order of the key,\n%v", got.rows, *got.backward, inOrder)
-	}
-	if !slices.Equal(turned, inOrder) {
-		p.count(kind + " with RETURNING whose rows came in the " + map[bool]string{false: "order", true: "reverse of the order"}[*got.backward] + " of the key")
+	if slices.ContainsFunc(inOrder, func(row string) bool { return row != inOrder[0] }) {
+		p.count(kind + " with RETURNING whose rows came in the order of the key")
 	}
 	return ""
 }
 
-// returnedAs gives what is wrong with the order of the rows got of the engine to a write with RETURNING that
-// SQLite answers with want, or "". SQLite gives the rows of an update and of a delete in the order of the primary
-// key of the rows as they were, and those of an insert in the order of the text. The engine must give them so, or in reverse where it drew backward.
+// returnedAs says that the engine gives the rows of a write with RETURNING, got, in another order than SQLite, or
+// gives "". It leaves rows that are not those of want to the comparison of the two answers. Both give the rows of an update and of a delete in the order of the primary
+// key of the rows as they were, those of VALUES in the order of the text, and those of an insert with a select
+// in the order of its ORDER BY.
 func returnedAs(got, want answer) string {
-	if got.err != "" || want.err != "" || len(want.rows) < 2 {
+	sorted := func(a answer) []string { return slices.Sorted(slices.Values(a.rows)) }
+	if got.err != "" || want.err != "" || slices.Equal(got.rows, want.rows) || !slices.Equal(sorted(got), sorted(want)) {
 		return ""
 	}
-	if got.backward == nil {
-		return "the engine says no direction of its rows"
-	}
-	rows := slices.Clone(want.rows)
-	if *got.backward {
-		slices.Reverse(rows)
-	}
-	if !slices.Equal(got.rows, rows) {
-		return fmt.Sprintf("the engine gives the rows\n%v\nbackward: %v, and SQLite, in the order of its writes,\n%v", got.rows, *got.backward, want.rows)
-	}
-	return ""
+	return fmt.Sprintf("the engine gives the rows\n%v\nand SQLite, in the order of its writes,\n%v", got.rows, want.rows)
 }
 
 // checkAccess of the rows got of the engine of the select s with the arguments args, which SQLite
@@ -6310,7 +6267,7 @@ func TestDifferential(t *testing.T) {
 	}
 	runSequences(t, seqs, runs, func(t *testing.T, s uint64, y tally) string {
 		restarts, limit := variantOf(s)
-		i := newInstanceDirected(t, generatedOptions(), limit, s)
+		i := newInstanceBuffered(t, generatedOptions(), limit, s)
 		defer i.end()
 		return differentialFind(t, s, *length, restarts, y, i, generatedOptions())
 	})

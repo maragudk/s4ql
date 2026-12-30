@@ -911,7 +911,7 @@ internal/engine/operator.go build.ordered condition: f != nil => true #4
 	A filter of no conditions gives every row of its source, in its order, and its errors.
 internal/engine/operator.go build.access condition: err != nil => false #4
 	fit fails only for bounds of values of two types, which checkType refuses before the access is chosen.
-internal/engine/telemetry.go report.attrs condition: r.access != "" => true #3
+internal/engine/telemetry.go report.attrs condition: r.access != "" => true #2
 	report.reads sets the order only together with the access.
 
 # The planted bugs of slice 13 in the engine, internal/engine.
@@ -1121,7 +1121,7 @@ internal/engine/subquery.go build.value condition: in.filter != nil => true #2
 	A filter of no conditions gives every row of its source, in its order, and its errors.
 internal/engine/subquery.go inner.lengths condition: err != nil => true #3
 	The check of the length of the argument of LIMIT is the last statement, so returning its error at once returns nil as the end does.
-internal/engine/telemetry.go report.attrs condition: r.access != "" => true #5
+internal/engine/telemetry.go report.attrs condition: r.access != "" => true #4
 	report.reads sets the reads of the subqueries only together with the access.
 internal/engine/telemetry.go report.attrs swap arguments: append(attrs, r.subqueryAttrs()...) => append(r.subqueryAttrs(), attrs...)
 	The attributes of an event are named, and their order means nothing.

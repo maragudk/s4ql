@@ -401,7 +401,7 @@ func TestEngine_upsert(t *testing.T) {
 			{"insert into t (n, k) values (5, 3) on conflict (k) do update set n = excluded.n returning *", nil},
 		}
 		for _, memory := range []bool{false, true} {
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			if memory {
 				i = newMemoryInstance(t)
 			}
@@ -430,7 +430,7 @@ func TestEngine_upsert(t *testing.T) {
 			}, got)
 			if !memory {
 				want := i.state()
-				i.restart(true, forward())
+				i.restart(true, engine.Options{})
 				is.Equal(t, want, i.state(), "after a replay into an empty cache")
 			}
 		}
@@ -538,7 +538,7 @@ func TestEngine_upsert(t *testing.T) {
 			upsertStep{"insert into t values (1, 2) on conflict (z) do nothing", nil},
 			upsertStep{"insert into t (k, n) values (1) on conflict (z) do nothing", nil},
 		)
-		got := runUpserts(t, newInstance(t, forward()), newOracle(t), upsertSetUp, steps)
+		got := runUpserts(t, newInstance(t, engine.Options{}), newOracle(t), upsertSetUp, steps)
 		var want []string
 		for range 2 {
 			want = append(want,
@@ -622,7 +622,7 @@ func TestEngine_upsert(t *testing.T) {
 			{"insert into t (k, n) values (1, 1) on conflict (k) do update set v = 1 returning zz", nil},
 			{"rollback", nil},
 		}
-		got := runUpserts(t, newInstance(t, forward()), newOracle(t), upsertSetUp, steps)
+		got := runUpserts(t, newInstance(t, engine.Options{}), newOracle(t), upsertSetUp, steps)
 		is.EqualSlice(t, []string{
 			"19/1299: NOT NULL constraint failed: t.n; 0",
 			"19/1299: NOT NULL constraint failed: t.n; 0",
@@ -652,7 +652,7 @@ func TestEngine_upsert(t *testing.T) {
 			{"insert into u values (1, 2, 2) on conflict (k) do update set b = ?, a = ?", []any{nil, nil}},
 			{"insert into u values (1, 2, 2) on conflict (k) do update set b = null, a = 3", nil},
 		}
-		got = runUpserts(t, newInstance(t, forward()), newOracle(t),
+		got = runUpserts(t, newInstance(t, engine.Options{}), newOracle(t),
 			[]string{"create table u (k int primary key, a int not null, b int not null) strict, without rowid", "insert into u values (1, 1, 1)"}, steps)
 		is.EqualSlice(t, []string{
 			"19/1299: NOT NULL constraint failed: u.a; 0",
@@ -675,7 +675,7 @@ func TestEngine_upsert(t *testing.T) {
 			{"insert into u values (1, 'a', 'b') on conflict (k) do update set a = 'c' where b = ?", []any{long}},
 			{"insert into u values (1, ?, 'b') on conflict (k) do update set a = 'c' returning *", []any{half}},
 		}
-		got := runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit),
+		got := runUpserts(t, newInstanceLimited(t, engine.Options{}, nil, limit), newOracleLimited(t, limit),
 			[]string{"create table u (k int primary key, a text, b text) strict, without rowid", "insert into u values (1, 'x', 'y')"}, steps)
 		is.EqualSlice(t, []string{
 			"18/18: string or blob too big; 0",
@@ -702,7 +702,7 @@ func TestEngine_upsert(t *testing.T) {
 			{"insert into w values (1, 2, 0.5) on conflict (k) do update set v = 1 where v = excluded.v + ?", []any{blob}},
 			{"insert into w values (1, 2, 0.5) on conflict (k) do update set v = v + ? returning *", []any{int64(1)}},
 		}
-		got = runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit),
+		got = runUpserts(t, newInstanceLimited(t, engine.Options{}, nil, limit), newOracleLimited(t, limit),
 			[]string{"create table w (k int primary key, v int, r real) strict, without rowid", "insert into w values (1, 1, 1.5)"}, steps)
 		is.EqualSlice(t, []string{
 			"18/18: string or blob too big; 1",
@@ -717,7 +717,7 @@ func TestEngine_upsert(t *testing.T) {
 	})
 
 	t.Run("should refuse by the rule of exact types, for excluded.c as for a column of its type, and give the evaluation errors of arithmetic, whether the key exists or not, and change nothing", func(t *testing.T) {
-		i := newInstance(t, forward())
+		i := newInstance(t, engine.Options{})
 		for _, src := range upsertSetUp {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
@@ -872,7 +872,7 @@ func TestEngine_upsert(t *testing.T) {
 			"create table q (id text primary key, a text not null, c text) strict, without rowid",
 			"insert into q values ('m_1', 'a', null)")
 		for _, memory := range []bool{false, true} {
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			if memory {
 				i = newMemoryInstance(t)
 			}
@@ -906,7 +906,7 @@ func TestEngine_upsert(t *testing.T) {
 			}, got)
 			if !memory {
 				want := i.state()
-				i.restart(true, forward())
+				i.restart(true, engine.Options{})
 				is.Equal(t, want, i.state(), "after a replay into an empty cache")
 			}
 		}
@@ -949,7 +949,7 @@ func TestEngine_upsert(t *testing.T) {
 				steps = append(steps, upsertStep{fmt.Sprint("insert into t (k, n) values (", key, ", 1) on conflict (k) do update ", clause), nil})
 			}
 		}
-		got := runUpserts(t, newInstance(t, forward()), newOracle(t), upsertSetUp, steps)
+		got := runUpserts(t, newInstance(t, engine.Options{}), newOracle(t), upsertSetUp, steps)
 		var want []string
 		for range 2 {
 			for _, name := range []string{
@@ -1030,7 +1030,7 @@ func TestEngine_upsert(t *testing.T) {
 			}
 		}
 		setUp := []string{"create table q (id text primary key, a text, b text) strict, without rowid", "create index q_b on q (b)", "insert into q values ('1', 'x', 'y')"}
-		i, o := newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit)
+		i, o := newInstanceLimited(t, engine.Options{}, nil, limit), newOracleLimited(t, limit)
 		for _, src := range setUp {
 			is.Equal(t, "", i.exec(src).err, src)
 			is.Equal(t, "", o.run(t, src).err, src)
@@ -1054,7 +1054,7 @@ func TestEngine_upsert(t *testing.T) {
 		is.Equal(t, o.state(t), i.state())
 
 		// In a read-only transaction, SQLite refuses the write before it computes anything.
-		got = runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
+		got = runUpserts(t, newInstanceLimited(t, engine.Options{}, nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
 			{"begin read only", nil},
 			{"insert into q (id, a) values ('1', 'p') on conflict (id) do update set a = ? || ? || a", []any{x, y}},
 			{"insert into q (id, a) values ('1', 'p') on conflict (id) do update set a = 'q' where a = ? || ?", []any{x, y}},
@@ -1066,7 +1066,7 @@ func TestEngine_upsert(t *testing.T) {
 		is.EqualSlice(t, []string{readOnly, readOnly, readOnly, readOnly}, got)
 
 		// SET before WHERE, text and arithmetic as one sequence, before the insert.
-		i = newInstanceLimited(t, forward(), nil, limit)
+		i = newInstanceLimited(t, engine.Options{}, nil, limit)
 		is.Equal(t, "", i.exec("create table n (id text primary key, a text, m int) strict, without rowid").err)
 		for _, c := range []struct {
 			clause string
@@ -1086,7 +1086,7 @@ func TestEngine_upsert(t *testing.T) {
 		// Stricter than SQLite, as for an update: a literal longer than the limit inside a call fails
 		// when it is bound, also without a conflict, where SQLite computes it with the call on the row
 		// of the conflict and inserts the row.
-		i = newInstanceLimited(t, forward(), nil, limit)
+		i = newInstanceLimited(t, engine.Options{}, nil, limit)
 		is.Equal(t, "", i.exec("create table q (id text primary key, a text) strict, without rowid").err)
 		a := i.exec("insert into q values ('9', 'p') on conflict (id) do update set a = lower('" + long + "')")
 		is.Equal(t, "string or blob too big", a.message)
@@ -1102,7 +1102,7 @@ func TestEngine_upsert(t *testing.T) {
 		// A concatenation without a call inside a text with a column, of SET or of WHERE: SQLite computes
 		// it before the insert too, so the engine gives SQLite's error, its count of changes, and its
 		// table, with a conflict and without one.
-		got := runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
+		got := runUpserts(t, newInstanceLimited(t, engine.Options{}, nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
 			{"insert into n values ('9', 'q', 2) on conflict (id) do update set a = ? || ? || excluded.a", []any{x, y}},
 			{"insert into n values ('1', 'q', 2) on conflict (id) do update set a = ? || ? || excluded.a", []any{x, y}},
 			{"insert into n values ('9', 'q', 2) on conflict (id) do update set a = 'r' where ? || ? || excluded.a = 'x'", []any{x, y}},
@@ -1113,7 +1113,7 @@ func TestEngine_upsert(t *testing.T) {
 		// Arithmetic: SQLite computes 2 / 0 as NULL on the row of the conflict, and does not compute it
 		// without one, where the engine gives the division by zero before the insert, an error where
 		// SQLite gives an answer.
-		i, o := newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit)
+		i, o := newInstanceLimited(t, engine.Options{}, nil, limit), newOracleLimited(t, limit)
 		for _, src := range setUp {
 			is.Equal(t, "", i.exec(src).err, src)
 			is.Equal(t, "", o.run(t, src).err, src)
@@ -1130,7 +1130,7 @@ func TestEngine_upsert(t *testing.T) {
 
 		// One sequence in the order of the text, SET before WHERE: two parts, and a part against an
 		// expression without a column.
-		i = newInstanceLimited(t, forward(), nil, limit)
+		i = newInstanceLimited(t, engine.Options{}, nil, limit)
 		for _, src := range setUp {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
@@ -1158,7 +1158,7 @@ func TestEngine_upsert(t *testing.T) {
 		is.Equal(t, `columns "id TEXT, a TEXT, m INT", rows ["\"1\",\"p\",1"]`, i.queryValues("select id, a, m from n order by id", nil).String())
 
 		// In a read-only transaction, SQLite refuses the write before it computes anything.
-		got = runUpserts(t, newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
+		got = runUpserts(t, newInstanceLimited(t, engine.Options{}, nil, limit), newOracleLimited(t, limit), setUp, []upsertStep{
 			{"begin read only", nil},
 			{"insert into n values ('9', 'q', 2) on conflict (id) do update set a = ? || ? || a", []any{x, y}},
 			{"insert into n values ('9', 'q', 2) on conflict (id) do update set m = (2 / ?) + m", []any{int64(0)}},
@@ -1168,7 +1168,7 @@ func TestEngine_upsert(t *testing.T) {
 		is.EqualSlice(t, []string{readOnly, readOnly}, got)
 
 		// In a write transaction the statement fails, changes nothing, and the transaction goes on.
-		i, o = newInstanceLimited(t, forward(), nil, limit), newOracleLimited(t, limit)
+		i, o = newInstanceLimited(t, engine.Options{}, nil, limit), newOracleLimited(t, limit)
 		for _, src := range setUp {
 			is.Equal(t, "", i.exec(src).err, src)
 			is.Equal(t, "", o.run(t, src).err, src)

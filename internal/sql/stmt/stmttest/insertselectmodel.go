@@ -16,10 +16,9 @@ import (
 // The rule of an insert of the rows of a select, as s4ql's documents give it: every refusal comes before anything is
 // computed; the defaults of the first row and the parts of DO UPDATE without a column are computed; the select then gives every row,
 // from the state before the statement, or its error, before the first of them is written; and the statement does what the insert
-// of those rows as VALUES does, in the order in which the select gives them. With ON CONFLICT that order is SQLite's wherever two
-// rows can meet, or the insert is refused, as [SelectedPlan.meets] says. So the select is judged by the models of
-// selects, and the insert by [ValuesPlan] as
-// one of arguments.
+// of those rows as VALUES does, in the order in which the select gives them. That order is stated where it shows, or the insert is
+// refused: with RETURNING as for a select, which [OpenRefusal] judges, and with ON CONFLICT wherever two rows can meet, as
+// [SelectedPlan.meets] says. So the select is judged by the models of selects, and the insert by [ValuesPlan] as one of arguments.
 
 // ErrSelectNotHeld is the error of [PlanSelected] for an insert whose select no model of selects holds, or whose RETURNING
 // has an expression without a column, such as 1 + 2, which the insert can compute before the select.
@@ -31,9 +30,9 @@ type SelectedPlan struct {
 	Refusals []string
 	// Outcomes are what the insert can do.
 	Outcomes []SelectedOutcome
-	// Unsure is the start of the message of a refusal that s4ql can give too, where the model does not say whether
-	// it does, or "".
-	Unsure string
+	// Unsure are the starts of the messages of refusals that s4ql can give too, where the model does not say whether
+	// it does.
+	Unsure []string
 
 	s       *stmt.Insert
 	columns []TableColumn
@@ -97,21 +96,27 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 			p.Refusals = append(p.Refusals, "s4ql: not supported: WHERE TRUE beside a result column named true")
 		}
 	}
-	sel := s.Select
 	if s.Conflict.Present() {
 		refusal, sure := p.meets(positions, args, table, query)
 		if sure && refusal != "" {
 			p.Refusals = append(p.Refusals, refusal)
-		} else {
-			p.Unsure = refusal
-		}
-		if sel.Compound && (sel.Distinct || mixes(sel)) && !sel.Limited() {
-			if sel, err = ascending(sel, len(positions), args, table, query); err != nil {
-				return nil, err
-			}
+		} else if refusal != "" {
+			p.Unsure = append(p.Unsure, refusal)
 		}
 	}
-	outcomes, refusals, err := selectOutcomes(sel, args, table, forced, rows)
+	if s.Returning.Present() {
+		refusal, err := OpenRefusal(s.Select, table, args)
+		switch {
+		case err != nil:
+			return nil, fmt.Errorf("%w: %w", ErrSelectNotHeld, err)
+		case refusal != "":
+			p.Refusals = append(p.Refusals, "s4ql: not supported: "+refusal)
+		case ReadsNested(s.Select):
+			// The engine knows less of what the bodies in a body keep.
+			p.Unsure = append(p.Unsure, "s4ql: not supported: "+OpenUnordered, "s4ql: not supported: "+OpenTied)
+		}
+	}
+	outcomes, refusals, err := selectOutcomes(s.Select, args, table, forced, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -150,49 +155,32 @@ func PlanSelected(src string, s *stmt.Insert, args []any, table func(n stmt.Name
 	return p, nil
 }
 
-// The refusals of an insert whose rows can meet in an order that SQLite's planner decides.
+// The refusals of an insert whose rows can meet in an order that its text does not state.
 const (
 	meetsUnordered = "s4ql: not supported: ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet"
 	meetsTied      = "s4ql: not supported: ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY"
 )
-
-// ascending is the compound s with the result columns that its ORDER BY does not have after its terms, as SQLite merges
-// one with a UNION.
-func ascending(s *stmt.Select, width int, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (*stmt.Select, error) {
-	m, err := PlanCompound(s, args, table, nil, query)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSelectNotHeld, err)
-	}
-	by, err := m.order(s, make([]string, width))
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSelectNotHeld, err)
-	}
-	full := *s
-	full.OrderBy = nil
-	for _, o := range by {
-		full.OrderBy = append(full.OrderBy, stmt.OrderColumn{Position: o.column + 1, Descending: o.descending})
-	}
-	for i := range width {
-		if !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == i }) {
-			full.OrderBy = append(full.OrderBy, stmt.OrderColumn{Position: i + 1})
-		}
-	}
-	return &full, nil
-}
 
 // randomBytes is a call of randomblob with its length.
 var randomBytes = regexp.MustCompile(`(?i)randomblob\((\d+)\)`)
 
 // meets is the message with which s4ql refuses the insert because of its ON CONFLICT, at the offset of that, and whether the model is
 // sure of it, or "": two rows of the select can have the same values in a unique set of the table, and nothing in the text decides which of them
-// SQLite writes first. The model asks the rule of a LIMIT: rows that do not meet, or are in an order, are those that
-// a LIMIT 1 of the select would take with the columns of the set at the end of its ORDER BY.
+// comes first. An ORDER BY that leaves no two rows tied, by [Tied], decides whichever meet. Else the model asks the rule of a LIMIT: rows
+// that do not meet, or are in an order, are those that a LIMIT 1 of the select would take with the columns of the set at the end of its ORDER BY.
 func (p *SelectedPlan) meets(positions []int, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (string, bool) {
 	refusal := meetsUnordered
 	if p.s.Select.OrderBy != nil {
 		refusal = meetsTied
 	}
 	refusal = fmt.Sprintf("%v (at offset %v)", refusal, p.s.Conflict.Span.Start)
+	if tied, err := Tied(p.s.Select, table, args); err == nil && !tied {
+		if ReadsNested(p.s.Select) {
+			// The engine knows less of what the bodies in a body keep.
+			return refusal, false
+		}
+		return "", true
+	}
 	sets := [][]int{KeyOf(p.columns)}
 	for _, ix := range table(p.s.Table).Indexes {
 		if ix.Unique {
@@ -252,21 +240,6 @@ func (p *SelectedPlan) meets(positions []int, args []any, table func(n stmt.Name
 // either sign.
 func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (decided, held bool) {
 	if s.Compound {
-		if s.OrderBy == nil && !s.Limited() && !s.Distinct && !mixes(s) {
-			held = true
-			arms := []*stmt.Select{s.Body.Select}
-			for _, a := range s.Body.Arms {
-				arms = append(arms, a.Select)
-			}
-			for _, arm := range arms {
-				d, h := decides(arm, set, width, reals, args, table, query)
-				if h && !d {
-					return false, true
-				}
-				held = held && h
-			}
-			return held, held
-		}
 		m, err := PlanCompound(s, args, table, nil, query)
 		if err != nil {
 			return false, false
@@ -277,8 +250,7 @@ func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args 
 		}
 		zero := false
 		for k := range width {
-			merged := (s.Distinct || mixes(s)) && !s.Limited()
-			if !merged && !slices.Contains(set, k) && !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == k }) {
+			if !slices.Contains(set, k) && !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == k }) {
 				return false, true
 			}
 			zero = zero || reals(k)
@@ -717,7 +689,7 @@ type SelectedAnswer struct {
 // rules give has neither.
 func (p *SelectedPlan) Judge(got SelectedAnswer) (*SelectedOutcome, string) {
 	refused := strings.Contains(got.Err, "s4ql: not supported: ")
-	if p.Unsure != "" && refusedWith(got.Err, p.Unsure) {
+	if slices.ContainsFunc(p.Unsure, func(start string) bool { return refusedWith(got.Err, start) }) {
 		return nil, ""
 	}
 	if len(p.Refusals) > 0 || refused {

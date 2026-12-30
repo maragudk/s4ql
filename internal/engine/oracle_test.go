@@ -348,9 +348,12 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	readOnly := slices.Equal(o.unlimited(t, "pragma query_only").rows, []string{"1"})
 	// meets is the refusal of an insert whose rows can meet in an order that nothing in the text decides.
 	meets, sure := "", true
+	// open is the refusal of one with a RETURNING whose rows nothing in the text puts in one order.
+	open, known := "", true
 	insert, inserts := s.(*stmt.Insert)
 	if inserts = inserts && insert.Select != nil; inserts {
 		meets, sure = meetRefusal(t, o, insert, args)
+		open, known = openRefusal(t, o, insert, args)
 	}
 	if got.err == "not supported" {
 		if len(got.before) > 0 {
@@ -376,6 +379,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			}
 		case stmttest.Meets(got.message):
 			if due = nil; meets != "" && strings.HasPrefix(got.message, meets) {
+				due = []string{got.message}
+			}
+		case inserts && opens(got):
+			if due = nil; got.message == open || !known {
 				due = []string{got.message}
 			}
 		default:
@@ -411,6 +418,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		rules := ruledRefusals(t, o, s, args, readOnly || strings.HasPrefix(got.err, "8/"))
 		if meets != "" && sure && !readOnly {
 			rules = append(rules, meets)
+		}
+		if open != "" && !readOnly {
+			rules = append(rules, open)
 		}
 		if len(rules) > 0 {
 			return fail("the engine gives %v, and the rules refuse it with %q", got, rules)
@@ -469,6 +479,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			want.columns, want.rows = "", nil
 		}
 		sel, isSelect := s.(*stmt.Select)
+		if failure := returnedAs(got, want); stmttest.ReturningOf(s).Present() && failure != "" {
+			return fail("%v", failure)
+		}
 		if got.String() != want.String() {
 			if !isSelect || got.columns != want.columns || !stmttest.ShowsOne(sel) || !sameButZeros(zeroColumns(t, o, sel, args), false, got.rows, want.rows) || !otherZero(t, o, c.Src, args, sel, got, want) {
 				return fail("the engine gives %v, and SQLite %v", got, want)
@@ -479,10 +492,6 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			if failure := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel)); failure != "" {
 				return fail("the engine gives the rows %q in order, and SQLite %q: %v", got.rows, want.rows, failure)
 			}
-		}
-		// Nothing decides the order of the rows that a select without ORDER BY gives to an insert.
-		if failure := returnedAs(got, want); stmttest.ReturningOf(s).Present() && (!inserts || stmttest.DecidesOrder(insert, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) })) && failure != "" {
-			return fail("%v", failure)
 		}
 		for i, op := range r.Operators {
 			if op.First {

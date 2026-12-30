@@ -162,7 +162,7 @@ func (o outcome) ofRow() bool {
 	})
 }
 
-// drawnRows reports whether the rows of src come in an order that s4ql draws, which another run of it gives in another one.
+// drawnRows reports whether the rows of src come in a random order, which another run of it gives in another one.
 func drawnRows(src string) bool {
 	s, err := stmt.Check(src)
 	sel, ok := s.(*stmt.Select)

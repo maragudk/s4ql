@@ -153,12 +153,9 @@ type outcome struct {
 	// event holds the attributes of s4ql's event of the last run of a statement, as [eventContext]
 	// says, or is nil.
 	event map[string]string
-	// drawn is whether the rows come in an order that s4ql draws, as those of RETURNING and of ORDER BY random() do.
-	drawn bool
 }
 
-// String of the outcome, with the rows in the order in which they came, but for those that s4ql gives in an order that it draws, which are
-// in the order of their texts. The text of a row tells its values apart from those of every other row, as [rowText] says, and ends where its
+// String of the outcome, with the rows in the order in which they came. The text of a row tells its values apart from those of every other row, as [rowText] says, and ends where its
 // bracket closes.
 func (o outcome) String() string {
 	return o.text(false)
@@ -182,9 +179,6 @@ func (o outcome) text(scans bool) string {
 	rows, what := o.rows, "rows"
 	if scans && len(o.scans) > 0 {
 		rows, what = o.pairs(), "rows, each with its scan into sql.Null* values and pointers,"
-	}
-	if o.drawn {
-		rows = slices.Sorted(slices.Values(rows))
 	}
 	switch {
 	case o.failed != "":
@@ -703,11 +697,10 @@ func (w *world) options(prefix, cache string) s4ql.Options {
 }
 
 // open an instance of s4ql with the options, as [s4ql.Open] does but on the host h, and wait until it
-// serves. Its writes with a RETURNING read in the directions of the seed directions, or, if that is nil, in those that
-// each draws from the host. The test closes it, or the cleanup does when the test fails first.
-func open(tb testing.TB, h host.Host, directions *uint64, o s4ql.Options) *sql.DB {
+// serves. The test closes it, or the cleanup does when the test fails first.
+func open(tb testing.TB, h host.Host, o s4ql.Options) *sql.DB {
 	tb.Helper()
-	db, err := hostopen.Open(tb.Context(), h, directions, o)
+	db, err := hostopen.Open(tb.Context(), h, o)
 	is.NotError(tb, err)
 	tb.Cleanup(func() { _ = db.Close() })
 	is.NotError(tb, db.PingContext(tb.Context()))
@@ -1868,9 +1861,6 @@ type pair struct {
 	clock *clock
 	ticks uint64
 	still bool
-	// directions is the seed of the directions in which the writes with a RETURNING of the next instance of s4ql
-	// read, or nil for a pair whose writes each draw one from the host.
-	directions *uint64
 }
 
 // transaction that is open on both sides of a pair, which the calls run in.
@@ -1915,14 +1905,7 @@ func (t *transaction) kind() string {
 // outcomes counted in y.
 func newPair(tb testing.TB, w *world, pinned bool, y tally) *pair {
 	tb.Helper()
-	return newDirectedPair(tb, w, pinned, nil, y)
-}
-
-// newDirectedPair is [newPair], whose writes of s4ql with a RETURNING read in the directions of the seed directions,
-// if it is not nil, so that the pair runs the same calls in the same directions again.
-func newDirectedPair(tb testing.TB, w *world, pinned bool, directions *uint64, y tally) *pair {
-	tb.Helper()
-	p := &pair{tb: tb, w: w, prefix: fmt.Sprint("db", w.prefixes.Add(1)), cache: filepath.Join(tb.TempDir(), "cache"), pinned: pinned, created: map[string]bool{}, found: map[string]bool{}, y: y, directions: directions}
+	p := &pair{tb: tb, w: w, prefix: fmt.Sprint("db", w.prefixes.Add(1)), cache: filepath.Join(tb.TempDir(), "cache"), pinned: pinned, created: map[string]bool{}, found: map[string]bool{}, y: y}
 	p.clock = newClock(tb)
 	p.s4ql = p.open()
 	var err error
@@ -1945,15 +1928,10 @@ func newDirectedPair(tb testing.TB, w *world, pinned bool, directions *uint64, y
 	return p
 }
 
-// open the next instance of s4ql of the pair. Each instance of a pair with a seed of the directions has
-// a seed of its own, so that one after a restart does not repeat the directions of the one before.
+// open the next instance of s4ql of the pair.
 func (p *pair) open() *sql.DB {
 	p.tb.Helper()
-	db := open(p.tb, p.clock, p.directions, p.w.options(p.prefix, p.cache))
-	if p.directions != nil {
-		p.directions = new(*p.directions + 1)
-	}
-	return db
+	return open(p.tb, p.clock, p.w.options(p.prefix, p.cache))
 }
 
 // pin a connection of each side, which the texts run on, until the test ends or the instance of
@@ -2406,7 +2384,7 @@ func typedRow(tb testing.TB, rows *sql.Rows) (row, scan string) {
 
 // closeRows that [callQueryOpen] left open in the open transaction, on both sides, after reading the
 // rest of each. The first row of each side and its rest, each row with its scan, must be the same
-// rows in the same order, which is drawn for those of RETURNING: the calls between the first row and the rest changed nothing, since
+// rows in the same order: the calls between the first row and the rest changed nothing, since
 // s4ql refuses a statement of the transaction while its rows are open. If the rest of s4ql's rows of
 // a select fails, that is a failure, as [pair.reopened] says. It gives what differs, or "", also
 // where no rows are open.
@@ -2468,11 +2446,6 @@ func (p *pair) closeRows() string {
 	if write {
 		// The rows of a statement with RETURNING, which is no select, and then its table, which s4ql
 		// refused to read while the rows were open.
-		if failure := rowsReturnedAs(t.openedEvent, got, want); len(got) == len(want) && failure != "" {
-			return fmt.Sprintf("%q: of the rows that were left open, %v", t.opened, failure)
-		}
-		slices.Sort(got)
-		slices.Sort(want)
 		if !slices.Equal(got, want) {
 			return fmt.Sprintf("%q: s4ql's rows of RETURNING that were left open, the first and then the rest, are\n%v\nand SQLite's\n%v", t.opened, strings.Join(got, " "), strings.Join(want, " "))
 		}
@@ -2835,7 +2808,7 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 			return failure
 		}
 	}
-	if failure := p.matchQueryRow(src, c, s, runs, got, &want, o); failure != "" {
+	if failure := p.matchQueryRow(src, c, s, runs, got, &want); failure != "" {
 		return failure
 	}
 	if got.failed == "rows" && want.failed == "query" && len(got.before) == 0 && got.err == want.err && want.err == "1/1: integer overflow" {
@@ -2843,9 +2816,6 @@ func (p *pair) compare(src string, c call, supported bool, runs [][]any, got out
 		want.failed = "rows"
 	}
 	if got.full() == want.full() {
-		if failure := p.returnedAs(s, got, want, o); failure != "" {
-			return fmt.Sprintf("%q with the arguments %#v: %v", src, runs, failure)
-		}
 		if ct, ok := s.(*stmt.CreateTable); ok && got.failed == "" {
 			p.created[ct.Table.Value] = true
 		}
@@ -2912,14 +2882,13 @@ func (p *pair) runSQLite(o runner, c call, s stmt.Statement, first string, runs 
 }
 
 // matchQueryRow checks a succeeding [callQueryRow] outcome got against SQLite's want for src, a write with RETURNING whose parsed statement
-// is s, on o: s4ql's row must be the first or the last that SQLite gives, by the direction of the event. Then want.rows is set to got.rows, so
-// that the rest of the outcome compares directly.
-func (p *pair) matchQueryRow(src string, c call, s stmt.Statement, runs [][]any, got outcome, want *outcome, o runner) string {
+// is s: s4ql's row must be the first that SQLite gives. Then want.rows is set to got.rows, so that the rest of the outcome compares directly.
+func (p *pair) matchQueryRow(src string, c call, s stmt.Statement, runs [][]any, got outcome, want *outcome) string {
 	p.tb.Helper()
 	if c != callQueryRow || s == nil || !returns(s) || got.failed != "" || want.failed != "" || slices.Equal(got.rows, want.rows) {
 		return ""
 	}
-	if !p.gaveFirst(s, got, want.rows, o) {
+	if !gaveFirst(s, got, want.rows) {
 		return fmt.Sprintf("%q with the arguments %#v: s4ql's QueryRow gives\n%v\nwhose row is not the first of the rows that SQLite gives, or none of them:\n%v", src, runs, got, want)
 	}
 	want.rows = got.rows
@@ -2956,9 +2925,8 @@ func hasExists(s stmt.Statement) bool {
 // poolAffected of the outcome o of the statement s: o, but through the pool, for a statement that
 // sets no count of changes, without the rows affected of each run. Through the pool, the count of
 // changes is that of the connection that database/sql takes, so it is compared only for a statement
-// that sets it: an insert, an update, and a delete. The rows of a RETURNING come in an order that s4ql draws.
+// that sets it: an insert, an update, and a delete.
 func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
-	o = returnedDrawn(s, o)
 	switch s.(type) {
 	case *stmt.Insert, *stmt.Update, *stmt.Delete:
 		return o
@@ -2975,78 +2943,13 @@ func (p *pair) poolAffected(s stmt.Statement, o outcome) outcome {
 	return o
 }
 
-// returnedDrawn is the outcome o of the statement s, whose rows come in an order that s4ql draws if they are those of a RETURNING.
-func returnedDrawn(s stmt.Statement, o outcome) outcome {
-	if s == nil || !returns(s) {
-		return o
-	}
-	o.drawn, o.next = true, slices.Clone(o.next)
-	for i := range o.next {
-		o.next[i].drawn = true
-	}
-	return o
-}
-
-// decidesOrder is [stmttest.DecidesOrder] with the tables of o.
-func (p *pair) decidesOrder(s *stmt.Insert, o runner) bool {
-	return stmttest.DecidesOrder(s, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) })
-}
-
-// returnedAs gives what differs in the order of the rows that s4ql gives for each run of the write s with
-// RETURNING from that of SQLite, or "": SQLite gives them in the order of the keys, or of the text of an insert,
-// and s4ql in that or its reverse, by the direction in its event. Nothing decides that of the rows that a select without ORDER BY gives
-// to an insert.
-func (p *pair) returnedAs(s stmt.Statement, got, want outcome, o runner) string {
-	if insert, ok := s.(*stmt.Insert); s == nil || !returningOf(s).Present() || ok && !p.decidesOrder(insert, o) {
-		return ""
-	}
-	wants := want.runs()
-	for i, r := range got.runs() {
-		if i < len(wants) {
-			if failure := rowsReturnedAs(r.event, r.rows, wants[i].rows); r.failed == "" && failure != "" {
-				return failure
-			}
-		}
-	}
-	return ""
-}
-
 // gaveFirst reports whether the one row of the QueryRow got of the statement s can come first of the rows that
-// SQLite gives for it: the first or the last of a write with RETURNING, by the direction of the event, and any
-// row of a select, also of one without ORDER BY that an insert reads.
-func (p *pair) gaveFirst(s stmt.Statement, got outcome, rows []string, o runner) bool {
-	if len(got.rows) != 1 || !slices.Contains(rows, got.rows[0]) {
-		return false
+// SQLite gives for it: the first of a write with RETURNING, and any row of a select.
+func gaveFirst(s stmt.Statement, got outcome, rows []string) bool {
+	if s != nil && returningOf(s).Present() {
+		return len(got.rows) == 1 && len(rows) > 0 && got.rows[0] == rows[0]
 	}
-	if insert, ok := s.(*stmt.Insert); s == nil || !returningOf(s).Present() || len(rows) == 1 || ok && !p.decidesOrder(insert, o) {
-		return true
-	}
-	switch got.event["statement.direction"] {
-	case "forward":
-		return got.rows[0] == rows[0]
-	case "backward":
-		return got.rows[0] == rows[len(rows)-1]
-	}
-	return false
-}
-
-// rowsReturnedAs is [returnedAs] for the rows got and want of one run with the event.
-func rowsReturnedAs(event map[string]string, got, want []string) string {
-	if event == nil || len(got) < 2 {
-		return ""
-	}
-	direction := event["statement.direction"]
-	switch want = slices.Clone(want); direction {
-	case "forward":
-	case "backward":
-		slices.Reverse(want)
-	default:
-		return fmt.Sprintf("the event has the direction %q for the rows of RETURNING", direction)
-	}
-	if !slices.Equal(got, want) {
-		return fmt.Sprintf("s4ql gives the rows of RETURNING\n%v\nin the direction %v, and SQLite, in the order of its writes, turned to that direction\n%v", strings.Join(got, " "), direction, strings.Join(want, " "))
-	}
-	return ""
+	return len(got.rows) == 1 && slices.Contains(rows, got.rows[0])
 }
 
 // returningOf the insert, the update, or the delete s: its RETURNING, or the zero Returning for
@@ -5505,7 +5408,7 @@ var sequences = map[string][]step{
 		{callPrepareQuery, "select v2 from t2 where v2 + 1 = 2 order by v2", `prepare, query: columns "v2" of types "INT", rows ["int64:1"]`},
 		{callQuery, "select v2 from t2 where v2 / (v2 - v2) = 1 order by v2", "query: rows failed with s4ql: division by zero in / (at offset 24)"},
 		{callQuery, "select v2 from t2 where v2 = (select v2 from t2 where i2 * 2 = 2)",
-			// The subquery reads up to its first row, in the direction that the engine draws, and the
+			// The subquery reads up to its first row, in an order that nothing states, and the
 			// row of the largest integer fails before the row of 1 where it comes first.
 			oneOf(`query: columns "v2" of types "INT", rows ["int64:1"]`, "query: query failed with s4ql: integer overflow in * (at offset 54)")},
 		{callQuery, "select v2 from t2 where s2 + 1 = 2", "query: query failed with s4ql: not supported: column of type TEXT in arithmetic (at offset 24)"},
@@ -5514,7 +5417,7 @@ var sequences = map[string][]step{
 		{callExec, "update t2 set i2 = s2", "exec: exec failed with s4ql: not supported: the column t2.s2 of type TEXT for the column t2.i2 of type INT"},
 		{callExec, "update t2 set r2 = i2", "exec: exec failed with s4ql: not supported: the column t2.i2 of type INT for the column t2.r2 of type REAL"},
 		// In a transaction, an update or a delete that fails with an evaluation error after it changed
-		// a row, in the direction that the engine draws, changes nothing either, and the transaction
+		// a row changes nothing either, and the transaction
 		// stays open: the table is read back after each.
 		{callBegin, "", "begin"},
 		{callExec, "update t2 set i2 = i2 + 1", "exec: exec failed with s4ql: integer overflow in + (at offset 19)"},
@@ -6494,7 +6397,7 @@ func TestPair_planted(t *testing.T) {
 		"insert into a (k, g) values (3, 1), (1, 1), (2, 1) on conflict (k) do update set g = 7 returning k",
 	}
 
-	t.Run("should report the rows of RETURNING in another order than that of the direction, for each form of a write", func(t *testing.T) {
+	t.Run("should report the rows of RETURNING in another order than SQLite's, for each form of a write", func(t *testing.T) {
 		p := open(t)
 		defer p.close()
 		for _, src := range writes {
@@ -6508,7 +6411,7 @@ func TestPair_planted(t *testing.T) {
 		}
 	})
 
-	t.Run("should report the rows of RETURNING left open in another order than that of the direction, for each form of a write", func(t *testing.T) {
+	t.Run("should report the rows of RETURNING left open in another order than SQLite's, for each form of a write", func(t *testing.T) {
 		p := open(t)
 		defer p.close()
 		_, failure := p.begin("", callBegin)
@@ -6641,8 +6544,6 @@ func TestSequences(t *testing.T) {
 					// Through the pool, the count of changes is that of whichever connection database/sql
 					// takes, so the outcomes written down hold on a pinned connection. A new line separates
 					// the outcomes of [oneOf], and an outcome whose text held one would match none of them.
-					st, _ := stmt.Check(s.src)
-					got = returnedDrawn(st, got)
 					if wants := strings.Split(s.want, "\n"); s.want != "" && pinned && !slices.Contains(wants, got.String()) {
 						t.Fatalf("%q gives\n%v\nand the test expects\n%v", s.src, got, strings.Join(wants, "\nor\n"))
 					}
@@ -8430,8 +8331,7 @@ func withNils(r stmttest.Rand, args []any) []any {
 // table is compared after each; one that is open at the end commits or rolls back. Of the seeds of
 // a profile, every second sequence runs on pinned connections, and every other one through the
 // pool, and half of them then restart the instance of s4ql, with an empty cache or with its own, and
-// compare every table again. The writes with a RETURNING of s4ql read in directions that follow from seed, so a
-// sequence gives y the same counts in every run.
+// compare every table again. A sequence gives y the same counts in every run.
 func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	t.Helper()
 	q, err := stmttest.NewSequence(seed)
@@ -8444,7 +8344,7 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	// The variant of the sequence, its pinned connections and its restart, comes from the number of
 	// the seed among the seeds of its profile, so that each profile runs with every variant.
 	k := seed / stmttest.Slots
-	p := newDirectedPair(t, w, k%2 == 0, &seed, y)
+	p := newPair(t, w, k%2 == 0, y)
 	p.timed, p.json, p.answers = q.Profile() == stmttest.Time, q.Profile() == stmttest.JSON, q.Profile() == stmttest.BodyAnswers
 	switch q.Profile() {
 	case stmttest.Or, stmttest.Like:

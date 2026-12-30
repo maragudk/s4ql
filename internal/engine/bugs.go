@@ -586,10 +586,10 @@ type bugs struct {
 	meetsUnmoved bool
 	// meetsZeroSame takes two rows that differ in the sign of a zero for the same row, so that their order decides nothing.
 	meetsZeroSame bool
-	// mergedDrawn inserts the rows of a UNION with ON CONFLICT in the order of their arms, and not ascending.
-	mergedDrawn bool
-	// mergedDescends inserts them descending by the columns that the ORDER BY does not have.
-	mergedDescends bool
+	// meetsUnion takes an insert with ON CONFLICT of the rows of a UNION, in the order in which it reads them.
+	meetsUnion bool
+	// meetsArms takes one of the rows of a UNION ALL, in the order of its arms.
+	meetsArms bool
 	// windowNullsLast puts NULL after every value in the order of a window.
 	windowNullsLast bool
 	// windowSecondShared gives every row_number of a statement the window of the first.
@@ -778,12 +778,12 @@ type selectedBugs struct {
 	selectedPartial bool
 	// selectedByName gives each result column that has the name of a column of the insert to that one.
 	selectedByName bool
+	// selectedReturningOpen takes an insert with RETURNING of a select whose rows have no order that its text states.
+	selectedReturningOpen bool
 	// selectedReversed inserts the rows in the reverse of the order in which the select gives them.
 	selectedReversed bool
 	// selectedUncharged charges the spool of the rows to no budget of the statement.
 	selectedUncharged bool
-	// selectedReturningTurned gives the rows of RETURNING in the reverse of the order that the statement drew.
-	selectedReturningTurned bool
 	// selectedDefaultNull gives NULL to a column that is left out and takes it, in place of its default.
 	selectedDefaultNull bool
 	// selectedUnchecked stores the rows without the check of NOT NULL, as a copy of whole records would.
@@ -1203,8 +1203,14 @@ type orderedBugs struct {
 	returningNestedSwaps bool
 	// returningInsertSwaps does so for an insert, also an upsert.
 	returningInsertSwaps bool
-	// returningForward gives the rows of RETURNING forward also where the statement says backward.
-	returningForward bool
+	// returnedByKey gives the rows of RETURNING of an insert of VALUES in the order of the primary key.
+	returnedByKey bool
+	// returnedByNewKey gives those of an update in the order of the key that the update gives them.
+	returnedByNewKey bool
+	// returnedByIndex gives those of a delete in the order of the key of the last index of the table.
+	returnedByIndex bool
+	// returnedBeside gives a row of an upsert that an earlier row of the statement wrote or changed right after that one.
+	returnedBeside bool
 	// failureAhead loses the row before the one that fails, in a select without groups.
 	failureAhead bool
 	// groupFailureEnds ends the groups at the one that fails, without the error.
@@ -1238,6 +1244,86 @@ func (b orderedBugs) swaps(p Plan) bool {
 		return change(p.Source, p.Subqueries)
 	}
 	return false
+}
+
+// placedRow is a row of RETURNING with the values that a planted bug places it by.
+type placedRow struct {
+	by, out []*s4qlpb.Value
+}
+
+// placing of the rows of a RETURNING by a planted bug of [orderedBugs], which holds them all until the
+// statement has ended.
+type placing struct {
+	// by holds the positions of the columns of the table that place a row, each ascending, or descending.
+	by   []core.KeyColumn
+	rows []placedRow
+	// beside is the bug returnedBeside, and the others sort the rows.
+	beside bool
+}
+
+// placing of the rows of RETURNING of the plan p on the table t with the indexes, or nil without a bug for p.
+func (b orderedBugs) placing(p Plan, t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex) *placing {
+	var key []core.KeyColumn
+	for _, position := range primaryKey(t) {
+		key = append(key, core.KeyColumn{Position: position})
+	}
+	switch p := p.(type) {
+	case *Insert:
+		if b.returnedByKey && p.Query == nil || p.Conflict != nil && b.returnedBeside {
+			return &placing{by: key, beside: b.returnedBeside}
+		}
+	case *Update:
+		if b.returnedByNewKey {
+			return &placing{by: key}
+		}
+	case *Delete:
+		if b.returnedByIndex && len(indexes) > 0 {
+			return &placing{by: core.IndexKey(t, indexes[len(indexes)-1])}
+		}
+	}
+	return nil
+}
+
+// add the result columns out of the row.
+func (p *placing) add(row, out []*s4qlpb.Value) {
+	r := placedRow{out: out}
+	for _, c := range p.by {
+		r.by = append(r.by, row[c.Position])
+	}
+	at := len(p.rows)
+	if p.beside {
+		for i := len(p.rows) - 1; i >= 0; i-- {
+			if p.compare(p.rows[i], r) == 0 {
+				at = i + 1
+				break
+			}
+		}
+	}
+	p.rows = slices.Insert(p.rows, at, r)
+}
+
+func (p *placing) compare(x, y placedRow) int {
+	for i, c := range p.by {
+		n, err := compareKey(x.by[i], y.by[i])
+		if err != nil {
+			panic(err)
+		}
+		if c.Descending {
+			n = -n
+		}
+		if n != 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+// placed are the rows in the order of the planted bug.
+func (p *placing) placed() []placedRow {
+	if !p.beside {
+		slices.SortStableFunc(p.rows, p.compare)
+	}
+	return p.rows
 }
 
 // orderedRows is a query with the planted bugs of its rows.

@@ -499,60 +499,53 @@ func TestReturningSpool(t *testing.T) {
 			memories = append(memories, total-1, total, total+1)
 		}
 		for _, memory := range memories {
-			for _, backward := range []bool{false, true} {
-				usage := &core.SpoolUsage{}
-				s, err := d.NewReturningSpool(usage, memory)
-				is.NotError(t, err)
-				var used int64
-				for i, r := range rows {
-					is.NotError(t, s.Put(t.Context(), nil, r))
-					used += sizes[i]
-					is.Equal(t, used > memory, s.Opened(), fmt.Sprint(memory, " ", i))
-					is.Equal(t, used, s.Bytes())
-					is.Equal(t, used, usage.Bytes)
-					is.Equal(t, int64(i+1), usage.Rows)
-				}
-				is.NotError(t, s.SealReturning(t.Context(), backward))
-				is.Error(t, core.ErrInvalid, s.Put(t.Context(), nil, row(1)))
-				for i := range rows {
-					if backward {
-						i = len(rows) - 1 - i
-					}
-					got, err := s.Next(t.Context())
-					is.NotError(t, err)
-					is.True(t, got != nil)
-					is.Equal(t, fmt.Sprint(rows[i]), fmt.Sprint(got))
-				}
-				for range 2 {
-					got, err := s.Next(t.Context())
-					is.NotError(t, err)
-					is.True(t, got == nil)
-				}
-				is.True(t, !s.Opened())
-				is.Equal(t, total, usage.Bytes)
+			usage := &core.SpoolUsage{}
+			s, err := d.NewReturningSpool(usage, memory)
+			is.NotError(t, err)
+			var used int64
+			for i, r := range rows {
+				is.NotError(t, s.Put(t.Context(), nil, r))
+				used += sizes[i]
+				is.Equal(t, used > memory, s.Opened(), fmt.Sprint(memory, " ", i))
+				is.Equal(t, used, s.Bytes())
+				is.Equal(t, used, usage.Bytes)
+				is.Equal(t, int64(i+1), usage.Rows)
 			}
+			is.NotError(t, s.SealReturning(t.Context()))
+			is.Error(t, core.ErrInvalid, s.Put(t.Context(), nil, row(1)))
+			for i := range rows {
+				got, err := s.Next(t.Context())
+				is.NotError(t, err)
+				is.True(t, got != nil)
+				is.Equal(t, fmt.Sprint(rows[i]), fmt.Sprint(got))
+			}
+			for range 2 {
+				got, err := s.Next(t.Context())
+				is.NotError(t, err)
+				is.True(t, got == nil)
+			}
+			is.True(t, !s.Opened())
+			is.Equal(t, total, usage.Bytes)
 		}
 	})
 
-	t.Run("should give the rows backward, wherever they are, with the planted fault that reverses rows that tie", func(t *testing.T) {
+	t.Run("should give the rows in reverse, wherever they are, with the planted fault that reverses rows that tie", func(t *testing.T) {
 		options := core.Options{}
 		is.True(t, coretest.PlantReadSpool(&options, "spoolReverseTies"))
 		d := newWorld(t).serve(t, "a", options)
 		for _, memory := range []int64{0, 12, math.MaxInt64} {
-			for _, backward := range []bool{false, true} {
-				s, err := d.NewReturningSpool(&core.SpoolUsage{}, memory)
-				is.NotError(t, err)
-				for _, r := range rows {
-					is.NotError(t, s.Put(t.Context(), nil, r))
-				}
-				is.NotError(t, s.SealReturning(t.Context(), backward))
-				for i := range rows {
-					got, err := s.Next(t.Context())
-					is.NotError(t, err)
-					is.Equal(t, fmt.Sprint(rows[len(rows)-1-i]), fmt.Sprint(got))
-				}
-				is.NotError(t, s.Close(t.Context()))
+			s, err := d.NewReturningSpool(&core.SpoolUsage{}, memory)
+			is.NotError(t, err)
+			for _, r := range rows {
+				is.NotError(t, s.Put(t.Context(), nil, r))
 			}
+			is.NotError(t, s.SealReturning(t.Context()))
+			for i := range rows {
+				got, err := s.Next(t.Context())
+				is.NotError(t, err)
+				is.Equal(t, fmt.Sprint(rows[len(rows)-1-i]), fmt.Sprint(got))
+			}
+			is.NotError(t, s.Close(t.Context()))
 		}
 	})
 
@@ -593,7 +586,7 @@ func TestReturningSpool(t *testing.T) {
 				is.NotError(t, s.Put(t.Context(), nil, row(1)))
 				is.NotError(t, s.Put(t.Context(), nil, row(2)))
 				if sealed {
-					is.NotError(t, s.SealReturning(t.Context(), false))
+					is.NotError(t, s.SealReturning(t.Context()))
 					_, err := s.Next(t.Context())
 					is.NotError(t, err)
 				}
@@ -603,7 +596,7 @@ func TestReturningSpool(t *testing.T) {
 				is.NotError(t, err)
 				is.True(t, got == nil)
 				is.Error(t, core.ErrInvalid, s.Put(t.Context(), nil, row(3)))
-				is.Error(t, core.ErrInvalid, s.SealReturning(t.Context(), false))
+				is.Error(t, core.ErrInvalid, s.SealReturning(t.Context()))
 			}
 		}
 	})
@@ -621,7 +614,7 @@ func TestReturningSpool(t *testing.T) {
 			clear(b)
 			clear(r)
 			is.NotError(t, s.Put(t.Context(), nil, row(2)))
-			is.NotError(t, s.SealReturning(t.Context(), false))
+			is.NotError(t, s.SealReturning(t.Context()))
 			got, err := s.Next(t.Context())
 			is.NotError(t, err)
 			is.Equal(t, fmt.Sprint(row([]byte("glitter"))), fmt.Sprint(got))
@@ -635,7 +628,7 @@ func TestReturningSpool(t *testing.T) {
 			for _, limit := range []int64{0, math.MaxInt64} {
 				s, err := d.NewBufferedReadSpool(t.Context(), descending, nil, limit, compareTerm)
 				is.NotError(t, err)
-				is.Error(t, core.ErrInvalid, s.SealReturning(t.Context(), false))
+				is.Error(t, core.ErrInvalid, s.SealReturning(t.Context()))
 				is.NotError(t, s.Close(t.Context()))
 			}
 		}
@@ -647,7 +640,7 @@ func TestReturningSpool(t *testing.T) {
 			sealed, err := d.NewReturningSpool(nil, memory)
 			is.NotError(t, err)
 			is.NotError(t, sealed.Put(t.Context(), nil, row(1)))
-			is.NotError(t, sealed.SealReturning(t.Context(), false))
+			is.NotError(t, sealed.SealReturning(t.Context()))
 			open, err := d.NewReturningSpool(nil, memory)
 			is.NotError(t, err)
 			is.NotError(t, open.Put(t.Context(), nil, row(1)))

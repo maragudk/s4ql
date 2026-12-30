@@ -85,10 +85,9 @@ func severalReturning(step uint64) []string {
 func (q *Sequence) several() Call {
 	if p := q.profile; p.on(areaArithmetic) && (p.Limit > 0 || p.Subquery > 0) {
 		// A select with LIMIT and without ORDER BY, or with a subquery, whose arithmetic fails on a row
-		// fails or gives rows by the rows that s4ql's scans meet first, in the directions that s4ql
-		// draws from its host. In a text of several statements, that decides whether the statements
-		// after it run, and with them the state and the counts of the rest of the sequence. So the
-		// statements of such a text have no LIMIT and no subquery where they may have arithmetic.
+		// fails or gives rows by the rows that s4ql's scans meet first. In a text of several statements, that
+		// decides whether the statements after it run, and with them the state and the counts of the rest of
+		// the sequence. So the statements of such a text have no LIMIT and no subquery where they may have arithmetic.
 		steady := *p
 		steady.Limit, steady.Subquery, steady.SubqueryLimit = 0, 0, 0
 		q.profile = &steady

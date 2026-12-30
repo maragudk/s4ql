@@ -6,17 +6,12 @@
 6	reached: ordered: follows a refusal: pin the first column of a key
 4	reached: ordered: follows a refusal: write the tables in the other order
 5	reached: ordered: delete by a value: several rows
-3	reached: ordered: delete by a value: several rows forward
 3	reached: ordered: delete with LIKE: several rows
 4	reached: ordered: delete with OR: one row
 7	reached: ordered: delete with OR: several rows
-5	reached: ordered: delete with OR: several rows backward
 3	reached: ordered: delete with a correlated subquery: no row
 5	reached: ordered: delete with a correlated subquery: several rows
-4	reached: ordered: delete with a correlated subquery: several rows backward
 7	reached: ordered: delete: several rows
-4	reached: ordered: delete: several rows backward
-3	reached: ordered: delete: several rows forward
 12	reached: ordered: groups: no row
 25	reached: ordered: groups: one row
 22	reached: ordered: groups: s4ql: division by zero after no row
@@ -26,8 +21,6 @@
 3	reached: ordered: groups: s4ql: integer overflow after one row
 62	reached: ordered: groups: several rows
 21	reached: ordered: insert: several rows
-13	reached: ordered: insert: several rows backward
-8	reached: ordered: insert: several rows forward
 15	reached: ordered: join: no row
 3	reached: ordered: join: one row
 37	reached: ordered: join: rows with a real
@@ -53,28 +46,15 @@
 29	reached: ordered: select: several rows
 3	reached: ordered: update by a value: no row
 6	reached: ordered: update by a value: several rows
-4	reached: ordered: update by a value: several rows forward
 4	reached: ordered: update with IN of a subquery: no row
 6	reached: ordered: update with IN of a subquery: several rows
-3	reached: ordered: update with IN of a subquery: several rows backward
-3	reached: ordered: update with IN of a subquery: several rows forward
 7	reached: ordered: update with LIKE: several rows
-4	reached: ordered: update with LIKE: several rows backward
-3	reached: ordered: update with LIKE: several rows forward
 5	reached: ordered: update with OR: no row
 4	reached: ordered: update with OR: one row
 12	reached: ordered: update with OR: several rows
-4	reached: ordered: update with OR: several rows backward
-7	reached: ordered: update with OR: several rows forward
 5	reached: ordered: update with a correlated subquery: no row
 4	reached: ordered: update with a correlated subquery: one row
 19	reached: ordered: update with a correlated subquery: several rows
-9	reached: ordered: update with a correlated subquery: several rows backward
-10	reached: ordered: update with a correlated subquery: several rows forward
 3	reached: ordered: update: one row
 12	reached: ordered: update: several rows
-5	reached: ordered: update: several rows backward
-6	reached: ordered: update: several rows forward
 28	reached: ordered: upsert: several rows
-16	reached: ordered: upsert: several rows backward
-12	reached: ordered: upsert: several rows forward

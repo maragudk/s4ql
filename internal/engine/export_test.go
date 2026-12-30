@@ -307,9 +307,9 @@ type Path struct {
 	// the conditions pin no more than that.
 	Limited bool
 	Pins    int
-	// Forward and Backward fix the direction of the rows of RETURNING, which is otherwise drawn. Backward also turns the scan of
-	// a statement whose answer does not depend on it, as [build.turned] says, but for an access that delivers the order of
-	// the ORDER BY. For one whose rows are sorted, that is the direction of the rows that tie.
+	// Forward and Backward turn the scan of a statement whose answer does not depend on it, as [build.turned] says,
+	// but for an access that delivers the order of the ORDER BY. For one whose rows are sorted, that is the
+	// direction of the rows that tie.
 	Forward, Backward bool
 	// Sort makes the storage sort the rows of every query with ORDER BY, also where the key of its
 	// access delivers the order. Without it, the access that Full, Primary, or Index forces delivers
@@ -435,21 +435,9 @@ func (e *Engine) Forced() bool {
 }
 
 // Directed reports whether the engine e forces the direction of the scans of its statements, as
-// [Engine.SetPath] forces it with a path that is Forward or Backward, so that an update and a delete
-// may read backward.
+// [Engine.SetPath] forces it with a path that is Forward or Backward.
 func (e *Engine) Directed() bool {
-	return e.path.direction != directionDrawn
-}
-
-// Seed makes an engine of the options o draw the orders of the rows of RETURNING from the
-// sequence of the seed, and not from its host.
-func (o *Options) Seed(seed uint64) {
-	o.Directions = &seed
-}
-
-// Seeded reports whether the options o have a seed, as [Options.Seed] gives them one.
-func (o Options) Seeded() bool {
-	return o.Directions != nil
+	return e.path.direction != directionUnforced
 }
 
 // ScanAll makes every query of an engine of the options o read every row of its table, and not the
@@ -657,10 +645,6 @@ func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.Crea
 	return exported(scan.access), true
 }
 
-// DrawnDirection returns the direction recorded for the statement event,
-// before the scan applies it to the unspecified part of the order.
-func (r *Rows) DrawnDirection() string { return r.report.direction }
-
 // Access of the rows of a query: how its scan reads the rows of its table, with the direction that
 // the engine drew for it, and false for rows of a statement that is no query or of a select without
 // FROM, which reads no table.
@@ -670,17 +654,6 @@ func (r *Rows) Access() (Access, bool) {
 		return Access{}, false
 	}
 	return exported(scan.access), true
-}
-
-// Backward reports whether the rows of an insert, an update, or a delete with RETURNING come in the
-// reverse of the order in which the statement changed them, as the engine drew it, and false for
-// rows of another statement.
-func (r *Rows) Backward() (backward, ok bool) {
-	ret, ok := r.src.(*returned)
-	if !ok {
-		return false, false
-	}
-	return ret.backward, true
 }
 
 // tableOf is a [readTx] of the one table ct, under any name, with the indexes, which reads no rows.
@@ -737,7 +710,10 @@ var plantable = map[string]func(b *bugs){
 	"returningFilterSwaps":  func(b *bugs) { b.returningFilterSwaps = true },
 	"returningNestedSwaps":  func(b *bugs) { b.returningNestedSwaps = true },
 	"returningInsertSwaps":  func(b *bugs) { b.returningInsertSwaps = true },
-	"returningForward":      func(b *bugs) { b.returningForward = true },
+	"returnedByKey":         func(b *bugs) { b.returnedByKey = true },
+	"returnedByNewKey":      func(b *bugs) { b.returnedByNewKey = true },
+	"returnedByIndex":       func(b *bugs) { b.returnedByIndex = true },
+	"returnedBeside":        func(b *bugs) { b.returnedBeside = true },
 	"failureAhead":          func(b *bugs) { b.failureAhead = true },
 	"groupFailureEnds":      func(b *bugs) { b.groupFailureEnds = true },
 	"groupFailureAlone":     func(b *bugs) { b.groupFailureAlone = true },
@@ -1035,8 +1011,8 @@ var plantable = map[string]func(b *bugs){
 	"meetsInKey":            func(b *bugs) { b.meetsInKey = true },
 	"meetsUnmoved":          func(b *bugs) { b.meetsUnmoved = true },
 	"meetsZeroSame":         func(b *bugs) { b.meetsZeroSame = true },
-	"mergedDrawn":           func(b *bugs) { b.mergedDrawn = true },
-	"mergedDescends":        func(b *bugs) { b.mergedDescends = true },
+	"meetsUnion":            func(b *bugs) { b.meetsUnion = true },
+	"meetsArms":             func(b *bugs) { b.meetsArms = true },
 	"windowNullsLast":       func(b *bugs) { b.windowNullsLast = true },
 	"windowSecondShared":    func(b *bugs) { b.windowSecondShared = true },
 	"windowUncharged":       func(b *bugs) { b.windowUncharged = true },
@@ -1246,17 +1222,17 @@ var plantable = map[string]func(b *bugs){
 	"chainOrderCrossed":   func(b *bugs) { b.chainOrderCrossed = true },
 	"chainLaterOnFirst":   func(b *bugs) { b.chainLaterOnFirst = true },
 
-	"selectedReadsOwn":        func(b *bugs) { b.selectedReadsOwn = true },
-	"selectedPartial":         func(b *bugs) { b.selectedPartial = true },
-	"selectedByName":          func(b *bugs) { b.selectedByName = true },
-	"selectedReversed":        func(b *bugs) { b.selectedReversed = true },
-	"selectedUncharged":       func(b *bugs) { b.selectedUncharged = true },
-	"selectedReturningTurned": func(b *bugs) { b.selectedReturningTurned = true },
-	"selectedDefaultNull":     func(b *bugs) { b.selectedDefaultNull = true },
-	"selectedUnchecked":       func(b *bugs) { b.selectedUnchecked = true },
-	"selectedDeduplicated":    func(b *bugs) { b.selectedDeduplicated = true },
-	"selectedCounted":         func(b *bugs) { b.selectedCounted = true },
-	"selectedUnordered":       func(b *bugs) { b.selectedUnordered = true },
+	"selectedReadsOwn":      func(b *bugs) { b.selectedReadsOwn = true },
+	"selectedPartial":       func(b *bugs) { b.selectedPartial = true },
+	"selectedByName":        func(b *bugs) { b.selectedByName = true },
+	"selectedReversed":      func(b *bugs) { b.selectedReversed = true },
+	"selectedUncharged":     func(b *bugs) { b.selectedUncharged = true },
+	"selectedReturningOpen": func(b *bugs) { b.selectedReturningOpen = true },
+	"selectedDefaultNull":   func(b *bugs) { b.selectedDefaultNull = true },
+	"selectedUnchecked":     func(b *bugs) { b.selectedUnchecked = true },
+	"selectedDeduplicated":  func(b *bugs) { b.selectedDeduplicated = true },
+	"selectedCounted":       func(b *bugs) { b.selectedCounted = true },
+	"selectedUnordered":     func(b *bugs) { b.selectedUnordered = true },
 
 	"valuesTimePerRow":       func(b *bugs) { b.valuesTimePerRow = true },
 	"valuesTimeApart":        func(b *bugs) { b.valuesTimeApart = true },
@@ -1353,7 +1329,6 @@ const (
 	AttrAccess       = attrAccess
 	AttrInLookups    = attrInLookups
 	AttrIndex        = attrIndex
-	AttrDirection    = attrDirection
 	AttrOrderUnique  = attrOrderUnique
 	AttrOrder        = attrOrder
 	AttrRowsRead     = attrRowsRead

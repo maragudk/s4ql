@@ -517,7 +517,7 @@ A sequence of `insertselect` does not go through the `Generator` either. `select
 - **WHERE TRUE** stands before an ON CONFLICT where SQLite needs it. One time in 24 it is missing, for the syntax error.
 - **Refusals.** Six kinds, with `Refusal` and `Form`, and a call in a form that runs comes next, with `Follows`: a result column that needs a CAST, a window function that does, a LIMIT without ORDER BY, VALUES in a compound, INSERT OR IGNORE, and an ORDER BY without LIMIT in a body.
 
-A compound before an ON CONFLICT is ordered by every column, since the event does not tell the order of its rows.
+A compound before an ON CONFLICT is ordered by every column eleven times in twelve, and so are the rows of a select with RETURNING. The others show the refusal of an order that the text leaves open.
 
 ### The model of an insert of the rows of a select
 
@@ -1074,7 +1074,7 @@ The other profiles draw what their model holds, so where two features meet, few 
 - **Thirteen calls of twenty-four are an insert with ON CONFLICT** (`orderDraw.insert`) of the rows of a table, a UNION, or a UNION ALL, into a table with one unique set or two. A read of the table follows each, and then a delete, since the rows that are there would hide the order of the next.
 - **Eight are a select over a body** (`orderDraw.settled`) with a `row_number()`, a DISTINCT, a GROUP BY, or a compound of them, which shows the order of its rows in a `min`, a `max`, a sum, a DISTINCT, or a group. The others are writes to `m`.
 - **`InsertOrderForm`** names the form for the counts.
-- **A check judges each by its text,** as for `unionorder`. `MeetRefusal` says which insert s4ql refuses since two rows can meet in an order that nothing decides, and `Meets` whether a message is that refusal. An insert that is refused without a reason fails the check, and so does one that runs with one. `DecidesOrder` says where the text decides the order, so that the rows of RETURNING are compared in it.
+- **A check judges each by its text,** as for `unionorder`. `MeetRefusal` says which insert s4ql refuses since two rows can meet in an order that nothing decides, and `Meets` whether a message is that refusal. An insert that is refused without a reason fails the check, and so does one that runs with one. `OpenRefusal` does the same for RETURNING.
 
 ### Chains of bodies
 
@@ -1110,7 +1110,7 @@ The other profiles draw what their model holds, so where two features meet, few 
 
 `ordered` aims at the order of the rows, and at those before an error. `orderedSequence` in `ordered.go` writes each call as text, on `items`, with a column of each type, and `notes`, whose `item` is the key of one. Both have six rows or more, so that most statements reach several.
 
-- **A write with RETURNING** (`orderedDraw.returning`) has a WHERE with an OR, a LIKE, IN of a subquery, a correlated subquery, an expression, or a plain comparison, which holds for several rows and leaves some. An insert has its keys in no order. `OrderedForm` names the form, and each check requires each with several rows, forward and backward.
+- **A write with RETURNING** (`orderedDraw.returning`) has a WHERE with an OR, a LIKE, IN of a subquery, a correlated subquery, an expression, or a plain comparison, which holds for several rows and leaves some. An insert has its keys in no order. `OrderedForm` names the form, and each check requires each with several rows.
 - **A select that fails** (`orderedDraw.failing`) has an operator that fails for a row in the middle, with and without ORDER BY and LIMIT.
 - **A select of groups** (`orderedDraw.groups`) has a division by an aggregate, or a sum with one, that fails for one group of several. Where the groups are streamed, those before it come first; where an ORDER BY of an aggregate sorts them, the error comes alone, and under a LIMIT only if the group is among the best so far when it arrives (`GroupResult.spoolResults`).
 - **A join or a correlated subquery** (`orderedDraw.typed`) shows REAL and BLOB columns, which `JoinModel` holds.

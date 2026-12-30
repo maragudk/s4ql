@@ -1364,9 +1364,8 @@ func TestPair_arithmetic(t *testing.T) {
 	})
 
 	t.Run("should accept an evaluation error of the select list of either order of the rows, where a row shows SQLite's quirk, and no other", func(t *testing.T) {
-		// The directions of the scans come from a fixed seed, so that the run is the same every time.
 		y := tally{}
-		p := newPair(t, sameDirections(t, 1), y)
+		p := newPair(t, newMemoryInstance(t), y)
 		for _, src := range []string{
 			"create table t (k int primary key) strict, without rowid",
 			"insert into t values (0)",

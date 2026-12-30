@@ -733,16 +733,14 @@ func (r *run) open(ctx context.Context, n *node) error {
 	if err != nil {
 		return err
 	}
-	// The engine draws the direction of the rows of RETURNING from a seed of its own, which the seed of the run,
-	// the node, and the number of its engine fix, and not from the host, so that the draws of the
-	// scheduler are those of a run without them, and a replay of the seed reads in the same
-	// directions.
+	// Whether and which other way an engine reads by is drawn from a seed of its own, which the seed of
+	// the run, the node, and the number of its engine fix, and not from the host, so that the draws of the
+	// scheduler are those of a run without them, and a replay of the seed reads in the same way.
 	engineSeed := r.seed*1_000_003 + uint64(generation)*7919
 	for _, b := range []byte(n.name) {
 		engineSeed = engineSeed*31 + uint64(b)
 	}
-	options.Seed(engineSeed)
-	// Which other way an engine reads by is drawn from its seed too, one engine in two of each, and not
+	// It is one engine in two of each, and not
 	// by the number of the engine, since a node rarely opens its database more than twice. The seed is
 	// mixed first, as splitmix64 does, since its last bit follows the parities of the seed of the run
 	// and of the node's name.
@@ -895,13 +893,8 @@ func (r *run) statement(ctx context.Context, n *node, c *engine.Conn, gen int, c
 		if rows != nil {
 			res = rows.Result()
 		}
-		// readAll reads the rows to their end, with the direction in which a write gives its own.
 		readAll := func(open func()) {
-			backward, drawn := rows.Backward()
 			got, err = readRows(typed.src, rows, open)
-			if drawn {
-				got.backward = &backward
-			}
 		}
 		if err == nil && r.w.turns {
 			// Compare every row across handovers and leave the index in
@@ -1307,14 +1300,14 @@ func (r *run) classify(ctx context.Context, a *attempt, call stmttest.Call, res 
 			r.mu.Lock()
 		}
 	case errors.As(err, &se):
-		a.state, a.answer = sqliteFailed, unshifted(answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), offset: se.Offset, access: got.access, direction: got.direction, before: got.before}, base)
+		a.state, a.answer = sqliteFailed, unshifted(answer{err: fmt.Sprint(se.Code, "/", se.ExtendedCode, ": ", se.Message), offset: se.Offset, access: got.access, before: got.before}, base)
 	case errors.Is(err, expr.ErrEvaluation):
 		// An evaluation error of arithmetic does nothing, and [run.arithmetic] checks it against SQLite's
 		// result of its operator on the state that the statement saw. The error of a subquery that found
 		// a second row does nothing either, and [run.subqueryRows] checks it against SQLite's rows of
 		// the subqueries on that state.
 		// The rows that a query gave before the error, and its access, which [run.listed] judges.
-		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error(), access: got.access, direction: got.direction, before: got.before}
+		a.state, a.answer = skipped, answer{err: evaluationError, message: err.Error(), access: got.access, before: got.before}
 		a.answer.eval, _ = errors.AsType[*expr.Error](err)
 		a.answer.dflt, _ = errors.AsType[*engine.DefaultError](err)
 		if errors.Is(err, engine.ErrSubqueryRows) {
@@ -1835,19 +1828,18 @@ func readRows(src string, rows *engine.Rows, open func()) (answer, error) {
 	if open != nil {
 		open()
 	}
-	a := answer{open: leavesOpen(src)}
+	a := answer{open: stmttest.OrderedAtRandom(src)}
 	var columns []string
 	for _, c := range rows.Columns() {
 		columns = append(columns, c.Name+" "+c.DeclType)
 	}
 	a.columns = strings.Join(columns, ", ")
-	a.direction = rows.DrawnDirection()
 	if access, ok := rows.Access(); ok {
 		a.access = &access
 	}
 	for row, err := range rows.All() {
 		if err != nil {
-			return answer{access: a.access, direction: a.direction, before: a.rows}, err
+			return answer{access: a.access, before: a.rows}, err
 		}
 		values := make([]string, len(row))
 		for j, v := range row {
@@ -2816,7 +2808,6 @@ func (w workload) do(ctx context.Context, world *sim.Scheduler, seed uint64, dir
 func (r *run) determined(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
-	options.Seed(r.seed)
 	options.PlantAny(r.w.bugs)
 	e := engine.New(d, clocked{Host: n.inst, c: &clock{at: standing}, r: &randomness{}}, options)
 	c := e.Conn()
@@ -2924,7 +2915,6 @@ func drawSpoolSample(seed uint64) spoolSample {
 func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	d, _ := n.current()
 	var options engine.Options
-	options.Seed(r.seed)
 	for _, bug := range []string{"joinUncharged", "distinctEveryRow", "bodyUncharged", "windowUncharged", "unionUncharged", "joinedUncharged", "lateralUncharged", "lateralKeepsCharge", "selectedUncharged"} {
 		// The planted bugs of the engine that break nothing but the budget.
 		if slices.Contains(r.w.bugs, bug) {
@@ -2983,7 +2973,7 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 	}
 	// SQLite must answer every statement. A refusal must precede all
 	// rows and change nothing. Credit each control only after comparing
-	// the ordered rows. RETURNING gives them in the drawn direction.
+	// the ordered rows.
 	var kinds []string
 	check := func(src, kind string, refuse bool) {
 		if ended {
@@ -3008,9 +2998,6 @@ func (r *run) checkSpoolBudget(ctx context.Context, n *node) bool {
 		}
 		if end(err) {
 			return
-		}
-		if (strings.HasPrefix(src, "update") || strings.HasPrefix(src, "insert")) && got.direction == "backward" {
-			slices.Reverse(want.rows)
 		}
 		equal := err == nil && slices.Equal(got.rows, want.rows)
 		switch {
@@ -3799,7 +3786,7 @@ func (r *run) verify(ctx context.Context) {
 		if r.q.Profile() == stmttest.Ordered && !a.partial && (a.state == succeeded || a.typeRefused || a.answer.eval != nil) {
 			got := a.answer
 			if !a.query {
-				got.rows, got.backward = nil, nil
+				got.rows = nil
 			}
 			if failure := orderedReached(a.call, got, r.event); failure != "" {
 				r.violate(ctx, "the statement %v, %q: %v", a.id, a.src, failure)
@@ -4233,15 +4220,14 @@ func (r *run) verify(ctx context.Context) {
 				if a := of; a != nil && a.tx == nil && a.state == succeeded && a.query && !a.partial && hasReturning(a.src) {
 					// The rows of RETURNING that the caller of a statement of its own read are those of the
 					// change that the log holds, as SQLite gives them on the state before it.
-					if a.answer.String() != ran.String() {
+					if failure := returnedAs(a.answer, ran); failure != "" {
+						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
+					} else if a.answer.String() != ran.String() {
 						difference := ""
 						if returningSpelling(a.answer, ran) {
 							difference = "different spelling in RETURNING: "
 						}
 						r.violate(ctx, "%vcommit %v, %q, gives the rows of RETURNING %v in SQLite, and its caller read %v", difference, k+1, note, ran, a.answer)
-					}
-					if failure := returnedAs(a.answer, ran); failure != "" {
-						r.violate(ctx, "commit %v, %q: %v", k+1, note, failure)
 					}
 					r.event("statements with RETURNING of their own whose rows are compared with the log")
 				}
@@ -4743,7 +4729,9 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 			if !a.query {
 				want.columns, want.rows = "", nil
 			}
-			if got := a.answer.String(); (!listed || a.write || a.state != succeeded) && differs(r.t, o, a, src, args, want) {
+			if failure := returnedAs(a.answer, want); a.query && a.state == succeeded && failure != "" {
+				r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
+			} else if got := a.answer.String(); (!listed || a.write || a.state != succeeded) && differs(r.t, o, a, src, args, want) {
 				if aggWritePrefix != "" {
 					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %vgives %v, and in SQLite %v", a.id, a.src, tx.id, kind, at, aggWritePrefix, got, want)
 				} else {
@@ -4751,9 +4739,6 @@ func (r *run) verifyTxs(ctx context.Context, log []logCommit, index map[string]i
 				}
 			}
 			if a.query && a.state == succeeded && hasReturning(a.src) {
-				if failure := returnedAs(a.answer, want); failure != "" {
-					r.violate(ctx, "the statement %v, %q, of the transaction %v (%v), which began at commit %v: %v", a.id, a.src, tx.id, kind, at, failure)
-				}
 				r.event("statements with RETURNING in a transaction whose rows are compared with SQLite")
 			}
 			if s, _ := stmt.Check(a.src); a.state == succeeded && (isChange(s) || isUpsert(s)) {
@@ -5469,10 +5454,10 @@ func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, a
 	case want.err != "":
 		return fmt.Sprintf("the engine changes the rows, and SQLite gives %v", want)
 	case !known:
-	case a.query && !a.partial && got.String() != want.String():
-		return fmt.Sprintf("the engine gives %v, and SQLite %v", got, want)
 	case a.query && !a.partial && returnedAs(got, want) != "":
 		return returnedAs(got, want)
+	case a.query && !a.partial && got.String() != want.String():
+		return fmt.Sprintf("the engine gives %v, and SQLite %v", got, want)
 	case a.unchanged && changes != 0:
 		return fmt.Sprintf("the engine changes no row, and SQLite %v", changes)
 	case a.changes != changes:
@@ -5500,9 +5485,10 @@ func (r *run) unmodelledWrite(o *oracle, a *attempt, src string, args []any, got
 		return ""
 	}
 	changes, _ := o.changes(r.t)
-	rows, wants := slices.Sorted(slices.Values(got.rows)), slices.Sorted(slices.Values(want.rows))
 	switch {
-	case a.query && !a.partial && (got.columns != want.columns || !slices.Equal(rows, wants)):
+	case a.query && !a.partial && returnedAs(got, want) != "":
+		return returnedAs(got, want)
+	case a.query && !a.partial && got.String() != want.String():
 		return fmt.Sprintf("the engine gives %v, and SQLite %v", got, want)
 	case a.changes != changes:
 		return fmt.Sprintf("the engine counts %v changes, and SQLite %v", a.changes, changes)
@@ -7638,7 +7624,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// shuffledRows is of a select with ORDER BY random() that gives other rows than SQLite.
 	const shuffledRows = " in a random order, and SQLite "
 	directedFinds := []string{directed, " with other rows: the engine gives", " with another error: the engine gives", " with other rows before its error: the engine gives", " with its rows in another order: the engine gives",
-		" has statement.direction ", " has statement.arms.rows ", " has statement.bodies.rows "}
+		" has statement.arms.rows ", " has statement.bodies.rows "}
 	// addedInAnyOrder is an overflow of a sum that SQLite adds without one, in the two ways in which the judge of a text says it.
 	const overflowsAlone, overflowsBeside = ` gives "1/1: integer overflow", which no operator of the text has`, " gives 1/1: integer overflow () and SQLite columns "
 	// insertedSum is a later select of the table that a sum was written to.
@@ -7773,7 +7759,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		return slices.Concat([]string{first}, orFinds("with its rows in another order", "with other rows", "with other rows before its error", "with another error"), sortedOther, []string{
 			`the engine refuses the join with "LIMIT `, "not supported: LIMIT under an ORDER BY that can tie", `the engine refuses the join with "column named twice in ORDER BY`,
 			`the engine refuses the join with "", and the rules with "`,
-			"the event of the join has statement.access ", "the event of the join has statement.index ", "the event of the join has statement.direction ", "the event of the join has statement.order ",
+			"the event of the join has statement.access ", "the event of the join has statement.index ", "the event of the join has statement.order ",
 		})
 	}
 	// changed are the differences of a write with an OR that finds other rows, and writeFails and
@@ -7815,7 +7801,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	// otherOrder are the differences of a read whose rows come in another order, which gives a LIMIT and an
 	// error other rows, and placedOther those of the event that says the wrong order.
 	otherOrder := append([]string{" with its rows in another order: the engine gives"}, keyReads("with its rows in another order", "with other rows", "with other rows before its error", "with another error")...)
-	placedOther := []string{`the event of the join has statement.direction "`, `the event of the DISTINCT has statement.direction "`, `the event of the join has statement.order "`, `the event of the DISTINCT has statement.order "`}
+	placedOther := []string{`the event of the join has statement.order "`, `the event of the DISTINCT has statement.order "`}
 	// setFinds are the orFinds, those of a DISTINCT of one table, whose event counts the rows that passed, and
 	// those of a join of three tables.
 	setFinds := func(differences ...string) []string {
@@ -7921,7 +7907,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	const invented = ", which no operator of the text has for a row that SQLite reaches; "
 	const lost = ", and a value of the text has the error "
 	// writesOrder is the order of the rows of RETURNING.
-	const writesOrder = ", and SQLite, in the order of its writes,"
+	const writesOrder = "and SQLite, in the order of its writes,"
 	const noDifference = ", which is no known difference of "
 	// longBeforeSum is of a sum that overflows over the rows that WHERE takes, and of a text that is too long on a row
 	// that an earlier condition leaves out.
@@ -8706,7 +8692,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"nameOneSpelling", defaultWorkload, "default", stmttest.Joins, []string{"s4ql: internal error: a result column outside the group", "s4ql: internal error: a column of type TYPE_UNSPECIFIED"}},
 		// The bugs of an OR, on the profile that has one in most statements.
 		// A bound of the first side can also turn the choice between two indexes.
-		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, "the write reads its rows by the access ", `the event of the join has statement.direction "`, `the event of the join has statement.order "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{unmatched, writeSucceeds})},
+		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, "the write reads its rows by the access ", `the event of the join has statement.order "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{unmatched, writeSucceeds})},
 		{"orFlat", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds, "the write reads its rows by the access none"})},
 		{"orBothSides", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails)},
 		{"orErrorLost", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, writeSucceeds)},
@@ -8779,7 +8765,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// violation, of inLimitDropped none in the first 100, and in this one 42, 95, and 47.
 		{"inEmptyNull", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(setFinds("without some rows"), setAccess, setDrift)},
 		// A row that the write finds or misses after its own changes is one too many or too few in RETURNING.
-		{"inOwnChanges", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(changed, setDrift, []string{"the replay of the log holds", ", and SQLite, in the order of its writes,"})},
+		{"inOwnChanges", hammerWorkload, "hammer", stmttest.InSubquery, slices.Concat(changed, setDrift, []string{"the replay of the log holds", "and SQLite, in the order of its writes,"})},
 		{"inUncharged", defaultWorkload, "default", stmttest.InSubquery, []string{spool, spooled}},
 		// Another count can take the one row of an aggregate from a HAVING, as in seed 4611686018427393856.
 		{"inDuplicates", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with rows too many", "with other rows", "with other rows before its error"), "select of one table with aggregates without some rows: the engine gives")},
@@ -8834,12 +8820,12 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		// The bugs of a common table expression and of a subquery in FROM, by the difference from the model, as
 		// [stmttest.BodyModel] names it.
 		// With more rows a group can fail a count(*) = 1 in HAVING, and without a condition that pins a column,
-		// an index can deliver the order of a body, which then draws no direction.
+		// an index can deliver the order of a body.
 		{"bodyConditionDropped", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(holding, "with rows too many", "with other rows", "without some rows", "with another error", "with other rows before its error"), bodyEvents("access", "index", "bodies.rows", "direction", "bodies.direction"), []string{`the engine refuses the select with "join without a lookup on `})},
 		// The two conditions fail on one row, or the later fails on a row that the earlier leaves out.
 		{"bodyConditionLast", defaultWorkload, "default", stmttest.CTE, bodyFinds(holding, "with another error", "with other rows before its error")},
 		// Without its LIMIT a body can be read by another access, one that does not deliver its order, and the event
-		// of such a body has the direction that was drawn.
+		// of such a body names it.
 		{"bodyConditionBeforeLimit", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with rows too many", "with other rows", "without some rows", "with another error"), bodyEvents("bodies.rows", "access", "index", "bodies.direction"))},
 		// Without its LIMIT 0 a body reads its table.
 		{"bodyLimitLate", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with rows too many", "with other rows", "without some rows", "with another error"), bodyEvents("bodies.rows", "access", "index"))},
@@ -9087,13 +9073,13 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"uniqueTargetIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{") do update set "}, collided...)},
 		{"uniqueAnyIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
 		// A group of a GROUP BY that is taken for sorted breaks in two where rows with NULL come between.
-		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.direction "`, `the event of the join has statement.order "`,
+		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.order "`,
 			"select of one table in sorted order with its rows in another order", "select of one table in delivered order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
 		// The bugs of the rule of total orders by a unique set in place of the key. The first run a statement whose rows can
 		// tie, or name its wrong set in the event.
 		{"orderNullable", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		// These two take columns that can tie for a unique set, so the order of a window function that only a pinned column
-		// makes total needs no pin, and the engine draws no direction. The window function can read a body.
+		// makes total needs no pin. The window function can read a body.
 		{"orderFirstColumn", defaultWorkload, "default", stmttest.UniqueOrder, ties},
 		{"orderPlainIndex", defaultWorkload, "default", stmttest.UniqueOrder, append([]string{openRuns[1]}, ties...)},
 		{"orderDropped", defaultWorkload, "default", stmttest.UniqueOrder, append([]string{openRuns[1]}, ties...)},
@@ -9112,7 +9098,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"pinIn", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinRange", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinPaired", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
-		// A window function whose order one pinned column makes total draws no direction.
+		// A window function can have an order that one pinned column makes total.
 		{"pinPart", defaultWorkload, "default", stmttest.LimitText, tied},
 		{"pinNullable", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"tiedReal", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
@@ -9124,7 +9110,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"selectedPartial", defaultWorkload, "default", stmttest.InsertSelect, []string{", and the select fails with ", "the insert is in the log, and by the rules it fails or writes other rows", ": it upserts the row "}},
 		{"selectedByName", defaultWorkload, "default", stmttest.InsertSelect, []string{", the insert gives the rows [", `, the insert gives the error "`, ", the insert counts ", `the event of the insert has statement.insert.`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", `, the event of the insert has "`, " rows in SQLite, and its caller was told ", ", and by the rules an expression fails with one of ", ", and the select fails with "}},
 		{"selectedReversed", defaultWorkload, "default", stmttest.InsertSelect, []string{`the event of the insert has statement.insert.`, ", the insert gives the rows [", `, the insert gives the error "`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", ", the insert counts ", `, the event of the insert has "`, " rows in SQLite, and its caller was told "}},
-		{"selectedReturningTurned", defaultWorkload, "default", stmttest.InsertSelect, []string{", the insert gives the rows ["}},
 		{"selectedDefaultNull", defaultWorkload, "default", stmttest.InsertSelect, []string{", the insert gives the rows [", ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", `, the insert gives the error "`, ", the insert counts ", ", and by the rules an expression fails with one of ", ", and the select fails with ", "the event of the insert has statement.insert.", `, the event of the insert has "`, " rows in SQLite, and its caller was told "}},
 		{"selectedUnchecked", defaultWorkload, "default", stmttest.InsertSelect, []string{"the storage core refused a call that the engine had checked: invalid: NULL in the ", `, the insert gives the error "`, `the event of the insert has statement.insert.`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows"}},
 		{"selectedDeduplicated", defaultWorkload, "default", stmttest.InsertSelect, []string{`, the insert gives the error "`, ", the insert counts ", ", the insert gives the rows [", `the event of the insert has statement.insert.`, `, the event of the insert has "`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", " rows in SQLite, and its caller was told ", ", and by the rules an expression fails with one of "}},
@@ -9299,9 +9284,10 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"meetsInKey", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
 		{"meetsUnmoved", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
 		{"meetsZeroSame", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with ", ", and SQLite ", ": it upserts the row "}},
-		{"mergedDrawn", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", writesOrder, ": it upserts the row ", "UNIQUE constraint failed: w.", " rows in SQLite, and its caller was told "}},
-		// The row that stays can break the other unique set of w, in s4ql alone or in SQLite alone.
-		{"mergedDescends", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", writesOrder, ": it upserts the row ", "UNIQUE constraint failed: w.", " rows in SQLite, and its caller was told "}},
+		{"meetsUnion", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with "}},
+		{"meetsArms", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with "}},
+		// An insert with RETURNING of the rows of a select that no order states.
+		{"selectedReturningOpen", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with "}},
 		{"windowBodyScanned", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"bodyDistinctSorted", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
 		{"bodyGroupsAscend", defaultWorkload, "default", stmttest.InsertOrder, []string{", and SQLite ", lost, invented}},
@@ -9341,7 +9327,11 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"returningFilterSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
 		{"returningNestedSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
 		{"returningInsertSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
-		{"returningForward", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
+		// Rows of RETURNING in another order than that in which the statement names them.
+		{"returnedByKey", defaultWorkload, "default", stmttest.Inserts, []string{"], and its rows in the order of the text "}},
+		{"returnedByNewKey", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
+		{"returnedByIndex", defaultWorkload, "default", stmttest.Returning, []string{writesOrder}},
+		{"returnedBeside", defaultWorkload, "default", stmttest.Inserts, []string{"], and its rows in the order of the text "}},
 		{"failureAhead", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows before its error: "}},
 		{"groupFailureEnds", defaultWorkload, "default", stmttest.Ordered, []string{"by the rules of order the first failure is "}},
 		{"groupFailureAlone", defaultWorkload, "default", stmttest.Ordered, []string{" got [], and the rules, in their order, ["}},
@@ -9376,7 +9366,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		"groupsReadForward": ` left join ` + ofChains, "groupsExistsLast": ` where exists ` + ofChains, "groupsRowConstant": ` group by q\d+\.\w, q\d+\.\w` + ofChains, "groupsTakeArm": ` union all ` + ofChains, "groupsTurnWindow": ` over \(\)` + ofChains,
 		"sumsOneOrder": `\b(sum|avg|total)\(`, "callOrderFreeInBody": `\bfrom x\b|\) as x\b`,
 		"selectedCascaded": ` into parents .*\bchildren\b|\* from (parents|children) order by k|of the table (parents|children)\b`,
-		"meetsTaken":       ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "mergedDescends": ofInserts, "mergedDrawn": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
+		"meetsTaken":       ofInserts, "meetsUnmoved": ` do update set [ku] = |of the table [dw]\b`, "meetsZeroSame": ` (into|from) d\b|of the table d\b`, "meetsUnion": ofInserts, "meetsArms": ofInserts, "meetsInKey": ` (into|from) w\b|of the table w\b`,
 		"lowerUnicode": `lower\(` + written(`[^\x00-\x7f]`), "hexNull": `hex\(` + written(`(""|null)`), "hexLower": `hex\(` + written(`"[^"]*[a-f]`),
 		"concatTurned": `\|\|` + written(""), "concatNull": `\|\|` + written("null"),
 		"jsonComma": `->`, "jsonFirstName": `->`, "jsonMalformedNull": `->`, "jsonLastOff": `\[#-`, "jsonSplitName": `a\.b`, "jsonMissingNull": `->`,

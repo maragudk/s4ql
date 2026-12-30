@@ -9,13 +9,11 @@
 3	reached: ordered: delete with LIKE: several rows
 3	reached: ordered: delete with OR: no row
 6	reached: ordered: delete with OR: several rows
-3	reached: ordered: delete with OR: several rows forward
 5	reached: ordered: delete with a correlated subquery: no row
 4	reached: ordered: delete with a correlated subquery: several rows
 4	reached: ordered: delete: 8/8: attempt to write a readonly database
 3	reached: ordered: delete: no row
 7	reached: ordered: delete: several rows
-5	reached: ordered: delete: several rows forward
 50	reached: ordered: groups: no row
 37	reached: ordered: groups: one row
 18	reached: ordered: groups: s4ql: division by zero after no row
@@ -25,8 +23,6 @@
 64	reached: ordered: groups: several rows
 4	reached: ordered: insert: 8/8: attempt to write a readonly database
 23	reached: ordered: insert: several rows
-12	reached: ordered: insert: several rows backward
-11	reached: ordered: insert: several rows forward
 15	reached: ordered: join: no row
 6	reached: ordered: join: one row
 5	reached: ordered: join: refused without its index
@@ -55,27 +51,18 @@
 3	reached: ordered: update with IN of a subquery: 8/8: attempt to write a readonly database
 5	reached: ordered: update with IN of a subquery: no row
 5	reached: ordered: update with IN of a subquery: several rows
-3	reached: ordered: update with IN of a subquery: several rows forward
 3	reached: ordered: update with LIKE: no row
 5	reached: ordered: update with LIKE: several rows
-4	reached: ordered: update with LIKE: several rows backward
 6	reached: ordered: update with OR: 8/8: attempt to write a readonly database
 9	reached: ordered: update with OR: no row
 3	reached: ordered: update with OR: one row
 6	reached: ordered: update with OR: several rows
-4	reached: ordered: update with OR: several rows forward
 7	reached: ordered: update with a correlated subquery: 8/8: attempt to write a readonly database
 8	reached: ordered: update with a correlated subquery: no row
 8	reached: ordered: update with a correlated subquery: several rows
-4	reached: ordered: update with a correlated subquery: several rows backward
-3	reached: ordered: update with a correlated subquery: several rows forward
 4	reached: ordered: update: 8/8: attempt to write a readonly database
 6	reached: ordered: update: no row
 3	reached: ordered: update: one row
 9	reached: ordered: update: several rows
-4	reached: ordered: update: several rows backward
-4	reached: ordered: update: several rows forward
 13	reached: ordered: upsert: 8/8: attempt to write a readonly database
 22	reached: ordered: upsert: several rows
-10	reached: ordered: upsert: several rows backward
-11	reached: ordered: upsert: several rows forward

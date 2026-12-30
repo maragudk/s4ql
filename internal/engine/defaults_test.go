@@ -3453,7 +3453,7 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 	if seed%2 == 1 {
 		limit, g.long = stmttest.LengthLimit, true
 	}
-	i := newInstanceDirected(t, generatedOptions(), limit, seed)
+	i := newInstanceBuffered(t, generatedOptions(), limit, seed)
 	defer i.close()
 	p := newPair(t, i, y)
 	defer p.other.close()

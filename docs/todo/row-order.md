@@ -1,6 +1,6 @@
 # The rows of a `select` come in the order that it states
 
-A `select` that can give more than one row is refused unless its rows have one order. Markus on 2026-12-28: "s4ql is deterministic unless randomness is explicitly desired." Until then the engine drew a direction for each read, so that nobody came to depend on an order that no statement asked for. Built on 2026-12-29, for `select`. [The oracle's notes](oracle.md) have the decision, and what of it is not built.
+A `select` that can give more than one row is refused unless its rows have one order. Markus on 2026-12-28: "s4ql is deterministic unless randomness is explicitly desired." Until then the engine drew a direction for each read, so that nobody came to depend on an order that no statement asked for. Built on 2026-12-29 for `select`, and on 2026-12-30 for [the rows of `returning`](#the-rows-of-returning-2026-12-30). [The oracle's notes](oracle.md) have the decision, and what of it is not built.
 
 ## What it takes
 
@@ -90,10 +90,41 @@ The holes that this search and the generated checks found in the test of the rul
 ## What the draw left behind
 
 - **Gone:** the direction of a plain read and of tied rows, the scan that reversed a part of a key (`IndexScan.ReverseFrom` and `ReverseTo`), and the models, planted bugs, and floors that existed for them. `unionReadAhead`, `joinedTurned`, and `nestedKeysMerged` went too: with every order total, a `select` no longer shows them. So did `meetsArmsSame`, which only the draw showed, and a hand test holds what it broke (`TestEngine_insertSelectOfArms`).
-- **`returning` still draws its direction,** and the checks compare its rows as before. Its rows and those of `order by random()` are the only ones that the checks sort before they compare.
-- **The rules that follow SQLite's order stay:** through ordered bodies, for the zero that a group shows, and for `insert ... select`.
+- **The rows of `order by random()`** are the only ones that the checks sort before they compare.
+- **The rules that follow SQLite's order stay:** through ordered bodies, and for the zero that a group shows.
 - **A forced direction of the tests stays** (`engine.Path`). Every generated `select` runs again with each scan turned, and must give the same rows in the same order: an answer that depends on the direction is a hole in the rule.
 - **The models still hold a list of possible outcomes,** which has one entry now.
+
+## The rows of `returning`, 2026-12-30
+
+Markus on 2026-12-28, asked whether a `returning` of several rows is refused, comes in the order in which the statement names its rows, or keeps varying: "2, clearly". SQLite has no way to state that order ([research](../research/returning-order-2026-12-28.md)).
+
+### Decisions
+
+- **`values`:** as written. A row that `do nothing` or the `where` of `do update` passes over gives none. A row that the statement touches twice comes twice, each time in its place and as it was then.
+- **`update` and `delete`:** by the primary key as it was before the statement, also where the statement changes the key. The rows that a cascade changes or removes are not returned. Every table has a primary key, since `without rowid` is required, and none has a descending column in it.
+- **`insert ... select`:** in the order of its `select`. A `select` that can give more than one row is refused without an `order by` that leaves no two rows tied, by [the test above](#what-it-takes) and with its two texts, at the same offsets. This holds through `Exec` too, where nobody sees the rows, so that a statement is refused or runs by its text alone.
+- **Without `returning`, the order has to be stated only where it shows in what is stored:**
+
+| `insert ... select` | What the order decides | |
+| --- | --- | --- |
+| No `on conflict` | Nothing that is stored: a row that meets another fails the statement in every order. If rows break several constraints, which one the error names, and which row the event does. | Runs |
+| `do nothing`, rows meet each other | Which of them is stored | Refused |
+| `do update`, two rows meet one stored row, or each other | Which value stays, or how they add up | Refused |
+| Rows meet stored rows alone, each its own | Nothing | Runs |
+
+A `union` and a `union all` under an `on conflict` needed no `order by` before. Their order was that in which SQLite's plan runs the arms, which nothing in the text states, so they are now refused like the others where two rows can meet. An `order by` that leaves no two rows tied always decides.
+
+### SQLite's order
+
+SQLite 3.55.0 gave this order every time. Three things vary its plan in `TestEngine_returningOrder`: no index, each index alone, and all of them; `pragma reverse_unordered_selects` off and on; and the kind of the statement. So the generated checks compare the rows in sequence everywhere, with no exception for SQLite.
+
+**The search.** 200,000 random writes with `returning`, not committed, over three tables with a key of one or two columns, a unique column, and a foreign key with a cascade. Each ran without an index and with each of three sets of indexes, in s4ql and in SQLite, half of the sets with `reverse_unordered_selects`. 111,653 gave more than one row. s4ql's rows were the same with and without the indexes, and the same as SQLite's, in sequence. 9,509 updates and deletes that return their key were compared with the rule itself, by a `select` of the keys before the change. Another 60,000 were mostly inserts of a `select`, of which 11,169 ran without `returning`. They left the same table with every set of indexes, and the same as SQLite's.
+
+### What went, and what stays
+
+- **Gone:** the draw of a direction for each statement, its option `Options.Directions`, the attribute `statement.direction`, the flag `-directions` of the tests, the ascending merge of a `union` before an `on conflict`, and the models, floors, and planted bugs for them (`returningForward`, `selectedReturningTurned`, `mergedDrawn`, and `mergedDescends`).
+- **Seven planted bugs:** `returnedByKey`, `returnedByNewKey`, `returnedByIndex`, `returnedBeside`, `selectedReturningOpen`, `meetsUnion`, and `meetsArms`. `rowsReturnedOnce`, which gives a row that an upsert touches twice once, was there before.
 
 ## The numbers of two zeros
 

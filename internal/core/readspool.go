@@ -592,21 +592,15 @@ func (s *ReadSpool) insertEncoded(ctx context.Context, key []*s4qlpb.Value, data
 }
 
 // SealReturning finishes the spool of [DB.NewReturningSpool], which takes no more rows. From then
-// on [ReadSpool.Next] gives them also once the instance has stopped or closed.
-// A backward scan gives them in reverse insertion order.
-func (s *ReadSpool) SealReturning(ctx context.Context, backward bool) error {
+// on [ReadSpool.Next] gives them in the order of their Puts, also once the instance has stopped or closed.
+func (s *ReadSpool) SealReturning(ctx context.Context) error {
 	if !s.returning || !s.writable() {
 		return invalidf("invalid returning spool")
 	}
 	if s.buffer != nil {
-		s.buffer.seal(backward)
-	} else {
-		if backward {
-			s.scan = "select body from spool order by seq desc"
-		}
-		if err := s.prepareScan(ctx); err != nil {
-			return err
-		}
+		s.buffer.seal()
+	} else if err := s.prepareScan(ctx); err != nil {
+		return err
 	}
 	s.sealed = true
 	return nil

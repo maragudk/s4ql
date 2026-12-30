@@ -309,15 +309,15 @@ func (p *pair) checkListed(c stmttest.Call, s stmt.Statement) string {
 		if !c.Query {
 			want.columns, want.rows = "", nil
 		}
-		if want.String() != got.String() {
-			return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and SQLite %v", c.Src, args, got, got.message, want)
-		}
 		if c.Query {
 			for _, a := range []answer{got, all} {
 				if failure := returnedAs(a, want); failure != "" {
 					return fmt.Sprintf("%q with the arguments %#v: %v", c.Src, args, failure)
 				}
 			}
+		}
+		if want.String() != got.String() {
+			return fmt.Sprintf("%q with the arguments %#v: the engine gives %v (%v), and SQLite %v", c.Src, args, got, got.message, want)
 		}
 	}
 	changes, _ := o.changes(t)

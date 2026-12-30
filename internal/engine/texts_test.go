@@ -299,7 +299,7 @@ func runKeptState(t *testing.T, seed uint64, options engine.Options, reached map
 		"select v1, v2 from t1 where v1 >= ?1 - ?2 order by v2",
 		"select v2 + ?1 from t1 where v2 is not null order by v2 desc limit ?2",
 	}
-	i := newInstanceDirected(t, options, 0, seed+1)
+	i := newInstanceBuffered(t, options, 0, seed+1)
 	i.asWritten, i.planted = true, options != engine.Options{}
 	// inside is SQLite with the statements of the transaction that is open, and outside without them.
 	inside, outside := newOracle(t), newOracle(t)

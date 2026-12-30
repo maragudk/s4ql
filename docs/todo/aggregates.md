@@ -258,7 +258,7 @@ Here s4ql gives an error where SQLite gives rows, and never other rows.
 
 An aggregate over a body, a `union`, or a `distinct` took its rows in a drawn direction, so one statement on unchanged data could give two sums, or a sum on one run and an overflow on the next. The [study of sums](../research/real-sums-2026-12-25.md) measured three such statements, and the [study of negative zeros](../research/wdoed-negative-zero-2026-12-25.md) a fourth, where the draw decided the sign. The rule of 2026-12-18 above now holds at every level. [The roadmap](../roadmap.md#order-of-rows-and-expressions) has it in full.
 
-Since 2026-12-29 [no select draws a direction](row-order.md), so every level reads forward, or as the key of its access delivers an `order by`. The rows of `returning` alone have a drawn direction, which changes no value: each row is computed as it is changed, forward.
+Since 2026-12-29 [no select draws a direction](row-order.md), so every level reads forward, or as the key of its access delivers an `order by`.
 
 ### Decisions
 

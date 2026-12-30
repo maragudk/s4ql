@@ -254,7 +254,7 @@ drop table if exists follows;
 
 `UPDATE` and `DELETE` write one table, without an alias or a join. Outside a subquery, `WHERE` and `SET` name its columns without the table. The `WHERE` takes the conditions and subqueries of a `SELECT`. `SET` takes expressions, and a scalar subquery as the whole value of a column. A subquery that names columns of the updated row reads another table than the updated one. `VALUES` takes no subquery. In both, a condition stands only inside `CASE` or `iif`.
 
-All three take `RETURNING`, with columns, `*`, and expressions, but without subqueries.
+All three take `RETURNING`, with columns, `*`, and expressions, but without subqueries. Its rows come in the order in which the statement names them: that of `VALUES`, that of the `SELECT` of an `INSERT`, and that of the primary key as it was before an `UPDATE` or a `DELETE`. So the `SELECT` of an `INSERT` with `RETURNING` needs an `ORDER BY` as one that runs alone does. With `ON CONFLICT`, it needs one where two of its rows can meet the same row of the table.
 
 ```sql
 insert into tags (id, post_id, tag) values (1, 2, 'db') on conflict (id) do update set post_id = excluded.post_id, tag = excluded.tag;
@@ -262,7 +262,7 @@ insert into tags (id, post_id, tag) values (1, 2, 'x'), (4, 2, 'y') on conflict 
 insert into tags values (1, 2, 'sql') on conflict (id) do update set tag = tag || ',' || excluded.tag where tag <> excluded.tag;
 insert into tags (id, post_id, tag) select id + 100, id, 'popular' from posts where views > 5;
 insert into tags (id, post_id, tag) select id, id, lower(title) from posts where true on conflict (id) do nothing;
-with top as (select id from posts order by views desc, id limit 3) insert into tags (id, post_id, tag) select id + 200, id, 'top' from top returning id;
+with top as (select id from posts order by views desc, id limit 3) insert into tags (id, post_id, tag) select id + 200, id, 'top' from top order by id returning id;
 -- with ' Eve '
 insert into users (id, name, active, created) values (lower(hex(randomblob(16))), trim(?), 1, current_timestamp);
 -- with 1

@@ -83,7 +83,9 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		reads.usage, reads.sets, reads.ordered = how.usage, how.sets, how.ordered
 		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}
-	from := build{r: r, args: args, limit: limit, env: env, how: reads, merged: p.Conflict != nil && !how.bugs.mergedDrawn}
+	// The rows of RETURNING come in the order of the select, which then has to be stated as for a statement.
+	reads.returns = p.Returning != nil && !how.bugs.selectedReturningOpen
+	from := build{r: r, args: args, limit: limit, env: env, how: reads, at: q.At}
 	root, err := from.prepareLevels(ctx, q)
 	if err != nil {
 		return nil, err
@@ -112,9 +114,6 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	if err != nil {
 		return nil, err
 	}
-	if ret != nil {
-		ret.turned = b.selectedReturningTurned
-	}
 	for _, a := range args {
 		if err := checkLength(a, limit); err != nil {
 			return nil, err
@@ -136,7 +135,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 			return nil, err
 		}
 		meets.ordered = p.Query.Select.OrderBy != nil
-		root.meet(meets)
+		root.meets = meets
 	}
 	if err := from.checkLevels(ctx, root); err != nil {
 		return nil, err
@@ -199,16 +198,12 @@ func readsCascaded(ctx context.Context, w writer, t *s4qlpb.CreateTable, set []i
 
 // meeting says which rows of the select of an insert with ON CONFLICT can meet: have the same values in the columns of a
 // unique set of the table. The order in which two such rows are written decides which of them the table holds, so
-// it has to be the one of SQLite, which writes the rows in the order in which its select gives them:
+// it has to be stated: by an ORDER BY that leaves no two rows that meet tied, or only rows that are the same. Every other order
+// is that of how the rows were read, also that of the arms of a compound. So where two rows can meet that the ORDER BY does not
+// decide on, [build.decides] refuses the insert. That is decided from the text and the schema, as the order under a LIMIT is.
 //
-//   - that of an ORDER BY, where it leaves no two rows that meet tied, or only rows that are the same;
-//   - for a compound with a UNION, ascending by every column that its ORDER BY does not have, since SQLite merges its arms:
-//     see [level.orderCompound];
-//   - for a UNION ALL without ORDER BY, the arms in the order of the text, where the rows of no arm meet.
-//
-// Every other order is that of the access that SQLite's planner chose, of a scan, a join, a DISTINCT, or groups. So where two
-// rows can meet that no such order decides on, [build.decides] refuses the insert. That is decided from the text and
-// the schema, as the order under a LIMIT is.
+// Without ON CONFLICT, two rows that meet fail the insert in every order, and every row is stored as it is, so the order shows
+// in the rows of RETURNING alone.
 type meeting struct {
 	// sets has the result columns, from 0, that give the columns of each unique set in which rows can meet, but for those
 	// whose value is one for every row. It is one set of none where DO UPDATE sets a column of a unique set, since a row can then
@@ -302,24 +297,20 @@ func showsRandom(e stmt.Expression) (random, present bool) {
 	return false, false
 }
 
-// meet has [build.decides] check the level by m, or each arm of a UNION ALL without ORDER BY.
-func (l *level) meet(m *meeting) {
-	if s := l.query.Select; l.compound() && s.OrderBy == nil && !s.Limited() && !s.Distinct && !mixed(s) {
-		for _, arm := range l.in {
-			arm.meet(m)
-		}
-		return
-	}
-	l.meets = m
-}
-
-// decides refuses the level that is the select of an insert with ON CONFLICT unless its ORDER BY o, or the order of
-// a compound, decides between every two rows that meet, as [meeting] says. The scan s, the DISTINCT d, and the columns total of the ORDER BY are
-// those of [build.ordered].
-func (b build) decides(ctx context.Context, s *scan, d *distinct, o *Order, total []core.KeyColumn) error {
+// decides refuses the level that is the select of an insert with ON CONFLICT unless its ORDER BY o decides between every two
+// rows that meet, as [meeting] says. The scan s, its conditions, the DISTINCT d, and the columns total of the ORDER BY are those of [build.ordered].
+func (b build) decides(ctx context.Context, s *scan, conditions []condition, d *distinct, o *Order, total []core.KeyColumn) error {
 	m := b.level.meets
-	if m == nil || b.how.bugs.meetsTaken || b.how.bugs.mergedDrawn && b.level.compound() || b.level.one || b.agg != nil && len(b.agg.GroupBy) == 0 {
+	if m == nil || b.how.bugs.meetsTaken || b.level.one || b.agg != nil && len(b.agg.GroupBy) == 0 {
 		return nil
+	}
+	if b.level.compound() && (b.level.alike && b.how.bugs.meetsArms || !b.level.alike && b.how.bugs.meetsUnion) {
+		// The planted bugs.
+		return nil
+	}
+	// An ORDER BY that puts all rows in one sequence decides, whichever meet.
+	if ok, err := b.sequenced(ctx, s, conditions, d, o, total); ok || err != nil {
+		return err
 	}
 	// The columns of a target of ON CONFLICT and of the ORDER BY decide this alone.
 	b.pins = pins{off: true}
@@ -560,7 +551,7 @@ func (i *insert) selectRows(ctx context.Context) (err error) {
 		}
 	}
 	if q.spool != nil {
-		if err := q.spool.SealReturning(ctx, false); err != nil {
+		if err := q.spool.SealReturning(ctx); err != nil {
 			return err
 		}
 	}

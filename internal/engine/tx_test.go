@@ -97,7 +97,7 @@ func runIn(t *testing.T, i *instance, s txStep) (string, answer) {
 func pinTx(t *testing.T, setup []string, readOnly bool, steps []txStep, commit bool, want string) *instance {
 	t.Helper()
 	// The rows of RETURNING are written out in the order of the key, which is forward.
-	i := newInstance(t, forward())
+	i := newInstance(t, engine.Options{})
 	o := newOracle(t)
 	for _, s := range setup {
 		is.Equal(t, "", i.exec(s).err, s)
@@ -131,7 +131,7 @@ func pinTx(t *testing.T, setup []string, readOnly bool, steps []txStep, commit b
 	}
 	is.Equal(t, want, o.state(t), "SQLite")
 	is.Equal(t, want, i.state(), "the engine")
-	i.restart(true, forward())
+	i.restart(true, engine.Options{})
 	is.Equal(t, want, i.state(), "the engine after a replay of the log")
 	return i
 }
@@ -485,37 +485,33 @@ func TestConn_tooBig(t *testing.T) {
 		t.Run("should leave nothing in a transaction, and find an engine that keeps the rows before the one that failed, of "+src, func(t *testing.T) {
 			found := false
 			for _, bug := range []bool{false, true} {
-				// The bug changes the first row alone where the engine reads that before the long one.
-				for seed := range uint64(4) {
-					var options engine.Options
-					options.Seed(seed + 1)
-					if bug {
-						options.Plant("keepTooBig")
-					}
-					p := newPair(t, newInstanceLimited(t, options, nil, stmttest.LengthLimit), nil)
-					for _, s := range setup {
-						is.Equal(t, "", p.step(stmttest.Call{Src: s, Supported: true}), s)
-					}
-					p.beginTx(false)
-					query := strings.Contains(src, "returning")
-					failure := p.step(stmttest.Call{Src: src, Query: query})
-					is.Equal(t, tooBig, p.last.err)
-					is.Equal(t, int64(0), p.i.changes)
-					if failure == "" {
-						failure = p.step(stmttest.Call{Src: "select k, s, v from l order by k", Query: true, Supported: true})
-					}
-					if !bug {
-						is.Equal(t, "", failure)
-						is.Equal(t, "", p.step(stmttest.Call{Src: "update l set v = v + 1 where k = 1", Supported: true}))
-						p.endTx(true)
-						is.Equal(t, p.o.state(t), p.i.state())
-						continue
-					}
-					found = found || failure != ""
-					p.endTx(false)
+				var options engine.Options
+				if bug {
+					options.Plant("keepTooBig")
 				}
+				p := newPair(t, newInstanceLimited(t, options, nil, stmttest.LengthLimit), nil)
+				for _, s := range setup {
+					is.Equal(t, "", p.step(stmttest.Call{Src: s, Supported: true}), s)
+				}
+				p.beginTx(false)
+				query := strings.Contains(src, "returning")
+				failure := p.step(stmttest.Call{Src: src, Query: query})
+				is.Equal(t, tooBig, p.last.err)
+				is.Equal(t, int64(0), p.i.changes)
+				if failure == "" {
+					failure = p.step(stmttest.Call{Src: "select k, s, v from l order by k", Query: true, Supported: true})
+				}
+				if !bug {
+					is.Equal(t, "", failure)
+					is.Equal(t, "", p.step(stmttest.Call{Src: "update l set v = v + 1 where k = 1", Supported: true}))
+					p.endTx(true)
+					is.Equal(t, p.o.state(t), p.i.state())
+					continue
+				}
+				found = found || failure != ""
+				p.endTx(false)
 			}
-			is.True(t, found, "no seed finds the planted bug")
+			is.True(t, found, "nothing finds the planted bug")
 		})
 	}
 }
@@ -543,8 +539,7 @@ func TestConn_differential(t *testing.T) {
 	// So many sequences of each profile, and twice as many of the mixed profile and of the profiles
 	// of the clauses of slice 10, the defaults, and the values on the left, whose statements this test
 	// counts by the kind of their transaction. The profile of RETURNING runs four times as many, for
-	// the order of the rows of an update and of a delete with RETURNING, each in both directions, and
-	// so does the profile of arithmetic, whose evaluation errors leave a transaction usable and must
+	// the order of the rows of an update and of a delete with RETURNING, and so does the profile of arithmetic, whose evaluation errors leave a transaction usable and must
 	// take back the rows that the statement changed before the row that failed, which about one
 	// sequence in a hundred reaches, and so does the profile of several statements in one Exec, for a
 	// text that fails in a transaction that is then committed or rolled back, and so does the profile
@@ -654,7 +649,7 @@ func TestConn_differential(t *testing.T) {
 func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	t.Helper()
 	_, limit := variantOf(seed)
-	i := newInstanceDirected(t, engine.Options{}, limit, seed)
+	i := newInstanceBuffered(t, engine.Options{}, limit, seed)
 	defer i.close()
 	q := newSequence(t, seed)
 	// The transactions draw from a stream of their own, so that they move no statement.
@@ -763,7 +758,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 				read = c.At
 			}
 		}
-		returned = returned || open == "write" && p.last.err == "" && p.last.backward != nil && len(p.last.rows) > 0
+		returned = returned || open == "write" && p.last.err == "" && hasReturning(c.Src) && len(p.last.rows) > 0
 		evaluated = evaluated || open == "write" && p.last.eval != nil
 		if s, _ := stmt.Check(c.Src); open == "write" && p.last.eval != nil {
 			// A statement that fails with an evaluation error changes nothing, also where it changed rows
@@ -930,7 +925,7 @@ func TestConn_isolation(t *testing.T) {
 		t.Run("should begin a second write transaction only after the first has ended, by a "+end+", and let it see what the first committed", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Forward, so that the last select gives the two rows in the order of the key.
-				i := newInstance(t, forward())
+				i := newInstance(t, engine.Options{})
 				is.Equal(t, "", i.exec(t1).err)
 				first, second := conn(t, i), conn(t, i)
 				is.NotError(t, first.Begin(t.Context()))
@@ -1133,7 +1128,7 @@ func TestConn_rows(t *testing.T) {
 
 		t.Run("should end a loop over the rows of a "+k.name+" transaction at its next row with ErrTxDone when the transaction rolls back", func(t *testing.T) {
 			// Forward, so that the first row of the loop is that of the key 1.
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			is.Equal(t, "", i.exec(t1).err)
 			is.Equal(t, "", i.exec(insert1).err)
 			is.Equal(t, "", i.exec(insert2).err)
@@ -1164,7 +1159,7 @@ func TestConn_rows(t *testing.T) {
 	t.Run("should roll a write transaction back and fail its commit while a loop over its rows runs, and free the place of the writer when the loop ends", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			// Forward, so that the first row of the loop is that of the key 1.
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			is.Equal(t, "", i.exec(t1).err)
 			is.NotError(t, i.c.Begin(t.Context()))
 			is.Equal(t, "", do(t, i.c, insert1))
@@ -1206,7 +1201,7 @@ func TestConn_rows(t *testing.T) {
 
 	t.Run("should end a read-only transaction at a commit while a loop over its rows runs, which ends at its next row", func(t *testing.T) {
 		// Forward, so that the first row of the loop is that of the key 1.
-		i := newInstance(t, forward())
+		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec(t1).err)
 		is.Equal(t, "", i.exec(insert1).err)
 		is.Equal(t, "", i.exec(insert2).err)
@@ -1541,7 +1536,7 @@ func leaseLost(t *testing.T, f func(t *testing.T, ca *simstore.Client, a, b func
 			return func() (*core.DB, *engine.Conn) {
 				d, err := core.Open(t.Context(), h, client, filepath.Join(dir, name+".db"), "db", coretest.SyncOff(core.Options{}))
 				is.NotError(t, err)
-				options := forward()
+				options := engine.Options{}
 				if log != nil {
 					options.Logger = slog.New(log)
 				}
@@ -1649,7 +1644,7 @@ func TestConn_leaseLost(t *testing.T) {
 			d, err := core.Open(t.Context(), h, ca, filepath.Join(t.TempDir(), "a.db"), "db", coretest.SyncOff(core.Options{}))
 			is.NotError(t, err)
 			// Forward, so that the last select gives the two rows in the order of the key.
-			c := engine.New(d, h, forward()).Conn()
+			c := engine.New(d, h, engine.Options{}).Conn()
 			t.Cleanup(func() {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), time.Minute)
 				defer cancel()
@@ -1756,7 +1751,7 @@ func TestConn_leaseLost(t *testing.T) {
 				is.NotError(t, err)
 				defer func() { is.NotError(t, a.Close(t.Context())) }()
 				is.NotError(t, a.Wait(t.Context()))
-				options, logged := forward(), &events{}
+				options, logged := engine.Options{}, &events{}
 				options.Logger = slog.New(logged)
 				c := engine.New(a, h, options).Conn()
 				defer func() { is.NotError(t, c.Close(t.Context())) }()

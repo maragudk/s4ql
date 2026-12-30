@@ -1665,7 +1665,7 @@ func (i *insert) readRows(ctx context.Context) error {
 		}
 	}
 	if i.held != nil {
-		return i.held.SealReturning(ctx, false)
+		return i.held.SealReturning(ctx)
 	}
 	return nil
 }
@@ -2717,9 +2717,6 @@ type build struct {
 	columns int
 	// shuffle of the rows of a statement in a random order, or nil. It has the LIMIT of the statement.
 	shuffle *shuffle
-	// merged is whether a compound that is the statement comes in the order in which SQLite merges its arms, as
-	// [level.orderCompound] says.
-	merged bool
 }
 
 // node: the source of the rows of the node n of a query.
@@ -3136,7 +3133,7 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 		}
 	}
 	if b.level != nil && b.level.stage == stageChecks {
-		if err := b.decides(ctx, s, d, o, total); err != nil {
+		if err := b.decides(ctx, s, conditions, d, o, total); err != nil {
 			return nil, err
 		}
 		if b.order.grouped {

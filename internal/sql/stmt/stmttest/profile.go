@@ -112,7 +112,7 @@ type Profile struct {
 	NewKey int
 	// EveryRow, if not 0, makes one update in EveryRow change every row of its table: no WHERE, and a
 	// SET of columns outside the key only, so that an update of a table of several rows gives them all
-	// by a RETURNING, in the order that the engine draws.
+	// by a RETURNING.
 	EveryRow int
 	// DefaultFirst, if not 0 and with Defaults, gives one table in DefaultFirst of two columns or more
 	// a default on its first column and none on its last, and one on each other column one time in

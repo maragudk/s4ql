@@ -249,7 +249,7 @@ func deliversGroups(cols []TableColumn, q *stmt.Select, key []int, desc []bool) 
 	return true
 }
 
-// GroupPlan describes a grouped scan before the direction draw.
+// GroupPlan describes a grouped scan.
 type GroupPlan struct {
 	Covering         bool
 	Access           Access
@@ -261,7 +261,7 @@ type GroupPlan struct {
 	Computed, Ranked bool
 }
 
-// OmitsGroup reports whether any grouping term needs a direction from the draw.
+// OmitsGroup reports whether the ORDER BY leaves out a grouping term.
 func OmitsGroup(q *stmt.Select) bool {
 	for i := range q.GroupBy {
 		if !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool { return o.Group == i+1 }) {

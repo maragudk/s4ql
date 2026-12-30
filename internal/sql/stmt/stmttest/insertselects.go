@@ -130,9 +130,10 @@ type selectedSource struct {
 // selectedDraw draws one insert.
 type selectedDraw struct {
 	r Rand
-	// target is the table that it writes, and conflict its ON CONFLICT, or none.
-	target   selectedTarget
-	conflict joinTerm
+	// target is the table that it writes, conflict its ON CONFLICT, or none, and returning whether it has a RETURNING.
+	target    selectedTarget
+	conflict  joinTerm
+	returning bool
 }
 
 func (d *selectedDraw) pick(options ...string) string { return options[d.r.IntN(len(options))] }
@@ -164,7 +165,7 @@ func DrawInsertSelect(r Rand) (Call, string) {
 		}
 		list = " (" + strings.Join(columns, ", ") + ")"
 	}
-	d.conflict = d.conflicts()
+	d.conflict, d.returning = d.conflicts(), d.one(2)
 	with, sel, open := d.selects(classes)
 	c := Call{Supported: true}
 	head := "insert into " + d.target.name + list + " "
@@ -181,7 +182,7 @@ func DrawInsertSelect(r Rand) (Call, string) {
 		c.Supported = false
 	}
 	c.Src, c.Args = c.Src+d.conflict.text, append(c.Args, d.conflict.args...)
-	if d.one(2) {
+	if d.returning {
 		c.Query = true
 		c.Src += " returning " + map[string]string{
 			"posts":  d.pick("*", "k, g, s", "k, h + 1 as n", "k"),
@@ -206,7 +207,7 @@ func (d *selectedDraw) conflicts() joinTerm {
 		set = d.target.sets[1]
 	}
 	if d.one(3) {
-		return joinTerm{text: d.pick(" on conflict", " on conflict ("+set+")") + " do nothing"}
+		return joinTerm{text: d.pick(" on conflict", " on conflict ("+set+")", " on conflict ("+set+")", " on conflict ("+set+")") + " do nothing"}
 	}
 	var sets []string
 	where := ""
@@ -454,8 +455,8 @@ func (d *selectedDraw) selects(classes []selectedClass) (with, sel joinTerm, ope
 			sel.text += " having count(*) > 1"
 		}
 	}
-	// Rows that meet need an order that decides between them.
-	if d.one(2) || d.conflict.text != "" && d.one(2) {
+	// Rows that meet need an order that decides between them, and those of RETURNING one that decides between all.
+	if d.returning && !d.one(12) || !d.returning && d.one(2) || d.conflict.text != "" && d.one(2) {
 		open = false
 		if kind >= 7 && d.one(3) {
 			first := d.pick(s.ints[0], s.texts[0], s.ints[1])
@@ -470,8 +471,8 @@ func (d *selectedDraw) selects(classes []selectedClass) (with, sel joinTerm, ope
 	return s.with, sel, open
 }
 
-// compound draws two or three selects joined by UNION or UNION ALL, in the order of all of their columns or in none. It is in
-// none only where the order does not decide on the rows of the table, since the event does not tell the order of one.
+// compound draws two or three selects joined by UNION or UNION ALL, in the order of all of their columns or in none. Most are in
+// none only where the order shows nowhere.
 func (d *selectedDraw) compound(classes []selectedClass) joinTerm {
 	var t joinTerm
 	arms := 2 + d.r.IntN(2)
@@ -494,7 +495,7 @@ func (d *selectedDraw) compound(classes []selectedClass) joinTerm {
 		where := d.condition(s, false)
 		t.text, t.args = t.text+" where "+where.text, append(t.args, where.args...)
 	}
-	if d.conflict.text != "" || d.one(2) {
+	if (d.conflict.text != "" || d.returning) && !d.one(12) || d.one(2) {
 		var order []string
 		for i := range classes {
 			order = append(order, fmt.Sprint("n", i))
@@ -527,7 +528,7 @@ func (s *selectedSequence) refused(r Rand) Call {
 			"insert into copies (k, g) select k, g from posts "+where+" order by k limit 2 on conflict do nothing", true)
 	case 3:
 		return refuse("write VALUES in a compound as SELECT", "insert into copies (k, h) values (3, 1) union all select k, h from posts where k > 4 on conflict do nothing", "VALUES in a compound SELECT",
-			"insert into copies (k, h) select 3, 1 union all select k, h from posts where k > 4 on conflict do nothing", false)
+			"insert into copies (k, h) select 3, 1 union all select k, h from posts where k > 4 order by 1, 2 on conflict do nothing", false)
 	case 4:
 		return refuse("write ON CONFLICT DO NOTHING for OR IGNORE", "insert or ignore into copies (k, h) select k, h from posts "+where, "INSERT OR IGNORE",
 			"insert into copies (k, h) select k, h from posts "+where+" on conflict do nothing", false)

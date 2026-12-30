@@ -8,7 +8,7 @@ import (
 )
 
 // orderedSequence draws the calls of [Profile.Orders]: statements whose rows come in an order that s4ql promises, over
-// several rows, in every direction, and whose errors come after rows. They are the writes with RETURNING of each form
+// several rows, and whose errors come after rows. They are the writes with RETURNING of each form
 // of a condition, the selects and the groups that fail at a later row, and the joins and the correlated subqueries over
 // tables with columns of every type.
 type orderedSequence struct {
@@ -140,7 +140,7 @@ func (d *orderedDraw) returning() Call {
 	case 2, 3:
 		return d.call("delete from items where "+d.condition()+list, true)
 	}
-	set := d.pick("h = h + 1", "g = h", "h = 3", "s = 'b'", "r = 1.5", "g = 2, h = 4", "k = k + 40", "h = (select count(*) from notes where notes.item = items.k)")
+	set := d.pick("h = h + 1", "g = h", "h = 3", "s = 'b'", "r = 1.5", "g = 2, h = 4", "k = k + 40", "k = 90 - k", "k = 90 - k, h = h + 1", "h = (select count(*) from notes where notes.item = items.k)")
 	return d.call("update items set "+set+" where "+d.condition()+list, true)
 }
 

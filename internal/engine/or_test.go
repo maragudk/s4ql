@@ -1025,11 +1025,11 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 		want.columns, want.rows = "", nil
 	}
 	for _, got := range answers {
-		if got.String() != want.String() {
-			return fail("the engine gives %v, and SQLite %v", got, want)
-		}
 		if failure := returnedAs(got, want); failure != "" {
 			return fail("%v", failure)
+		}
+		if got.String() != want.String() {
+			return fail("the engine gives %v, and SQLite %v", got, want)
 		}
 	}
 	changes, _ := o.changes(t)

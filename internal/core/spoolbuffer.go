@@ -133,10 +133,10 @@ func (s *ReadSpool) spill(ctx context.Context) error {
 }
 
 // seal the encoded rows, in the order in which [ReadSpool.Next] gives them from then on.
-func (b *spoolBuffer) seal(backward bool) {
+func (b *spoolBuffer) seal() {
 	b.sorted = true
 	// The planted bug gives the rows, which all tie, in reverse insertion order.
-	if backward || b.bugs.spoolReverseTies {
+	if b.bugs.spoolReverseTies {
 		slices.Reverse(b.encoded)
 	}
 }

@@ -109,7 +109,7 @@ func (d *orderDraw) insert(table string) string {
 	return "insert into " + table + " " + d.met(table) + conflict + d.pick("", " returning *")
 }
 
-// met is a select of rows for the table that can meet. The order of most of them is that of the text, or of a UNION.
+// met is a select of rows for the table that can meet. The ORDER BY of most of them leaves no two tied.
 func (d *orderDraw) met(table string) string {
 	last := map[string]string{"d": "z", "w": "k / 3"}[table]
 	one := map[string]string{"d": d.pick("0.0", "-0.0", "1.0"), "w": d.pick("1", "2", "3")}[table]
@@ -129,11 +129,11 @@ func (d *orderDraw) met(table string) string {
 	}
 	switch n {
 	case 0, 1, 2, 3:
-		return arm() + " union " + arm() + d.pick("", "", " union "+arm()) + d.pick("", "", " order by 1", " order by 2 desc", " order by 3", " order by 1 desc, 3")
+		return arm() + " union " + arm() + d.pick("", "", " union "+arm()) + d.merged()
 	case 4:
-		return arm() + " union " + arm() + " union all select " + d.pick("1", "2") + ", " + d.pick("1", "5", "8") + ", " + one
+		return arm() + " union " + arm() + " union all select " + d.pick("1", "2") + ", " + d.pick("1", "5", "8") + ", " + one + d.merged()
 	case 5:
-		return "select 1, " + d.pick("5", "7") + ", " + one + " union all select 1, " + d.pick("4", "7") + ", " + one + d.pick("", " union all select k, v, "+last+" from m"+where())
+		return "select 1, " + d.pick("5", "7") + ", " + one + " union all select 1, " + d.pick("4", "7") + ", " + one + d.pick("", " union all select k, v, "+last+" from m"+where()) + d.merged()
 	case 6, 7:
 		return "select g, v, " + last + " from m" + where() + d.pick(" order by k", " order by k desc", " order by z desc, k", " order by v, k desc", " order by 1, 2 desc, 3", " order by g desc, v, k", " order by k limit 4")
 	case 8:
@@ -143,7 +143,15 @@ func (d *orderDraw) met(table string) string {
 		return "select g, v, " + map[string]string{"d": "z", "w": "n / 3"}[table] + " from (select g, v, z, k as n from m) order by n" + d.pick("", " desc")
 	}
 	return d.pick("select g, v, "+last+" from m"+where(), "select g, v, "+last+" from m"+where()+" order by "+d.pick("g", "v", "z"), "select distinct g, v, "+last+" from m"+where(),
-		"select g, max(v), "+one+" from m"+where()+" group by g, v", arm()+" union all "+arm(), "select g, k, "+one+" from m"+where())
+		"select g, max(v), "+one+" from m"+where()+" group by g, v", arm()+" union all "+arm()+d.merged(), "select g, k, "+one+" from m"+where())
+}
+
+// merged is the ORDER BY of a compound of three columns, of most of them by all three, or none.
+func (d *orderDraw) merged() string {
+	if d.r.IntN(4) == 0 {
+		return d.pick("", "", "", " order by 1", " order by 2 desc", " order by 1 desc, 3")
+	}
+	return d.pick(" order by 1, 2, 3", " order by 2 desc, 1, 3", " order by 1 desc, 3, 2", " order by 3 desc, 1, 2 desc")
 }
 
 // settled is a select that takes the rows of a body, z, v, and g, in the order in which SQLite gives them.
@@ -272,31 +280,6 @@ func MeetRefusal(s *stmt.Insert, args []any, table func(n stmt.Name) JoinTable, 
 		t.Reals = true
 		return t
 	}, query)
-}
-
-// DecidesOrder reports whether the text of the insert s of the rows of a select decides the order of all of them: by an ORDER BY that leaves
-// no two different rows tied, by a UNION, whose rows SQLite inserts ascending under ON CONFLICT, or by a UNION ALL of one row for each arm. table gives
-// the columns of a table.
-func DecidesOrder(s *stmt.Insert, table func(n stmt.Name) JoinTable) bool {
-	q := s.Select
-	switch {
-	case q == nil || givesOne(q):
-		return true
-	case q.Compound && (q.Distinct || mixes(q)) && s.Conflict.Present():
-		return true
-	case q.Compound:
-		return q.OrderBy == nil && givesOne(q.Body.Select) && !slices.ContainsFunc(q.Body.Arms, func(a stmt.Arm) bool { return !givesOne(a.Select) })
-	case q.OrderBy == nil:
-		return false
-	}
-	if same, _, _ := sameWhereTied(q, nil, len(q.Results)+len(q.Columns), func(int) bool { return false }); same {
-		return true
-	}
-	return q.Body == nil && q.Joins == nil && q.GroupBy == nil && !q.Distinct && !slices.ContainsFunc(table(q.Table).Columns, func(c TableColumn) bool {
-		return c.PrimaryKey && !slices.ContainsFunc(q.OrderBy, func(o stmt.OrderColumn) bool {
-			return !o.Expression.Present() && o.Result == 0 && asciiFold(o.Name.Value) == asciiFold(c.Name)
-		})
-	})
 }
 
 // AddsUpAll reports whether the select s gives one row that takes up all that it reads, so that no row comes before an error of it.

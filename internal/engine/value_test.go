@@ -762,9 +762,8 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 		}
 		return failure
 	}
-	if other.String() != got.String() || other.message != got.message || stmttest.ReturningOf(s).Present() || !slices.Equal(other.rows, got.rows) || !slices.Equal(other.before, got.before) {
-		// Another path can reach another row with an error first, or one that the access leaves out, and each
-		// instance draws a direction for the rows of RETURNING.
+	if other.String() != got.String() || other.message != got.message || !slices.Equal(other.rows, got.rows) || !slices.Equal(other.before, got.before) {
+		// Another path can reach another row with an error first, or one that the access leaves out.
 		if failure := judgeText(t, p.o, c, s, other); failure != "" {
 			return fmt.Sprintf("by the path %+v: %v", path, failure)
 		}

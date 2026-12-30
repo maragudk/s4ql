@@ -899,7 +899,7 @@ func TestFilter(t *testing.T) {
 	})
 
 	t.Run("should read a subquery by the path of the statement, and forward also where that says backward", func(t *testing.T) {
-		for _, d := range []direction{directionDrawn, directionForward, directionBackward} {
+		for _, d := range []direction{directionUnforced, directionForward, directionBackward} {
 			in := reading{e: &Engine{path: path{kind: pathFull, direction: d}}}.inner()
 			is.Equal(t, path{kind: pathFull}, in.path, fmt.Sprint(d))
 		}

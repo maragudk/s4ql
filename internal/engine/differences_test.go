@@ -22,13 +22,10 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// observe runs src with the arguments of the statement shown, after its set-up, on an instance of its own, whose
-// orders of the rows of RETURNING come from seed, and in SQLite.
-func observe(t *testing.T, seed uint64, shown stmttest.Shown, src string) stmttest.Observed {
+// observe runs src with the arguments of the statement shown, after its set-up, on an instance of its own and in SQLite.
+func observe(t *testing.T, shown stmttest.Shown, src string) stmttest.Observed {
 	t.Helper()
-	var options engine.Options
-	options.Seed(seed)
-	i := newInstanceLimited(t, options, nil, shown.Limit)
+	i := newInstanceLimited(t, engine.Options{}, nil, shown.Limit)
 	o := newOracle(t)
 	o.planned = true
 	if shown.Limit > 0 {
@@ -83,18 +80,6 @@ func observe(t *testing.T, seed uint64, shown stmttest.Shown, src string) stmtte
 		Theirs: given(theirs, before, func(src string) answer { return o.run(t, src) })}
 }
 
-// observeDifference runs the statement of d, as [observe] does, with the first seed for which it has the difference.
-func observeDifference(t *testing.T, d stmttest.Difference) stmttest.Observed {
-	t.Helper()
-	var o stmttest.Observed
-	for seed := range uint64(16) {
-		if o = observe(t, seed, d.Shown, d.Shown.Src); d.Holds(o) || d.Class != stmttest.OtherOrder && seed > 0 {
-			break
-		}
-	}
-	return o
-}
-
 func TestDifferences(t *testing.T) {
 	tests := testNames(t)
 	excuses := map[string]string{}
@@ -121,17 +106,13 @@ func TestDifferences(t *testing.T) {
 				is.True(t, d.Test != "", "it names the test that shows it")
 				return
 			}
-			text := stmttest.Given.Unordered
-			if d.Class == stmttest.OtherOrder {
-				text = stmttest.Given.String
-			}
-			o := observeDifference(t, d)
-			is.Equal(t, d.Shown.Ours, text(o.Ours), d.Shown.Src)
-			is.Equal(t, d.Shown.Theirs, text(o.Theirs), d.Shown.Src)
+			o := observe(t, d.Shown, d.Shown.Src)
+			is.Equal(t, d.Shown.Ours, o.Ours.String(), d.Shown.Src)
+			is.Equal(t, d.Shown.Theirs, o.Theirs.String(), d.Shown.Src)
 			is.True(t, d.Shown.Ours != d.Shown.Theirs, d.Shown.Src)
 			is.True(t, d.Holds(o), "the predicate holds for "+d.Shown.Src)
-			near := observe(t, 1, d.Shown, d.Shown.Near)
-			is.Equal(t, text(near.Theirs), text(near.Ours), d.Shown.Near)
+			near := observe(t, d.Shown, d.Shown.Near)
+			is.Equal(t, near.Theirs.String(), near.Ours.String(), d.Shown.Near)
 			is.True(t, !d.Holds(near), "the predicate does not hold for "+d.Shown.Near)
 		})
 	}

@@ -3504,7 +3504,7 @@ func (q *Sequence) arithmeticHooks() {
 // `x != 10 / (x - 3)`, which holds for most rows and fails for the row of the value, or for a real
 // one time in two x times 1e308, which fails for the rows above 1.8 in size; or cs where the
 // sequence keeps no such value. A LIMIT, as [Sequence.order] gives one then, makes the rows that the
-// select reads, and the direction that the engine draws, decide whether it fails.
+// select reads decide whether it fails.
 func (q *Sequence) failingWhere(table stmt.Name, cs []stmt.Condition) []stmt.Condition {
 	r := q.rArithmetic
 	shape := q.shapeOf(table)

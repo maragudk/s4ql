@@ -54,7 +54,7 @@ func TestEngine_insertRows(t *testing.T) {
 			{"insert into t (k, n) values (14, 1)", nil, "; 1"},
 		}
 		for _, memory := range []bool{false, true} {
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			if memory {
 				i = newMemoryInstance(t)
 				i.e.SetPath(engine.Path{Forward: true})
@@ -62,14 +62,14 @@ func TestEngine_insertRows(t *testing.T) {
 			checkRowsSteps(t, i, newOracle(t), upsertSetUp, steps)
 			if !memory {
 				want := i.state()
-				i.restart(true, forward())
+				i.restart(true, engine.Options{})
 				is.Equal(t, want, i.state(), "after a replay into an empty cache")
 			}
 		}
 	})
 
 	t.Run("should fail with the error of the first row that fails, in the order of the text, and keep no row", func(t *testing.T) {
-		checkRowsSteps(t, newInstance(t, forward()), newOracle(t), upsertSetUp, []rowsStep{
+		checkRowsSteps(t, newInstance(t, engine.Options{}), newOracle(t), upsertSetUp, []rowsStep{
 			{"insert into t (k, n) values (4, 4), (5, null), (4, 5)", nil, "19/1299: NOT NULL constraint failed: t.n; 0"},
 			{"insert into t (k, n) values (4, 4), (4, 5), (5, null)", nil, "19/1555: UNIQUE constraint failed: t.k; 0"},
 			{"insert into t (k, n) values (null, 4), (1, 5)", nil, "19/1299: NOT NULL constraint failed: t.k; 0"},
@@ -91,7 +91,7 @@ func TestEngine_insertRows(t *testing.T) {
 
 	t.Run("should give the errors of the names before that of the numbers of values where a row has a cast, as SQLite's compound does", func(t *testing.T) {
 		const width = "1/1: all VALUES must have the same number of terms; 0"
-		checkRowsSteps(t, newInstance(t, forward()), newOracle(t), upsertSetUp, []rowsStep{
+		checkRowsSteps(t, newInstance(t, engine.Options{}), newOracle(t), upsertSetUp, []rowsStep{
 			// The count of changes after an error of a text is that of the statement before.
 			{"insert into t (k, n) values (1, 1)", nil, "19/1555: UNIQUE constraint failed: t.k; 0"},
 			{"insert into t (k, z) values (cast(4 as int), 1), (2)", nil, "1/1: table t has no column named z; 0"},
@@ -108,7 +108,7 @@ func TestEngine_insertRows(t *testing.T) {
 
 	t.Run("should undo the rows of an insert that fails in a transaction, and keep the transaction and its other rows", func(t *testing.T) {
 		for _, commit := range []bool{true, false} {
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			p := newPair(t, i, nil)
 			step := func(src string, args ...any) {
 				t.Helper()
@@ -126,13 +126,13 @@ func TestEngine_insertRows(t *testing.T) {
 			step("select * from t order by k")
 			p.endTx(commit)
 			is.Equal(t, p.o.state(t), i.state())
-			i.restart(true, forward())
+			i.restart(true, engine.Options{})
 			is.Equal(t, p.o.state(t), i.state())
 		}
 	})
 
 	t.Run("should refuse to write in a read-only transaction as SQLite does", func(t *testing.T) {
-		checkRowsSteps(t, newInstance(t, forward()), newOracle(t), upsertSetUp, []rowsStep{
+		checkRowsSteps(t, newInstance(t, engine.Options{}), newOracle(t), upsertSetUp, []rowsStep{
 			{"begin read only", nil, ""},
 			{"insert into t (k, n) values (8, 1), (8, 2)", nil, "8/8: attempt to write a readonly database; 0"},
 			{"insert into t (k, n) values (8, 1), (9)", nil, "1/1: all VALUES must have the same number of terms; 0"},
@@ -141,7 +141,7 @@ func TestEngine_insertRows(t *testing.T) {
 	})
 
 	t.Run("should upsert each row, so that a row meets an earlier one, and give a row of RETURNING for each change", func(t *testing.T) {
-		checkRowsSteps(t, newInstance(t, forward()), newOracle(t), upsertSetUp, []rowsStep{
+		checkRowsSteps(t, newInstance(t, engine.Options{}), newOracle(t), upsertSetUp, []rowsStep{
 			{"insert into t (k, n) values (1, 9), (4, 4), (4, 5), (5, 5) on conflict (k) do nothing returning k, n", nil, "4,4 5,5; 2"},
 			{"insert into t (k, n) values (6, 1), (6, 2), (6, 3), (1, 4) on conflict (k) do update set n = n + excluded.n returning k, n", nil, "6,1 6,3 6,6 1,5; 4"},
 			{"insert into t (k, n) values (6, 1), (7, 7), (6, 9) on conflict (k) do update set n = excluded.n where excluded.n > n returning k, n", nil, "7,7 6,9; 2"},
@@ -155,7 +155,7 @@ func TestEngine_insertRows(t *testing.T) {
 	})
 
 	t.Run("should compute a default once for each row", func(t *testing.T) {
-		i, o := newInstance(t, forward()), newOracle(t)
+		i, o := newInstance(t, engine.Options{}), newOracle(t)
 		checkRowsSteps(t, i, o, []string{
 			"create table t (k text primary key default ('m_' || lower(hex(randomblob(4)))), v int default (2 + 3), at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), n int not null) strict, without rowid",
 		}, nil)
@@ -180,7 +180,7 @@ func TestEngine_insertRows(t *testing.T) {
 	})
 
 	t.Run("should compute the defaults of the first row before it writes a row, and after every refusal", func(t *testing.T) {
-		i := newInstance(t, forward())
+		i := newInstance(t, engine.Options{})
 		for _, s := range []string{
 			"create table t (k int primary key, v int default (9223372036854775807 + 1), n int not null) strict, without rowid",
 			"insert into t values (1, 1, 1)",
@@ -200,7 +200,7 @@ func TestEngine_insertRows(t *testing.T) {
 	})
 
 	t.Run("should refuse a value of another type in any row before it writes a row, whatever the rows before it do", func(t *testing.T) {
-		i := newInstance(t, forward())
+		i := newInstance(t, engine.Options{})
 		for _, s := range upsertSetUp {
 			is.Equal(t, "", i.exec(s).err, s)
 		}
@@ -229,7 +229,7 @@ func TestEngine_insertRows(t *testing.T) {
 	})
 
 	t.Run("should take as many rows and parameters as SQLite", func(t *testing.T) {
-		i, o := newInstance(t, forward()), newOracle(t)
+		i, o := newInstance(t, engine.Options{}), newOracle(t)
 		var literals, parameters []string
 		var args []any
 		for n := range 16383 {
@@ -249,7 +249,7 @@ func TestEngine_insertRows(t *testing.T) {
 
 	t.Run("should log the number of rows of the text, those that DO UPDATE changed, and the row that failed", func(t *testing.T) {
 		h := &events{}
-		options := forward()
+		options := engine.Options{}
 		options.Logger = slog.New(h)
 		i := newInstance(t, options)
 		for _, s := range upsertSetUp {
@@ -749,10 +749,9 @@ func (p *pair) rowsQuirk(src string, s *stmt.Insert, columns []stmttest.TableCol
 }
 
 // checkWalk compares the last answer of the instance, to the call c of an insert of several rows, with
-// what w found: its rows of RETURNING in the order of the text, or in its reverse as the engine drew,
-// its error, that of the first row that fails, the counts and the row of its event, and the draws of
-// random bytes, one for each call in the default of each row. [pair.step] has compared the answer with
-// SQLite's own to the whole statement. It counts what the call reaches, and gives what differs, or "".
+// what w found: its rows of RETURNING in the order of the text, its error, that of the first row that
+// fails, the counts and the row of its event, and the draws of random bytes, one for each call in the
+// default of each row. [pair.step] has compared the answer with SQLite's own to the whole statement. It counts what the call reaches, and gives what differs, or "".
 func (p *pair) checkWalk(c stmttest.Call, w *insertWalk) string {
 	p.t.Helper()
 	var event map[string]string
@@ -863,18 +862,11 @@ func (p *pair) judgeWalk(c stmttest.Call, w *insertWalk, got answer, event map[s
 		return ""
 	}
 	if c.Query && walk.Rows != nil {
-		want := slices.Clone(walk.Rows)
-		if got.backward == nil {
-			return fail("its rows have no direction")
+		if !slices.Equal(got.rows, walk.Rows) {
+			return fail("it gives the rows %v, and its rows in the order of the text are %v", got.rows, walk.Rows)
 		}
-		if *got.backward {
-			slices.Reverse(want)
-		}
-		if !slices.Equal(got.rows, want) {
-			return fail("it gives the rows %v, and its rows in the order of the text %v, backward: %v", got.rows, walk.Rows, *got.backward)
-		}
-		if len(want) > 1 && !slices.Equal(want, walk.Rows) == *got.backward {
-			p.count("rows: RETURNING in the " + map[bool]string{true: "reverse of the order", false: "order"}[*got.backward] + " of the text")
+		if slices.ContainsFunc(walk.Rows, func(row string) bool { return row != walk.Rows[0] }) {
+			p.count("rows: RETURNING in the order of the text")
 		}
 	}
 	if walk.Met > 0 {

@@ -494,7 +494,6 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.foreignKeyBugs, planted.insertBugs = c.e.bugs.foreignKeyBugs, c.e.bugs.insertBugs
 	planted.selectedBugs = c.e.bugs.selectedBugs
 	planted.renameBugs = c.e.bugs.renameBugs
-	order := c.e.order(p)
 	how := c.e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	how.kept = c.e.keptRunOf(ctx, r.planned, w, args)
@@ -528,11 +527,12 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	r.reads(w, s)
 	defer func() { r.wrote(s) }()
 	if returns {
-		r.drew(order)
 		if ret := returnsOf(s); ret != nil {
 			ret.report = r
-			ret.plant(c.e.bugs.orderedBugs, p)
 			defer ret.discard(ctx)
+			if err := ret.plant(ctx, c.e.bugs.orderedBugs, p, w); err != nil {
+				return Result{}, nil, err
+			}
 		}
 	} else {
 		dropReturns(s)
@@ -558,7 +558,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		}
 		return ran(failed, err), nil, err
 	}
-	if err := returnsOf(s).seal(ctx, order.backward); err != nil {
+	if err := returnsOf(s).seal(ctx); err != nil {
 		return failed, nil, err
 	}
 	// The planted bug annotateText annotates with the whole text.
@@ -574,7 +574,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	t.writes++
 	r.rows = n
 	c.e.changed(p)
-	return Result{Changes: n, SetsChanges: setsChanges(p)}, returnedOf(s, order), nil
+	return Result{Changes: n, SetsChanges: setsChanges(p)}, c.e.returnedOf(s), nil
 }
 
 // queryIn runs the plan q, with args for its parameters, in the transaction of the connection, and

@@ -341,6 +341,24 @@ func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d 
 	return indexes, ok || b.shows(s, o, t.same, computed), nil
 }
 
+// sequenced is [build.sequence], and records the unique indexes without any one of which it would not hold.
+func (b build) sequenced(ctx context.Context, s *scan, conditions []condition, d *distinct, o *Order, total []core.KeyColumn) (bool, error) {
+	indexes, ok, err := b.sequence(ctx, s, conditions, d, o, total)
+	if err != nil || !ok || b.how.ordered == nil {
+		return ok, err
+	}
+	slices.Sort(indexes)
+	for _, index := range slices.Compact(indexes) {
+		b.without = index
+		if _, ok, err := b.sequence(ctx, s, conditions, d, o, total); err != nil {
+			return false, err
+		} else if !ok {
+			b.how.needs([]string{index})
+		}
+	}
+	return true, nil
+}
+
 // stated refuses the select over the scan s, of a LIMIT l or whose rows are those of the statement, unless its ORDER BY o, or none, puts its rows
 // in one sequence, as [build.sequence] says, which has the other arguments.
 //
@@ -356,24 +374,8 @@ func (b build) stated(ctx context.Context, s *scan, conditions []condition, d *d
 		// It is decided on the columns that the text of the bodies names. A level that is merged into this one has other expressions.
 		return nil
 	}
-	indexes, ok, err := b.sequence(ctx, s, conditions, d, o, total)
-	if err != nil {
+	if ok, err := b.sequenced(ctx, s, conditions, d, o, total); ok || err != nil {
 		return err
-	}
-	if ok {
-		if b.how.ordered != nil {
-			// The statement needs an index if it would be refused without it.
-			slices.Sort(indexes)
-			for _, index := range slices.Compact(indexes) {
-				b.without = index
-				if _, ok, err := b.sequence(ctx, s, conditions, d, o, total); err != nil {
-					return err
-				} else if !ok {
-					b.how.needs([]string{index})
-				}
-			}
-		}
-		return nil
 	}
 	compound, streams, join, grouped := b.level.compound(), s.streams, s.join != nil, b.order.grouped
 	if l == nil && b.how.bugs.open(compound, d != nil, grouped, join, b.level != nil) {

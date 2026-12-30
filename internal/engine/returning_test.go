@@ -367,11 +367,7 @@ func TestEngine_returningExpressions(t *testing.T) {
 					continue
 				}
 				is.Equal(t, "", got.err, src)
-				rows := slices.Clone(got.rows)
-				if got.backward != nil && *got.backward {
-					slices.Reverse(rows)
-				}
-				is.EqualSlice(t, free.rows, rows, src)
+				is.EqualSlice(t, free.rows, got.rows, src)
 				if !c.sqlite {
 					is.EqualSlice(t, free.rows, limited.rows, src)
 				}
@@ -708,29 +704,14 @@ func TestEngine_returningNotTaken(t *testing.T) {
 }
 
 func TestEngine_returning(t *testing.T) {
-	t.Run("should give the rows of RETURNING that SQLite gives, with its columns and its errors, in the order of the key or in its reverse, on the core and in memory", func(t *testing.T) {
+	t.Run("should give the rows of RETURNING that SQLite gives, with its columns and its errors, in the order of the key, on the core and in memory", func(t *testing.T) {
 		for _, i := range []*instance{newInstance(t, engine.Options{}), newMemoryInstance(t)} {
 			y := tally{}
 			p := newPair(t, i, y)
 			for _, src := range returningSetUp {
 				is.Equal(t, "", p.step(stmttest.Call{Src: src, Supported: true}), src)
 			}
-			// The calls run again until the rows of an update and those of a delete have each come in both
-			// directions, each a draw of the engine from the sequence of its seed, so that the number of
-			// rounds is a function of the seed.
-			var directions []string
-			for _, kind := range []string{"update", "delete"} {
-				for _, order := range []string{"order", "reverse of the order"} {
-					directions = append(directions, "reached: "+kind+" with RETURNING whose rows came in the "+order+" of the key")
-				}
-			}
-			for round := 0; round < 2 || slices.ContainsFunc(directions, func(d string) bool { return y[d] == 0 }); round++ {
-				if round == 20 {
-					for _, d := range directions {
-						t.Logf("%v times: %v", y[d], d)
-					}
-					t.Fatal("the rows of RETURNING of an update or of a delete came in one direction only in 20 rounds")
-				}
+			for range 2 {
 				for _, c := range returningCalls {
 					if failure := p.step(c.call()); failure != "" {
 						t.Fatal(failure)
@@ -796,6 +777,78 @@ func TestEngine_returning(t *testing.T) {
 	})
 }
 
+func TestEngine_returningOrder(t *testing.T) {
+	setUp := []string{
+		"create table p (k int primary key, g int not null, s text not null) strict, without rowid",
+		"create table m (a int, b text, n int not null, primary key (b, a)) strict, without rowid",
+		"create table f (k int primary key, p int not null references p (k) on update cascade on delete cascade) strict, without rowid",
+		"insert into p values (1, 5, 'e'), (2, 4, 'd'), (3, 4, 'c'), (4, 2, 'b'), (5, 1, 'a')",
+		"insert into m values (1, 'x', 4), (2, 'x', 3), (1, 'y', 2), (2, 'y', 1)",
+		"insert into f values (10, 5), (20, 4), (30, 1)",
+	}
+	indexes := []string{"create index p_g on p (g)", "create index p_s on p (s, g desc)", "create unique index p_u on p (s desc)", "create index m_n on m (n)"}
+
+	for _, test := range []struct {
+		name, src string
+		rows      []string
+	}{
+		{"should give the rows of VALUES as they are written", "insert into p values (9, 0, 'z'), (7, 0, 'y'), (8, 0, 'x') returning k", []string{"9", "7", "8"}},
+		{"should give a row that an upsert touches twice twice, each where it is written", "insert into p values (9, 0, 'z'), (2, 1, 'y'), (9, 7, 'w'), (2, 3, 'v') on conflict (k) do update set g = g * 10 + excluded.g returning k, g",
+			[]string{"9,0", "2,41", "9,7", "2,413"}},
+		{"should leave out a row that DO NOTHING passes over", "insert into p values (9, 0, 'z'), (2, 1, 'y'), (7, 7, 'w') on conflict (k) do nothing returning k", []string{"9", "7"}},
+		{"should give the rows of an update in the order of the key", "update p set g = 6 - g where g > 1 returning k, g", []string{"1,1", "2,2", "3,2", "4,4"}},
+		{"should do so where the conditions name an index", "update p set s = s || 'q' where g = 4 or g = 5 returning k", []string{"1", "2", "3"}},
+		{"should give them in the order of the key before the update where it changes the key", "update p set k = 100 - k where s > 'a' returning k", []string{"99", "98", "97", "96"}},
+		{"should do so for a key of two columns", "update m set b = case b when 'x' then 'z' else 'a' end, a = 3 - a returning b, a", []string{`"z",2`, `"z",1`, `"a",2`, `"a",1`}},
+		{"should give the rows of a delete in the order of the key", "delete from p where s in ('a', 'c', 'e') returning k", []string{"1", "3", "5"}},
+		{"should do so for a key of two columns in another order than those of the table", "delete from m where n < 4 returning a, b", []string{`2,"x"`, `1,"y"`, `2,"y"`}},
+		{"should give no row that a cascade changes", "update p set k = k + 50 where g < 3 returning k", []string{"54", "55"}},
+		{"should give no row that a cascade deletes", "delete from p where g < 3 returning k", []string{"4", "5"}},
+		{"should give the rows of a select in its order", "insert into p select k + 10, g, s || 's' from p order by g, k desc returning k", []string{"15", "14", "13", "12", "11"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for n := range len(indexes) + 2 {
+				// With no index, with each, and with all of them.
+				on := indexes
+				if n < len(indexes) {
+					on = indexes[n : n+1]
+				} else if n == len(indexes) {
+					on = nil
+				}
+				for _, reverse := range []string{"off", "on"} {
+					o, i, m := newOracle(t), newInstance(t, engine.Options{}), newMemoryInstance(t)
+					is.Equal(t, "", o.run(t, "pragma foreign_keys = on").err)
+					for _, src := range slices.Concat(setUp, on) {
+						is.Equal(t, "", o.run(t, src).err, src)
+						is.Equal(t, "", i.exec(src).err, src)
+						is.Equal(t, "", m.exec(src).err, src)
+					}
+					is.Equal(t, "", o.run(t, "pragma reverse_unordered_selects = "+reverse).err)
+					is.EqualSlice(t, test.rows, i.query(test.src).rows, fmt.Sprint(on))
+					is.EqualSlice(t, test.rows, m.query(test.src).rows, fmt.Sprint(on))
+					is.EqualSlice(t, test.rows, o.run(t, test.src).rows, fmt.Sprint("SQLite, ", on, ", reverse_unordered_selects = ", reverse))
+				}
+			}
+		})
+	}
+
+	t.Run("should give the first row of the order where the caller reads one, and write them all", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		for _, src := range setUp {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		rows, err := i.c.Query(t.Context(), "update p set k = 100 - k returning k")
+		is.NotError(t, err)
+		for row, err := range rows.All() {
+			is.NotError(t, err)
+			is.Equal(t, int64(99), row[0].GetInteger())
+			break
+		}
+		is.NotError(t, rows.Close())
+		is.EqualSlice(t, []string{"95", "96", "97", "98", "99"}, i.query("select k from p order by k").rows)
+	})
+}
+
 func TestConn_returning(t *testing.T) {
 	t.Run("should give the columns of RETURNING as the table stores them, also where the statement changes no row", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
@@ -834,7 +887,7 @@ func TestConn_returning(t *testing.T) {
 		is.Equal(t, 2, n)
 	})
 
-	t.Run("should log one event for a statement with RETURNING when it has ended, as the write it is, with the rows that it returned and the direction that it drew", func(t *testing.T) {
+	t.Run("should log one event for a statement with RETURNING when it has ended, as the write it is, with the rows that it returned", func(t *testing.T) {
 		h := &events{}
 		i := newInstanceLogged(t, engine.Options{Logger: slog.New(h)}, nil)
 		is.Equal(t, "", i.exec("create table t (k int primary key, v text) strict, without rowid").err)
@@ -843,13 +896,12 @@ func TestConn_returning(t *testing.T) {
 		}
 		for _, c := range []struct {
 			src, kind, access, rows, read string
-			direction                     bool
 		}{
-			{"insert into t (k, v) values (3, 'b') returning *", "insert", "", "1", "", false},
-			{"insert into t (k, v) values (4, 'b'), (5, 'c') returning *", "insert", "", "2", "", true},
-			{"update t set v = 'c' where k > 0 returning k", "update", "primary_key", "5", "10", true},
-			{"delete from t returning v", "delete", "full_scan", "6", "12", true},
-			{"delete from t where k = 9 returning v", "delete", "primary_key", "0", "0", true},
+			{"insert into t (k, v) values (3, 'b') returning *", "insert", "", "1", ""},
+			{"insert into t (k, v) values (4, 'b'), (5, 'c') returning *", "insert", "", "2", ""},
+			{"update t set v = 'c' where k > 0 returning k", "update", "primary_key", "5", "10"},
+			{"delete from t returning v", "delete", "full_scan", "6", "12"},
+			{"delete from t where k = 9 returning v", "delete", "primary_key", "0", "0"},
 		} {
 			n := len(h.records)
 			rows, err := i.c.Query(t.Context(), c.src)
@@ -863,8 +915,6 @@ func TestConn_returning(t *testing.T) {
 			is.Equal(t, c.access, e[engine.AttrAccess], c.src)
 			is.Equal(t, c.read, e[engine.AttrRowsRead], c.src)
 			is.True(t, e[engine.AttrParent] != "", c.src)
-			_, has := e[engine.AttrDirection]
-			is.Equal(t, c.direction, has, c.src)
 			for _, err := range rows.All() {
 				is.NotError(t, err)
 			}
@@ -872,7 +922,6 @@ func TestConn_returning(t *testing.T) {
 			is.Equal(t, n+1, len(h.records), c.src)
 		}
 
-		// In a transaction too, an update and a delete with RETURNING have the direction that they drew.
 		is.Equal(t, "", i.exec("insert into t (k, v) values (1, 'a')").err)
 		is.NotError(t, i.c.Begin(t.Context()))
 		for _, src := range []string{"update t set v = 'd' returning k", "delete from t returning v"} {
@@ -880,33 +929,9 @@ func TestConn_returning(t *testing.T) {
 			is.NotError(t, err, src)
 			e, _ := h.last(t)
 			is.Equal(t, "1", e[engine.AttrRows], src)
-			_, has := e[engine.AttrDirection]
-			is.True(t, has, src)
 			is.NotError(t, rows.Close())
 		}
 		is.NotError(t, i.c.Commit(t.Context()))
-	})
-
-	t.Run("should vary the order of the rows of RETURNING of an update and of a delete from one statement to the next, by the seed of the engine", func(t *testing.T) {
-		orders := map[string]map[string]int{"update": {}, "delete": {}}
-		for seed := range uint64(40) {
-			i := newInstance(t, engine.Options{Directions: &seed})
-			is.Equal(t, "", i.exec("create table t (k int primary key, v text) strict, without rowid").err)
-			for k := range 3 {
-				is.Equal(t, "", i.exec("insert into t (k, v) values (?, 'a')", int64(k)).err)
-			}
-			// The update first, so that the delete finds the three rows that it changed.
-			for _, c := range []struct{ kind, src string }{{"update", "update t set v = 'b' returning k"}, {"delete", "delete from t where v = 'b' returning k"}} {
-				got := i.queryValues(c.src, nil)
-				is.Equal(t, "", got.err, c.src)
-				orders[c.kind][strings.Join(got.rows, " ")]++
-			}
-		}
-		for kind, o := range orders {
-			is.Equal(t, 2, len(o), kind)
-			is.True(t, o["0 1 2"] >= 5, kind)
-			is.True(t, o["2 1 0"] >= 5, kind)
-		}
 	})
 
 	t.Run("should give the error of a commit that fails and no rows, and leave nothing of the change", func(t *testing.T) {
@@ -1015,9 +1040,6 @@ func TestConn_returning(t *testing.T) {
 			// The access by the key reads each row that it finds once, and the delete reads none again to
 			// give its values, as Query does.
 			is.Equal(t, "2", e[engine.AttrRowsRead], fmt.Sprint("in a transaction: ", inTx))
-			// No row shows the direction that the engine drew.
-			_, has := e[engine.AttrDirection]
-			is.True(t, !has, fmt.Sprint("in a transaction: ", inTx))
 			if inTx {
 				is.NotError(t, i.c.Commit(t.Context()))
 			}
@@ -1206,8 +1228,7 @@ func returningWriteOf(t testing.TB, o *oracle, src string, args []any, s stmt.St
 }
 
 // judgeReturning gives what differs between the answer got of the engine to a call, a query if query, and
-// that of SQLite, or "". The rows must be those of SQLite in its order, or in its reverse where the engine
-// drew backward. The event of an insert, unless it is nil, must name the row that fails.
+// that of SQLite, or "". The rows must be those of SQLite in its order. The event of an insert, unless it is nil, must name the row that fails.
 func judgeReturning(w *returningWrite, got answer, event map[string]string, query bool) string {
 	own := got.err
 	if got.eval != nil {
@@ -1228,10 +1249,12 @@ func judgeReturning(w *returningWrite, got answer, event map[string]string, quer
 		return ""
 	case got.columns != w.want.columns:
 		return fmt.Sprintf("the engine names the columns %q, and SQLite %q", got.columns, w.want.columns)
-	case len(w.want.rows) < 2 && !slices.Equal(got.rows, w.want.rows):
+	case returnedAs(got, w.want) != "":
+		return returnedAs(got, w.want)
+	case !slices.Equal(got.rows, w.want.rows):
 		return fmt.Sprintf("the engine gives the rows\n%v\nand SQLite\n%v", got.rows, w.want.rows)
 	}
-	return returnedAs(got, w.want)
+	return ""
 }
 
 // checkReturning runs the call c of the statement s, which [returnsMore] reports, on both instances of the
@@ -1578,11 +1601,6 @@ func TestReturningSpoolSQLite(t *testing.T) {
 				is.Equal(t, "", want.err, src)
 				rows, err := i.c.Query(t.Context(), src)
 				is.NotError(t, err, src)
-				backward, ok := rows.Backward()
-				is.True(t, ok)
-				if backward {
-					slices.Reverse(want.rows)
-				}
 				var got []string
 				if take > 0 {
 					for row, err := range rows.All() {
@@ -1674,12 +1692,11 @@ func TestReturningMemory(t *testing.T) {
 			"delete from t where k > 500 returning v, v",
 			"delete from t returning *",
 		}
-		run := func(memory, limit int64, seed uint64, inTx bool) []string {
+		run := func(memory, limit int64, inTx bool) []string {
 			h := &events{}
 			i := &instance{t: t, host: sim.NewFree(sim.Buggify{}), dir: t.TempDir(), spoolLimit: limit}
 			i.store = simstore.New(i.host, simstore.Options{})
 			options := engine.Options{Logger: slog.New(h)}
-			options.Seed(seed)
 			i.open(true, options)
 			defer func() {
 				i.close()
@@ -1717,26 +1734,23 @@ func TestReturningMemory(t *testing.T) {
 		refused := 0
 		for n, limit := range limits {
 			for _, inTx := range []bool{false, true} {
-				// The first seed draws the first statement backward, and the second forward.
-				for _, seed := range []uint64{0, 2} {
-					want := run(math.MaxInt64, limit, seed, inTx)
-					if limit == 0 {
-						is.True(t, strings.HasSuffix(want[0], fmt.Sprint("ok 6 6 ", 6*row, " ")), want[0])
-						is.True(t, strings.Contains(strings.SplitN(want[0], "\n", 3)[1], fmt.Sprint("integer:", map[uint64]int{0: 32, 2: 1}[seed])), want[0][:100])
-						is.True(t, strings.HasPrefix(want[1], "UNIQUE constraint failed: t.k"), want[1])
+				want := run(math.MaxInt64, limit, inTx)
+				if limit == 0 {
+					is.True(t, strings.HasSuffix(want[0], fmt.Sprint("ok 6 6 ", 6*row, " ")), want[0])
+					is.True(t, strings.Contains(strings.SplitN(want[0], "\n", 3)[1], "integer:1"), want[0][:100])
+					is.True(t, strings.HasPrefix(want[1], "UNIQUE constraint failed: t.k"), want[1])
+				}
+				for _, a := range want {
+					if strings.HasPrefix(a, core.ErrSpoolLimit.Error()) {
+						refused++
 					}
-					for _, a := range want {
-						if strings.HasPrefix(a, core.ErrSpoolLimit.Error()) {
-							refused++
-						}
+				}
+				for m, memory := range memories {
+					if m > 0 && (m+n)%3 != 0 {
+						// Every limit meets no memory, and a third of the others.
+						continue
 					}
-					for m, memory := range memories {
-						if m > 0 && (m+n)%3 != 0 {
-							// Every limit meets no memory, and a third of the others.
-							continue
-						}
-						is.EqualSlice(t, want, run(memory, limit, seed, inTx), fmt.Sprint("memory ", memory, ", limit ", limit, ", transaction ", inTx))
-					}
+					is.EqualSlice(t, want, run(memory, limit, inTx), fmt.Sprint("memory ", memory, ", limit ", limit, ", transaction ", inTx))
 				}
 			}
 		}
@@ -1767,11 +1781,11 @@ func TestReturningMemory(t *testing.T) {
 
 	t.Run("should give what SQLite gives for drawn statements, each with its rows in memory, in a database, or moved from one to the other", func(t *testing.T) {
 		const seeds, steps = 6, 50
-		var ran, several, backward, failed int
+		var ran, several, failed int
 		moved := map[string]int{}
 		for seed := range uint64(seeds) {
 			r := rand.New(rand.NewPCG(seed, 364))
-			i, o := newInstanceDirected(t, engine.Options{}, 0, seed+1), newOracle(t)
+			i, o := newInstanceBuffered(t, engine.Options{}, 0, seed+1), newOracle(t)
 			for _, src := range []string{
 				"create table t (k int primary key, a int, b text default ('d' || 'e'), c real not null default 1.5, d blob default x'0102') strict, without rowid",
 				"create index ia on t (a)", "create index ib on t (b desc, a)",
@@ -1810,10 +1824,6 @@ func TestReturningMemory(t *testing.T) {
 						several++
 						moved[fmt.Sprint(memory == 0, memory == math.MaxInt64)]++
 					}
-					if *got.backward {
-						backward++
-						slices.Reverse(want.rows)
-					}
 					is.EqualSlice(t, want.rows, got.rows, src)
 				}
 				if !inTx {
@@ -1828,8 +1838,8 @@ func TestReturningMemory(t *testing.T) {
 			i.restart(true, engine.Options{})
 			is.Equal(t, o.state(t), i.state())
 		}
-		t.Logf("%v statements succeeded, %v of them with several rows (%v by where their rows were), %v backward, and %v failed", ran, several, moved, backward, failed)
-		is.True(t, several > 0 && backward > 0 && failed > 0 && len(moved) == 3)
+		t.Logf("%v statements succeeded, %v of them with several rows (%v by where their rows were), and %v failed", ran, several, moved, failed)
+		is.True(t, several > 0 && failed > 0 && len(moved) == 3)
 	})
 }
 
