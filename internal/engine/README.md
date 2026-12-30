@@ -3024,9 +3024,9 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `nullDefault` | 680 of 1,000, 668 of them by its own violation, ", and in SQLite" | 70 (63) | 0 |
 | `unturnedBound` | 643 of 1,000, 449 of them by its own violation, ", and in SQLite" (on 2026-12-29) | 53 (28) | 0 |
 | `argsNext` | 455 of 1,000, 447 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the annotation as text only | 0 |
-| `turnMixed` | 239 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
+| `turnMixed` | 238 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
 | `limitFirst` | 394 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
-| `ascendLast` | 465 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
+| `ascendLast` | 464 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
 | `rowsOfFailed` | 375 of 1,000, each by its own violation, "is not in the log" | none, a bug of slice 14 | 0 |
 | `oldValues` | 808 of 1,000, 321 of them by its own violation, "gives the rows of RETURNING" | none, a bug of slice 14 | 0 |
 | `dropLast` | 735 of 1,000, 658 of them by its own violation, ", and in SQLite" | none, a bug of slice 14 | 0 |
@@ -3092,7 +3092,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `aggNoCopyWinner` | 544 of 1,000, 394 of them by its own violation, "and the rules, in their order" (on 2026-12-30) | none, a bug of aggregates | 0 |
 | `aggExprFromFirst` | 553 of 1,000, 489 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `aggSubqueryOutsideTx` | 438 of 1,000, 360 of them by its own violation, "the engine computes" | none, a bug of aggregates | 0 |
-| `aggSubqueryOwnChanges` | 511 of 1,000, 323 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
+| `aggSubqueryOwnChanges` | 513 of 1,000, 323 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
 | `aggSubqueryNullZero` | 540 of 1,000, each by its own violation, "the engine computes 0 for subquery" | none, a bug of aggregates | 0 |
 | `sumPlain` | 434 of 1,000, 428 of them by its own violation, "and the rules, in their order" (on 2026-12-29) | none, a bug of aggregates | 0 |
 | `sumReverse` | 423 of 1,000, 407 of them by its own violation, "and the rules, in their order" (on 2026-12-29) | none, a bug of aggregates | 0 |
@@ -3198,21 +3198,21 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `orOuterLoop` | 205 of 1,000, 94 of them by its own violation, "the event of the join has statement.join.unmatched" | none, a bug of `or` | 0 |
 | `orOnWhere` | 501 of 1,000, 185 of them by its own violation, "left join in the order of its loops without some rows" | none, a bug of `or` | 0 |
 | `orEager` | 809 of 1,000, 298 of them by its own violation, "select of one table in the order of its loops with another error" | none, a bug of `or` | 0 |
-| `returningOld` | 527 of 1,000, 505 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningGone` | 900 of 1,000, 881 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningNothing` | 518 of 1,000, 453 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningClock` | 726 of 1,000, 466 of them by its own violation, "the engine gives the rows" (on 2026-12-29) | none, a bug of `returning` | 0 |
-| `returningDrawsOnce` | 232 of 1,000, 171 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
-| `returningErrorKept` | 920 of 1,000, each by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
-| `returningErrorLate` | 705 of 1,000, 676 of them by its own violation, "its event has the row" | none, a bug of `returning` | 0 |
+| `returningOld` | 530 of 1,000, 509 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningGone` | 898 of 1,000, 877 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningNothing` | 518 of 1,000, 455 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningClock` | 726 of 1,000, 469 of them by its own violation, "the engine gives the rows" (on 2026-12-29) | none, a bug of `returning` | 0 |
+| `returningDrawsOnce` | 238 of 1,000, 174 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningErrorKept` | 925 of 1,000, each by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
+| `returningErrorLate` | 702 of 1,000, 668 of them by its own violation, "its event has the row" | none, a bug of `returning` | 0 |
 | `returningDivisionNull` | 214 of 1,000, 212 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
-| `returningConstantLate` | 522 of 1,000, 260 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
-| `returningLikeEarly` | 324 of 1,000, 148 of them by its own violation, "the engine gives the error "1/1: ESCAPE expression must be a single character"" | none, a bug of `returning` | 0 |
-| `returningPartEarly` | 255 of 1,000, 110 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
-| `returningExecBlind` | 268 of 1,000, 266 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
+| `returningConstantLate` | 531 of 1,000, 255 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
+| `returningLikeEarly` | 321 of 1,000, 147 of them by its own violation, "the engine gives the error "1/1: ESCAPE expression must be a single character"" | none, a bug of `returning` | 0 |
+| `returningPartEarly` | 252 of 1,000, 117 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
+| `returningExecBlind` | 269 of 1,000, 267 of them by its own violation, "the engine gives the error \" | none, a bug of `returning` | 0 |
 | `returningAliasLost` | 946 of 1,000, each by its own violation, "the engine names the columns" | none, a bug of `returning` | 0 |
-| `returningStarLast` | 895 of 1,000, each by its own violation, "the engine names the columns" | none, a bug of `returning` | 0 |
-| `returningWholeReal` | 436 of 1,000, 84 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
+| `returningStarLast` | 894 of 1,000, each by its own violation, "the engine names the columns" | none, a bug of `returning` | 0 |
+| `returningWholeReal` | 438 of 1,000, 85 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
 | `chainNullsSurvive` | 540 of 1,000, 290 of them by its own violation, "chain of joins in the order of its loops with rows too many" | none, a bug of joins | 0 |
 | `chainEarlierRow` | 635 of 1,000, 324 of them by its own violation, "chain of joins in the order of its loops without some rows" | none, a bug of joins | 0 |
 | `chainProbeShifted` | 623 of 1,000, 211 of them by its own violation, "chain of joins in the order of its loops without some rows" | none, a bug of joins | 0 |

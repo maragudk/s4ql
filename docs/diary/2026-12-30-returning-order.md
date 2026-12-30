@@ -227,3 +227,49 @@ The rate of `forwardBackward` in `/internal/engine/README.md` was 679 of 1,000, 
 ### Future work
 
 The README's table of rates has no rows for `heldNotUndone` and the five bugs of the cursors.
+
+## Step 6: The merge with the rules of access
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "merge origin/access-rules into your branch and resolve (your stated order of returning rows must hold under its rules: an update by 'g = 1 or g = 2' now goes in the index's order in its branch, as in SQLite, and your rule says update and delete return rows by the old key: your rule wins for what returning gives, and say in the report how the two fit)."
+**Interpretation:** Show that the order of `returning` does not depend on the access, also not on the new ones.
+**Inferred intent:** Two pieces of work on the order of rows should not contradict each other.
+
+### What I did
+
+I merged `origin/access-rules` at 5ea8aafc. The conflicts were two numbers in the README, the direction of the read of a subquery in `/internal/engine/access.go`, and the digests of the generated sequences. `TestEngine_returningOrder` got six cases: updates and deletes by an `or` of ranges and of `=`, and inserts of a `select` by the ranges of an `or`, by an index alone, and by the end of an index.
+
+### Why
+
+`build.changeOrder` in `/internal/engine/operator.go` gives the order of the primary key to every statement with `returning` before it looks at the access. So the two rules never meet: the order of an index is for an update without `returning`, in which it shows only in the error of a row that fails.
+
+### What worked
+
+A search that is not committed ran 25,877 writes with `returning`, 23,610 of them with an `or`, over three sets of indexes, by a cursor and by a loop. 15,707 gave more than one row, and none differed from SQLite in its sequence.
+
+### What didn't work
+
+`go vet` failed in `/internal/sqlite/crosscheck`: "too many arguments in call to p.matchQueryRow". `/drivercheck/or_test.go` was changed on the other branch and called it with an argument that this branch had removed.
+
+`TestReachedFiles` failed for the profile `access`, whose files counted rows in the reverse of the order of the key. A recount took these kinds out and changed no other count of the profile.
+
+A recount of `aggregates`, `order`, `keys`, and `fkupdate` moved a few counts, and one floor with them, since the new rules read less. I did not keep it: the counts still satisfy the files as they are.
+
+### What I learned
+
+SQLite makes two passes for a statement with `returning` by every plan, also by its searches for the sides of an `or`.
+
+### What was tricky
+
+Nothing in the code. One of my new cases failed at first because its rows met in the primary key.
+
+### What warrants review
+
+The new cases of `TestEngine_returningOrder`.
+
+### Future work
+
+None from this step.

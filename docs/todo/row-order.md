@@ -102,7 +102,7 @@ Markus on 2026-12-28, asked whether a `returning` of several rows is refused, co
 ### Decisions
 
 - **`values`:** as written. A row that `do nothing` or the `where` of `do update` passes over gives none. A row that the statement touches twice comes twice, each time in its place and as it was then.
-- **`update` and `delete`:** by the primary key as it was before the statement, also where the statement changes the key. The rows that a cascade changes or removes are not returned. Every table has a primary key, since `without rowid` is required, and none has a descending column in it.
+- **`update` and `delete`:** by the primary key as it was before the statement, also where the statement changes the key. The rows that a cascade changes or removes are not returned. Every table has a primary key, since `without rowid` is required, and none has a descending column in it. [The access](../roadmap.md#order-of-rows-and-expressions) changes nothing about it. `update p set s = 'q' where g = 1 or g = 2` changes its rows in the order of an index on `g`. With `returning`, it collects their keys first, changes the rows in the order of the primary key, and gives them so.
 - **`insert ... select`:** in the order of its `select`. A `select` that can give more than one row is refused without an `order by` that leaves no two rows tied, by [the test above](#what-it-takes) and with its two texts, at the same offsets. This holds through `Exec` too, where nobody sees the rows, so that a statement is refused or runs by its text alone.
 - **Without `returning`, the order has to be stated only where it shows in what is stored:**
 
@@ -120,6 +120,8 @@ A `union` and a `union all` under an `on conflict` needed no `order by` before. 
 SQLite 3.55.0 gave this order every time. Three things vary its plan in `TestEngine_returningOrder`: no index, each index alone, and all of them; `pragma reverse_unordered_selects` off and on; and the kind of the statement. So the generated checks compare the rows in sequence everywhere, with no exception for SQLite.
 
 **The search.** 200,000 random writes with `returning`, not committed, over three tables with a key of one or two columns, a unique column, and a foreign key with a cascade. Each ran without an index and with each of three sets of indexes, in s4ql and in SQLite, half of the sets with `reverse_unordered_selects`. 111,653 gave more than one row. s4ql's rows were the same with and without the indexes, and the same as SQLite's, in sequence. 9,509 updates and deletes that return their key were compared with the rule itself, by a `select` of the keys before the change. Another 60,000 were mostly inserts of a `select`, of which 11,169 ran without `returning`. They left the same table with every set of indexes, and the same as SQLite's.
+
+Another 25,877 followed when an `or` could be read by the ranges of an index, 23,610 of them with an `or` in the `where`, by a cursor and by a loop. 15,707 gave more than one row and none differed from SQLite, in sequence.
 
 ### What went, and what stays
 
