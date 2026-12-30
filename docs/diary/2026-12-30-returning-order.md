@@ -185,3 +185,45 @@ The two symptoms, in `/internal/engine/simulation_test.go`.
 ### Future work
 
 None from this step.
+
+## Step 5: The merge with the cursors
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Merge origin/main now, resolve (README.md, engine.go, returning.go of the engine: your stated order of returning must hold on the cursor's path and on the loop's alike, and the cursor's tests must still compare both), rerun what the merge touches and every planted bug that shares a check you or the merge changed (one process, GOMAXPROCS=3), follow TestJobs and TestReachedFiles, push once with your fixes of the nine failures, update the report, and wait with STATUS: question, ready for premerge."
+**Interpretation:** Take the cursors of #463, and leave the drawn direction out of them.
+**Inferred intent:** One order of the rows of `returning`, however the caller reads them.
+
+### What I did
+
+The rows of `returning` come from `returnedCursor` in `/internal/engine/cursor.go` now, which gives them from the first to the last. Its case for rows that come backward is gone, and so is `Options.Directions`, which the merge had brought back beside `Options.loops`. `TestRows_Next` reads three more writes call by call: an upsert, an insert of a select with a descending `order by`, and an update that changes the key. The test of the stated order in `/internal/engine/returning_test.go` reads each statement by a loop on one instance and by the cursor on the other.
+
+### Why
+
+The three writes that the cursor's test had give their rows in ascending order of the key, so they could not tell the order of the statement from that of the key.
+
+### What worked
+
+All 667 planted bugs passed at the default seeds, and the 52 that share a check with this branch or the merge passed with 1,000. The counted files did not change.
+
+### What didn't work
+
+Nothing failed after the merge.
+
+### What I learned
+
+The rate of `forwardBackward` in `/internal/engine/README.md` was 679 of 1,000, and it is 279 here and on `main` alike, so the number was old. The rates of `meetsArms`, `meetsZeroSame`, `meetsUnmoved`, and `meetsInKey` changed with the generator of `insertorder` on this branch.
+
+### What was tricky
+
+`cursor.go` was new on `main` and merged without a conflict, though it read a field that this branch had removed.
+
+### What warrants review
+
+`returnedCursor.next` in `/internal/engine/cursor.go`.
+
+### Future work
+
+The README's table of rates has no rows for `heldNotUndone` and the five bugs of the cursors.
