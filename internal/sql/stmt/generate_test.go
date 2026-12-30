@@ -167,7 +167,7 @@ func TestGenerate_mutants(t *testing.T) {
 		}
 	}
 	t.Logf("%v mutants: %v", n**mutantsEach, c)
-	excused(t, c, 41, 158)
+	excused(t, c, 2, 2)
 	var names []string
 	for k := range kinds {
 		names = append(names, k)
@@ -1634,5 +1634,5 @@ func TestGenerate_nearMisses(t *testing.T) {
 		}
 	}
 	t.Logf("%v near misses: %v", c[syntaxError]+c[notSupported]+c[syntaxNotSaid]+c[notSupportedNotSaid], c)
-	excused(t, c, 0, 1970)
+	excused(t, c, 0, 860)
 }

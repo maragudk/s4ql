@@ -121,10 +121,10 @@
 30	10	keys: refused: create an index
 94	31	keys: refused: leave ASC out of a PRIMARY KEY
 73	24	keys: refused: leave DESC out of a PRIMARY KEY
+84	28	keys: refused: leave a PRIMARY KEY unnamed
 63	21	keys: refused: name a column of a PRIMARY KEY once
 32	10	keys: refused: order by the whole key
 92	30	keys: refused: write ON CONFLICT in the INSERT
-84	28	keys: refused: write one PRIMARY KEY
 32	10	keys: refused: write the tables in the other order
 215	71	keys: select by 1 of 2 columns of the key
 158	52	keys: select by 1 of 2 columns of the key and a range
@@ -229,7 +229,7 @@
 29	9	statements with RETURNING that gave rows in a transaction that was rolled back
 652	217	statements with RETURNING with SQLite's error
 1798	599	statements with a value on the left
-841	280	statements with a value on the left read by a key or an index
+843	281	statements with a value on the left read by a key or an index
 281	93	statements with a value on the left that found rows
 821	273	statements with a value on the left with SQLite's error
 778	259	statements with arithmetic

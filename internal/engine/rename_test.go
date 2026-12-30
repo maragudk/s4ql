@@ -243,10 +243,22 @@ func TestEngine_renameNames(t *testing.T) {
 		p.end(false, true)
 	})
 
+	t.Run("should give SQLite's reserved name error on CREATE and refuse the name on RENAME", func(t *testing.T) {
+		const reserved = "1/1: object name reserved for internal use: sqlite_x"
+		pin(t, nil, "create table sqlite_x (k int primary key) strict, without rowid", reserved)
+
+		// SQLite looks up the old table before it checks the new name.
+		const rename = "alter table t rename to sqlite_x"
+		is.Equal(t, "1/1: no such table: t", newOracle(t).runAsWritten(t, rename).err)
+		d := newDuo(t, 0, "create table t (k int primary key) strict, without rowid")
+		is.Equal(t, reserved, d.o.runAsWritten(t, rename).err)
+		d.refused("reserved table name", "sqlite_x", rename)
+	})
+
 	t.Run("should not support a new name that create table does not support either", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec("create table t (k int primary key) strict, without rowid").err)
-		for _, name := range []string{"sqlite_x", "s4ql_x", "json_each", "'x'", "[x]", `""`} {
+		for _, name := range []string{"s4ql_x", "json_each", "'x'", "[x]", `""`} {
 			_, renamed := i.c.Exec(t.Context(), "alter table t rename to "+name)
 			_, created := i.c.Exec(t.Context(), "create table "+name+" (k int primary key) strict, without rowid")
 			a, ok := errors.AsType[*stmt.NotSupportedError](renamed)

@@ -28,7 +28,7 @@
 2	-	distinct: duplicate with a NULL beside a value
 16	5	distinct: rows that differ in the last column alone
 2	-	distinct: sorted order
-72	24	drop index: 1/1: no such index: …
+73	24	drop index: 1/1: no such index: …
 10	3	drop index: 8/8: attempt to write a readonly database
 203	67	drop index: ok
 314	104	failed: no lease
@@ -192,8 +192,8 @@
 13	4	unique: do update on the columns of the key that fails: attempt to write a readonly database
 216	72	unique: drop index
 10	3	unique: drop index that fails: attempt to write a readonly database
-87	29	unique: drop index that fails: index of a constraint cannot be dropped
-72	24	unique: drop index that fails: no such index
+86	28	unique: drop index that fails: index of a constraint cannot be dropped
+73	24	unique: drop index that fails: no such index
 9	3	unique: follows a refusal: add the key to the ORDER BY of a unique column
 4	1	unique: groups that are sorted
 30	10	unique: inner join

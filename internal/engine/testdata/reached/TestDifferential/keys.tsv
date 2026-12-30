@@ -214,10 +214,10 @@
 10	3	reached: keys: refused: create an index
 11	3	reached: keys: refused: leave ASC out of a PRIMARY KEY
 10	3	reached: keys: refused: leave DESC out of a PRIMARY KEY
+15	5	reached: keys: refused: leave a PRIMARY KEY unnamed
 20	6	reached: keys: refused: name a column of a PRIMARY KEY once
 5	1	reached: keys: refused: order by the whole key
 11	3	reached: keys: refused: write ON CONFLICT in the INSERT
-15	5	reached: keys: refused: write one PRIMARY KEY
 11	3	reached: keys: refused: write the tables in the other order
 50	16	reached: keys: select by 1 of 2 columns of the key
 33	11	reached: keys: select by 1 of 2 columns of the key and a range

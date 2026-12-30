@@ -65,8 +65,9 @@ type DecodedTable struct {
 // compare with the one of the package format, and with what a snapshot is loaded into: it takes the
 // objects for the messages that they are, and shares no code with the writer, the reader, or the load. It
 // fails for anything that a writer does not do: a name that is not the checksum of the bytes, counts that
-// are not those of the rows and the bytes, a batch without every column in the order of the table, and
-// rows that are not in the order of their keys. The tables are in the order in which they were created.
+// are not those of the rows and the bytes, a batch without every column in the order of the table,
+// a NULL in a primary key, and rows that are not in the order of their keys. The tables are in the order in
+// which they were created.
 func (o SnapshotObjects) Decode(name format.Name) (*DecodedSnapshot, error) {
 	head := &s4qlpb.Snapshot{}
 	if err := o.unmarshal(name[:], head); err != nil {
@@ -121,6 +122,13 @@ func (o SnapshotObjects) part(ct *s4qlpb.CreateTable, ref *s4qlpb.SnapshotPartRe
 		for _, row := range ur.GetRows() {
 			if len(row.GetValues()) != len(ct.GetColumns()) {
 				return nil, fmt.Errorf("batch %v has a row of %v values", i, len(row.GetValues()))
+			}
+			// A snapshot that lost its read transaction can have rows of a
+			// later table with the same name and width but a different key.
+			for _, position := range ct.GetPrimaryKey() {
+				if row.GetValues()[position].HasNull() {
+					return nil, fmt.Errorf("batch %v has a row with NULL in primary key column %q", i, ct.GetColumns()[position].GetName())
+				}
 			}
 			rows = append(rows, row.GetValues())
 		}

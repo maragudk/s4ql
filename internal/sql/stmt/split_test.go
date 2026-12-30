@@ -39,6 +39,8 @@ var (
 		parts int
 		err   string
 	}{
+		{src: "drop table t; create table t(a,A) bad; drop table u", parts: 1, err: "duplicate column name: A"},
+		{src: "drop table t; create table aux.t(a) bad", parts: 1, err: "unknown database aux"},
 		{src: "drop table t; selec * from t; drop table u", parts: 1, err: `near "selec": syntax error`},
 		{src: "drop table t; drop table u; drop view v; drop table w", parts: 2, err: "s4ql: not supported: DROP VIEW (at offset 33)"},
 		{src: "drop table t; select * from t group by v", parts: 1, err: "s4ql: not supported: GROUP BY clause (at offset 30)"},
@@ -142,6 +144,10 @@ func TestSplit(t *testing.T) {
 		var se *sqlerr.Error
 		is.True(t, errors.As(err, &se))
 		is.Equal(t, sqlerr.Error{Code: 1, ExtendedCode: 1, Message: `near "selec": syntax error`, Offset: 14}, *se)
+		src := "drop table t; create table aux.t(a) bad"
+		_, err = stmt.Split(src)
+		is.True(t, errors.As(err, &se))
+		is.Equal(t, sqlerr.Error{Code: 1, ExtendedCode: 1, Message: "unknown database aux", Offset: strings.Index(src, "aux")}, *se)
 	})
 
 	t.Run("should refuse a text that is not valid UTF-8 or holds a NUL byte as a whole, before any statement", func(t *testing.T) {
@@ -544,7 +550,7 @@ func checkSplit(t testing.TB, src string, parts []stmt.Part, err error) string {
 	case ne != nil:
 		checkNotSupported(t, src, err, ne)
 	case errors.As(err, &se):
-		if se.Code != 1 || se.ExtendedCode != 1 || !oracle.IsSyntaxMessage(se.Message) {
+		if se.Code != 1 || se.ExtendedCode != 1 || (!oracle.IsSyntaxMessage(se.Message) && !oracle.IsActionMessage(se.Message)) {
 			t.Fatalf("%q: gives the syntax error %+v", src, se)
 		}
 	case err != nil:
@@ -563,6 +569,14 @@ func checkSplit(t testing.TB, src string, parts []stmt.Part, err error) string {
 		v, ok := verdicts[q]
 		if !ok {
 			v = oracle.Judge(q)
+			if len(v.Setup) > 0 {
+				if empty := oracle.JudgeEmpty(q); oracle.IsActionMessage(empty.Message) {
+					v = empty
+				}
+			}
+			if oracle.IsActionMessage(v.Message) && v.Kind != oracle.NotSaid {
+				v.Kind = oracle.SyntaxError
+			}
 			verdicts[q] = v
 		}
 		return v
@@ -624,6 +638,11 @@ func checkSplit(t testing.TB, src string, parts []stmt.Part, err error) string {
 		}
 		if i == len(parts) {
 			switch {
+			case oracle.IsActionMessage(s.message) || se != nil && oracle.IsActionMessage(se.Message):
+				if se == nil || se.Message != s.message || se.Offset != s.offset {
+					t.Fatalf("%q: got %v, want %q", src, err, s.message)
+				}
+				return splitSyntax
 			case s.verdict == oracle.NotSaid && err != nil:
 				return splitNotSaid
 			case se != nil:

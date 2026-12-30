@@ -645,3 +645,23 @@ func (s *schema) change(name string, from, to objectKind) bool {
 func quote(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
+
+// JudgeEmpty gives SQLite's first verdict, before [Judge] creates missing objects or
+// attaches a database to let the grammar read further. Even a [NotSaid] verdict
+// then carries the exact error that stopped preparation on the empty database.
+func JudgeEmpty(src string) Verdict {
+	var s schema
+	return s.classify(src, s.prepare(src))
+}
+
+// IsActionMessage reports whether msg is one of the declaration errors checked
+// against the empty database. A missing table and errors of an existing table
+// require a schema lookup and are outside this comparison.
+func IsActionMessage(msg string) bool {
+	return strings.HasPrefix(msg, "unknown table option: ") ||
+		strings.HasPrefix(msg, "duplicate column name: ") ||
+		strings.HasPrefix(msg, "unknown database ") ||
+		strings.HasPrefix(msg, "object name reserved for internal use: ") ||
+		msg == "temporary table name must be unqualified" ||
+		strings.HasPrefix(msg, "table \"") && strings.HasSuffix(msg, "\" has more than one primary key")
+}

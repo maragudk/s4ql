@@ -95,8 +95,8 @@
 216	72	reached: in: in in a select of a left join
 188	62	reached: in: in in a select of an inner join
 1377	459	reached: in: in in a select of one table
-295	98	reached: in: in in delivered order
-124	41	reached: in: in in sorted order
+294	98	reached: in: in in delivered order
+125	41	reached: in: in in sorted order
 40	13	reached: in: in under LIMIT 0
 54	18	reached: in: in with a LIMIT that ends it
 381	127	reached: in: in with an aggregate or GROUP BY

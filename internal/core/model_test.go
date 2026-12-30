@@ -995,6 +995,16 @@ func (m *mtx) renameTable(from, to string) error {
 	return nil
 }
 
+// insert the row unless its key is taken, as for Conflict{Any: true} on a table
+// with no other unique constraint. A skipped row leaves no mark in the log.
+func (m *mtx) insert(name string, row []*s4qlpb.Value) bool {
+	t := m.now.tables[foldName(name)]
+	if t.rows[keyText(t.key(row))] != nil {
+		return false
+	}
+	return m.upsert(name, row)
+}
+
 // upsert the row, and report whether the table is there.
 func (m *mtx) upsert(name string, row []*s4qlpb.Value) bool {
 	t := m.now.tables[foldName(name)]

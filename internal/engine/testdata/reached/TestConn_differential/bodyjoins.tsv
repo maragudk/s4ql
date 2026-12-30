@@ -42,7 +42,7 @@
 771	257	reached: bodyjoins: compared with SQLite's rows alone
 32	10	reached: bodyjoins: error of a body that the join does not compute
 38	12	reached: bodyjoins: error of a held body
-12	4	reached: bodyjoins: error of the join of a body
+11	3	reached: bodyjoins: error of the join of a body
 54	18	reached: bodyjoins: follows a refusal: join a body by a constant
 44	14	reached: bodyjoins: follows a refusal: name the subquery and join it by a constant
 51	17	reached: bodyjoins: follows a refusal: number the rows by the keys of both
@@ -55,8 +55,8 @@
 997	332	reached: bodyjoins: join of a body in a read-only transaction
 1174	391	reached: bodyjoins: join of a body in a write transaction
 437	145	reached: bodyjoins: join of a body in a write transaction after a change of rows
-398	132	reached: bodyjoins: join of a body in delivered order
-1926	642	reached: bodyjoins: join of a body in sorted order
+397	132	reached: bodyjoins: join of a body in delivered order
+1928	642	reached: bodyjoins: join of a body in sorted order
 352	117	reached: bodyjoins: join of a body that reads nothing
 946	315	reached: bodyjoins: join of three items or more
 237	79	reached: bodyjoins: numbered rows joined to a table

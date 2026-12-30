@@ -97,8 +97,8 @@
 296	98	reached: bodyjoins: groups of a join of a body
 62	20	reached: bodyjoins: held body of one row without a condition that finds it
 129	43	reached: bodyjoins: held rows that several columns find
-208	69	reached: bodyjoins: join of a body in delivered order
-1000	333	reached: bodyjoins: join of a body in sorted order
+207	69	reached: bodyjoins: join of a body in delivered order
+1001	333	reached: bodyjoins: join of a body in sorted order
 172	57	reached: bodyjoins: join of a body that reads nothing
 481	160	reached: bodyjoins: join of three items or more
 123	41	reached: bodyjoins: numbered rows joined to a table

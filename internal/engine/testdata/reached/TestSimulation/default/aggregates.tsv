@@ -116,12 +116,12 @@
 2604	868	committed writes
 8	2	correlated subqueries of the generators of other profiles, refused
 19	6	correlated subqueries of the generators of other profiles, with SQLite's error
-343	114	count(*) selects by full table scan
+341	113	count(*) selects by full table scan
 17	5	count(*) selects by index equality
 21	7	count(*) selects by index range
 55	18	count(*) selects by no-row access
 39	13	count(*) selects by primary key get
-89	29	count(*) selects by primary key range
+91	30	count(*) selects by primary key range
 116	38	count(*) selects in a read-only transaction
 66	22	count(*) selects in a write transaction after its own writes
 28	9	count(*) selects refused for alias in WHERE

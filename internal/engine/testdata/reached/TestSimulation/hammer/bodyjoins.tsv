@@ -1,92 +1,92 @@
 # What hammer/bodyjoins of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 239	79	NULL values in the log
-2386	795	SQLite's error
-13	4	bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
-136	45	bodyjoins: LIMIT on a join of a body
-1747	582	bodyjoins: SQLite's error of a join of a body
+2376	792	SQLite's error
+12	4	bodyjoins: DISTINCT over a join of a body under a LIMIT, with several rows
+132	44	bodyjoins: LIMIT on a join of a body
+1746	582	bodyjoins: SQLite's error of a join of a body
 109	36	bodyjoins: body held with DISTINCT
-72	24	bodyjoins: body held with DISTINCT on the right of a left join
-391	130	bodyjoins: body held with GROUP BY
-223	74	bodyjoins: body held with GROUP BY on the right of a left join
-107	35	bodyjoins: body held with LIMIT
-66	22	bodyjoins: body held with LIMIT on the right of a left join
-38	12	bodyjoins: body held with a body in it
-23	7	bodyjoins: body held with a body in it on the right of a left join
-73	24	bodyjoins: body held with a compound
-59	19	bodyjoins: body held with a compound on the right of a left join
-36	12	bodyjoins: body held with a value
-56	18	bodyjoins: body held with a value on the right of a left join
-155	51	bodyjoins: body held with a window function
-121	40	bodyjoins: body held with a window function on the right of a left join
-90	30	bodyjoins: body held with an aggregate
-45	15	bodyjoins: body held with an aggregate on the right of a left join
+73	24	bodyjoins: body held with DISTINCT on the right of a left join
+388	129	bodyjoins: body held with GROUP BY
+226	75	bodyjoins: body held with GROUP BY on the right of a left join
+105	35	bodyjoins: body held with LIMIT
+65	21	bodyjoins: body held with LIMIT on the right of a left join
+37	12	bodyjoins: body held with a body in it
+22	7	bodyjoins: body held with a body in it on the right of a left join
+72	24	bodyjoins: body held with a compound
+57	19	bodyjoins: body held with a compound on the right of a left join
+35	11	bodyjoins: body held with a value
+55	18	bodyjoins: body held with a value on the right of a left join
+151	50	bodyjoins: body held with a window function
+118	39	bodyjoins: body held with a window function on the right of a left join
+86	28	bodyjoins: body held with an aggregate
+43	14	bodyjoins: body held with an aggregate on the right of a left join
 18	6	bodyjoins: body held with no table
 17	5	bodyjoins: body held with no table on the right of a left join
-150	50	bodyjoins: body merged
-28	9	bodyjoins: body merged on the right of a left join
-334	111	bodyjoins: body merged with a condition
-118	39	bodyjoins: body merged with a condition on the right of a left join
-172	57	bodyjoins: body read more than once
+143	47	bodyjoins: body merged
+29	9	bodyjoins: body merged on the right of a left join
+326	108	bodyjoins: body merged with a condition
+113	37	bodyjoins: body merged with a condition on the right of a left join
+170	56	bodyjoins: body read more than once
 36	12	bodyjoins: body read more than once with rows
-68	22	bodyjoins: body streamed with DISTINCT
-164	54	bodyjoins: body streamed with GROUP BY
+67	22	bodyjoins: body streamed with DISTINCT
+161	53	bodyjoins: body streamed with GROUP BY
 62	20	bodyjoins: body streamed with LIMIT
-21	7	bodyjoins: body streamed with a body in it
-58	19	bodyjoins: body streamed with a compound
+19	6	bodyjoins: body streamed with a body in it
+59	19	bodyjoins: body streamed with a compound
 19	6	bodyjoins: body streamed with a value
 58	19	bodyjoins: body streamed with a window function
-48	16	bodyjoins: body streamed with an aggregate
+47	15	bodyjoins: body streamed with an aggregate
 8	2	bodyjoins: body streamed with no table
-485	161	bodyjoins: compared with SQLite's rows alone
+479	159	bodyjoins: compared with SQLite's rows alone
 24	8	bodyjoins: error of a body that the join does not compute
-24	8	bodyjoins: error of a held body
-10	3	bodyjoins: error of a streamed body in a join
-4	1	bodyjoins: error of the join of a body
-27	9	bodyjoins: follows a refusal: join a body by a constant
-25	8	bodyjoins: follows a refusal: name the subquery and join it by a constant
-32	10	bodyjoins: follows a refusal: number the rows by the keys of both
+25	8	bodyjoins: error of a held body
+9	3	bodyjoins: error of a streamed body in a join
+3	1	bodyjoins: error of the join of a body
+25	8	bodyjoins: follows a refusal: join a body by a constant
+26	8	bodyjoins: follows a refusal: name the subquery and join it by a constant
+31	10	bodyjoins: follows a refusal: number the rows by the keys of both
 26	8	bodyjoins: follows a refusal: show the key of the body and order by it
-39	13	bodyjoins: follows a refusal: swap the tables of a RIGHT join
-22	7	bodyjoins: follows a refusal: write a body of one row last, with ON
-356	118	bodyjoins: groups of a join of a body
-57	19	bodyjoins: held body of one row without a condition that finds it
-160	53	bodyjoins: held rows that several columns find
-217	72	bodyjoins: join of a body in delivered order
-1148	382	bodyjoins: join of a body in sorted order
-215	71	bodyjoins: join of a body that reads nothing
-558	186	bodyjoins: join of three items or more
-165	55	bodyjoins: numbered rows joined to a table
+43	14	bodyjoins: follows a refusal: swap the tables of a RIGHT join
+24	8	bodyjoins: follows a refusal: write a body of one row last, with ON
+348	116	bodyjoins: groups of a join of a body
+58	19	bodyjoins: held body of one row without a condition that finds it
+158	52	bodyjoins: held rows that several columns find
+215	71	bodyjoins: join of a body in delivered order
+1130	376	bodyjoins: join of a body in sorted order
+211	70	bodyjoins: join of a body that reads nothing
+548	182	bodyjoins: join of three items or more
+159	53	bodyjoins: numbered rows joined to a table
 95	31	bodyjoins: refused by the rules: LIMIT
-200	66	bodyjoins: refused by the rules: join without a lookup
-150	50	bodyjoins: refused by the rules: left join without a lookup
+201	67	bodyjoins: refused by the rules: join without a lookup
+149	49	bodyjoins: refused by the rules: left join without a lookup
 30	10	bodyjoins: refused: join a body by a constant
 31	10	bodyjoins: refused: name the subquery and join it by a constant
 38	12	bodyjoins: refused: number the rows by the keys of both
 40	13	bodyjoins: refused: show the key of the body and order by it
 78	26	bodyjoins: refused: swap the tables of a RIGHT join
-66	22	bodyjoins: refused: write a body of one row last, with ON
-755	251	bodyjoins: rows of a join with a body that is held
-316	105	bodyjoins: rows of a join with a body that is merged
-228	76	bodyjoins: rows of a join with a body that is streamed
-333	111	bodyjoins: unmatched rows of a left join of a body that is held
-72	24	bodyjoins: unmatched rows of a left join of a body that is merged
-106	35	bodyjoins: unmatched rows of a left join of a table after a body
+65	21	bodyjoins: refused: write a body of one row last, with ON
+744	248	bodyjoins: rows of a join with a body that is held
+305	101	bodyjoins: rows of a join with a body that is merged
+224	74	bodyjoins: rows of a join with a body that is streamed
+332	110	bodyjoins: unmatched rows of a left join of a body that is held
+68	22	bodyjoins: unmatched rows of a left join of a body that is merged
+103	34	bodyjoins: unmatched rows of a left join of a table after a body
 14	4	budget: held bodies of a join
 14	4	budget: held body and the sort of its join
 14	4	budget: held body of a join
 14	4	budget: held body that a join reads twice
 14	4	budget: streamed body beside a held one
 14	4	budget: write after refusal
-300	100	commits
-61	20	commits of more than one statement
-109	36	commits with a parameter
-1722	574	committed writes
+305	101	commits
+62	20	commits of more than one statement
+111	37	commits with a parameter
+1751	583	committed writes
 7	2	count(*) selects that failed with an evaluation error
 82	27	create index: 1/1: no such table: …
-13	4	create index: 8/8: attempt to write a readonly database
-600	200	create index: ok
+10	3	create index: 8/8: attempt to write a readonly database
+598	199	create index: ok
 1	-	drop index: 1/1: no such index: …
-20	6	drop index: ok
+22	7	drop index: ok
 109	36	failed: no lease
 212	70	failed: timeout
 2	-	fault: broken read
@@ -99,79 +99,79 @@
 38	12	fault: slow way
 5	1	fault: write applied after its caller gave up
 20	6	fault: write stuck in the network
-20	6	indexes dropped while the rows of a query that read by them were open
+21	7	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after the replay
 40	=	integrity checks at the end
-1644	548	not run
-142	47	order: open: SELECT of more than one row without ORDER BY
-103	34	order: open: SELECT with an ORDER BY that can tie
+1581	527	not run
+141	47	order: open: SELECT of more than one row without ORDER BY
+101	33	order: open: SELECT with an ORDER BY that can tie
 37	12	order: random: ok
 852	284	query not read to its end
-314	104	read-only transactions
-835	278	refused for the type
+305	101	read-only transactions
+833	277	refused for the type
 37	12	replays of a log with an index
-504	168	rows of several columns
-99	33	selects read by an index
+505	168	rows of several columns
+108	36	selects read by an index
 1	-	selects with LIMIT and without ORDER BY with SQLite's error
-833	277	selects with LIMIT that succeeded
-772	257	selects with ORDER BY that gave rows
-1495	498	selects with ORDER BY with SQLite's error
-168	56	selects with arithmetic that succeeded in a transaction
-137	45	selects with arithmetic that succeeded of their own
-5	1	selects with subqueries that gave rows
-51	17	selects with subqueries that succeeded
-30	10	selects with subqueries that succeeded in a transaction
+823	274	selects with LIMIT that succeeded
+753	251	selects with ORDER BY that gave rows
+1494	498	selects with ORDER BY with SQLite's error
+166	55	selects with arithmetic that succeeded in a transaction
+135	45	selects with arithmetic that succeeded of their own
+6	2	selects with subqueries that gave rows
+50	16	selects with subqueries that succeeded
+29	9	selects with subqueries that succeeded in a transaction
 21	7	selects with subqueries that succeeded of their own
-2	-	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-1	-	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+1	-	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
+2	-	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 27	9	selects with subqueries with SQLite's error
-1030	343	skipped
-6367	2122	statements in a transaction
-804	268	statements of IF NOT EXISTS or IF EXISTS that did nothing
-284	94	statements of IF NOT EXISTS or IF EXISTS that did their work
-105	35	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-486	162	statements that do nothing in a transaction, compared with SQLite
-318	106	statements that do nothing, compared with SQLite
-514	171	statements with arithmetic
-38	12	statements with arithmetic refused for its types in a transaction
+1025	341	skipped
+6282	2094	statements in a transaction
+794	264	statements of IF NOT EXISTS or IF EXISTS that did nothing
+286	95	statements of IF NOT EXISTS or IF EXISTS that did their work
+102	34	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+477	159	statements that do nothing in a transaction, compared with SQLite
+317	105	statements that do nothing, compared with SQLite
+511	170	statements with arithmetic
+41	13	statements with arithmetic refused for its types in a transaction
 24	8	statements with arithmetic refused for its types of their own
-5	1	statements with arithmetic that failed: s4ql: division by zero in a transaction
-2	-	statements with arithmetic that failed: s4ql: division by zero of their own
+2	-	statements with arithmetic that failed: s4ql: division by zero in a transaction
+3	1	statements with arithmetic that failed: s4ql: division by zero of their own
 136	45	statements with arithmetic with SQLite's error
-95	31	statements with subqueries
+94	31	statements with subqueries
 1	-	statements with subqueries that failed: no lease
 2	-	statements with subqueries that failed: timeout
-48	16	statements with subqueries that succeeded, whose subqueries the engine did not compute
-6310	2103	succeeded
-153	51	texts of several statements in a transaction
-105	35	texts of several statements of their own
-42	14	texts of several statements that failed after a statement succeeded in a transaction
-69	23	texts of several statements that failed after a statement succeeded of their own
-42	14	texts of several statements that failed after a statement succeeded, as SQLite's error
-62	20	texts of several statements that failed after a statement succeeded, as failed
+47	15	statements with subqueries that succeeded, whose subqueries the engine did not compute
+6300	2100	succeeded
+151	50	texts of several statements in a transaction
+104	34	texts of several statements of their own
+37	12	texts of several statements that failed after a statement succeeded in a transaction
+68	22	texts of several statements that failed after a statement succeeded of their own
+37	12	texts of several statements that failed after a statement succeeded, as SQLite's error
+61	20	texts of several statements that failed after a statement succeeded, as failed
 7	2	texts of several statements that failed after a statement succeeded, as unknown
 8	2	texts of several statements that failed at their first statement in a transaction
 9	3	texts of several statements that failed at their first statement of their own
-103	34	texts of several statements that ran to their end in a transaction
+106	35	texts of several statements that ran to their end in a transaction
 27	9	texts of several statements that ran to their end of their own
 17	5	texts of several statements with a commit of each of two statements or more
 24	8	texts of several statements with one commit
-694	231	transactions committed
+688	229	transactions committed
 8	2	transactions not committed
-240	80	transactions rolled back
+236	78	transactions rolled back
 10	3	transactions unknown
 15	5	unknown
 258	86	updates and deletes
 84	28	updates and deletes in a transaction whose count of changes is compared with SQLite
-25	8	updates and deletes of their own whose count of changes is compared with SQLite
-42	14	updates and deletes that change no row, compared with SQLite
-63	21	updates and deletes that succeeded and changed rows
-84	28	updates and deletes with SQLite's error
-3908	1302	upserts
-1370	456	upserts in a transaction whose count of changes is compared with SQLite
-85	28	upserts of their own in the log, checked by the rules
-80	26	upserts of their own whose count of changes is compared with SQLite
-408	136	upserts that change no row, compared with SQLite
-745	248	upserts with DO NOTHING that succeeded and changed a row
-1113	371	upserts with DO NOTHING that succeeded and changed no row
-449	149	upserts with SQLite's error
+26	8	updates and deletes of their own whose count of changes is compared with SQLite
+44	14	updates and deletes that change no row, compared with SQLite
+64	21	updates and deletes that succeeded and changed rows
+81	27	updates and deletes with SQLite's error
+3875	1291	upserts
+1401	467	upserts in a transaction whose count of changes is compared with SQLite
+88	29	upserts of their own in the log, checked by the rules
+83	27	upserts of their own whose count of changes is compared with SQLite
+406	135	upserts that change no row, compared with SQLite
+747	249	upserts with DO NOTHING that succeeded and changed a row
+1143	381	upserts with DO NOTHING that succeeded and changed no row
+446	148	upserts with SQLite's error
