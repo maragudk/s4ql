@@ -1887,11 +1887,10 @@ func (b *BodyModel) access(g *bodySegment, m *JoinModel) (Access, error) {
 	ends := m.ends(conditions)
 	forced := b.forced
 	if len(g.sel.Where) == 0 && !ordered {
-		// No path forces a way to read it, and only a min or a max chooses one.
+		// Only a min or a max chooses a way to read it, by the rules or by the path that is forced.
 		if ends == nil || forced != nil && forced.Full {
 			return Access{Full: true}, nil
 		}
-		forced = nil
 	}
 	s := &stmt.Select{Where: conditions, GroupBy: g.sel.GroupBy, OrderBy: g.sel.OrderBy}
 	if g.sel.Limited() {

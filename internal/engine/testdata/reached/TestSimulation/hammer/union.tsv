@@ -55,7 +55,7 @@
 764	254	refused for the type
 35	11	replays of a log with an index
 427	142	rows of several columns
-204	68	selects read by an index
+233	77	selects read by an index
 18	6	selects with LIMIT and without ORDER BY with SQLite's error
 518	172	selects with LIMIT that succeeded
 794	264	selects with ORDER BY that gave rows

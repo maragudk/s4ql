@@ -2022,6 +2022,10 @@ func (r *Raised) guards(w *ast.Where, f RaisedForm) []string {
 					continue
 				}
 			} else if r.rank(x, false, f) == 2 {
+				// It chooses the rows that are read only by the ranges of an OR.
+				if text := r.ranges(x, f); text != "" {
+					texts = append(texts, text)
+				}
 				continue
 			}
 			texts = append(texts, "("+r.text(x, f)+")")

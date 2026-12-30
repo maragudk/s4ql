@@ -165,14 +165,14 @@
 297	99	reached: aggregates: min tied signed zeros
 10	3	reached: aggregates: min(x) all NULL
 3	1	reached: aggregates: min(x) blob
-10	3	reached: aggregates: min(x) integer
+11	3	reached: aggregates: min(x) integer
 86	28	reached: aggregates: min(x) no rows
 302	100	reached: aggregates: min(x) real
 5	1	reached: aggregates: min(x) text
 5	1	reached: aggregates: min(x) with NULL left out
 308	102	reached: aggregates: min/max tie at winner
-5	1	reached: aggregates: min/max winner first
-6	2	reached: aggregates: min/max winner in the middle
+6	2	reached: aggregates: min/max winner first
+5	1	reached: aggregates: min/max winner in the middle
 6	2	reached: aggregates: min/max winner last
 12	4	reached: aggregates: refused for competing subquery errors in WHERE
 129	43	reached: aggregates: repeated aggregate
@@ -238,12 +238,12 @@
 30	10	reached: arithmetic with a column in WHERE of a delete, ok
 1	-	reached: arithmetic with a column in WHERE of a select, 1/1: row value misused
 26	8	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: division by zero
-15	5	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
+13	4	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: integer overflow
 7	2	reached: arithmetic with a column in WHERE of a select, an evaluation error: s4ql: real result that is not finite
 5	1	reached: arithmetic with a column in WHERE of a select, no such column
 41	13	reached: arithmetic with a column in WHERE of a select, no such table
 30	10	reached: arithmetic with a column in WHERE of a select, not supported
-89	29	reached: arithmetic with a column in WHERE of a select, ok
+91	30	reached: arithmetic with a column in WHERE of a select, ok
 2	-	reached: arithmetic with a column in WHERE of a select, string or blob too big
 13	4	reached: arithmetic with a column in WHERE of a select, wrong number of arguments
 2	-	reached: arithmetic with a column in WHERE of a update, UNIQUE constraint failed
@@ -290,9 +290,9 @@
 3	1	reached: arithmetic without a column in a subquery of a select, ok
 2	-	reached: arithmetic without a column in a subquery of a update, not supported
 2	-	reached: arithmetic without a column in a subquery of a update, ok
-15	5	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+16	5	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 20	6	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-22	7	reached: arithmetic: constant expression that serves a bound of the key
+24	8	reached: arithmetic: constant expression that serves a bound of the key
 33	11	reached: arithmetic: constant expression that serves a get of one key
 1	-	reached: arithmetic: constant expression that serves the pins of an index
 65	21	reached: arithmetic: expression compared with a plain value, ok
@@ -310,8 +310,8 @@
 4	1	reached: arithmetic: s4ql: integer overflow in SET
 3	1	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
 1	-	reached: arithmetic: s4ql: integer overflow in SET of an expression without a column
-17	5	reached: arithmetic: s4ql: integer overflow in WHERE
-10	3	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+16	5	reached: arithmetic: s4ql: integer overflow in WHERE
+9	3	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
 7	2	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
 3	1	reached: arithmetic: s4ql: real result that is not finite in SET
 3	1	reached: arithmetic: s4ql: real result that is not finite in SET of an expression without a column
@@ -338,8 +338,8 @@
 9	3	reached: chosen an index with 2 pinned
 7	2	reached: chosen an index with 2 pinned and a range
 6	2	reached: chosen an index with 2 pinned and a range by a value on the left
-154	51	reached: chosen every row
-22	7	reached: chosen every row of a table of several indexes
+153	51	reached: chosen every row
+21	7	reached: chosen every row of a table of several indexes
 135	45	reached: chosen every row of a table of several indexes, sorted
 15	5	reached: chosen every row, delivered backward
 24	8	reached: chosen every row, delivered forward
@@ -367,22 +367,22 @@
 27	9	reached: comparison with literal real ok
 27	9	reached: comparison with literal text ok
 32	10	reached: count(*): SQLite misuse of aggregate in WHERE
-674	224	reached: count(*): by full table scan
+661	220	reached: count(*): by full table scan
 127	42	reached: count(*): by index equality
 215	71	reached: count(*): by index range
 194	64	reached: count(*): by no-row access
 140	46	reached: count(*): by primary key get
-470	156	reached: count(*): by primary key range
-308	102	reached: count(*): evaluation error
+478	159	reached: count(*): by primary key range
+307	102	reached: count(*): evaluation error
 46	15	reached: count(*): evaluation error: division by zero
-39	13	reached: count(*): evaluation error: integer overflow
+38	12	reached: count(*): evaluation error: integer overflow
 207	69	reached: count(*): evaluation error: real result that is not finite
 97	32	reached: count(*): ok through Exec
 90	30	reached: count(*): ok with EXISTS in WHERE
 434	144	reached: count(*): ok with alias
 1664	554	reached: count(*): ok with multiple count(*) columns
 105	35	reached: count(*): ok with scalar subquery in WHERE
-1738	579	reached: count(*): ok without alias
+1739	579	reached: count(*): ok without alias
 38	12	reached: count(*): ok, 0 rows on an empty table
 52	17	reached: count(*): ok, 0 rows with WHERE filtering all rows
 7	2	reached: count(*): ok, all rows with WHERE
@@ -576,13 +576,13 @@
 118	39	reached: listed: EXISTS gave 0
 92	30	reached: listed: EXISTS gave 1
 2	-	reached: listed: a failure at a later row
-200	66	reached: listed: a failure at the first row
+198	66	reached: listed: a failure at the first row
 18	6	reached: listed: a literal or an argument too long
 1740	580	reached: listed: a scalar subquery failed before any row
 800	266	reached: listed: a select of LIMIT 0
 240	80	reached: listed: a select sorted by an alias of an expression
 142	47	reached: listed: no row
-6606	2202	reached: listed: rows
+6608	2202	reached: listed: rows
 376	125	reached: literal blob
 37	12	reached: literal empty blob
 59	19	reached: literal empty text
@@ -759,7 +759,7 @@
 14	4	reached: text: a text that is not ASCII in a text, ok
 2	-	reached: text: constant text that makes the access read no row
 1	-	reached: text: constant text that serves a bound of an index
-7	2	reached: text: constant text that serves a bound of the key
+9	3	reached: text: constant text that serves a bound of the key
 8	2	reached: text: constant text that serves a get of one key
 2	-	reached: text: hex at the length limit, ok
 1	-	reached: text: hex one byte over the length limit, string or blob too big

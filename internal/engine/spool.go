@@ -90,6 +90,10 @@ func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	for i, k := range r.keys {
 		if k.item == nil {
 			key[i] = row[k.position]
+			// The storage would stop the instance for it.
+			if err := asked(key[i], k.position); err != nil {
+				return err
+			}
 		} else {
 			v, err := k.item.compute(row)
 			if err != nil {
@@ -491,6 +495,9 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			key[i] = v.Proto()
 		default:
 			key[i] = row[k.position]
+			if err := asked(key[i], k.position); err != nil {
+				return err
+			}
 		}
 		if r.bugs.groupRankNull && i < g.explicit && k.group == 0 && key[i].HasNull() {
 			// The planted bug ranks a NULL above the numeric scores.
@@ -532,7 +539,7 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 
 func (it *resultItem) groupValue(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 	if it.position >= 0 {
-		return row[it.position], nil
+		return row[it.position], asked(row[it.position], it.position)
 	}
 	if it.carried {
 		return row[it.key], nil

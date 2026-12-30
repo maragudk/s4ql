@@ -78,6 +78,9 @@ func TestEngine_covering(t *testing.T) {
 			"select r, count(*) from t where g = 1 group by r order by r",
 			"select v from t where g = 1 group by v having min(r) is null order by v",
 			"select distinct r from t where g = 1 order by r",
+			"select v + 1 as x from t where g = 1 order by r, x, k",
+			"select t.v, u.a from t join u on u.g = t.g where t.g = 1 order by r, t.k",
+			"select v, count(*) as n from t where g = 1 group by v, r order by n, v, r",
 			"select v, row_number() over (order by r, k) as n from t where g = 1 order by v, k",
 			"select v, (select r from u where a = 10) as n from t where g = 1 order by v, k",
 			"select t.v, x.a from t join u as x on x.g = t.g and t.r is null where t.g = 1 order by t.k",
@@ -106,8 +109,12 @@ func TestEngine_covering(t *testing.T) {
 				if !strings.Contains(e[engine.AttrReads], "t_gv covering") {
 					t.Errorf("reads %q, with the error %v", e[engine.AttrReads], err)
 				}
-				if err == nil {
+				if err == nil || !strings.Contains(err.Error(), "which the scan did not ask for") && !strings.Contains(err.Error(), "of kind not set") {
 					t.Errorf("gives %v and the error %v", got, err)
+				}
+				// The statement fails, and the instance goes on.
+				if _, err := d.i.c.Exec(t.Context(), "select a from u where g = 1"); err != nil {
+					t.Error(err)
 				}
 			})
 		}

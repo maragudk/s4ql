@@ -54,7 +54,7 @@
 11	3	reached: aggregates: max(x) all NULL
 7	2	reached: aggregates: max(x) blob
 20	6	reached: aggregates: max(x) integer
-156	52	reached: aggregates: max(x) no rows
+157	52	reached: aggregates: max(x) no rows
 355	118	reached: aggregates: max(x) real
 10	3	reached: aggregates: max(x) text
 6	2	reached: aggregates: max(x) with NULL left out
@@ -67,18 +67,18 @@
 17	5	reached: aggregates: min(x) text
 4	1	reached: aggregates: min(x) with NULL left out
 355	118	reached: aggregates: min/max tie at winner
-4	1	reached: aggregates: min/max winner first
+5	1	reached: aggregates: min/max winner first
 6	2	reached: aggregates: min/max winner in the middle
-3	1	reached: aggregates: min/max winner last
+2	-	reached: aggregates: min/max winner last
 328	109	reached: aggregates: ok in a write transaction after its own writes
 17	5	reached: aggregates: refused for competing subquery errors in WHERE
 179	59	reached: aggregates: repeated aggregate
 765	255	reached: aggregates: subquery in DELETE
-1394	464	reached: aggregates: subquery in SELECT
+1395	465	reached: aggregates: subquery in SELECT
 672	224	reached: aggregates: subquery in UPDATE
 762	254	reached: aggregates: subquery in a write transaction after its own writes
 676	225	reached: aggregates: subquery with empty inner result
-112	37	reached: aggregates: subquery with index used by outer access
+113	37	reached: aggregates: subquery with index used by outer access
 144	48	reached: aggregates: sum after own writes
 134	44	reached: aggregates: sum all NULL
 405	135	reached: aggregates: sum by full table scan
@@ -102,11 +102,11 @@
 21	7	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 24	8	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 4	1	reached: arithmetic: constant expression that serves a bound of an index
-21	7	reached: arithmetic: constant expression that serves a bound of the key
+23	7	reached: arithmetic: constant expression that serves a bound of the key
 37	12	reached: arithmetic: constant expression that serves a get of one key
-4	1	reached: arithmetic: constant expression that serves the pins of an index
+6	2	reached: arithmetic: constant expression that serves the pins of an index
 61	20	reached: arithmetic: evaluation error in a write transaction
-83	27	reached: arithmetic: expression compared with a plain value, ok
+84	28	reached: arithmetic: expression compared with a plain value, ok
 56	18	reached: arithmetic: expression compared with a subquery, ok
 6	2	reached: arithmetic: refused a plain value compared with an expression
 6	2	reached: arithmetic: refused a subquery compared with an expression
@@ -137,14 +137,14 @@
 220	73	reached: commit of a transaction with a create index or a drop index
 318	106	reached: commit of a transaction with an evaluation error
 38	12	reached: count(*): SQLite misuse of aggregate in WHERE
-1038	346	reached: count(*): by full table scan
+1030	343	reached: count(*): by full table scan
 138	46	reached: count(*): by index equality
-245	81	reached: count(*): by index range
+246	82	reached: count(*): by index range
 278	92	reached: count(*): by no-row access
 171	57	reached: count(*): by primary key get
-599	199	reached: count(*): by primary key range
-376	125	reached: count(*): evaluation error
-823	274	reached: count(*): ok in a read-only transaction
+602	200	reached: count(*): by primary key range
+375	125	reached: count(*): evaluation error
+824	274	reached: count(*): ok in a read-only transaction
 328	109	reached: count(*): ok in a write transaction after its own writes
 813	271	reached: count(*): ok in a write transaction before writes
 97	32	reached: count(*): ok through Exec
@@ -292,7 +292,7 @@
 27	9	reached: select with a value on the left ok, no row found in a write transaction
 30	10	reached: select with a value on the left ok, rows found in a read-only transaction
 33	11	reached: select with a value on the left ok, rows found in a write transaction
-652	217	reached: select with arithmetic read by the access that the model chooses
+654	218	reached: select with arithmetic read by the access that the model chooses
 20	6	reached: select with randomblob in WHERE: ok, with rows
 82	27	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 4631	1543	reached: several statements: a statement that ran on a table that an earlier statement of the text created

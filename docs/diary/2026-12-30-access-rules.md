@@ -151,3 +151,61 @@ A `max` by the end of a key is an aggregate without GROUP BY, so it has a cursor
 ### Future work
 
 None beyond the open items in `/docs/todo/access.md`.
+
+## Step 4: What the run at the nightly's sizes found
+
+**Author:** access-rules (fabrik:builder)
+
+### Prompt Context
+
+**Verbatim prompt:** "Premerge run 52817879206 (the nightly's sizes, all profiles): 179 jobs passed, 17 failed. [...] Read each [...] group them by cause before fixing [...]. For each cause: reproduce locally (one process, GOMAXPROCS=3), show it by a replayed seed, and fix it; where a bug is found less often because rows are no longer read, strengthen the check or the workload rather than lower a floor, and where a floor does move, give the replayed reason beside it."
+**Interpretation:** Find out for each of the 17 whether the engine, a model, or an expectation of a test is wrong, with a seed for each.
+**Inferred intent:** Nothing is widened to make a run pass before it is shown what causes the failure.
+
+### What I did
+
+The 17 jobs had ten causes, and all of them came from this branch.
+
+- Four jobs recount the files of `/internal/engine/testdata/reached` and of the driver check in full, and 13 profiles had moved.
+- One sequence: the judge of errors, `RaisedForm` in `/internal/sql/stmt/stmttest/raised.go`, demanded the error of a row that stands in no range of an `or` around a merged body. It knew the ranges only for an `or` beside the failing condition. `guards` now adds those of the conditions around the body.
+- Four jobs, three seeds without a planted bug: `BodyModel.access` in `/internal/sql/stmt/stmttest/bodymodel.go` dropped the forced index for a `max` over a body without a condition whose column is at no end of a key.
+- Eight jobs with one planted bug each. Six of the bugs change the access, which the event now says in `statement.reads`, or in `statement.access` because an `or` chooses it, so a seed sees them by an event that was not among the known violations. `countDropLast` and `aggExprFromFirst` change the length of a `randomblob(count(*) + 1)`, and so its bytes.
+- `nameTableColumns` stopped its instance. It sorts by a column that the text does not name, a covering scan left that column out, and the spool file refused the missing value. The keys of a sort, of a DISTINCT, and of sorted groups now ask by `asked`, so the statement fails with an internal error and the instance goes on.
+
+### Why
+
+An index that is read alone gives no value for a column that the engine did not ask for. That is a fault of the engine if it ever happens, and it should cost one statement and not the instance.
+
+### What worked
+
+A copy of `main` at 4d97fea4c in my scratch directory, recounted for the 13 profiles, changed no file. So `main` was right, and each count that moved was mine. Replaying a seed with `-bug`, on both trees, told a wrong model from a known violation that was missing.
+
+### What didn't work
+
+I had written in step 3 that the checks passed "without a new count". They pass at the size of CI, which compares with a third of each number, and the numbers themselves had moved. Only a recount shows it.
+
+The test of the columns that a scan did not ask for accepted any error, so a stopped instance passed: "the instance has stopped: local I/O failure: spool file: invalid: a value of kind not set cannot be stored". It now names the error, and runs another statement on the same instance.
+
+`go test -short ./internal/engine/` with `GOMAXPROCS=3` ended by "panic: test timed out after 10m0s", with no test failed. I ran the package in parts, which pass.
+
+### What I learned
+
+A query whose caller takes one row and leaves gives its error to nobody in the simulation, so seed 8852 passes with `nameTableColumns` although the event says `outcome=internal_error`. Other seeds find the bug.
+
+Where a run of `TestSimulation` moved in nearly every count, one to five seeds of 40 to 90 took another course. The simulation drops the index that an open query reads by, and a query that read the table before and reads by an index now has its index dropped too. Seed 4611686018430588330 of `bodyjoins` is one: "the index "teams_g" is dropped while the rows of a query that reads by it are open", where `main` goes on to the next statement. In the others a query gives control between its rows less often, because it reads fewer.
+
+### What was tricky
+
+`raised.go`, `bodymodel.go`, and the engine each know the ranges of an `or`, and each has its own way to say that a condition stands around a body.
+
+The planted bugs of `cte`, `bodyjoins`, `or`, `joins`, `keys`, `aggregates`, and `access` at 1,000 seeds left one failure, `orEager` in seed 7928: `h >= 1 and (s = ? || ? or s > 'a') order by g` reads by `posts_s`, whose ranges the bug has before the first row, and not by `posts_g`, which has the order. That is the same cause as its other new violations, by another attribute, so I added it and ran that bug again.
+
+### What warrants review
+
+The violations that are added in `/internal/engine/simulation_test.go`, each beside its reason, and the calls of `asked` in `/internal/engine/spool.go` and `/internal/engine/distinct.go`. No floor was lowered. The counts of `/internal/engine/testdata/reached` move from full scans to ranges and indexes, and by a few errors of rows that are not read any more; no kind is gone, and one is new.
+
+I recorded two decisions in `/docs/todo/access.md` in the same step, at the lead's request: s4ql runs statements that read a whole table, and an error of evaluation comes only from a row that is read.
+
+### Future work
+
+Record these seeds in the replay suite that `main` has since 9843f892, at the next merge.

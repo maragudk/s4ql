@@ -164,9 +164,9 @@
 13	4	reached: or: or below an aggregate or GROUP BY
 11	3	reached: or: or beside an error: s4ql: division by zero
 7	2	reached: or: or beside an error: s4ql: integer overflow
-27	9	reached: or: or beside the access full_scan
+24	8	reached: or: or beside the access full_scan
 2	-	reached: or: or beside the access none
-18	6	reached: or: or beside the access primary_key
+21	7	reached: or: or beside the access primary_key
 76	25	reached: or: or in WHERE
 7	2	reached: or: or in a select of a left join
 6	2	reached: or: or in a select of an inner join
@@ -176,7 +176,7 @@
 3	1	reached: or: or with a LIMIT that ends it
 5	1	reached: or: row that a later side alone lets through
 1	-	reached: or: row that a later side lets through beside a NULL of the first
-4	1	reached: or: row that no side lets through, in WHERE
+3	1	reached: or: row that no side lets through, in WHERE
 15	5	reached: or: row that the first side lets through
 3	1	reached: or: rows before the error of a select with or
 17	5	reached: or: select in a read-only transaction

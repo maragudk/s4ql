@@ -14,6 +14,12 @@ import (
 // planBody of the text src on the tables of [joinQuery].
 func planBody(t *testing.T, src string, args ...any) *stmttest.BodyModel {
 	t.Helper()
+	return planForced(t, nil, src, args...)
+}
+
+// planForced is [planBody] for an engine that is forced to the access, or to none if it is nil.
+func planForced(t *testing.T, forced *stmttest.Access, src string, args ...any) *stmttest.BodyModel {
+	t.Helper()
 	s, err := stmt.Check(src)
 	is.NotError(t, err, src)
 	table := func(n stmt.Name) stmttest.JoinTable {
@@ -22,7 +28,7 @@ func planBody(t *testing.T, src string, args ...any) *stmttest.BodyModel {
 			Indexes: []stmttest.TableIndex{{Name: n.Value + "_g", Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
 		}
 	}
-	m, err := stmttest.PlanBody(s.(*stmt.Select), args, table, nil, joinQuery(t))
+	m, err := stmttest.PlanBody(s.(*stmt.Select), args, table, forced, joinQuery(t))
 	is.NotError(t, err, src)
 	return m
 }
@@ -225,6 +231,23 @@ func TestBodyModel_Judge(t *testing.T) {
 			got, err := planBody(t, test.src, test.args...).Judge(stmttest.JoinOutcome{Rows: []string{test.row}}, nil)
 			is.NotError(t, err)
 			is.Equal(t, test.want, strings.HasPrefix(got, "a select over a body that is not refused, whose groups have zeros of both signs: "), test.src, got)
+		}
+	})
+
+	t.Run("should have a max over a merged body read by the index that is forced, also where the index does not have the max at its end", func(t *testing.T) {
+		const src = "with x as (select k, h from a) select max(h) from x"
+		for _, test := range []struct {
+			forced        *stmttest.Access
+			access, index string
+		}{
+			{nil, "full_scan", ""},
+			{&stmttest.Access{Full: true}, "full_scan", ""},
+			{&stmttest.Access{Index: "a_g"}, "index", "a_g"},
+		} {
+			e := map[string]string{"statement.access": test.access, "statement.index": test.index, "statement.bodies": "merged"}
+			got, err := planForced(t, test.forced, src).Judge(stmttest.JoinOutcome{Rows: []string{"3"}, Event: e}, nil)
+			is.NotError(t, err)
+			is.Equal(t, "", got)
 		}
 	})
 

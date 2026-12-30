@@ -5,6 +5,8 @@ Which index or scan a statement reads by. The [roadmap](../roadmap.md#order-of-r
 ## Decided
 
 - **The access follows from the statement and the schema alone, by fixed rules, never from the data.** Agreed with Markus on 2026-12-30, as a trial: "Yeah, let's try that for now. We can revisit cost-based later if needed." So no statistics and no `analyze`: the same statement on the same schema always takes the same path. The reason beside predictability: the rows no longer depend on the access, but which error comes first and whether a statement meets a limit of its spools still do, and with statistics a change of the data could turn rows into an error. With fixed rules only a change of the schema can. It is not in the spec while it is a trial.
+- **A statement that reads a whole table runs.** Decided by Markus on 2026-12-30. Asked whether s4ql keeps running reads of a whole table, where Cassandra and Firestore refuse them, he said: "yes, definitely". A caller sees one in the attribute `statement.reads` of the span.
+- **An error of evaluation comes only from a row that the statement reads.** So s4ql can give rows where SQLite gives an error for a row that s4ql never read, such as one outside the ranges or one that a `limit` leaves out. The access follows fixed rules, so the outcome is the same for the same statement, schema, and data. To add or drop an index can turn an error into rows or back, and never rows into other rows; the one exception is the [other zero of a `max`](#what-changed-for-a-caller), as long as `-0.0` is stored. Decided by the lead on 2026-12-30, after Markus called it an edge case that he had no view on. It is decided for now and open to be revisited, and is not a rule of the spec.
 
 ## One list of rules, and three new ones (built 2026-12-30)
 
@@ -36,6 +38,5 @@ A `max` alone over a real column can give the other zero where both `0.0` and `-
 - **A side of an `or` with a bound that is computed,** such as `k > ? + 1`, makes no range, since what an `or` computes waits for the first row that reaches it, by [its rule](../roadmap.md#order-of-rows-and-expressions). The `or` is then a filter.
 - **`is not null` as a range.** It leaves out the rows with NULL for a `min` alone. Other statements read them and filter.
 - **An `or` over several keys,** `a = 1 or b = 2` with an index on each, reads the whole table. See [or.md](or.md#next-and-open).
-- **Refusing a statement that would read a whole table,** as Cassandra and Firestore do, is a separate question, not asked yet.
 - **Cost-based choice** is to be looked at again if fixed rules pick badly among several usable indexes in practice.
 - No settings that change behaviour, for now.
