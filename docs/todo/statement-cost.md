@@ -91,6 +91,24 @@ What a small write does beside its work. No cut changes an answer, an error, a f
 - **Two errors at once can come in another order.** SQLite does not look at the index of a column that stays. So where the entry of a row in one index is longer than the length limit, which an added column with a default can make it, and the row also takes the unique value of another, the error is now that of the unique value. A review found it by reading. SQLite gives that error too for an update that does not name the column.
 - **The writers of the format do not look for unknown fields in rows, keys, annotations, and the header.** Only the decoder of a message puts one there, and what was decoded and reaches a writer is known already: the values of a row come from SQLite, from the arguments of a statement, from the engine's evaluation, and from a default of the cache, which `format.UnmarshalDefault` checks; a held row is decoded for its key alone; an annotation is read back from the spool that the same transaction wrote; and a replay hands its rows to SQLite. The messages of the schema are still checked, since their trees and enums can be built wrong. Everything that is read is checked as before.
 
+What one operation takes, before and after: the statements prepared and the calls of C are those of the whole run in `bench/testdata/counts.json`, the objects are those of Go on s4ql for one operation at the scale medium, and so are the writes to files. The shares are of the CPU time of the operation without the store, for the commit object ("object") and for the rows written ("rows"). Every read keeps its counts and its objects.
+
+| Operation | Prepared | Calls of C | Objects | Writes | Object, % | Rows, % |
+|---|---|---|---|---|---|---|
+| `cloakroom/move` | 11, 5 | 2,867, 2,161 | 254, 223 | 5.8, 5.8 | 14.3, 7.0 | 16.5, 12.6 |
+| `cloakroom/hang` | 6, 1 | 906, 601 | 206, 174 | 5.5, 5.5 | 16.7, 8.2 | 14.2, 15.8 |
+| `cloakroom/hand-back` | 26, 15 | 2,117, 1,575 | 270, 254 | 4.1, 4.1 | 10.3, 6.0 | 12.9, 12.4 |
+| `trails/report-fault` | 7, 1 | 4,222, 2,881 | 234, 204 | 4.4, 4.4 | 14.4, 8.2 | 15.6, 16.1 |
+| `trails/mend-post` | 26, 10 | 4,214, 3,268 | 286, 251 | 3.5, 3.5 | 15.2, 8.0 | 19.6, 14.6 |
+| `trails/inspect` | 24, 11 | 3,049, 2,363 | 248, 217 | 8.3, 4.1 | 12.2, 7.4 | 15.5, 14.8 |
+| `trails/repaint` | 34, 21 | 10,369, 7,631 | 696, 556 | 28.1, 8.9 | 13.5, 7.6 | 40.5, 30.4 |
+| `ladders/challenge` | 78, 29 | 13,212, 10,369 | 790, 737 | 11.3, 9.8 | 10.2, 5.4 | 22.3, 18.4 |
+| `rabbits/birth` | 36, 18 | 9,777, 7,374 | 1,747, 1,527 | 16.1, 16.1 | 13.5, 5.5 | 16.8, 16.8 |
+| `rabbits/buy` | 23, 12 | 2,050, 1,423 | 661, 409 | 22.5, 22.5 | 21.5, 7.4 | 24.8, 25.8 |
+| `rabbits/rehouse` | 16, 3 | 30,265, 21,355 | 2,816, 2,025 | 81.6, 81.6 | 25.1, 3.8 | 35.7, 43.0 |
+
+The writes include the checkpoints that fell in the runs that were traced, so those of `inspect` before the change are 4 of its own and 4 of a checkpoint, and none after it: its pages are the same.
+
 ## Open
 
 - **Design question: a query that can give one row at most could be read to its end at the first `Next`.** The driver runs the loop over the rows in a task of its own, and each row is two handovers between goroutines, about 2.5 µs for a read by key. Reading the one row and the end at once removes them, but then the read transaction ends, and the event of the statement is logged, before the application has read the row, and an application that closes after one row no longer stops the statement early. The same holds for handing over several rows at a time.

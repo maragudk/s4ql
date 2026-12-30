@@ -86,3 +86,56 @@ The rollback to a savepoint. The bytes only grow, so a copy of the slice header 
 ### Future work
 
 `/docs/todo/statement-cost.md` has the page of the position of the cache at each commit, the replay of tables with an index that is not unique, and the keys that a statement collects.
+
+## Step 2: The review, and the measurements after
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** none of its own: the brief of step 1 asks for a review by two families, counts before and after, and planted bugs.
+**Interpretation:** have the change reviewed, fix what matters with a test that fails first, and measure again.
+**Inferred intent:** trust that the cuts change nothing but the cost.
+
+### What I did
+
+The `fabrik:code-review` skill reviewed commit 922b1d95 with a Claude reviewer on Opus and codex on `gpt-6.3-astra`, one topic for each prompt of codex. Neither found a wrong row, order, or byte. I fixed four things:
+
+- An update made a statement for each set of columns that stay, up to 2^k for k indexed columns, and a transaction keeps them all. The new test in `/internal/core/cache_test.go` prepared 261 for eight indexes. `maxKeptSets` in `/internal/core/cache.go` allows 16 sets for a table.
+- `UpsertMarshalledRow` and `DeleteMarshalledRow` in `/internal/format/writer.go` did not check the number of values, so a mistake in the core would have put a row of the wrong width into the log. They take the number now and check it.
+- Three sentences said that the writers refuse unknown fields, in `/internal/format/README.md`, `CheckAnnotation`, and `SnapshotPartWriter.Row`.
+- Two doc comments spoke about their callers.
+
+I left these: a caller inside the module can set an unknown field on a value by reflection, which nothing does; a row that is too long for one index and a duplicate in another gives the error of the duplicate now, which is in `/docs/todo/statement-cost.md`.
+
+Then I ran the profiles again. The table is in `/docs/todo/statement-cost.md`.
+
+### Why
+
+The review is the only look at this change by somebody who did not write it.
+
+### What worked
+
+One narrow question for each codex prompt. The answer on the order of two errors came from reading SQLite's source for exactly that question.
+
+### What didn't work
+
+- One codex prompt ended with `ERROR: This content was flagged for possible cybersecurity risk.` I asked the same two questions in plainer words, one for each prompt, and got both answers.
+- `TestEquivalent` failed with `Expected "", but got "internal/core/tx.go Tx.touch condition: err != nil => false #3"`: the list of equivalent mutants names functions, and that one moved to `Tx.touchTemp`.
+- I threw away the count of a run of 1,000 seeds with `tail` and had to run it again.
+
+### What I learned
+
+The checks of unknown fields that are left are each covered: with any one of those four in `/internal/format/check.go` and `/internal/format/snapshot.go` that read a header, a change, and rows taken out, a test of a reader fails.
+
+### What was tricky
+
+The bug `heldNotUndone`, a rollback to a savepoint that leaves the held rows as they were, needs a delete that a foreign key takes back. On the profile of foreign keys 104 of 1,000 seeds find it.
+
+### What warrants review
+
+`maxKeptSets`: the first 16 sets that a table meets keep their columns out of the update, and later ones do not, until the table is looked up anew.
+
+### Future work
+
+None beyond step 1.
