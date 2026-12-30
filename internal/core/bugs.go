@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -62,6 +63,12 @@ type bugs struct {
 	valueSetForgotten bool
 	// snapshot are the bugs of writing and loading a snapshot.
 	snapshot snapshotBugs
+	// namedEarly names a snapshot in the manifest before its last part is stored.
+	namedEarly bool
+	// namedOverOther names a snapshot also when the manifest names another one than when it was begun.
+	namedOverOther bool
+	// snapshotUnpinned reads each table of a snapshot in a read transaction of its own.
+	snapshotUnpinned bool
 	// commitsMiscounted makes replay move the position of the cache and not count the commit object.
 	commitsMiscounted bool
 	// renewOutsideLock makes the renewal read the manifest's version under the manifest lock and
@@ -109,6 +116,17 @@ type bugs struct {
 	// keyTwice makes a commit object list each changed row of a table that the transaction did not
 	// create twice.
 	keyTwice bool
+	// heldDropped makes a transaction forget the last key of those that it touched in a table and held in memory
+	// when they go to temporary tables.
+	heldDropped bool
+	// heldReversed makes a commit object hold the rows that were in memory from the last key to the first.
+	heldReversed bool
+	// heldStale makes a transaction hold the row that it wrote first for a key, and not the last.
+	heldStale bool
+	// heldNotUndone makes a rollback to a savepoint keep the rows that the transaction held after it.
+	heldNotUndone bool
+	// columnKept makes an update take the first column that an index or a foreign key holds as one whose value stays.
+	columnKept bool
 	// schemaKept makes a connection keep the tables that it looked up when another connection has changed
 	// the schema since its last transaction, but for a table that is gone or has another number of columns.
 	schemaKept bool
@@ -391,6 +409,8 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.staleSwap = true
 	case "deletesLast":
 		o.bugs.deletesLast = true
+	case "heldNotUndone":
+		o.bugs.heldNotUndone = true
 	case "swapRefused":
 		o.bugs.swapRefused = true
 	case "uniqueForgotten":
@@ -590,7 +610,7 @@ func (tx *Tx) addedLast(schema []schemaChange) (before, added []schemaChange) {
 	at := len(schema)
 	for at > 0 {
 		c := schema[at-1]
-		if e := tx.order[c.table]; !c.change.HasAddColumn() || e.created || e.touched == "" {
+		if e := tx.order[c.table]; !c.change.HasAddColumn() || e.created || !e.isTouched() {
 			break
 		}
 		at--
@@ -607,6 +627,24 @@ func (tx *Tx) keepChanged(changed []*txTable) {
 		tx.order = append(tx.order, e)
 		if !was.created && !was.dropped {
 			tx.tables[e.folded] = e
+		}
+	}
+}
+
+// keepHeld gives [Tx.order] after a rollback to a savepoint the rows in memory that its entries changed held
+// before it, for the planted bug heldNotUndone.
+func (tx *Tx) keepHeld(changed []*txTable) {
+	for i, was := range changed {
+		if i == len(tx.order) {
+			if was.created || was.dropped || len(was.held) == 0 {
+				return
+			}
+			e := &txTable{place: was.place, folded: was.folded}
+			tx.order = append(tx.order, e)
+			tx.tables[e.folded] = e
+		}
+		if len(was.held) > 0 {
+			tx.order[i].held, tx.order[i].rows = was.held, was.rows
 		}
 	}
 }
@@ -780,4 +818,46 @@ func (d *DB) keptWalk(from format.Name) ([]walked, bool) {
 	}
 	slices.Reverse(missing)
 	return missing, true
+}
+
+// putNamedEarly is [snapshotWork.put] under the planted bug namedEarly: it keeps the last part back until the
+// manifest names the snapshot.
+func (w *snapshotWork) putNamedEarly(ctx context.Context, u upload) error {
+	data, err := io.ReadAll(u.content)
+	if err != nil {
+		return err
+	}
+	u.content = bytes.NewReader(data)
+	held := w.held
+	if _, err := format.ReadSnapshot(bytes.NewReader(data), u.name); err != nil {
+		// A part. The one before it is not the last.
+		w.held = &u
+	} else {
+		if err := w.d.upload(ctx, u, &w.attempts); err != nil {
+			return err
+		}
+		if err := w.publish(ctx, u.name); err != nil {
+			return err
+		}
+	}
+	if held == nil {
+		return nil
+	}
+	return w.d.upload(ctx, *held, &w.attempts)
+}
+
+// unpin is the planted bug snapshotUnpinned: the read transaction goes on with the state that the cache has now.
+func (r *ReadTx) unpin() error {
+	// The instance may have been closed since the last call.
+	if err := r.d.use(r.c); err != nil {
+		return err
+	}
+	defer r.d.unuse(r.c)
+	if err := r.c.rollback(); err != nil {
+		return err
+	}
+	if err := r.c.exec("begin"); err != nil {
+		return err
+	}
+	return r.c.refresh()
 }

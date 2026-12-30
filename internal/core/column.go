@@ -300,7 +300,15 @@ func (tx *Tx) AddColumn(ctx context.Context, ac *s4qlpb.AddColumn) error {
 // that is whether it held any. A table that the transaction created held none.
 func (tx *Tx) emptied(t *table) (bool, error) {
 	e, ok := tx.tables[fold(t.name)]
-	if !ok || e.existed == "" {
+	if !ok {
+		return false, nil
+	}
+	for _, h := range e.held {
+		if h.existed {
+			return true, nil
+		}
+	}
+	if e.existed == "" {
 		return false, nil
 	}
 	n, err := tx.c.count(fmt.Sprint("select 1 from temp.", quote(e.existed), " limit 1"))
@@ -311,6 +319,9 @@ func (tx *Tx) emptied(t *table) (bool, error) {
 // that the transaction is as it was after a refusal that wraps [ErrTooLongForCache] or [ErrTooBig].
 func (tx *Tx) addColumn(ctx context.Context, operation string, t *table, col column, keys []foreignKey) error {
 	const savepoint = "s4ql_add_column"
+	if err := tx.spillHeld(t); err != nil {
+		return tx.fail(ctx, operation, err)
+	}
 	if err := tx.c.c.Exec("savepoint " + savepoint); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
@@ -420,6 +431,9 @@ func (tx *Tx) DropColumn(ctx context.Context, name string, position int) error {
 	}
 	if holder := t.holder(position); holder != "" {
 		return fmt.Errorf("%w: the column %q of the table %q, by %v", ErrColumnHeld, t.columns[position].name, t.name, holder)
+	}
+	if err := tx.spillHeld(t); err != nil {
+		return tx.fail(ctx, operation, err)
 	}
 	if err := tx.c.c.Exec("savepoint " + savepoint); err != nil {
 		return tx.fail(ctx, operation, err)

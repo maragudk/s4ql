@@ -59,9 +59,16 @@ var plantable = map[string]func(b *bugs){
 	"settleByRead":          func(b *bugs) { b.settleByRead = true },
 	"serveUnknown":          func(b *bugs) { b.serveUnknown = true },
 	"lostMeansFailed":       func(b *bugs) { b.lostMeansFailed = true },
+	"namedEarly":            func(b *bugs) { b.namedEarly = true },
+	"namedOverOther":        func(b *bugs) { b.namedOverOther = true },
+	"snapshotUnpinned":      func(b *bugs) { b.snapshotUnpinned = true },
 	"ignoreRollbackOpen":    func(b *bugs) { b.ignoreRollbackOpen = true },
 	"replayCommitsEarly":    func(b *bugs) { b.replayCommitsEarly = true },
 	"keyTwice":              func(b *bugs) { b.keyTwice = true },
+	"heldDropped":           func(b *bugs) { b.heldDropped = true },
+	"heldReversed":          func(b *bugs) { b.heldReversed = true },
+	"heldStale":             func(b *bugs) { b.heldStale = true },
+	"columnKept":            func(b *bugs) { b.columnKept = true },
 	"keysLeft":              func(b *bugs) { b.keysLeft = true },
 	"scansAlike":            func(b *bugs) { b.scansAlike = true },
 	"schemaKept":            func(b *bugs) { b.schemaKept = true },
@@ -201,6 +208,28 @@ func (r *ReadTx) LoseCacheTx() error {
 // checkpoints the cache after a commit.
 func (o *Options) CheckpointAfter(frames int) {
 	o.checkpointAfter = frames
+}
+
+// SnapshotPartSize makes the instance end a part of a snapshot with the batch that takes it to n bytes.
+func (o *Options) SnapshotPartSize(n int) {
+	o.snapshotPart = n
+}
+
+// SnapshotDue reports whether a snapshot is due: see [snapshotDue].
+func SnapshotDue(least int, commits, logBytes, size int64) bool {
+	return snapshotDue(least, commits, logBytes, size)
+}
+
+// WaitSnapshot waits until the snapshot that the instance writes has ended, if it writes one, or until ctx
+// is done.
+func (d *DB) WaitSnapshot(ctx context.Context) error {
+	d.mu.Lock()
+	task := d.snapshots.task
+	d.mu.Unlock()
+	if task == nil {
+		return nil
+	}
+	return task.Wait(ctx)
 }
 
 // AutoCheckpoint is SQLite's setting wal_autocheckpoint of the write connection and of the
@@ -395,6 +424,7 @@ const (
 	EventStop       = eventStop
 	EventTxEnded    = eventTxEnded
 	EventCheckpoint = eventCheckpoint
+	EventSnapshot   = eventSnapshot
 
 	AttrOutcome         = attrOutcome
 	AttrTransition      = attrTransition
@@ -416,6 +446,7 @@ const (
 	SpanCheckpoint = spanCheckpoint
 	SpanWatch      = spanWatch
 	SpanSettle     = spanSettle
+	SpanSnapshot   = spanSnapshot
 )
 
 // CacheVersion that this package makes.
@@ -443,4 +474,29 @@ func (tx *Tx) ExecCache(ctx context.Context, q string) error {
 	}
 	defer tx.leave(ctx)
 	return tx.c.c.Exec(q)
+}
+
+// TouchedMemory is the number of bytes that a transaction holds of the rows that it touched, before their keys go
+// to temporary tables.
+const TouchedMemory = touchedMemory
+
+// MaxKeptSets is the most sets of columns that the updates of a table leave out.
+const MaxKeptSets = maxKeptSets
+
+// Touched is the number of rows that the transaction holds in memory of those that it touched, what it counts for
+// them, and the bytes of the rows and of their keys.
+func (tx *Tx) Touched() (rows, counted, bytes int) {
+	for _, e := range tx.order {
+		rows += len(e.held)
+		bytes += len(e.rows)
+		for key := range e.held {
+			bytes += len(key)
+		}
+	}
+	return rows, tx.held, bytes
+}
+
+// OrderedKey is [orderedKey].
+func OrderedKey(key []*s4qlpb.Value) []byte {
+	return orderedKey(keyOfZero(key))
 }

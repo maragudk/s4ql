@@ -14,7 +14,6 @@ import (
 	"maragu.dev/s4ql/internal/core/internal/testonly"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
-	"maragu.dev/s4ql/internal/sqlite"
 )
 
 // ErrSnapshotBroken is wrapped by the error of a load of a snapshot whose objects are whole and that does
@@ -22,44 +21,38 @@ import (
 // key that finds no unique columns, or a table that this package does not make.
 var ErrSnapshotBroken = errors.New("the snapshot is broken")
 
-// putObject stores an object of a snapshot under its name: size bytes, which body gives once.
-type putObject = func(name format.Name, size int64, body io.Reader) error
+// putObject stores an object of a snapshot under its name: size bytes, which body gives from its start, and
+// again after a seek.
+type putObject = func(name format.Name, size int64, body io.ReadSeeker) error
 
 // getObject gives the bytes of the object of a snapshot with the given name.
 type getObject = func(ctx context.Context, name format.Name) (io.ReadCloser, error)
 
 // WriteSnapshot of the state that the read transaction sees, for tests: see [ReadTx.writeSnapshot].
-func WriteSnapshot(ctx context.Context, r *ReadTx, partSize int, put putObject, _ testonly.Key) (format.Name, error) {
-	return r.writeSnapshot(ctx, partSize, put)
+func WriteSnapshot(ctx context.Context, r *ReadTx, partSize int, put func(name format.Name, size int64, body io.Reader) error, _ testonly.Key) (format.Name, error) {
+	name, _, err := r.writeSnapshot(ctx, partSize, func(name format.Name, size int64, body io.ReadSeeker) error { return put(name, size, body) })
+	return name, err
 }
 
 // LoadSnapshot into the cache at path, for tests: see [loadSnapshot]. The cache must be empty, or not be
 // there, and no instance may use it. An instance that opens it afterwards starts from the commit of the
 // snapshot.
 func LoadSnapshot(ctx context.Context, path string, options Options, name format.Name, get getObject, _ testonly.Key) error {
-	options, err := options.withDefaults()
+	s, err := OpenScratch(nil, path, options)
 	if err != nil {
 		return err
 	}
-	c, err := openConn(sqlite.OpenVFS, path, options)
-	if err != nil {
-		return openError(err)
-	}
-	err = c.setUp(options.syncs == syncsOff, options.Identity)
-	if err != nil {
-		err = openError(err)
-	} else {
-		err = loadSnapshot(ctx, c, name, get)
-	}
+	err = loadSnapshot(ctx, s.d.w, name, get)
 	// As with [DB.closeCache], the write-ahead log is left as it is after a local failure.
-	if closeErr := c.close(classify(err) == kindLocal); err == nil {
+	if closeErr := s.d.w.close(classify(err) == kindLocal); err == nil {
 		err = closeErr
 	}
 	return err
 }
 
 // writeSnapshot of the state that the transaction sees: a head and its parts, handed to put, the head last,
-// after put has returned for every part. It returns the name of the head. The snapshot is of the commit
+// after put has returned for every part. It returns the head and its name, and of a write that failed after it
+// began the tables of the head that were done and no name. The snapshot is of the commit
 // that is the position of the transaction, and there is none of an empty log, which it refuses with
 // [ErrInvalid]. A part ends with the batch that takes it to partSize bytes.
 //
@@ -69,18 +62,18 @@ func LoadSnapshot(ctx context.Context, path string, options Options, name format
 //
 // It holds one batch of rows in memory, or one row if that is larger, and the schema. A part is in a spool
 // file, since its name is the checksum of its bytes.
-func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject) (format.Name, error) {
+func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject) (format.Name, *s4qlpb.Snapshot, error) {
 	bugs := r.d.bugs.snapshot
 	header, err := r.snapshotHeader(ctx)
 	if err != nil {
-		return format.Name{}, err
+		return format.Name{}, nil, err
 	}
 	s := &s4qlpb.Snapshot{}
 	s.SetHeader(header)
 
 	cts, err := r.snapshotTables(ctx)
 	if err != nil {
-		return format.Name{}, err
+		return format.Name{}, s, err
 	}
 	if bugs.noTable && len(cts) > 0 {
 		// The planted bug.
@@ -89,17 +82,24 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 	for _, ct := range cts {
 		// A table without rows has no row at which the write looks.
 		if err := ctx.Err(); err != nil {
-			return format.Name{}, err
+			return format.Name{}, s, err
+		}
+		r.d.host.Yield(ctx, "core: a snapshot before a table")
+		if r.d.bugs.snapshotUnpinned {
+			// The planted bug.
+			if err := r.unpin(); err != nil {
+				return format.Name{}, s, err
+			}
 		}
 		cis, err := r.Indexes(ctx, ct.GetTable())
 		if err != nil {
-			return format.Name{}, err
+			return format.Name{}, s, err
 		}
 		// The indexes of the constraints of uniqueness come first, and the table holds those.
 		st := s4qlpb.SnapshotTable_builder{Table: ct, Indexes: cis[len(ct.GetUnique()):]}.Build()
 		change := bugs.schema(st)
 		if err := r.writeSnapshotRows(ctx, st, change, partSize, put); err != nil {
-			return format.Name{}, err
+			return format.Name{}, s, err
 		}
 		s.SetTables(append(s.GetTables(), st))
 	}
@@ -107,15 +107,15 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 	var b bytes.Buffer
 	name, err := format.WriteSnapshot(&b, s)
 	if err != nil {
-		return format.Name{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+		return format.Name{}, s, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := ctx.Err(); err != nil {
-		return format.Name{}, err
+		return format.Name{}, s, err
 	}
-	if err := put(name, int64(b.Len()), &b); err != nil {
-		return format.Name{}, err
+	if err := put(name, int64(b.Len()), bytes.NewReader(b.Bytes())); err != nil {
+		return format.Name{}, s, err
 	}
-	return name, nil
+	return name, s, nil
 }
 
 // snapshotTables gives the tables that the transaction sees, in the order in which they were created, which
@@ -151,10 +151,8 @@ func (r *ReadTx) snapshotHeader(ctx context.Context) (*s4qlpb.SnapshotHeader, er
 		position = (*bugs.position)(position)
 	}
 	h := s4qlpb.SnapshotHeader_builder{Version: new(uint32(format.SnapshotVersion)), Commit: position[:]}
-	err := r.c.query("select commits, log_bytes from main.s4ql_cache", func(s *sqlite.Stmt) error {
-		h.Commits, h.LogBytes = new(uint64(s.ColumnInt64(0))), new(uint64(s.ColumnInt64(1)))
-		return nil
-	})
+	commits, logBytes, err := r.c.logSize()
+	h.Commits, h.LogBytes = new(uint64(commits)), new(uint64(logBytes))
 	return h.Build(), r.fail(ctx, operation, err)
 }
 

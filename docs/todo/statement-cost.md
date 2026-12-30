@@ -79,6 +79,36 @@ What it gave at the scale medium, from `make bench-profile` before (42081c89) an
 
 The test of a total order, which #458 added, was 5 to 9 % of the CPU time and 15 to 23 % of the objects of the reads by key, and no sample of it is left.
 
+## The fourth round (built 2026-12-30)
+
+What a small write does beside its work. No cut changes an answer, an error, a format, or the public API, and the commit objects are the same to the byte.
+
+- **A transaction holds the rows that it touched in memory, up to 256 KiB, and writes its commit object from them.** Beyond that, the keys of the table that is written go to temporary tables, as all did before. [The core's README](../../internal/core/README.md) has the rules.
+- **The bytes of a row are made at the write and not at the commit,** as the commit object holds them, so a row is encoded once, and what is held does not keep the values of the caller. A key that is written again takes new bytes, which count, so a transaction that writes one row ten thousand times ends in the temporary tables too.
+- **A change of the columns of a table moves its keys out of memory.** Its rows are then others than those that are held. This is rare, and the way through the cache is right for it already.
+- **An update sets no column of an index or a foreign key whose value stays.** SQLite deletes and inserts the entry of an index for each column that an update names. That was what `trails/repaint` wrote: for each run 9.0 pages of the index `waymarks_post`, whose column the statement does not change, of 11.1 pages in all, where SQLite writes 1.1. A page is two writes to the write-ahead log, its header and itself, so these are 22 of the 28 writes, and the checkpoints are the other 6. `trails/inspect` has no such page: it writes the page of its row and the one of `s4ql_cache`, which are 4 of its 8 writes, and the checkpoints are the rest.
+- **The updates of a table leave out 16 different sets of columns at most,** since each set is a statement of its own, and a transaction keeps all its statements until it ends. A review found that eight indexes and rows that change differently made 261. An update with a set beyond those sets every column.
+- **Two errors at once can come in another order.** SQLite does not look at the index of a column that stays. So where the entry of a row in one index is longer than the length limit, which an added column with a default can make it, and the row also takes the unique value of another, the error is now that of the unique value. A review found it by reading. SQLite gives that error too for an update that does not name the column.
+- **The writers of the format do not look for unknown fields in rows, keys, annotations, and the header.** Only the decoder of a message puts one there, and what was decoded and reaches a writer is known already: the values of a row come from SQLite, from the arguments of a statement, from the engine's evaluation, and from a default of the cache, which `format.UnmarshalDefault` checks; a held row is decoded for its key alone; an annotation is read back from the spool that the same transaction wrote; and a replay hands its rows to SQLite. The messages of the schema are still checked, since their trees and enums can be built wrong. Everything that is read is checked as before.
+
+What one operation takes, before and after: the statements prepared and the calls of C are those of the whole run in `bench/testdata/counts.json`, the objects are those of Go on s4ql for one operation at the scale medium, and so are the writes to files. The shares are of the CPU time of the operation without the store, for the commit object ("object") and for the rows written ("rows"). Every read keeps its counts and its objects.
+
+| Operation | Prepared | Calls of C | Objects | Writes | Object, % | Rows, % |
+|---|---|---|---|---|---|---|
+| `cloakroom/move` | 11, 5 | 2,867, 2,161 | 254, 223 | 5.8, 5.8 | 14.3, 7.0 | 16.5, 12.6 |
+| `cloakroom/hang` | 6, 1 | 906, 601 | 206, 174 | 5.5, 5.5 | 16.7, 8.2 | 14.2, 15.8 |
+| `cloakroom/hand-back` | 26, 15 | 2,117, 1,575 | 270, 254 | 4.1, 4.1 | 10.3, 6.0 | 12.9, 12.4 |
+| `trails/report-fault` | 7, 1 | 4,222, 2,881 | 234, 204 | 4.4, 4.4 | 14.4, 8.2 | 15.6, 16.1 |
+| `trails/mend-post` | 26, 10 | 4,214, 3,268 | 286, 251 | 3.5, 3.5 | 15.2, 8.0 | 19.6, 14.6 |
+| `trails/inspect` | 24, 11 | 3,049, 2,363 | 248, 217 | 8.3, 4.1 | 12.2, 7.4 | 15.5, 14.8 |
+| `trails/repaint` | 34, 21 | 10,369, 7,631 | 696, 556 | 28.1, 8.9 | 13.5, 7.6 | 40.5, 30.4 |
+| `ladders/challenge` | 78, 29 | 13,212, 10,369 | 790, 737 | 11.3, 9.8 | 10.2, 5.4 | 22.3, 18.4 |
+| `rabbits/birth` | 36, 18 | 9,777, 7,374 | 1,747, 1,527 | 16.1, 16.1 | 13.5, 5.5 | 16.8, 16.8 |
+| `rabbits/buy` | 23, 12 | 2,050, 1,423 | 661, 409 | 22.5, 22.5 | 21.5, 7.4 | 24.8, 25.8 |
+| `rabbits/rehouse` | 16, 3 | 30,265, 21,355 | 2,816, 2,025 | 81.6, 81.6 | 25.1, 3.8 | 35.7, 43.0 |
+
+The writes include the checkpoints that fell in the runs that were traced, so those of `inspect` before the change are 4 of its own and 4 of a checkpoint, and none after it: its pages are the same.
+
 ## Open
 
 - **A query whose rows come from a `group by`, a join, or another operator that gives rows as it reads still has a goroutine,** and pays two handovers for each row and the growth of a stack. See [What is still read by a loop](#what-is-still-read-by-a-loop).
@@ -94,9 +124,10 @@ The test of a total order, which #458 added, was 5 to 9 % of the CPU time and 15
 [profiles-2026-12-29.md](../research/profiles-2026-12-29.md) has the evidence for each, and ranks them together with the items above. The shares are of the CPU time of an operation at the scale medium, without the store.
 
 - **An index that holds every column that a statement uses could answer it alone.** A scan by an index reads `select *`, so SQLite looks up the row of each entry by its key: nearly all of the 59 % of `ranges/last-night` that goes to searching trees, with 93 pages read where SQLite reads one. This is more than the cost of a column that the item above names.
-- **A read reads pages again after each commit.** The probable cause is that the read connection has a page cache of its own, which a commit by the write connection empties: `cloakroom/find` reads 4.3 pages where SQLite on one connection reads 1.0, 14 % of its time, and `ladders/around` 15.3 against 5.7, 21 %. The position of the cache, read from its table at each begin, is 11 %.
-- **The commit object is checked for unknown fields in messages that s4ql has just built,** `format.checkKnownAt`: 3 to 7 % of a write and up to 18 % of its allocations. Whether it can go is a question of trust in the format.
-- **The keys that a write touches go through temporary tables and are read back for the commit object:** 13 % of a small write, 29 % of `rabbits/rehouse`.
+- **A read reads pages again after each commit, because it has another connection than the write.** Confirmed on 2026-12-30: with the reads on the write connection, the misses of SQLite's page cache went from 4.33 to 1.00 pages for each `cloakroom/find`, 3.68 to 0.85 for `ladders/player`, 2.95 to 0.68 for `trails/post`, 15.2 to 5.6 for `ladders/around`, 14.5 to 6.7 for `trails/stretch`, 9.4 to 3.5 for `trails/trails-at-post`, and 38.6 to 23.6 for `trails/open-faults`, which is what SQLite on one connection has. SQLite empties the page cache of a connection when a read transaction begins and another connection has committed since its last one (`pagerBeginReadTransaction`; the [file format](https://www.sqlite.org/fileformat2.html#file_change_counter) describes the change counter, whose place the wal-index takes in WAL mode). No setting keeps the pages. It is not cut: a read on the write connection would hold up every write while its rows are open, and an application that writes while it reads a query's rows would wait for itself, and to let every connection write, so that the one that wrote reads next, changes how connections are used across the core. The gain would be up to the time in `pread64`: 14 % of `find`, 21 % of `around`, 15 % of `open-faults`, 12 % of `stretch`, and 11 % of `trails-at-post`. The position of the cache, read from its table at each begin, is 11 %.
+- **Every commit writes the page of `s4ql_cache`,** the position of the cache, which is one page of each small write beside the 1 to 9 that SQLite writes too.
+- **A replay of a table with an index that is not unique uses `insert or replace`,** and so writes every index entry of a row again.
+- **The keys that a statement collects before it changes their rows still go through a temporary table,** `Tx.Keys`.
 
 ### What is still read by a loop
 

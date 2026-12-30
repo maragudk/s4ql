@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -68,6 +67,11 @@ type Tx struct {
 	// saved is the state at the savepoint that is open, or nil.
 	saved *savepoint
 
+	// held is the sum of [txTable.heldSize] over the tables, and undone what [Tx.undoHolds] takes back of
+	// their rows in memory: the changes since the savepoint that is open.
+	held   int
+	undone []undoneHold
+
 	// failed is the error after which the transaction can only be rolled back.
 	failed error
 	done   bool
@@ -105,6 +109,8 @@ type savepoint struct {
 	// free is [conn.free] at the savepoint.
 	free        []freeKeys
 	annotations int
+	// held is [Tx.held] at the savepoint.
+	held int
 	// droppedIndexes and createdIndexes are copies of those of the transaction.
 	droppedIndexes []string
 	createdIndexes map[string]bool
@@ -130,12 +136,19 @@ type txTable struct {
 	created bool
 	// dropped is whether the transaction dropped the table.
 	dropped bool
-	// touched and existed are the names of the two temporary tables that hold primary keys of the
-	// rows that the transaction upserted or deleted in a table that existed when it began: touched
-	// all of them, and existed those of the rows that existed then. Both are empty if there are
-	// none. The keys are in the cache, not in memory, so that a transaction can change any number of
-	// rows. A temporary table holds a key and nothing else, so that SQLite never refuses a key there
-	// as too big when it took the row in the table: see [Tx.touch]. Both are of [conn.takeKeys], with the
+	// held are the rows that the transaction upserted or deleted in a table that existed when it began, by
+	// their primary keys as [orderedKey] gives them, while they are in memory. Their bytes are in rows, which
+	// only grows, so a copy of the entry has what it had. heldSize is the sum of the [heldSize] of all of them.
+	// The commit object is made of them alone, so each must be the row that the cache has: whatever writes a row
+	// calls [Tx.touch] with it, and whatever changes the columns of the table calls [Tx.spillHeld] first.
+	held     map[string]heldRow
+	rows     []byte
+	heldSize int
+	// touched and existed are the names of the two temporary tables that hold the primary keys of those
+	// rows once there are too many of them for memory: touched
+	// all of them, and existed those of the rows that existed then. Both are empty before.
+	// A temporary table holds a key and nothing else, so that SQLite never refuses a key there
+	// as too big when it took the row in the table: see [Tx.touchTemp]. Both are of [conn.takeKeys], with the
 	// shape of it.
 	touched, existed, shape string
 }
@@ -417,7 +430,7 @@ func (tx *Tx) Savepoint(ctx context.Context) error {
 	if err := tx.c.exec("savepoint s4ql_statement"); err != nil {
 		return tx.fail(ctx, operation, err)
 	}
-	sp := &savepoint{annotations: tx.annotations, free: tx.c.savedKeys()}
+	sp := &savepoint{annotations: tx.annotations, free: tx.c.savedKeys(), held: tx.held}
 	tx.saveIndexes(sp)
 	for _, e := range tx.order {
 		sp.tables = append(sp.tables, *e)
@@ -442,7 +455,7 @@ func (tx *Tx) Release(ctx context.Context) error {
 	if tx.saved == nil {
 		return invalidf("a release without a savepoint")
 	}
-	tx.saved = nil
+	tx.saved, tx.undone = nil, nil
 	return tx.fail(ctx, operation, tx.c.exec("release s4ql_statement"))
 }
 
@@ -476,6 +489,8 @@ func (tx *Tx) RollbackTo(ctx context.Context) error {
 	}
 	tx.c.forget()
 	tx.c.free = sp.free
+	tx.undoHolds()
+	tx.held = sp.held
 	changed := tx.order
 	tx.tables = make(map[string]*txTable, len(sp.tables))
 	tx.order = make([]*txTable, len(sp.tables))
@@ -485,6 +500,10 @@ func (tx *Tx) RollbackTo(ctx context.Context) error {
 		if !e.dropped {
 			tx.tables[e.folded] = &e
 		}
+	}
+	if tx.d.bugs.heldNotUndone {
+		// The planted bug.
+		tx.keepHeld(changed)
 	}
 	if tx.d.bugs.renameUndoneKept {
 		// The planted bug.
@@ -779,47 +798,6 @@ func (tx *Tx) recording(t *table) bool {
 	return !ok || !e.created
 }
 
-// touch the row of the table t with the given primary key, after the transaction upserted or
-// deleted it, if the table existed when the transaction began: the key is recorded as touched,
-// unless it is already, and, the first time, also as one of a row that existed, if the row existed
-// before the change. The first record of a key stays, so it says whether the row existed when the
-// transaction began.
-//
-// A key is recorded after the change, and only when SQLite took the change, so that a change that
-// SQLite refuses leaves no record. A temporary table holds the key alone, and SQLite's record of a
-// key is never larger than the record of a row with that key, so SQLite takes the key whenever it
-// took the change, and does not refuse it as too big where a row of SQLite's own table would fit. For
-// that, a zero is recorded without its sign, which the key of a delete can have where the row has none,
-// since SQLite's record of -0.0 is the longer one.
-func (tx *Tx) touch(t *table, key []*s4qlpb.Value, existed bool) error {
-	e := tx.changed(t.name)
-	if e.created {
-		return nil
-	}
-	key = slices.Clone(key)
-	for i, v := range key {
-		if v.HasReal() && v.GetReal() == 0 {
-			key[i] = s4qlpb.Value_builder{Real: new(0.0)}.Build()
-		}
-	}
-	if e.touched == "" {
-		touched, shape, err := tx.c.takeKeys(t, nil)
-		if err != nil {
-			return err
-		}
-		existed, _, err := tx.c.takeKeys(t, nil)
-		if err != nil {
-			return err
-		}
-		e.touched, e.existed, e.shape = touched, existed, shape
-	}
-	first, err := tx.c.countText(tx.c.text().add("insert or ignore into temp.").name(e.touched).add(" values (").parameters(len(t.key)).add(") returning 1"), values(key)...)
-	if err != nil || first == 0 || !existed {
-		return err
-	}
-	return tx.c.execText(tx.c.text().add("insert into temp.").name(e.existed).add(" values (").parameters(len(t.key)).add(")"), values(key)...)
-}
-
 // maxFreeKeys is the most temporary tables of keys that a connection keeps for later statements, where the two of a
 // set in another order count as one.
 const maxFreeKeys = 32
@@ -958,9 +936,10 @@ func keyTableSQL(q *sqlText, t *table, by []KeyColumn) error {
 	return nil
 }
 
-// dropTouched gives back the temporary tables of the keys that the transaction touched in the table of
-// e, if there are any.
+// dropTouched lets go of the keys that the transaction touched in the table of e, and gives back their temporary
+// tables, if there are any.
 func (tx *Tx) dropTouched(e *txTable) error {
+	tx.forgetHeld(e)
 	if e.touched == "" {
 		return nil
 	}
@@ -1024,22 +1003,23 @@ func (tx *Tx) Upsert(ctx context.Context, name string, row []*s4qlpb.Value) erro
 	}
 	key := t.keyOf(row)
 	var existed bool
+	var kept []int
 	updates, err := tx.c.updates(t)
 	if err != nil {
 		return tx.fail(ctx, operation, err)
 	}
 	if tx.recording(t) || updates {
-		if existed, err = tx.c.exists(t, key); err != nil {
+		if existed, kept, err = tx.c.compare(t, row); err != nil {
 			return tx.fail(ctx, operation, err)
 		}
 	}
-	if err := tx.c.upsert(t, row, existed); err != nil {
+	if err := tx.c.upsert(t, row, existed, kept); err != nil {
 		if refused := tx.c.refusedRow(err); refused != nil {
 			return refused
 		}
 		return tx.fail(ctx, operation, err)
 	}
-	return tx.fail(ctx, operation, tx.touch(t, key, existed))
+	return tx.fail(ctx, operation, tx.touch(t, key, row, existed))
 }
 
 // Conflict says what an insert does with a row that has the values of another row of its table in the
@@ -1090,7 +1070,7 @@ func (tx *Tx) Insert(ctx context.Context, name string, row []*s4qlpb.Value, on C
 		return false, nil
 	}
 	// The table had no row with the key, so none existed before the change.
-	return true, tx.fail(ctx, operation, tx.touch(t, t.keyOf(row), false))
+	return true, tx.fail(ctx, operation, tx.touch(t, t.keyOf(row), row, false))
 }
 
 // Delete the row with the given primary key from the table with the given name, and report
@@ -1121,7 +1101,7 @@ func (tx *Tx) Delete(ctx context.Context, name string, key []*s4qlpb.Value) (boo
 		tx.changed(t.name)
 		return false, nil
 	}
-	if err := tx.touch(t, key, true); err != nil {
+	if err := tx.touch(t, key, nil, true); err != nil {
 		return false, tx.fail(ctx, operation, err)
 	}
 	return true, nil
@@ -1746,7 +1726,7 @@ func (tx *Tx) spoolRows(ctx context.Context, w *format.CommitWriter, out *spoole
 		case e.dropped:
 		case e.created:
 			n, err = tx.spoolCreated(ctx, w, e)
-		case e.touched != "":
+		case e.isTouched():
 			n, err = tx.spoolTouched(w, e)
 		}
 		out.changes += n
@@ -1839,6 +1819,9 @@ func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 	}
 	if t == nil {
 		return 0, fmt.Errorf("%w: a table that the transaction changed is gone", ErrCacheVersion)
+	}
+	if e.touched == "" {
+		return tx.spoolHeld(w, t, e)
 	}
 
 	// match compares the key of t with that of k.
@@ -2105,7 +2088,7 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 		}
 		// The transaction is committed in the log and in the cache, so a checkpoint that fails stops
 		// the instance and still leaves the commit acknowledged. The phase of the cache includes it.
-		if outcome == "committed" && d.checkpoint(ctx) != nil {
+		if outcome == "committed" && (d.checkpoint(ctx) != nil || d.considerSnapshot(ctx) != nil) {
 			outcome = "committed_and_stopped"
 		}
 		report.phase(clock.phase(attrDurationCache))
@@ -2151,108 +2134,21 @@ func (r *commitReport) attrs(outcome string, attempts int, total slog.Attr, err 
 	return append(attrs, slog.String(attrOutcome, outcome), slog.Int(attrAttempts, attempts), total, errAttr(err))
 }
 
-// spoolReader reads the spool of an object, and keeps the first error of its file, so that a
-// failure of the file is told from a failure of what the bytes go to, such as an upload.
-type spoolReader struct {
-	s   *spool
-	err error
-}
-
-func (r *spoolReader) Read(p []byte) (int, error) {
-	n, err := r.s.Read(p)
-	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
-		r.err = err
-	}
-	return n, err
-}
-
-func (r *spoolReader) Seek(offset int64, whence int) (int64, error) {
-	n, err := r.s.Seek(offset, whence)
-	if err != nil && r.err == nil {
-		r.err = err
-	}
-	return n, err
-}
-
-// upload the commit object under its name, with its checksum, if no object is there. An object
-// that is there already is this commit object, left by an upload that reported a failure, if its
-// content as it is read has the checksum that is the name, and the upload then counts as success.
-// Content without it was damaged on its way, which another read can tell, or is another object,
-// which only a tool outside s4ql can put there and which the log must never name: after ten reads
-// in a row that do not have the checksum, the upload fails, and nothing is committed. An upload or
-// a read that ends without an answer is sent again until ctx is done, which is harmless, because
-// the object is named by its content and created only if absent. An upload that the store refuses
-// as too large fails at once with [ErrTooLarge].
+// upload the commit object, as [DB.upload] does, while the instance is usable. One that the store refuses as
+// too large fails with [ErrTooLarge].
 func (tx *Tx) upload(ctx context.Context, out *spooled, attempts *int) error {
 	d := tx.d
-	sum := store.Checksum(out.name)
-	wait := retrySoon
-	var mismatches, others int
-	// exists is whether the store has said that an object is at the key, which stays there: no
-	// object of the log is deleted.
-	var exists bool
-	for {
-		if err := d.usable(); err != nil {
-			return err
-		}
-		var err error
-		if exists {
-			var same bool
-			if same, err = tx.uploaded(ctx, out); err == nil {
-				if same {
-					return nil
-				}
-				err = fmt.Errorf("the object at the key %v is not the commit object: its content does not have the checksum that is the commit object's name", d.commitKey(out.name))
-				if others++; others == 10 {
-					return err
-				}
-			}
-		} else {
-			if err := out.spool.rewind(); err != nil {
-				return d.spoolError(ctx, err)
-			}
-			content := &spoolReader{s: out.spool}
-			*attempts++
-			rctx, cancel := d.host.WithTimeout(ctx, d.options.ObjectTimeout)
-			_, err = d.store.Create(rctx, d.commitKey(out.name), content, &sum)
-			cancel()
-			switch {
-			case content.err != nil:
-				return d.spoolError(ctx, content.err)
-			case err == nil:
-				return nil
-			case errors.Is(err, store.ErrExists):
-				exists = true
-				continue
-			case errors.Is(err, store.ErrTooLarge):
-				// Every attempt sends the same bytes, so none can succeed.
-				return fmt.Errorf("%w: %v", ErrTooLarge, err)
-			case errors.Is(err, store.ErrChecksum):
-				// The bytes may have been damaged on their way once. Twice, it is the file.
-				if mismatches++; mismatches == 2 {
-					return d.spoolError(ctx, fmt.Errorf("the commit object read back from it does not have its checksum: %w", err))
-				}
-			}
-		}
-		if sleepErr := d.host.Sleep(ctx, wait); sleepErr != nil {
-			return fmt.Errorf("upload of the commit object %v: %w", out.name, after(sleepErr, err))
-		}
-		wait = min(2*wait, retryAfter)
+	if err := out.spool.rewind(); err != nil {
+		return d.spoolError(ctx, err)
 	}
-}
-
-// uploaded reports whether the object at the key of the commit object out is that commit object:
-// whether its content has the length of the spool and the checksum that is the name. It reads
-// at most one byte more than the spool holds.
-func (tx *Tx) uploaded(ctx context.Context, out *spooled) (bool, error) {
-	var same bool
-	err := tx.d.fetchOnce(ctx, out.name, func(body io.Reader) error {
-		h := sha256.New()
-		n, err := io.Copy(h, io.LimitReader(body, out.spool.size+1))
-		same = n == out.spool.size && store.Checksum(h.Sum(nil)) == store.Checksum(out.name)
-		return err
-	})
-	return same && err == nil, err
+	err := d.upload(ctx, upload{
+		kind: "commit object", key: d.commitKey(out.name), name: out.name,
+		size: out.spool.size, content: out.spool, allowed: d.usable,
+	}, attempts)
+	if errors.Is(err, store.ErrTooLarge) {
+		return fmt.Errorf("%w: %v", ErrTooLarge, err)
+	}
+	return err
 }
 
 // publishing is what became of the manifest swap of a commit.
