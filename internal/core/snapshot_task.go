@@ -175,6 +175,10 @@ func (d *DB) Snapshot(ctx context.Context) (name, commit format.Name, _ error) {
 			}
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			d.mu.Unlock()
+			return format.Name{}, format.Name{}, err
+		}
 		var last lastSnapshot
 		var err error
 		d.startSnapshotLocked(func(ctx context.Context) { last, err = d.snapshot(ctx, nil) })

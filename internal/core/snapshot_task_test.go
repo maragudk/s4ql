@@ -23,6 +23,7 @@ import (
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
 	"maragu.dev/s4ql/internal/store"
+	"maragu.dev/s4ql/internal/store/s3test"
 	"maragu.dev/s4ql/internal/store/simstore"
 )
 
@@ -176,6 +177,19 @@ func TestDB_Snapshot(t *testing.T) {
 			_, _, err = d.Snapshot(t.Context())
 			is.Error(t, core.ErrStopped, err)
 			is.Equal(t, 0, len(storedSnapshots(w.store)))
+		})
+	})
+
+	t.Run("should not start with a context that is done", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			d := w.serve(t, "a", core.Options{Tracer: spans.Tracer()})
+			transact(t, d, create("t1", 1, "k"))
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			_, _, err := d.Snapshot(ctx)
+			is.Error(t, context.Canceled, err)
+			is.Equal(t, 0, len(spansNamed(spans, core.SpanSnapshot)))
 		})
 	})
 
@@ -602,7 +616,11 @@ type gatedStore struct {
 
 func (s gatedStore) Create(ctx context.Context, key string, content io.ReadSeeker, sum *store.Checksum) (store.Version, error) {
 	if strings.Contains(key, "/snapshots/") {
-		<-s.gate
+		select {
+		case <-s.gate:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
 	return s.Store.Create(ctx, key, content, sum)
 }
