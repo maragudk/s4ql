@@ -123,6 +123,7 @@ var Refusals = []Refusal{
 	{Name: "index on an expression", Clause: ClauseTables, Example: "create index i on users (lower(email))"},
 	{Name: "partial index", Clause: ClauseTables, Example: "create index i on posts (views) where views > 0"},
 	{Name: "CREATE INDEX", Clause: ClauseTables},
+	{Name: "DEFAULT of negative zero", Clause: ClauseTables, Example: "create table notes (id int primary key, price real not null default -0.0) strict, without rowid"},
 	{Name: "DEFAULT of another type than its column", Clause: ClauseTables, Example: "create table notes (id int primary key, price real not null default 0) strict, without rowid"},
 	{Name: "name after DEFAULT", Clause: ClauseTables, Example: "create table notes (id int primary key, s text default active) strict, without rowid"},
 	{Name: "second DEFAULT", Clause: ClauseTables, Example: "create table notes (id int primary key, b int default 1 default 2) strict, without rowid"},
@@ -450,7 +451,6 @@ var Refusals = []Refusal{
 	{Name: "min or max of two values that differ only in the join that they come from, with an expression in GROUP BY and a window function", Clause: ClauseGroup},
 	{Name: "min or max of a column written with its table and of one without, in a subquery with GROUP BY", Clause: ClauseGroup},
 	{Name: "min or max of a value with more than 1,000 parts beside another, with an expression in GROUP BY and a window function", Clause: ClauseGroup},
-	{Name: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX", Clause: ClauseGroup},
 	{Name: "literal before IS in HAVING", Clause: ClauseGroup, Example: "select user_id from posts group by user_id having 1 is null"},
 
 	// ORDER BY and LIMIT.
@@ -482,9 +482,8 @@ var Refusals = []Refusal{
 	{Name: "LIMIT under an ORDER BY that can tie", Clause: ClauseOrder, Example: "select id from posts order by views desc limit 2"},
 	{Name: "LIMIT on a join without ORDER BY on all primary keys", Clause: ClauseOrder, Example: "select p.id, q.title from posts as p join posts as q on q.user_id = p.user_id order by p.id limit 2"},
 	{Name: "LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY", Clause: ClauseOrder},
-	{Name: "… over a join of a UNION ALL whose order shows", Clause: ClauseOrder},
-	{Name: "GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain", Clause: ClauseOrder,
-		Example: "select min(v) from (select parent, max(rating) as v from (select * from posts order by id desc limit 9) group by parent, id) where parent = 1"},
+	{Name: "GROUP BY over a GROUP BY whose order shows", Clause: ClauseOrder},
+	{Name: "GROUP BY over a join of a UNION ALL whose order shows", Clause: ClauseOrder},
 	{Name: "LIMIT on SELECT DISTINCT without ORDER BY", Clause: ClauseOrder, Example: "select distinct name from users limit 1"},
 	{Name: "LIMIT on SELECT DISTINCT under an ORDER BY that can tie", Clause: ClauseOrder, Example: "select distinct name, age from users order by name limit 1"},
 	{Name: "LIMIT on a compound SELECT without ORDER BY", Clause: ClauseOrder, Example: "select id from users union all select user_id from posts limit 1"},

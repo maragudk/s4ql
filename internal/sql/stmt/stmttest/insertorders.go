@@ -19,12 +19,12 @@ type insertOrderSequence struct {
 	indexed bool
 }
 
-// newInsertOrderSequence draws the rows of the tables. The rows of m share the values of g, and have zeros of both signs, reals
-// whose sum follows their order, and integers of which two overflow.
+// newInsertOrderSequence draws the rows of the tables. The rows of m share the values of g, and have zeros, reals
+// whose sum follows their order, a [signColumn], and integers of which two overflow.
 func newInsertOrderSequence(r Rand) *insertOrderSequence {
 	d := &orderDraw{r: r}
 	s := &insertOrderSequence{setup: []string{
-		"create table if not exists m (k int primary key, g int not null, z real not null, v int not null) strict, without rowid",
+		"create table if not exists m (k int primary key, g int not null, z real not null, v int not null, sg int not null) strict, without rowid",
 		"create table if not exists p (k int primary key, a int not null) strict, without rowid",
 		"create table if not exists d (k int primary key, v int, z real) strict, without rowid",
 		"create table if not exists w (k int primary key, v int, u int unique) strict, without rowid",
@@ -34,7 +34,7 @@ func newInsertOrderSequence(r Rand) *insertOrderSequence {
 	}
 	var rows, others []string
 	for k := range 5 + r.IntN(3) {
-		// The first two rows meet, with a zero of each sign.
+		// The first two rows meet, with a zero with each sign.
 		g, z := "1", []string{"0.0", "-0.0"}[min(k, 1)]
 		if k > 1 {
 			g, z = d.pick("1", "1", "2", "3"), d.pick("0.0", "-0.0", "0.0", "-0.0", "1.0", "0.1", "1e16", "-1e16")
@@ -43,7 +43,8 @@ func newInsertOrderSequence(r Rand) *insertOrderSequence {
 		if s.indexed {
 			z, v = d.pick("0.5", "1.0", "2.0"), d.pick("1", "2", "3", "4", "5")
 		}
-		rows = append(rows, fmt.Sprintf("(%v, %v, %v, %v)", k+1, g, z, v))
+		z, sign := storedSign(z)
+		rows = append(rows, fmt.Sprintf("(%v, %v, %v, %v, %v)", k+1, g, z, v, sign))
 	}
 	for k := range 3 {
 		a := d.pick("1", "1", "2")
@@ -73,6 +74,11 @@ func (s *insertOrderSequence) next(r Rand) Call {
 		s.queue = s.queue[1:]
 		return c
 	}
+	return signedCall(r, s.draw(r), map[string]string{"m": "z"})
+}
+
+// draw a call that is not one of the queue.
+func (s *insertOrderSequence) draw(r Rand) Call {
 	d := &orderDraw{r: r}
 	switch n := r.IntN(24); {
 	case n == 0:
@@ -112,7 +118,7 @@ func (d *orderDraw) insert(table string) string {
 // met is a select of rows for the table that can meet. The order of most of them is that of the text, or of a UNION.
 func (d *orderDraw) met(table string) string {
 	last := map[string]string{"d": "z", "w": "k / 3"}[table]
-	one := map[string]string{"d": d.pick("0.0", "-0.0", "1.0"), "w": d.pick("1", "2", "3")}[table]
+	one := map[string]string{"d": d.pick("0.0", "0.0", "0.0", "-0.0", "1.0", "1.0"), "w": d.pick("1", "2", "3")}[table]
 	where := func() string {
 		return d.pick(" where true", " where true", " where k < 4", " where k > 2", " where k <> 3")
 	}
@@ -182,7 +188,7 @@ func (d *orderDraw) settled() string {
 		if d.r.IntN(3) > 0 {
 			// What a condition says of a term: the WHERE of the select, which SQLite is sure to use, or another one.
 			order := d.pick("k", "k", "v", "z")
-			from, equal := "select * from m", d.pick("1", "2", "3")
+			from, equal := "select "+d.pick("*", "k, z, v, g", "k, z, v, g")+" from m", d.pick("1", "2", "3")
 			if d.r.IntN(6) > 0 {
 				// Every row has the value.
 				from, equal = "select k, z, v, g - g as g from m", "0"
@@ -213,7 +219,7 @@ func (d *orderDraw) settled() string {
 			// The order of the first body of a join.
 			body += "(select k as c from m order by " + d.pick("g desc", "v desc", "z desc") + ", k desc limit 9) as q join m on m.k = q.c group by q.c"
 		case 2, 3:
-			body += "(select * from m order by " + d.pick("g desc", "g desc", "v desc", "z desc") + ", k limit 9) as q group by " + d.pick("g", "v", "g, k")
+			body += "(select " + d.pick("*", "k, z, v, g", "k, z, v, g") + " from m order by " + d.pick("g desc", "g desc", "v desc", "z desc") + ", k limit 9) as q group by " + d.pick("g", "v", "g, k")
 		default:
 			body += "m" + where + " group by " + d.pick("g, k", "v, k", "z, g, k", "v, k", "g + 0, k", "k + 0, k", "k, g", "g, v")
 		}
@@ -289,7 +295,7 @@ func DecidesOrder(s *stmt.Insert, table func(n stmt.Name) JoinTable) bool {
 	case q.OrderBy == nil:
 		return false
 	}
-	if same, _, _ := sameWhereTied(q, nil, len(q.Results)+len(q.Columns), func(int) bool { return false }); same {
+	if sameWhereTied(q, nil, len(q.Results)+len(q.Columns)) {
 		return true
 	}
 	return q.Body == nil && q.Joins == nil && q.GroupBy == nil && !q.Distinct && !slices.ContainsFunc(table(q.Table).Columns, func(c TableColumn) bool {
@@ -305,98 +311,4 @@ func AddsUpAll(s *stmt.Select) bool { return !s.Compound && s.GroupBy == nil && 
 // Meets reports whether message is a refusal of [MeetRefusal].
 func Meets(message string) bool {
 	return refusedWith(message, meetsUnordered) || refusedWith(message, meetsTied)
-}
-
-// GroupsUnsure is the name of a refusal of [GroupsUnsureRefusals].
-const GroupsUnsure = "GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain"
-
-// refusesGroups reports whether the outcome is a refusal of [GroupsUnsureRefusals] of the select, before any row.
-func refusesGroups(s *stmt.Select, got JoinOutcome) bool {
-	return got.Refused != "" && len(got.Rows) == 0 && slices.Contains(GroupsUnsureRefusals(s), "s4ql: not supported: "+got.Refused)
-}
-
-// GroupsUnsureRefusals gives each message with which s4ql may refuse the statement s since the order of its groups hangs on what SQLite
-// makes of its conditions and bodies: at a GROUP BY inside a body, over one whose rows an ORDER BY or a UNION orders. In a join it can also be the order of the rows of a group. Something in
-// the statement has to raise the doubt: an equality, an IN, an IS NULL, an EXISTS, a join, a window function, or a body with a constant or
-// with one column twice. These are all that a refusal can be, and not all of them are due: a statement that s4ql answers is judged by its rows.
-func GroupsUnsureRefusals(s stmt.Statement) []string {
-	var refusals []string
-	doubt, repeated := false, false
-	raises := func(o stmt.Operator) bool {
-		return o == stmt.OpEqual || o == stmt.OpIn || o == stmt.OpIsNull || o == stmt.OpExists
-	}
-	var says func(cs []stmt.Condition)
-	says = func(cs []stmt.Condition) {
-		for _, c := range cs {
-			doubt = doubt || raises(c.Operator)
-			for _, side := range c.Sides {
-				says(side)
-			}
-		}
-	}
-	// read reports whether an ORDER BY or a compound is in a body of q, and whether q or a body of it is a join. own is whether q gives the
-	// rows of the statement.
-	var read func(q *stmt.Select, own bool) (ordered, joined bool)
-	read = func(q *stmt.Select, own bool) (ordered, joined bool) {
-		says(q.Where)
-		doubt = doubt || q.Joins != nil || q.HasWindow()
-		for _, h := range q.Having {
-			eachExpression(h, func(e stmt.Expression) { doubt = doubt || raises(e.Operator) })
-		}
-		shown := map[string]bool{}
-		show := func(n stmt.Name) {
-			name := asciiFold(n.Value)
-			doubt, shown[name] = doubt || shown[name], true
-		}
-		for _, c := range q.Columns {
-			show(c)
-		}
-		for _, r := range q.Results {
-			switch e := r.Value.Expression; {
-			case r.Column.Raw != "":
-				show(r.Column)
-			case e.Kind == stmt.ExprColumn:
-				show(e.Column)
-			case r.Star:
-				doubt = doubt || len(q.Results) > 1
-			case !e.HasColumn():
-				doubt = true
-			}
-		}
-		// SQLite can hold the rows of a body in a join, also in one that it writes into q, and of a common table expression, and read them
-		// backward.
-		held := repeated
-		joined = q.Joins != nil
-		for _, b := range q.Bodies() {
-			if b == nil {
-				continue
-			}
-			repeated = repeated || b.Repeated
-			ordered = ordered || b.Select.OrderBy != nil || b.Select.Compound || len(b.Arms) > 0
-			o, j := read(b.Select, false)
-			ordered, joined = ordered || o, joined || j
-			for _, a := range b.Arms {
-				read(a.Select, false)
-			}
-			held = held || repeated
-		}
-		held = held || joined
-		// The limit keeps an ORDER BY in a body, and one by every term of the GROUP BY leaves no two groups in a tie.
-		total := q.Limited()
-		for i := range q.GroupBy {
-			total = total && slices.ContainsFunc(q.OrderBy, func(c stmt.OrderColumn) bool { return c.Group == i+1 })
-		}
-		if ordered && q.GroupBy != nil && (held || !own && !total) {
-			doubt = doubt || held
-			refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", GroupsUnsure, q.GroupOffsets[0]))
-		}
-		return ordered, joined
-	}
-	for _, q := range selectsOf(s) {
-		read(q, true)
-	}
-	if !doubt {
-		return nil
-	}
-	return refusals
 }

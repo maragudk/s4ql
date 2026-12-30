@@ -971,7 +971,7 @@ func TestNames_termsOfTwoTables(t *testing.T) {
 		d := newDuo(t, 0, "create table o(k int primary key, b int) strict, without rowid", "create table t(k int primary key, v int) strict, without rowid", "insert into o values (1, 10)", "insert into t values (1, -1), (2, 1)")
 		const src = "select (select (v * 0.0) * 2 from t group by v * 0.0 having max(o.b + k) > 0 and min(k) > 0 and max(b + k) > 0) from o"
 		is.True(t, strings.HasPrefix(d.run(src).got.message, "s4ql: not supported: min or max of a column written with its table and of one without, in a subquery with GROUP BY"))
-		d.run(strings.Replace(src, "max(b + k)", "max(o.b + k)", 1) + " order by k").ok()
+		d.run(strings.Replace(strings.ReplaceAll(src, "v * 0.0", "v * 0.0 + 0.0"), "max(b + k)", "max(o.b + k)", 1) + " order by k").ok()
 		// The names of the GROUP BY decide the refusal on the columns of the tables.
 		d = nestedNames(t)
 		const aliased = "select k from v where k in (select k + 1 as a from t group by a, k + 1 having max(v.b + k) > 0 and max(b + k) > 0)"

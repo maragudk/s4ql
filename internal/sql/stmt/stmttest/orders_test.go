@@ -18,7 +18,7 @@ func TestInTotalOrder(t *testing.T) {
 		{"should leave a total order", "select g from a order by k desc", "select g from a order by k desc"},
 		{"should leave one row", "select count(*) from a", "select count(*) from a"},
 		{"should leave a random order", "select k from a order by random()", "select k from a order by random()"},
-		{"should leave a compound whose zeros no term tells apart", "select r from a union all select r from b", "select r from a union all select r from b"},
+		{"should add the column of a UNION ALL", "select r from a union all select r from b", `select r from a union all select r from b order by "r"`},
 		{"should leave what is no select", "delete from a", "delete from a"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

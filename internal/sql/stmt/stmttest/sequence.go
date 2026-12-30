@@ -810,6 +810,10 @@ func (q *Sequence) defaultOf(r Rand, t stmt.Type) stmt.Value {
 		}
 		return v
 	default:
+		if v == stmt.Real(0) {
+			// A DEFAULT is not negative zero.
+			return stmt.Real(0)
+		}
 		return v
 	}
 }
@@ -2376,7 +2380,7 @@ func (q *Sequence) missing(r Rand, shape []stmt.Column) string {
 // in place of one of them, which can be in double quotes, or one in forty-eight in a profile without
 // the changes among [Profile.Faults], as [Sequence.fault] says. The value of each is NULL one time in
 // ten, also for the key and for a column that does not take NULL, for a real one of the two zeros,
-// 0.0 and -0.0, one time in four of the others, for text or a blob one of about [LengthLimit] bytes
+// 0.0 or, one time in four, -0.0, one time in four of the others, for text or a blob one of about [LengthLimit] bytes
 // one time in twelve of the others, and otherwise drawn as
 // [Sequence.conditionValue] draws a value for a condition on its column: mostly a value that an
 // insert gave the column, a neighbour of one, or an edge of its type, now and then one of another
@@ -2431,8 +2435,8 @@ func (q *Sequence) update(table stmt.Name) ([]stmt.Assignment, []stmt.Condition)
 		case r.IntN(10) == 0:
 			v = stmt.Null{}
 		case t == stmt.TypeReal && r.IntN(4) == 0:
-			// The two zeros, which SQLite takes for one key and stores as they are written.
-			v = stmt.Real([]float64{0, math.Copysign(0, -1)}[r.IntN(2)])
+			// The two zeros, of which a REAL column stores 0.0 alone.
+			v = stmt.Real([]float64{0, 0, 0, math.Copysign(0, -1)}[r.IntN(4)])
 		case (t == stmt.TypeText || t == stmt.TypeBlob) && r.IntN(12) == 0:
 			// Of about the length limit, so that the record of the row is too long now and then.
 			s := long(r, func(n int) string { return runes(r, n) })

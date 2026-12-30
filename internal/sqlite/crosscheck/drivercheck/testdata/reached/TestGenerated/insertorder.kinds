@@ -9,7 +9,6 @@
 65	reached: insertorder: body with a row_number: ran
 15	reached: insertorder: insert of a UNION ALL: ran
 13	reached: insertorder: insert of a UNION ALL: refused
-14	reached: insertorder: insert of a UNION and a UNION ALL: refused
 3	reached: insertorder: insert of a UNION, ordered: 19/1555: UNIQUE constraint failed: w.k
 5	reached: insertorder: insert of a UNION, ordered: 19/2067: UNIQUE constraint failed: w.u
 48	reached: insertorder: insert of a UNION, ordered: ran

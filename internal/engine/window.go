@@ -33,8 +33,8 @@ import (
 //
 // A row_number whose window can tie would give numbers that depend on the plan. So its PARTITION BY
 // and ORDER BY must hold a key of each table as plain columns, by the rule of a LIMIT, which
-// [build.totalOrder] has. Only the rows that a UNION ALL gives twice are then left to tie, and [build.numbersZeros]
-// refuses the select where it shows which of them has which number.
+// [build.totalOrder] has. Only the rows that a UNION ALL gives twice are then left to tie, and [openTies]
+// has an open zero where they have 0.0 and -0.0.
 
 // window is one of the window functions of a [resultList].
 type window struct {
@@ -224,72 +224,21 @@ func (b build) orderWindows(ctx context.Context, s *scan) error {
 			if err := b.level.orderWindow(b.how, w.expression.Span.Start, holds, b.pins); err != nil {
 				return err
 			}
-			if b.numbersZeros(s) {
-				return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
-			}
 			continue
 		}
-		joined := &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
 		if s.join != nil && b.level != nil && b.level.unkeyed {
-			return joined
+			return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"}
 		}
 		indexes, ok, err := b.tells(ctx, s, holds)
 		if err != nil {
 			return err
 		}
-		switch {
-		case !ok:
+		if !ok {
 			return &stmt.NotSupportedError{Offset: w.expression.Span.Start, What: "row_number under an ORDER BY that can tie"}
-		case b.numbersZeros(s):
-			return joined
 		}
 		b.how.needs(indexes)
 	}
 	return nil
-}
-
-// numbersZeros reports whether the select over the scan s shows, beside the numbers of a row_number, in which two rows can differ that every
-// window ties: those that a UNION ALL gives twice, of which one has 0.0 where the other has -0.0. They are equal in all that a window can
-// name, so which of them has the lower number would be open, and with it the zero beside each number, whatever reads the two.
-//
-// Equal values are the same bytes but for these zeros, also those that an expression computes from them, so nothing but a
-// real can show which row it is. It is decided on the columns that the text of the bodies names, as in [build.stated].
-func (b build) numbersZeros(s *scan) bool {
-	if b.level == nil || b.level.stage != stageChecks || b.how.bugs.numbersZeros {
-		return false
-	}
-	var ties []int
-	at := 0
-	add := func(of *bodyRead, width int) {
-		for position := at; position < at+width; position++ {
-			if of.alike && b.level.signedAt(position) {
-				ties = append(ties, position)
-			}
-		}
-		at += width
-	}
-	if s.streams {
-		add(&b.level.bodyRead, len(s.table.GetColumns()))
-	} else {
-		for i := range b.level.items {
-			add(&b.level.items[i], b.level.items[i].width())
-		}
-	}
-	// The level has the types of the columns once its checks are through, and the scan has them now.
-	typed := *b.level
-	typed.table = s.table
-	return ties != nil && slices.ContainsFunc(b.list.items, func(it resultItem) bool {
-		switch {
-		case it.window != nil, it.plain != nil, b.spelled(s.table, it):
-			return false
-		case it.subquery != nil:
-			// An EXISTS is an integer.
-			return it.scalar && it.lateral() != nil && slices.ContainsFunc(it.lateral().columns, func(position int) bool { return slices.Contains(ties, position) })
-		case it.position >= 0:
-			return slices.Contains(ties, it.position)
-		}
-		return typed.showsZero(it.arithmetic.Expression, ties)
-	})
 }
 
 // numbersRows reports whether the ORDER BY o leaves no two rows of the table t tied because it has the
@@ -325,8 +274,8 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 // each window function: in the order of keys, those of the ORDER BY of the statement, and, limited, at
 // most the first n. Without a total order, those of a table that tie come in the order of its key, and those of a body in its
 // order. The rows of a select that is itself a body or an arm come in the order of the window of its first
-// row_number, as in SQLite.
-func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64) source {
+// row_number, as in SQLite. keep is n, or 0 where the rows after them are needed too.
+func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, keep int64) source {
 	r := b.list
 	width := len(s.table.GetColumns())
 	at := src.scanned()
@@ -393,7 +342,20 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		if how.bugs.windowNullsLast {
 			sorted.compare = compareNullsLast
 		}
-		src = &windowNumbers{source: sorted, keys: by[:partitions], width: in.total, position: w.position, bugs: how.bugs}
+		src = sorted
+		if values := b.numberedZeros(s); values != nil && b.alikeRows(s) && !how.bugs.numbersZeroFirst {
+			ties := &openTies{source: sorted, values: values, how: how}
+			computed := in.total
+			for _, k := range by {
+				position := k.position
+				if k.item != nil {
+					position, computed = computed, computed+1
+				}
+				ties.keys = append(ties.keys, position)
+			}
+			src = ties
+		}
+		src = &windowNumbers{source: src, keys: by[:partitions], width: in.total, position: w.position, bugs: how.bugs}
 	}
 	at.access.order = 0
 	if len(keys) > 0 {
@@ -426,7 +388,7 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		// The planted bug descAscends takes descending keys ascending.
 		dirs[i] = k.descending && !how.bugs.descAscends
 	}
-	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: n, how: charge(), check: func(key, row []*s4qlpb.Value) error {
+	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: keep, how: charge(), check: func(key, row []*s4qlpb.Value) error {
 		var repeated []*s4qlpb.Value
 		if within {
 			// SQLite has no sort of its own for it.

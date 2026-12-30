@@ -33,14 +33,14 @@ func TestAddingCalls(t *testing.T) {
 		{"select sum(k), sum(r), min(r), total(s order by k) from t", nil, []string{"sum", "sum real open", "total ordered settled"}, []string{"select k from t limit 1", "select r from t limit 1", `select s from t order by "k" limit 1`}},
 		{"select avg(r + ? order by g desc, k, -g) from t where k > ?", []any{int64(1), int64(2)}, []string{"avg ordered real settled"}, []string{`select r + ?1 from t where k > ?2 order by "g", "k" limit 1`}},
 		{"select sum(g + ?), sum(g + ?), sum(?) from t", []any{1.5, int64(2), 2.5}, []string{"sum real open", "sum", "sum real settled"}, nil},
-		{"select sum(r order by r), sum(R order by t.r), sum(r + 1 order by r) from t", nil, []string{"sum ordered real settled signed", "sum ordered real settled signed", "sum ordered real signed"}, nil},
-		{"select r, sum(r) from t group by r", nil, []string{"sum real settled signed"}, []string{`select r from t order by "r" limit 1`}},
-		{"select g as r, sum(r) from t group by r", nil, []string{"sum real settled signed"}, nil},
+		{"select sum(r order by r), sum(R order by t.r), sum(r + 1 order by r) from t", nil, []string{"sum ordered real settled", "sum ordered real settled", "sum ordered real settled"}, nil},
+		{"select r, sum(r) from t group by r", nil, []string{"sum real settled"}, []string{`select r from t order by "r" limit 1`}},
+		{"select g as r, sum(r) from t group by r", nil, []string{"sum real settled"}, nil},
 		{"select r * 2.0 as d, sum(r * 2.0) from t group by d", nil, []string{"sum real settled"}, []string{"select r * 2.0 from t limit 1"}},
 		{"select sum(case when k > 1 then r else g end), sum(case when r > 1.0 then k end), sum(nullif(k, r)), sum(coalesce(k, r)), sum(cast(s as real)), sum(length(s)) from t", nil, []string{"sum real open", "sum", "sum", "sum real open", "sum real open", "sum"}, nil},
 		// Rows that tie on every column of the argument add the same, but where a zero has two signs.
-		{"select sum(g * 1.0 order by g), sum(k * 0.5 + g order by g), sum(g * 1.5 + r order by g, r), sum(g * 1.5 order by k + 1) from t", nil, []string{"sum ordered real settled", "sum ordered real", "sum ordered real signed", "sum ordered real"}, nil},
-		{"select sum(g * 1.0), sum(r * 1.0) from t where g = 1 and r = 1.0", nil, []string{"sum real settled", "sum real"}, nil},
+		{"select sum(g * 1.0 order by g), sum(k * 0.5 + g order by g), sum(g * 1.5 + r order by g, r), sum(g * 1.5 order by k + 1) from t", nil, []string{"sum ordered real settled", "sum ordered real", "sum ordered real settled", "sum ordered real"}, nil},
+		{"select sum(g * 1.0), sum(r * 1.0) from t where g = 1 and r = 1.0", nil, []string{"sum real settled", "sum real settled"}, nil},
 		{"with a as (select r as x, k from t), b as (select x, k from a where k > 1) select sum(x), sum(k) from b", nil, []string{"sum real", "sum"}, []string{"with a as (select r as x, k from t), b as (select x, k from a where k > 1) select x from b limit 1", "with a as (select r as x, k from t), b as (select x, k from a where k > 1) select k from b limit 1"}},
 		{"with a(x, y) as (select k, r from t) select sum(y), sum(x) from a", nil, []string{"sum real", "sum"}, nil},
 		{"select sum(v) from (select k as v from t union all select r from t)", nil, []string{"sum real"}, []string{"select v from (select k as v from t union all select r from t) limit 1"}},
@@ -80,7 +80,7 @@ func TestAddingCalls(t *testing.T) {
 				for _, field := range []struct {
 					set  bool
 					name string
-				}{{c.Ordered, " ordered"}, {c.Real, " real"}, {c.Settled, " settled"}, {c.Signed, " signed"}, {c.Open, " open"}} {
+				}{{c.Ordered, " ordered"}, {c.Real, " real"}, {c.Settled, " settled"}, {c.Open, " open"}} {
 					if field.set {
 						words += field.name
 					}

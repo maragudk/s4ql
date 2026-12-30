@@ -15,7 +15,7 @@ import (
 // where a key in the list makes the rows differ already.
 //
 // Two rows are equal if their columns are, as a GROUP BY compares them: NULL equals NULL, and the two
-// zeros are equal, so [distinct.signed] says which zero shows. The select list is
+// zeros are equal, and the two of one row are an open zero, as [zeroBugs.meet] says. The select list is
 // computed for every row before the rows are compared, so an expression that fails on a duplicate
 // fails the statement.
 //
@@ -282,25 +282,6 @@ func (b build) totalDistinct(ctx context.Context, s *scan, d *distinct, l *Limit
 	return d.total(b, l, !s.streams && !b.joinsBodies(s))
 }
 
-// zeros reports whether the DISTINCT lists a REAL of a table whose rows its order and the pins do not tell apart, so that
-// 0.0 or -0.0 shows by which of the rows that are equal comes first.
-func (d *distinct) zeros(b build) bool {
-	of := columnPositions(d.table)
-	return slices.ContainsFunc(d.keys, func(k distinctKey) bool {
-		read := []int{k.position}
-		if k.position < 0 {
-			read = expressionPositions(d.items[k.item].arithmetic.Expression, of)
-		}
-		return slices.ContainsFunc(read, func(position int) bool {
-			if b.how.bugs.tiedReal || oneSpelling(d.table.GetColumns()[position].GetType()) {
-				return false
-			}
-			_, ok := d.tables.at(position).apart(d.orders, b.pins)
-			return !ok
-		})
-	})
-}
-
 // orders reports whether the ORDER BY of the DISTINCT has the column at position.
 func (d *distinct) orders(position int) bool {
 	at := d.find(position)
@@ -323,7 +304,7 @@ func (d *distinct) total(b build, l *Limit, tables bool) error {
 	if tied || len(indexes) > 0 {
 		shown, more := d.ties(b, tables)
 		var ok bool
-		indexes, ok = eitherNeeds(indexes, !tied, shown, !more && !d.zeros(b))
+		indexes, ok = eitherNeeds(indexes, !tied, shown, !more)
 		tied = !ok
 	}
 	switch {
@@ -476,14 +457,25 @@ type distinctRows struct {
 	n       int64
 	engine  *Engine
 	usage   *core.SpoolUsage
-	// arms of a UNION, and which of them come after a UNION and not a UNION ALL. at is the one that gives the rows.
-	arms   []*lazy
-	unions []bool
-	at     int
+	// signed is whether a key can be -0.0.
+	signed bool
 	// arrives is whether the rows come in the order in which the first of each came.
 	arrives bool
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
+}
+
+// arrives reports whether the rows of the DISTINCT of the level have to come in the order in which the first of each came: it is a body, and
+// the order of its rows tells which stands for a group, of which SQLite computes a column, as [level.computesGroups] says.
+func (l *level) arrives(d *distinct) bool {
+	if l == nil || l.last || d.union || d.items == nil || l.query.Select.OrderBy != nil {
+		return false
+	}
+	root := l
+	for root.around != nil {
+		root = root.around
+	}
+	return slices.ContainsFunc(root.each(), (*level).computesGroups)
 }
 
 // distinctRows groups the rows of src, whose scan has its access: the first row of each group, as the
@@ -492,13 +484,13 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 	s := src.scanned()
 	s.distinct = d
 	r := &distinctRows{source: src, d: d, limit: b.limit, sort: s.access.order == sorted, limited: limited, n: n, engine: b.how.e, usage: b.how.usage, bugs: b.how.bugs}
-	if d.union {
-		r.arms, r.unions = b.level.body.arms, []bool{false}
-		for _, a := range b.level.query.Select.Body.Arms {
-			r.unions = append(r.unions, a.Union)
+	r.signed = slices.ContainsFunc(d.keys, func(k distinctKey) bool {
+		if k.position < 0 {
+			return b.signed(s, d.items[k.item].arithmetic.Expression)
 		}
-	}
-	r.arrives = r.sort && !b.how.bugs.bodyDistinctSorted && b.level.arrives(d)
+		return b.signedAt(s, k.position)
+	})
+	r.arrives = r.sort && b.level.arrives(d)
 	group := make([]int, len(d.keys))
 	for i, k := range d.keys {
 		group[i] = i
@@ -520,7 +512,7 @@ func (b build) distinctRows(ctx context.Context, src source, d *distinct, limite
 		r.bugs.distinctEveryRow = true
 		return r, nil
 	}
-	a := &aggregate{src: r, group: group, firstRow: true, bugs: b.how.bugs}
+	a := &aggregate{src: r, group: group, firstRow: true, signed: r.signed, bugs: b.how.bugs}
 	if d.union && b.how.bugs.unionNulls {
 		r.bugs.distinctNulls, a.bugs.distinctNulls = true, true
 	}
@@ -562,25 +554,16 @@ func (r *distinctRows) columns() []Column {
 }
 
 func (r *distinctRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	if r.sort && r.arrives {
-		return r.arrivalRows(ctx)
-	}
 	if r.sort {
 		rows := readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
-		if r.arms == nil {
+		if !r.arrives {
 			return rows
 		}
-		return func(yield func([]*s4qlpb.Value, error) bool) {
-			for row, err := range rows {
-				if err == nil {
-					// Without the number of its arm.
-					row = row[:len(r.d.keys):len(r.d.keys)]
-				}
-				if !yield(row, err) {
-					return
-				}
-			}
-		}
+		// Each has the number of its arrival after it.
+		return readSpool(ctx, rowSequence(rows), r.engine, r.usage, []bool{false}, func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+			n := len(row) - 1
+			return s.Put(ctx, row[n:], row[:n:n])
+		})
 	}
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		var sequence int64
@@ -603,6 +586,17 @@ func (r *distinctRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 			}
 		}
 	}
+}
+
+// rowSequence is a source of rows alone.
+type rowSequence iter.Seq2[[]*s4qlpb.Value, error]
+
+func (rowSequence) scanned() *scan { return nil }
+
+func (rowSequence) columns() []Column { return nil }
+
+func (r rowSequence) rows(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return iter.Seq2[[]*s4qlpb.Value, error](r)
 }
 
 // key of the row, the number sequence of those that are compared. It computes the expressions of the
@@ -651,9 +645,8 @@ func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value
 	return key, nil
 }
 
-// put the row in the spool, unless it holds a row with the same key. Of the rows of a UNION that are equal, the one
-// that shows is that of the last arm that holds one after a UNION, as in SQLite, and in an arm the first. Equal values are
-// the same but for 0.0 and -0.0, so only a row with a zero of a real carries the number of its arm.
+// put the row in the spool, unless it holds a row with the same key. Equal values are the same but for 0.0 and -0.0, of
+// which that row then has an open zero.
 func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	key, err := r.key(row, sequence)
 	if err != nil {
@@ -672,22 +665,15 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 		if err != nil {
 			return err
 		}
-		if r.arms != nil && slices.ContainsFunc(key, func(v *s4qlpb.Value) bool { return v.HasReal() && v.GetReal() == 0 }) {
-			for i := r.at + 1; i < len(r.arms); i++ {
-				if r.arms[i].given > 0 {
-					r.at = i
+		switch {
+		case held && r.signed && slices.ContainsFunc(key, isZero):
+			return s.Replace(ctx, by, func(row []*s4qlpb.Value) []*s4qlpb.Value {
+				if !r.bugs.meetRow(row, key, r.bugs.distinctZeroFirst || r.d.union && r.bugs.unionZeroFirst) {
+					return nil
 				}
-			}
-			if key = append(slices.Clip(key), numbered(r.at)); held && r.unions[r.at] && !r.bugs.unionFirstArm {
-				return s.Replace(ctx, by, func(row []*s4qlpb.Value) []*s4qlpb.Value {
-					if int(row[len(row)-1].GetReal()) == r.at {
-						return nil
-					}
-					return key
-				})
-			}
-		}
-		if held {
+				return row
+			})
+		case held:
 			return nil
 		}
 	}
@@ -702,21 +688,31 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 	return s.Put(ctx, by, key)
 }
 
-// numbered gives the number of an arm, as a real, which takes the same bytes for every arm.
-func numbered(arm int) *s4qlpb.Value { return s4qlpb.Value_builder{Real: new(float64(arm))}.Build() }
-
 // firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
-// there.
+// there, or once its last has arrived where the first has a zero and another can have the other one.
 func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
 		first, found := []*s4qlpb.Value{}, false
+		// held is the first row of the last group until its last row, or nil.
+		var held []*s4qlpb.Value
+		give := func() bool {
+			row := held
+			held = nil
+			return row == nil || yield(row, nil)
+		}
 		for row, err := range a.src.rows(ctx) {
 			same := false
 			if err == nil && found {
 				same, err = a.sameGroup(first, row)
 			}
 			if same {
+				if held != nil {
+					a.bugs.meetRow(held, row, a.bugs.distinctZeroFirst)
+				}
 				continue
+			}
+			if !give() {
+				return
 			}
 			if err != nil {
 				yield(nil, err)
@@ -726,10 +722,15 @@ func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, er
 			for _, v := range row {
 				first = append(first, cloneValue(v))
 			}
+			if a.signed && slices.ContainsFunc(row, isZero) {
+				held = slices.Clone(first)
+				continue
+			}
 			if !yield(row, nil) {
 				return
 			}
 		}
+		give()
 	}
 }
 

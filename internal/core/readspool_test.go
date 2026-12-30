@@ -230,7 +230,7 @@ func TestReadSpool_Held(t *testing.T) {
 func TestReadSpool_Replace(t *testing.T) {
 	negative := math.Copysign(0, -1)
 	for _, width := range []int{1, 31, 32, core.MaxSpoolKeys} {
-		t.Run(fmt.Sprintf("should replace the row of a key of %v terms in its place, at the same bytes", width), func(t *testing.T) {
+		t.Run(fmt.Sprintf("should replace the row of a key of %v terms in its place", width), func(t *testing.T) {
 			d := newWorld(t).serve(t, "a", core.Options{})
 			s, err := d.NewReadSpool(t.Context(), make([]bool, width), nil)
 			is.NotError(t, err)
@@ -277,7 +277,7 @@ func TestReadSpool_Replace(t *testing.T) {
 		is.Equal(t, "a longer row", second[0].GetText())
 	})
 
-	t.Run("should refuse a key that it does not hold and a row of other bytes, and close on a fault of the database", func(t *testing.T) {
+	t.Run("should count the bytes that a row has more, refuse a key that it does not hold and a row of fewer bytes, and close on a fault of the database", func(t *testing.T) {
 		d := newWorld(t).serve(t, "a", core.Options{})
 		s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
 		is.NotError(t, err)
@@ -287,8 +287,10 @@ func TestReadSpool_Replace(t *testing.T) {
 			return func([]*s4qlpb.Value) []*s4qlpb.Value { return row(v) }
 		}
 		is.Error(t, core.ErrInvalid, s.Replace(t.Context(), row(2), by(3)))
-		is.Error(t, core.ErrInvalid, s.Replace(t.Context(), row(1), by("long")))
-		is.NotError(t, s.Replace(t.Context(), row(1), by(3)))
+		bytes := s.Bytes()
+		is.NotError(t, s.Replace(t.Context(), row(1), by("long")))
+		is.Equal(t, bytes+4, s.Bytes())
+		is.Error(t, core.ErrInvalid, s.Replace(t.Context(), row(1), by(3)))
 		is.NotError(t, c.Exec("drop table spool"))
 		is.Error(t, core.ErrLocal, s.Replace(t.Context(), row(1), by(4)))
 		checkSpoolClosed(t, c)

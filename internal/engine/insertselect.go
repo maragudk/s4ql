@@ -120,7 +120,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 			return nil, err
 		}
 	}
-	i := &insert{w: w, table: t, key: key, src: &values{}, positions: positions, args: args, limit: limit, env: env, ret: ret, planted: b.rowBugs, keyBugs: b.keyBugs, skipUnique: b.skipUnique,
+	i := &insert{w: w, table: t, key: key, src: &values{}, positions: positions, args: args, limit: limit, env: env, ret: ret, planted: b.rowBugs, keyBugs: b.keyBugs, zeros: b.zeroBugs, skipUnique: b.skipUnique,
 		defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
 	i.query = &selected{positions: positions, reader: w, bugs: b.selectedBugs}
 	if lookups {
@@ -218,17 +218,12 @@ type meeting struct {
 	offset int
 	// ordered is whether the select has an ORDER BY.
 	ordered bool
-	// reals is whether each result column gives a column of type REAL, whose equal values can be the two zeros.
-	reals []bool
 }
 
 // meetingOf the rows of a select whose result columns give the columns at the positions of the table t, with an ON CONFLICT at the
 // offset that sets the columns set.
 func meetingOf(ctx context.Context, r reader, t *s4qlpb.CreateTable, positions, set []int, offset int, bugs *bugs) (*meeting, error) {
 	m := &meeting{offset: offset}
-	for _, position := range positions {
-		m.reals = append(m.reals, t.GetColumns()[position].GetType() == s4qlpb.Type_TYPE_REAL)
-	}
 	sets, err := uniqueSets(ctx, r, t)
 	if err != nil {
 		return nil, err
@@ -373,7 +368,7 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 			continue
 		}
 		held := slices.Contains(shown, k) || b.agg == nil && it.window == nil && it.position >= 0 && holds(it.position)
-		same = same && held && (d != nil || b.how.bugs.meetsZeroSame || !b.level.meets.reals[k] || !b.level.gives(k))
+		same = same && held
 	}
 	if same {
 		return true, nil
@@ -388,13 +383,9 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 		return true, nil
 	}
 	if b.level.alike {
-		// The columns tell the rows of a UNION ALL apart but for those that are the same, and the numbers of these differ, or the signs of
-		// their zeros. A DISTINCT leaves one of the latter.
-		zeros := d == nil && !b.how.bugs.meetsZeroSame
-		for k, it := range r.items {
-			numbered := it.window != nil && it.window.expression.Window.Function == stmt.WindowRowNumber
-			signed := it.plain == nil && b.level.meets.reals[k] && b.level.gives(k)
-			if numbered || zeros && signed {
+		// The columns tell the rows of a UNION ALL apart but for those that are the same, and the numbers of these differ.
+		for _, it := range r.items {
+			if it.window != nil && it.window.expression.Window.Function == stmt.WindowRowNumber {
 				return false, nil
 			}
 		}
@@ -641,7 +632,7 @@ func (i *insert) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 }
 
 // completeSelected gives the n-th row that the insert writes, from the values that the select gave for it: with the
-// defaults of the columns that the statement leaves out, computed for each row, and with the NOT NULL of every column
+// defaults of the columns that the statement leaves out, computed for each row, and with every column
 // checked, as [insert.complete] does for a row of VALUES.
 func (i *insert) completeSelected(n int, values []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	template := i.query.template
@@ -663,5 +654,5 @@ func (i *insert) completeSelected(n int, values []*s4qlpb.Value) ([]*s4qlpb.Valu
 		// The planted bug.
 		return row, nil
 	}
-	return row, i.checkNotNull(n, row)
+	return row, i.checkStored(n, row)
 }

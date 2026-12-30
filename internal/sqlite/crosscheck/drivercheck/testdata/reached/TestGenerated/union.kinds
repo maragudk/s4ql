@@ -75,5 +75,3 @@
 56	reached: union: select over a compound with an aggregate
 178	reached: union: select over a compound with no clause
 
-2	reached: union: zeros of both signs that a UNION merges: within an arm
-2	reached: union: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX

@@ -1257,25 +1257,53 @@ func TestTypes(t *testing.T) {
 		is.Equal(t, len(typedTables), len(commits(t, w)))
 	})
 
-	t.Run("should store -0.0 with its sign, give it back so, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
+	t.Run("should take -0.0 for the key 0.0, and give the error of a negative zero for a write of it, that matches ErrNegativeZero and ErrEvaluation alone, through Exec, Query, and a prepared statement", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
-		exec(t, db, typedTables[2])
-		_, err := db.ExecContext(t.Context(), "insert into reals (v) values (?)", math.Copysign(0, -1))
-		is.NotError(t, err)
-		var v float64
-		is.NotError(t, db.QueryRowContext(t.Context(), "select * from reals order by v").Scan(&v))
-		is.True(t, v == 0 && math.Signbit(v), fmt.Sprint(v))
-		for _, src := range []string{"insert into reals (v) values (0.0)", "insert into reals (v) values (-0.0)"} {
-			_, err = db.ExecContext(t.Context(), src)
-			sqliteError(t, 19, 1555, "UNIQUE constraint failed: reals.v", err)
+		exec(t, db, typedTables[2], "insert into reals (v) values (0.0)")
+		negative := math.Copysign(0, -1)
+		check := func(err error) {
+			t.Helper()
+			is.Error(t, s4ql.ErrNegativeZero, err)
+			is.Error(t, s4ql.ErrEvaluation, err)
+			is.Equal(t, "s4ql: negative zero for the REAL column reals.v", err.Error())
+			_, isSQLite := errors.AsType[*s4ql.Error](err)
+			is.True(t, !isSQLite)
+			is.True(t, !errors.Is(err, s4ql.ErrOpenZero) && !errors.Is(err, s4ql.ErrNotSupported))
 		}
-		_, err = db.ExecContext(t.Context(), "insert into reals (v) values (?)", 0.0)
+		_, err := db.ExecContext(t.Context(), "insert into reals (v) values (?)", negative)
+		check(err)
+		_, err = db.ExecContext(t.Context(), "update reals set v = 0.0 * -1")
+		check(err)
+		check(db.QueryRowContext(t.Context(), "insert into reals (v) values (-0.0) returning v").Scan(new(float64)))
+		p, err := db.PrepareContext(t.Context(), "insert into reals (v) values (? + 0.0)")
+		is.NotError(t, err)
+		_, err = p.ExecContext(t.Context(), negative)
 		sqliteError(t, 19, 1555, "UNIQUE constraint failed: reals.v", err)
-		is.EqualSlice(t, []string{typedTables[2], "insert into reals (v) values (?)"}, annotations(t, w))
-		is.NotError(t, db.Close())
-		is.NotError(t, w.serve(t, "b").QueryRowContext(t.Context(), "select * from reals order by v").Scan(&v))
-		is.True(t, v == 0 && math.Signbit(v), fmt.Sprint(v))
+		is.NotError(t, p.Close())
+		is.Equal(t, "v REAL: 0", rowsText(t, db, "select v from reals where v = ?", negative))
+		is.EqualSlice(t, []string{typedTables[2], "insert into reals (v) values (0.0)"}, annotations(t, w))
+	})
+
+	t.Run("should give the error of a zero that the order of the rows decides, that matches ErrOpenZero and ErrEvaluation alone, and leave a transaction usable", func(t *testing.T) {
+		w := newWorld(t)
+		db := w.serve(t, "a")
+		exec(t, db, typedTables[2], "insert into reals (v) values (1.0), (-1.0)")
+		tx, err := db.BeginTx(t.Context(), nil)
+		is.NotError(t, err)
+		for src, where := range map[string]string{
+			"select distinct 1, v * 0.0 from reals order by 2": "in the result column 2",
+			"select min(v * 0.0) from reals":                   "in the result column 1",
+			"insert into reals select min(v * 0) from reals":   "in the REAL column reals.v",
+		} {
+			err := tx.QueryRowContext(t.Context(), src).Scan(new(any), new(any))
+			is.Error(t, s4ql.ErrOpenZero, err)
+			is.Error(t, s4ql.ErrEvaluation, err)
+			is.Equal(t, "s4ql: 0.0 or -0.0 by the order of the rows "+where, err.Error())
+			is.True(t, !errors.Is(err, s4ql.ErrNegativeZero) && !errors.Is(err, s4ql.ErrNotSupported))
+		}
+		is.Equal(t, "x : 0", rowsText(t, tx, "select min(v * 0.0) + 0.0 as x from reals"))
+		is.NotError(t, tx.Commit())
 	})
 
 	t.Run("should give SQLite's error of a key that exists for every type", func(t *testing.T) {
@@ -1638,14 +1666,14 @@ func TestWhere(t *testing.T) {
 	const create = "create table w (k int primary key, s text, r real not null, b blob) strict, without rowid"
 	fill := func(t *testing.T, db *sql.DB) {
 		t.Helper()
-		exec(t, db, create, "insert into w values (1, 'a', 1.5, x'01')", "insert into w values (2, null, 2.5, null)", "insert into w values (3, 'c', 3.5, x'')", "insert into w values (10, 'a', -0.0, x'0a')")
+		exec(t, db, create, "insert into w values (1, 'a', 1.5, x'01')", "insert into w values (2, null, 2.5, null)", "insert into w values (3, 'c', 3.5, x'')", "insert into w values (10, 'a', 0.0, x'0a')")
 	}
 
 	t.Run("should give the rows of the conditions, directly, prepared, several times with other arguments, and through QueryRow, and none for a comparison with a nil argument", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		fill(t, db)
-		is.Equal(t, "k INT, s TEXT, r REAL, b BLOB: 1 a 1.5 [1]; 10 a -0 [10]", rowsText(t, db, "select * from w where s = ? order by k", "a"))
+		is.Equal(t, "k INT, s TEXT, r REAL, b BLOB: 1 a 1.5 [1]; 10 a 0 [10]", rowsText(t, db, "select * from w where s = ? order by k", "a"))
 		is.Equal(t, "s TEXT: a; c", rowsText(t, db, "select s from w where k >= 1 and k < 10 and s is not null order by k"))
 		is.Equal(t, "k INT: 2", rowsText(t, db, "select k from w where s is null order by k"))
 		is.Equal(t, "k INT: 10", rowsText(t, db, "select k from w where r = 0.0 and r == -0.0 and b > x'01' order by k"))
@@ -2365,7 +2393,7 @@ func rowCount(t *testing.T, db querier, src string) int64 {
 }
 
 func TestDefaults(t *testing.T) {
-	const create = "create table d (k int primary key, n integer not null default 0, r real default -0.0, s text default 'it''s', b blob default x'0a', u text default null) strict, without rowid"
+	const create = "create table d (k int primary key, n integer not null default 0, r real default 2.5, s text default 'it''s', b blob default x'0a', u text default null) strict, without rowid"
 
 	t.Run("should create a table with defaults and store them for the columns that an insert leaves out, directly, prepared, and in a transaction, with the count of rows and no last insert ID", func(t *testing.T) {
 		w := newWorld(t)
@@ -2390,7 +2418,7 @@ func TestDefaults(t *testing.T) {
 		_, err = tx.ExecContext(t.Context(), "insert into d (k, n) values (5, null)")
 		sqliteError(t, 19, 1299, "NOT NULL constraint failed: d.n", err)
 		is.NotError(t, tx.Commit())
-		const want = "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 1 0 -0 it's [10] <nil>; 2 0 -0 <nil> [10] <nil>; 3 0 -0 x [10] <nil>; 4 5 -0 it's [10] u"
+		const want = "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 1 0 2.5 it's [10] <nil>; 2 0 2.5 <nil> [10] <nil>; 3 0 2.5 x [10] <nil>; 4 5 2.5 it's [10] u"
 		is.Equal(t, want, rowsText(t, db, "select * from d order by k"))
 		is.Equal(t, "insert into d (k) values (?)", annotations(t, w)[1])
 
@@ -2399,7 +2427,7 @@ func TestDefaults(t *testing.T) {
 		db = w.serve(t, "b")
 		is.Equal(t, want, rowsText(t, db, "select * from d order by k"))
 		exec(t, db, "insert into d (k) values (6)")
-		is.Equal(t, "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 6 0 -0 it's [10] <nil>", rowsText(t, db, "select * from d where k = 6"))
+		is.Equal(t, "k INT, n INTEGER, r REAL, s TEXT, b BLOB, u TEXT: 6 0 2.5 it's [10] <nil>", rowsText(t, db, "select * from d where k = 6"))
 	})
 
 	t.Run("should refuse at once what s4ql does not support of a DEFAULT", func(t *testing.T) {
@@ -2512,7 +2540,7 @@ func TestDefaults(t *testing.T) {
 				is.Equal(t, c.msg, err.Error(), c.src)
 				_, isSQLite := errors.AsType[*s4ql.Error](err)
 				is.True(t, !isSQLite, c.src)
-				for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite, s4ql.ErrSubqueryRows} {
+				for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite, s4ql.ErrSubqueryRows, s4ql.ErrNegativeZero, s4ql.ErrOpenZero} {
 					is.True(t, other == c.kind || !errors.Is(err, other), c.src)
 				}
 			}
@@ -2759,7 +2787,7 @@ var orderTable = []string{
 	"insert into o values (3, 0, null, 'a', null, 0)",
 	"insert into o values (4, 3, 0.5, 'z', x'', 1)",
 	"insert into o values (5, -7, 2.5, 'm', x'ff', 2)",
-	"insert into o values (6, null, -0.0, null, x'00', 0)",
+	"insert into o values (6, null, 0.0, null, x'00', 0)",
 	"insert into o values (7, 0, 1.5, 'b', null, 1)",
 	"insert into o values (8, 9223372036854775807, 0.0, 'a', x'0100', 2)",
 	"insert into o values (9, -9223372036854775808, null, 'z', x'01', 0)",
@@ -3242,7 +3270,7 @@ func TestReturning(t *testing.T) {
 		db := w.serve(t, "a")
 		exec(t, db, create, "create index rs on r (s)")
 		is.Equal(t, "k INT, n INTEGER, x REAL, s TEXT, b BLOB: 1 <nil> 0.5 x <nil>", rowsText(t, db, "insert into r (k) values (?) returning *", 1))
-		is.Equal(t, "s TEXT, k INT, s TEXT: a 2 a", rowsText(t, db, "insert into r (k, s, x) values (2, ?, -0.0) returning s, K, s", "a"))
+		is.Equal(t, "s TEXT, k INT, s TEXT: a 2 a", rowsText(t, db, "insert into r (k, s, x) values (2, ?, 0.0) returning s, K, s", "a"))
 		res, err := db.ExecContext(t.Context(), "insert into r (k, b) values (3, ?) returning b", []byte{1})
 		is.Equal(t, int64(1), affected(t, res, err))
 
@@ -3286,7 +3314,7 @@ func TestReturning(t *testing.T) {
 		// Another instance replays the changes of the statements with RETURNING.
 		is.NotError(t, db.Close())
 		other := w.serve(t, "b")
-		is.Equal(t, "k INT, n INTEGER, x REAL, s TEXT, b BLOB: 2 7 -0 a <nil>; 3 7 0.5 x [1]", rowsText(t, other, "select * from r order by k"))
+		is.Equal(t, "k INT, n INTEGER, x REAL, s TEXT, b BLOB: 2 7 0 a <nil>; 3 7 0.5 x [1]", rowsText(t, other, "select * from r order by k"))
 	})
 
 	t.Run("should give SQLite's errors of a statement with RETURNING, and no rows", func(t *testing.T) {
@@ -3636,7 +3664,7 @@ func TestArithmetic(t *testing.T) {
 			is.Equal(t, msg, err.Error(), how+": "+src)
 			_, isSQLite := errors.AsType[*s4ql.Error](err)
 			is.True(t, !isSQLite, how+": "+src)
-			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite, s4ql.ErrSubqueryRows} {
+			for _, other := range []error{s4ql.ErrNotSupported, s4ql.ErrOverflow, s4ql.ErrDivisionByZero, s4ql.ErrNotFinite, s4ql.ErrSubqueryRows, s4ql.ErrNegativeZero, s4ql.ErrOpenZero} {
 				is.True(t, other == kind || !errors.Is(err, other), how+": "+src)
 			}
 		}
@@ -3662,30 +3690,6 @@ func TestArithmetic(t *testing.T) {
 			is.NotError(t, tx.Rollback())
 			is.Equal(t, state, rowsText(t, db, "select * from t order by k"))
 		}
-	})
-
-	t.Run("should store -0.0 from arithmetic in a REAL column with its sign, as SQLite does, in the cache, in the commit object, after a replay, and through RETURNING", func(t *testing.T) {
-		w := newWorld(t)
-		db := w.serve(t, "a")
-		setUp := []string{"create table t (k int primary key, r real) strict, without rowid", "insert into t values (1, 1.5)"}
-		exec(t, db, setUp...)
-		o := newOracle(t, setUp...)
-		for _, src := range []string{"update t set r = -0.0 * 1 returning r", "select r from t order by k", "select r from t where r = 0.0 * -1 order by k"} {
-			want, se := o.rows(t, src)
-			is.True(t, se == nil, src)
-			got, err := rowsInOrder(t, db, src)
-			is.NotError(t, err, src)
-			is.EqualSlice(t, want, got, src)
-			is.EqualSlice(t, []string{"float64 -0"}, got, src)
-		}
-		var r float64
-		is.NotError(t, db.QueryRowContext(t.Context(), "update t set r = r * 1 returning r").Scan(&r))
-		is.True(t, r == 0 && math.Signbit(r))
-		is.EqualSlice(t, []string{"real -0"}, committedReals(t, w))
-		is.NotError(t, db.Close())
-		other := w.serve(t, "b")
-		is.NotError(t, other.QueryRowContext(t.Context(), "select r from t order by k").Scan(&r))
-		is.True(t, r == 0 && math.Signbit(r))
 	})
 }
 
@@ -3797,37 +3801,6 @@ func TestText(t *testing.T) {
 		is.Equal(t, "k INT, s TEXT: 1 a; 2 "+strings.Repeat("c", 600), rowsText(t, tx, "select * from t order by k"))
 		is.NotError(t, tx.Commit())
 	})
-}
-
-// committedReals of the last commit object of the log of w: each real of each row that it upserts, as
-// "real" and its value, with the sign of a zero, in the order of the commit object.
-func committedReals(t *testing.T, w *world) []string {
-	t.Helper()
-	data, _, ok := w.store.Object("db/manifest.json")
-	is.True(t, ok)
-	m, err := format.ParseManifest(data)
-	is.NotError(t, err)
-	key := m.Head.String()
-	data, _, ok = w.store.Object("db/commits/" + key[:2] + "/" + key)
-	is.True(t, ok, key)
-	r := format.NewCommitReader(bytes.NewReader(data), m.Head)
-	_, err = r.Header()
-	is.NotError(t, err)
-	var reals []string
-	for {
-		c, _, err := r.Next()
-		if errors.Is(err, io.EOF) {
-			return reals
-		}
-		is.NotError(t, err)
-		for _, row := range c.GetUpsertRows().GetRows() {
-			for _, v := range row.GetValues() {
-				if v.HasReal() {
-					reals = append(reals, "real "+strconv.FormatFloat(v.GetReal(), 'g', -1, 64))
-				}
-			}
-		}
-	}
 }
 
 // sqliteMessage of err, which must be SQLite's error: its message.

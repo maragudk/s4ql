@@ -233,8 +233,7 @@ func (p *SelectedPlan) meets(positions []int, args []any, table func(n stmt.Name
 		if apart {
 			continue
 		}
-		reals := func(k int) bool { return ColumnClass(p.columns[positions[k]].Type) == "real" }
-		switch decided, held := decides(p.s.Select, given, len(positions), reals, args, table, query); {
+		switch decided, held := decides(p.s.Select, given, len(positions), args, table, query); {
 		case !held:
 			sure = false
 		case !decided:
@@ -248,9 +247,8 @@ func (p *SelectedPlan) meets(positions []int, args []any, table func(n stmt.Name
 }
 
 // decides reports whether every two rows of the select s, of so many result columns, that have the same values in those of the set come
-// in an order that the text decides, or are the same, and whether the model knows. reals reports whether a result column can hold a zero of
-// either sign.
-func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (decided, held bool) {
+// in an order that the text decides, or are the same, and whether the model knows.
+func decides(s *stmt.Select, set []int, width int, args []any, table func(n stmt.Name) JoinTable, query JoinQuery) (decided, held bool) {
 	if s.Compound {
 		if s.OrderBy == nil && !s.Limited() && !s.Distinct && !mixes(s) {
 			held = true
@@ -259,7 +257,7 @@ func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args 
 				arms = append(arms, a.Select)
 			}
 			for _, arm := range arms {
-				d, h := decides(arm, set, width, reals, args, table, query)
+				d, h := decides(arm, set, width, args, table, query)
 				if h && !d {
 					return false, true
 				}
@@ -275,16 +273,13 @@ func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args 
 		if err != nil {
 			return false, false
 		}
-		zero := false
 		for k := range width {
 			merged := (s.Distinct || mixes(s)) && !s.Limited()
 			if !merged && !slices.Contains(set, k) && !slices.ContainsFunc(by, func(o compoundTerm) bool { return o.column == k }) {
 				return false, true
 			}
-			zero = zero || reals(k)
 		}
-		// The model does not follow the sign of a zero.
-		return !zero || s.Distinct, !zero || s.Distinct
+		return true, true
 	}
 	if givesOne(s) {
 		// Over a join or a body the engine takes a LIMIT whose rows that tie are the same, and asks more of the order here.
@@ -338,9 +333,8 @@ func decides(s *stmt.Select, set []int, width int, reals func(k int) bool, args 
 		}
 	}
 	q.OrderBy = terms
-	if same, zero, unsure := sameWhereTied(&q, set, width, reals); same && (!zero || unsure || s.Distinct) {
-		// The rows of a DISTINCT are not equal, also but for a zero.
-		return !zero || s.Distinct, !zero || s.Distinct
+	if sameWhereTied(&q, set, width) {
+		return true, true
 	}
 	if q.GroupBy != nil && !s.Distinct {
 		for g := range q.GroupBy {
@@ -391,10 +385,10 @@ func givesOne(s *stmt.Select) bool {
 }
 
 // sameWhereTied reports whether two rows of the select q that tie in its ORDER BY, which has the result columns of the set, have the
-// same values in every result column, and whether one of those can be a zero of either sign, or whether the model is unsure of that.
-func sameWhereTied(q *stmt.Select, set []int, width int, reals func(k int) bool) (same, zero, unsure bool) {
+// same values in every result column.
+func sameWhereTied(q *stmt.Select, set []int, width int) bool {
 	if q.Results == nil && q.Columns == nil || q.Results != nil && len(q.Results) != width || starBefore(q.Results) {
-		return false, false, false
+		return false
 	}
 	column := func(k int) stmt.Name {
 		if q.Results == nil {
@@ -422,13 +416,10 @@ func sameWhereTied(q *stmt.Select, set []int, width int, reals func(k int) bool)
 			return column(s).Fold() == c.Fold() && asciiFold(column(s).Qualifier) == asciiFold(c.Qualifier)
 		})
 		if !held {
-			return false, false, false
+			return false
 		}
-		zero = zero || reals(k)
-		// Whether a body or an expression can give -0.0 is not decided here.
-		unsure = unsure || reals(k) && (c == (stmt.Name{}) || q.Body != nil)
 	}
-	return true, zero, unsure
+	return true
 }
 
 // starBefore reports whether one of the results is a *.

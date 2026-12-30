@@ -40,7 +40,7 @@
 190	63	insert ok
 26	8	insert with a parameter UNIQUE constraint failed
 228	76	insert with a parameter no such table
-691	230	insert with a parameter ok
+688	229	insert with a parameter ok
 11	3	reached: <= on another column ok
 5	1	reached: <= on the key ok
 44	14	reached: = on another column ok
@@ -53,7 +53,7 @@
 64	21	reached: NULL given for a column with a default, which takes NULL ok
 13	4	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 46	15	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-127	42	reached: NULL literal into a column that takes NULL ok
+126	42	reached: NULL literal into a column that takes NULL ok
 61	20	reached: ORDER BY that gives two rows or more
 5	1	reached: SET of a column that the table does not have no such column
 2	-	reached: WHERE that gives every row of a table with rows
@@ -132,7 +132,7 @@
 33	11	reached: insert into BLOB ok
 8	2	reached: insert into INT UNIQUE constraint failed
 47	15	reached: insert into INT attempt to write a readonly database
-123	41	reached: insert into INT ok
+122	40	reached: insert into INT ok
 5	1	reached: insert into INTEGER UNIQUE constraint failed
 4	1	reached: insert into INTEGER attempt to write a readonly database
 48	16	reached: insert into INTEGER ok
@@ -143,8 +143,8 @@
 6	2	reached: insert that computes a default expression: ok
 65	21	reached: insert that computes the default expression of the key: ok
 16	5	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
-97	32	reached: insert that leaves out a column that takes NULL ok
-19	6	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
+96	32	reached: insert that leaves out a column that takes NULL ok
+18	6	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
 37	12	reached: insert that leaves out a column with a default of blob ok
 8	2	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
 52	17	reached: insert that leaves out a column with a default of integer ok
@@ -155,7 +155,7 @@
 31	10	reached: insert that leaves out the key with a default ok
 26	8	reached: insert with a list UNIQUE constraint failed
 64	21	reached: insert with a list attempt to write a readonly database
-228	76	reached: insert with a list ok
+227	75	reached: insert with a list ok
 11	3	reached: listed: SQLite's error when it prepares the text
 3	1	reached: listed: in a read-only transaction
 15	5	reached: listed: in a write transaction
@@ -170,16 +170,16 @@
 1	-	reached: order: open: SELECT of more than one row without ORDER BY
 5	1	reached: order: open: SELECT with an ORDER BY that can tie
 71	23	reached: rows: do nothing whose row meets an earlier one
-271	90	reached: rows: do nothing: fails
-653	217	reached: rows: do nothing: ok
+273	91	reached: rows: do nothing: fails
+651	217	reached: rows: do nothing: ok
 97	32	reached: rows: insert: attempt to write a readonly database
 174	58	reached: rows: insert: no such table
-653	217	reached: rows: insert: ok
+651	217	reached: rows: insert: ok
 113	37	reached: rows: through exec: fails
 277	92	reached: rows: through exec: ok
 15	5	reached: rows: through prepare outside, exec in the transaction: fails
-81	27	reached: rows: through prepare, exec several times: fails
-224	74	reached: rows: through prepare, exec several times: ok
+83	27	reached: rows: through prepare, exec several times: fails
+222	74	reached: rows: through prepare, exec several times: ok
 62	20	reached: rows: through prepare, exec: fails
 135	45	reached: rows: through prepare, exec: ok
 8	2	reached: select * of 2 columns ok
@@ -207,9 +207,10 @@
 4	1	reached: upsert do update on a conflict ok
 36	12	reached: upsert do update without a conflict ok
 45	15	reached: upsert in a read-only transaction attempt to write a readonly database
-40	13	reached: upsert prepared and run again ok
-177	59	reached: upsert with DO NOTHING that computes a default expression: ok
+39	13	reached: upsert prepared and run again ok
+176	58	reached: upsert with DO NOTHING that computes a default expression: ok
 16	5	reached: upsert with DO UPDATE that computes a default expression: ok
+2	-	reached: zeros: -0.0 written
 60	20	read-only transaction begin ok
 21	7	read-only transaction commit ok on a pinned connection
 19	6	read-only transaction commit ok through the pool

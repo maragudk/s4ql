@@ -3,7 +3,7 @@
 90	30	delete attempt to write a readonly database
 7	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 103	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-86	28	reached: ORDER BY that gives rows in a write transaction after a change of rows
+85	28	reached: ORDER BY that gives rows in a write transaction after a change of rows
 177	59	reached: WHERE run by every path on a table with an index
 81	27	reached: adding: fits in the order of the call, and overflows in another
 20	6	reached: adding: overflows in another order than SQLite's
@@ -18,9 +18,9 @@
 24	8	reached: aggregates: avg integer
 4	1	reached: aggregates: avg no rows
 59	19	reached: aggregates: avg real
-3	1	reached: aggregates: avg subquery after own writes
+2	-	reached: aggregates: avg subquery after own writes
 12	4	reached: aggregates: avg subquery in SELECT
-10	3	reached: aggregates: avg with NULL left out
+11	3	reached: aggregates: avg with NULL left out
 77	25	reached: aggregates: min(x) integer
 8	2	reached: aggregates: min(x) no rows
 52	17	reached: aggregates: min/max winner first
@@ -29,7 +29,7 @@
 56	18	reached: aggregates: ok in a write transaction after its own writes
 3	1	reached: aggregates: repeated aggregate
 45	15	reached: aggregates: subquery in SELECT
-14	4	reached: aggregates: subquery in a write transaction after its own writes
+13	4	reached: aggregates: subquery in a write transaction after its own writes
 3	1	reached: aggregates: subquery with empty inner result
 37	12	reached: aggregates: sum after own writes
 1	-	reached: aggregates: sum all NULL
@@ -48,7 +48,7 @@
 58	19	reached: arithmetic: update that sets a column from itself that changed rows
 365	121	reached: changed both ways
 98	32	reached: changed both ways in a read-only transaction
-85	28	reached: commit of a transaction whose update or delete changed rows
+84	28	reached: commit of a transaction whose update or delete changed rows
 39	13	reached: commit of a transaction with a create index or a drop index
 173	57	reached: count(*): by full table scan
 28	9	reached: count(*): by index equality
@@ -79,7 +79,7 @@
 138	46	reached: groups: NULL key
 41	13	reached: groups: ORDER BY key alias
 196	65	reached: groups: WHERE rejects an input
-115	38	reached: groups: after own writes
+114	38	reached: groups: after own writes
 7	2	reached: groups: aggregate and key order
 68	22	reached: groups: aggregate ascending
 112	37	reached: groups: aggregate descending
@@ -162,8 +162,10 @@
 40	13	reached: several statements: stopped after a statement ran, in a read-only transaction
 40	13	reached: several statements: stopped at a middle statement: SQLite's error
 2	-	reached: several statements: stopped at the first statement: SQLite's error
-37	12	reached: upsert do update on a conflict in a write transaction ok
+32	10	reached: upsert do update on a conflict in a write transaction ok
 376	125	reached: upsert in a read-only transaction attempt to write a readonly database
-1291	430	reached: upsert on a conflict ok
+1286	428	reached: upsert on a conflict ok
 1784	594	reached: upsert without a conflict ok
+3	1	reached: zeros: -0.0 written by an update
+5	1	reached: zeros: -0.0 written by an upsert
 63	21	update attempt to write a readonly database

@@ -749,10 +749,6 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 		}
 		is.NotError(tb, err, soft)
 	}
-	if s, _ := stmt.Check(src); s != nil && stmttest.ShowsOne(s.(*stmt.Select)) {
-		// Which of two equal rows it shows depends on the path, which the models follow.
-		got, want = unsigned(got), unsigned(want)
-	}
 	if c == callQueryRow && len(got) == 1 {
 		want = want[:min(1, len(want))]
 	}
@@ -760,21 +756,6 @@ func (p *pair) textRows(src string, c call, args []any, r outcome, o runner) str
 		return ""
 	}
 	return fmt.Sprintf("SQLite gives the rows %q for the text", want)
-}
-
-// unsigned gives the rows, each of [joinTexts], with every zero positive.
-func unsigned(rows []string) []string {
-	value := regexp.MustCompile(`"([^"\\]|\\.)*"|[^,]+`)
-	var texts []string
-	for _, row := range rows {
-		texts = append(texts, value.ReplaceAllStringFunc(row, func(value string) string {
-			if value == "real -0" {
-				return "real 0"
-			}
-			return value
-		}))
-	}
-	return texts
 }
 
 // lateral reports whether s, on the tables of o, is a statement that [pair.lateralOutcome] judges, as
@@ -880,11 +861,8 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		return fmt.Sprintf("the rules refuse it with one of %q", rules)
 	}
 	if r.notSupported() {
-		columnsOf := func(name string) (string, []stmttest.TableColumn) { return p.columnsIn(o, name) }
-		rules = append(rules, stmttest.UnionJoinRefusals(leaves, columnsOf)...)
-		rules = append(rules, stmttest.ZeroKeyRefusals(leaves, columnsOf)...)
+		rules = append(rules, stmttest.UnionJoinRefusals(leaves)...)
 		rules = append(rules, stmttest.ExtremeCallRefusals(leaves)...)
-		rules = append(rules, stmttest.GroupsUnsureRefusals(leaves)...)
 		if isSelect || p.tx == nil || !p.tx.readOnly {
 			rules = append(rules, stmttest.BodiesTiedRefusals(leaves)...)
 			reads := sel
@@ -930,7 +908,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 		}
 		return count(r.err)
 	}
-	if !isSelect && strings.HasPrefix(r.err, "19/") {
+	if !isSelect && (strings.HasPrefix(r.err, "19/") || strings.HasPrefix(r.err, negativeZeroOf)) {
 		if failure := p.writeOutcome(src, c, s, raw, r, o, nil); failure != "" {
 			return failure
 		}
@@ -1004,8 +982,7 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 }
 
 // strayRows is [stmttest.Strays] of the rows of r, those of the select sel of the text src and of raised with the arguments args as SQLite
-// binds them, or those before its error, against those of o with NULL for what fails. The sign of a zero can differ where
-// [stmttest.ShowsOne] says so.
+// binds them, or those before its error, against those of o with NULL for what fails.
 func (p *pair) strayRows(src string, raised *stmttest.Raised, args []any, r outcome, o runner, sel *stmt.Select) string {
 	tb := p.tb
 	tb.Helper()
@@ -1026,9 +1003,6 @@ func (p *pair) strayRows(src string, raised *stmttest.Raised, args []any, r outc
 				is.NotError(tb, err, row)
 				value, err := strconv.Unquote(quoted)
 				is.NotError(tb, err, row)
-				if stmttest.ShowsOne(sel) && value == "float64:-0" {
-					value = "float64:0"
-				}
 				values, rest = append(values, value), rest[len(quoted):]
 			}
 			all = append(all, values)
@@ -1147,14 +1121,13 @@ func (p *pair) sideOf(n stmt.Name, o runner) stmttest.JoinTable {
 	if !p.asIntegers {
 		return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: p.tablesOf(o), Reals: p.forward || p.uniqueOrders}
 	}
-	var signed []int
 	columns = slices.Clone(columns)
 	for i, c := range columns {
 		if c.Type == "REAL" {
-			signed, columns[i].Type = append(signed, i), "INTEGER"
+			columns[i].Type = "INTEGER"
 		}
 	}
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Signed: signed, Others: func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Others: func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }}
 }
 
 // modelRefuses judges the refusal r of the select s by the model of its form, as [pair.joinOutcome] does, and gives what is wrong with it,

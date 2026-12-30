@@ -140,8 +140,7 @@ func (s *Select) merge(body *Select, names []string, as string, item int) (merge
 		j := &out.Joins[item-1]
 		j.Table, j.Alias, j.Body = body.Table, s.itemName(item), nil
 	}
-	out.GroupBy, out.GroupOffsets, out.GroupResults, out.GroupReads = nil, nil, nil, nil
-	out.GroupRepeated, out.GroupPlaces = nil, nil
+	out.GroupBy, out.GroupOffsets, out.GroupResults, out.GroupRepeated = nil, nil, nil, nil
 	for i, e := range s.GroupBy {
 		key := m.expression(e, true)
 		at := slices.IndexFunc(out.GroupBy, key.Equal)
@@ -152,11 +151,6 @@ func (s *Select) merge(body *Select, names []string, as string, item int) (merge
 			out.GroupOffsets = append(out.GroupOffsets, s.GroupOffsets[i])
 			out.GroupResults = append(out.GroupResults, s.GroupResults[i])
 			out.GroupRepeated = append(out.GroupRepeated, 0)
-			place := i
-			if s.GroupPlaces != nil {
-				place = s.GroupPlaces[i]
-			}
-			out.GroupPlaces = append(out.GroupPlaces, place)
 		} else {
 			out.GroupRepeated[at]++
 			if s.GroupResults[i] > 0 {
@@ -170,10 +164,6 @@ func (s *Select) merge(body *Select, names []string, as string, item int) (merge
 		if e.Kind == ExprColumn {
 			m.groups[m.key(e.Column)] = at + 1
 		}
-	}
-	out.GroupReads = make([]GroupRead, len(out.GroupBy))
-	for i, e := range s.GroupBy {
-		out.GroupReads[m.places[i]-1] |= m.reads(e)
 	}
 
 	out.Results = nil
@@ -476,35 +466,6 @@ type merge struct {
 	places []int
 	// subqueries of the merged select, each numbered where a value or a condition names it.
 	subqueries []Select
-}
-
-// GroupRead is which columns of a body a grouping term of the select around it reads.
-type GroupRead int
-
-const (
-	// GroupReadsTerms is set where the term is, or reads, a computed column of the body that is a grouping term.
-	GroupReadsTerms GroupRead = 1 << iota
-	// GroupReadsOthers is set where it reads any other column.
-	GroupReadsOthers
-)
-
-// reads of the grouping term e, or an operand of one, of the select around the body. In a join, whose other tables it can
-// read too, that is everything.
-func (m *merge) reads(e Expression) GroupRead {
-	if m.item != "" {
-		return GroupReadsTerms | GroupReadsOthers
-	}
-	if e.Kind == ExprColumn {
-		if name := asciiLower(e.Column.Value); m.groups[name] == 0 || m.body.Results[m.columns[name]].Column != (Name{}) {
-			return GroupReadsOthers
-		}
-		return GroupReadsTerms
-	}
-	var all GroupRead
-	for _, o := range e.Operands {
-		all |= m.reads(o)
-	}
-	return all
 }
 
 // from gives the result column of the body that the name n of the select is, or false for a column of another item.

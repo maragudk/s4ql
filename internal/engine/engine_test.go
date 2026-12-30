@@ -569,18 +569,20 @@ func TestEngine_types(t *testing.T) {
 		is.Equal(t, `columns "v INT", rows []`, i.query("select * from a order by v").String())
 	})
 
-	t.Run("should store -0.0 with its sign, take it for the key 0.0, and annotate the statement by its text", func(t *testing.T) {
+	t.Run("should fail a write of -0.0, take it for the key 0.0 in a WHERE, and annotate no statement for it", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		i.asWritten = true
 		is.Equal(t, "", i.exec("create table t (v real primary key) strict, without rowid").err)
 		negative := []*s4qlpb.Value{s4qlpb.Value_builder{Real: new(math.Copysign(0, -1))}.Build()}
-		is.Equal(t, "", i.execValues("insert into t (v) values (?)", negative).err)
-		is.Equal(t, `columns "v REAL", rows ["real -0"]`, i.query("select * from t order by v").String())
+		const err = "s4ql: negative zero for the REAL column t.v"
+		is.Equal(t, err, i.execValues("insert into t (v) values (?)", negative).err)
+		is.Equal(t, "", i.exec("insert into t (v) values (0.0)").err)
+		is.Equal(t, `columns "v REAL", rows ["real 0"]`, i.query("select * from t where v = -0.0 order by v").String())
 		is.Equal(t, "19/1555: UNIQUE constraint failed: t.v", i.exec("insert into t (v) values (0.0)").err)
-		is.Equal(t, "19/1555: UNIQUE constraint failed: t.v", i.exec("insert into t (v) values (-0.0)").err)
-		is.Equal(t, "insert into t (v) values (?)", logAnnotations(t, i.store)[1][0])
+		is.Equal(t, err, i.exec("insert into t (v) values (-0.0)").err)
+		is.Equal(t, "insert into t (v) values (0.0)", logAnnotations(t, i.store)[1][0])
 		i.restart(true, engine.Options{})
-		is.Equal(t, "t (v REAL): real -0\n", i.state())
+		is.Equal(t, "t (v REAL): real 0\n", i.state())
 	})
 
 	t.Run("should give a []byte of the rows of its own, and a blob that is empty and not nil", func(t *testing.T) {
@@ -1691,7 +1693,7 @@ func TestEngine_forward(t *testing.T) {
 		"create table z (k int primary key, h int, v int) strict, without rowid",
 		"insert into z values (1, 1, 5), (2, 0, 5)",
 	}
-	// zeros has 0.0 first, and then five rows of -0.0.
+	// zeros has 0.0 and -0.0.
 	const zeros = "select (h - 1) * -0.0 as z from t"
 	for _, tc := range []struct {
 		name, src string
@@ -1704,14 +1706,14 @@ func TestEngine_forward(t *testing.T) {
 		{"should add the rows of each group of a body in the order of the call", "select g, sum(r order by k desc) from (select distinct k, g, r from t) group by g order by g", nil},
 		{"should add the rows of a group for a HAVING in the order of the call", "select g from (select distinct k, g, r from t) group by g having sum(r order by k) < 0.0 order by g", nil},
 		{"should add the rows of a group for an ORDER BY in the order of the call", "select g from (select distinct k, g, i from t) group by g order by sum(i order by k desc), g", nil},
-		{"should keep the first of two equal zeros in a max of a body", "select max(z), min(z) from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
-		{"should keep the first of two equal zeros in a group of a body", "select z, count(*) from (select distinct k, (h - 1) * -0.0 as z from t) group by z order by z", nil},
-		{"should keep the first of two equal zeros in a DISTINCT of a body", "select distinct z from (select distinct k, (h - 1) * -0.0 as z from t) order by 1", nil},
-		{"should keep the first of two equal zeros in a UNION", zeros + " union select 5.0 order by 1", nil},
-		{"should keep the first of two equal zeros within an arm of a UNION", "select r * 0.0 as z from t union select r * 0.0 from t order by 1", nil},
-		{"should keep the first of two equal zeros within the arms of a UNION in a body", "select z, count(*) from (select r * 0.0 as z from t union select h * -0.0 from t where h > 0) group by z order by z", nil},
-		{"should keep the first of two equal zeros in a DISTINCT of a table", "select distinct r * 0.0 as z from t order by 1", nil},
-		{"should keep the first of two equal zeros in a GROUP BY of a table", "select r * 0.0 as z, count(*), min(r * 0.0), max(r * 0.0) from t group by r * 0.0 order by r * 0.0", nil},
+		{"should fail for both zeros in a max of a body", "select max(z), min(z) from (select distinct k, (h - 1) * -0.0 as z from t)", nil},
+		{"should fail for both zeros in a group of a body", "select z, count(*) from (select distinct k, (h - 1) * -0.0 as z from t) group by z order by z", nil},
+		{"should fail for both zeros in a DISTINCT of a body", "select distinct z from (select distinct k, (h - 1) * -0.0 as z from t) order by 1", nil},
+		{"should fail for both zeros in a UNION", zeros + " union select 5.0 order by 1", nil},
+		{"should fail for both zeros within an arm of a UNION", "select r * 0.0 as z from t union select r * 0.0 from t order by 1", nil},
+		{"should fail for both zeros within the arms of a UNION in a body", "select z, count(*) from (select r * 0.0 as z from t union select h * -0.0 from t where h > 0) group by z order by z", nil},
+		{"should fail for both zeros in a DISTINCT of a table", "select distinct r * 0.0 as z from t order by 1", nil},
+		{"should fail for both zeros in a GROUP BY of a table", "select r * 0.0 as z, count(*), min(r * 0.0), max(r * 0.0) from t group by r * 0.0 order by r * 0.0", nil},
 		{"should number the rows of a UNION ALL that are equal", "select z + 0.0 as z, row_number() over (order by z) as n from (" + zeros + " union all select 5.0) order by n", nil},
 		{"should stop a DISTINCT of a constant under a LIMIT at the same row", "select distinct 1 as x from z where 10 / h > 0 limit 1", nil},
 		{"should leave out the same rows of a sorted join of a table to itself under a LIMIT", "select u.k as uk, w.k as wk, u.v + 0 as a, 10 / w.h as q from z u join z w on w.k = u.k order by a, uk, wk limit 1", nil},
@@ -1734,45 +1736,22 @@ func TestEngine_forward(t *testing.T) {
 		})
 	}
 
-	// The first row is one of 0.0 in the order of the primary key, and one of -0.0 in that of i or the reverse. The
-	// order of the rows of the body is that of SQLite. Some order of the integers overflows.
-	for _, tc := range []struct {
-		body    string
-		forward bool
-	}{
-		{"select k, i, count(*) over () as n from f", true},
-		{"select i, row_number() over (order by k desc) as n from f", false},
-		{"select distinct i from f", true},
-		{"select i from f union select i from f", false},
-		{"select i, count(*) as n from f group by i", false},
-		{"select a.i, count(*) over () as n from f a join f b on b.k = a.k", true},
-		{"select distinct a.i from f a join f b on b.k = a.k", true},
-		{"select a.i from f a join f b on b.k = a.k union select i from f", false},
-		{"select a.i, count(*) as n from f a join f b on b.k = a.k group by a.i", false},
+	// The body has both zeros of i * 0.0, and some order of the integers overflows.
+	for _, body := range []string{
+		"select k, i, count(*) over () as n from f", "select i, row_number() over (order by k desc) as n from f", "select distinct i from f",
+		"select i from f union select i from f", "select i, count(*) as n from f group by i", "select a.i, count(*) over () as n from f a join f b on b.k = a.k",
+		"select distinct a.i from f a join f b on b.k = a.k", "select a.i from f a join f b on b.k = a.k union select i from f",
+		"select a.i, count(*) as n from f a join f b on b.k = a.k group by a.i", "select k, i from f order by k desc limit 1000",
 	} {
-		t.Run("should give the zero of the first row of "+tc.body+", and an integer overflow of its sum", func(t *testing.T) {
+		t.Run("should fail for the zeros of "+body+", and for an integer overflow of its sum", func(t *testing.T) {
 			d := newDuo(t, 0, "create table f (k int primary key, i int, r real) strict, without rowid",
-				"insert into f values (1, 9223372036854775807, 0.0), (2, 1, -0.0), (3, -1, 1.0)")
-			want := d.o.run(t, "select min(i * 0.0) from ("+tc.body+")")
-			is.EqualSlice(t, []string{map[bool]string{true: "real 0", false: "real -0"}[tc.forward]}, want.rows)
-			for _, src := range []string{"select min(i * 0.0) from (" + tc.body + ") as x", "with x as (" + tc.body + ") select min(i * 0.0) from x"} {
-				got := d.i.query(src)
-				is.Equal(t, want.err, got.err, src)
-				is.EqualSlice(t, want.rows, got.rows, src)
+				"insert into f values (1, 9223372036854775807, 0.0), (2, 1, 0.0), (3, -1, 1.0)")
+			for _, src := range []string{"select min(i * 0.0) from (" + body + ") as x", "with x as (" + body + ") select min(i * 0.0) from x"} {
+				is.Equal(t, openZero, d.run(src).got.err, src)
 				is.Equal(t, "1/1: integer overflow", d.i.query(strings.Replace(src, "min(i * 0.0)", "sum(i)", 1)).err, src)
 			}
 		})
 	}
-
-	t.Run("should read the rows of a body in another order for an ORDER BY with a LIMIT of more rows than there are", func(t *testing.T) {
-		d := newDuo(t, 0, setup...)
-		const ordered = "select min(r * 0.0) from (select k, r from t order by k desc"
-		want := d.o.run(t, ordered+")").String()
-		is.True(t, want != d.o.run(t, "select min(r * 0.0) from (select k, r from t)").String())
-		is.Equal(t, "not supported", d.i.query(ordered+")").err)
-		is.Equal(t, want, d.i.query(ordered+" limit 1000)").String())
-	})
-
 }
 
 func TestEngine_concurrent(t *testing.T) {
@@ -2702,7 +2681,7 @@ func TestEngine_where(t *testing.T) {
 	t.Run("should select the same rows after a replay of the log into an empty cache", func(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		o := newOracle(t)
-		for _, src := range []string{"create table r (k text primary key, v real) strict, without rowid", "insert into r values ('b', 2.5)", "insert into r values ('a', null)", "insert into r values ('c', -0.0)"} {
+		for _, src := range []string{"create table r (k text primary key, v real) strict, without rowid", "insert into r values ('b', 2.5)", "insert into r values ('a', null)", "insert into r values ('c', 0.0)"} {
 			is.Equal(t, "", i.exec(src).err)
 			is.Equal(t, "", o.run(t, src).err)
 		}
@@ -2804,7 +2783,7 @@ func TestEngine_update(t *testing.T) {
 		want string
 	}{
 		{name: "should update every row without WHERE, and count each, also one whose values do not change", src: "update t3 set v2 = 'b'"},
-		{name: "should update the rows of a WHERE by the key", src: "update T3 set V3 = -0.0, v2 = 'z' where v1 = 2"},
+		{name: "should update the rows of a WHERE by the key", src: "update T3 set V3 = 0.0, v2 = 'z' where v1 = 2"},
 		{name: "should update the rows of a WHERE by a range of the key", src: "update t3 set v2 = 'z' where v1 > 1 and v1 <= 3"},
 		{name: "should update the rows of a WHERE on another column", src: "update t3 set v3 = 9.5 where v2 != 'b'"},
 		{name: "should update no row and count none for a WHERE that holds for none", src: "update t3 set v2 = 'z' where v1 = 9"},
@@ -3387,13 +3366,13 @@ func TestEngine_cacheOfAnOlderSQLite(t *testing.T) {
 		i := older(t, func(string) bool { return true })
 		for _, src := range []string{
 			"insert into author (id, name) values ('a_4', 'Tove')",
-			"insert into book (author, n, title, price) values ('a_4', 1, 'One', -0.0), ('a_1', 1, 'Uno', 1.0) on conflict (author, n) do update set title = excluded.title",
+			"insert into book (author, n, title, price) values ('a_4', 1, 'One', 0.0), ('a_1', 1, 'Uno', 1.0) on conflict (author, n) do update set title = excluded.title",
 			"update book set price = 3.0, cover = x'02' where title = 'Two'",
 			"delete from author where id = 'a_2'",
 			"delete from node where id = 5",
-			"update reading set x = -0.0 where x = 0.0",
+			"update reading set x = 0.0 where x = 0.0",
 			"insert into reading (r, x) values (-2.5, 0.25)",
-			"alter table reading add column late real not null default -0.0",
+			"alter table reading add column late real not null default 0.0",
 			"create index reading_note on reading (note, zero)",
 			"update many set s = s || 'z' where s >= 'b'",
 		} {

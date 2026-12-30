@@ -31,7 +31,10 @@ func keyTables(t *testing.T) *duo {
 func (d *duo) paths(src string, args ...any) {
 	d.t.Helper()
 	src = d.o.inOrder(d.t, src, args...)
-	want := d.o.runAsWritten(d.t, src, args...)
+	want := answer{err: openZero}
+	if !d.o.opensZero(d.t, src, oracleArgs(args)) {
+		want = d.o.runAsWritten(d.t, src, args...)
+	}
 	for _, path := range []engine.Path{{}, {Full: true}, {Sort: true}, {Backward: true}, {Full: true, Backward: true}, {Sort: true, Backward: true}} {
 		d.i.e.SetPath(path)
 		got := d.i.queryValues(src, values(args))

@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -32,7 +31,7 @@ func windowDuo(t *testing.T, limit int) *duo {
 		"insert into m values ('x', 2, 1), ('y', 1, 1), ('x', 1, 2), ('z', null, 2), ('y', 2, 6), ('x', 2, 6)",
 		"insert into p values (1, 'a', 3, 1.5, x'00')",
 		"insert into p values (2, 'b', 3, 0.0, x'')",
-		"insert into p values (3, null, 1, -0.0, null)",
+		"insert into p values (3, null, 1, 0.0, null)",
 		"insert into p values (4, 'a', null, null, x'00')",
 		"insert into p values (5, null, null, 1.5, x'0000')",
 		"insert into p values (6, 'A', 2, -2.0, null)",
@@ -315,7 +314,7 @@ func TestEngine_window(t *testing.T) {
 		}
 	})
 
-	t.Run("should compute the terms of GROUP BY again from the row that stands for the group", func(t *testing.T) {
+	t.Run("should fail for a group with both zeros", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, r real) strict, without rowid",
 			"insert into t values (1, -1.0)", "insert into t values (2, 1.0)")
 		for _, src := range []string{
@@ -326,7 +325,7 @@ func TestEngine_window(t *testing.T) {
 			"select r * 0.0 as z, max(k) as m, count(*) over () from t group by r * 0.0 order by m, z",
 			"select r * 0.0, min(k), count(*) over () from t group by r * 0.0 order by r * 0.0",
 		} {
-			is.EqualSlice(t, d.o.runAsWritten(t, src).rows, d.i.query(src).rows, src)
+			is.Equal(t, openZero, d.run(src).got.err, src)
 		}
 	})
 
@@ -436,7 +435,7 @@ func TestEngine_windowBody(t *testing.T) {
 		d := newDuo(t, 0,
 			"create table q (k int primary key, g int not null, z real not null, v int not null) strict, without rowid",
 			"create index q_g on q (g, k desc)",
-			"insert into q values (1, 1, 0.0, 9223372036854775807), (2, 2, -0.0, 1), (3, 1, -0.0, -5), (4, 2, 0.0, 3), (5, 1, 0.0, -1)")
+			"insert into q values (1, 1, 0.0, 9223372036854775807), (2, 2, 0.0, 1), (3, 1, 0.0, -5), (4, 2, 0.0, 3), (5, 1, 0.0, -1)")
 		for _, order := range []string{"k desc", "k", "g, k desc", "g desc, k", "z, k", "v, k"} {
 			n := "row_number() over (order by " + order + ") as n"
 			ordersAs(t, d,
@@ -456,8 +455,7 @@ func TestEngine_windowBody(t *testing.T) {
 				"select min(z) from (select x.z from (select z, "+n+" from q) as x join q on q.k = x.n where q.v < 9)",
 			)
 			for _, src := range []string{"select min(v * 0.0) from (select v, " + n + " from q)", "select min(v * 0.0) from (select v, " + n + " from q) where n > 1"} {
-				got, want := d.i.query(src), d.o.runAsWritten(t, src)
-				is.Equal(t, want.String(), got.String(), src)
+				is.Equal(t, openZero, d.run(src).got.err, src)
 			}
 		}
 	})
@@ -648,6 +646,11 @@ func TestEngine_windowSpool(t *testing.T) {
 		_, err := givenRows(t, i, "select s, row_number() over (order by k) from t order by k")
 		is.Error(t, core.ErrSpoolLimit, err)
 		is.Equal(t, 100, len(i.query("select s, count(*) over () from t order by k").rows))
+	})
+
+	t.Run("should hold the rows of a LIMIT alone in the order of a number over a body", func(t *testing.T) {
+		i := fill(t, 150_000)
+		is.Equal(t, 1, len(i.query("select s, k * 0.0 as z, row_number() over (order by k) as n from (select k, s from t) as q order by n limit 1").rows))
 	})
 
 	t.Run("should give the same rows from Go and from the temporary database", func(t *testing.T) {
@@ -981,10 +984,10 @@ func TestEngine_windowCarried(t *testing.T) {
 			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b) as m, max(k), count(*) over () from y group by c order by 2"},
 			{overflow, "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b) as m, max(k), count(*) over () from y group by c order by m"},
 			{"", "with x as (select k, g, v, (select max(k) from t) as n from t), y as (select k, g, abs(v) as a, k + n as b from x) select coalesce(g, a) as c, min(b) as m, max(k), count(*) over () from y group by c order by c"},
-			// The sign of a zero is that of the row, and the text names the table of one column alone.
-			{"", "select x.v * 0.0 as a, x.v * 0.0 as b, max(k) from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.0"},
-			{"", "select x.v * 0.0 as z, max(x.k), min(x.k), count(*) over () from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.0 having max(k) > 0"},
-			{"", "select x.v * 0.0 as z, max(x.k), min(x.k), count(*) over () from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.0 order by max(k)"},
+			// The text names the table of one column alone.
+			{"", "select x.v * 0.5 as a, x.v * 0.5 as b, max(k) from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.5"},
+			{"", "select x.v * 0.5 as z, max(x.k), min(x.k), count(*) over () from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.5 having max(k) > 0"},
+			{"", "select x.v * 0.5 as z, max(x.k), min(x.k), count(*) over () from (select k, k * 2 - 3 as v from t order by k limit 2) as x group by x.v * 0.5 order by max(k)"},
 			// The ORDER BY has the deciding call as a second name of what it sorts by before.
 			{overflow, "with x as (select k, g, v, k as p, g is null as n from t), y as (select k, p, g, abs(v) as a, k + 1 as b from x where n = 0) select coalesce(g, a) as c, min(k + 1), max(k), count(*) over () from y group by c having max(p) > 0 order by min(k + 1), min(b)"},
 			// A column that nothing names has too many parts to be written out.
@@ -1260,10 +1263,8 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	args := oracleArgs(c.Args)
 	kind, failure := checkArguments(c, got)
 	want := p.o.run(t, c.Src, args...)
-	var zeros stmttest.ZerosError
 	if kind == "" && c.Query && (got.err != "not supported" || stmttest.WindowRefusal(got.message)) && (want.err == "" || got.err != want.err || want.err == "1/1: integer overflow") {
 		m, err := stmttest.PlanWindow(s, args, p.o.joinTables(t, s), nil, p.o.joinRows(t))
-		errors.As(err, &zeros)
 		if err == nil {
 			// The model can also find while it computes that it does not hold the statement.
 			if _, err := m.Failure(); err == nil {
@@ -1286,7 +1287,7 @@ func (p *pair) checkWindow(c stmttest.Call, s *stmt.Select) string {
 	if want = p.o.unlimited(t, c.Src, args...); got.err != "" || want.err != "" || !c.Query {
 		return ""
 	}
-	if !slices.Equal(got.rows, want.rows) && (zeros.Results == nil || !sameButZeros(zeros.Results, true, got.rows, want.rows) || !otherZero(t, p.o, c.Src, args, s, got, want)) {
+	if !slices.Equal(got.rows, want.rows) {
 		return fmt.Sprintf("%q with %#v: the engine gives %v %q, and SQLite %v %q", c.Src, c.Args, got, got.rows, want, want.rows)
 	}
 	return ""
@@ -1352,75 +1353,6 @@ func TestPair_checkWindow(t *testing.T) {
 			is.Equal(t, "", p.step(stmttest.Call{Src: src, Query: true}), src)
 		}
 		is.Equal(t, 1, y["reached: windows: window function over no row"])
-	})
-
-	t.Run("should excuse the sign of a zero that follows the access, and not another value", func(t *testing.T) {
-		y := tally{}
-		p := setUp(t, newInstance(t, engine.Options{}), y)
-		is.Equal(t, "", p.step(stmttest.Call{Src: "create table z (k int primary key, g int) strict, without rowid"}))
-		is.Equal(t, "", p.step(stmttest.Call{Src: "create index zg on z (g desc)"}))
-		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into z values (1, -1), (2, 2), (3, 1)"}))
-		is.Equal(t, "", p.step(stmttest.Call{Src: "select g * 0.0, count(*) over () from z group by g * 0.0 order by g * 0.0", Query: true}))
-		is.Equal(t, 1, y["excused: "+otherZeroKind])
-
-		// The maximum decides the row of a, and not that of b.
-		const pairs = "select (a.k - 2) * 0.0, (b.k - 3) * 0.0, max(a.k), count(*) over () from q as a join q as b on b.g = a.k group by (a.k - 2) * 0.0, (b.k - 3) * 0.0 order by (a.k - 2) * 0.0, (b.k - 3) * 0.0"
-		joined := func(options engine.Options, y tally) string {
-			p := setUp(t, newInstance(t, options), y)
-			for _, src := range []string{
-				"create table q (k int primary key, g int) strict, without rowid",
-				"create index qg on q (g)",
-				"insert into q values (1, 1), (2, 2), (3, 3), (4, 1)",
-			} {
-				is.Equal(t, "", p.step(stmttest.Call{Src: src}))
-			}
-			return p.step(stmttest.Call{Src: pairs, Query: true})
-		}
-		y = tally{}
-		is.Equal(t, "", joined(engine.Options{}, y))
-		s, err := stmt.Check(pairs)
-		is.NotError(t, err)
-		q := stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true, Place: 1}, {Name: "g", Type: "INT"}}}
-		_, err = stmttest.PlanWindow(s.(*stmt.Select), nil, []stmttest.JoinTable{q, q}, nil, p.o.joinRows(t))
-		var undecided stmttest.ZerosError
-		is.True(t, errors.As(err, &undecided))
-		is.EqualSlice(t, []int{1}, undecided.Results)
-		var loser engine.Options
-		loser.Plant("groupNoWinner")
-		out := joined(loser, nil)
-		is.True(t, strings.Contains(out, "and SQLite"), out)
-
-		var reversed engine.Options
-		reversed.Plant("groupRankReverse")
-		p = setUp(t, newInstance(t, reversed), nil)
-		is.Equal(t, "", p.step(stmttest.Call{Src: "create table z (k int primary key, g int, h int) strict, without rowid"}))
-		is.Equal(t, "", p.step(stmttest.Call{Src: "create index zg on z (g desc, h)"}))
-		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into z values (1, -1, 1), (2, 2, 1), (3, 1, 2)"}))
-		out = p.step(stmttest.Call{Src: "select g * 0.0, h, count(*) over () from z group by h, g * 0.0 order by count(*) desc, h, g * 0.0 limit 4", Query: true})
-		is.True(t, strings.Contains(out, "and SQLite"), out)
-
-		var first engine.Options
-		first.Plant("groupNoWinner")
-		p = setUp(t, newInstance(t, first), nil)
-		is.Equal(t, "", p.step(stmttest.Call{Src: "create table o (x int, y int, primary key (x, y)) strict, without rowid"}))
-		is.Equal(t, "", p.step(stmttest.Call{Src: "insert into o values (1, 1), (2, 1), (3, 1), (3, 2)"}))
-		for _, src := range []string{
-			"select (k - 2) * 0.0, max(k), count(*) over () from u group by (k - 2) * 0.0 order by (k - 2) * 0.0",
-			"select (k - 2) * 0.0, max(k) + 0, count(*) over () from u group by (k - 2) * 0.0 order by (k - 2) * 0.0",
-			"select (k - 2) * 0.0, count(*) over () from u group by (k - 2) * 0.0 having max(k) > 0 order by (k - 2) * 0.0",
-			"select (a.k - 2) * 0.0, max(a.k), count(*) over () from u as a join u as b on b.k = a.k group by (a.k - 2) * 0.0 order by (a.k - 2) * 0.0",
-			// Every row of the maximum has its value, also where the key has another column.
-			"select (x - 2) * 0.0, max(x), count(*) over () from o group by (x - 2) * 0.0 order by (x - 2) * 0.0",
-		} {
-			out = p.step(stmttest.Call{Src: src, Query: true})
-			is.True(t, strings.Contains(out, "and SQLite"), out)
-		}
-
-		var options engine.Options
-		options.Plant("windowCountGroupRows")
-		p = setUp(t, newInstance(t, options), nil)
-		got := p.step(stmttest.Call{Src: "select g * 0.0, count(*) over () from u group by g * 0.0 order by g * 0.0", Query: true})
-		is.True(t, strings.Contains(got, "and SQLite"), got)
 	})
 
 	t.Run("should pass a value over the length limit that both refuse", func(t *testing.T) {

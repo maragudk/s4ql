@@ -20,7 +20,7 @@ var orSetUp = []string{
 	"create table t (k int primary key, a int, n int not null, r real, s text, b blob) strict, without rowid",
 	"create index t_n on t (n)",
 	"insert into t values (1, 10, 1, 1.5, 'x', x'01')",
-	"insert into t values (2, 20, 1, -0.0, 'y', x'02')",
+	"insert into t values (2, 20, 1, 0.0, 'y', x'02')",
 	"insert into t values (3, 30, 2, null, 'Y', x'')",
 	"insert into t values (4, null, 2, 4.5, null, null)",
 	"insert into t values (5, 10, 3, 5.5, 'z', x'05')",

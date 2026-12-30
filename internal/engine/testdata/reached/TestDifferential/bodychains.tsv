@@ -1,6 +1,7 @@
 # What bodychains of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-8598	2866	compared with SQLite
-1250	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+7390	2463	compared with SQLite
+4	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+1	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 972	324	reached: ORDER BY ascending ok
 972	324	reached: ORDER BY of 1 columns ok
 972	324	reached: ORDER BY of a column of type INT ok
@@ -10,27 +11,23 @@
 48	16	reached: SET with literal real ok, rows changed
 125	41	reached: WHERE run by a sample of its paths
 263	87	reached: WHERE run by every path
-39	13	reached: adding: overflows in another order than SQLite's
-87	29	reached: adding: refused
-29	9	reached: adding: refused, where no model says whether the order can tie
+69	23	reached: adding: overflows in another order than SQLite's
+119	39	reached: adding: refused
+52	17	reached: adding: refused, where no model says whether the order can tie
 143	47	reached: arithmetic with a column in SET of a update, ok
 115	38	reached: arithmetic: update that sets a column from itself that changed rows
-391	130	reached: bodychains: read: ran
-581	193	reached: bodychains: read: rows
-85	28	reached: bodychains: select over 2 bodies: 1/1: integer overflow
-194	64	reached: bodychains: select over 2 bodies: refused
-258	86	reached: bodychains: select over 2 bodies: rows
-59	19	reached: bodychains: select over 3 bodies: 1/1: integer overflow
-614	204	reached: bodychains: select over 3 bodies: refused
-231	77	reached: bodychains: select over 3 bodies: rows
-45	15	reached: bodychains: select over 4 bodies: 1/1: integer overflow
-194	64	reached: bodychains: select over 4 bodies: refused
-270	90	reached: bodychains: select over 4 bodies: rows
-18	6	reached: bodychains: select over 5 bodies: 1/1: integer overflow
-139	46	reached: bodychains: select over 5 bodies: refused
-39	13	reached: bodychains: select over 5 bodies: rows
-109	36	reached: bodychains: select over more bodies: refused
-11	3	reached: bodychains: select over more bodies: rows
+206	68	reached: bodychains: read: ran
+766	255	reached: bodychains: read: rows
+87	29	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+210	70	reached: bodychains: select over 2 bodies: rows
+108	36	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+221	73	reached: bodychains: select over 3 bodies: rows
+88	29	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+198	66	reached: bodychains: select over 4 bodies: rows
+46	15	reached: bodychains: select over 5 bodies: 1/1: integer overflow
+3	1	reached: bodychains: select over 5 bodies: refused
+68	22	reached: bodychains: select over 5 bodies: rows
+51	17	reached: bodychains: select over more bodies: rows
 406	135	reached: changed both ways
 102	34	reached: chosen a get
 36	12	reached: chosen every row
@@ -45,15 +42,14 @@
 600	200	reached: create table with the key at 0 ok
 600	200	reached: create table with two columns of a type ok
 125	41	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-809	269	reached: delete that changes every row of a table with rows
+992	330	reached: delete that changes every row of a table with rows
 125	41	reached: delete that changes some rows of a table
 125	41	reached: delete with WHERE ok, rows changed
-623	207	reached: delete without WHERE ok, no row found
-809	269	reached: delete without WHERE ok, rows changed
+440	146	reached: delete without WHERE ok, no row found
+992	330	reached: delete without WHERE ok, rows changed
 143	47	reached: exact write errors: an update or a delete judged by the rules of order
-38	12	reached: order: open: SELECT of more than one row without ORDER BY
-29	9	reached: order: open: SELECT with an ORDER BY that can tie
-18	6	reached: order: random: ok
+53	17	reached: order: open: SELECT of more than one row without ORDER BY
+6	2	reached: order: random: ok
 1371	457	reached: path backward
 2706	902	reached: path forward
 242	80	reached: path of an index with 0 pinned
@@ -69,7 +65,7 @@
 480	160	reached: rows: do nothing: ok
 756	252	reached: rows: insert: ok
 972	324	reached: select * of 3 columns ok
-1	-	reached: select * with NULL ok
+5	1	reached: select * with NULL ok
 972	324	reached: select read by the access that the model chooses
 378	126	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 1680	560	reached: several statements: a statement that ran on a table that an earlier statement of the text created
@@ -82,3 +78,6 @@
 112	37	reached: update with WHERE ok, rows changed
 39	13	reached: upsert do nothing on a conflict ok
 201	67	reached: upsert do nothing without a conflict ok
+17	5	reached: zeros: -0.0 written by an insert of a select
+115	38	reached: zeros: -0.0 written by an upsert
+1193	397	reached: zeros: decided by the order of the rows

@@ -167,7 +167,7 @@ func TestGenerate_mutants(t *testing.T) {
 		}
 	}
 	t.Logf("%v mutants: %v", n**mutantsEach, c)
-	excused(t, c, 41, 158)
+	excused(t, c, 34, 150)
 	var names []string
 	for k := range kinds {
 		names = append(names, k)

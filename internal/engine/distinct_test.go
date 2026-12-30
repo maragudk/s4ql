@@ -30,7 +30,7 @@ func distinctDuo(t *testing.T, limit int) *duo {
 		"create table e (k int primary key, a int) strict, without rowid",
 		"insert into p values (1, 1, 1.5, 'x', x'00')",
 		"insert into p values (2, 1, 0.0, 'x', x'00')",
-		"insert into p values (3, null, -0.0, null, null)",
+		"insert into p values (3, null, 0.0, null, null)",
 		"insert into p values (4, 2, 1.5, 'X', x'')",
 		"insert into p values (5, null, null, null, null)",
 		"insert into p values (6, 1, 1.5, 'y', x'00')",
@@ -127,10 +127,10 @@ func TestEngine_distinct(t *testing.T) {
 		is.Error(t, stmttest.ErrSubqueryRows, got.eval)
 	})
 
-	t.Run("should show the first row of a group, whose zero decides the sign", func(t *testing.T) {
+	t.Run("should fail for a group with both zeros, unless nothing shows which it has", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, x real) strict, without rowid", "insert into t values (1, -1.0)", "insert into t values (2, 1.0)", "insert into t values (3, 0.0)")
 		for _, q := range []string{"select distinct x * 0.0 from t order by 1", "select distinct -x * 0.0 from t order by 1", "select distinct x * 0.0, 1 from t order by x * 0.0", "select distinct x * 0.0 = 0.0 from t order by 1"} {
-			d.run(q).ok()
+			d.run(q)
 		}
 	})
 
@@ -227,16 +227,6 @@ func TestEngine_distinct(t *testing.T) {
 		}
 		d.run(list(998) + " order by a").ok()
 		is.Equal(t, "s4ql: not supported: SELECT DISTINCT of more than 999 columns (at offset 7)", d.i.query(list(999)+" order by a").message)
-	})
-}
-
-func TestEngine_distinctZeros(t *testing.T) {
-	t.Run("should give the zero of the first row in the order of the key, as SQLite does by the same index", func(t *testing.T) {
-		d := newDuo(t, 0, "create table t (k int primary key, r real, s text) strict, without rowid", "create index tr on t (r)", "create index trs on t (s, r)",
-			"insert into t values (1, -0.0, 'a'), (2, 0.0, 'a'), (3, 0.0, 'b'), (4, -0.0, 'b'), (5, 1.5, 'b')")
-		for _, src := range []string{"select distinct r from t order by 1", "select distinct s, r from t order by 1, 2", "select distinct r from t where s = 'b' order by 1", "select r from t group by r", "select distinct r from t order by r", "select distinct s, r from t order by s", "select distinct s, r from t order by s desc"} {
-			d.paths(src)
-		}
 	})
 }
 
@@ -449,12 +439,7 @@ func judgeDistinct(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	case failure != "":
 		return fail("%v", failure)
 	case got.err == "" && c.Query && text.String() != got.String():
-		if !otherZero(t, o, c.Src, args, s, got, text) {
-			return fail("%v", againstText(got, text))
-		}
-		if count != nil {
-			count(otherZeroKind)
-		}
+		return fail("%v", againstText(got, text))
 	}
 	if failure := judgeForm(c, got, count); failure != "" {
 		return fail("%v", failure)

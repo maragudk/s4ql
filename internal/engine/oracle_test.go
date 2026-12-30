@@ -2,7 +2,6 @@ package engine_test
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -356,17 +355,12 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if len(got.before) > 0 {
 			return fail("the engine refuses it after the rows %q", got.before)
 		}
-		columnsOf := func(name string) (string, []stmttest.TableColumn) { return o.columns(t, name) }
 		// These have rules of what they can be. The others are due where they come.
 		var due []string
 		ruled := true
 		switch {
-		case strings.Contains(got.message, stmttest.UnionJoined):
-			due = stmttest.UnionJoinRefusals(s, columnsOf)
-		case strings.Contains(got.message, stmttest.MixedZeros):
-			due = stmttest.ZeroKeyRefusals(s, columnsOf)
-		case strings.Contains(got.message, stmttest.GroupsUnsure):
-			due = stmttest.GroupsUnsureRefusals(s)
+		case strings.Contains(got.message, stmttest.UnionJoined), strings.Contains(got.message, stmttest.Resorted):
+			due = stmttest.UnionJoinRefusals(s)
 		case strings.Contains(got.message, stmttest.ExtremeCalls):
 			due = stmttest.ExtremeCallRefusals(s)
 		case inserts && strings.Contains(got.message, stmttest.BodiesTied):
@@ -470,13 +464,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		}
 		sel, isSelect := s.(*stmt.Select)
 		if got.String() != want.String() {
-			if !isSelect || got.columns != want.columns || !stmttest.ShowsOne(sel) || !sameButZeros(zeroColumns(t, o, sel, args), false, got.rows, want.rows) || !otherZero(t, o, c.Src, args, sel, got, want) {
-				return fail("the engine gives %v, and SQLite %v", got, want)
-			}
-			o.y.excused(otherZeroKind)
+			return fail("the engine gives %v, and SQLite %v", got, want)
 		}
 		if isSelect && len(got.rows) > 0 {
-			if failure := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel)); failure != "" {
+			if failure := o.strays(t, r, args, got.rows); failure != "" {
 				return fail("the engine gives the rows %q in order, and SQLite %q: %v", got.rows, want.rows, failure)
 			}
 		}
@@ -539,7 +530,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		if sel != nil && stmttest.AddsUpAll(sel) {
 			return fail("the engine gives the rows %q before its error, and the select has one row", got.before)
 		}
-		if failure := o.strays(t, r, args, got.before, sel != nil && stmttest.ShowsOne(sel)); failure != "" {
+		if failure := o.strays(t, r, args, got.before); failure != "" {
 			return fail("the engine gives the rows %q before its error, and SQLite no row like that: %v", got.before, failure)
 		}
 		return ""
@@ -593,9 +584,8 @@ func (o *oracle) sortsTooBig(t testing.TB, src string, s *stmt.Select, args []an
 }
 
 // strays is [stmttest.Strays] of the rows that the engine gave for the select of r, or before its error, against those of
-// SQLite with NULL for what fails. If unsigned, the sign of a zero can differ: the rows of a DISTINCT or a group decide
-// it.
-func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []string, unsigned bool) string {
+// SQLite with NULL for what fails.
+func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []string) string {
 	t.Helper()
 	fails := func(src string) bool { return o.trial(t, src, args, false).err != "" }
 	guards := o.guards(t)
@@ -619,13 +609,7 @@ func (o *oracle) strays(t testing.TB, r *stmttest.Raised, args []any, rows []str
 	valuesOf := func(rows []string) [][]string {
 		var all [][]string
 		for _, row := range rows {
-			values := rowValue.FindAllString(row, -1)
-			for i, v := range values {
-				if v == "real -0" && unsigned {
-					values[i] = "real 0"
-				}
-			}
-			all = append(all, values)
+			all = append(all, rowValue.FindAllString(row, -1))
 		}
 		return all
 	}
@@ -875,45 +859,8 @@ func modelSays(t testing.TB, o *oracle, c stmttest.Call, got answer) (said strin
 	return "no model holds it", false
 }
 
-// zeroColumns gives the columns of the rows of s, by their positions, whose zeros can have either sign, or nil for
-// every one: those that [stmttest.ZerosError] names for a select with a window function.
-func zeroColumns(t testing.TB, o *oracle, s *stmt.Select, args []any) []int {
-	t.Helper()
-	var zeros stmttest.ZerosError
-	if !s.HasWindow() || s.Body != nil || joinsBodies(s) {
-		// No model says it of a window over a body.
-		return nil
-	}
-	if _, err := stmttest.PlanWindow(s, args, o.joinTables(t, s), nil, o.joinRows(t)); !errors.As(err, &zeros) {
-		return []int{}
-	}
-	return zeros.Results
-}
-
 // rowValue matches a value of a row, whose texts are quoted.
 var rowValue = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[^,]+`)
-
-// sameButZeros reports whether a and b are the same rows, in any order unless ordered, but for the signs of the zeros of the columns
-// at the positions, or of every column if they are nil.
-func sameButZeros(columns []int, ordered bool, a, b []string) bool {
-	unsigned := func(rows []string) []string {
-		var all []string
-		for _, row := range rows {
-			values := rowValue.FindAllString(row, -1)
-			for i, v := range values {
-				if v == "real -0" && (columns == nil || slices.Contains(columns, i)) {
-					values[i] = "real 0"
-				}
-			}
-			all = append(all, strings.Join(values, ","))
-		}
-		if !ordered {
-			slices.Sort(all)
-		}
-		return all
-	}
-	return slices.Equal(unsigned(a), unsigned(b))
-}
 
 // settleText is [judgeText], and then leaves the database of o and its count of changes as the answer got of the
 // instance i says: a write that the engine made is made there.
@@ -972,7 +919,6 @@ func TestPair_excuses(t *testing.T) {
 		{kind: excusedPlannerOrder, setup: []string{"create table w (k int primary key, a int, b int, x int not null, y int not null, nx int, ny int) strict, without rowid", "create index ia on w (a)", "insert into w values (1, 20, 5, 1, 1, null, 1)", "insert into w values (2, 10, 5, 1, 1, 1, null)"}, src: "update w set x = nx, y = ny"},
 		{kind: excusedGroupTooBig, setup: []string{"create table g (k int primary key, a text, b text, n int) strict, without rowid", "insert into g values (1, '" + long(350) + "', 'y', 3)"}, src: "select a || a, count(*) from g group by a || a order by 1"},
 		{kind: excusedUniqueOrder, setup: []string{"create table q (k int primary key, n int unique, v int) strict, without rowid", "create index qv on q (v desc)", "insert into q values (1, 1, 1), (2, 2, 2)"}, src: "update q set n = n - 1"},
-		{kind: otherZeroKind, setup: []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x desc)", "insert into z values (1, -1.0), (2, 1.0)"}, src: "select x * 0.0, count(*) over () from z group by x * 0.0 order by x * 0.0"},
 		{kind: groupByAccessKind, setup: []string{"create table m (k int primary key, g int, v int) strict, without rowid", "create index mg on m (g desc, k desc)", "insert into m values (1, 1, 5), (2, 1, -9223372036854775808), (3, 2, 6)"}, src: "select g, count(*) over () from (select k, g, abs(v) as a from m) as x group by g, coalesce(g, a) order by coalesce(g, a), g"},
 		{kind: excusedDrop, setup: append(base[:len(base):len(base)], "create index t_u on t (u)"), src: "alter table t drop column u"},
 		{kind: excusedReturningTooBig, setup: []string{"create table l (k int primary key, s text) strict, without rowid", "insert into l values (1, '" + long(600) + "')"}, src: "delete from l where k = 1 returning s, s"},

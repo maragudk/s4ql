@@ -1,14 +1,15 @@
 # What valuesexprs of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5427	1809	compared with SQLite
+5410	1803	compared with SQLite
 158	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 2	=	excused: arithmetic refused by the rule of exact types
-11	=	excused: evaluation error that SQLite's result of its operator justifies
+12	=	excused: evaluation error that SQLite's result of its operator justifies
 2	=	excused: insert that computes a default, checked against s4ql's rule
+16	=	excused: the wrong number of arguments, checked against s4ql's rule
 1	-	insert  values for 
 2	-	insert NOT NULL constraint failed
-358	119	insert with a parameter UNIQUE constraint failed
-92	30	insert with a parameter not supported
-292	97	insert with a parameter ok
+326	108	insert with a parameter UNIQUE constraint failed
+103	34	insert with a parameter not supported
+263	87	insert with a parameter ok
 77	25	reached: = on another column ok
 81	27	reached: > on another column ok
 1	-	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
@@ -25,39 +26,45 @@
 65	21	reached: ORDER BY of a column that takes NULL ok
 5	1	reached: ORDER BY of a column that the WHERE pins ok
 28	9	reached: ORDER BY of mixed directions ok
-9	3	reached: ORDER BY over rows with NULL in its columns
+10	3	reached: ORDER BY over rows with NULL in its columns
 744	248	reached: ORDER BY run by every path
 232	77	reached: ORDER BY without WHERE ok
 343	114	reached: WHERE run by a sample of its paths
 512	170	reached: WHERE run by every path
 343	114	reached: WHERE run by every path on a table with an index
-1	-	reached: WHERE that gives every row of a table with rows
-61	20	reached: WHERE that gives no row of a table with rows
-96	32	reached: WHERE that gives some rows of a table
+4	1	reached: WHERE that gives every row of a table with rows
+67	22	reached: WHERE that gives no row of a table with rows
+84	28	reached: WHERE that gives some rows of a table
 158	52	reached: WHERE that reads a scan of every row ok
-1	-	reached: aggregates: max(x) all NULL
-70	23	reached: aggregates: max(x) integer
+66	22	reached: aggregates: max(x) integer
+5	1	reached: aggregates: max(x) no rows
 18	6	reached: aggregates: max(x) with NULL left out
-51	17	reached: aggregates: min(x) text
-28	9	reached: aggregates: min(x) with NULL left out
-4	1	reached: aggregates: min/max tie at winner
+1	-	reached: aggregates: min(x) all NULL
+2	-	reached: aggregates: min(x) no rows
+48	16	reached: aggregates: min(x) text
+27	9	reached: aggregates: min(x) with NULL left out
+7	2	reached: aggregates: min/max tie at winner
 18	6	reached: aggregates: min/max winner first
-36	12	reached: aggregates: min/max winner in the middle
-45	15	reached: aggregates: min/max winner last
+32	10	reached: aggregates: min/max winner in the middle
+37	12	reached: aggregates: min/max winner last
 2	-	reached: argument []uint8
 1	-	reached: argument float64
 13	4	reached: argument int64
 2	-	reached: argument string
-101	33	reached: arithmetic with a column in SET of a update, ok
+52	17	reached: arithmetic with a column in SET of a update, ok
+16	5	reached: arithmetic with a column in SET of a update, wrong number of arguments
 2	-	reached: arithmetic without a column in SET of a update, an evaluation error: s4ql: division by zero
 9	3	reached: arithmetic without a column in SET of a update, an evaluation error: s4ql: integer overflow
+1	-	reached: arithmetic without a column in SET of a update, an evaluation error: s4ql: real result that is not finite
 2	-	reached: arithmetic without a column in SET of a update, not supported
-72	24	reached: arithmetic without a column in SET of a update, ok
+101	33	reached: arithmetic without a column in SET of a update, ok
 2	-	reached: arithmetic: s4ql: division by zero in SET
 2	-	reached: arithmetic: s4ql: division by zero in SET of an expression without a column
 9	3	reached: arithmetic: s4ql: integer overflow in SET
 9	3	reached: arithmetic: s4ql: integer overflow in SET of an expression without a column
-99	33	reached: arithmetic: update that sets a column from itself that changed rows
+1	-	reached: arithmetic: s4ql: real result that is not finite in SET
+1	-	reached: arithmetic: s4ql: real result that is not finite in SET of an expression without a column
+48	16	reached: arithmetic: update that sets a column from itself that changed rows
 543	181	reached: changed both ways
 95	31	reached: chosen a get of a table of several indexes
 169	56	reached: chosen every row
@@ -69,7 +76,8 @@
 71	23	reached: count(*): by full table scan
 51	17	reached: count(*): ok with multiple count(*) columns
 71	23	reached: count(*): ok without alias
-51	17	reached: count(*): ok, all rows without WHERE
+2	-	reached: count(*): ok, 0 rows on an empty table
+49	16	reached: count(*): ok, all rows without WHERE
 240	80	reached: create index if not exists did its work
 87	29	reached: create index if not exists did nothing: an index of the name exists
 164	54	reached: create index of 1 columns ok
@@ -85,57 +93,60 @@
 240	80	reached: create table of mixed types ok
 240	80	reached: create table of which some columns outside the key take NULL ok
 260	86	reached: create table with a default expression of a concatenation
-711	237	reached: create table with a default expression of arithmetic
+777	259	reached: create table with a default expression of arithmetic
 1050	350	reached: create table with a default expression on a column that does not take NULL
-1327	442	reached: create table with a default expression on a column that takes NULL
+1361	453	reached: create table with a default expression on a column that takes NULL
 234	78	reached: create table with a default expression on the key
 234	78	reached: create table with a default expression that calls hex
 506	168	reached: create table with a default expression that calls randomblob
 34	11	reached: create table with a default of integer ok
-43	14	reached: create table with a default of real ok
+56	18	reached: create table with a default of real ok
 240	80	reached: create table with the key at 0 ok
 240	80	reached: create table with two columns of a type ok
-37	12	reached: delete WHERE that reads a get of one key ok, rows changed
-70	23	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+40	13	reached: delete WHERE that reads a get of one key ok, rows changed
+67	22	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
 40	13	reached: delete WHERE that reads a scan of every row ok, rows changed
-11	3	reached: delete that changes every row of a table with rows
-135	45	reached: delete that changes no row of a table with rows
-136	45	reached: delete that changes some rows of a table
+12	4	reached: delete that changes every row of a table with rows
+130	43	reached: delete that changes no row of a table with rows
+135	45	reached: delete that changes some rows of a table
 207	69	reached: delete with WHERE ok, no row found
 147	49	reached: delete with WHERE ok, rows changed
-187	62	reached: exact write errors: an update or a delete judged by the rules of order
-11	3	reached: exact write errors: the first failure by the rules of order, due and given
+171	57	reached: exact write errors: an update or a delete judged by the rules of order
+13	4	reached: exact write errors: the first failure by the rules of order, due and given
 3	1	reached: insert into INT UNIQUE constraint failed
-8	2	reached: insert into INT ok
+7	2	reached: insert into INT ok
 1	-	reached: insert into TEXT ok
-76	25	reached: insert that computes a default expression that calls randomblob: ok
+67	22	reached: insert that computes a default expression that calls randomblob: ok
 1	-	reached: insert that computes a default expression: evaluation error: integer overflow
-7	2	reached: insert that computes a default expression: fails with UNIQUE constraint failed
+6	2	reached: insert that computes a default expression: fails with UNIQUE constraint failed
 9	3	reached: insert that computes a default expression: ok
 4	1	reached: insert that computes the default expression of the key: ok
 1	-	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
 3	1	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
 7	2	reached: insert that leaves out a column that takes NULL ok
 4	1	reached: insert that leaves out a column with a default of blob ok
-13	4	reached: insert that leaves out a column with a default of integer ok
-6	2	reached: insert that leaves out a column with a default of real ok
-11	3	reached: insert that leaves out a column with a default of text ok
-8	2	reached: insert that leaves out a column with a default that an index holds ok
-15	5	reached: insert through Query that computes a default expression: ok
+11	3	reached: insert that leaves out a column with a default of integer ok
+4	1	reached: insert that leaves out a column with a default of real ok
+9	3	reached: insert that leaves out a column with a default of text ok
+7	2	reached: insert that leaves out a column with a default that an index holds ok
+16	5	reached: insert through Query that computes a default expression: ok
 1	-	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
-2	-	reached: insert with RETURNING * ok
+3	1	reached: insert with RETURNING * ok
+1	-	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
 4	1	reached: insert with RETURNING of names ok
-3	1	reached: insert with RETURNING that gives a column of BLOB
-6	2	reached: insert with RETURNING that gives a column of INT
-2	-	reached: insert with RETURNING that gives a column of REAL
-3	1	reached: insert with RETURNING that gives a column of TEXT
-6	2	reached: insert with RETURNING that gives a column that its list leaves out, with a default
+2	-	reached: insert with RETURNING that gives NULL
+4	1	reached: insert with RETURNING that gives a column of BLOB
+7	2	reached: insert with RETURNING that gives a column of INT
+3	1	reached: insert with RETURNING that gives a column of REAL
+4	1	reached: insert with RETURNING that gives a column of TEXT
+9	3	reached: insert with RETURNING that gives a column that its list leaves out, with a default
+2	-	reached: insert with RETURNING that gives a column that its list leaves out, without a default
 6	2	reached: insert with RETURNING that gives one row
 2	-	reached: insert with RETURNING through Query NOT NULL constraint failed
-2	-	reached: insert with RETURNING through Query UNIQUE constraint failed
-6	2	reached: insert with RETURNING through Query ok
+1	-	reached: insert with RETURNING through Query UNIQUE constraint failed
+7	2	reached: insert with RETURNING through Query ok
 2	-	reached: insert with a column without a value: NOT NULL constraint failed
-9	3	reached: insert with a list in the order of the table ok
+8	2	reached: insert with a list in the order of the table ok
 142	47	reached: listed: rows
 1	-	reached: literal empty text
 5	1	reached: literal integer
@@ -159,29 +170,32 @@
 158	52	reached: read both ways
 150	50	reached: replay of indexes into an empty cache
 138	46	reached: restart with indexes in the cache
+1	-	reached: rows: RETURNING in the order of the text
+1	-	reached: rows: a default with randomblob for each row
 1	-	reached: rows: do update: fails on the first row
 1	-	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+1	-	reached: rows: insert with RETURNING with parameters
 1	-	reached: rows: insert with RETURNING: fails on a later row
-1	-	reached: rows: insert with RETURNING: fails on the first row
+1	-	reached: rows: insert with RETURNING: ok
 2	-	reached: rows: insert: fails on a later row
 3	1	reached: rows: insert: fails on a later row: UNIQUE constraint failed
-1	-	reached: rows: insert: fails on the first row: UNIQUE constraint failed
 138	46	reached: select * of 3 columns ok
-47	15	reached: select * with NULL ok
+46	15	reached: select * with NULL ok
 48	16	reached: select of names in another order ok
 206	68	reached: select of names ok
-57	19	reached: select of names with NULL ok
+50	16	reached: select of names with NULL ok
 532	177	reached: select read by the access that the model chooses
-3	1	reached: text without a column in SET of a update, ok
-11	3	reached: upsert do nothing on a conflict ok
-124	41	reached: upsert do nothing without a conflict ok
+5	1	reached: text without a column in SET of a update, ok
+8	2	reached: upsert do nothing on a conflict ok
+107	35	reached: upsert do nothing without a conflict ok
 3	1	reached: upsert do update on a conflict ok
 1	-	reached: upsert do update on a conflict whose WHERE is false
 1	-	reached: upsert do update with WHERE on a conflict ok
 1	-	reached: upsert do update with WHERE without a conflict ok
 3	1	reached: upsert do update without a conflict ok
 9	3	reached: upsert whose row SQLite refuses NOT NULL constraint failed
-135	45	reached: upsert with DO NOTHING that computes a default expression: ok
+1	-	reached: upsert whose row SQLite refuses refused for the proposed row
+115	38	reached: upsert with DO NOTHING that computes a default expression: ok
 8	2	reached: upsert with DO UPDATE that computes a default expression: ok
 3	1	reached: upsert with RETURNING on a conflict ok
 7	2	reached: upsert with RETURNING that gives a row
@@ -189,100 +203,100 @@
 6	2	reached: upsert with RETURNING without a conflict ok
 1	-	reached: upsert with arithmetic in DO UPDATE ok
 4	1	reached: upsert with excluded.c in DO UPDATE ok
-67	22	reached: values: NULL of an expression for a column with a default
-35	11	reached: values: NULL of an expression for a column without a default
-95	31	reached: values: a later row fails: NOT NULL constraint failed
-106	35	reached: values: a later row fails: UNIQUE constraint failed
+56	18	reached: values: NULL of an expression for a column with a default
+32	10	reached: values: NULL of an expression for a column without a default
+100	33	reached: values: a later row fails: NOT NULL constraint failed
+98	32	reached: values: a later row fails: UNIQUE constraint failed
 76	25	reached: values: a later row fails: evaluation error
-20	6	reached: values: a later row fails: string or blob too big
-44	14	reached: values: a row that meets an earlier row of its statement
-41	13	reached: values: a row without an expression beside one with one
-1446	482	reached: values: computed key
-1102	367	reached: values: computed: *
-1096	365	reached: values: computed: +
-1046	348	reached: values: computed: -
-136	45	reached: values: computed: /
-5425	1808	reached: values: computed: a parameter in an expression
-167	55	reached: values: computed: hex
-329	109	reached: values: computed: lower
-466	155	reached: values: computed: randomblob
-37	12	reached: values: computed: strftime
-491	163	reached: values: computed: the current time
-1282	427	reached: values: computed: ||
-12	4	reached: values: do nothing of one row: NOT NULL constraint failed
-14	4	reached: values: do nothing of one row: evaluation error
-556	185	reached: values: do nothing of one row: ok
-3	1	reached: values: do nothing of one row: refused
-29	9	reached: values: do nothing of several rows: NOT NULL constraint failed
-26	8	reached: values: do nothing of several rows: evaluation error
-4	1	reached: values: do nothing of several rows: evaluation error of a default
+25	8	reached: values: a later row fails: string or blob too big
+40	13	reached: values: a row that meets an earlier row of its statement
+34	11	reached: values: a row without an expression beside one with one
+1330	443	reached: values: computed key
+1024	341	reached: values: computed: *
+1003	334	reached: values: computed: +
+932	310	reached: values: computed: -
+115	38	reached: values: computed: /
+4930	1643	reached: values: computed: a parameter in an expression
+157	52	reached: values: computed: hex
+310	103	reached: values: computed: lower
+415	138	reached: values: computed: randomblob
+33	11	reached: values: computed: strftime
+450	150	reached: values: computed: the current time
+1159	386	reached: values: computed: ||
+82	27	reached: values: do nothing of one row: NOT NULL constraint failed
+10	3	reached: values: do nothing of one row: evaluation error
+490	163	reached: values: do nothing of one row: ok
+4	1	reached: values: do nothing of one row: refused
+42	14	reached: values: do nothing of several rows: NOT NULL constraint failed
+27	9	reached: values: do nothing of several rows: evaluation error
+3	1	reached: values: do nothing of several rows: evaluation error of a default
 81	27	reached: values: do nothing of several rows: ok
-23	7	reached: values: do nothing of several rows: refused
-6	2	reached: values: do nothing of several rows: string or blob too big
-5	1	reached: values: do nothing with RETURNING of one row: NOT NULL constraint failed
+17	5	reached: values: do nothing of several rows: refused
+11	3	reached: values: do nothing of several rows: string or blob too big
+8	2	reached: values: do nothing with RETURNING of one row: NOT NULL constraint failed
 4	1	reached: values: do nothing with RETURNING of one row: evaluation error
-59	19	reached: values: do nothing with RETURNING of one row: ok
-6	2	reached: values: do nothing with RETURNING of one row: refused
-5	1	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
-19	6	reached: values: do nothing with RETURNING of several rows: evaluation error
-7	2	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
-45	15	reached: values: do nothing with RETURNING of several rows: ok
+58	19	reached: values: do nothing with RETURNING of one row: ok
+7	2	reached: values: do nothing with RETURNING of one row: refused
+13	4	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+21	7	reached: values: do nothing with RETURNING of several rows: evaluation error
+6	2	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
+40	13	reached: values: do nothing with RETURNING of several rows: ok
 13	4	reached: values: do nothing with RETURNING of several rows: refused
-6	2	reached: values: do nothing with RETURNING of several rows: string or blob too big
-21	7	reached: values: do update of one row: NOT NULL constraint failed
-22	7	reached: values: do update of one row: evaluation error
-8	2	reached: values: do update of one row: evaluation error of a default
-175	58	reached: values: do update of one row: ok
-16	5	reached: values: do update of one row: refused
-5	1	reached: values: do update of one row: string or blob too big
-56	18	reached: values: do update of several rows: NOT NULL constraint failed
-39	13	reached: values: do update of several rows: evaluation error
-14	4	reached: values: do update of several rows: evaluation error of a default
-167	55	reached: values: do update of several rows: ok
+5	1	reached: values: do nothing with RETURNING of several rows: string or blob too big
+34	11	reached: values: do update of one row: NOT NULL constraint failed
+19	6	reached: values: do update of one row: evaluation error
+10	3	reached: values: do update of one row: evaluation error of a default
+169	56	reached: values: do update of one row: ok
+14	4	reached: values: do update of one row: refused
+4	1	reached: values: do update of one row: string or blob too big
+79	26	reached: values: do update of several rows: NOT NULL constraint failed
+36	12	reached: values: do update of several rows: evaluation error
+13	4	reached: values: do update of several rows: evaluation error of a default
+139	46	reached: values: do update of several rows: ok
 42	14	reached: values: do update of several rows: refused
-12	4	reached: values: do update of several rows: string or blob too big
-12	4	reached: values: do update with RETURNING of one row: NOT NULL constraint failed
-7	2	reached: values: do update with RETURNING of one row: evaluation error
-9	3	reached: values: do update with RETURNING of one row: evaluation error of a default
-112	37	reached: values: do update with RETURNING of one row: ok
-8	2	reached: values: do update with RETURNING of one row: refused
-44	14	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
-33	11	reached: values: do update with RETURNING of several rows: evaluation error
+15	5	reached: values: do update of several rows: string or blob too big
+21	7	reached: values: do update with RETURNING of one row: NOT NULL constraint failed
+9	3	reached: values: do update with RETURNING of one row: evaluation error
+8	2	reached: values: do update with RETURNING of one row: evaluation error of a default
+93	31	reached: values: do update with RETURNING of one row: ok
+9	3	reached: values: do update with RETURNING of one row: refused
+49	16	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
+27	9	reached: values: do update with RETURNING of several rows: evaluation error
 8	2	reached: values: do update with RETURNING of several rows: evaluation error of a default
-114	38	reached: values: do update with RETURNING of several rows: ok
+108	36	reached: values: do update with RETURNING of several rows: ok
 20	6	reached: values: do update with RETURNING of several rows: refused
-8	2	reached: values: do update with RETURNING of several rows: string or blob too big
+5	1	reached: values: do update with RETURNING of several rows: string or blob too big
 37	12	reached: values: evaluation error: division by zero
-139	46	reached: values: evaluation error: integer overflow
-28	9	reached: values: evaluation error: length of randomblob that is NULL or below 1
-49	16	reached: values: evaluation error: real result that is not finite
-362	120	reached: values: excluded.c of a computed value
-19	6	reached: values: insert of one row: NOT NULL constraint failed
-61	20	reached: values: insert of one row: UNIQUE constraint failed
+131	43	reached: values: evaluation error: integer overflow
+27	9	reached: values: evaluation error: length of randomblob that is NULL or below 1
+39	13	reached: values: evaluation error: real result that is not finite
+293	97	reached: values: excluded.c of a computed value
+41	13	reached: values: insert of one row: NOT NULL constraint failed
+56	18	reached: values: insert of one row: UNIQUE constraint failed
 17	5	reached: values: insert of one row: evaluation error
-15	5	reached: values: insert of one row: evaluation error of a default
-121	40	reached: values: insert of one row: ok
+16	5	reached: values: insert of one row: evaluation error of a default
+101	33	reached: values: insert of one row: ok
 12	4	reached: values: insert of one row: refused
-3	1	reached: values: insert of one row: string or blob too big
-33	11	reached: values: insert of several rows: NOT NULL constraint failed
-151	50	reached: values: insert of several rows: UNIQUE constraint failed
-31	10	reached: values: insert of several rows: evaluation error
+4	1	reached: values: insert of one row: string or blob too big
+53	17	reached: values: insert of several rows: NOT NULL constraint failed
+136	45	reached: values: insert of several rows: UNIQUE constraint failed
+28	9	reached: values: insert of several rows: evaluation error
 11	3	reached: values: insert of several rows: evaluation error of a default
-48	16	reached: values: insert of several rows: ok
-41	13	reached: values: insert of several rows: refused
-8	2	reached: values: insert of several rows: string or blob too big
-12	4	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
-43	14	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
-13	4	reached: values: insert with RETURNING of one row: evaluation error
-7	2	reached: values: insert with RETURNING of one row: evaluation error of a default
-67	22	reached: values: insert with RETURNING of one row: ok
-10	3	reached: values: insert with RETURNING of one row: refused
-36	12	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
-101	33	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
-28	9	reached: values: insert with RETURNING of several rows: evaluation error
-4	1	reached: values: insert with RETURNING of several rows: evaluation error of a default
-50	16	reached: values: insert with RETURNING of several rows: ok
-29	9	reached: values: insert with RETURNING of several rows: refused
+47	15	reached: values: insert of several rows: ok
+44	14	reached: values: insert of several rows: refused
+6	2	reached: values: insert of several rows: string or blob too big
+24	8	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
+38	12	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+10	3	reached: values: insert with RETURNING of one row: evaluation error
+5	1	reached: values: insert with RETURNING of one row: evaluation error of a default
+61	20	reached: values: insert with RETURNING of one row: ok
+14	4	reached: values: insert with RETURNING of one row: refused
+39	13	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
+94	31	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+26	8	reached: values: insert with RETURNING of several rows: evaluation error
+7	2	reached: values: insert with RETURNING of several rows: evaluation error of a default
+48	16	reached: values: insert with RETURNING of several rows: ok
+33	11	reached: values: insert with RETURNING of several rows: refused
 7	2	reached: values: insert with RETURNING of several rows: string or blob too big
 26	8	reached: values: names:  values for 
 39	13	reached: values: names: 1/1: all VALUES must have the same number of terms
@@ -298,7 +312,10 @@
 20	6	reached: values: refused: run the subquery of a value on its own
 13	4	reached: values: refused: write 1 for true
 17	5	reached: values: refused: write a hex literal as a decimal
-108	36	reached: values: the first row fails: NOT NULL constraint failed
-146	48	reached: values: the first row fails: UNIQUE constraint failed
-64	21	reached: values: the first row fails: evaluation error
-19	6	reached: values: the first row fails: string or blob too big
+175	58	reached: values: the first row fails: NOT NULL constraint failed
+132	44	reached: values: the first row fails: UNIQUE constraint failed
+59	19	reached: values: the first row fails: evaluation error
+15	5	reached: values: the first row fails: string or blob too big
+63	21	reached: zeros: -0.0 written by an insert
+1	-	reached: zeros: -0.0 written by an update
+169	56	reached: zeros: -0.0 written by an upsert

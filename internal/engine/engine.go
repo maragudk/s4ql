@@ -1284,6 +1284,9 @@ func (r *Rows) taken(row []*s4qlpb.Value, err error) ([]*s4qlpb.Value, error) {
 	if err := r.aborted(); err != nil {
 		return nil, err
 	}
+	if err := checkOpenZero(row); err != nil {
+		return nil, ofNames(err, r.report.names)
+	}
 	r.report.rows++
 	if r.unsigned {
 		row = unsigned(row)

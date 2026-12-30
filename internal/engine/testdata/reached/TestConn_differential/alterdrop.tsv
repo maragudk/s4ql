@@ -4,7 +4,7 @@
 162	54	addcolumn duplicate column name
 174	58	addcolumn no such table
 339	113	addcolumn ok
-7605	2535	compared with SQLite
+7606	2535	compared with SQLite
 31	10	delete attempt to write a readonly database
 24	8	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
 5	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
@@ -22,7 +22,7 @@
 11	3	reached: LIMIT that cuts
 1	-	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
 62	20	reached: ORDER BY that gives rows in a write transaction after a change of rows
-686	228	reached: WHERE run by every path on a table with an index
+687	229	reached: WHERE run by every path on a table with an index
 9	3	reached: aggregates: count(x) all NULL
 2	-	reached: aggregates: count(x) blob
 49	16	reached: aggregates: count(x) integer
@@ -81,7 +81,7 @@
 5	1	reached: arithmetic: update that sets a column from itself that changed rows
 895	298	reached: changed both ways
 307	102	reached: changed both ways in a read-only transaction
-130	43	reached: chosen every row, sorted
+131	43	reached: chosen every row, sorted
 46	15	reached: commit of a transaction whose statement with RETURNING gave rows
 65	21	reached: commit of a transaction whose update or delete changed rows
 110	36	reached: commit of a transaction with a create index or a drop index
@@ -117,17 +117,17 @@
 24	8	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 19	6	reached: insert with RETURNING through Query ok in a write transaction
 83	27	reached: order: open: SELECT of more than one row without ORDER BY
-14	4	reached: order: open: SELECT with an ORDER BY that can tie
+13	4	reached: order: open: SELECT with an ORDER BY that can tie
 30	10	reached: order: random: ok
 1170	390	reached: path that delivers the order
-3806	1268	reached: path that sorts
-297	99	reached: read both ways
-99	33	reached: read both ways in a read-only transaction
+3810	1270	reached: path that sorts
+298	99	reached: read both ways
+100	33	reached: read both ways in a read-only transaction
 24	8	reached: roll back of a transaction whose statement with RETURNING gave rows
 23	7	reached: roll back of a transaction whose update or delete changed rows
 55	18	reached: roll back of a transaction with a create index or a drop index
 1	-	reached: roll back of a transaction with an evaluation error
-711	237	reached: select read by the access that the model chooses
+712	237	reached: select read by the access that the model chooses
 79	26	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 133	44	reached: several statements: a text in a read-only transaction
 176	58	reached: several statements: a text in a write transaction

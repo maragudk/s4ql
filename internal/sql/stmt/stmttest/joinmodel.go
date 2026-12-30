@@ -35,9 +35,6 @@ type JoinTable struct {
 	Others func(name stmt.Name) JoinTable
 	// Reals makes the models hold its columns of type REAL, and the sums of them, as those of [Forward] do.
 	Reals bool
-	// Signed are the positions of the columns of type REAL whose type Columns gives as another one, for a model that holds
-	// none: values of theirs that are equal can still show as two.
-	Signed []int
 	// Pinned, if it is not nil, are the columns that a condition pins, in place of those that the conditions of the select
 	// do. Rows that tie are then not taken for what they show.
 	Pinned func(position int) bool
@@ -55,9 +52,6 @@ type JoinBody struct {
 	// body with no such column that is not hidden has one row at the most.
 	Key    []int
 	Hidden bool
-	// Zeros is whether one of these can be a REAL that is a value of the body, and not a column of a table, so that no pin
-	// counts for them.
-	Zeros bool
 	// Alike is whether two of its rows can have the same key, where it hides none of it.
 	Alike bool
 	// One is whether it has one row at the most, whatever its Key.

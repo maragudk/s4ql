@@ -62,7 +62,7 @@ func valueOf(v *s4qlpb.Value, typ Type) (Value, error) {
 	case s4qlpb.Value_Integer_case:
 		w = integerValue(v.GetInteger())
 	case s4qlpb.Value_Real_case:
-		w = realValue(v.GetReal())
+		w = realOf(v)
 	case s4qlpb.Value_Text_case:
 		w = textValue(v.GetText())
 	case s4qlpb.Value_Blob_case:
@@ -80,8 +80,11 @@ func valueOf(v *s4qlpb.Value, typ Type) (Value, error) {
 }
 
 // float of v, an integer or a real: the real itself, or the real nearest to the integer, the even one
-// of two that are as near, as C converts an integer to a double and so SQLite.
+// of two that are as near, as C converts an integer to a double and so SQLite. That of an open zero is 0.0.
 func (v Value) float() float64 {
+	if v.openZero() {
+		return 0
+	}
 	if v.kind == kindInteger {
 		return float64(int64(v.bits))
 	}
@@ -116,12 +119,12 @@ func (v Value) Integer() (int64, bool) {
 	return int64(v.bits), true
 }
 
-// Real of v, and whether v is a real. A real that arithmetic gives is finite.
+// Real of v, and whether v is a real. A real that arithmetic gives is finite, and that of an [OpenZero] is 0.0.
 func (v Value) Real() (float64, bool) {
 	if v.kind != kindReal {
 		return 0, false
 	}
-	return math.Float64frombits(v.bits), true
+	return v.float(), true
 }
 
 // Text of v, and whether v is text.
@@ -147,6 +150,10 @@ func (v Value) Proto() *s4qlpb.Value {
 	case kindInteger:
 		p.SetInteger(int64(v.bits))
 	case kindReal:
+		if v.openZero() {
+			v.setOpen(p)
+			break
+		}
 		p.SetReal(math.Float64frombits(v.bits))
 	case kindText:
 		p.SetText(v.text)
@@ -166,6 +173,9 @@ func (v Value) String() string {
 	case kindInteger:
 		return fmt.Sprint(int64(v.bits))
 	case kindReal:
+		if v.openZero() {
+			return "0 or -0"
+		}
 		return fmt.Sprint(math.Float64frombits(v.bits))
 	case kindText:
 		return "'" + strings.ReplaceAll(v.text, "'", "''") + "'"

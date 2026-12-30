@@ -308,9 +308,14 @@ type oracle struct {
 	// planned has a sum of integers overflow in SQLite's order of the rows alone, and not in any as [stmttest.AnyOrder]
 	// writes it.
 	planned bool
+	// plain has SQLite store a -0.0 in a REAL column, as it does itself.
+	plain bool
 	// tied are the offsets of the sums of the text tiedIn whose ORDER BY in the call can tie: see [oracle.sumsOf].
 	tied   map[int]bool
 	tiedIn string
+	// zeroed is the statement whose zeros [pair.step] or [run.sums] has judged, or "", and engine the last answer of the engine to it.
+	zeroed string
+	engine *answer
 }
 
 // ranStatement is a statement that an [oracle] ran, with its arguments and the time of its clock.
@@ -453,9 +458,13 @@ func sqliteAnswer(t testing.TB, err error) answer {
 
 // run the statement of src for s4ql's order, as [stmttest.Unserved] writes it, so that a comparison
 // that calls randomblob serves SQLite's access no more than s4ql's, and computes its value for each
-// row that reaches it: as [oracle.runAsWritten] runs it, with the offset of an error in src.
+// row that reaches it: as [oracle.runAsWritten] runs it, with the offset of an error in src. A statement in which the order
+// of the rows decides the sign of a zero has s4ql's error, and does not run.
 func (o *oracle) run(t testing.TB, src string, args ...any) answer {
 	t.Helper()
+	if o.opensZero(t, src, args) {
+		return answer{err: openZero}
+	}
 	text, at := stmttest.Unserved(src)
 	a := o.runAsWritten(t, text, args...)
 	if a.offset > 0 {
@@ -490,7 +499,8 @@ func (o *oracle) runAsWritten(t testing.TB, src string, args ...any) answer {
 func (o *oracle) restore(t testing.TB) {
 	t.Helper()
 	changes, _ := o.changes(t)
-	now, limit := o.now, cmp.Or(o.limit, math.MaxInt32)
+	now, limit := o.now, o.limit
+	o.limit = 0
 	is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
 	for _, r := range o.ran {
 		o.vfs.Set(r.at)
@@ -499,15 +509,26 @@ func (o *oracle) restore(t testing.TB) {
 		}
 	}
 	o.vfs.Set(now)
-	is.NotError(t, o.c.SetLengthLimit(limit))
+	o.limit = limit
+	is.NotError(t, o.c.SetLengthLimit(cmp.Or(limit, math.MaxInt32)))
 	is.True(t, !o.c.Autocommit(), "the transaction is open again")
 	o.setChanges(t, changes)
 }
 
 // step is [oracle.runAsWritten] without the restoring of a transaction. A sum of integers whose order nothing settles
 // overflows where it does in some order of its rows, unless planned is set.
+//
+// SQLite refuses a -0.0 in a REAL column of a table that it creates here, as s4ql does: see
+// [stmttest.NegativeZeroChecks]. The error is s4ql's own, so it leaves the count of changes as it was.
 func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 	t.Helper()
+	written := src
+	before, _ := o.changes(t)
+	if text := stmttest.NegativeZeroChecks(src); !o.plain && text != src && o.prepare(t, src) == nil {
+		src = text
+		is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
+		defer func() { is.NotError(t, o.c.SetLengthLimit(cmp.Or(o.limit, math.MaxInt32))) }()
+	}
 	s, _, err := o.c.PrepareFirst(src)
 	if err != nil {
 		return sqliteAnswer(t, err)
@@ -554,6 +575,14 @@ func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 	a.columns, a.open = strings.Join(columns, ", "), leavesOpen(src)
 	for {
 		ok, err := s.Step()
+		if se, failed := errors.AsType[*sqlite.Error](err); failed {
+			if column, ok := stmttest.NegativeZeroColumn(se.Message); ok {
+				_ = s.Finalize()
+				o.setChanges(t, before)
+				table, _ := o.columns(t, stmttest.WrittenTable(written))
+				return answer{err: fmt.Sprintf("%v for the REAL column %v.%v", engine.ErrNegativeZero, table, column)}
+			}
+		}
 		if err != nil {
 			return sqliteAnswer(t, err)
 		}
@@ -568,7 +597,7 @@ func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 			case sqlite.TypeFloat:
 				values[i] = realText(s.ColumnDouble(i))
 			case sqlite.TypeText:
-				values[i] = strconv.Quote(s.ColumnText(i))
+				values[i] = strconv.Quote(stmttest.WithoutNegativeZeroChecks(s.ColumnText(i)))
 			case sqlite.TypeBlob:
 				values[i] = blobText(s.ColumnBlob(i))
 			case sqlite.TypeNull:
@@ -780,6 +809,12 @@ func errText(t testing.TB, src string, err error) string {
 		return "no statement"
 	case errors.Is(err, engine.ErrArguments):
 		return wrongArguments
+	case errors.Is(err, engine.ErrNegativeZero):
+		// The oracle gives this one with its message.
+		return err.Error()
+	case errors.Is(err, engine.ErrOpenZero):
+		// The oracle does not say where the zero shows, which the message does.
+		return openZero
 	case errors.Is(err, expr.ErrEvaluation):
 		return evaluationError
 	}
@@ -980,6 +1015,8 @@ type instance struct {
 	// overlay, if not nil, gives the answer that the instance reports for the statement src instead of
 	// got, so that a test shows what the oracle says of a wrong answer. See [instance.overlaid].
 	overlay func(src string, got answer) answer
+	// last is the last answer that the instance reported.
+	last answer
 }
 
 // seeded gives the instance the seed of the flag -directions, or one that it draws, and logs it if
@@ -1183,14 +1220,15 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 // overlaid gives the answer that the instance reports for src, where the engine gives got: got itself,
 // unless a test has set an overlay, whose count of changes is then that of the instance.
 func (i *instance) overlaid(src string, got answer) answer {
+	i.last = got
 	if i.overlay == nil {
 		return got
 	}
-	a := i.overlay(src, got)
-	if a.result.SetsChanges {
-		i.changes = a.result.Changes
+	i.last = i.overlay(src, got)
+	if i.last.result.SetsChanges {
+		i.changes = i.last.result.Changes
 	}
-	return a
+	return i.last
 }
 
 // queryEngine is [instance.queryValues] without the overlay. One select in eight, by its text, runs three times, since the
@@ -2127,6 +2165,12 @@ func (p *pair) stepInsertError(c stmttest.Call) string {
 // [clock] says. It counts what the call reached of the time.
 func (p *pair) stepAt(c stmttest.Call) string {
 	p.t.Helper()
+	p.last = answer{}
+	defer func() {
+		if zero := zeroFailure(c.Src, p.last); p.y != nil && zero != "" {
+			p.count("zeros: " + zero)
+		}
+	}()
 	if p.params {
 		return p.checkParams(c)
 	}
@@ -2374,6 +2418,15 @@ func (p *pair) refusalKindOf(c stmttest.Call) string {
 // statement that can change the schema, sqlite_master must hold what it does in SQLite, as [pair.sameSchema] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	p.last = answer{}
+	if c.Statements == 0 && !p.walking {
+		failure, done := p.judgeZeros(c)
+		if done {
+			return failure
+		}
+		p.o.zeroed, p.o.engine = c.Src, &p.i.last
+		defer func() { p.o.zeroed, p.o.engine = "", nil }()
+	}
 	open, ok := p.o.opened(p.t, c.Src, c.Args)
 	if ok && c.Statements == 0 && !p.walking {
 		// The select is judged before it runs, since no model holds one whose rows are left open. One of a text of several runs once,
@@ -2382,7 +2435,7 @@ func (p *pair) step(c stmttest.Call) string {
 		if c.Query {
 			run = p.i.queryValues
 		}
-		if open.random || open.refusal != "" || len(open.numbered) > 0 {
+		if open.random || open.refusal != "" {
 			got := run(c.Src, values(c.Args))
 			if failure, done := open.judge(p.t, p.o, c, got, p.count); done {
 				p.last = got
@@ -2391,7 +2444,6 @@ func (p *pair) step(c stmttest.Call) string {
 			}
 		}
 	}
-	p.last = answer{}
 	failure := p.stepOf(c)
 	if ok && c.Statements == 0 && (opens(p.last) || p.walking && open.random) {
 		failure, _ = open.judge(p.t, p.o, c, p.last, p.count)
@@ -6619,7 +6671,7 @@ func TestPair_tooLongForCache(t *testing.T) {
 				for i := range 3 {
 					columns = append(columns, fmt.Sprintf("d%v real default %v", i, dflt))
 				}
-				columns = append(columns, `"we""ird" int not null default 00012`, "b blob default X'aBcD'", "z real not null default -0.0", "u text default NULL",
+				columns = append(columns, `"we""ird" int not null default 00012`, "b blob default X'aBcD'", "z real not null default 0.0", "u text default NULL",
 					"q text default 'it''s'", "e text default ('a' || lower(hex(x'00FF')))", "i int default (-(1 + 2) * 3)", "s text default '"+strings.Repeat("x", n)+"'")
 				return "create table t(k int primary key," + strings.Join(columns, ",") + ")strict,without rowid"
 			}

@@ -31,11 +31,11 @@
 500	166	insert no such table
 2948	982	insert ok
 40	13	insert with a parameter no such table
-263	87	insert with a parameter ok
+258	86	insert with a parameter ok
 137	45	other not supported
 16	5	reached: < on another column ok
 16	5	reached: >= on another column ok
-57	19	reached: NULL argument into a column that takes NULL ok
+56	18	reached: NULL argument into a column that takes NULL ok
 395	131	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 4047	1349	reached: NULL literal into a column that takes NULL ok
 23	7	reached: SET with argument nil ok, no row found
@@ -71,9 +71,9 @@
 60	20	reached: delete with WHERE ok, no row found
 58	19	reached: delete with WHERE ok, rows changed
 329	109	reached: insert into INT attempt to write a readonly database
-3211	1070	reached: insert into INT ok
+3206	1068	reached: insert into INT ok
 329	109	reached: insert without a list attempt to write a readonly database
-3211	1070	reached: insert without a list ok
+3206	1068	reached: insert without a list ok
 16	5	reached: like: NULL that like leaves out, in ON of a left join
 23	7	reached: like: NULL that like leaves out, in ON of an inner join
 228	76	reached: like: NULL that like leaves out, in WHERE
@@ -166,9 +166,9 @@
 344	114	reached: like: tested value that is computed
 196	65	reached: like: update with like
 66	22	reached: like: update with like and RETURNING
-288	96	reached: like: update with like that changes no row
+287	95	reached: like: update with like that changes no row
 48	16	reached: like: update with like that computes a value
-12	4	reached: like: update with like that fails
+13	4	reached: like: update with like that fails
 83	27	reached: like: write in a read-only transaction
 376	125	reached: listed: SQLite's error when it prepares the text
 112	37	reached: listed: a prepared statement run again
@@ -204,7 +204,8 @@
 126	42	reached: upsert do nothing on a conflict ok
 2439	813	reached: upsert do nothing without a conflict ok
 269	89	reached: upsert in a read-only transaction attempt to write a readonly database
-646	215	reached: upsert prepared and run again ok
+641	213	reached: upsert prepared and run again ok
+2	-	reached: zeros: -0.0 written
 197	65	read-only transaction begin ok
 63	21	read-only transaction commit ok on a pinned connection
 76	25	read-only transaction commit ok through the pool
@@ -253,7 +254,7 @@
 13	4	write transaction: createtable ok
 158	52	write transaction: insert no such table
 629	209	write transaction: insert ok
-56	18	write transaction: insert with a parameter ok
+55	18	write transaction: insert with a parameter ok
 37	12	write transaction: reached: several statements: ok
 99	33	write transaction: rows left open
 9	3	write transaction: rows of RETURNING left open

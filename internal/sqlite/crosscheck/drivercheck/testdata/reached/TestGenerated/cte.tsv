@@ -16,17 +16,17 @@
 480	160	call query row
 185	61	call query row with arguments
 336	112	call query with arguments
-8036	2678	compared with SQLite
+8040	2680	compared with SQLite
 42	14	createindex attempt to write a readonly database
 70	23	createindex no such table
 499	166	createindex ok
 508	169	createtable ok
 173	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 29	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-64	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
+60	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 13	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 62	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-51	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+49	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 79	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 439	146	insert no such table
 2585	861	insert ok
@@ -81,7 +81,7 @@
 56	18	reached: create index if not exists no such table
 9	3	reached: create table if not exists attempt to write a readonly database
 397	132	reached: create table if not exists did its work
-172	57	reached: cte: CTE that shadows a table for a later one
+173	57	reached: cte: CTE that shadows a table for a later one
 10	3	reached: cte: a merged body under DISTINCT
 13	4	reached: cte: a merged body under DISTINCT and LIMIT
 19	6	reached: cte: a merged body under GROUP BY
@@ -94,12 +94,12 @@
 138	46	reached: cte: a streamed body under GROUP BY
 105	35	reached: cte: a streamed body under GROUP BY and LIMIT
 55	18	reached: cte: a streamed body under LIMIT alone
-209	69	reached: cte: a streamed body under ORDER BY
+212	70	reached: cte: a streamed body under ORDER BY
 220	73	reached: cte: a streamed body under ORDER BY and LIMIT
 65	21	reached: cte: a streamed body under an aggregate
 67	22	reached: cte: a streamed body under no clause
 19	6	reached: cte: bodies of both kinds under DISTINCT
-20	6	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+21	7	reached: cte: bodies of both kinds under DISTINCT and LIMIT
 38	12	reached: cte: bodies of both kinds under GROUP BY
 39	13	reached: cte: bodies of both kinds under GROUP BY and LIMIT
 10	3	reached: cte: bodies of both kinds under LIMIT alone
@@ -107,15 +107,15 @@
 49	16	reached: cte: bodies of both kinds under ORDER BY and LIMIT
 17	5	reached: cte: bodies of both kinds under an aggregate
 16	5	reached: cte: bodies of both kinds under no clause
-658	219	reached: cte: body merged
-1781	593	reached: cte: body streamed
+659	219	reached: cte: body merged
+1788	596	reached: cte: body streamed
 66	22	reached: cte: condition over a merged body: full scan
 26	8	reached: cte: condition over a merged body: index
 31	10	reached: cte: condition over a merged body: none
 28	9	reached: cte: condition over a merged body: primary key
 24	8	reached: cte: condition that drops rows of a streamed body with DISTINCT
 15	5	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
-39	13	reached: cte: condition that drops rows of a streamed body with GROUP BY
+40	13	reached: cte: condition that drops rows of a streamed body with GROUP BY
 24	8	reached: cte: condition that drops rows of a streamed body with GROUP BY and LIMIT
 75	25	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
 35	11	reached: cte: condition that drops rows of a streamed body with an aggregate
@@ -126,7 +126,7 @@
 11	3	reached: cte: error of a streamed body: s4ql: integer overflow
 6	2	reached: cte: error over a merged body: s4ql: division by zero
 18	6	reached: cte: error over a streamed body: s4ql: division by zero
-359	119	reached: cte: first row over a body
+361	120	reached: cte: first row over a body
 15	5	reached: cte: follows a refusal: leave out RECURSIVE
 12	4	reached: cte: follows a refusal: leave out the hint
 24	8	reached: cte: follows a refusal: move the order out of the body
@@ -149,16 +149,16 @@
 13	4	reached: cte: refused: run the parts of a compound alone
 27	9	reached: cte: refused: run the subquery alone
 16	5	reached: cte: refused: show the key of the body
-848	282	reached: cte: selects in a chain: 2
-548	182	reached: cte: selects in a chain: 3
-165	55	reached: cte: selects in a chain: 4
-185	61	reached: cte: streamed body that is not run
+849	283	reached: cte: selects in a chain: 2
+550	183	reached: cte: selects in a chain: 3
+166	55	reached: cte: selects in a chain: 4
+186	62	reached: cte: streamed body that is not run
 125	41	reached: cte: streamed body with DISTINCT
 118	39	reached: cte: streamed body with DISTINCT and LIMIT
-313	104	reached: cte: streamed body with GROUP BY
-224	74	reached: cte: streamed body with GROUP BY and LIMIT
+316	105	reached: cte: streamed body with GROUP BY
+227	75	reached: cte: streamed body with GROUP BY and LIMIT
 39	13	reached: cte: streamed body with LIMIT alone
-579	193	reached: cte: streamed body with ORDER BY and LIMIT
+580	193	reached: cte: streamed body with ORDER BY and LIMIT
 134	44	reached: cte: streamed body with an aggregate
 125	41	reached: cte: streamed body with no clause
 124	41	reached: cte: streamed body with no table
@@ -177,7 +177,7 @@
 1205	401	reached: literal null
 1964	654	reached: literal text
 37	12	reached: order: open: SELECT of more than one row without ORDER BY
-27	9	reached: order: open: SELECT with an ORDER BY that can tie
+23	7	reached: order: open: SELECT with an ORDER BY that can tie
 10	3	reached: order: random: ok
 14	4	reached: select of names ok
 6	2	reached: select of names with NULL ok
@@ -217,9 +217,9 @@
 10	3	read-only transaction: reached: several statements: failed
 38	12	read-only transaction: rows left open
 43	14	read-only transaction: select ok with rows
-129	43	select no rows
+130	43	select no rows
 133	44	select no such table
-947	315	select ok
+949	316	select ok
 349	116	select ok with rows
 308	102	write transaction begin ok
 22	7	write transaction commit ok after a create table

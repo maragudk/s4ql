@@ -1,9 +1,7 @@
 package engine
 
 import (
-	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"iter"
@@ -358,8 +356,8 @@ func (l *level) signed(e stmt.Expression) bool {
 			return true
 		}
 		if in, _ := l.bodyOf(at); in == nil {
-			// A column of a table keeps the sign.
-			return l.table.GetColumns()[at].GetType() == s4qlpb.Type_TYPE_REAL
+			// A column of a table holds no -0.0.
+			return false
 		}
 		return l.computes(at)
 	case stmt.ExprAdd:
@@ -384,10 +382,7 @@ func (l *level) signed(e stmt.Expression) bool {
 		case stmt.Integer:
 			zero = v == 0
 		}
-		if l.bugs.differenceUnsigned || l.bugs.differenceSigned {
-			zero = l.bugs.differenceSigned
-		}
-		return l.signed(e.Operands[0]) && zero
+		return l.signed(e.Operands[0]) && zero && !l.bugs.differenceUnsigned
 	case stmt.ExprCall:
 		switch e.Function {
 		case stmt.FuncAbs, stmt.FuncRound:
@@ -456,22 +451,12 @@ type level struct {
 	in     []*level
 	around *level
 	first  bool
-	// sorted is whether the level is an arm of a compound for which SQLite sorts its rows: of a UNION, of one with an
-	// ORDER BY, or of a [mixed] one, or of a compound that is such an arm.
-	sorted bool
 	// next is the arm after this one in the text of a compound, or nil, and operator the one between
 	// them, at the offset.
 	next     *level
 	operator string
 	// types of the result columns.
 	types []columnTypes
-	// groups is the order of the groups of the level over a body with an ORDER BY, by the places of their terms in the text, as the
-	// checks found it, or nil. SQLite resolves the names before it writes one body into another, as they do.
-	groups *groupOrder
-	// backward is whether SQLite can read a body of the level backward, as [level.readsBackward] says.
-	backward bool
-	// unsure is whether the order of the groups of the level hangs on what SQLite makes of the statement, as [build.groupsOf] says.
-	unsure bool
 	// refused is what is not supported in the GROUP BY of the level, or nil.
 	refused *stmt.NotSupportedError
 	// streams is whether a subquery of the level names a column of what the level reads, as [Query.streamed] says.
@@ -593,14 +578,6 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 // prepareLevels gives the levels of the query q, up to the stage [stagePrepared].
 func (b build) prepareLevels(ctx context.Context, q *Query) (*level, error) {
 	root := levelsOf(q)
-	if b.how.bugs.armsUnsorted {
-		for _, l := range root.each() {
-			if l.around != nil && mixed(l.around.query.Select) {
-				// The planted bug takes the arms of a mixed compound for those of a UNION ALL.
-				l.sorted = false
-			}
-		}
-	}
 	if err := b.prepare(ctx, root); err != nil {
 		return nil, err
 	}
@@ -671,15 +648,9 @@ func (b build) checkLevels(ctx context.Context, root *level) error {
 			return err
 		}
 		if l.around == nil {
-			if err := l.uncertain(); err != nil {
-				return err
-			}
 			continue
 		}
 		l.describe()
-		if err := l.uncertain(); err != nil {
-			return err
-		}
 		if l.first && l.around.compound() {
 			if err := l.around.joinArms(); err != nil {
 				return err
@@ -927,13 +898,6 @@ func levelsOf(q *Query) *level {
 	}
 	root := of(q)
 	root.last = true
-	for _, l := range slices.Backward(root.each()) {
-		if s := l.query.Select; l.compound() {
-			for _, arm := range l.in {
-				arm.sorted = l.sorted || s.Distinct || s.OrderBy != nil || mixed(s)
-			}
-		}
-	}
 	return root
 }
 
@@ -987,7 +951,7 @@ func mergeLevels(l *level, bugs bugs) *level {
 	q := queryOf(s)
 	q.Joins, q.Subqueries, q.Select, q.Items = len(s.Joins), subqueriesOf(s.Subqueries), s, inner.query.Items
 	// The merged level has the table of the level that it holds, by whose names it is written.
-	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden, sorted: l.sorted, groups: cmp.Or(l.groups, inner.groups)}
+	return &level{query: q, bodyRead: inner.bodyRead, items: inner.items, bugs: inner.bugs, table: inner.table, in: inner.in, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last, hidden: hidden}
 }
 
 // extremum is the number, from 1, of the term of a that decides on the row that stands for a group of the level, or 0.
@@ -1286,145 +1250,6 @@ func plainBody(s *stmt.Select) bool {
 	return s.HasTable() && !s.HasAggregate() && s.GroupBy == nil && s.Having == nil && !s.Distinct && !s.Limited() && !s.HasWindow()
 }
 
-// oneExtremum gives a refusal where SQLite can take the zeros of a group from another row than s4ql. The group
-// shows them by its keys, those of the aggregate agg of the list r, of the row of the last call of min or max that
-// is no earlier one, and shows a computed key of the first row in its last place. [level.signed] says which keys can
-// show both zeros. For those, it refuses:
-//
-//   - two calls of which SQLite may take one for the other. Where it writes a body into the query, it compares the
-//     calls by the texts of the values of the body, and takes no two copies of a subquery for one. s4ql compares
-//     them by the names of the columns.
-//   - a computed key beside two keys that are one in the same way, or beside a key with a subquery.
-//   - a computed key in an arm of a compound whose rows SQLite sorts, since it computes the key again there.
-//   - a computed key from the right of a left join that SQLite may run as an inner one, as [written.nullRow] says: it
-//     takes the key for a column in the one and not in the other.
-//   - beside a window function, for which SQLite groups in a query of its own that gives the columns and the
-//     aggregates but no other value: a computed column of a body that stays apart here and not in SQLite, and an
-//     expression of one that is a key and of another column, which are of two rows.
-func (l *level) oneExtremum(t *s4qlpb.CreateTable, agg *Aggregate, r *resultList) error {
-	if l == nil || l.compound() || agg.Extremum == 0 || r.bugs.groupZerosTaken {
-		return nil
-	}
-	if own, _ := l.query.aggregate(); own != agg {
-		return nil
-	}
-	refusal := func(key int) error {
-		return &stmt.NotSupportedError{Offset: agg.GroupOffsets[key],
-			What: "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"}
-	}
-	of := columnPositions(t)
-	w := newWritten()
-	// signed is the first key that can show two zeros, and computed the first of them that is no column of a table.
-	signed, computed := -1, -1
-	// signs are the computed ones, by their numbers.
-	signs := map[int]bool{}
-	// Before the last stages, a level can still be merged with the one around it.
-	last := l.stage == stagePlanned || l.stage == stageAll
-	for i, e := range agg.GroupBy {
-		if e.Kind == stmt.ExprColumn && t.GetColumns()[of[e.Column.Fold()]].GetType() != s4qlpb.Type_TYPE_REAL {
-			continue
-		}
-		if e.Kind != stmt.ExprColumn {
-			if c := expressionClass(e, r.inputs.bound[i]); c != classReal && !c.several() {
-				continue
-			}
-		}
-		_, value := w.value(l, e)
-		if value.Kind == stmt.ExprValue || value.Kind == stmt.ExprParameter || !l.signed(e) {
-			continue
-		}
-		if signed < 0 {
-			signed = i
-		}
-		if value.Kind == stmt.ExprColumn {
-			continue
-		}
-		signs[i] = true
-		if computed < 0 {
-			computed = i
-		}
-		if _, inner := w.nullRow(l, e); inner {
-			return refusal(i)
-		}
-		const mixed = stmt.GroupReadsTerms | stmt.GroupReadsOthers
-		if l.sorted || last && l.query.Select.HasWindow() && (e.Kind == stmt.ExprColumn || agg.GroupReads != nil && agg.GroupReads[i] == mixed) {
-			return refusal(i)
-		}
-	}
-	if signed < 0 || l.in == nil {
-		return nil
-	}
-	if computed >= 0 {
-		var texts []string
-		left := 10_000
-		for i, e := range agg.GroupBy {
-			if signs[i] {
-				// The refusal names the last of two keys that are one, which is the one to change beside a window function too.
-				computed = i
-			}
-			text := w.text(l, e)
-			if text == "" && len(agg.GroupBy) > 1 || slices.Contains(texts, text) || w.hasSubquery(l, e, &left) {
-				return refusal(computed)
-			}
-			texts = append(texts, text)
-		}
-	}
-	if l.items == nil && len(l.in) > 1 || !slices.ContainsFunc(l.in, func(in *level) bool { return !in.compound() && plainBody(in.query.Select) }) {
-		// SQLite, too, compares the calls by the columns of a body that it keeps apart.
-		return nil
-	}
-	s := l.expanded(nameBugs{})
-	calls := s.Extrema()
-	if l.sorted {
-		// SQLite sorts the rows of an arm by its results, which it takes a second time after the rest.
-		calls = append(calls, (&stmt.Select{Results: s.Results}).Extrema()...)
-	}
-	left := 10_000
-	if len(calls) == 1 || len(calls) == 2 && !slices.ContainsFunc(calls, func(c stmt.Expression) bool { return strings.Trim(w.nullRows(l, c, &left), "()") != "" }) {
-		// The rows of two calls for one value are the same.
-		return nil
-	}
-	// first is the last call whose value no earlier one has, and taken the one that s4ql takes for the last.
-	var first, taken int
-	texts := make([]string, len(calls))
-	before := map[string]bool{}
-	for i, c := range calls {
-		if texts[i] = w.text(l, c); texts[i] == "" {
-			return refusal(signed)
-		}
-		if !before[texts[i]] {
-			first = i
-			before[texts[i]] = true
-		}
-		if c.Span == s.GroupExtremum.Span && calls[taken].Span != c.Span {
-			taken = i
-		}
-	}
-	left = 10_000
-	for i := first + 1; i < len(calls); i++ {
-		if texts[i] != texts[first] && (i <= taken || w.hasSubquery(l, calls[i], &left)) {
-			return refusal(signed)
-		}
-	}
-	return nil
-}
-
-// computedKeys are the terms of GROUP BY that are a column of a body with a computed value, by their number from
-// 0, for the aggregate agg of the level.
-func (l *level) computedKeys(agg *Aggregate) map[int]bool {
-	keys := map[int]bool{}
-	if l == nil || agg.Extremum == 0 {
-		return keys
-	}
-	w := newWritten()
-	for i, e := range agg.GroupBy {
-		if e.Kind == stmt.ExprColumn && w.computed(l, e) {
-			keys[i] = true
-		}
-	}
-	return keys
-}
-
 // written looks at expressions with the values of the bodies in place of the columns, where SQLite can write the
 // body into a query that aggregates. It never does so with a compound, also with one whose arms a level reads
 // after [mergeLevels].
@@ -1487,22 +1312,6 @@ func (w *written) inside(l *level, e stmt.Expression) (*level, stmt.Expression, 
 		e = stmt.Expression{Kind: stmt.ExprValue, Value: r.Value.Value}
 	}
 	return in, e, true
-}
-
-// computed reports whether the value of the expression e of the level l is no column for SQLite, which takes one of
-// a body on the right of a left join for a column still.
-func (w *written) computed(l *level, e stmt.Expression) bool {
-	for column := e; column.Kind == stmt.ExprColumn; {
-		in, value, ok := w.inside(l, column)
-		if !ok {
-			return false
-		}
-		if l.items != nil && in.item > 0 && l.query.Select.Joins[in.item-1].Left {
-			return false
-		}
-		l, column = in, value
-	}
-	return true
 }
 
 // nullRow gives the left join whose right side the value of the column e of the level l comes from, or "" for none, and
@@ -1590,75 +1399,6 @@ func (w *written) leftJoins(l *level) bool {
 		w.lefts[l] = joins
 	}
 	return joins
-}
-
-// text is one for two expressions, e of the level l and another, that are the same but for the text of a literal,
-// and for two copies of a subquery. It is empty for an expression of more than 1,000 parts, or of more than 64 KiB as
-// it is written here, and for one with a value of which [written.nullRow] does not know the join.
-func (w *written) text(l *level, e stmt.Expression) string {
-	var b strings.Builder
-	left := 1000
-	var write func(l *level, e stmt.Expression)
-	write = func(l *level, e stmt.Expression) {
-		if left--; left < 0 {
-			return
-		}
-		join, inner := w.nullRow(l, e)
-		if inner {
-			left = -1
-			return
-		}
-		l, e = w.value(l, e)
-		var literal int
-		switch v := e.Value.(type) {
-		case stmt.Text:
-			literal = len(v)
-		case stmt.Blob:
-			literal = len(v)
-		}
-		if b.Len()+literal > 1<<16 {
-			left = -1
-			return
-		}
-		if e.Kind == stmt.ExprColumn {
-			at := w.position(l, e.Column)
-			fmt.Fprintf(&b, "column %v.%v", w.numbers[l], at)
-			return
-		}
-		var of int
-		if e.Subquery > 0 {
-			w.position(l, stmt.Name{})
-			of = w.numbers[l]
-		}
-		fmt.Fprintf(&b, "%v%v %v %v %v %v %v.%v ", join, int(e.Kind), int(e.Function), e.Aggregate, e.Operator, e.Parameter, of, e.Subquery)
-		if f, ok := e.Value.(stmt.Real); ok {
-			fmt.Fprintf(&b, "real %x", math.Float64bits(float64(f)))
-		} else {
-			fmt.Fprintf(&b, "%T %q", e.Value, fmt.Sprint(e.Value))
-		}
-		b.WriteString("(")
-		for _, o := range e.Operands {
-			write(l, o)
-			b.WriteString(",")
-		}
-		b.WriteString(")")
-	}
-	write(l, e)
-	if left < 0 || b.Len() > 1<<16 {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(b.String()))
-	return string(sum[:])
-}
-
-// hasSubquery reports whether a value in the expression e of the level l is a subquery or has one. It reports so,
-// too, once it has looked at the number left of values.
-func (w *written) hasSubquery(l *level, e stmt.Expression, left *int) bool {
-	if *left--; *left < 0 {
-		return true
-	}
-	l, e = w.value(l, e)
-	return e.Subquery > 0 || slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return w.hasSubquery(l, o, left) })
 }
 
 // columnNames of the table that the level reads.
@@ -2073,17 +1813,12 @@ func (l *level) orderWindow(how reading, offset int, ordered func(k int) bool, p
 	return l.tie(how, "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", offset, ordered, pins)
 }
 
-// given is the set of the columns of the body, which tell its rows apart as the values that they are.
-func (r *bodyRead) given(columns []int) uniqueSet {
-	return uniqueSet{columns: columns, zeros: slices.ContainsFunc(columns, func(position int) bool { return r.within != nil && r.within[position]&reals != 0 })}
-}
-
 // apart is [rowKeys.apart] for the rows of the body.
 func (r *bodyRead) apart(holds func(position int) bool, pins pins) (indexes []string, ok bool) {
 	if r.keys == nil {
-		return nil, !r.unkeyed && pins.hold(r.given(primaryKey(r.from)), holds)
+		return nil, !r.unkeyed && pins.hold(uniqueSet{columns: primaryKey(r.from)}, holds)
 	}
-	if r.distinct != nil && pins.hold(r.given(r.distinct), holds) {
+	if r.distinct != nil && pins.hold(uniqueSet{columns: r.distinct}, holds) {
 		return nil, true
 	}
 	return r.keys.apart(holds, pins)

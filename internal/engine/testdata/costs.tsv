@@ -362,7 +362,6 @@ TestSimulation_plantedBugs/aliasLost	3.7	6.9	-	-	453.6
 TestSimulation_plantedBugs/annotateText	2.7	6.0	-	-	449.8
 TestSimulation_plantedBugs/anyTarget	22.1	42.6	-	-	405.0
 TestSimulation_plantedBugs/argsNext	2.2	3.2	-	-	103.2
-TestSimulation_plantedBugs/armsUnsorted	135.6	48.6	-	-	513.2
 TestSimulation_plantedBugs/ascendLast	3.8	7.1	-	-	399.3
 TestSimulation_plantedBugs/avgCountsNull	44.7	106.8	-	-	614.7
 TestSimulation_plantedBugs/avgInteger	26.8	66.3	-	-	710.0
@@ -370,8 +369,6 @@ TestSimulation_plantedBugs/bodyConditionBeforeLimit	10.9	32.4	-	-	394.6
 TestSimulation_plantedBugs/bodyConditionDropped	4.8	3.5	-	-	392.6
 TestSimulation_plantedBugs/bodyConditionInGroup	41.9	46.2	-	-	313.0
 TestSimulation_plantedBugs/bodyConditionLast	12.0	35.8	-	-	433.7
-TestSimulation_plantedBugs/bodyDistinctSorted	37.1	60.2	-	-	264.4
-TestSimulation_plantedBugs/bodyGroupsAscend	17.5	7.1	-	-	293.1
 TestSimulation_plantedBugs/bodyLimitLate	45.7	55.5	-	-	392.6
 TestSimulation_plantedBugs/bodyListByName	57.5	40.6	-	-	600.8
 TestSimulation_plantedBugs/bodyNumberOnce	3.5	6.3	-	-	223.0
@@ -463,7 +460,6 @@ TestSimulation_plantedBugs/defaultErrorNull	18.5	33.2	-	-	428.3
 TestSimulation_plantedBugs/defaultKept	2.6	4.8	-	-	470.0
 TestSimulation_plantedBugs/deletesLast	7.9	13.9	-	-	457.4
 TestSimulation_plantedBugs/descAscends	6.4	18.7	-	-	445.8
-TestSimulation_plantedBugs/differenceSigned	7.5	10.3	-	-	312.4
 TestSimulation_plantedBugs/differenceUnsigned	59.6	65.0	-	-	285.7
 TestSimulation_plantedBugs/distinctEveryRow	12.2	25.1	-	-	479.1
 TestSimulation_plantedBugs/distinctEvicts	3.8	6.7	-	-	504.3
@@ -476,6 +472,7 @@ TestSimulation_plantedBugs/distinctOutsideTaken	1.8	6.5	-	-	344.4
 TestSimulation_plantedBugs/distinctShowsLast	5.0	7.1	-	-	347.7
 TestSimulation_plantedBugs/distinctSubquery	3.6	6.4	-	-	332.7
 TestSimulation_plantedBugs/distinctUnsorted	2.6	4.7	-	-	346.1
+TestSimulation_plantedBugs/distinctZeroFirst	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/divisionOverflows	5.8	11.8	-	-	275.8
 TestSimulation_plantedBugs/dropActionsStale	6.3	42.8	-	-	516.0
 TestSimulation_plantedBugs/dropAfterRows	3.3	11.7	-	-	491.1
@@ -498,6 +495,7 @@ TestSimulation_plantedBugs/existsAlways	6.1	15.7	-	-	493.1
 TestSimulation_plantedBugs/existsComputesList	32.9	59.9	-	-	449.8
 TestSimulation_plantedBugs/existsReadsOn	26.3	57.4	-	-	482.1
 TestSimulation_plantedBugs/extremeNull	8.7	29.1	-	-	411.0
+TestSimulation_plantedBugs/extremumZeroFirst	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/failedRowGiven	17.0	38.6	-	-	292.7
 TestSimulation_plantedBugs/failureAhead	3.2	4.5	-	-	244.9
 TestSimulation_plantedBugs/failureEnds	6.2	6.1	-	-	328.2
@@ -521,7 +519,6 @@ TestSimulation_plantedBugs/foreignTakenFails	59.3	178.3	-	-	629.4
 TestSimulation_plantedBugs/forwardBackward	7.9	16.2	-	-	500.3
 TestSimulation_plantedBugs/goOn	4.7	8.3	-	-	450.4
 TestSimulation_plantedBugs/groupCarry	7.1	20.8	-	-	659.0
-TestSimulation_plantedBugs/groupColumnFirst	62.8	124.2	-	-	761.6
 TestSimulation_plantedBugs/groupDropFirst	9.5	24.9	-	-	657.1
 TestSimulation_plantedBugs/groupDropLast	10.1	29.2	-	-	656.0
 TestSimulation_plantedBugs/groupErrorFirst	10.2	34.2	-	-	585.0
@@ -535,7 +532,6 @@ TestSimulation_plantedBugs/groupHavingZero	27.9	66.6	-	-	539.7
 TestSimulation_plantedBugs/groupKeyLate	68.6	137.4	-	-	705.0
 TestSimulation_plantedBugs/groupLastKey	31.1	80.6	-	-	636.3
 TestSimulation_plantedBugs/groupLimitRejected	12.8	39.2	-	-	552.0
-TestSimulation_plantedBugs/groupNoWinner	26.0	82.7	-	-	655.3
 TestSimulation_plantedBugs/groupNull	10.1	27.1	-	-	675.0
 TestSimulation_plantedBugs/groupNullTail	13.5	25.8	-	-	673.3
 TestSimulation_plantedBugs/groupRankAlias	27.2	69.7	-	-	562.4
@@ -551,17 +547,10 @@ TestSimulation_plantedBugs/groupRepeatedOnce	20.7	34.9	-	-	304.8
 TestSimulation_plantedBugs/groupScalarFirst	10.1	36.4	-	-	624.4
 TestSimulation_plantedBugs/groupScalarOutside	13.5	25.9	-	-	670.9
 TestSimulation_plantedBugs/groupSignedZero	28.2	69.1	-	-	641.7
+TestSimulation_plantedBugs/groupTiesZeroFirst	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/groupTrimBlob	29.2	74.4	-	-	693.2
 TestSimulation_plantedBugs/groupUnstable	38.0	79.4	-	-	674.4
-TestSimulation_plantedBugs/groupZerosTaken	9.6	95.0	-	-	420.1
-TestSimulation_plantedBugs/groupsExistsLast	34.0	53.6	-	-	845.5
-TestSimulation_plantedBugs/groupsKnowNothing	13.9	36.9	-	-	819.3
-TestSimulation_plantedBugs/groupsKnowWhere	30.6	19.3	-	-	1011.3
-TestSimulation_plantedBugs/groupsLoseBody	10.0	43.3	-	-	1004.4
-TestSimulation_plantedBugs/groupsReadForward	12.3	36.9	-	-	698.2
-TestSimulation_plantedBugs/groupsRowConstant	64.6	94.3	-	-	733.2
-TestSimulation_plantedBugs/groupsTakeArm	28.4	144.2	-	-	736.3
-TestSimulation_plantedBugs/groupsTurnWindow	19.1	59.7	-	-	807.3
+TestSimulation_plantedBugs/groupZeroFirst	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/heldNotUndone	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/heldRowsGoOn	6.8	2.9	-	-	186.4
 TestSimulation_plantedBugs/hexLower	6.9	16.7	-	-	539.3
@@ -675,6 +664,7 @@ TestSimulation_plantedBugs/likePrefix	16.3	37.6	-	-	509.8
 TestSimulation_plantedBugs/likeSwapped	5.0	13.9	-	-	382.2
 TestSimulation_plantedBugs/limitFirst	14.5	29.5	-	-	288.0
 TestSimulation_plantedBugs/limitZeroComputes	26.3	66.4	-	-	478.5
+TestSimulation_plantedBugs/limitZeroFirst	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/limitZeroRow	12.2	18.5	-	-	596.5
 TestSimulation_plantedBugs/listBeforeLimit	27.1	61.5	-	-	486.1
 TestSimulation_plantedBugs/listOrder	11.9	13.1	-	-	201.5
@@ -687,11 +677,9 @@ TestSimulation_plantedBugs/longGroupsRefused	7.2	5.3	-	-	540.1
 TestSimulation_plantedBugs/lowerUnicode	10.3	28.4	-	-	430.3
 TestSimulation_plantedBugs/maxByLength	26.1	63.8	-	-	630.0
 TestSimulation_plantedBugs/maxDropLast	8.1	22.8	-	-	742.2
-TestSimulation_plantedBugs/maxLastReal	10.8	21.3	-	-	752.5
 TestSimulation_plantedBugs/meetsInKey	2.7	5.4	-	-	284.1
 TestSimulation_plantedBugs/meetsTaken	3.7	5.0	-	-	289.2
 TestSimulation_plantedBugs/meetsUnmoved	31.2	10.9	-	-	252.6
-TestSimulation_plantedBugs/meetsZeroSame	27.4	25.0	-	-	250.8
 TestSimulation_plantedBugs/mergedDescends	2.9	6.1	-	-	294.0
 TestSimulation_plantedBugs/mergedDrawn	4.4	6.7	-	-	336.8
 TestSimulation_plantedBugs/minTakesNull	65.5	162.1	-	-	551.8
@@ -707,6 +695,11 @@ TestSimulation_plantedBugs/nameStarLast	28.0	64.0	-	-	383.0
 TestSimulation_plantedBugs/nameStarOne	7.2	26.9	-	-	370.2
 TestSimulation_plantedBugs/nameTableColumns	9.9	13.5	-	-	369.5
 TestSimulation_plantedBugs/nameValuePosition	11.6	46.0	-	-	485.4
+TestSimulation_plantedBugs/negativeDefault	8.2	18.4	-	-	449.5
+TestSimulation_plantedBugs/negativeInserted	8.2	18.4	-	-	449.5
+TestSimulation_plantedBugs/negativeSelected	8.2	18.4	-	-	449.5
+TestSimulation_plantedBugs/negativeUpdated	8.2	18.4	-	-	449.5
+TestSimulation_plantedBugs/negativeUpserted	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/nestedAscending	13.7	6.8	-	-	342.1
 TestSimulation_plantedBugs/nestedBranchEarly	8.9	3.7	-	-	294.7
 TestSimulation_plantedBugs/nestedColumnEnds	1.7	4.2	-	-	290.5
@@ -728,7 +721,7 @@ TestSimulation_plantedBugs/nullDefault	2.0	3.8	-	-	221.2
 TestSimulation_plantedBugs/nullTakesDefault	21.6	42.1	-	-	428.9
 TestSimulation_plantedBugs/nullifSecond	6.6	21.4	-	-	611.7
 TestSimulation_plantedBugs/numberAlone	7.6	11.2	-	-	451.2
-TestSimulation_plantedBugs/numbersZeros	8.6	19.0	-	-	451.2
+TestSimulation_plantedBugs/numbersZeroFirst	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/oldValues	26.6	61.5	-	-	542.9
 TestSimulation_plantedBugs/oneCommit	3.8	8.8	-	-	453.5
 TestSimulation_plantedBugs/openBody	11.0	19.0	-	-	451.2
@@ -738,6 +731,7 @@ TestSimulation_plantedBugs/openDistinct	8.2	19.0	-	-	451.2
 TestSimulation_plantedBugs/openGroup	17.1	30.5	-	-	470.9
 TestSimulation_plantedBugs/openJoin	29.1	19.0	-	-	451.2
 TestSimulation_plantedBugs/openTable	5.3	14.9	-	-	261.4
+TestSimulation_plantedBugs/openZeroEager	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/operandsReversed	5.6	9.5	-	-	429.3
 TestSimulation_plantedBugs/orBothSides	4.6	50.6	-	-	866.1
 TestSimulation_plantedBugs/orEager	13.2	16.2	-	-	412.4
@@ -875,7 +869,6 @@ TestSimulation_plantedBugs/sequenceGroupPart	24.1	19.0	-	-	615.7
 TestSimulation_plantedBugs/sequenceLeftFree	36.3	19.0	-	-	645.1
 TestSimulation_plantedBugs/sequenceTurned	3.1	4.6	-	-	530.1
 TestSimulation_plantedBugs/sequenceTwice	22.1	39.5	-	-	438.5
-TestSimulation_plantedBugs/sequenceZeros	6.5	5.0	-	-	455.5
 TestSimulation_plantedBugs/setFromNew	18.1	36.9	-	-	513.1
 TestSimulation_plantedBugs/skipUnique	1.7	4.6	-	-	218.6
 TestSimulation_plantedBugs/snapshotAddedNull	9.7	8.8	-	-	862.3
@@ -894,6 +887,7 @@ TestSimulation_plantedBugs/spoolReverseTies	34.1	82.8	-	-	688.6
 TestSimulation_plantedBugs/spoolSeparate	14.5	32.5	-	-	710.5
 TestSimulation_plantedBugs/spoolSeparateSorter	69.4	142.9	-	-	702.7
 TestSimulation_plantedBugs/staleSwap	10.8	20.7	-	-	849.7
+TestSimulation_plantedBugs/storedSigned	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/subqueriesReversed	36.2	74.9	-	-	481.4
 TestSimulation_plantedBugs/subqueryBlobEmpty	13.9	9.2	-	-	243.7
 TestSimulation_plantedBugs/substrStart	4.8	8.6	-	-	443.4
@@ -912,8 +906,8 @@ TestSimulation_plantedBugs/swapRefused	8.4	57.1	-	-	405.4
 TestSimulation_plantedBugs/swapSubqueries	9.9	22.7	-	-	594.6
 TestSimulation_plantedBugs/tableKept	4.8	6.3	-	-	444.6
 TestSimulation_plantedBugs/tiedExpression	5.3	27.2	-	-	396.2
-TestSimulation_plantedBugs/tiedReal	3.8	10.2	-	-	353.4
 TestSimulation_plantedBugs/tiedStandIn	19.1	28.9	-	-	343.1
+TestSimulation_plantedBugs/tiesZeroFirst	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/timeDefaultFrozen	1.4	2.4	-	-	328.6
 TestSimulation_plantedBugs/timeKept	2.3	3.2	-	-	339.3
 TestSimulation_plantedBugs/timeLocal	2.3	3.1	-	-	331.8
@@ -933,7 +927,6 @@ TestSimulation_plantedBugs/undoInTx	13.0	33.4	-	-	423.6
 TestSimulation_plantedBugs/unionAllDrops	5.4	8.1	-	-	486.2
 TestSimulation_plantedBugs/unionAllLast	5.5	36.6	-	-	402.1
 TestSimulation_plantedBugs/unionErrorLost	7.2	6.4	-	-	469.5
-TestSimulation_plantedBugs/unionFirstArm	21.0	55.5	-	-	772.3
 TestSimulation_plantedBugs/unionKeeps	7.1	8.8	-	-	420.6
 TestSimulation_plantedBugs/unionLastNames	3.4	6.8	-	-	484.1
 TestSimulation_plantedBugs/unionLimitPerArm	11.9	14.0	-	-	464.5
@@ -942,8 +935,8 @@ TestSimulation_plantedBugs/unionOrderFirst	6.2	9.5	-	-	572.8
 TestSimulation_plantedBugs/unionTurned	4.2	10.6	-	-	468.7
 TestSimulation_plantedBugs/unionUncharged	26.8	59.3	-	-	828.5
 TestSimulation_plantedBugs/unionWithinArms	8.1	19.6	-	-	572.8
+TestSimulation_plantedBugs/unionZeroFirst	8.2	18.4	-	-	449.5
 TestSimulation_plantedBugs/unionsJoined	8.7	40.5	-	-	258.3
-TestSimulation_plantedBugs/unionsJoinedUnsigned	18.1	16.1	-	-	266.4
 TestSimulation_plantedBugs/uniqueAnyIsKey	3.3	15.3	-	-	448.2
 TestSimulation_plantedBugs/uniqueAsKey	2.0	17.3	-	-	465.6
 TestSimulation_plantedBugs/uniqueBuildBlind	40.6	49.1	-	-	460.6

@@ -78,7 +78,6 @@
 12	groups: both signs of zero
 9	groups: error after earlier rows
 6	groups: expression HAVING prevents overflow
-12	groups: extremum chooses representative
 6	groups: key and aggregate expression
 14	groups: key concatenation
 9	groups: key only

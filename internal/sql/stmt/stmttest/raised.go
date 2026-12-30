@@ -857,7 +857,7 @@ func (r *Raised) Bodies(i int) []string {
 // Queries gives the text of every select in parentheses, each alone.
 func (r *Raised) Queries() []string { return r.queries(nil, RaisedForm{Hard: []int{}}) }
 
-// queries in parentheses that hold the node of, or every one if it is nil, each alone.
+// queries in parentheses that hold the node of, or every one if it is nil, each alone but for the WITH of the statement.
 func (r *Raised) queries(of ast.Node, f RaisedForm) []string {
 	var texts []string
 	ast.Walk(r.root, func(n ast.Node) bool {
@@ -878,11 +878,40 @@ func (r *Raised) queries(of ast.Node, f RaisedForm) []string {
 			}
 		}
 		if sel != nil {
-			texts = append(texts, r.text(sel, f))
+			texts = append(texts, r.withBefore(sel, f)+r.text(sel, f))
 		}
 		return true
 	})
 	return texts
+}
+
+// withBefore gives a WITH of the common table expressions of the statement that come before the select sel, which can name them,
+// or "" where there are none, or sel has a WITH of its own.
+func (r *Raised) withBefore(sel *ast.Select, f RaisedForm) string {
+	var with *ast.With
+	switch s := r.root.Cmd.(type) {
+	case *ast.SelectCmd:
+		with = s.Select.With
+	case *ast.Insert:
+		with = s.With
+	case *ast.Update:
+		with = s.With
+	case *ast.Delete:
+		with = s.With
+	}
+	if with == nil || sel.With != nil {
+		return ""
+	}
+	var before []string
+	for _, c := range with.CTEs {
+		if c.Bounds().End <= sel.Bounds().Start {
+			before = append(before, r.text(c, f))
+		}
+	}
+	if before == nil {
+		return ""
+	}
+	return "with " + strings.Join(before, ", ") + " "
 }
 
 // Lookups gives, for the operator at the place i in a condition of the WHERE or of the ON of an inner join, the select of the tables up to
@@ -2095,12 +2124,6 @@ func WithLeaves(s stmt.Statement) stmt.Statement {
 		return &all
 	}
 	return s
-}
-
-// ShowsOne reports whether the select s, or one that it reads, shows one of several rows that are equal, so that the
-// sign of a zero is that of the row that the access reads first.
-func ShowsOne(s *stmt.Select) bool {
-	return s.Distinct || s.GroupBy != nil || s.HasAggregate() || s.HasWindow() || s.Body != nil && (Compounds(s) || ShowsOne(s.Body.Select)) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool { return ShowsOne(&q) })
 }
 
 // Strays says which of the rows that s4ql gave for a select is wrong, or gives "", from all, the rows that SQLite gives

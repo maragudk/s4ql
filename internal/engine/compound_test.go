@@ -346,8 +346,8 @@ union arm 3
 `, engine.Format(engine.NewPlan(s)))
 }
 
-// TestEngine_compoundSurvivor has the row that shows of those that a UNION takes for equal: 0.0 or -0.0 is all that
-// they can differ in.
+// TestEngine_compoundSurvivor has rows that a UNION takes for equal: 0.0 or -0.0 is all that they can differ in, and a statement
+// that shows which of them is there fails.
 func TestEngine_compoundSurvivor(t *testing.T) {
 	d := newDuo(t, 0, "create table t (k int primary key, h int, r real) strict, without rowid", "insert into t values (1, -1, 0.5), (2, 1, 2.0), (3, 0, -1.0), (4, 2, 0.5)",
 		"create table u (k int primary key, h int) strict, without rowid", "insert into u values (1, 1), (2, -1)")
@@ -383,10 +383,7 @@ func TestEngine_compoundSurvivor(t *testing.T) {
 		"select * from (select 0.0 as z union select -0.0) where z = 0.0 order by 1",
 		"select 0.0 union select * from (select -0.0 union select 0.0) order by 1",
 	} {
-		src := d.o.inOrder(t, src)
-		want := d.o.run(t, src)
-		is.Equal(t, "", want.err, src)
-		is.Equal(t, want.String(), d.i.query(src).String(), src)
+		d.paths(src)
 	}
 
 	t.Run("should refuse every other pair of equal values that differ, an integer and a real", func(t *testing.T) {
@@ -408,7 +405,7 @@ func TestEngine_compoundSurvivor(t *testing.T) {
 func TestEngine_compoundMixed(t *testing.T) {
 	setup := []string{
 		"create table t (k int primary key, a int not null, z real not null, v int not null, s text) strict, without rowid", "create index tz on t (z desc, v)",
-		"insert into t values (1, 1, 2.0, 9223372036854775807, 'b'), (2, 1, 3.0, -5, 'a'), (3, 2, 0.0, 7, null), (4, 2, -0.0, 6, 'c'), (5, 1, 1.0, -9223372036854775807, 'a')",
+		"insert into t values (1, 1, 2.0, 9223372036854775807, 'b'), (2, 1, 3.0, -5, 'a'), (3, 2, 0.0, 7, null), (4, 2, 0.0, 6, 'c'), (5, 1, 1.0, -9223372036854775807, 'a')",
 		"create table p (k int primary key, a int not null) strict, without rowid", "insert into p values (1, 2), (2, 1)",
 	}
 	// ties has the zeros of the rows 3 and 4 in another order than its arms, and sums an overflow that only the sorted rows have.
@@ -434,11 +431,10 @@ func TestEngine_compoundMixed(t *testing.T) {
 		}
 	})
 
-	t.Run("should refuse a zero that the order of the groups of a sorted arm decides", func(t *testing.T) {
-		const arm = "select a, z * 0.0 as z, max(k) as k from t group by a, z * 0.0"
+	t.Run("should fail for both zeros in a group of a sorted arm", func(t *testing.T) {
+		const arm = "select a, (v - 5) * 0.0 as z, max(k) as k from t where k < 3 group by a, (v - 5) * 0.0"
 		for _, src := range []string{"select 1, 1.0, 1 union select 2, 2.0, 2 union all " + arm, arm + " union select 1, 1.0, 1 union all select 2, 2.0, 2"} {
-			got := newDuo(t, 0, setup...).i.query(src + " order by 1, 2, 3")
-			is.True(t, strings.HasPrefix(got.message, "s4ql: not supported: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), src+": "+got.message)
+			is.Equal(t, openZero, newDuo(t, 0, setup...).run(src+" order by 1, 2, 3").got.err, src)
 		}
 	})
 
@@ -560,14 +556,7 @@ func judgeCompound(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got
 	case failure != "":
 		return fail("%v", failure)
 	case got.err == "" && c.Query:
-		text := textAnswer(t, o, c.Src, args, got)
-		switch {
-		case text.String() == got.String():
-		case otherZero(t, o, c.Src, args, s, got, text):
-			if count != nil {
-				count(otherZeroKind)
-			}
-		default:
+		if text := textAnswer(t, o, c.Src, args, got); text.String() != got.String() {
 			return fail("%v", againstText(got, text))
 		}
 	}

@@ -29,7 +29,7 @@ var valueSetUp = []string{
 	"create index t_s on t (s)",
 	"create index t_na on t (n, a)",
 	"insert into t values (1, 10, 1.5, 'x', x'01', 1)",
-	"insert into t values (2, 20, -0.0, 'y', x'02', 1)",
+	"insert into t values (2, 20, 0.0, 'y', x'02', 1)",
 	"insert into t values (3, 30, null, 'Y', x'', 2)",
 	"insert into t values (4, null, 4.5, null, null, 2)",
 	"insert into t values (5, 10, 5.5, 'z', x'05', 3)",

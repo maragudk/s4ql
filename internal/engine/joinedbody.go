@@ -249,104 +249,88 @@ func (l *level) union() *stmt.Arm {
 // oneOrder refuses what shows the order of the rows of a join with a UNION ALL. SQLite can write such a join once for each
 // arm of the UNION ALL, and then gives the rows of one arm after those of the one before. The level runs one loop within
 // the other, so where the UNION ALL is no first item, its rows can come in an order that no path of SQLite's has. The
-// order shows where a DISTINCT, a GROUP BY, a min or max, or a UNION takes the first of equal rows. SQLite does
-// not write the join so where one of them reads it, but does in a body that it runs before them. Every item beside
-// that body then comes in its order too.
+// order shows where a window function has the columns of a body in a computed term of GROUP BY from the row that stands for a group,
+// since one can fail for one row of the group and not for another. SQLite does not write the join so where one of them reads
+// it, but does in a body that it runs before them. Every item beside that body then comes in its order too.
 //
 // A sum or an average depends on no order but that of its call: see callorder.go. A LIMIT and a select that returns its rows need an
-// order that tells apart the equal rows too ([build.sequence]), and [build.numbersZeros] refuses a row_number that shows them.
+// order that tells apart the equal rows too ([build.sequence]), and equal zeros are open ([openTies]).
 func (l *level) oneOrder() error {
-	if !l.armed || l.bugs.unionsJoined {
-		return nil
-	}
 	// within is whether the order comes out of a body.
 	within := l.items == nil && l.armed || slices.ContainsFunc(l.items, func(it bodyRead) bool { return it.armed })
-	refuse := func(offset int, what string) error {
-		return &stmt.NotSupportedError{Offset: offset, What: what + " over a join of a UNION ALL whose order shows"}
-	}
-	s := l.query.Select
 	a, _ := l.query.aggregate()
-	if !within {
+	if a == nil || !l.computesGroups() {
 		return nil
 	}
-	if arm := l.union(); arm != nil && l.shows() {
-		return refuse(arm.Offset, "UNION")
+	if i := slices.IndexFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn && l.computesLate(e) }); i >= 0 && slices.ContainsFunc(l.in, (*level).resorted) {
+		return &stmt.NotSupportedError{Offset: a.GroupOffsets[i], What: "GROUP BY over a GROUP BY whose order shows"}
 	}
-	if s.Distinct && l.shows() {
-		return refuse(l.query.Root.(*Project).DistinctAt, "DISTINCT")
-	}
-	if a == nil {
+	if !l.armed || l.bugs.unionsJoined || !within {
 		return nil
 	}
-	for i, e := range a.GroupBy {
-		// Beside a window function, the row that stands for a group computes the columns of a body.
-		if l.computesGroups() && e.Kind != stmt.ExprColumn || l.showsZero(e, nil) {
-			return refuse(a.GroupOffsets[i], "GROUP BY")
-		}
-	}
-	for _, e := range aggregateCalls(s) {
-		switch e.Aggregate {
-		case stmt.AggMin, stmt.AggMax:
-			if l.showsZero(e.Operands[0], nil) {
-				return refuse(e.Span.Start, "aggregate")
-			}
-		}
-	}
-	return nil
+	i := slices.IndexFunc(a.GroupBy, func(e stmt.Expression) bool { return e.Kind != stmt.ExprColumn })
+	return &stmt.NotSupportedError{Offset: a.GroupOffsets[i], What: "GROUP BY over a join of a UNION ALL whose order shows"}
 }
 
-// shows reports whether a result column of the level can show either zero.
-func (l *level) shows() bool {
-	of := columnPositions(l.table)
-	named := func(n stmt.Name) bool {
-		at, ok := of[n.Fold()]
-		return ok && l.signedAt(at)
+// computesLate reports whether the expression e reads a column that a body computes for each of its rows. SQLite computes it for the
+// row that stands for a group.
+func (l *level) computesLate(e stmt.Expression) bool {
+	if e.Kind != stmt.ExprColumn {
+		return slices.ContainsFunc(e.Operands, l.computesLate)
 	}
+	at, ok := columnPositions(l.table)[e.Column.Fold()]
+	if !ok {
+		return false
+	}
+	in, position := l.bodyOf(at)
+	return in != nil && in.givesLate(position)
+}
+
+// givesLate is [level.computesLate] for the result column of the level at the position. A DISTINCT and a GROUP BY compute theirs for every
+// row.
+func (l *level) givesLate(position int) bool {
+	if l.compound() {
+		return slices.ContainsFunc(l.in, func(in *level) bool { return in.givesLate(position) })
+	}
+	results := l.expanded(nameBugs{}).Results
+	if s := l.query.Select; s.Distinct || s.HasAggregate() || s.GroupBy != nil || position >= len(results) {
+		return false
+	}
+	r := results[position]
+	if r.Column != (stmt.Name{}) {
+		return l.computesLate(stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column})
+	}
+	return r.Value.Value == nil
+}
+
+// resorted reports whether the rows of the level come in an order that can be another than SQLite's: those of a GROUP BY come in that of its
+// terms, where SQLite can take that of the ORDER BY of a body, or of a key that has several terms in another order.
+func (l *level) resorted() bool {
 	s := l.query.Select
-	all := l.list == nil || s.Results == nil && s.Columns == nil
-	for at, c := range l.table.GetColumns() {
-		table, _, _ := strings.Cut(c.GetName(), "\x00")
-		if l.signedAt(at) && (all || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
-			return r.Star && (r.StarTable.Raw == "" || fold(table) == r.StarTable.Fold())
-		})) {
-			return true
-		}
+	switch {
+	case s.OrderBy != nil || l.union() != nil:
+		return false
+	case l.compound():
+	case s.GroupBy != nil:
+		return len(s.GroupBy) > 1 || slices.ContainsFunc(l.in, func(in *level) bool { return in.inOrder() || in.resorted() })
+	case s.HasAggregate():
+		return false
 	}
-	return slices.ContainsFunc(s.Columns, named) || slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool {
-		if e := r.Value.Expression; e.Present() {
-			return e.Kind != stmt.ExprWindow && l.showsZero(e, nil)
-		}
-		return named(r.Column)
-	})
+	return slices.ContainsFunc(l.in, (*level).resorted)
 }
 
-// showsZero reports whether the value of e can be either zero, by the columns of among alone, or by any if among is nil.
-func (l *level) showsZero(e stmt.Expression, among []int) bool {
-	of := columnPositions(l.table)
-	var names func(e stmt.Expression) bool
-	names = func(e stmt.Expression) bool {
-		at, ok := of[e.Column.Fold()]
-		// A subquery can give a column of the level.
-		return e.Kind == stmt.ExprSubquery || e.Kind == stmt.ExprColumn && ok && slices.Contains(among, at) || slices.ContainsFunc(e.Operands, names)
-	}
-	return l.hasReal(e) && l.signed(e) && (among == nil || names(e)) || l.bugs.unionsJoinedUnsigned
-}
-
-// signedAt reports whether the column at the position can be either zero.
-func (l *level) signedAt(position int) bool {
-	if l.bugs.unionsJoinedUnsigned {
-		return true
-	}
-	if in, _ := l.bodyOf(position); in == nil {
-		return l.table.GetColumns()[position].GetType() == s4qlpb.Type_TYPE_REAL
-	}
-	return l.within[position]&reals != 0 && l.computes(position)
+// inOrder reports whether the rows of the level come in the order of an ORDER BY.
+func (l *level) inOrder() bool {
+	return l.query.Select.OrderBy != nil || slices.ContainsFunc(l.in, (*level).inOrder)
 }
 
 // hasReal reports whether a part of e that its value comes from can be a real.
 func (l *level) hasReal(e stmt.Expression) bool {
 	if e.Chooses() {
 		return slices.ContainsFunc(e.Choices(), func(i int) bool { return l.hasReal(e.Operands[i]) })
+	}
+	if e.Aggregate == stmt.AggAvg || e.Aggregate == stmt.AggTotal {
+		return true
 	}
 	switch e.Kind {
 	case stmt.ExprColumn:
@@ -370,6 +354,12 @@ func (l *level) hasReal(e stmt.Expression) bool {
 		}
 	}
 	return slices.ContainsFunc(e.Operands, l.hasReal)
+}
+
+// signedAt reports whether the column at the position can be either zero.
+func (l *level) signedAt(position int) bool {
+	in, _ := l.bodyOf(position)
+	return in != nil && l.within[position]&reals != 0 && l.computes(position)
 }
 
 // itemNames of the items of the table t of a join, with a NUL between them.
@@ -457,8 +447,7 @@ func (l *level) mergeItems(in []*level, bugs bugs) *level {
 	s := l.ofItems(l.expanded(bugs.nameBugs))
 	names := strings.Split(itemNames(l.table, l.items), "\x00")
 	out := &level{items: slices.Clone(l.items), bugs: l.bugs, item: l.item, of: l.of, inside: l.inside, around: l.around, last: l.last}
-	out.unkeyed, out.alike, out.keys, out.sorted = l.unkeyed, l.alike, l.keys, l.sorted
-	out.armed, out.groups = l.armed, l.groups
+	out.unkeyed, out.alike, out.keys, out.armed = l.unkeyed, l.alike, l.keys, l.armed
 	// alone has the call that decides on the row that stands for a group, and nothing else.
 	alone := l.ofItems(l.listing([]stmt.ResultColumn{{Value: stmt.Term{Expression: l.stands}}}))
 	before, values, columns := s, map[int]*stmt.Select{}, map[int][]string{}

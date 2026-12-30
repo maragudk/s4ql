@@ -1305,16 +1305,12 @@ func (o *oracle) joinTable(t testing.TB, n stmt.Name) stmttest.JoinTable {
 	}
 	table, columns := o.columns(t, n.Value)
 	_, indexes := o.tableIndexes(t, table, columns)
-	var signed []int
 	for i, c := range columns {
 		if o.asIntegers && (c.Type == "REAL" || c.Type == "BLOB") {
-			if c.Type == "REAL" {
-				signed = append(signed, i)
-			}
 			columns[i].Type = "INTEGER"
 		}
 	}
-	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Reals: o.reals, Signed: signed, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
+	return stmttest.JoinTable{Columns: columns, Indexes: indexes, Reals: o.reals, Others: func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }}
 }
 
 // tableRows is the select of the rows of the table of the name, in the order of its key. One without a table is that of a name that
@@ -1431,21 +1427,11 @@ func judgeJoin(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 		return fail("the model of joins does not hold the statement: %v", err)
 	}
 	failure, err := m.Judge(o.outcome(t, s, args, got, event), count)
-	zero := ""
-	if o.reals && got.err == "" && text.String() != got.String() {
-		if text.err == "" && otherZero(t, o, c.Src, args, s, got, text) {
-			zero = otherZeroKind
-		}
-	}
 	switch {
 	case err != nil:
 		return fail("the model of joins fails: %v", err)
 	case failure != "":
 		return fail("%v", failure)
-	case zero != "":
-		if count != nil {
-			count(zero)
-		}
 	case got.err == "" && text.err == "" && text.String() != got.String(), got.err == "" && text.err != "" && stmttest.HasSet(s):
 		return fail("%v", againstText(got, text))
 	case got.err == "" && c.Query && text.err != "" && got.columns != o.columnNames(t, c.Src):
@@ -1564,6 +1550,12 @@ func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got a
 			p.y.add(c.Src, got)
 		} else {
 			count = nil
+		}
+		if got.err == openZero {
+			if !p.o.opensZero(t, c.Src, oracleArgs(c.Args)) {
+				return fmt.Sprintf("%q with %#v: the engine gives %v, and the order of the rows decides no zero", c.Src, c.Args, got)
+			}
+			continue
 		}
 		if len(c.Src) > p.o.limit && p.o.limit != 0 {
 			// The name of a result column can be longer than the length limit, and the model names none.

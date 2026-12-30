@@ -40,7 +40,7 @@
 113	37	insert with a parameter argument of a type not supported
 68	22	insert with a parameter named argument
 86	28	insert with a parameter no such table
-95	31	insert with a parameter ok
+92	30	insert with a parameter ok
 115	38	insert with a parameter wrong number of arguments
 24	8	other incomplete input
 248	82	other not supported
@@ -76,7 +76,7 @@
 6	2	reached: SET of the key ok, rows changed
 8	2	reached: SET with a value of another type a value of another type
 4	1	reached: SET with argument nil ok, no row found
-7	2	reached: WHERE that gives no row of a table with rows
+6	2	reached: WHERE that gives no row of a table with rows
 1	-	reached: WHERE that gives some rows of a table
 5	1	reached: WHERE that reads a get of one key ok
 5	1	reached: WHERE that reads a scan between two bounds ok
@@ -166,7 +166,7 @@
 4	1	reached: insert into REAL UNIQUE constraint failed
 7	2	reached: insert into REAL a value of another type
 2	-	reached: insert into REAL attempt to write a readonly database
-20	6	reached: insert into REAL ok
+17	5	reached: insert into REAL ok
 1	-	reached: insert into TEXT UNIQUE constraint failed
 4	1	reached: insert into TEXT a value of another type
 4	1	reached: insert into TEXT attempt to write a readonly database
@@ -180,7 +180,7 @@
 5	1	reached: insert with a column without a value: NOT NULL constraint failed
 5	1	reached: insert with a list UNIQUE constraint failed
 4	1	reached: insert with a list attempt to write a readonly database
-33	11	reached: insert with a list ok
+32	10	reached: insert with a list ok
 3	1	reached: insert with a value of another type in another column: a value of another type
 5	1	reached: insert with a value of another type in the key: a value of another type
 5	1	reached: insert with the wrong number of values:  values for 
@@ -189,7 +189,7 @@
 1	-	reached: insert with two faults: has no column named
 5	1	reached: insert without a list UNIQUE constraint failed
 9	3	reached: insert without a list attempt to write a readonly database
-21	7	reached: insert without a list ok
+19	6	reached: insert without a list ok
 12	4	reached: literal integer
 16	5	reached: literal null
 12	4	reached: order: open: SELECT of more than one row without ORDER BY
@@ -238,6 +238,7 @@
 18	6	reached: update with arguments that s4ql refuses wrong number of arguments
 8	2	reached: update without WHERE ok, no row found
 6	2	reached: update without WHERE ok, rows changed
+2	-	reached: zeros: -0.0 written
 43	14	read-only transaction begin ok
 13	4	read-only transaction commit ok on a pinned connection
 16	5	read-only transaction commit ok through the pool
@@ -255,7 +256,7 @@
 6	2	select no rows
 23	7	select no such table
 49	16	select ok
-14	4	select ok with rows
+13	4	select ok with rows
 11	3	select wrong number of arguments
 80	26	write transaction begin ok
 4	1	write transaction commit ok after a create table

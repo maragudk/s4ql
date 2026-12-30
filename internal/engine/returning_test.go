@@ -1218,7 +1218,8 @@ func judgeReturning(w *returningWrite, got answer, event map[string]string, quer
 		return fmt.Sprintf("the engine refuses it with %q", got.message)
 	case own != w.want.err:
 		return fmt.Sprintf("the engine gives the error %q with the rows %q, and SQLite %q with %q", own, got.rows, w.want.err, w.want.rows)
-	case own != "" && got.eval == nil && got.offset != w.want.offset:
+	case own != "" && got.eval == nil && got.offset != w.want.offset && !strings.HasPrefix(own, negativeZeroOf):
+		// An error of s4ql alone has no offset.
 		return fmt.Sprintf("the engine gives the offset %v with the error %q, and SQLite %v", got.offset, own, w.want.offset)
 	case own != "" && len(got.before) > 0:
 		return fmt.Sprintf("the engine gives the rows %q before its error", got.before)
@@ -1350,7 +1351,7 @@ func (p *pair) checkReturning(c stmttest.Call, s stmt.Statement) string {
 	if w.plan != nil {
 		w.plan.Kinds(w.want.err, w.want.rows, func(kind string) { p.count("returning: " + kind) })
 	}
-	if got.err == evaluationError {
+	if got.err == evaluationError || strings.HasPrefix(got.err, negativeZeroOf) {
 		// An error of evaluation leaves the count of changes, and SQLite's own error sets it to 0.
 		o.setChanges(t, before)
 		p.prev = before
@@ -1867,7 +1868,7 @@ func returningStatement(r *rand.Rand) string {
 		return "insert into t (k, a, b) values (" + num() + ", " + value("a") + ", " + value("b") + ") on conflict (k) do " +
 			pick("nothing", "update set a = excluded.a", "update set a = a + 1, b = excluded.b", "update set b = excluded.b where a > "+num(), "update set c = c + 1.5") + returning
 	case 9, 10, 11:
-		return "update t set " + pick("a = a + 1", "b = 'b"+num()+"'", "c = c + 0.5", "a = "+num()+", b = null", "d = x'aa'", "a = k, c = 2.0", "c = -0.0") + where
+		return "update t set " + pick("a = a + 1", "b = 'b"+num()+"'", "c = c + 0.5", "a = "+num()+", b = null", "d = x'aa'", "a = k, c = 2.0", "c = 0.0") + where
 	case 12, 13:
 		return "update t set " + pick("k = k + 20", "k = k + 1", "k = k - 1", "k = k * 2 + 1, a = k", "k = -k", "k = a") + where
 	}

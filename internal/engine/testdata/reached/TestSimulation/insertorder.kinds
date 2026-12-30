@@ -9,7 +9,6 @@
 16	insertorder: body with a row_number: rows
 6	insertorder: insert of a UNION ALL: ran
 3	insertorder: insert of a UNION ALL: refused
-5	insertorder: insert of a UNION and a UNION ALL: refused
 3	insertorder: insert of a UNION, ordered: 8/8: attempt to write a readonly database
 12	insertorder: insert of a UNION, ordered: ran
 6	insertorder: insert of a UNION, ordered: rows

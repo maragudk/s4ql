@@ -336,6 +336,9 @@ func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 			}
 		}
 	}
+	if err := checkOpenZero(out); err != nil {
+		return err
+	}
 	if r.dropped {
 		return nil
 	}

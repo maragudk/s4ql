@@ -167,7 +167,6 @@
 10	3	aggregates: max(x) real
 20	6	aggregates: max(x) text
 4	1	aggregates: max(x) with NULL left out
-2	-	aggregates: min tied signed zeros
 11	3	aggregates: min(x) all NULL
 2	-	aggregates: min(x) blob
 12	4	aggregates: min(x) integer

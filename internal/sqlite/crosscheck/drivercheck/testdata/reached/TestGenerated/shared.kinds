@@ -152,7 +152,7 @@
 14	reached: insert into BLOB attempt to write a readonly database
 270	reached: literal integer
 120	reached: literal real
-20	reached: literal real -0.0
+131	reached: literal real -0.0
 120	reached: literal text
 20	reached: literal empty text
 100	reached: literal blob
@@ -1348,3 +1348,6 @@
 1300	reached: order: open: SELECT of more than one row without ORDER BY
 700	reached: order: open: SELECT with an ORDER BY that can tie
 470	reached: order: random: ok
+3	reached: update with RETURNING with a subquery through prepare, exec several times ok
+325	reached: zeros: -0.0 written
+1190	reached: zeros: decided by the order of the rows

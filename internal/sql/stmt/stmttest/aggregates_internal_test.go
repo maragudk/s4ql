@@ -49,7 +49,7 @@ func TestAggregates(t *testing.T) {
 		is.True(t, sequences > 0)
 	})
 
-	t.Run("should only count bits exposed in the result", func(t *testing.T) {
+	t.Run("should only count the bits of a sum exposed in the result, and a tied zero in an expression", func(t *testing.T) {
 		s, err := stmt.Check("select sum(r) * 0.0, max(r * 0.0) + 0.0 from t")
 		is.NotError(t, err)
 		rows := [][]any{{-1e100, math.Copysign(0, -1)}, {1.0, 0.0}, {1e100, 0.0}}
@@ -59,7 +59,7 @@ func TestAggregates(t *testing.T) {
 		})
 		is.NotError(t, err)
 		is.True(t, slices.Contains(kinds, "aggregates: expression over sum"))
-		is.True(t, !slices.Contains(kinds, "aggregates: max tied signed zeros"))
+		is.True(t, slices.Contains(kinds, "aggregates: max tied signed zeros"))
 	})
 
 	t.Run("should distinguish a tied zero from a losing zero", func(t *testing.T) {

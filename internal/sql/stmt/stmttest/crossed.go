@@ -21,7 +21,7 @@ type crossedSequence struct {
 
 // newCrossedSequence draws the rows of the tables, those of zeros from the stream joins. goods has a column of each type,
 // whose integers are often 0 and whose nullable columns are often NULL. parts is smaller and shares its names. zeros has
-// reals of both signs of 0.
+// reals that are often 0.0, with a [signColumn].
 func newCrossedSequence(r, joins Rand) *crossedSequence {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	s := &crossedSequence{long: LengthLimit * 6 / 10, setup: []string{
@@ -48,11 +48,13 @@ func newCrossedSequence(r, joins Rand) *crossedSequence {
 			pick("0.0", "0.5", "1.0", "null"), pick("'a'", "'b'", "null")))
 	}
 	d := &crossedDraw{r: joins}
-	zeros := "insert into zeros values (1, 1, 0.0), (2, 1, -0.0)"
+	zeros := "insert into zeros values (1, 1, 0.0, 1), (2, 1, 0.0, -1)"
 	for k := range 1 + joins.IntN(3) {
-		zeros += fmt.Sprintf(", (%v, %v, %v)", k+3, d.pick("1", "1", "1", "2"), d.pick("0.0", "-0.0", "0.0", "-0.0", "-0.0", "1.0", "null"))
+		a := d.pick("1", "1", "1", "2")
+		z, sign := storedSign(d.pick("0.0", "-0.0", "0.0", "-0.0", "-0.0", "1.0", "null"))
+		zeros += fmt.Sprintf(", (%v, %v, %v, %v)", k+3, a, z, sign)
 	}
-	s.setup = append(s.setup, "create table if not exists zeros (k int primary key, a int not null, z real) strict, without rowid", zeros+" on conflict (k) do nothing")
+	s.setup = append(s.setup, "create table if not exists zeros (k int primary key, a int not null, z real, sg int not null) strict, without rowid", zeros+" on conflict (k) do nothing")
 	for _, src := range s.setup {
 		s.queue = append(s.queue, Call{Src: src, Supported: true})
 	}
@@ -80,12 +82,14 @@ func (s *crossedSequence) next(r, joins Rand) Call {
 		switch joins.IntN(10) {
 		case 0, 1:
 			return d.bodies()
-		case 2, 3, 4, 5:
-			return d.unions()
+		case 2, 3:
+			return signedCall(joins, d.unions(), zerosTable)
+		case 4, 5:
+			return d.firsts()
 		case 6:
 			return d.records()
 		}
-		return d.groups()
+		return signedCall(joins, d.groups(), zerosTable)
 	case n < 3:
 		return Call{Src: fmt.Sprintf("update goods set g = %v where k = %v", d.pick("0", "1", "2", "null"), r.IntN(8)), Supported: true}
 	case n < 8:
@@ -93,6 +97,9 @@ func (s *crossedSequence) next(r, joins Rand) Call {
 	}
 	return d.query()
 }
+
+// zerosTable is the table of [signedReads].
+var zerosTable = map[string]string{"zeros": "z"}
 
 // crossedDraw draws one statement.
 type crossedDraw struct {
@@ -340,13 +347,22 @@ func (d *crossedDraw) records() Call {
 }
 
 // groups groups the rows of a body, or of a join of two, beside calls of min and max, of which one decides on the row
-// that shows the zero of a group, or that a window function computes the columns of a body from.
+// that a window function computes the columns of a body from.
 func (d *crossedDraw) groups() Call {
 	if d.r.IntN(5) < 2 {
 		// SQLite takes the two calls of a subquery for two, and of one value under two names for one.
 		calls := d.pick("min(s), max(k), min(s)", "min(s), max(k), min(s)", "min(s), max(k), max(s)", "max(p), min(k), max(q)", "max(a), min(k)", "min(z), max(k)")
 		body := "(select k, a, k + 1 as p, k + 1 as q, (select max(k) from parts) as s, z - " + d.pick("0", "0", "0", "1", "1", "2", "0.0", "1.0") + " as z from zeros" + d.pick("", "", " where k > 1") + ") as b"
-		if d.r.IntN(5) > 0 {
+		switch d.r.IntN(11) {
+		case 0:
+		case 1, 2, 3:
+			return d.call("select distinct z from "+body, true)
+		case 4, 5:
+			// The groups that the ORDER BY does not tell apart, and those of an average of integers.
+			return d.call("select z from "+body+" group by "+d.pick("z, k", "k, z", "k, z, a")+" order by z"+d.pick("", " desc"), true)
+		case 6:
+			return d.call("select "+d.pick("avg", "total")+"(k - "+d.pick("0", "2", "3")+") * "+d.pick("0", "0.0", "-1")+" as z from zeros group by k order by z"+d.pick("", " limit 1", " limit 2"), true)
+		default:
 			// SQLite sorts the rows of an arm of a UNION, and computes the term of the group again for that.
 			return d.call("select z, "+d.pick("max(k)", "min(k)")+" from "+body+" group by z union select 7.0, 1", true)
 		}
@@ -364,6 +380,29 @@ func (d *crossedDraw) groups() Call {
 		"(select k, h as a, h as b from parts) as y", "(select k, h + 1 as a, h + 1 as b from goods) as y")
 	return d.call("select coalesce(x.g, x.bad) as c, "+strings.Join(calls, ", ")+", count(*) over () from (select k, "+d.pick("g", "k / 9 as g", "k / 9 as g")+", "+d.pick("abs(k - 9223372036854775807 - 2)", "abs(k - 9223372036854775807 - 2)", "abs(k - 9223372036854775807 - 2)", "abs(h - 9223372036854775807 - 1)")+" as bad from goods) as x"+
 		d.pick(" left join ", " left join ", " left join ", " left join ", " join ")+y+" on y.k = x.k group by c", true)
+}
+
+// firsts groups the rows of a body by a term that a window function computes again from the row that stands for the group, whose abs can
+// overflow. Without a min or a max that is the first row, so the order in which the body gives its rows shows. The table zeros has no
+// index, so SQLite reads it in one order.
+func (d *crossedDraw) firsts() Call {
+	bad, from := "abs(k - 9223372036854775807 - 2)", "(select k, a, sg from zeros"+d.pick("", "", " where k > 1")
+	switch d.r.IntN(13) {
+	case 0:
+	case 1, 2, 3:
+		// The key would tell the rows apart.
+		bad, from = "abs(sg - 9223372036854775807)", "(select distinct "+d.pick("sg, a", "sg, a, z", "z, sg, a")+" from zeros"
+	case 4, 5:
+		from = "(select k, a, sg, row_number() over (order by " + d.pick("k desc", "k desc", "sg, k desc") + ") as n from zeros"
+	case 6, 7:
+		from += " order by " + d.pick("k desc", "k desc", "sg desc, k desc") + " limit 9"
+	case 8:
+		from = "(select max(k) as k, max(a) as a, sg from (select k, a, sg from zeros order by sg desc, k limit 9) as j group by sg"
+	default:
+		from = "zeros as p join (select k, a, sg from zeros where k > 2 union all select k, a, sg from zeros where k <= 2) as i on i.k = p.k"
+		return d.call("select coalesce(x.g, x.bad) as c, count(*) over () from (select "+d.pick("i.a as g", "i.k / 9 as g")+", abs(i.k - 9223372036854775807 - 2) as bad from "+from+") as x group by c", true)
+	}
+	return d.call("select coalesce(x.g, x.bad) as c, count(*) over () from (select "+d.pick("a as g", "a / 9 as g", "a / 9 as g")+", "+bad+" as bad from "+from+") as i) as x group by c", true)
 }
 
 // unions joins the rows of a UNION ALL, whose equal rows differ in the sign of a zero, to those of a table or of another one,

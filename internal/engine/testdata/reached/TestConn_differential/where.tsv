@@ -11,3 +11,4 @@
 396	132	reached: read both ways
 127	42	reached: read both ways in a read-only transaction
 282	94	reached: select read by the access that the model chooses
+10	3	reached: zeros: -0.0 written by an insert

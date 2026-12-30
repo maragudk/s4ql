@@ -65,12 +65,12 @@ var pathIndexes = []pathIndex{
 
 // pathRows are the statements that fill the table p with 60 rows: few values in each column, so that
 // many rows share the leading columns of each index, with NULL in every column that takes it, 0.0
-// and -0.0, and the empty text and the empty blob.
+// and a real just below it, and the empty text and the empty blob.
 func pathRows() []string {
 	var rows []string
 	for k := range 60 {
 		i := []string{"null", "1", "2", "3", "-9223372036854775808", "9223372036854775807"}[k%6]
-		r := []string{"null", "0.0", "-0.0", "1.5", "-2.5", "1e300", "1.5"}[k%7]
+		r := []string{"null", "0.0", "-1e-320", "1.5", "-2.5", "1e300", "1.5"}[k%7]
 		s := []string{"''", "'a'", "'b'", "'c'", "'ab'"}[k%5]
 		b := []string{"null", "x''", "x'00'", "x'ff'"}[k%4]
 		n := []string{"null", "1", "2"}[k%3]

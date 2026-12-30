@@ -63,8 +63,8 @@ func TestNewPlan(t *testing.T) {
 		{src: "select * from t1 limit 0", want: "query\n  project *\n    limit 0\n      scan t1\n"},
 		{src: "select v1 from t1 where v1 is null limit 9223372036854775807", want: "query\n  project v1\n    limit 9223372036854775807\n      filter v1 IS NULL\n        scan t1\n"},
 		{src: "update t1 set v1 = ? where ? <> v2", want: "update t1 set v1 = ?1\n  filter v2 != ?2\n    scan t1\n"},
-		{src: "create table t (k int default - /* c */ 1 primary key, a integer not null default 00012, b real default .5, c real default -0.0, d text default 'it''s', e blob default X'aBcD', f int default NULL, g text not null default null, h int) strict, without rowid",
-			want: "create table t (k INT DEFAULT -1, a INTEGER DEFAULT 12, b REAL NULL DEFAULT 0.5, c REAL NULL DEFAULT -0.0, d TEXT NULL DEFAULT 'it''s', e BLOB NULL DEFAULT x'abcd', f INT NULL DEFAULT null, g TEXT DEFAULT null, h INT NULL, primary key (k))\n"},
+		{src: "create table t (k int default - /* c */ 1 primary key, a integer not null default 00012, b real default .5, c real default 0.0, d text default 'it''s', e blob default X'aBcD', f int default NULL, g text not null default null, h int) strict, without rowid",
+			want: "create table t (k INT DEFAULT -1, a INTEGER DEFAULT 12, b REAL NULL DEFAULT 0.5, c REAL NULL DEFAULT 0.0, d TEXT NULL DEFAULT 'it''s', e BLOB NULL DEFAULT x'abcd', f INT NULL DEFAULT null, g TEXT DEFAULT null, h INT NULL, primary key (k))\n"},
 		// A default in parentheses: a literal alone is the literal, an expression is the expression, and
 		// one with a column, a parameter, or a subquery is not constant.
 		{src: "create table t (k text primary key default ('m_' || lower(hex(x'00FF'))), a int default (1), b int not null default (-(1 + 2) * 3), c real default (1 / 2.0), d int default (k), e int default (? + 1), f int default ((select a from u))) strict, without rowid",

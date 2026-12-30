@@ -5,17 +5,16 @@
 26	8	insert  values for 
 51	17	insert NOT NULL constraint failed
 15	5	insert values were supplied
-82	27	insert with a parameter UNIQUE constraint failed
+81	27	insert with a parameter UNIQUE constraint failed
 80	26	insert with a parameter not supported
-177	59	insert with a parameter ok
-4	1	reached: -0.0 literal into REAL UNIQUE constraint failed
+175	58	insert with a parameter ok
 5	1	reached: NULL argument into a column that does not take NULL NOT NULL constraint failed
-3	1	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+2	-	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 2	-	reached: NULL argument into a column that takes NULL a value of another type
 2	-	reached: NULL argument into a column that takes NULL ok
 20	6	reached: NULL argument into the key NOT NULL constraint failed
 12	4	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
-2	-	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+1	-	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 8	2	reached: NULL literal into a column that takes NULL a value of another type
 12	4	reached: NULL literal into a column that takes NULL ok
 39	13	reached: NULL literal into the key NOT NULL constraint failed
@@ -67,9 +66,9 @@
 68	22	reached: insert into INTEGER UNIQUE constraint failed
 65	21	reached: insert into INTEGER a value of another type
 135	45	reached: insert into INTEGER ok
-15	5	reached: insert into REAL UNIQUE constraint failed
+11	3	reached: insert into REAL UNIQUE constraint failed
 10	3	reached: insert into REAL a value of another type
-61	20	reached: insert into REAL ok
+58	19	reached: insert into REAL ok
 22	7	reached: insert into TEXT UNIQUE constraint failed
 27	9	reached: insert into TEXT a value of another type
 44	14	reached: insert into TEXT ok
@@ -85,7 +84,7 @@
 33	11	reached: insert with a column that the table does not have: has no column named
 32	10	reached: insert with a column without a value: NOT NULL constraint failed
 9	3	reached: insert with a list in another order NOT NULL constraint failed
-17	5	reached: insert with a list in another order UNIQUE constraint failed
+16	5	reached: insert with a list in another order UNIQUE constraint failed
 25	8	reached: insert with a list in another order a value of another type
 50	16	reached: insert with a list in another order ok
 78	26	reached: insert with a list in the order of the table ok
@@ -96,7 +95,7 @@
 12	4	reached: insert with two faults: NOT NULL constraint failed
 7	2	reached: insert with two faults: a value of another type
 10	3	reached: insert with two faults: has no column named
-76	25	reached: insert without a list ok
+73	24	reached: insert without a list ok
 128	42	reached: literal blob
 37	12	reached: literal empty blob
 28	9	reached: literal empty text
@@ -126,4 +125,5 @@
 149	49	reached: select of names ok
 5	1	reached: select of names with NULL ok
 296	98	reached: select read by the access that the model chooses
+7	2	reached: zeros: -0.0 written by an insert
 26	8	select no such column

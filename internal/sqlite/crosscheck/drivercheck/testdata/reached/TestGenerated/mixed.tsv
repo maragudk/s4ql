@@ -15,7 +15,7 @@
 361	120	call query row
 121	40	call query row with arguments
 234	78	call query with arguments
-4182	1394	compared with SQLite
+4178	1392	compared with SQLite
 54	18	createindex already exists
 14	4	createindex attempt to write a readonly database
 17	5	createindex no such column
@@ -50,20 +50,20 @@
 45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 13	=	excused: an upsert refused by the rules of its types, checked against s4ql's rules
 63	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
-12	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
+11	=	excused: mattn's result of the statement before a last statement with RETURNING, where s4ql gives SQLite's count
 5	=	excused: spaces that mattn trims and SQLite does not take for spaces
 11	=	excused: the wrong number of arguments of a text of several statements, checked against s4ql's rule
 290	=	excused: the wrong number of arguments, checked against s4ql's rule
-34	11	insert UNIQUE constraint failed
+30	10	insert UNIQUE constraint failed
 27	9	insert has no column named
-1	-	insert no rows
+2	-	insert no rows
 529	176	insert no such table
-155	51	insert ok
-31	10	insert with a parameter UNIQUE constraint failed
+151	50	insert ok
+30	10	insert with a parameter UNIQUE constraint failed
 92	30	insert with a parameter argument of a type not supported
 50	16	insert with a parameter named argument
 428	142	insert with a parameter no such table
-163	54	insert with a parameter ok
+159	53	insert with a parameter ok
 94	31	insert with a parameter wrong number of arguments
 42	14	insert wrong number of arguments
 23	7	other incomplete input
@@ -84,7 +84,6 @@
 2	-	reached: IS NOT NULL on the key ok
 5	1	reached: IS NULL on the key ok
 11	3	reached: LIMIT by an argument ok
-1	-	reached: LIMIT that cuts
 1	-	reached: LIMIT under an ORDER BY that can tie not supported
 1	-	reached: LIMIT with an argument that is NULL not supported
 1	-	reached: LIMIT with an argument that is a blob not supported
@@ -104,7 +103,7 @@
 4	1	reached: NULL literal into a column that takes NULL attempt to write a readonly database
 7	2	reached: NULL literal into a column that takes NULL ok
 29	9	reached: NULL literal into the key NOT NULL constraint failed
-17	5	reached: ORDER BY that gives two rows or more
+16	5	reached: ORDER BY that gives two rows or more
 9	3	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 7	2	reached: SET of NULL for a column that does not take it ok, no row found
 11	3	reached: SET of a column in double quotes that the table does not have no such column
@@ -116,8 +115,8 @@
 5	1	reached: SET with argument nil ok, no row found
 1	-	reached: SET with literal null ok, rows changed
 3	1	reached: WHERE that gives every row of a table with rows
-17	5	reached: WHERE that gives no row of a table with rows
-6	2	reached: WHERE that gives some rows of a table
+19	6	reached: WHERE that gives no row of a table with rows
+4	1	reached: WHERE that gives some rows of a table
 13	4	reached: WHERE that reads a get of one key ok
 7	2	reached: WHERE that reads a scan between two bounds ok
 1	-	reached: WHERE that reads a scan between two bounds that hold no key ok
@@ -195,9 +194,9 @@
 4	1	reached: create table if not exists duplicate column name
 1	-	reached: create table if not exists there is already an index named
 40	13	reached: create table with a default expression on another column ok
-43	14	reached: create table with a default expression on the key ok
+46	15	reached: create table with a default expression on the key ok
 15	5	reached: create table with a default expression that calls randomblob ok
-10	3	reached: create table with a default expression that calls strftime ok
+13	4	reached: create table with a default expression that calls strftime ok
 6	2	reached: delete WHERE that reads a get of one key ok, rows changed
 2	-	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
 2	-	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
@@ -206,7 +205,6 @@
 8	2	reached: delete with RETURNING * ok
 8	2	reached: delete with RETURNING of a name twice ok
 12	4	reached: delete with RETURNING that gives no row
-1	-	reached: delete with RETURNING that gives several rows
 1	-	reached: delete with RETURNING through exec ok
 5	1	reached: delete with RETURNING through prepare, query ok
 9	3	reached: delete with RETURNING through query ok
@@ -240,18 +238,18 @@
 16	5	reached: insert into INT a value of another type
 10	3	reached: insert into INT attempt to write a readonly database
 71	23	reached: insert into INT ok
-13	4	reached: insert into INTEGER UNIQUE constraint failed
+12	4	reached: insert into INTEGER UNIQUE constraint failed
 12	4	reached: insert into INTEGER a value of another type
 11	3	reached: insert into INTEGER attempt to write a readonly database
-88	29	reached: insert into INTEGER ok
-14	4	reached: insert into REAL UNIQUE constraint failed
+85	28	reached: insert into INTEGER ok
+11	3	reached: insert into REAL UNIQUE constraint failed
 14	4	reached: insert into REAL a value of another type
 12	4	reached: insert into REAL attempt to write a readonly database
-63	21	reached: insert into REAL ok
-12	4	reached: insert into TEXT UNIQUE constraint failed
+59	19	reached: insert into REAL ok
+11	3	reached: insert into TEXT UNIQUE constraint failed
 12	4	reached: insert into TEXT a value of another type
 23	7	reached: insert into TEXT attempt to write a readonly database
-56	18	reached: insert into TEXT ok
+55	18	reached: insert into TEXT ok
 7	2	reached: insert of NULL beside a value of another type a value of another type
 2	-	reached: insert that computes a default expression that calls randomblob: ok
 5	1	reached: insert that computes a default expression: UNIQUE constraint failed
@@ -263,53 +261,53 @@
 5	1	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
 4	1	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
 7	2	reached: insert that leaves out a column that takes NULL a value of another type
-24	8	reached: insert that leaves out a column that takes NULL ok
+23	7	reached: insert that leaves out a column that takes NULL ok
 6	2	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok
 12	4	reached: insert that leaves out a column with a default of blob ok
 3	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
 16	5	reached: insert that leaves out a column with a default of integer ok
-19	6	reached: insert that leaves out a column with a default of real ok
+18	6	reached: insert that leaves out a column with a default of real ok
 11	3	reached: insert that leaves out a column with a default of text ok
 13	4	reached: insert that leaves out a column with a default that an index holds ok
 2	-	reached: insert that leaves out the key with DEFAULT NULL NOT NULL constraint failed
 1	-	reached: insert that leaves out the key with a default UNIQUE constraint failed
-9	3	reached: insert that leaves out the key with a default ok
+8	2	reached: insert that leaves out the key with a default ok
 11	3	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
 12	4	reached: insert with NULL in the key: NOT NULL constraint failed
 5	1	reached: insert with RETURNING * UNIQUE constraint failed
 17	5	reached: insert with RETURNING * ok
 5	1	reached: insert with RETURNING of a name that the table does not have no such column
 6	2	reached: insert with RETURNING of a name twice attempt to write a readonly database
-22	7	reached: insert with RETURNING of a name twice ok
+21	7	reached: insert with RETURNING of a name twice ok
 4	1	reached: insert with RETURNING through exec ok
 9	3	reached: insert with RETURNING through prepare, query ok
-14	4	reached: insert with RETURNING through query ok
+15	5	reached: insert with RETURNING through query ok
 8	2	reached: insert with RETURNING through query row ok
 8	2	reached: insert with RETURNING through query, rows left open ok
 19	6	reached: insert with a column that the table does not have: has no column named
 36	12	reached: insert with a column without a value: NOT NULL constraint failed
 4	1	reached: insert with a column without a value: attempt to write a readonly database
-29	9	reached: insert with a list UNIQUE constraint failed
+28	9	reached: insert with a list UNIQUE constraint failed
 31	10	reached: insert with a list attempt to write a readonly database
-143	47	reached: insert with a list ok
+138	46	reached: insert with a list ok
 14	4	reached: insert with a value of another type in another column: a value of another type
 37	12	reached: insert with a value of another type in the key: a value of another type
 27	9	reached: insert with the wrong number of values:  values for 
 33	11	reached: insert with the wrong number of values: values were supplied
 12	4	reached: insert with two faults: NOT NULL constraint failed
 3	1	reached: insert with two faults: has no column named
-18	6	reached: insert without a list UNIQUE constraint failed
+17	5	reached: insert without a list UNIQUE constraint failed
 13	4	reached: insert without a list attempt to write a readonly database
-78	26	reached: insert without a list ok
+76	25	reached: insert without a list ok
 4	1	reached: listed: SQLite's error when it prepares the text
 1	-	reached: listed: in a write transaction
 252	84	reached: literal blob
 69	23	reached: literal empty blob
 47	15	reached: literal empty text
 737	245	reached: literal integer
-171	57	reached: literal null
-333	111	reached: literal real
-47	15	reached: literal real -0.0
+170	56	reached: literal null
+334	111	reached: literal real
+48	16	reached: literal real -0.0
 257	85	reached: literal text
 19	6	reached: order: open: SELECT of more than one row without ORDER BY
 6	2	reached: order: open: SELECT with an ORDER BY that can tie
@@ -333,9 +331,9 @@
 2	-	reached: rows: through query, rows left open: fails
 4	1	reached: rows: through query: fails
 29	9	reached: select * of 1 columns ok
-37	12	reached: select * of 2 columns ok
+36	12	reached: select * of 2 columns ok
 34	11	reached: select * of 3 columns ok
-7	2	reached: select * with NULL ok
+6	2	reached: select * with NULL ok
 33	11	reached: select of a name that the table does not have no such column
 84	28	reached: select of names ok
 1	-	reached: select of names with NULL ok
@@ -351,10 +349,10 @@
 5	1	reached: several statements through prepare, query not supported
 9	3	reached: several statements through query not supported
 2	-	reached: several statements through query row not supported
-28	9	reached: several statements: 2 statements failed
-7	2	reached: several statements: 2 statements ok
-7	2	reached: several statements: 3 statements ok
-4	1	reached: several statements: 4 statements ok
+29	9	reached: several statements: 2 statements failed
+6	2	reached: several statements: 2 statements ok
+6	2	reached: several statements: 3 statements ok
+3	1	reached: several statements: 4 statements ok
 13	4	reached: several statements: 5 statements failed
 2	-	reached: several statements: 5 statements ok
 13	4	reached: several statements: comment with a semicolon after the last statement
@@ -365,33 +363,31 @@
 3	1	reached: several statements: create trigger last
 3	1	reached: several statements: createindex that ran
 19	6	reached: several statements: createtable that ran
-3	1	reached: several statements: delete that ran
+2	-	reached: several statements: delete that ran
 3	1	reached: several statements: delete with a parameter that ran
 1	-	reached: several statements: dropindex that ran
 7	2	reached: several statements: droptable that ran
-62	20	reached: several statements: empty statement or comment after the last statement failed
-10	3	reached: several statements: empty statement or comment after the last statement ok
+65	21	reached: several statements: empty statement or comment after the last statement failed
+7	2	reached: several statements: empty statement or comment after the last statement ok
 72	24	reached: several statements: empty statement or comment before the first statement
 96	32	reached: several statements: empty statement or comment between statements
-92	30	reached: several statements: failed
-1	-	reached: several statements: failed after a statement ran: UNIQUE constraint failed
+95	31	reached: several statements: failed
 2	-	reached: several statements: failed after a statement ran: already exists
 1	-	reached: several statements: failed after a statement ran: attempt to write a readonly database
 7	2	reached: several statements: failed after a statement ran: no such table
 1	-	reached: several statements: failed after a statement ran: not supported
 1	-	reached: several statements: failed after a statement ran: syntax error
-1	-	reached: several statements: failed before the last statement: UNIQUE constraint failed
 4	1	reached: several statements: failed before the last statement: no such table
 2	-	reached: several statements: fewer arguments than parameters
-19	6	reached: several statements: insert that ran
-7	2	reached: several statements: insert with a parameter that ran
-14	4	reached: several statements: last statement with RETURNING that ran
+17	5	reached: several statements: insert that ran
+4	1	reached: several statements: insert with a parameter that ran
+12	4	reached: several statements: last statement with RETURNING that ran
 9	3	reached: several statements: more arguments than parameters
 14	4	reached: several statements: name in double quotes with a semicolon first
 58	19	reached: several statements: name in double quotes with a semicolon in the middle
 37	12	reached: several statements: name in double quotes with a semicolon last
-20	6	reached: several statements: ok
-4	1	reached: several statements: select that ran
+17	5	reached: several statements: ok
+3	1	reached: several statements: select that ran
 2	-	reached: several statements: select with a parameter that ran
 11	3	reached: several statements: statements that depend on each other first
 23	7	reached: several statements: statements that depend on each other in the middle
@@ -401,8 +397,8 @@
 35	11	reached: several statements: string with a semicolon last
 11	3	reached: several statements: update that ran
 4	1	reached: several statements: update with a parameter that ran
-49	16	reached: several statements: with arguments failed
-4	1	reached: several statements: with arguments ok
+51	17	reached: several statements: with arguments failed
+2	-	reached: several statements: with arguments ok
 25	8	reached: statement whose subqueries each found one row or none, judged
 6	2	reached: subquery compared by != on either side ok
 1	-	reached: subquery compared by < on either side ok
@@ -503,6 +499,7 @@
 9	3	reached: value on the left of >= not supported
 2	-	reached: value on the left of >= wrong number of arguments
 76	25	reached: value on the left on a table that a create table if not exists found
+10	3	reached: zeros: -0.0 written
 144	48	read-only transaction begin ok
 45	15	read-only transaction commit ok on a pinned connection
 46	15	read-only transaction commit ok through the pool
@@ -521,16 +518,16 @@
 10	3	read-only transaction: reached: several statements: failed
 4	1	read-only transaction: rows left open
 6	2	read-only transaction: select ok with rows
-11	3	select no rows
+12	4	select no rows
 260	86	select no such table
-134	44	select ok
+133	44	select ok
 41	13	select ok with rows
 26	8	select wrong number of arguments
 249	83	write transaction begin ok
 52	17	write transaction commit ok after a create table
 19	6	write transaction commit ok after a drop table
 134	44	write transaction commit ok after a failed call
-18	6	write transaction commit ok after a statement with RETURNING
+17	5	write transaction commit ok after a statement with RETURNING
 35	11	write transaction commit ok after an insert
 77	25	write transaction commit ok on a pinned connection
 97	32	write transaction commit ok through the pool
@@ -556,17 +553,16 @@
 98	32	write transaction: createtable ok
 12	4	write transaction: droptable no such table
 37	12	write transaction: droptable ok
-8	2	write transaction: insert UNIQUE constraint failed
+5	1	write transaction: insert UNIQUE constraint failed
 118	39	write transaction: insert no such table
 41	13	write transaction: insert ok
 5	1	write transaction: insert while rows are open
 18	6	write transaction: insert with a parameter argument of a type not supported
-38	12	write transaction: insert with a parameter ok
+37	12	write transaction: insert with a parameter ok
 17	5	write transaction: insert with a parameter wrong number of arguments
 12	4	write transaction: other syntax error
 1	-	write transaction: reached: several statements: empty statement or comment after the last statement ok
 26	8	write transaction: reached: several statements: failed
-1	-	write transaction: reached: several statements: failed after a statement ran: UNIQUE constraint failed
 4	1	write transaction: reached: several statements: ok
 9	3	write transaction: rows left open
 7	2	write transaction: rows of RETURNING left open

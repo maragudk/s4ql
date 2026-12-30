@@ -55,7 +55,8 @@ var (
 	// matched by the errors of -> and ->> too, where SQLite gives a value: of a document that is JSON5
 	// and no JSON, that has a name twice in one object, or that has an unpaired surrogate or a name with
 	// the character NUL, and of a value of another type than the cast around its ->>. The error
-	// also matches the kind: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], or [ErrSubqueryRows];
+	// also matches the kind: [ErrOverflow], [ErrDivisionByZero], [ErrNotFinite], [ErrSubqueryRows],
+	// [ErrNegativeZero], or [ErrOpenZero];
 	// those of a function of date and time, of randomblob, of such a text, and of JSON match no kind, and
 	// their messages are "s4ql: time outside the range of the date and time functions in strftime (at
 	// offset 7)", "s4ql: length of randomblob that is NULL or below 1 in randomblob (at offset 7)", for a
@@ -87,6 +88,19 @@ var (
 	// 22)". The subquery stops at its second row, and an evaluation error of a row before that comes
 	// first.
 	ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than one row")
+
+	// ErrNegativeZero is matched by the error of a write of -0.0 into a REAL column, which also matches
+	// [ErrEvaluation]. SQLite stores the value. 0.0 and -0.0 are equal and still differ, so which of them stands for a
+	// group of equal values would depend on the order in which the rows are read. The message names the column, such
+	// as "s4ql: negative zero for the REAL column t.price". Adding 0.0 to a value makes 0.0 of both.
+	ErrNegativeZero = errors.New("s4ql: negative zero")
+
+	// ErrOpenZero is matched by the error of a statement that would return or store a zero of which the order of the
+	// rows decides the sign, which also matches [ErrEvaluation]: where 0.0 and -0.0 come together in one group of a GROUP
+	// BY, a DISTINCT, or a UNION, in a min or a max, or in rows that tie in an ORDER BY. SQLite gives one of the two.
+	// The message names the place, such as "s4ql: 0.0 or -0.0 by the order of the rows in the result column 1". Only
+	// a value that is computed can be -0.0, and adding 0.0 to it makes 0.0 of both.
+	ErrOpenZero = errors.New("s4ql: 0.0 or -0.0 by the order of the rows")
 
 	// ErrNotServing is matched by the error of a statement that the instance refused because it
 	// does not hold a valid lease of the database now: it has just started, another instance holds
@@ -175,6 +189,12 @@ func publicError(err error) error {
 	}
 	if errors.Is(err, engine.ErrSubqueryRows) {
 		return &failure{is: ErrEvaluation, kind: ErrSubqueryRows, message: err.Error(), cause: err}
+	}
+	if errors.Is(err, engine.ErrNegativeZero) {
+		return &failure{is: ErrEvaluation, kind: ErrNegativeZero, message: err.Error(), cause: err}
+	}
+	if errors.Is(err, engine.ErrOpenZero) {
+		return &failure{is: ErrEvaluation, kind: ErrOpenZero, message: err.Error(), cause: err}
 	}
 	if ee, ok := errors.AsType[*expr.Error](err); ok {
 		f := &failure{is: ErrEvaluation, message: ee.Error(), cause: err}

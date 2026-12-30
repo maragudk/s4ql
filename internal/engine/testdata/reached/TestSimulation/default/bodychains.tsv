@@ -1,136 +1,128 @@
 # What default/bodychains of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-4	1	NULL values in the log
-1479	493	SQLite's error
-52	17	adding: not supported where the order of a sum of reals is open
-46	15	bodychains: insert of the parents: 1/1: no such table: parents
-21	7	bodychains: insert of the parents: ran
-22	7	bodychains: insert of the parents: refused
-95	31	bodychains: insert over 2 bodies: 1/1: no such table: d
-26	8	bodychains: insert over 2 bodies: 8/8: attempt to write a readonly database
-25	8	bodychains: insert over 2 bodies: ran
-113	37	bodychains: insert over 2 bodies: refused
+11	3	NULL values in the log
+1895	631	SQLite's error
+69	23	adding: not supported where the order of a sum of reals is open
+45	15	bodychains: insert of the parents: 1/1: no such table: parents
+9	3	bodychains: insert of the parents: ran
+24	8	bodychains: insert of the parents: refused
+90	30	bodychains: insert over 2 bodies: 1/1: no such table: d
+19	6	bodychains: insert over 2 bodies: 8/8: attempt to write a readonly database
+89	29	bodychains: insert over 2 bodies: ran
 30	10	bodychains: insert over 3 bodies: 1/1: no such table: d
-13	4	bodychains: insert over 3 bodies: 8/8: attempt to write a readonly database
-21	7	bodychains: insert over 3 bodies: ran
-36	12	bodychains: insert over 3 bodies: refused
-17	5	bodychains: insert over 4 bodies: 1/1: no such table: d
-6	2	bodychains: insert over 4 bodies: ran
-31	10	bodychains: insert over 4 bodies: refused
-49	16	bodychains: read: 1/1: no such table: children
-156	52	bodychains: read: 1/1: no such table: d
-46	15	bodychains: read: 1/1: no such table: parents
-233	77	bodychains: read: ran
-132	44	bodychains: read: rows
-23	7	bodychains: select over 2 bodies: 1/1: integer overflow
-100	33	bodychains: select over 2 bodies: 1/1: no such table: m
-14	4	bodychains: select over 2 bodies: 1/1: no such table: p
-22	7	bodychains: select over 2 bodies: ran
-89	29	bodychains: select over 2 bodies: refused
-82	27	bodychains: select over 2 bodies: rows
-10	3	bodychains: select over 3 bodies: 1/1: integer overflow
-196	65	bodychains: select over 3 bodies: 1/1: no such table: m
-16	5	bodychains: select over 3 bodies: 1/1: no such table: p
-19	6	bodychains: select over 3 bodies: ran
-287	95	bodychains: select over 3 bodies: refused
-77	25	bodychains: select over 3 bodies: rows
-108	36	bodychains: select over 4 bodies: 1/1: no such table: m
-21	7	bodychains: select over 4 bodies: 1/1: no such table: p
-31	10	bodychains: select over 4 bodies: ran
-90	30	bodychains: select over 4 bodies: refused
-111	37	bodychains: select over 4 bodies: rows
-50	16	bodychains: select over 5 bodies: 1/1: no such table: m
-76	25	bodychains: select over 5 bodies: refused
-17	5	bodychains: select over 5 bodies: rows
-28	9	bodychains: select over more bodies: 1/1: no such table: m
-50	16	bodychains: select over more bodies: refused
-11	3	bodychains: select over more bodies: rows
-44	14	close and open
-474	158	commits
-57	19	commits of more than one statement
-993	331	committed writes
-23	7	crash, then a copy of the cache
-17	5	crash, then an empty cache
-141	47	failed: no lease
-2	-	failed: stopped
-44	14	failed: timeout
-48	16	fault: broken read
-8	2	fault: conflict
+8	2	bodychains: insert over 3 bodies: 8/8: attempt to write a readonly database
+39	13	bodychains: insert over 3 bodies: ran
+16	5	bodychains: insert over 4 bodies: 1/1: no such table: d
+16	5	bodychains: insert over 4 bodies: ran
+47	15	bodychains: read: 1/1: no such table: children
+152	50	bodychains: read: 1/1: no such table: d
+45	15	bodychains: read: 1/1: no such table: parents
+171	57	bodychains: read: ran
+177	59	bodychains: read: rows
+27	9	bodychains: select over 2 bodies: 1/1: integer overflow
+110	36	bodychains: select over 2 bodies: 1/1: no such table: m
+12	4	bodychains: select over 2 bodies: 1/1: no such table: p
+40	13	bodychains: select over 2 bodies: ran
+67	22	bodychains: select over 2 bodies: rows
+19	6	bodychains: select over 3 bodies: 1/1: integer overflow
+207	69	bodychains: select over 3 bodies: 1/1: no such table: m
+14	4	bodychains: select over 3 bodies: 1/1: no such table: p
+52	17	bodychains: select over 3 bodies: ran
+106	35	bodychains: select over 3 bodies: rows
+112	37	bodychains: select over 4 bodies: 1/1: no such table: m
+17	5	bodychains: select over 4 bodies: 1/1: no such table: p
+36	12	bodychains: select over 4 bodies: ran
+81	27	bodychains: select over 4 bodies: rows
+51	17	bodychains: select over 5 bodies: 1/1: no such table: m
+32	10	bodychains: select over 5 bodies: rows
+25	8	bodychains: select over more bodies: 1/1: no such table: m
+23	7	bodychains: select over more bodies: rows
+43	14	close and open
+547	182	commits
+55	18	commits of more than one statement
+1003	334	committed writes
+19	6	crash, then a copy of the cache
+21	7	crash, then an empty cache
+135	45	failed: no lease
+3	1	failed: stopped
+57	19	failed: timeout
+37	12	fault: broken read
+6	2	fault: conflict
 20	6	fault: cut-off
-69	23	fault: lost request
-55	18	fault: lost response
-65	21	fault: no answer
-10	3	fault: outage
-133	44	fault: slow way
-1	-	fault: write applied after a crash
-10	3	fault: write applied after its caller gave up
-44	14	fault: write stuck in the network
-76	25	foreign keys: delete from a child that changes no row
-74	24	foreign keys: delete from a child that changes rows
-62	20	foreign keys: delete from a parent, with no action that changes no row
-86	28	foreign keys: delete from a parent, with no action that changes rows
-128	42	foreign keys: insert into a child of several rows that changes rows
-136	45	foreign keys: insert into a parent of several rows that changes rows
+71	23	fault: lost request
+64	21	fault: lost response
+47	15	fault: no answer
+8	2	fault: outage
+143	47	fault: slow way
+4	1	fault: write applied after a crash
+11	3	fault: write applied after its caller gave up
+39	13	fault: write stuck in the network
+72	24	foreign keys: delete from a child that changes no row
+68	22	foreign keys: delete from a child that changes rows
+55	18	foreign keys: delete from a parent, with no action that changes no row
+81	27	foreign keys: delete from a parent, with no action that changes rows
+122	40	foreign keys: insert into a child of several rows that changes rows
+131	43	foreign keys: insert into a parent of several rows that changes rows
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
-717	239	not run
-22	7	order: open: SELECT of more than one row without ORDER BY
-15	5	order: open: SELECT with an ORDER BY that can tie
-7	2	order: random: ok
-36	12	pending
-216	72	query not read to its end
-153	51	read-only transactions
-899	299	refused for the type
-952	317	rows of several columns
-137	45	selects with ORDER BY that gave rows
-393	131	selects with ORDER BY with SQLite's error
-899	299	skipped
-3036	1012	statements in a transaction
-268	89	statements of IF NOT EXISTS or IF EXISTS that did nothing
-200	66	statements of IF NOT EXISTS or IF EXISTS that did their work
-7	2	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-151	50	statements that do nothing in a transaction, compared with SQLite
-117	39	statements that do nothing, compared with SQLite
-72	24	statements with arithmetic
-22	7	statements with arithmetic with SQLite's error
-2386	795	succeeded
-108	36	texts of several statements in a transaction
-123	41	texts of several statements of their own
-8	2	texts of several statements that failed after a statement succeeded in a transaction
-47	15	texts of several statements that failed after a statement succeeded of their own
-8	2	texts of several statements that failed after a statement succeeded, as SQLite's error
-28	9	texts of several statements that failed after a statement succeeded, as failed
-19	6	texts of several statements that failed after a statement succeeded, as unknown
-36	12	texts of several statements that failed at their first statement in a transaction
-51	17	texts of several statements that failed at their first statement of their own
-64	21	texts of several statements that ran to their end in a transaction
-25	8	texts of several statements that ran to their end of their own
+644	214	not run
+29	9	order: open: SELECT of more than one row without ORDER BY
+38	12	pending
+323	107	query not read to its end
+133	44	read-only transactions
+122	40	refused for the type
+1019	339	rows of several columns
+189	63	selects with ORDER BY that gave rows
+508	169	selects with ORDER BY with SQLite's error
+122	40	skipped
+2782	927	statements in a transaction
+231	77	statements of IF NOT EXISTS or IF EXISTS that did nothing
+201	67	statements of IF NOT EXISTS or IF EXISTS that did their work
+4	1	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+123	41	statements that do nothing in a transaction, compared with SQLite
+108	36	statements that do nothing, compared with SQLite
+71	23	statements with arithmetic
+23	7	statements with arithmetic with SQLite's error
+2508	836	succeeded
+102	34	texts of several statements in a transaction
+115	38	texts of several statements of their own
+4	1	texts of several statements that failed after a statement succeeded in a transaction
+40	13	texts of several statements that failed after a statement succeeded of their own
+4	1	texts of several statements that failed after a statement succeeded, as SQLite's error
+30	10	texts of several statements that failed after a statement succeeded, as failed
+10	3	texts of several statements that failed after a statement succeeded, as unknown
+38	12	texts of several statements that failed at their first statement in a transaction
+45	15	texts of several statements that failed at their first statement of their own
+60	20	texts of several statements that ran to their end in a transaction
+29	9	texts of several statements that ran to their end of their own
 63	21	texts of several statements with a commit of each of two statements or more
-6	2	texts of several statements with one commit
-410	136	transactions committed
-8	2	transactions not committed
-133	44	transactions rolled back
-6	2	transactions unknown
-25	8	unknown
-1194	398	updates and deletes
-328	109	updates and deletes in a transaction whose count of changes is compared with SQLite
-128	42	updates and deletes of their own whose count of changes is compared with SQLite
-147	49	updates and deletes that change no row, compared with SQLite
-300	100	updates and deletes that succeeded and changed rows
-362	120	updates and deletes with SQLite's error
-19	6	updates with arithmetic that changed rows in a transaction
-10	3	updates with arithmetic that changed rows of their own
-24	8	updates with arithmetic that succeeded in a transaction
-26	8	updates with arithmetic that succeeded of their own
-854	284	upserts
-129	43	upserts in a transaction whose count of changes is compared with SQLite
-67	22	upserts of their own in the log, checked by the rules
-63	21	upserts of their own whose count of changes is compared with SQLite
-180	60	upserts refused by s4ql's rules
-26	8	upserts that change no row, compared with SQLite
-174	58	upserts with DO NOTHING that succeeded and changed a row
-54	18	upserts with DO NOTHING that succeeded and changed no row
-48	16	upserts with DO UPDATE that succeeded and changed a row
-2	-	upserts with DO UPDATE that succeeded and changed no row
-217	72	upserts with SQLite's error
-20	6	writes with arithmetic in the log
+5	1	texts of several statements with one commit
+365	121	transactions committed
+7	2	transactions not committed
+150	50	transactions rolled back
+4	1	transactions unknown
+26	8	unknown
+1131	377	updates and deletes
+301	100	updates and deletes in a transaction whose count of changes is compared with SQLite
+145	48	updates and deletes of their own whose count of changes is compared with SQLite
+128	42	updates and deletes that change no row, compared with SQLite
+326	108	updates and deletes that succeeded and changed rows
+343	114	updates and deletes with SQLite's error
+9	3	updates with arithmetic that changed rows in a transaction
+15	5	updates with arithmetic that changed rows of their own
+15	5	updates with arithmetic that succeeded in a transaction
+27	9	updates with arithmetic that succeeded of their own
+813	271	upserts
+120	40	upserts in a transaction whose count of changes is compared with SQLite
+69	23	upserts of their own in the log, checked by the rules
+67	22	upserts of their own whose count of changes is compared with SQLite
+24	8	upserts refused by s4ql's rules
+24	8	upserts that change no row, compared with SQLite
+219	73	upserts with DO NOTHING that succeeded and changed a row
+57	19	upserts with DO NOTHING that succeeded and changed no row
+74	24	upserts with DO UPDATE that succeeded and changed a row
+4	1	upserts with DO UPDATE that succeeded and changed no row
+269	89	upserts with SQLite's error
+19	6	writes with arithmetic in the log
+50	16	zeros: -0.0 written by an upsert
+347	115	zeros: decided by the order of the rows

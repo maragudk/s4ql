@@ -3,7 +3,6 @@ package stmttest
 import (
 	"errors"
 	"fmt"
-	"math"
 	"reflect"
 	"slices"
 
@@ -76,20 +75,6 @@ func Tied(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) (bool,
 		return false, err
 	}
 	return m.tied(l)
-}
-
-// TiedBySigns reports whether two rows that the select s gives can tie as [Tied] says, but only as 0.0 and -0.0 are two values.
-func TiedBySigns(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) (bool, error) {
-	if tied, err := Tied(s, tables, args); err != nil || !tied || s.Random {
-		return false, err
-	}
-	m := tieModel{tables: tables, args: args, signless: true}
-	l, err := m.level(s)
-	if err != nil {
-		return false, err
-	}
-	tied, err := m.tied(l)
-	return !tied, err
 }
 
 // InOrder reports whether the rows of the select s come in one order, which a LIMIT needs, by the test of [Tied], and gives the
@@ -197,84 +182,6 @@ func OrderNeeds(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) 
 	return addNeeds(needs, SubqueryNeeds(s, tables))
 }
 
-// NumberedZeros gives each message with which s4ql refuses the select s since a row_number of it, or of a body in it, numbers two rows of a
-// UNION ALL that are equal in all that a window can name, and shows a column in which one of them can have 0.0 where the other has -0.0.
-func NumberedZeros(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any) (refusals []string, err error) {
-	m := tieModel{tables: tables, args: args}
-	var read func(s *stmt.Select) error
-	read = func(s *stmt.Select) error {
-		for _, b := range s.Bodies() {
-			if b == nil {
-				continue
-			}
-			for _, in := range append([]*stmt.Select{b.Select}, armsOf(b)...) {
-				if err := read(in); err != nil {
-					return err
-				}
-			}
-		}
-		if !slices.ContainsFunc(s.Results, numbers) {
-			return nil
-		}
-		l, err := m.level(s)
-		if err != nil {
-			return err
-		}
-		if shows, err := m.showsTwice(l); err != nil || !shows {
-			return err
-		}
-		what := "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"
-		if s.Joins != nil {
-			what = "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"
-		}
-		for _, r := range s.Results {
-			if numbers(r) {
-				refusals = append(refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, r.Value.Expression.Span.Start))
-			}
-		}
-		return nil
-	}
-	err = read(s)
-	return refusals, err
-}
-
-// numbers reports whether the result column is a row_number.
-func numbers(r stmt.ResultColumn) bool {
-	return r.Value.Expression.Kind == stmt.ExprWindow && r.Value.Expression.Window.Function == stmt.WindowRowNumber
-}
-
-// showsTwice reports whether a result column of the level can be 0.0 in one and -0.0 in the other of two rows that a UNION ALL gives twice.
-func (m tieModel) showsTwice(l *tieLevel) (bool, error) {
-	splits := func(at int) bool { return l.item(at).twice && l.column(at).kind&tieMinus != 0 }
-	for _, r := range l.list {
-		if r.fixed || r.kind&tieMinus == 0 {
-			continue
-		}
-		places := []int{r.at}
-		var err error
-		switch {
-		case r.at >= 0:
-		case r.value.Kind == stmt.ExprSubquery:
-			places = nil
-			for _, n := range outsideNames(l.s.Subqueries[r.value.Subquery-1], func(name string) (string, []TableColumn) {
-				return name, m.tables(stmt.Name{Raw: name, Value: name}).Columns
-			}) {
-				if at, err := l.place(n); err == nil {
-					places = append(places, at)
-				}
-			}
-		default:
-			if places, err = l.places(r.value); err != nil {
-				return false, err
-			}
-		}
-		if slices.ContainsFunc(places, splits) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 type tieModel struct {
 	tables func(n stmt.Name) JoinTable
 	args   []any
@@ -286,8 +193,6 @@ type tieModel struct {
 	around *tieLevel
 	// keys is whether only the terms and the keys of the tables tell two rows apart, and no condition, nor what a column shows.
 	keys bool
-	// signless is whether 0.0 and -0.0 are one value.
-	signless bool
 }
 
 // tieKind is what the values of a column can be, a set.
@@ -298,9 +203,11 @@ const (
 	tieReal
 	tieText
 	tieBlob
-	// tieMinus is a real that can be -0.0, which is equal to 0.0.
-	tieMinus
 )
+
+// spelled reports whether equal values of the kind are the same, but for the two zeros, which fail a statement by its data where they
+// tie: 1 and 1.0 are not.
+func (k tieKind) spelled() bool { return k&(tieInteger|tieReal) != tieInteger|tieReal }
 
 // tieKey is a set of columns: two rows that are equal in them, NULL being equal to NULL, are one row. If nulls is not nil, this
 // holds only where these of them are not NULL.
@@ -548,11 +455,8 @@ func (l *tieLevel) result(n stmt.Name) int {
 
 func (m tieModel) table(t JoinTable) tieRows {
 	var rows tieRows
-	for i, c := range t.Columns {
-		kind := map[string]tieKind{"int": tieInteger, "integer": tieInteger, "real": tieReal | tieMinus, "text": tieText, "blob": tieBlob}[asciiFold(c.Type)]
-		if slices.Contains(t.Signed, i) {
-			kind = tieReal | tieMinus
-		}
+	for _, c := range t.Columns {
+		kind := map[string]tieKind{"int": tieInteger, "integer": tieInteger, "real": tieReal, "text": tieText, "blob": tieBlob}[asciiFold(c.Type)]
 		rows.columns = append(rows.columns, tieColumn{name: c.Name, kind: kind})
 	}
 	keys := []tieKey{{columns: KeyOf(t.Columns)}}
@@ -726,28 +630,17 @@ func (m tieModel) kindOfSubquery(l *tieLevel, n int) tieKind {
 	in, err := m.level(&sub)
 	if err != nil || len(in.list) != 1 {
 		// One that this does not hold.
-		return tieInteger | tieReal | tieText | tieBlob | tieMinus
+		return tieInteger | tieReal | tieText | tieBlob
 	}
-	if kind := in.list[0].kind; kind&tieReal == 0 {
-		return kind
-	}
-	// The rule is of the columns that it reads, and takes every real for one that can be -0.0.
-	return in.list[0].kind | tieMinus
-}
-
-func kindOfReal(v float64) tieKind {
-	if v == 0 && math.Signbit(v) {
-		return tieReal | tieMinus
-	}
-	return tieReal
+	return in.list[0].kind
 }
 
 func kindOfArgument(a any) tieKind {
-	switch a := a.(type) {
+	switch a.(type) {
 	case int64, int:
 		return tieInteger
 	case float64:
-		return kindOfReal(a)
+		return tieReal
 	case string:
 		return tieText
 	case []byte:
@@ -766,11 +659,11 @@ func (m tieModel) kind(l *tieLevel, e stmt.Expression) tieKind {
 	}
 	switch e.Kind {
 	case stmt.ExprValue:
-		switch v := e.Value.(type) {
+		switch e.Value.(type) {
 		case stmt.Integer:
 			return tieInteger
 		case stmt.Real:
-			return kindOfReal(float64(v))
+			return tieReal
 		case stmt.Text:
 			return tieText
 		case stmt.Blob:
@@ -781,60 +674,42 @@ func (m tieModel) kind(l *tieLevel, e stmt.Expression) tieKind {
 		if e.Parameter > len(m.args) || m.args[e.Parameter-1] == nil {
 			return 0
 		}
-		// The text does not say which value it has, so a sum with it counts as one that can be -0.0.
-		return kindOfArgument(m.args[e.Parameter-1]) | tieMinus
+		return kindOfArgument(m.args[e.Parameter-1])
 	case stmt.ExprColumn:
 		at, err := l.place(e.Column)
 		if err != nil {
-			return tieInteger | tieReal | tieText | tieBlob | tieMinus
+			return tieInteger | tieReal | tieText | tieBlob
 		}
 		return l.column(at).kind
 	case stmt.ExprSubquery:
 		return m.kindOfSubquery(l, e.Subquery)
 	case stmt.ExprNegate, stmt.ExprAdd, stmt.ExprSubtract, stmt.ExprMultiply, stmt.ExprDivide:
-		// Each operand is looked at once, since they nest deep.
+		// One real makes every value a real.
 		var all tieKind
-		var kinds []tieKind
+		real := false
 		for _, o := range e.Operands {
 			kind := m.kind(l, o)
 			if kind == 0 {
 				// NULL in every row.
 				return 0
 			}
-			all, kinds = all|kind&^tieMinus, append(kinds, kind)
+			all, real = all|kind, real || kind == tieReal
 		}
-		if all&tieReal == 0 {
+		switch {
+		case real:
+			return tieReal
+		case all&tieReal == 0:
 			return tieInteger
-		}
-		// 0 - x and x + 0.0 are never -0.0, and x - y only of -0.0 and a zero.
-		minus := false
-		switch e.Kind {
-		case stmt.ExprAdd:
-			minus = !slices.ContainsFunc(kinds, func(kind tieKind) bool { return kind&tieMinus == 0 })
-		case stmt.ExprSubtract:
-			v, integer := e.Operands[1].Value.(stmt.Integer)
-			r, real := e.Operands[1].Value.(stmt.Real)
-			minus = kinds[0]&tieMinus != 0 && (!integer || v == 0) && (!real || r == 0)
-		case stmt.ExprMultiply, stmt.ExprDivide:
-			minus = true
-		}
-		if minus {
-			all |= tieMinus
 		}
 		return all
 	case stmt.ExprConcat:
 		return tieText
 	case stmt.ExprAggregate:
 		switch e.Aggregate {
-		case stmt.AggMin, stmt.AggMax:
+		case stmt.AggMin, stmt.AggMax, stmt.AggSum:
 			return of(e.Operands[0])
-		case stmt.AggSum:
-			// It starts at 0.0.
-			return of(e.Operands[0]) &^ tieMinus
-		case stmt.AggTotal:
+		case stmt.AggTotal, stmt.AggAvg:
 			return tieReal
-		case stmt.AggAvg:
-			return tieReal | tieMinus
 		}
 		return tieInteger
 	}
@@ -849,23 +724,16 @@ func (m tieModel) kind(l *tieLevel, e stmt.Expression) tieKind {
 		return tieInteger
 	}
 	switch e.Function {
-	case stmt.FuncRound:
+	case stmt.FuncRound, stmt.FuncJulianday, stmt.FuncCastReal:
 		return tieReal
-	case stmt.FuncJulianday:
-		return tieReal | tieMinus
-	case stmt.FuncCastReal:
-		if x := e.Operands[0]; x.Kind == stmt.ExprColumn && of(x) == tieInteger {
-			return tieReal
-		}
-		return tieReal | tieMinus
 	case stmt.FuncAbs:
-		return of(e.Operands[0]) &^ tieMinus
+		return of(e.Operands[0])
 	case stmt.FuncRandomblob, stmt.FuncCastBlob:
 		return tieBlob
 	case stmt.FuncUnixepoch, stmt.FuncLength, stmt.FuncInstr, stmt.FuncUnicode, stmt.FuncOctetLength, stmt.FuncCastInteger:
 		return tieInteger
 	case stmt.FuncJSONValue:
-		return tieInteger | tieReal | tieText | tieMinus
+		return tieInteger | tieReal | tieText
 	}
 	return tieText
 }
@@ -1125,7 +993,6 @@ func (f *tieFacts) conditions(cs []stmt.Condition, side int) error {
 
 func comparableKinds(a, b tieKind) bool {
 	const numbers = tieInteger | tieReal
-	a, b = a&^tieMinus, b&^tieMinus
 	return a != 0 && b != 0 && (a|b)&^numbers == 0 || a == b && (a == tieText || a == tieBlob)
 }
 
@@ -1138,11 +1005,11 @@ func (f *tieFacts) correlated(n int) bool {
 	return outside(&f.l.s.Subqueries[n-1], f.m.tables)
 }
 
-// bytes reports whether both rows have the same bytes in the column at the place.
+// bytes reports whether both rows have the same value in the column at the place, but for the two zeros.
 func (f *tieFacts) bytes(at int) bool {
 	kind := f.l.column(at).kind
 	i := slices.Index(f.l.items, f.l.item(at))
-	return f.known[at] && kind&tieReal == 0 || f.told[i] && (kind&tieMinus == 0 || f.m.signless || !f.l.items[i].twice)
+	return f.known[at] && kind.spelled() || f.told[i]
 }
 
 // computes reports whether both rows give e one value.
@@ -1187,8 +1054,7 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 		ordered[i] = ordered[i] || r.at >= 0 && slices.Contains(places, r.at) || r.at < 0 && !r.fixed && !r.value.Random() && given(r.value)
 	}
 	if s.Compound {
-		// Two rows of a UNION ALL can be 0.0 and -0.0.
-		return slices.Contains(ordered, false) || !m.signless && l.items[0].twice && slices.ContainsFunc(l.list, func(r tieResult) bool { return r.kind&tieMinus != 0 }), nil
+		return slices.Contains(ordered, false), nil
 	}
 	if s.GroupBy != nil {
 		for g := range groups {
@@ -1225,9 +1091,9 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 				told = told && ok
 			}
 		}
-		// Groups that tie can still show the same: values of the statement, and what the order names, but for the two zeros.
+		// Groups that tie can still show the same: values of the statement, and what the order names.
 		for i, r := range l.list {
-			named := r.kind != 0 && r.kind&tieReal == 0 && slices.ContainsFunc(l.terms, func(t tieTerm) bool { return t.result == i })
+			named := r.kind != 0 && r.kind.spelled() && slices.ContainsFunc(l.terms, func(t tieTerm) bool { return t.result == i })
 			if !told && !r.fixed && !named && r.value.Window.Function != stmt.WindowCount {
 				return true, nil
 			}
@@ -1276,10 +1142,7 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 		}
 	}
 	twice := slices.ContainsFunc(l.items, func(it *tieItem) bool { return it.twice })
-	minus := !m.keys && !m.signless && slices.ContainsFunc(l.items, func(it *tieItem) bool {
-		return it.twice && slices.ContainsFunc(it.columns, func(c tieColumn) bool { return c.kind&tieMinus != 0 })
-	})
-	if f.toldBefore(len(l.items)) && (!numbers || !twice) && !l.redrawn && !minus {
+	if f.toldBefore(len(l.items)) && (!numbers || !twice) && !l.redrawn {
 		return false, nil
 	}
 	if m.keys {
@@ -1288,7 +1151,7 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 	for i, r := range l.list {
 		switch {
 		case r.fixed, r.value.Window.Function == stmt.WindowCount:
-		case ordered[i] && r.kind&tieReal == 0:
+		case ordered[i] && r.kind.spelled():
 		case r.value.Kind == stmt.ExprWindow:
 			return true, nil
 		case r.at >= 0:

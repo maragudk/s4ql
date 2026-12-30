@@ -32,18 +32,18 @@
 26	8	reached: WHERE run by every path on a table with an index
 30	10	reached: WHERE that gives some rows of a table
 30	10	reached: WHERE that reads a get of one key ok
-10	3	reached: adding: refused
+9	3	reached: adding: refused
 35	11	reached: aggregates: avg by full table scan
 8	2	reached: aggregates: avg by index equality
 8	2	reached: aggregates: avg by index range
 3	1	reached: aggregates: avg by no-row access
-17	5	reached: aggregates: avg by primary key range
-26	8	reached: aggregates: avg no rows
+18	6	reached: aggregates: avg by primary key range
+27	9	reached: aggregates: avg no rows
 48	16	reached: aggregates: avg real
 3	1	reached: aggregates: evaluation error in argument
-26	8	reached: aggregates: max(x) no rows
+27	9	reached: aggregates: max(x) no rows
 48	16	reached: aggregates: max(x) text
-26	8	reached: aggregates: min(x) no rows
+27	9	reached: aggregates: min(x) no rows
 48	16	reached: aggregates: min(x) text
 42	14	reached: aggregates: min/max tie at winner
 1	-	reached: aggregates: min/max winner first
@@ -57,9 +57,9 @@
 8	2	reached: aggregates: sum by index equality
 8	2	reached: aggregates: sum by index range
 3	1	reached: aggregates: sum by no-row access
-17	5	reached: aggregates: sum by primary key range
+18	6	reached: aggregates: sum by primary key range
 48	16	reached: aggregates: sum integer
-26	8	reached: aggregates: sum no rows
+27	9	reached: aggregates: sum no rows
 2	-	reached: aggregates: sum with NULL left out
 364	121	reached: argument int64
 227	75	reached: arithmetic of a select whose due errors the model's access decides
@@ -69,7 +69,7 @@
 1	-	reached: arithmetic with a column in WHERE of a update, an evaluation error: s4ql: integer overflow
 95	31	reached: arithmetic with a column in WHERE of a update, ok
 33	11	reached: arithmetic without a column in SET of a update, ok
-44	14	reached: arithmetic without a column in WHERE of a select, ok
+45	15	reached: arithmetic without a column in WHERE of a select, ok
 10	3	reached: arithmetic without a column in WHERE of a update, ok
 36	12	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
 31	10	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
@@ -89,14 +89,14 @@
 8	2	reached: count(*): by index equality
 8	2	reached: count(*): by index range
 3	1	reached: count(*): by no-row access
-17	5	reached: count(*): by primary key range
+18	6	reached: count(*): by primary key range
 2	-	reached: count(*): evaluation error
 2	-	reached: count(*): evaluation error: integer overflow
 4	1	reached: count(*): ok with EXISTS in WHERE
-74	24	reached: count(*): ok with multiple count(*) columns
+75	25	reached: count(*): ok with multiple count(*) columns
 19	6	reached: count(*): ok with scalar subquery in WHERE
-74	24	reached: count(*): ok without alias
-26	8	reached: count(*): ok, 0 rows with WHERE filtering all rows
+75	25	reached: count(*): ok without alias
+27	9	reached: count(*): ok, 0 rows with WHERE filtering all rows
 6	2	reached: count(*): ok, all rows with WHERE
 19	6	reached: count(*): ok, all rows without WHERE
 23	7	reached: count(*): ok, some rows
@@ -187,7 +187,7 @@
 14	4	reached: listed: a select sorted by an alias of an expression
 254	84	reached: listed: a select without FROM
 212	70	reached: listed: no row
-562	187	reached: listed: rows
+564	188	reached: listed: rows
 95	31	reached: literal empty text
 153	51	reached: literal integer
 166	55	reached: literal null
@@ -213,7 +213,7 @@
 21	7	reached: select * with NULL ok
 110	36	reached: select of names ok
 450	150	reached: select read by the access that the model chooses
-741	247	reached: select with arithmetic read by the access that the model chooses
+743	247	reached: select with arithmetic read by the access that the model chooses
 38	12	reached: text with a column in WHERE of a select, ok
 17	5	reached: text with a column in WHERE of a update, ok
 616	205	reached: text without a column in SET of a update, ok
@@ -242,7 +242,7 @@
 225	75	reached: time: datetime in WHERE
 94	31	reached: time: datetime in a subquery
 36	12	reached: time: datetime in the WHERE of DO UPDATE
-81	27	reached: time: datetime in the argument of an aggregate
+82	27	reached: time: datetime in the argument of an aggregate
 219	73	reached: time: datetime in the select list
 777	259	reached: time: default computed by an insert into events
 167	55	reached: time: default computed by an insert into latest
@@ -258,8 +258,8 @@
 193	64	reached: time: julianday in DEFAULT
 69	23	reached: time: julianday in DO UPDATE SET
 130	43	reached: time: julianday in SET
-88	29	reached: time: julianday in WHERE
-81	27	reached: time: julianday in the argument of an aggregate
+89	29	reached: time: julianday in WHERE
+82	27	reached: time: julianday in the argument of an aggregate
 171	57	reached: time: julianday in the select list
 17	5	reached: time: refused: leave the column out of an insert
 23	7	reached: time: refused: leave the modifier out
@@ -275,8 +275,8 @@
 244	81	reached: time: statement at the last millisecond of a minute
 631	210	reached: time: statement at the last millisecond of a second
 98	32	reached: time: statement at the last millisecond of a year
-215	71	reached: time: statement at the last millisecond of an hour
-1378	459	reached: time: statement that reads the time more than once
+216	72	reached: time: statement at the last millisecond of an hour
+1379	459	reached: time: statement that reads the time more than once
 208	69	reached: time: time in DEFAULT
 80	26	reached: time: time in DO UPDATE SET
 109	36	reached: time: time in SET
@@ -289,7 +289,7 @@
 433	144	reached: time: unixepoch in WHERE
 63	21	reached: time: unixepoch in a subquery
 132	44	reached: time: unixepoch in the WHERE of DO UPDATE
-304	101	reached: time: unixepoch in the argument of an aggregate
+305	101	reached: time: unixepoch in the argument of an aggregate
 231	77	reached: time: unixepoch in the select list
 17	5	reached: update WHERE that reads a get of one key ok, rows changed
 9	3	reached: update that changes no row of a table with rows

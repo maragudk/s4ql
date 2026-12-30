@@ -9,7 +9,7 @@ import (
 
 // rowOrderSequence draws the calls of [Profile.RowOrders]: selects whose rows come in one order for a reason of s4ql's rule, and beside each
 // reason the select that lacks a part of it, whose rows can tie. The rows of the tables tie in every column that is no key, and
-// their reals are mostly zeros of both signs. The text of each says what it must give: see [Profile.JudgedByText].
+// their reals are mostly zeros, with a [signColumn]. The text of each says what it must give: see [Profile.JudgedByText].
 type rowOrderSequence struct {
 	setup []string
 	queue []Call
@@ -19,8 +19,8 @@ type rowOrderSequence struct {
 func newRowOrderSequence(r Rand) *rowOrderSequence {
 	d := &rowOrderDraw{r: r}
 	s := &rowOrderSequence{setup: []string{
-		"create table if not exists cards (k int primary key, g int, h int not null, s text not null, r real not null, u int unique) strict, without rowid",
-		"create table if not exists marks (g int, k int, h int not null, r real not null, primary key (" + d.pick("g, k", "k, g") + ")) strict, without rowid",
+		"create table if not exists cards (k int primary key, g int, h int not null, s text not null, r real not null, u int unique, sg int not null) strict, without rowid",
+		"create table if not exists marks (g int, k int, h int not null, r real not null, sg int not null, primary key (" + d.pick("g, k", "k, g") + ")) strict, without rowid",
 	}}
 	if d.one(2) {
 		s.setup = append(s.setup, "create index if not exists cards_g on cards ("+d.pick("g", "g desc", "g, h desc", "h, g")+")")
@@ -47,6 +47,11 @@ func (s *rowOrderSequence) next(r Rand) Call {
 		s.queue = s.queue[1:]
 		return c
 	}
+	return signedCall(r, s.draw(r), map[string]string{"cards": "r", "marks": "r"})
+}
+
+// draw a call that is not one of the queue.
+func (s *rowOrderSequence) draw(r Rand) Call {
 	d := &rowOrderDraw{r: r}
 	switch n := r.IntN(26); {
 	case n == 0:
@@ -72,11 +77,15 @@ func (d *rowOrderDraw) card(k int) string {
 	if d.one(2) {
 		u = fmt.Sprint(20 - k)
 	}
-	return fmt.Sprintf("%v, %v, %v, %v, %v, %v", k, d.pick("1", "1", "2", "3", "null"), d.pick("1", "1", "2"), d.pick("'a'", "'a'", "'A'", "'b'"), d.real(), u)
+	keys := fmt.Sprintf("%v, %v, %v, %v", k, d.pick("1", "1", "2", "3", "null"), d.pick("1", "1", "2"), d.pick("'a'", "'a'", "'A'", "'b'"))
+	stored, sign := storedSign(d.real())
+	return fmt.Sprintf("%v, %v, %v, %v", keys, stored, u, sign)
 }
 
 func (d *rowOrderDraw) mark() string {
-	return fmt.Sprintf("%v, %v, %v, %v", 1+d.r.IntN(4), 1+d.r.IntN(4), d.pick("1", "1", "2"), d.real())
+	keys := fmt.Sprintf("%v, %v, %v", 1+d.r.IntN(4), 1+d.r.IntN(4), d.pick("1", "1", "2"))
+	stored, sign := storedSign(d.real())
+	return fmt.Sprintf("%v, %v, %v", keys, stored, sign)
 }
 
 func (d *rowOrderDraw) real() string { return d.pick("0.0", "-0.0", "0.0", "-0.0", "1.0") }
@@ -118,7 +127,9 @@ func (d *rowOrderDraw) ordered(src string, total, tied []string) string {
 
 // statement draws a select of one of the forms.
 func (d *rowOrderDraw) statement() string {
-	switch d.r.IntN(12) {
+	switch d.r.IntN(14) {
+	case 12, 13:
+		return d.zeroTies()
 	case 0, 1:
 		return d.table()
 	case 2, 3:
@@ -206,11 +217,11 @@ func (d *rowOrderDraw) distinct() string {
 	return d.ordered("select distinct g, h, s from cards", []string{"g, h, s", "h, s, g"}, []string{"g", "g, h", "s"})
 }
 
-// compound draws one, which needs every result column in the ORDER BY, and has no order that tells the two zeros of a UNION ALL apart.
+// compound draws one, which needs every result column in the ORDER BY. The rows of a UNION ALL can tie with the two zeros in every order.
 func (d *rowOrderDraw) compound() string {
 	switch d.r.IntN(3) {
 	case 0:
-		return d.ordered("select g, h, r from cards union all select g, h, "+d.pick("r", "r * 1.0", "-r")+" from marks", nil, []string{"1, 2, 3", "3, 1, 2"})
+		return d.ordered("select g, h, r from cards union all select g, h, "+d.pick("r", "r * 1.0", "-r")+" from marks", []string{"1, 2, 3", "3, 1, 2"}, []string{"1, 2", "3"})
 	case 1:
 		return d.ordered("select k, h from cards union all select k, h from marks", []string{"1, 2", "2, 1"}, []string{"1", "2"})
 	}
@@ -239,11 +250,11 @@ func (d *rowOrderDraw) numbered() string {
 
 // body draws a select over the rows of one that ties them, or shows what tells them apart.
 func (d *rowOrderDraw) body() string {
-	const both = "select k, h, r from cards union all select k, h, r from marks"
+	both := "select k, h, r from cards union all select k, h, " + d.pick("r", "r * -1.0") + " from marks"
 	switch d.r.IntN(9) {
 	case 0:
-		// The two rows that are equal have two zeros.
-		return d.over("select k, h, r", both, nil, []string{"k, h, r", "k, r, h"})
+		// The two rows that are equal can have two zeros.
+		return d.over("select k, h, r", both, []string{"k, h, r", "k, r, h"}, []string{"k, h", "r"})
 	case 1:
 		return d.over("select k, h", both, []string{"k, h", "h, k"}, []string{"k", "h"})
 	case 2:
@@ -268,7 +279,7 @@ func (d *rowOrderDraw) numberedZeros() string {
 	both := "select h, r from cards union all select h, " + d.pick("r", "r * -1.0") + " from marks"
 	number := "row_number() over (" + d.pick("order by h, r", "partition by h order by r", "order by r desc, h") + ") as n"
 	shown := d.pick("r", "cast(r as real) as r", "r * 2 as r", "r + 0.0 as r", "abs(r) as r", "h > 1 as r")
-	total, tied := []string{"n, h", "h, n"}, []string{"h", "r"}
+	total, tied := []string{"n, h", "h, n", "r, n"}, []string{"h", "r"}
 	switch d.r.IntN(4) {
 	case 0:
 		return d.over("select h, r, n", "select h, "+shown+", "+number+" from ("+both+") as z", total, tied)
@@ -276,6 +287,21 @@ func (d *rowOrderDraw) numberedZeros() string {
 		return d.ordered("select x.r, y.k, row_number() over (order by x.h, x.r, y.g, y.k) as n from ("+both+") as x join marks as y on y.g = x.h", []string{"n"}, []string{"y.k"})
 	}
 	return d.over("select h, "+shown+", "+number, both, total, tied)
+}
+
+// zeroTies draws a select whose rows tie in one term that is all they show, a zero in most: that of a group, of a subquery for each row, or
+// of a body, with what is computed from it.
+func (d *rowOrderDraw) zeroTies() string {
+	shown := d.pick("z", "z", "z * 2.0 as w", "z + 0.0 as w")
+	switch d.r.IntN(4) {
+	case 0:
+		return d.ordered("select "+d.pick("min", "max")+"(r) as z from cards"+d.pick("", " where h = 1")+" group by k", []string{"z"}, nil)
+	case 1:
+		return d.ordered("select "+shown+" from (select "+d.pick("min", "max")+"(r) as z from cards group by k order by z limit "+d.pick("1", "2", "4")+") as x", []string{"z"}, nil)
+	case 2:
+		return d.ordered("select (select "+d.pick("min", "max")+"(y.r) from marks as y where y.g = x.k) as z from cards as x", []string{"z"}, nil)
+	}
+	return d.ordered("select "+shown+" from (select r as z from cards) as x", []string{"z"}, nil)
 }
 
 // over draws the select with the list over the body, in a common table expression or in FROM.

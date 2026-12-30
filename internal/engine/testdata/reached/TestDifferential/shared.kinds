@@ -17,8 +17,6 @@
 8	reached: != on another column ok
 2	reached: != on the key a value of another type
 27	reached: != on the key ok
-2	reached: -0.0 argument into REAL UNIQUE constraint failed
-2	reached: -0.0 literal into REAL UNIQUE constraint failed
 9	reached: < on another column ok
 14	reached: < on the key a value of another type
 47	reached: < on the key ok
@@ -69,7 +67,6 @@
 1	reached: SET with literal empty text ok, rows changed
 15	reached: SET with literal integer ok, rows changed
 2	reached: SET with literal null ok, rows changed
-1	reached: SET with literal real -0.0 ok, rows changed
 5	reached: SET with literal real ok, rows changed
 5	reached: SET with literal text ok, rows changed
 116	reached: WHERE run by a sample of its paths
@@ -1296,7 +1293,7 @@
 300	reached: distinct: duplicate next to its first row
 93	reached: distinct: duplicate with a NULL
 54	reached: distinct: duplicate with a NULL beside a value
-43	reached: distinct: duplicate with a zero of the other sign
+1	reached: distinct: duplicate with a zero of the other sign
 12	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
 5	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
 115	reached: distinct: rows that differ in the last column alone
@@ -1646,5 +1643,11 @@
 4	reached: chosen an index with 1 pinned and a range, delivered forward
 1457	reached: order: open: SELECT of more than one row without ORDER BY
 684	reached: order: open: SELECT with an ORDER BY that can tie
-70	reached: order: numbered: refused
 484	reached: order: random: ok
+
+# The two zeros, in all profiles with reals: a third of what they reach.
+226	reached: zeros: -0.0 written by an insert
+5	reached: zeros: -0.0 written by an insert of a select
+48	reached: zeros: -0.0 written by an update
+209	reached: zeros: -0.0 written by an upsert
+1416	reached: zeros: decided by the order of the rows

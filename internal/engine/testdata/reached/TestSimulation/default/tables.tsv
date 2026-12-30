@@ -1,42 +1,43 @@
 # What default/tables of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 13	4	NULL values in the log
-304	101	SQLite's error
-2	-	close and open
-70	23	commits
-7	2	commits of more than one statement
+307	102	SQLite's error
+3	1	close and open
+73	24	commits
+6	2	commits of more than one statement
 24	8	commits with a parameter
-78	26	committed writes
+82	27	committed writes
 4	1	crash, then a copy of the cache
 2	-	crash, then an empty cache
-22	7	failed: no lease
-11	3	failed: timeout
-6	2	fault: broken read
-5	1	fault: conflict
+20	6	failed: no lease
+10	3	failed: timeout
+5	1	fault: broken read
+1	-	fault: conflict
 2	-	fault: cut-off
-15	5	fault: lost request
+10	3	fault: lost request
 12	4	fault: lost response
-13	4	fault: no answer
+9	3	fault: no answer
 1	-	fault: outage
-20	6	fault: slow way
+22	7	fault: slow way
 3	1	fault: write applied after its caller gave up
-9	3	fault: write stuck in the network
+5	1	fault: write stuck in the network
 6	=	integrity checks after a crash
 6	=	integrity checks after the replay
 12	=	integrity checks at the end
-9	3	order: open: SELECT of more than one row without ORDER BY
-4	1	order: random: ok
+11	3	order: open: SELECT of more than one row without ORDER BY
+3	1	order: random: ok
 5	1	pending
-20	6	query not read to its end
+23	7	query not read to its end
 22	7	read-only transactions
-31	10	refused for the type
-35	11	rows of several columns
-38	12	selects with ORDER BY that gave rows
-22	7	selects with ORDER BY with SQLite's error
-31	10	skipped
-306	102	statements in a transaction
-199	66	succeeded
-48	16	transactions committed
+32	10	refused for the type
+36	12	rows of several columns
+45	15	selects with ORDER BY that gave rows
+19	6	selects with ORDER BY with SQLite's error
+32	10	skipped
+311	103	statements in a transaction
+208	69	succeeded
+49	16	transactions committed
 4	1	transactions not committed
 20	6	transactions rolled back
 2	-	transactions unknown
 3	1	unknown
+7	2	zeros: -0.0 written by an insert

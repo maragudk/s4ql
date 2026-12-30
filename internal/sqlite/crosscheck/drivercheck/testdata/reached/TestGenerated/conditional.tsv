@@ -37,7 +37,7 @@
 329	109	insert no such table
 1785	595	insert ok
 5	1	insert with a parameter no such table
-103	34	insert with a parameter ok
+102	34	insert with a parameter ok
 67	22	other not supported
 1	-	reached: adding: avg of a REAL under an ORDER BY in the call that can tie
 1	-	reached: adding: sum of a REAL under an ORDER BY in the call that can tie

@@ -27,8 +27,6 @@ func TestDifference_Holds(t *testing.T) {
 			stmttest.Observed{Src: "select 1", Ours: stmttest.Given{Err: "1/1: sub-select returns 2 columns - expected 1"}, Theirs: rows}},
 		{"an error of a document for a statement without one", "json-by-plan",
 			stmttest.Observed{Src: "select 1", Ours: stmttest.Given{Err: "1/1: malformed JSON"}, Theirs: rows}},
-		{"a TEXT that reads as a zero with a sign", "zero-of-distinct",
-			stmttest.Observed{Src: "select s from t", Ours: stmttest.Given{Rows: []string{`"real -0"`}}, Theirs: stmttest.Given{Rows: []string{`"real 0"`}}}},
 	} {
 		t.Run("should not take "+test.name, func(t *testing.T) {
 			all := stmttest.Differences()

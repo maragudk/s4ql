@@ -260,6 +260,9 @@ func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
 	case s4qlpb.Value_Integer_case:
 		return s4qlpb.Value_builder{Integer: new(v.GetInteger())}.Build()
 	case s4qlpb.Value_Real_case:
+		if expr.IsOpenZero(v) {
+			return proto.CloneOf(v)
+		}
 		return s4qlpb.Value_builder{Real: new(v.GetReal())}.Build()
 	case s4qlpb.Value_Text_case:
 		return s4qlpb.Value_builder{Text: new(strings.Clone(v.GetText()))}.Build()
@@ -310,11 +313,8 @@ type aggregate struct {
 	terms    []aggInput
 	group    []int
 	extremum int // one-based min/max selecting the representative row, or zero
-	// keyed reports whether the rows hold the grouping terms beside the columns, in their order. The keys
-	// of the representative row then follow those of the first row, and otherwise they take their place.
-	keyed  bool
-	having havingConditions
-	where  *filter
+	having   havingConditions
+	where    *filter
 	// inputs give the rows, each with the number of its failure after its keys, as [groupInputs.failed] gives it,
 	// or are nil. A group has that of the row that stands for it.
 	inputs *groupInputs
@@ -322,6 +322,8 @@ type aggregate struct {
 	repeated *groupInputs
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	firstRow bool
+	// signed is whether the rows of a group of firstRow can have 0.0 and -0.0.
+	signed bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
 	// sorted holds the values that its sums add in the order of their calls, or is nil without one.
@@ -333,7 +335,7 @@ type aggregate struct {
 // aggregate detects boundaries before evaluating WHERE so that a LIMIT
 // can stop at the next key without computing anything from the next group.
 func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
-	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, keyed: r.inputs != nil, repeated: r.repeated, having: r.having, bugs: bugs}
+	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, repeated: r.repeated, having: r.having, bugs: bugs}
 	if f, ok := src.(*filter); ok && len(r.group) > 0 {
 		a.src, a.where = f.src, f
 	}
@@ -435,7 +437,7 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 		var scratch []*s4qlpb.Value
 		var blobBufs [][]byte
 		var seenRows int64
-		var key, representative []*s4qlpb.Value
+		var key []*s4qlpb.Value
 		var failure int64
 		skip := a.bugs.groupDropFirst && len(a.group) > 0
 		finish := func() bool {
@@ -517,7 +519,11 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 			}
 
 			out = append(out, key...)
-			out = append(out, representative...)
+			if a.bugs.openZeroEager && slices.ContainsFunc(out, expr.IsOpenZero) {
+				// The planted bug fails where nothing shows which zero it is.
+				yield(nil, checkOpenZero(out))
+				return false
+			}
 			ok, err := a.passesHaving(a.having.group, out)
 			if err != nil {
 				yield(nil, err)
@@ -608,14 +614,15 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 				if a.inputs != nil {
 					failure = keyRow[len(keyRow)-1].GetInteger()
 				}
+			} else {
+				for i, pos := range a.group {
+					key[i] = a.bugs.meet(key[i], keyRow[pos], a.bugs.groupZeroFirst)
+				}
 			}
 			// Only the key values can be observed outside aggregates.
 			// The last min/max replaces the representative on improvement,
 			// and on every NULL until it sees its first non-NULL.
-			var oldBest *s4qlpb.Value
-			if a.extremum != 0 {
-				oldBest = bests[a.extremum-1]
-			}
+			won := a.extremum != 0 && (bests[a.extremum-1] == nil)
 			seenRows++
 			if a.bugs.carriedGroupEvery && a.inputs != nil {
 				// The planted bug fails with any row of the group.
@@ -728,9 +735,12 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 							return
 						}
 					}
-					// The planted bug: replace a tied real maximum, losing the first sign of zero.
-					takeTie := a.bugs.maxLastReal && v.HasReal() && c == 0
-					if term.agg == stmt.AggMin && c < 0 || term.agg == stmt.AggMax && (c > 0 || takeTie) {
+					if c == 0 {
+						bests[i] = a.bugs.meet(bests[i], v, a.bugs.extremumZeroFirst)
+						continue
+					}
+					if term.agg == stmt.AggMin && c < 0 || term.agg == stmt.AggMax && c > 0 {
+						won = won || i == a.extremum-1
 						if a.bugs.aggNoCopyWinner {
 							bests[i] = v
 						} else {
@@ -739,25 +749,9 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					}
 				}
 			}
-			// The planted bug keeps the first representative of each group.
-			if a.extremum != 0 && (oldBest == nil || oldBest != bests[a.extremum-1]) && (!a.bugs.groupNoWinner || seenRows == 1) {
-				if a.keyed {
-					representative = keyRow[a.group[0]:]
-				} else {
-					// Equal values of the columns differ in the sign of a zero alone.
-					for i, pos := range a.group {
-						if keyRow[pos].HasReal() && !a.bugs.groupColumnFirst {
-							key[i] = cloneValue(keyRow[pos])
-						}
-					}
-				}
-				if a.inputs != nil {
-					representative = representative[:len(a.group)]
-					// The planted bugs keep the values of the first row, and a failure of any row.
-					if !a.bugs.carriedGroupFirst && !a.bugs.carriedGroupEvery {
-						failure = keyRow[len(keyRow)-1].GetInteger()
-					}
-				}
+			// The planted bugs keep the failure of the first row, and that of any row.
+			if won && a.inputs != nil && !a.bugs.carriedGroupFirst && !a.bugs.carriedGroupEvery {
+				failure = keyRow[len(keyRow)-1].GetInteger()
 			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
 				// The planted bug: snapshot the first row's aggregate values for outer expressions.
@@ -1485,6 +1479,8 @@ type insert struct {
 	// replaces the row with its key.
 	skipUnique bool
 	keyBugs    keyBugs
+	// zeros are the planted bugs of a -0.0 in a REAL column.
+	zeros zeroBugs
 	// convertReal is the planted bug that stores a real that is a whole number in an INT or INTEGER
 	// column as the integer.
 	convertReal bool
@@ -1693,7 +1689,24 @@ func (i *insert) complete(ctx context.Context, n int, row []*s4qlpb.Value) ([]*s
 			return nil, err
 		}
 	}
-	return row, i.checkNotNull(n, row)
+	return row, i.checkStored(n, row)
+}
+
+// checkStored makes the checks of the n-th row, complete, that come before the storage looks for its key:
+// [insert.checkNotNull], and then [checkNegativeZero].
+func (i *insert) checkStored(n int, row []*s4qlpb.Value) error {
+	if err := i.checkNotNull(n, row); err != nil {
+		return err
+	}
+	return checkNegativeZero(i.table, row, func(position int) bool {
+		switch {
+		case i.pending(position) && (i.query != nil || i.src.data[n][position] == nil):
+			return i.zeros.negativeDefault
+		case i.query != nil:
+			return i.zeros.negativeSelected
+		}
+		return i.zeros.negativeInserted
+	})
 }
 
 // checkNotNull of the n-th row, in the order of the table: SQLite's error for the first NULL in a
@@ -2259,6 +2272,9 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 			return internalError("the row of a key that an update found is gone")
 		}
 		row, err := u.newRow(old)
+		if err == nil {
+			err = checkNegativeZero(u.table, row, func(int) bool { return u.bugs.negativeUpdated })
+		}
 		if err != nil {
 			if u.bugs.evalStops && errors.Is(err, expr.ErrEvaluation) {
 				// The planted bug: the update stops here and succeeds.
@@ -3049,13 +3065,7 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 	}
 	if b.list != nil {
 		if b.agg != nil {
-			if b.list.inputs != nil {
-				b.list.inputs.written = b.level.computedKeys(b.agg)
-			}
 			if err := b.list.bindAggregate(b, s.table, b.agg); err != nil {
-				return nil, err
-			}
-			if err := b.level.oneExtremum(s.table, b.agg, b.list); err != nil {
 				return nil, err
 			}
 		} else if err := b.list.bind(b, s.table); err != nil {
@@ -3110,10 +3120,6 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 		if err := b.decides(ctx, s, d, o, total); err != nil {
 			return nil, err
 		}
-		if b.order.grouped {
-			_, certain := b.groupsOf(s, conditions)
-			b.level.unsure, b.level.backward = !certain, b.level.readsBackward(b.agg)
-		}
 	}
 	if b.level != nil && b.level.around != nil && b.level.stage == stageChecks && b.agg == nil && !s.streams {
 		// What tells the rows of the level apart, for the level around it.
@@ -3129,6 +3135,15 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 	windowed, by := b.list.windowed() && b.agg == nil, keys
 	if windowed {
 		b.order, keys = orderBy{}, nil
+	}
+	ties, err := b.ties(ctx, s, conditions, o, total, by, l != nil, n)
+	if err != nil {
+		return nil, err
+	}
+	// kept is how many rows the sorts keep, or 0 for all, which hold those that tie with the last.
+	kept := n
+	if ties != nil || drawn != nil {
+		kept = 0
 	}
 	var places []place
 	if s.join != nil {
@@ -3153,12 +3168,6 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 		n = 0
 	}
 
-	var groups groupOrder
-	if b.order.grouped {
-		if groups, _ = b.groupsOf(s, conditions); b.list.inputs != nil {
-			b.list.inputs.groups = groups
-		}
-	}
 	var src source = s
 	if s.join != nil {
 		var err error
@@ -3177,7 +3186,6 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 		if err := b.reach(ctx, s, conditions); err != nil {
 			return nil, err
 		}
-		s.access.orderGroups(b.order, groups)
 	}
 	if f != nil && s.join == nil && !s.streams {
 		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, b.how.bugs.unread(s, conditions))), limit: b.limit, bugs: b.how.bugs.ofRepeated(), crossed: b.how.bugs.crossedBugs}
@@ -3193,7 +3201,7 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 		if err != nil {
 			return nil, err
 		}
-		src = b.windowRows(src, s, by, ok || b.list.numbersRows(s.table, o, total), l != nil, n)
+		src = b.windowRows(src, s, by, ok || b.list.numbersRows(s.table, o, total), l != nil, n, kept)
 	}
 	if b.agg != nil {
 		if b.how.bugs.countBeforeFilter {
@@ -3239,12 +3247,19 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 		src = b.spoolGroups(src, s, l != nil, n)
 	}
 	if keys != nil {
-		keep := n
+		keep := kept
 		if b.how.bugs.listBeforeLimit {
 			// The planted bug keeps every row, so that it computes the select list of each.
 			keep = 0
 		}
 		src = b.spoolRows(src, s, keys, keep)
+	}
+	if ties != nil {
+		if sorted, ok := src.(resultSorter); ok {
+			sorted.sorter().tied = true
+			ties.tieResults(b, s, sorted.sorter().explicit)
+		}
+		ties.source, src = src, ties
 	}
 	switch {
 	case l != nil && b.how.bugs.limitFirst && s.access.order == sorted && len(s.access.by) > 0:
@@ -3878,7 +3893,7 @@ func (b build) constants(conditions []condition) error {
 					if err != nil {
 						return fromExpr(err)
 					}
-					elem.value = v.Proto()
+					elem.value = compared(v.Proto())
 				}
 				if !lookups && elem.value != nil && !isLike(c.op) {
 					if err := checkInRecordLength(elem.value, b.limit); err != nil {
@@ -3911,7 +3926,7 @@ func (b build) constants(conditions []condition) error {
 		if err != nil {
 			return fromExpr(err)
 		}
-		c.value = v.Proto()
+		c.value = compared(v.Proto())
 	}
 	return b.test(conditions, false)
 }
@@ -4780,7 +4795,7 @@ func buildSinkOf(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b 
 				}
 			}
 		}
-		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, positions: positions, args: args, defaults: defaults, readFirst: len(src.data) > 1 && p.Returning != nil, limit: limit, env: env, ret: ret, planted: b.rowBugs, keyBugs: b.keyBugs, skipUnique: b.skipUnique, convertReal: b.convertReal,
+		i := insert{w: w, table: t, key: key, src: src, exprs: exprs, positions: positions, args: args, defaults: defaults, readFirst: len(src.data) > 1 && p.Returning != nil, limit: limit, env: env, ret: ret, planted: b.rowBugs, keyBugs: b.keyBugs, zeros: b.zeroBugs, skipUnique: b.skipUnique, convertReal: b.convertReal,
 			uniqueFirst: b.uniqueFirst && p.Conflict == nil, defaultErrorNull: b.defaultErrorNull, operandsReversed: b.operandsReversed}
 		return i.sink(ctx, rb, p, kept.conflict)
 	}

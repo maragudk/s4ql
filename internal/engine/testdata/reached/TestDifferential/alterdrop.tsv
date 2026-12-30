@@ -45,8 +45,8 @@
 27	9	reached: ORDER BY of 3 columns ok
 43	14	reached: ORDER BY of a column of type BLOB ok
 995	331	reached: ORDER BY of a column of type INT ok
-59	19	reached: ORDER BY of a column of type REAL ok
-273	91	reached: ORDER BY of a column of type TEXT ok
+60	20	reached: ORDER BY of a column of type REAL ok
+272	90	reached: ORDER BY of a column of type TEXT ok
 343	114	reached: ORDER BY of a column that takes NULL ok
 9	3	reached: ORDER BY of a column that the WHERE pins ok
 4	1	reached: ORDER BY of a column that the table does not have no such column
@@ -68,8 +68,7 @@
 1	-	reached: SET with literal empty text ok, rows changed
 11	3	reached: SET with literal integer ok, rows changed
 12	4	reached: SET with literal null ok, rows changed
-2	-	reached: SET with literal real -0.0 ok, rows changed
-6	2	reached: SET with literal real ok, rows changed
+8	2	reached: SET with literal real ok, rows changed
 7	2	reached: SET with literal text ok, rows changed
 682	227	reached: WHERE run by a sample of its paths
 851	283	reached: WHERE run by every path
@@ -163,8 +162,8 @@
 75	25	reached: chosen every row of a table of several indexes
 106	35	reached: chosen every row of a table of several indexes, sorted
 61	20	reached: chosen every row, delivered backward
-177	59	reached: chosen every row, delivered forward
-143	47	reached: chosen every row, sorted
+176	58	reached: chosen every row, delivered forward
+144	48	reached: chosen every row, sorted
 13	4	reached: chosen no row
 5	1	reached: chosen no row, delivered forward
 65	21	reached: chosen the primary key with 0 pinned and a range
@@ -181,8 +180,7 @@
 2	-	reached: comparison with literal empty text ok
 8	2	reached: comparison with literal integer ok
 12	4	reached: comparison with literal null ok
-4	1	reached: comparison with literal real -0.0 ok
-4	1	reached: comparison with literal real ok
+8	2	reached: comparison with literal real ok
 5	1	reached: comparison with literal text ok
 102	34	reached: count(*): by full table scan
 102	34	reached: count(*): ok with multiple count(*) columns
@@ -281,29 +279,28 @@
 6	2	reached: literal empty blob
 43	14	reached: literal integer
 41	13	reached: literal null
-28	9	reached: literal real
-7	2	reached: literal real -0.0
+35	11	reached: literal real
 19	6	reached: literal text
 74	24	reached: order: open: SELECT of more than one row without ORDER BY
 18	6	reached: order: open: SELECT with an ORDER BY that can tie
 26	8	reached: order: random: ok
 2135	711	reached: path backward
-3207	1069	reached: path forward
-326	108	reached: path of an index of a descending column
+3206	1068	reached: path forward
+323	107	reached: path of an index of a descending column
 31	10	reached: path of an index that holds every column
-2143	714	reached: path of an index with 0 pinned
+2145	715	reached: path of an index with 0 pinned
 55	18	reached: path of an index with 0 pinned and a range
 58	19	reached: path of an index with 1 pinned
 5	1	reached: path of an index with 1 pinned and a range
-2599	866	reached: path of every row
-257	85	reached: path of the primary key with 0 pinned and a range
-185	61	reached: path of the primary key with 1 pinned
-1168	389	reached: path that delivers the order
+2596	865	reached: path of every row
+258	86	reached: path of the primary key with 0 pinned and a range
+184	61	reached: path of the primary key with 1 pinned
+1166	388	reached: path that delivers the order
 40	13	reached: path that reads no row
-4174	1391	reached: path that sorts
+4175	1391	reached: path that sorts
 7	2	reached: path with a pin of NULL
 21	7	reached: path with a range on a descending column
-1622	540	reached: plan of the cache checked
+1620	540	reached: plan of the cache checked
 205	68	reached: read both ways
 126	42	reached: replay of indexes into an empty cache
 142	47	reached: restart with indexes in the cache

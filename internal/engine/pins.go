@@ -54,11 +54,8 @@ type pins struct {
 // has reports whether the column at the position is pinned.
 func (p pins) has(position int) bool { return p.columns[position] }
 
-// hold reports whether every column of the set is pinned, or one that holds has. No pin counts for a set with zeros.
+// hold reports whether every column of the set is pinned, or one that holds has.
 func (p pins) hold(s uniqueSet, holds func(position int) bool) bool {
-	if s.zeros {
-		return s.held(holds)
-	}
 	if p.bugs.pinPart && slices.ContainsFunc(s.columns, p.has) {
 		// The planted bug: the rest of the set is not looked at.
 		return true
@@ -138,16 +135,18 @@ func (b build) alike(ctx context.Context, s *scan, reads []int, holds func(posit
 	return indexes, true, nil
 }
 
-// fixed reports whether the column of t at the position has the same value, bit for bit, in all rows that tie, since holds
-// has it or a condition pins it.
+// fixed reports whether the column of t at the position has the same value in all rows that tie, since holds
+// has it or a condition pins it. Two zeros that a body gives there are left to [openTies].
 func (b build) fixed(t *s4qlpb.CreateTable, position int, holds func(position int) bool) bool {
-	return !b.pins.off && (holds(position) || b.pins.has(position)) && (b.how.bugs.tiedReal || oneSpelling(t.GetColumns()[position].GetType()))
+	return !b.pins.off && (holds(position) || b.pins.has(position)) && b.how.bugs.oneSpelling(t.GetColumns()[position].GetType())
 }
 
-// oneSpelling reports whether equal values of a column of the type are the same bytes. Those of a REAL are not, and neither
-// need those be of a column of a body with values of several types.
-func oneSpelling(t s4qlpb.Type) bool {
+// oneSpelling reports whether equal values of a column of the type are the same but for the two zeros, which only the column
+// of a body can both have. Those of a column of a body with values of several types need not be.
+func (z zeroBugs) oneSpelling(t s4qlpb.Type) bool {
 	switch t {
+	case s4qlpb.Type_TYPE_REAL:
+		return !z.storedSigned
 	case s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB:
 		return true
 	}

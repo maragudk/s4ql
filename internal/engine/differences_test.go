@@ -30,7 +30,7 @@ func observe(t *testing.T, seed uint64, shown stmttest.Shown, src string) stmtte
 	options.Seed(seed)
 	i := newInstanceLimited(t, options, nil, shown.Limit)
 	o := newOracle(t)
-	o.planned = true
+	o.planned, o.plain = true, true
 	if shown.Limit > 0 {
 		o.lengthLimit(t, shown.Limit)
 	}

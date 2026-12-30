@@ -443,7 +443,7 @@
 349	reached: distinct: duplicate next to its first row
 102	reached: distinct: duplicate with a NULL
 56	reached: distinct: duplicate with a NULL beside a value
-49	reached: distinct: duplicate with a zero of the other sign
+1	reached: distinct: duplicate with a zero of the other sign
 13	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
 9	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
 119	reached: distinct: rows that differ in the last column alone
@@ -831,5 +831,11 @@
 31	reached: in: in in sorted order
 1742	reached: order: open: SELECT of more than one row without ORDER BY
 902	reached: order: open: SELECT with an ORDER BY that can tie
-93	reached: order: numbered: refused
 671	reached: order: random: ok
+
+# The two zeros, in all profiles with reals: a third of what they reach.
+124	reached: zeros: -0.0 written by an insert
+3	reached: zeros: -0.0 written by an insert of a select
+24	reached: zeros: -0.0 written by an update
+146	reached: zeros: -0.0 written by an upsert
+1548	reached: zeros: decided by the order of the rows

@@ -51,9 +51,9 @@
 101	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 125	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 2	=	excused: an upsert refused by the rules of its types, checked against s4ql's rules
-64	21	insert with a parameter UNIQUE constraint failed
+63	21	insert with a parameter UNIQUE constraint failed
 187	62	insert with a parameter no such table
-617	205	insert with a parameter ok
+616	205	insert with a parameter ok
 280	93	other not supported
 27	9	reached: != on another column ok
 7	2	reached: <= on the key ok
@@ -142,8 +142,7 @@
 1	-	reached: comparison with literal empty text ok
 8	2	reached: comparison with literal integer ok
 4	1	reached: comparison with literal null ok
-2	-	reached: comparison with literal real -0.0 ok
-3	1	reached: comparison with literal real ok
+5	1	reached: comparison with literal real ok
 7	2	reached: comparison with literal text ok
 126	42	reached: count(*): by full table scan
 18	6	reached: count(*): ok in a read-only transaction
@@ -239,8 +238,7 @@
 35	11	reached: literal empty text
 168	56	reached: literal integer
 64	21	reached: literal null
-57	19	reached: literal real
-33	11	reached: literal real -0.0
+90	30	reached: literal real
 138	46	reached: literal text
 56	18	reached: order: open: SELECT of more than one row without ORDER BY
 12	4	reached: order: random: ok
@@ -254,29 +252,29 @@
 5	1	reached: rows: do update with RETURNING whose row meets an earlier one
 75	25	reached: rows: do update with RETURNING: fails
 43	14	reached: rows: do update with RETURNING: ok
-138	46	reached: rows: do update: fails
-102	34	reached: rows: do update: ok
+139	46	reached: rows: do update: fails
+101	33	reached: rows: do update: ok
 9	3	reached: rows: fails on a later row: NOT NULL constraint failed
 24	8	reached: rows: fails on a later row: UNIQUE constraint failed
 30	10	reached: rows: fails on the first row: NOT NULL constraint failed
 82	27	reached: rows: insert with RETURNING: fails
 31	10	reached: rows: insert with RETURNING: ok
 46	15	reached: rows: insert: NOT NULL constraint failed
-53	17	reached: rows: insert: UNIQUE constraint failed
+52	17	reached: rows: insert: UNIQUE constraint failed
 79	26	reached: rows: insert: attempt to write a readonly database
 174	58	reached: rows: insert: fails
 137	45	reached: rows: insert: has no column named
 42	14	reached: rows: insert: no such column
 99	33	reached: rows: insert: no such table
 1	-	reached: rows: insert: not supported
-375	125	reached: rows: insert: ok
+374	124	reached: rows: insert: ok
 117	39	reached: rows: insert: values were supplied
 158	52	reached: rows: through exec: fails
 99	33	reached: rows: through exec: ok
 18	6	reached: rows: through prepare outside, exec in the transaction: fails
 7	2	reached: rows: through prepare outside, query in the transaction: fails
-131	43	reached: rows: through prepare, exec several times: fails
-68	22	reached: rows: through prepare, exec several times: ok
+132	44	reached: rows: through prepare, exec several times: fails
+67	22	reached: rows: through prepare, exec several times: ok
 79	26	reached: rows: through prepare, exec: fails
 38	12	reached: rows: through prepare, exec: ok
 39	13	reached: rows: through prepare, query: fails
@@ -379,7 +377,7 @@
 10	3	write transaction: dropcolumn ok
 18	6	write transaction: droptable no such table
 53	17	write transaction: droptable ok
-268	89	write transaction: insert with a parameter ok
+267	89	write transaction: insert with a parameter ok
 69	23	write transaction: rows left open
 46	15	write transaction: rows of RETURNING left open
 39	13	write transaction: select ok with rows after a write of the transaction
