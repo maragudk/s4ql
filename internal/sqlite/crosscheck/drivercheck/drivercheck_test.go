@@ -2452,6 +2452,7 @@ func (p *pair) closeRows() string {
 	}
 	is.NotError(tb, t.sRows.Close())
 	t.sRows, t.oRows, t.oAll = nil, nil, nil
+	p.judged = t.opened
 	if s, err := stmt.Check(t.opened); err == nil && (listedStatement(s) || p.valued(s) || p.lateral(s, inTx{Tx: t.o, outer: p.o})) && !write && !p.nested {
 		// The rows of a select that s4ql's rules judge, read again on the state of the call that left
 		// them open.
