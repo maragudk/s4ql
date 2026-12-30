@@ -3577,7 +3577,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `endNull` | 240 of 1,000, 191 of them by its own violation, "select of one table with aggregates with other rows: the engine gives" (on 2026-12-30) | none, a bug of the rules of access | 0 |
 | `rangesTwice` | 576 of 1,000, 433 of them by its own violation, "with rows too many: the engine gives" (on 2026-12-30) | none, a bug of the rules of access | 0 |
 | `rangesLast` | 528 of 1,000, 386 of them by its own violation, "without some rows: the engine gives" (on 2026-12-30) | none, a bug of the rules of access | 0 |
-| `columnsLacking` | 506 of 1,000, 375 of them by its own violation, "which the scan did not ask for" (on 2026-12-30) | none, a bug of the rules of access | 0 |
+| `columnsLacking` | 506 of 1,000, 376 of them by its own violation, "which the scan did not ask for" (on 2026-12-30) | none, a bug of the rules of access | 0 |
 | `ruleMisplaced` | 423 of 1,000, 111 of them by its own violation, "has statement.index " (on 2026-12-30) | none, a bug of the rules of access | 0 |
 | `defaultKept` | 933 of 1,000, 931 by a wrong row of `relay` and two by stale defaults on generated tables | none, a bug of lease transfers | 0 |
 | `leaseKept` | 991 of 1,000, 984 by a successful read on the spare and seven by a missing table (on 2026-12-29) | none, a bug of lease transfers | 0 |

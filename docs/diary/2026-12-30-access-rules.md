@@ -76,9 +76,11 @@ Three narrow questions to codex, on ranges, on reading an index alone, and on wh
 
 The planted bugs of other features, which I ran although they are not mine, showed what the new rules hid. `maxByLength` was found by 3 of 100 seeds, one by its own violation, since a `max` that reads the end of a key compares nothing. The bug now also reads on from the end, and 100 of 1,000 find it again.
 
+The search ran again after the fixes: 310,000 random statements with five new seeds, on databases with and without each index, gave no difference from SQLite. The engine refused 28,591 of them.
+
 ### What didn't work
 
-Sharing nothing between runs of one plan: a reviewer called the map in `lowestValues` needless, and without it the accesses of two runs of one statement were no longer equal, which `TestEngine_ranges` compares. I took the change back.
+A reviewer called the map in `lowestValues` needless, and without it the accesses of two runs of one statement were no longer equal, which `TestEngine_ranges` compares. I took the change back.
 
 A run of the profile `aggregates` over 1,000 seeds failed without a planted bug, at seed 15219: "the run reads the rows by a scan of the index REGEXP [...] that covers the statement, and the model chooses a scan of the index REGEXP". A generated table had a column called `1`, and the model took the number 1 of the text for its name. `stmttest.Unnamed` now leaves out numbers, parameters, and blobs.
 
