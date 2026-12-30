@@ -27,6 +27,9 @@ type TableColumn struct {
 	// Place of the column in a primary key of several columns, from 1, and 0 or 1 for the column of a
 	// key of one column.
 	Place int
+	// Unnamed is whether the text of the statement that is judged has no name that is that of the column, as [Unnamed]
+	// says, so that a scan can do without the column.
+	Unnamed bool
 }
 
 // KeyOf the table of the columns: the positions of the columns of its primary key, in the order of the key.
@@ -1066,7 +1069,7 @@ func WhereRule(table string, columns []TableColumn, where []stmt.Condition, args
 	if slices.ContainsFunc(where, conditionExpressed) {
 		panic("stmttest: WhereRule of a condition with an arithmetic expression or a column alone, whose refusals come in the engine's own order: see ArithmeticRefusals")
 	}
-	for _, c := range inComparisons(where) {
+	for _, c := range inComparisons(Leaves(where)) {
 		if c.Operator == stmt.OpIsNull || c.Operator == stmt.OpIsNotNull || c.Value.Subquery > 0 {
 			continue
 		}
@@ -1748,10 +1751,26 @@ type Access struct {
 	// not nil, and leave the bound itself out if open.
 	Lower, Upper         any
 	LowerOpen, UpperOpen bool
+	// Ranges, if it is not nil, are the accesses that an OR of ranges makes of the key, one for each side that can be true,
+	// in the order of the text. A row can be in several, and the access reads it once.
+	Ranges []Access
+	// End is that of the min or the max which the access gives by the first row that passes the conditions, or nil.
+	End *AccessEnd
+	// Covering is whether the index holds every column that the statement names, and is read alone.
+	Covering bool
 	// Delivered reports whether the select has an ORDER BY whose order the key of the access delivers,
 	// backward if Backward, and Sorted whether it has one whose rows are sorted. A select without
 	// ORDER BY has neither.
 	Delivered, Backward, Sorted bool
+}
+
+// AccessEnd is the one min or max that is all that a select without GROUP BY computes, of the column at the position.
+type AccessEnd struct {
+	Position int
+	Min      bool
+	// Filtered is whether the select has a condition that is not among those of the WHERE that [ChosenAccess] gets, and
+	// Served whether each of them holds for every row that the access gives.
+	Filtered, Served bool
 }
 
 // Held is the number of leading columns of the key that hold one value in each lookup of the access.
@@ -1769,13 +1788,22 @@ type accessTerm struct {
 	op       stmt.Operator
 	value    any
 	points   []any
+	// sides are those of an OR, whose position is -1.
+	sides [][]accessTerm
 }
 
-// accessTerms gives the conditions of where that can serve an access. NOT IN of a list serves none.
+// accessTerms gives the conditions of where that can serve an access. NOT IN of a list serves none. An OR has the terms of
+// each of its sides.
 func accessTerms(columns []TableColumn, where []stmt.Condition, args []any) []accessTerm {
 	var terms []accessTerm
 	for _, c := range where {
 		switch {
+		case c.Operator == stmt.OpOr:
+			or := accessTerm{position: -1, op: c.Operator}
+			for _, side := range c.Sides {
+				or.sides = append(or.sides, accessTerms(columns, side, args))
+			}
+			terms = append(terms, or)
 		case c.Operator == stmt.OpIn:
 			terms = append(terms, accessTerm{position: ColumnOf(columns, c.Column), op: c.Operator, points: pointsOf(c.List, args)})
 		case !isIn(c):
@@ -1823,6 +1851,50 @@ func pinOf(columns []TableColumn, terms []accessTerm, position int, byNull bool)
 	return nil, false
 }
 
+// neverTrue reports whether the term is never true of a row, whatever the rows are: a comparison with NULL, or IS NULL of a
+// column of the primary key.
+func neverTrue(columns []TableColumn, t accessTerm) bool {
+	switch t.op {
+	case stmt.OpIsNull:
+		return columns[t.position].PrimaryKey
+	case stmt.OpIsNotNull, stmt.OpIn, stmt.OpOr:
+		return false
+	}
+	return t.value == nil
+}
+
+// rangesOf the key for the first OR of the terms of which every side has a term that pins, lists, or bounds the column after
+// the first pinned ones: the access of each side together with the other terms, without those of a side that is never true.
+// It is nil if no OR has that.
+func rangesOf(columns []TableColumn, terms []accessTerm, key []int, pinned int) []Access {
+	if pinned == len(key) {
+		return nil
+	}
+	serves := func(t accessTerm) bool {
+		switch t.op {
+		case stmt.OpEqual, stmt.OpIn, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
+			return t.position == key[pinned]
+		case stmt.OpIsNull:
+			return t.position == key[pinned] && takesNull(columns[t.position])
+		}
+		return false
+	}
+	plain := slices.DeleteFunc(slices.Clone(terms), func(t accessTerm) bool { return t.op == stmt.OpOr })
+	for _, or := range terms {
+		if or.op != stmt.OpOr || slices.ContainsFunc(or.sides, func(side []accessTerm) bool { return !slices.ContainsFunc(side, serves) }) {
+			continue
+		}
+		ranges := []Access{}
+		for _, side := range or.sides {
+			if !slices.ContainsFunc(side, func(t accessTerm) bool { return neverTrue(columns, t) }) {
+				ranges = append(ranges, fitAccess(columns, slices.Concat(plain, side), key))
+			}
+		}
+		return ranges
+	}
+	return nil
+}
+
 // fitAccess gives the pins and the bounds of a scan by the key, whose columns are at the positions of
 // key, for the terms.
 func fitAccess(columns []TableColumn, terms []accessTerm, key []int) Access {
@@ -1864,7 +1936,162 @@ func fitAccess(columns []TableColumn, terms []accessTerm, key []int) Access {
 		}
 		break
 	}
+	if a.Points == nil {
+		a.Ranges = rangesOf(columns, terms, key, len(a.Pins))
+	}
 	return a
+}
+
+// Ends gives the one min or max of a column that is all that the select s of one table of the columns computes, or nothing.
+// serving is the number of the conditions of s that [ChosenAccess] gets.
+func Ends(columns []TableColumn, s *stmt.Select, serving int) []AccessEnd {
+	if s.Joins != nil || s.Body != nil {
+		return nil
+	}
+	return endsOf(s, serving < len(s.Where), func(n stmt.Name) int { return ColumnOf(columns, n) })
+}
+
+// endsOf is [Ends] of s, which is filtered by a condition that serves no access or not, and whose names resolve gives the
+// positions of, or -1.
+func endsOf(s *stmt.Select, filtered bool, resolve func(stmt.Name) int) []AccessEnd {
+	if len(s.GroupBy) > 0 || s.Distinct {
+		return nil
+	}
+	var calls []stmt.Expression
+	var plain func(e stmt.Expression) bool
+	plain = func(e stmt.Expression) bool {
+		if e.Kind == stmt.ExprWindow {
+			return false
+		}
+		if e.Kind == stmt.ExprAggregate {
+			if !slices.ContainsFunc(calls, e.Same) {
+				calls = append(calls, e)
+			}
+			return true
+		}
+		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !plain(o) })
+	}
+	computed := slices.Clone(s.Having)
+	for _, r := range s.Results {
+		computed = append(computed, r.Value.Expression)
+	}
+	for _, o := range s.OrderBy {
+		computed = append(computed, o.Expression)
+	}
+	if slices.ContainsFunc(computed, func(e stmt.Expression) bool { return !plain(e) }) || len(calls) != 1 {
+		return nil
+	}
+	call := calls[0]
+	if call.Aggregate != stmt.AggMin && call.Aggregate != stmt.AggMax || len(call.Operands) != 1 || call.Operands[0].Kind != stmt.ExprColumn {
+		return nil
+	}
+	position := resolve(call.Operands[0].Column)
+	if position < 0 {
+		return nil
+	}
+	return []AccessEnd{{Position: position, Min: call.Aggregate == stmt.AggMin, Filtered: filtered}}
+}
+
+// RangeSides gives the OR c with those conditions of its sides that can make ranges of a key, each value a literal, or false for
+// an OR with a side that has none. args are the arguments of the select. A condition whose value is an expression or a
+// subquery makes none: it is computed when a row reaches it.
+func RangeSides(c stmt.Condition, args []any) (stmt.Condition, bool) {
+	or := stmt.Condition{Operator: stmt.OpOr}
+	computed := func(t stmt.Term) bool { return t.Expression.Present() || t.Subquery > 0 }
+	for _, side := range c.Sides {
+		var serving []stmt.Condition
+		for _, in := range side {
+			if in.Column.Raw == "" || in.Sides != nil || in.Expression.Present() || in.TestsValue() {
+				continue
+			}
+			term := stmt.Condition{Column: in.Column, Operator: in.Operator}
+			switch in.Operator {
+			case stmt.OpIn:
+				if in.Value.Subquery > 0 || slices.ContainsFunc(in.List, computed) {
+					continue
+				}
+				for _, t := range in.List {
+					term.List = append(term.List, LiteralTerm(BoundValue(t, args)))
+				}
+			case stmt.OpEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
+				if computed(in.Value) {
+					continue
+				}
+				term.Value = LiteralTerm(BoundValue(in.Value, args))
+			case stmt.OpIsNull:
+			default:
+				continue
+			}
+			serving = append(serving, term)
+		}
+		if serving == nil {
+			return or, false
+		}
+		or.Sides = append(or.Sides, serving)
+	}
+	return or, true
+}
+
+// placed is the end e in the access a by the key of the columns, for the terms, or nil if the rows that the key has together
+// do not come in the order of the column of e: it has to be a column that a pins, or the one after those. backward is
+// whether the access reads the key backward for it.
+func (e AccessEnd) placed(columns []TableColumn, terms []accessTerm, key []int, descending []bool, a Access) (end *AccessEnd, backward bool) {
+	at := slices.Index(key, e.Position)
+	if at < 0 || at > len(a.Pins) {
+		return nil, false
+	}
+	// A column that a condition pins has one value, and needs no direction.
+	if _, pinned := pinOf(columns, terms, e.Position, true); !pinned {
+		backward = descending[at] == e.Min
+	}
+	on := map[int]int{}
+	for _, t := range terms {
+		on[t.position]++
+	}
+	e.Served = !e.Filtered
+	for _, t := range terms {
+		at := slices.Index(key, t.position)
+		switch {
+		case t.op == stmt.OpIsNotNull:
+			e.Served = e.Served && (t.position == e.Position || !takesNull(columns[t.position]))
+		case t.op == stmt.OpOr || t.op == stmt.OpNotEqual || at < 0 || at > len(a.Pins):
+			e.Served = false
+		case t.op == stmt.OpEqual || t.op == stmt.OpIsNull || t.op == stmt.OpIn:
+			e.Served = e.Served && on[t.position] == 1 && (at < len(a.Pins)) == (t.op != stmt.OpIn)
+		default:
+			e.Served = e.Served && at == len(a.Pins) && a.Points == nil
+		}
+	}
+	return &e, backward
+}
+
+// beats reports whether a wins over the candidate b before it, for a select with ORDER BY and LIMIT if limited: by the
+// first of these in which they differ.
+func (a Access) beats(b Access, limited bool) bool {
+	ranks := func(a Access) []bool {
+		return []bool{a.Points == nil, a.End != nil && a.End.Served, limited && a.Delivered, a.Lower != nil || a.Upper != nil, a.Ranges != nil,
+			a.Delivered || a.End != nil, a.Index == "" || a.Covering}
+	}
+	if a.Held() != b.Held() {
+		return a.Held() > b.Held()
+	}
+	of, other := ranks(a), ranks(b)
+	for i := range of {
+		if of[i] != other[i] {
+			return of[i]
+		}
+	}
+	return false
+}
+
+// covers reports whether the key, whose columns are at the positions, has every column that the statement names.
+func covers(columns []TableColumn, key []int) bool {
+	for i, c := range columns {
+		if !c.Unnamed && !slices.Contains(key, i) {
+			return false
+		}
+	}
+	return true
 }
 
 // ChosenAccess of the select s with WHERE or ORDER BY of the table of the columns, in the order of
@@ -1900,12 +2127,19 @@ func fitAccess(columns []TableColumn, terms []accessTerm, key []int) Access {
 // pinned columns alone is delivered forward. The access is Sorted where it does not deliver the order.
 // A LIMIT without ORDER BY changes nothing in the choice.
 //
+// Three more rules of [docs/roadmap.md] have their place among these. For the one min or max ends of a select, a candidate
+// whose key has the rows in the order of its column, of which the first gives the value whatever else the row holds, comes
+// before those with a range, as the order does under a LIMIT; one that has to look for a row that passes comes where the
+// order comes without a LIMIT. An OR that makes ranges of the key comes after a range that all rows have to be in. And of the
+// candidates that are still alike, one whose index holds every column that the statement names comes before one that
+// looks up the row, where the primary key, which is the row, looks up none.
+//
 // It reports false for a select that SQLite or s4ql refuses, as [KeyAccess] gives "" for one, also
 // for a column of the ORDER BY that the table does not have, and for an argument of the LIMIT that is
 // no int64 from 0, which s4ql refuses, for a select with a scalar subquery of slice 15, and for one
 // with an expression, which [HasExpression] reports, and for a name of its select list that is no
 // column of the table. The ORDER BY is the one that [AccessOrder] gives.
-func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, args []any) (Access, bool) {
+func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, args []any, ends ...AccessEnd) (Access, bool) {
 	if resultMissing(columns, s) {
 		return Access{}, false
 	}
@@ -1920,7 +2154,10 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 		resolved.OrderBy = AccessOrder(s)
 		s = &resolved
 	}
-	if _, status := MissingColumn(columns, s); HasExpression(s) || status != NameOK || len(args) != s.Parameters() || ConditionRule("t", columns, s, args) != "" || s.Subqueries != nil {
+	// flat has the conditions of the sides of an OR as if they were its own.
+	flat := *s
+	flat.Where = Leaves(s.Where)
+	if _, status := MissingColumn(columns, &flat); HasExpression(&flat) || status != NameOK || len(args) != flat.Parameters() || ConditionRule("t", columns, &flat, args) != "" || s.Subqueries != nil {
 		return Access{}, false
 	}
 	if s.Limit.Parameter > 0 {
@@ -1931,10 +2168,7 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 	ordered := s.OrderBy != nil || len(s.GroupBy) > 0
 	terms := accessTerms(columns, s.Where, args)
 	for _, t := range terms {
-		switch {
-		case t.op == stmt.OpIsNull && columns[t.position].PrimaryKey:
-			return Access{None: true, Delivered: ordered}, true
-		case t.op != stmt.OpIsNull && t.op != stmt.OpIsNotNull && t.op != stmt.OpIn && t.value == nil:
+		if neverTrue(columns, t) {
 			return Access{None: true, Delivered: ordered}, true
 		}
 	}
@@ -2001,23 +2235,11 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 			a.Delivered, a.Backward = delivers(key, descending)
 			a.Sorted = !a.Delivered
 		}
+		if len(ends) > 0 {
+			a.End, a.Backward = ends[0].placed(columns, terms, key, descending, a)
+		}
+		a.Covering = name != "" && covers(columns, key)
 		return a
-	}
-	// score of an access: the pinned columns count first, and then that no IN pins one; then, with ORDER BY
-	// and LIMIT, the order and then a range, and otherwise a range and then the order, which only an ORDER BY
-	// has.
-	score := func(a Access) int {
-		ranged, delivered := 0, 0
-		if a.Lower != nil || a.Upper != nil {
-			ranged = 1
-		}
-		if a.Delivered {
-			delivered = 1
-		}
-		if s.Limited() {
-			return a.held() + 2*delivered + ranged
-		}
-		return a.held() + 2*ranged + delivered
 	}
 	best := fitted("", primary, make([]bool, len(primary)))
 	if best.Points != nil && best.Held() == len(primary) {
@@ -2034,23 +2256,14 @@ func ChosenAccess(columns []TableColumn, indexes []TableIndex, s *stmt.Select, a
 				key, descending = append(key, position), append(descending, false)
 			}
 		}
-		if a := fitted(ix.Name, key, descending); score(a) > score(best) {
+		if a := fitted(ix.Name, key, descending); a.beats(best, s.Limited()) {
 			best = a
 		}
 	}
-	if best.Index == "" && best.Held() == 0 && best.Lower == nil && best.Upper == nil {
+	if best.Index == "" && best.Held() == 0 && best.Lower == nil && best.Upper == nil && best.Ranges == nil && best.End == nil {
 		return Access{Full: true, Delivered: best.Delivered, Backward: best.Backward, Sorted: best.Sorted}, true
 	}
 	return best, true
-}
-
-// held is the weight in the choice of the columns that the access pins: the more of them the better, and
-// of as many, without an IN.
-func (a Access) held() int {
-	if a.Points == nil {
-		return 8*a.Held() + 4
-	}
-	return 8 * a.Held()
 }
 
 // Same reports whether the accesses a and b read the same rows: of the same kind, by the same index,
@@ -2064,6 +2277,7 @@ func (a Access) Same(b Access) bool {
 		return reflect.TypeOf(x) == reflect.TypeOf(y) && compareValues(x, y) == 0
 	}
 	if a.None != b.None || a.Get != b.Get || a.Full != b.Full || nameOf(Quote(a.Index), 0).Fold() != nameOf(Quote(b.Index), 0).Fold() || (a.Points == nil) != (b.Points == nil) ||
+		(a.Ranges == nil) != (b.Ranges == nil) || (a.End == nil) != (b.End == nil) || a.Covering != b.Covering || a.End != nil && a.Backward != b.Backward ||
 		!slices.EqualFunc(a.Pins, b.Pins, equal) || !slices.EqualFunc(a.Points, b.Points, equal) || !slices.EqualFunc(a.After, b.After, equal) {
 		return false
 	}
@@ -2104,6 +2318,15 @@ func (a Access) String() string {
 		}
 		if a.Upper != nil {
 			s += fmt.Sprintf(" to an upper bound %#v%v", a.Upper, map[bool]string{true: ")", false: "]"}[a.UpperOpen])
+		}
+		if a.Ranges != nil {
+			s += " of the ranges of an OR"
+		}
+		if a.Covering {
+			s += " that covers the statement"
+		}
+		if a.End != nil {
+			s += " from its end " + map[bool]string{true: "backward", false: "forward"}[a.Backward]
 		}
 	}
 	switch {

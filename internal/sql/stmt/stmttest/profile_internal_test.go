@@ -131,6 +131,7 @@ func TestProfileOf(t *testing.T) {
 		is.Equal(t, 1<<62+1<<40+68-2*Slots, BodyChain.Seed(0))
 		is.Equal(t, 1<<62+1<<40+69-2*Slots, OrderedSums.Seed(0))
 		is.Equal(t, 1<<62+1<<40+70-2*Slots, RowOrder.Seed(0))
+		is.Equal(t, 1<<62+1<<40+71-2*Slots, Accesses.Seed(0))
 		for slot := range uint64(Slots) {
 			if !taken[slot] {
 				is.Equal(t, Mixed, ProfileOf(slot+7*Slots))

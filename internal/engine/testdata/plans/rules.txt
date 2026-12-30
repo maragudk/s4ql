@@ -215,7 +215,7 @@ order: delivered, forward
 
 ## a column pinned after the first of a key is taken out of it
 select k from r where c = 1.5 order by b
-access: index rb (b, k)
+access: index rbc (b, c desc, k)
 order: delivered, forward
 
 ## a pinned column in the middle of an order orders nothing

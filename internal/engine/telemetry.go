@@ -62,6 +62,11 @@ const (
 	// attrIndex is the name of the index of an access by an index, as the index was created, and the
 	// name of the index that a create index or a drop index names, as its value.
 	attrIndex = "statement.index"
+	// attrReads is how the statement read each table, in the order of the text and with the tables of its bodies in their
+	// place, and then those of its subqueries, joined by commas: the name of the table, the word of [access.read], the
+	// index or primary_key, and covering where the index alone gave the rows. It follows from the text and the schema, but
+	// for the word none. A statement has it with [attrAccess].
+	attrReads = "statement.reads"
 	// attrIndexUnique is whether the index of a create index is unique. One that failed for the rows of its table
 	// has the extended code of a broken constraint, [attrExtendedCode] 2067.
 	attrIndexUnique = "statement.index.unique"
@@ -167,8 +172,8 @@ const (
 	attrRowsRead = "statement.rows_read"
 	// attrOrs is the number of ORs in the conditions of a select, an update, or a delete, those of its
 	// subqueries too, which a statement without one does not have: `a or b or c` is one, and one inside
-	// another counts too. An OR serves no access, so beside [attrAccess] and [attrRowsRead] it tells a
-	// statement that reads its whole table for want of a condition outside its ORs.
+	// another counts too. An OR serves an access only by the ranges of one key, so beside [attrAccess] and
+	// [attrRowsRead] it tells a statement that reads its whole table for want of a condition outside its ORs.
 	attrOrs = "statement.ors"
 	// attrLikes is the number of LIKEs and NOT LIKEs in the conditions of a select, an update, or a
 	// delete, those of its subqueries too, which a statement without one does not have. A LIKE serves no
@@ -848,6 +853,90 @@ func (a access) describe() (kind, index, order string) {
 	return kind, index, order
 }
 
+// read is the word for how the access reads: none for no row, row for a get of one, end for a min or a max at the end of
+// its key, ranges for those of an OR, range for a bound, with or without pinned columns before it, search for pinned
+// columns alone, those of an IN among them, and scan for every row.
+func (a access) read() string {
+	switch {
+	case a.none:
+		return "none"
+	case a.point != nil:
+		return "row"
+	case a.end != nil:
+		return "end"
+	case a.ranges != nil:
+		return "ranges"
+	case a.ranged():
+		return "range"
+	case a.pins() > 0:
+		return "search"
+	}
+	return "scan"
+}
+
+// readings gives how the scan and all that is under it reads each table, as [attrReads] says. held are the bodies that
+// were given before.
+func (s *scan) readings(held map[*heldBody]bool) []string {
+	if s == nil {
+		return nil
+	}
+	var reads []string
+	if s.join == nil {
+		reads = s.reading(held)
+	} else {
+		reads = s.join.first().outer.reading(held)
+		for _, l := range s.join.loops() {
+			reads = append(reads, l.inner.reading(held)...)
+		}
+	}
+	for _, sub := range s.subqueries {
+		reads = append(reads, sub.of.readings(held)...)
+	}
+	return reads
+}
+
+// reading is [scan.readings] of the table or of the body of the scan alone.
+func (s *scan) reading(held map[*heldBody]bool) []string {
+	if s.streams {
+		body := s.body
+		if s.held != nil {
+			if held[s.held] {
+				return nil
+			}
+			held[s.held] = true
+			body = s.held.lazy
+		}
+		if body == nil {
+			return nil
+		}
+		return body.readings(held)
+	}
+	words := []string{s.table.GetTable(), s.access.read()}
+	switch {
+	case s.access.none || s.access.point != nil:
+	case s.access.index == "":
+		words = append(words, "primary_key")
+	default:
+		words = append(words, s.access.index)
+	}
+	if s.access.columns != nil {
+		words = append(words, "covering")
+	}
+	return []string{strings.Join(words, " ")}
+}
+
+// readings of the body, as [scan.readings] gives them. One that did not run read nothing.
+func (l *lazy) readings(held map[*heldBody]bool) []string {
+	if l.arms == nil {
+		return l.scanned().readings(held)
+	}
+	var reads []string
+	for _, arm := range l.arms {
+		reads = append(reads, arm.readings(held)...)
+	}
+	return reads
+}
+
 // lookups of the access that an IN gives, as [attrInLookups] says, or nil where none serves it.
 func (a access) lookups() *int {
 	if a.points == nil {
@@ -1087,6 +1176,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
+	}
+	if reads := r.source.readings(map[*heldBody]bool{}); r.access != "" && len(reads) > 0 {
+		attrs = append(attrs, slog.String(attrReads, strings.Join(reads, ",")))
 	}
 	if r.lookups != nil {
 		attrs = append(attrs, slog.Int(attrInLookups, *r.lookups))

@@ -2,6 +2,7 @@ package stmttest
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -28,6 +29,49 @@ func LiteralTerm(v any) stmt.Term {
 		return stmt.Term{Value: stmt.Null{}}
 	}
 	panic(fmt.Sprintf("a bound value of the type %T", v))
+}
+
+// wordPattern matches the comments, the literals, the parameters, and the names of a statement, and the `*` with what is
+// before it where it stands for columns.
+var wordPattern = regexp.MustCompile("(?is)--[^\n]*|/\\*.*?\\*/|x'[^']*'|\"(?:[^\"]|\"\")*\"|'(?:[^']|'')*'|`(?:[^`]|``)*`|\\[[^\\]]*\\]|[?:@$]\\w*|\\.?[0-9][\\w.]*|[a-z_\\x{80}-\\x{10ffff}][\\w$\\x{80}-\\x{10ffff}]*|[,.*]")
+
+// Unnamed gives the columns of the table of the name with those marked that have no name in the text src of a statement,
+// whatever the names in it are of. A name can be in quotes of any kind, and a `*` that stands for columns names all of
+// them, as does an update or a delete of the table, which needs the whole rows that it changes.
+func Unnamed(table string, columns []TableColumn, src string) []TableColumn {
+	switch s, _ := stmt.Check(src); s := s.(type) {
+	case *stmt.Update:
+		if s.Table.Fold() == asciiFold(table) {
+			return columns
+		}
+	case *stmt.Delete:
+		if s.Table.Fold() == asciiFold(table) {
+			return columns
+		}
+	}
+	names := map[string]bool{}
+	before := ""
+	for _, word := range wordPattern.FindAllString(src, -1) {
+		if strings.HasPrefix(word, "--") || strings.HasPrefix(word, "/*") {
+			continue
+		}
+		name := asciiFold(word)
+		if word == "*" && slices.Contains([]string{"select", "distinct", "all", "returning", ",", "."}, before) {
+			return columns
+		}
+		before = name
+		if q := word[:1]; strings.Contains("\"'`", q) {
+			name = asciiFold(strings.ReplaceAll(word[1:len(word)-1], q+q, q))
+		} else if q == "[" {
+			name = asciiFold(word[1 : len(word)-1])
+		}
+		names[name] = true
+	}
+	marked := slices.Clone(columns)
+	for i, c := range marked {
+		marked[i].Unnamed = !names[asciiFold(c.Name)]
+	}
+	return marked
 }
 
 // Flatten the select, the update, or the delete s, whose subqueries give the values terms, in their
@@ -108,9 +152,18 @@ func AccessRange(columns []TableColumn, indexes []TableIndex, a Access) ([]stmt.
 		return stmt.Name{Raw: Quote(columns[position].Name), Value: columns[position].Name}
 	}
 	switch {
-	case a.None:
+	case a.None || a.Ranges != nil && len(a.Ranges) == 0:
 		// The key is never NULL.
 		return []stmt.Condition{{Column: name(key[0].Position), Operator: stmt.OpIsNull}}, true
+	case a.Ranges != nil:
+		// The sides pin and bound what the access does, too.
+		or := stmt.Condition{Operator: stmt.OpOr}
+		for _, r := range a.Ranges {
+			r.Index = a.Index
+			side, _ := AccessRange(columns, indexes, r)
+			or.Sides = append(or.Sides, side)
+		}
+		return []stmt.Condition{or}, true
 	case a.Full:
 		return nil, true
 	}
@@ -155,7 +208,7 @@ func AccessRange(columns []TableColumn, indexes []TableIndex, a Access) ([]stmt.
 // read backward if backward, for a query of SQLite that gives the rows that a reads, in the order in
 // which it reads them: " where " and its range, as [AccessRange] gives it, or "" where it reads every
 // row, and the arguments of the range; " order by " and the columns of its key, as [AccessKey] gives
-// them, each in its direction, or each in the other; and false for an index that the table does not
+// them, each in its direction, or each in the other, where the rows with NULL come last for a min; and false for an index that the table does not
 // have.
 func AccessText(columns []TableColumn, indexes []TableIndex, a Access, backward bool) (where string, args []any, order string, ok bool) {
 	key, ok := AccessKey(columns, indexes, a)
@@ -165,6 +218,9 @@ func AccessText(columns []TableColumn, indexes []TableIndex, a Access, backward 
 	guard, _ := AccessRange(columns, indexes, a)
 	where, args = whereText(guard, nil, nil)
 	var by []string
+	if a.End != nil && a.End.Min {
+		by = append(by, Quote(columns[a.End.Position].Name)+" is null")
+	}
 	for _, c := range key {
 		term := Quote(columns[c.Position].Name)
 		if c.Descending != backward {

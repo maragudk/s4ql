@@ -674,6 +674,31 @@ type IndexScan struct {
 	// value to the last and gives those of In.
 	In   []*s4qlpb.Value
 	InAt int
+	// Ranges, if it is not empty, makes the scan read the rows of several parts of the key, at most [MaxScanRanges], in place
+	// of those that Equal and the bounds say, which are then empty, as is In. No row may be in two of them, or the scan gives
+	// it twice. Only a scan with Order takes Ranges: the rows of any other are those of one scan for each.
+	Ranges []KeyRange
+	// Columns, if it is not nil, are the positions in the table of the columns that the scan asks for, in ascending order. A
+	// row still has a place for each column of the table, which is nil for one that the scan does not ask for, and nil is no
+	// value, not even NULL. If the key of the index holds every one of them, the cache answers from the index alone, and looks
+	// up no row of the table.
+	Columns []int
+}
+
+// KeyRange is a part of the key of an index, as Equal, Lower, and Upper of an [IndexScan] say it.
+type KeyRange struct {
+	Equal        []*s4qlpb.Value
+	Lower, Upper Bound
+}
+
+// MaxScanRanges is the largest number of [IndexScan.Ranges]. Each is a select of its own in the statement of the scan, of
+// which SQLite takes 500.
+const MaxScanRanges = 100
+
+// part is the scan of the range r alone.
+func (scan IndexScan) part(r KeyRange) IndexScan {
+	scan.Equal, scan.Lower, scan.Upper, scan.Ranges = r.Equal, r.Lower, r.Upper, nil
+	return scan
 }
 
 // maxScanValues is the largest number of the values of [IndexScan.In] that the statement of a scan binds.
@@ -718,8 +743,24 @@ func compareValues(a, b *s4qlpb.Value) int {
 // checkScan of the table by the given key: Equal pins no more columns than the key has, with a
 // valid value for each, as [table.checkValue] checks it, so NULL only for a column that takes it;
 // and a bound is on a column of the key, and its value is valid for it and not NULL, which no value
-// is above or below.
+// is above or below. It checks each of Ranges in the same way.
 func (t *table) checkScan(key []KeyColumn, scan IndexScan, limit int) error {
+	for i, position := range scan.Columns {
+		if position < 0 || position >= len(t.columns) || i > 0 && position <= scan.Columns[i-1] {
+			return invalidf("a scan of the column at %v of the table %q, which has %v columns, or not in their order", position, t.name, len(t.columns))
+		}
+	}
+	if len(scan.Ranges) > 0 {
+		if len(scan.Order) == 0 || len(scan.Ranges) > MaxScanRanges || len(scan.Equal)+len(scan.In) > 0 || scan.Lower.Value != nil || scan.Upper.Value != nil {
+			return invalidf("a scan of %v ranges of a key of the table %q, without an order, beside another condition, or more than %v", len(scan.Ranges), t.name, MaxScanRanges)
+		}
+		for _, r := range scan.Ranges {
+			if err := t.checkScan(key, scan.part(r), limit); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	pinned := scan.pinned()
 	if pinned > len(key) {
 		return invalidf("a scan that pins %v columns of a key of the table %q, which has %v", pinned, t.name, len(key))
@@ -768,12 +809,12 @@ func (t *table) checkScan(key []KeyColumn, scan IndexScan, limit int) error {
 }
 
 // scanConditions writes to q the WHERE of a scan of the table on the columns of its key, if it has any, and
-// gives the arguments of its parameters: a term for each value of Equal, and one for each
+// gives the arguments of its parameters after args, those of the text before it: a term for each value of Equal, and one for each
 // bound on the column after them. The terms compare values, so the direction of a column in the key
 // changes none of them: SQLite turns a bound on a descending column into the right end of the
 // range of the index. Under the planted bug turnDescBound, the lower and the upper bound of a
 // column that the key holds descending change places.
-func (t *table) scanConditions(q *sqlText, key []KeyColumn, scan IndexScan, bugs bugs) (args []any) {
+func (t *table) scanConditions(q *sqlText, key []KeyColumn, scan IndexScan, args []any, bugs bugs) []any {
 	if bugs.turnDescBound && scan.pinned() < len(key) && key[scan.pinned()].Descending {
 		// The planted bug.
 		scan.Lower, scan.Upper = scan.Upper, scan.Lower
@@ -840,15 +881,15 @@ func (t *table) scanConditions(q *sqlText, key []KeyColumn, scan IndexScan, bugs
 }
 
 // scanFrom writes to q the FROM and the WHERE, if it has one, of a scan of the table by its index ix, or by its
-// primary key if ix is nil, whose key by [table.scanKey] is key, and gives the arguments of its parameters,
+// primary key if ix is nil, whose key by [table.scanKey] is key, and gives the arguments of its parameters after args,
 // with the planted bugs of [table.scanConditions].
-func (t *table) scanFrom(q *sqlText, ix *index, key []KeyColumn, scan IndexScan, bugs bugs) []any {
+func (t *table) scanFrom(q *sqlText, ix *index, key []KeyColumn, scan IndexScan, args []any, bugs bugs) []any {
 	by := t.primary
 	if ix != nil {
 		by = ix.name
 	}
 	q.add(" from main.").name(t.name).add(" indexed by ").name(by)
-	return t.scanConditions(q, key, scan, bugs)
+	return t.scanConditions(q, key, scan, args, bugs)
 }
 
 // scanSQL writes to q the statement of a scan of the table by its index ix, or by its primary key if ix is
@@ -866,15 +907,29 @@ func (t *table) scanFrom(q *sqlText, ix *index, key []KeyColumn, scan IndexScan,
 // [maxOrderedTerms], and it then reads the same rows and sorts them.
 //
 // A scan with Order orders by the terms of [table.sortTerms] instead, which SQLite sorts by,
-// whatever the index.
+// whatever the index. One with Ranges is a "union all" of the statements of its ranges, each of which seeks its own
+// bounds. An OR of them would leave it to SQLite whether it seeks them or reads the whole index.
 func (t *table) scanSQL(q *sqlText, ix *index, scan IndexScan, bugs bugs) ([]any, bool, error) {
 	if err := t.checkIndexed(); err != nil {
 		return nil, false, err
 	}
 	key := t.scanKey(ix, bugs)
+	if len(scan.Ranges) > 0 {
+		var args []any
+		for i, r := range scan.Ranges {
+			if i > 0 {
+				q.add(" union all ")
+			}
+			q.add("select ")
+			t.sortColumns(q, scan, t.sortedBy(scan))
+			args = t.scanFrom(q, ix, key, scan.part(r), args, bugs)
+		}
+		t.sortPlaces(q, scan)
+		return args, true, nil
+	}
 	q.add("select ")
-	t.sortColumns(q, scan)
-	args := t.scanFrom(q, ix, key, scan, bugs)
+	t.sortColumns(q, scan, nil)
+	args := t.scanFrom(q, ix, key, scan, nil, bugs)
 	if len(scan.Order) > 0 {
 		t.sortTerms(q, scan)
 		return args, true, nil
@@ -922,32 +977,103 @@ func (t *table) sortTerms(q *sqlText, scan IndexScan) {
 	}
 }
 
+// sortedBy gives the positions of the columns that the terms of the ORDER BY of a scan with Order are of, in the order of
+// [table.sortTerms].
+func (t *table) sortedBy(scan IndexScan) []int {
+	var by []int
+	for _, c := range scan.Order {
+		by = append(by, c.Position)
+	}
+	for _, position := range t.key {
+		if !scan.orders(position) {
+			by = append(by, position)
+		}
+	}
+	return by
+}
+
+// sortPlaces writes to q the ORDER BY of the statement of a scan with Ranges: the terms of [table.sortTerms], each as the
+// place of its column in the select list of [table.sortColumns], which is what SQLite takes after a "union all".
+func (t *table) sortPlaces(q *sqlText, scan IndexScan) {
+	by := t.sortedBy(scan)
+	selected := t.selected(scan, by)
+	next := " order by "
+	for i, position := range by {
+		q.add(next).number(slices.Index(selected, position) + 1)
+		next = ", "
+		if i < len(scan.Order) && scan.Order[i].Descending || i >= len(scan.Order) && scan.Backward {
+			q.add(" desc")
+		}
+	}
+}
+
 // orders reports whether Order names the column at the position.
 func (scan IndexScan) orders(position int) bool {
 	return slices.ContainsFunc(scan.Order, func(c KeyColumn) bool { return c.Position == position })
 }
 
-// sortColumns writes to q the select list of the statement of a scan: every column of the table, in the
-// order of the table, which is `*` for a scan without Order. For a scan with Order, each column of
+// selected gives the positions of the columns that the statement of a scan selects: those that the scan asks for, and then
+// those of also that are not among them.
+func (t *table) selected(scan IndexScan, also []int) []int {
+	columns := slices.Clone(scan.Columns)
+	if scan.Columns == nil {
+		for position := range t.columns {
+			columns = append(columns, position)
+		}
+	}
+	for _, position := range also {
+		if !slices.Contains(columns, position) {
+			columns = append(columns, position)
+		}
+	}
+	return columns
+}
+
+// sortColumns writes to q the select list of the statement of a scan: every column that it asks for, in the
+// order of the table, which is `*` for a scan of all of them without Order, and then those of also. For a scan with Order, each column of
 // Order is selected as the term by which the statement orders by it, as [table.sortTerms] writes
 // it, the column after a unary plus, which has the value of the column. SQLite then keeps the value once in what it sorts, as the
 // ordering term and the selected column at once, and not twice, so what it sorts for a row is no
 // longer than the row is in the table, but for a real that holds an integer, which the table keeps
 // in fewer bytes.
-func (t *table) sortColumns(q *sqlText, scan IndexScan) {
-	if len(scan.Order) == 0 {
+func (t *table) sortColumns(q *sqlText, scan IndexScan, also []int) {
+	if len(scan.Order) == 0 && scan.Columns == nil {
 		q.add("*")
 		return
 	}
-	for position, c := range t.columns {
-		if position > 0 {
+	columns := t.selected(scan, also)
+	if len(columns) == 0 {
+		q.add("null")
+	}
+	for i, position := range columns {
+		if i > 0 {
 			q.add(", ")
 		}
 		if scan.orders(position) {
 			q.add("+")
 		}
-		q.name(c.name)
+		q.name(t.columns[position].name)
 	}
+}
+
+// readScanned reads the row that the statement s of the scan is at: a value for each column that the scan asks for, and nil
+// for every other.
+func (t *table) readScanned(s *sqlite.Stmt, scan IndexScan) ([]*s4qlpb.Value, error) {
+	if scan.Columns == nil {
+		return readRow(s, 0, len(t.columns))
+	}
+	row := make([]*s4qlpb.Value, len(t.columns))
+	if len(scan.Columns) == 0 {
+		return row, nil
+	}
+	values, err := readRow(s, 0, len(scan.Columns))
+	if err != nil {
+		return nil, err
+	}
+	for i, position := range scan.Columns {
+		row[position] = values[i]
+	}
+	return row, nil
 }
 
 // countSQL writes to q the statement that counts the rows of the scan of [table.scanSQL], by the same
@@ -959,7 +1085,7 @@ func (t *table) sortColumns(q *sqlText, scan IndexScan) {
 // stop, and a count of a column in a loop of instructions, which it stops.
 func (t *table) countSQL(q *sqlText, ix *index, scan IndexScan, bugs bugs) []any {
 	q.add("select count(").name(t.columns[t.key[0]].name).add(")")
-	return t.scanFrom(q, ix, t.scanKey(ix, bugs), scan, bugs)
+	return t.scanFrom(q, ix, t.scanKey(ix, bugs), scan, nil, bugs)
 }
 
 // scanIndex reads the rows of the table by its index ix, or by its primary key if ix is nil, as
@@ -1024,7 +1150,7 @@ func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexSca
 			if read != nil {
 				*read++
 			}
-			row, err := readRow(s.Stmt, 0, len(t.columns))
+			row, err := t.readScanned(s.Stmt, scan)
 			if err != nil {
 				_ = c.rest(s)
 				s = nil
@@ -1071,15 +1197,24 @@ func (c *conn) unread(ctx context.Context, t *table, ix *index, scan IndexScan, 
 	if len(scan.Order) == 0 {
 		return 0, nil
 	}
-	q := c.text()
-	args := t.countSQL(q, ix, scan, c.bugs)
 	var rows int64
-	err := c.queryContext(ctx, q, func(s *sqlite.Stmt) error {
-		rows = s.ColumnInt64(0)
-		return nil
-	}, args...)
-	if err != nil {
-		return 0, err
+	parts := []IndexScan{scan}
+	if len(scan.Ranges) > 0 {
+		parts = nil
+		for _, r := range scan.Ranges {
+			parts = append(parts, scan.part(r))
+		}
+	}
+	for _, part := range parts {
+		q := c.text()
+		args := t.countSQL(q, ix, part, c.bugs)
+		err := c.queryContext(ctx, q, func(s *sqlite.Stmt) error {
+			rows += s.ColumnInt64(0)
+			return nil
+		}, args...)
+		if err != nil {
+			return 0, err
+		}
 	}
 	return max(rows-given, 0), nil
 }

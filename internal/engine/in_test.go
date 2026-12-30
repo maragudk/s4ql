@@ -158,7 +158,7 @@ func TestEngine_in(t *testing.T) {
 			{"select k from t where k not in (1, 2) order by k", "full_scan reads 5 gives 3 4 5"},
 			{"select k from t where k + 0 in (1, 2) order by k", "full_scan reads 5 gives 1 2"},
 			{"select k from t where k in (1, n) order by k", "full_scan reads 5 gives 1"},
-			{"select k from t where k in (1, 2) or k in (3) order by k", "full_scan reads 5 gives 1 2 3"},
+			{"select k from t where k in (1, 2) or k in (3) order by k", "primary_key reads 3 gives 1 2 3"},
 			{"select k from t where k in (1, 2, 4) order by k desc limit 1", "primary_key reads 1 gives 4"},
 			{"select k from t where k in (1, 2, 4) order by a, k limit 1", "primary_key reads 3 gives 4"},
 		} {
@@ -729,6 +729,17 @@ func (p *pair) reachLookups(s stmt.Statement, c stmttest.Call, got answer, event
 	}
 	for _, kind := range stmttest.LookupKinds(s, c.Args, event, got.err != "") {
 		p.count("inlookup: " + kind)
+	}
+}
+
+// reachAccess counts what the statement s, whose answer is got and whose event is event, reached of the rules of access, as
+// [stmttest.AccessKinds] names it.
+func (p *pair) reachAccess(s stmt.Statement, got answer, event map[string]string) {
+	if event == nil || s == nil || got.err == "not supported" || got.err == "wrong number of arguments" {
+		return
+	}
+	for _, kind := range stmttest.AccessKinds(s, event, got.err != "") {
+		p.count("access: " + kind)
 	}
 }
 

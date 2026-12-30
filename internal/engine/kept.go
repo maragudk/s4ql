@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
@@ -87,9 +88,9 @@ type lookupPlan struct {
 type accessPlan struct {
 	// point is whether the access is the one row of a primary key.
 	point bool
-	// chosen has no values, and key are the positions of its index, or of the primary key.
+	// chosen has no values, and key is that of its index, or the primary key.
 	chosen access
-	key    []int
+	key    []core.KeyColumn
 }
 
 // keptRun is what one run takes from the resolution of its text and leaves in it. A nil run keeps nothing.
@@ -275,14 +276,14 @@ func planOfAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, a access
 	if a.none {
 		return nil
 	}
-	p := &accessPlan{point: a.point != nil, chosen: a, key: primaryKey(t)}
+	p := &accessPlan{point: a.point != nil, chosen: a, key: core.IndexKey(t, nil)}
 	for _, ix := range indexes {
 		if ix.GetIndex() == a.index {
-			p.key = indexKey(t, ix)
+			p.key = core.IndexKey(t, ix)
 		}
 	}
 	c := &p.chosen
-	c.point, c.equal, c.points, c.after, c.lower, c.upper = nil, nil, nil, nil, bound{}, bound{}
+	c.point, c.equal, c.points, c.after, c.lower, c.upper, c.ranges = nil, nil, nil, nil, bound{}, bound{}, nil
 	return p
 }
 
@@ -293,11 +294,14 @@ func (p *accessPlan) access(t *s4qlpb.CreateTable, conditions []condition) (acce
 		a.point = pointOf(t, conditions)
 		return a, nil
 	}
-	fitted, err := fit(t, a.index, p.key, conditions, bugs{})
+	fitted, err := fit(t, a.index, placesOf(p.key), conditions, bugs{})
 	if err != nil {
 		return access{}, err
 	}
-	a.equal, a.points, a.after, a.lower, a.upper, a.planted = fitted.equal, fitted.points, fitted.after, fitted.lower, fitted.upper, fitted.planted
+	if fitted, err = fitted.directed(p.key); err != nil {
+		return access{}, err
+	}
+	a.equal, a.points, a.after, a.lower, a.upper, a.ranges, a.planted = fitted.equal, fitted.points, fitted.after, fitted.lower, fitted.upper, fitted.ranges, fitted.planted
 	return a, nil
 }
 

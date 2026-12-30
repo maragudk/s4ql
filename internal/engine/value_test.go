@@ -163,6 +163,7 @@ func TestEngine_values(t *testing.T) {
 			delete(e, "duration.total")
 			delete(e, "statement.sql")
 			delete(e, engine.AttrAccess)
+			delete(e, engine.AttrReads)
 			return e
 		}
 		for _, change := range []string{"update t set a = 1", "delete from t"} {

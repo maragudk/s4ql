@@ -10,6 +10,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -771,9 +772,9 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 	_, indexes := o.tableIndexes(t, table, columns)
 	access := stmttest.WriteAccess{Columns: columns, Indexes: indexes, Access: stmttest.Access{Full: true}}
 	e := map[bool]*instance{false: p.i, true: p.other}[other].e
-	sel := &stmt.Select{Table: q.Table, Where: q.Where}
+	sel := &stmt.Select{Table: q.Table, Results: q.Results, Where: q.Where}
 	if e.Forced() {
-		if len(q.Where) > 0 {
+		if len(q.Where) > 0 || len(stmttest.Ends(columns, sel, 0)) > 0 {
 			a, ok := p.forcedAccess(sel, args, e.ForcedPath())
 			is.True(t, ok, c.Src)
 			access = a
@@ -783,7 +784,7 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 		is.True(t, ok, c.Src)
 		access = a
 	}
-	rangeText, rangeArgs, read, ok := stmttest.AccessText(columns, indexes, access.Access, false)
+	rangeText, rangeArgs, read, ok := stmttest.AccessText(columns, indexes, access.Access, access.Access.End != nil && access.Access.Backward)
 	if !ok {
 		t.Fatalf("%q: the access %v of aggregate subquery %v", c.Src, access.Access, j+1)
 	}
@@ -819,9 +820,12 @@ func (p *pair) aggregateSubqueryOutcome(c stmttest.Call, j int, q stmt.Select, a
 				}
 				return nil, []stmttest.Failure{rw.Failure(code)}, "arg", false
 			}
+			if access.Access.End != nil {
+				break
+			}
 		}
 	}
-	input := stmttest.AggregateInput(from, passing, read)
+	input := stmttest.AggregateInput(access.Access, from, passing, read)
 	fail, err := stmttest.AggregateFailure(q.Results, args, input, passingArgs, p.walkQuery(nil))
 	is.NotError(t, err)
 	if fail != nil {
@@ -1160,7 +1164,7 @@ func (p *pair) listedExec(c stmttest.Call, f *stmt.Select, args []any, a answer,
 // ORDER BY; and false where the model takes neither.
 func (p *pair) modelEngineAccess(f *stmt.Select, args []any) (engine.Access, bool) {
 	p.t.Helper()
-	if f.Where == nil && f.OrderBy == nil {
+	if _, columns := p.o.columns(p.t, f.Table.Value); f.Where == nil && f.OrderBy == nil && len(stmttest.Ends(columns, f, 0)) == 0 {
 		return engine.Access{Full: true}, true
 	}
 	modelled, ok := p.modelAccess(f, args)
@@ -1177,14 +1181,34 @@ func engineAccessOf(m stmttest.Access) engine.Access {
 		}
 		return values([]any{v})[0]
 	}
-	access := engine.Access{None: m.None, Full: m.Full, Index: m.Index, Lower: bound(m.Lower), Upper: bound(m.Upper), LowerOpen: m.LowerOpen, UpperOpen: m.UpperOpen,
-		Backward: m.Delivered && m.Backward, Delivered: m.Delivered, Sorted: m.Sorted}
+	var end stmttest.AccessEnd
+	if m.End != nil {
+		end = *m.End
+	}
+	access := engine.Access{Covering: m.Covering, End: m.End != nil, EndAt: end.Position, EndMin: end.Min, None: m.None, Full: m.Full, Index: m.Index, Lower: bound(m.Lower), Upper: bound(m.Upper), LowerOpen: m.LowerOpen, UpperOpen: m.UpperOpen,
+		Backward: (m.Delivered || m.End != nil) && m.Backward, Delivered: m.Delivered, Sorted: m.Sorted}
 	// A pin of NULL, by IS NULL, is a value of NULL, as [values] gives it.
 	pins := values(m.Pins)
 	if m.Get {
 		access.Point = pins
 	} else {
 		access.Equal = pins
+	}
+	if m.Ranges != nil {
+		access.Ranges = []core.KeyRange{}
+	}
+	for _, r := range m.Ranges {
+		// A side with a list of values has a range for each.
+		points := [][]any{r.Pins}
+		if r.Points != nil {
+			points = nil
+			for _, v := range r.Points {
+				points = append(points, slices.Concat(r.Pins, []any{v}, r.After))
+			}
+		}
+		for _, equal := range points {
+			access.Ranges = append(access.Ranges, core.KeyRange{Equal: values(equal), Lower: core.Bound{Value: bound(r.Lower), Open: r.LowerOpen}, Upper: core.Bound{Value: bound(r.Upper), Open: r.UpperOpen}})
+		}
 	}
 	if m.Points != nil {
 		access.Points, access.After = append([]*s4qlpb.Value{}, values(m.Points)...), values(m.After)
@@ -1286,9 +1310,8 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 	}
 	table, columns := o.columns(t, f.Table.Value)
 	ct := createTableOf(table, columns)
-	cis, tableIndexes := o.tableIndexes(t, table, columns)
-	key := accessKey(*a.access, ct, cis)
-	rangeText, rangeArgs := accessRange(*a.access, ct, key)
+	_, tableIndexes := o.tableIndexes(t, table, columns)
+	rangeText, rangeArgs, read, _ := stmttest.AccessText(columns, tableIndexes, accessOf(*a.access), a.access.Backward)
 	var primary []string
 	for _, position := range ct.GetPrimaryKey() {
 		term := stmttest.Quote(ct.GetColumns()[position].GetName())
@@ -1297,7 +1320,6 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 		}
 		primary = append(primary, term)
 	}
-	read := orderOf(key, a.access.Backward)
 	if keys == nil && a.access.Sorted {
 		var by []string
 		for _, ob := range f.OrderBy {
@@ -1324,7 +1346,7 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 		passing, passingArgs = rangeText+" and ("+where+") = 0", slices.Concat(rangeArgs, whereArgs)
 	}
 	if f.HasAggregate() {
-		if a.access.Backward {
+		if a.access.Backward && !a.access.End {
 			return "the engine ran an aggregate query backward"
 		}
 		argCodes, argArgs := rw.Values(stmttest.AggregateTerms(f.Results), args)
@@ -1348,9 +1370,12 @@ func (p *pair) listedRows(c stmttest.Call, orig stmt.Statement, f *stmt.Select, 
 					}
 					return why
 				}
+				if a.access.End {
+					break
+				}
 			}
 		}
-		input := stmttest.AggregateInput(from, passing, read)
+		input := stmttest.AggregateInput(accessOf(*a.access), from, passing, read)
 		fail, err := stmttest.AggregateFailure(f.Results, args, input, passingArgs, p.walkQuery(nil))
 		is.NotError(t, err)
 		if fail != nil {
@@ -1590,52 +1615,6 @@ func (p *pair) listedGiven(c stmttest.Call, a answer, rw *stmttest.RowWalk, code
 		p.count(map[bool]string{true: "listed: no row", false: "listed: rows"}[len(want) == 0])
 	}
 	return ""
-}
-
-// accessRange of the access a, whose key is key, of the table ct: the conditions, after " where ",
-// that hold for a row exactly where a reads it, and the arguments of their parameters; or "" where it
-// reads every row.
-func accessRange(a engine.Access, ct *s4qlpb.CreateTable, key []keyColumn) (string, []any) {
-	var conditions []string
-	var bound []any
-	arg := func(v *s4qlpb.Value) any { return stmttest.BoundValue(valueTerm(v), nil) }
-	pin := func(name string, v *s4qlpb.Value) {
-		if v.HasNull() {
-			conditions = append(conditions, stmttest.Quote(name)+" is null")
-			return
-		}
-		conditions, bound = append(conditions, stmttest.Quote(name)+" = ?"), append(bound, arg(v))
-	}
-	if a.Point != nil {
-		for k, position := range ct.GetPrimaryKey() {
-			pin(ct.GetColumns()[position].GetName(), a.Point[k])
-		}
-	}
-	for k, v := range a.Equal {
-		pin(key[k].name, v)
-	}
-	if a.Points != nil {
-		var points []string
-		for _, v := range a.Points {
-			points, bound = append(points, "?"), append(bound, arg(v))
-		}
-		conditions = append(conditions, stmttest.Quote(key[len(a.Equal)].name)+" in ("+strings.Join(points, ", ")+")")
-	}
-	for k, v := range a.After {
-		pin(key[len(a.Equal)+1+k].name, v)
-	}
-	if a.Lower != nil {
-		op := map[bool]string{false: " >= ?", true: " > ?"}[a.LowerOpen]
-		conditions, bound = append(conditions, stmttest.Quote(key[a.Pinned()].name)+op), append(bound, arg(a.Lower))
-	}
-	if a.Upper != nil {
-		op := map[bool]string{false: " <= ?", true: " < ?"}[a.UpperOpen]
-		conditions, bound = append(conditions, stmttest.Quote(key[a.Pinned()].name)+op), append(bound, arg(a.Upper))
-	}
-	if conditions == nil {
-		return "", nil
-	}
-	return " where " + strings.Join(conditions, " and "), bound
 }
 
 func TestPair_selectList(t *testing.T) {

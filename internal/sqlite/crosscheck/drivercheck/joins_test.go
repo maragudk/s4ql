@@ -632,6 +632,11 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			p.y.reached(p.refusalPrefix + kind)
 		}
 	}
+	if p.accesses && p.y != nil && !r.notSupported() {
+		for _, kind := range stmttest.AccessKinds(s, r.event, r.failed != "") {
+			p.y.reached(p.refusalPrefix + kind)
+		}
+	}
 	reached := p.joinReached(src)
 	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow, Needs: stmttest.OrderNeeds(s, side, args)}
 	before, at := stages(c)

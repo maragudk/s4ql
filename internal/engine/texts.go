@@ -49,6 +49,19 @@ type planned struct {
 	// many bytes or the value is not kept any more.
 	resolution atomic.Pointer[resolution]
 	unkept     atomic.Bool
+	// words are the names of the text.
+	words *textNames
+}
+
+// unkept is the text src of a statement that no run finds kept, with its names alone.
+func unkept(src string) *planned { return &planned{words: namesInText(src)} }
+
+// names of the text of p, or nil for no text.
+func (p *planned) names() *textNames {
+	if p == nil {
+		return nil
+	}
+	return p.words
 }
 
 // bytesLeft of the bytes left after those that v points to or holds beside its own, or a negative number if
@@ -243,7 +256,7 @@ func (e *Engine) checked(src string) (*planned, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &planned{statement: s}
+	p := &planned{statement: s, words: namesInText(src)}
 	if !keeps {
 		// The planted bugs may change the statement before it is planned.
 		return p, nil
@@ -268,7 +281,7 @@ func (e *Engine) keepOne(src string, part stmt.Part) *planned {
 	if !e.keepsTexts {
 		return nil
 	}
-	p := &planned{statement: part.Statement, part: part}
+	p := &planned{statement: part.Statement, part: part, words: namesInText(src)}
 	p.plan, p.text = planOf(part.Statement, src)
 	e.texts.keep(plannedKey{src: src, split: true}, p)
 	return p

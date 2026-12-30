@@ -332,6 +332,7 @@ func newInventedPair(t *testing.T) *pair {
 // SQLite's database is as it was before.
 func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
 	t.Helper()
+	o.judged = c.Src
 	fail := func(format string, args ...any) string {
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
@@ -824,6 +825,7 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, got answer) string {
 // modelSays is [modelRefuses], and whether a model held the statement: a join of a body that none holds has "".
 func modelSays(t testing.TB, o *oracle, c stmttest.Call, got answer) (said string, held bool) {
 	t.Helper()
+	o.judged = c.Src
 	if strings.Contains(got.message, "LIMIT on a compound SELECT") {
 		// The two zeros of a real tie, which a stand-in does not have.
 		s, err := stmt.Check(c.Src)
@@ -919,6 +921,7 @@ func sameButZeros(columns []int, ordered bool, a, b []string) bool {
 // instance i says: a write that the engine made is made there.
 func settleText(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
 	t.Helper()
+	o.judged = c.Src
 	if failure := judgeText(t, o, c, s, got); failure != "" {
 		return failure
 	}

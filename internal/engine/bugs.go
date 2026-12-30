@@ -709,6 +709,7 @@ type bugs struct {
 	renameBugs
 	keyBugs
 	pointBugs
+	accessBugs
 	bodyBugs
 	compoundBugs
 	parameterBugs
@@ -1767,10 +1768,62 @@ type pointBugs struct {
 	pointsTrusted bool
 }
 
-// plantedPoints are the planted bugs of the points of an access, the position in the table of the column that
+// accessBugs are the planted bugs of the rules by which a statement gets its access, and of the ends, the ranges, and the
+// columns that an access reads of a key.
+type accessBugs struct {
+	// endOther reads a min or a max from the other end of the key.
+	endOther bool
+	// endNull takes the NULLs that a key has before its values for the end that has a min.
+	endNull bool
+	// rangesTwice leaves the ranges of an OR that overlap apart, and reads what two of them hold twice.
+	rangesTwice bool
+	// rangesLast leaves out the last of several ranges of an OR.
+	rangesLast bool
+	// columnsLacking reads by an index alone that lacks one column of those that the statement uses.
+	columnsLacking bool
+	// ruleMisplaced puts the last rule, of an index that holds every column, before those of an end, of an order under a
+	// LIMIT, and of ranges.
+	ruleMisplaced bool
+}
+
+// rules by which the access is chosen, in their order: [accessRules], or those with the planted bug ruleMisplaced.
+func (b accessBugs) rules() []accessRule {
+	if !b.ruleMisplaced {
+		return accessRules
+	}
+	last := len(accessRules) - 1
+	at := slices.IndexFunc(accessRules, func(r accessRule) bool { return r.name == "the end of the key for a min or a max" })
+	return slices.Insert(slices.Clone(accessRules[:last]), at, accessRules[last])
+}
+
+// without gives the columns that a statement uses, for an index with the key: all of them, or with the planted bug
+// columnsLacking those that the index holds where it lacks one.
+func (b accessBugs) without(used []int, index string, key []core.KeyColumn) []int {
+	if !b.columnsLacking || index == "" {
+		return used
+	}
+	held := slices.DeleteFunc(slices.Clone(used), func(position int) bool {
+		return !slices.ContainsFunc(key, func(c core.KeyColumn) bool { return c.Position == position })
+	})
+	if len(held) != len(used)-1 {
+		return used
+	}
+	return held
+}
+
+// kept gives the ranges of an OR that a scan reads: all of them, or all but the last with the planted bug rangesLast.
+func (b accessBugs) kept(ranges []keyRange) []keyRange {
+	if b.rangesLast && len(ranges) > 1 {
+		return ranges[:len(ranges)-1]
+	}
+	return ranges
+}
+
+// plantedPoints are the planted bugs of an access, among them those of its points, the position in the table of the column that
 // it looks them up in, and what it looks up in their place, or nil.
 type plantedPoints struct {
 	pointBugs
+	accessBugs
 	column int
 	looked []*s4qlpb.Value
 }

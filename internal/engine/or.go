@@ -11,8 +11,9 @@ import (
 )
 
 // An OR is one condition of the filter that has it, [stmt.OpOr], and holds its sides, each a list of
-// conditions that AND joins. It serves no access and no lookup of a join, nor does anything in it: it is
-// tested on each row that the other conditions of the statement let through, at its place in the text.
+// conditions that AND joins. It is tested on each row that the access gives and that the conditions before it let through,
+// at its place in the text. An OR whose every side bounds one column of a key also serves the access, as [rangesOf] says.
+// It serves no lookup of a join, and no condition in it serves anything on its own.
 //
 // A row goes through it as through SQLite's: the sides from the left, up to the first whose every
 // condition is true, and the conditions of a side up to the first that is not true. Nothing after that is

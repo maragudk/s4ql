@@ -593,8 +593,8 @@ func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan,
 	if err != nil {
 		return nil, "", nil, err
 	}
+	r.planned = planned
 	if planned != nil && planned.plan != nil {
-		r.planned = planned
 		return planned.plan, planned.text, args, nil
 	}
 	p, text := planOf(s, src)
@@ -670,7 +670,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 	}
 	how := e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
-	how.kept = e.keptRunOf(ctx, r.planned, tx, args)
+	how.kept, how.names = e.keptRunOf(ctx, r.planned, tx, args), r.planned.names()
 	ctx = r.spool.Context(ctx)
 	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
@@ -1014,7 +1014,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 	}()
 	how := c.e.reading()
 	how.returns = true
-	how.kept = c.e.keptRunOf(ctx, r.planned, tx, args)
+	how.kept, how.names = c.e.keptRunOf(ctx, r.planned, tx, args), r.planned.names()
 	if how.kept.taken().sel == nil {
 		if q, err = q.resolved(ctx, tx, c.e.bugs.nameBugs); err != nil {
 			return nil, err

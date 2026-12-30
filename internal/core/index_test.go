@@ -1240,39 +1240,51 @@ func newPlain(t *testing.T, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateInde
 
 // plainScan gives the rows of a scan as SQLite gives them from the plain database c for a
 // statement that the test writes itself: every pinned column "is" its value, which is how SQL
-// writes an equality that NULL takes part in, the bounds are comparisons, the order is the whole
+// writes an equality that NULL takes part in, the bounds are comparisons, the ranges are joined by an OR, a column that the scan
+// does not ask for has no value, the order is the whole
 // key of the index, each column in its direction or all in the other, or, for a scan with Order, the
 // columns of Order and then the primary key, and SQLite picks its plan.
 func plainScan(t *testing.T, c *sqlite.Conn, ct *s4qlpb.CreateTable, ci *s4qlpb.CreateIndex, scan core.IndexScan) []string {
 	t.Helper()
 	key := keyParts(ct, ci)
 	name := func(i int) string { return sqlName(ct.GetColumns()[key[i].position].GetName()) }
-	var conditions, order []string
+	var order []string
 	var args []*s4qlpb.Value
-	pinned := len(scan.Equal) + min(len(scan.In), 1)
-	for i, v := range scan.Equal {
-		at := i
-		if len(scan.In) > 0 && i >= scan.InAt {
-			at++
-		}
-		args = append(args, v)
-		conditions = append(conditions, fmt.Sprint(name(at), " is ?", len(args)))
-	}
-	if len(scan.In) > 0 {
-		var either []string
-		for _, v := range scan.In {
+	within := func(scan core.IndexScan) string {
+		var conditions []string
+		pinned := len(scan.Equal) + min(len(scan.In), 1)
+		for i, v := range scan.Equal {
+			at := i
+			if len(scan.In) > 0 && i >= scan.InAt {
+				at++
+			}
 			args = append(args, v)
-			either = append(either, fmt.Sprint(name(scan.InAt), " = ?", len(args)))
+			conditions = append(conditions, fmt.Sprint(name(at), " is ?", len(args)))
 		}
-		conditions = append(conditions, "("+strings.Join(either, " or ")+")")
+		if len(scan.In) > 0 {
+			var either []string
+			for _, v := range scan.In {
+				args = append(args, v)
+				either = append(either, fmt.Sprint(name(scan.InAt), " = ?", len(args)))
+			}
+			conditions = append(conditions, "("+strings.Join(either, " or ")+")")
+		}
+		if scan.Lower.Value != nil {
+			args = append(args, scan.Lower.Value)
+			conditions = append(conditions, fmt.Sprint(name(pinned), map[bool]string{false: " >= ?", true: " > ?"}[scan.Lower.Open], len(args)))
+		}
+		if scan.Upper.Value != nil {
+			args = append(args, scan.Upper.Value)
+			conditions = append(conditions, fmt.Sprint(name(pinned), map[bool]string{false: " <= ?", true: " < ?"}[scan.Upper.Open], len(args)))
+		}
+		return strings.Join(conditions, " and ")
 	}
-	if scan.Lower.Value != nil {
-		args = append(args, scan.Lower.Value)
-		conditions = append(conditions, fmt.Sprint(name(pinned), map[bool]string{false: " >= ?", true: " > ?"}[scan.Lower.Open], len(args)))
-	}
-	if scan.Upper.Value != nil {
-		args = append(args, scan.Upper.Value)
-		conditions = append(conditions, fmt.Sprint(name(pinned), map[bool]string{false: " <= ?", true: " < ?"}[scan.Upper.Open], len(args)))
+	where := within(scan)
+	for _, r := range scan.Ranges {
+		if where != "" {
+			where += " or "
+		}
+		where += "(" + within(core.IndexScan{Equal: r.Equal, Lower: r.Lower, Upper: r.Upper}) + ")"
 	}
 	for i, part := range key {
 		order = append(order, name(i)+map[bool]string{false: " asc", true: " desc"}[part.descending != scan.Backward])
@@ -1289,8 +1301,8 @@ func plainScan(t *testing.T, c *sqlite.Conn, ct *s4qlpb.CreateTable, ci *s4qlpb.
 		}
 	}
 	sql := "select * from " + sqlName(ct.GetTable())
-	if len(conditions) > 0 {
-		sql += " where " + strings.Join(conditions, " and ")
+	if where != "" {
+		sql += " where " + where
 	}
 	sql += " order by " + strings.Join(order, ", ")
 
@@ -1308,12 +1320,23 @@ func plainScan(t *testing.T, c *sqlite.Conn, ct *s4qlpb.CreateTable, ci *s4qlpb.
 		}
 		values := make([]*s4qlpb.Value, s.ColumnCount())
 		for i := range values {
-			values[i] = columnValue(s, i)
+			if scan.Columns == nil || slices.Contains(scan.Columns, i) {
+				values[i] = columnValue(s, i)
+			}
 		}
 		rows = append(rows, text(values))
 	}
 	is.NotError(t, s.Finalize())
 	return rows
+}
+
+// sortedPositions are those of the columns of the order.
+func sortedPositions(order []core.KeyColumn) []int {
+	var positions []int
+	for _, c := range order {
+		positions = append(positions, c.Position)
+	}
+	return positions
 }
 
 // describeScan for the message of a failed check.
@@ -1327,6 +1350,12 @@ func describeScan(scan core.IndexScan) string {
 	desc := fmt.Sprintf("index %q equal [%v] lower %v upper %v backward %v", scan.Index, text(scan.Equal), bound(scan.Lower), bound(scan.Upper), scan.Backward)
 	if len(scan.In) > 0 {
 		desc += fmt.Sprintf(" in [%v] at %d", text(scan.In), scan.InAt)
+	}
+	for _, r := range scan.Ranges {
+		desc += fmt.Sprintf(" range equal [%v] lower %v upper %v", text(r.Equal), bound(r.Lower), bound(r.Upper))
+	}
+	if scan.Columns != nil {
+		desc += fmt.Sprint(" columns ", scan.Columns)
 	}
 	return desc
 }
@@ -2390,6 +2419,125 @@ func TestScanIndex_order(t *testing.T) {
 			before := r.RowsRead()
 			is.Equal(t, 1, len(scanBy(t, r, test.table, test.scan)))
 			is.Equal(t, int64(1), r.RowsRead()-before)
+		}
+	})
+
+	open := func(v any) core.Bound { return core.Bound{Value: row(v)[0], Open: true} }
+	ranges := func(index string, rs ...core.KeyRange) core.IndexScan {
+		return core.IndexScan{Index: index, Ranges: rs}
+	}
+
+	t.Run("should give the rows of several ranges of a key, sorted together, by a search for each range, and count them, also where the loop over them stops early", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, start...)
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		plain := newPlain(t, ct, []*s4qlpb.CreateIndex{i, j}, tRows)
+
+		for _, scan := range []core.IndexScan{
+			ranges("", core.KeyRange{Upper: open(3)}, core.KeyRange{Lower: open(5)}),
+			ranges("", core.KeyRange{Equal: row(2)}, core.KeyRange{Equal: row(9)}, core.KeyRange{Lower: closed(4), Upper: closed(5)}),
+			ranges("", core.KeyRange{Equal: row(8)}, core.KeyRange{Equal: row(9)}),
+			ranges("i", core.KeyRange{Equal: row(nil)}, core.KeyRange{Equal: row(2, "a")}),
+			ranges("i", core.KeyRange{Equal: row(1, nil)}, core.KeyRange{Equal: row(1), Upper: open("b")}, core.KeyRange{Equal: row(2)}),
+			ranges("j", core.KeyRange{Upper: open(1.5)}, core.KeyRange{Equal: row(1.5), Lower: closed(5)}, core.KeyRange{Lower: open(2.5)}),
+		} {
+			var ci *s4qlpb.CreateIndex
+			for _, ix := range []*s4qlpb.CreateIndex{i, j} {
+				if ix.GetIndex() == scan.Index {
+					ci = ix
+				}
+			}
+			for _, order := range [][]core.KeyColumn{orderOf(1), orderOf(desc(1), 2), orderOf(desc(3)), orderOf(0), orderOf(desc(2), desc(0))} {
+				for _, columns := range [][]int{nil, {0}, {1, 2}, {2, 3}, {}} {
+					for _, backward := range []bool{false, true} {
+						scan.Order, scan.Columns, scan.Backward = order, columns, backward
+						want := plainScan(t, plain, ct, ci, scan)
+						before := r.RowsRead()
+						is.EqualSlice(t, want, scanBy(t, r, "t", scan), describeScan(scan))
+						is.Equal(t, int64(len(want)), r.RowsRead()-before, describeScan(scan))
+						for _, err := range r.ScanIndex(t.Context(), "t", scan) {
+							is.NotError(t, err)
+							break
+						}
+						is.Equal(t, int64(2*len(want)), r.RowsRead()-before, describeScan(scan))
+
+						sql, plan, err := r.ScanPlan(t.Context(), "t", scan)
+						is.NotError(t, err)
+						searches := 0
+						for _, line := range plan {
+							is.True(t, !strings.HasPrefix(line, "SCAN"), sql)
+							if strings.HasPrefix(line, "SEARCH main.t USING ") {
+								searches++
+							}
+						}
+						is.Equal(t, len(scan.Ranges), searches, sql)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("should give no value for a column that the scan does not ask for, and read the index alone where its key has those that it asks for", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, start...)
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		plain := newPlain(t, ct, []*s4qlpb.CreateIndex{i, j}, tRows)
+
+		for _, scan := range []core.IndexScan{{}, {Lower: closed(3)}, {Index: "i"}, {Index: "i", Equal: row(nil)}, {Index: "i", Equal: row(1), Upper: closed("b")}, {Index: "j", Lower: closed(1.5)}} {
+			var ci *s4qlpb.CreateIndex
+			for _, ix := range []*s4qlpb.CreateIndex{i, j} {
+				if ix.GetIndex() == scan.Index {
+					ci = ix
+				}
+			}
+			for _, order := range [][]core.KeyColumn{nil, orderOf(1), orderOf(desc(3))} {
+				for _, columns := range [][]int{{}, {0}, {1}, {0, 1, 2}, {0, 3}, {2, 3}, {0, 1, 2, 3}} {
+					scan.Order, scan.Columns = order, columns
+					is.EqualSlice(t, plainScan(t, plain, ct, ci, scan), scanBy(t, r, "t", scan), describeScan(scan))
+
+					covers := ci != nil && !slices.ContainsFunc(slices.Concat(columns, sortedPositions(order)), func(position int) bool {
+						return !slices.ContainsFunc(keyParts(ct, ci), func(k keyPart) bool { return int(k.position) == position })
+					})
+					sql, plan, err := r.ScanPlan(t.Context(), "t", scan)
+					is.NotError(t, err)
+					is.Equal(t, covers, strings.Contains(plan[0], " USING COVERING INDEX "), sql)
+				}
+			}
+		}
+	})
+
+	t.Run("should refuse ranges without an order, beside another condition, and more than the statement takes, and columns that the table does not have or out of their order", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, start...)
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		most := make([]core.KeyRange, core.MaxScanRanges)
+		for i := range most {
+			most[i].Equal = row(i)
+		}
+		is.Equal(t, 7, len(scanBy(t, r, "t", core.IndexScan{Ranges: most, Order: orderOf(1)})))
+
+		one := core.KeyRange{Equal: row(1)}
+		for _, scan := range []core.IndexScan{
+			{Ranges: []core.KeyRange{one}},
+			{Ranges: append(most, one), Order: orderOf(1)},
+			{Ranges: []core.KeyRange{one}, Index: "i", Equal: row(1), Order: orderOf(1)},
+			{Ranges: []core.KeyRange{one}, Lower: closed(1), Order: orderOf(1)},
+			{Ranges: []core.KeyRange{one}, Upper: closed(1), Order: orderOf(1)},
+			{Ranges: []core.KeyRange{one}, In: row(1), Order: orderOf(1)},
+			{Ranges: []core.KeyRange{one, {Equal: row(nil)}}, Order: orderOf(1)},
+			{Ranges: []core.KeyRange{{Lower: closed("a")}, one}, Order: orderOf(1)},
+			{Columns: []int{4}}, {Columns: []int{-1}}, {Columns: []int{1, 0}}, {Columns: []int{1, 1}},
+		} {
+			is.Error(t, core.ErrInvalid, onlyErr(t, r.ScanIndex(t.Context(), "t", scan)), describeScan(scan))
 		}
 	})
 

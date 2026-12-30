@@ -244,6 +244,7 @@ func (c *Conn) execPart(ctx context.Context, src string, p stmt.Part, planned *p
 		r.planned = planned
 		return c.execPlan(ctx, r, planned.plan, planned.text, args)
 	}
+	r.planned = unkept(src[p.Span.Start:p.Span.End])
 	plan, text := planOf(p.Statement, src)
 	return c.execPlan(ctx, r, plan, text, args)
 }

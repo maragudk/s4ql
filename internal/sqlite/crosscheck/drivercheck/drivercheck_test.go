@@ -1793,6 +1793,8 @@ type pair struct {
 	// whether each of its statements, as SQLite reads them, is one that s4ql supports, as
 	// [stmttest.Call.Supports] says, which [pair.severalWalk] judges each statement by; nil otherwise.
 	supports []bool
+	// judged is the text that is compared, whose names say which columns a scan can do without, or "".
+	judged string
 	// join is the generated call that runs, whose refusal [pair.judgeRefusal] checks.
 	join stmttest.Call
 	// refusalPrefix is the start of the kinds of that refusal, as [stmttest.Profile.RefusalKind] gives it.
@@ -1823,6 +1825,8 @@ type pair struct {
 	// keys is set for a sequence of [stmttest.Keys], [stmttest.Unique], or [stmttest.InLookups], uniques for one
 	// of the second, and lookups for one of the third.
 	keys, uniques, lookups bool
+	// accesses is set for one of [stmttest.Accesses].
+	accesses bool
 	// uniqueOrders is set for a sequence of [stmttest.UniqueOrder] or [stmttest.LimitText], for which keys and windows are set too.
 	uniqueOrders bool
 	// asIntegers is set while a model reads a REAL column as one of integers: see [pair.modelRefuses].
@@ -1993,6 +1997,7 @@ func (p *pair) step(src string, c call, supported bool) (outcome, string) {
 func (p *pair) stepRuns(src string, c call, supported bool, runs [][]any) (outcome, string) {
 	tb := p.tb
 	tb.Helper()
+	p.judged = src
 	p.tick(src)
 	switch c {
 	case callBegin, callBeginReadOnly:
@@ -2732,6 +2737,7 @@ func (p *pair) orderedReached(src string, got outcome) {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	p.judged = src
 	if failure, decided := p.sumsRefused(src, c, runs, got, o); decided {
 		return failure
 	}
@@ -8464,8 +8470,8 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 	begins := 5 * q.Profile().Transactions / 2
 	p.countDistinct, p.windows = q.Profile() == stmttest.CountDistinct, q.Profile() == stmttest.Windows || q.Profile() == stmttest.UniqueOrder || q.Profile() == stmttest.LimitText
 	p.uniques, p.uniqueOrders = q.Profile() == stmttest.Unique, q.Profile() == stmttest.UniqueOrder || q.Profile() == stmttest.LimitText
-	p.lookups = q.Profile() == stmttest.InLookups
-	p.keys = q.Profile() == stmttest.Keys || p.uniques || p.uniqueOrders || p.lookups
+	p.lookups, p.accesses = q.Profile() == stmttest.InLookups, q.Profile() == stmttest.Accesses
+	p.keys = q.Profile() == stmttest.Keys || p.uniques || p.uniqueOrders || p.lookups || p.accesses
 	p.correlated = q.Profile() == stmttest.CorrelatedSubqueries
 	if q.Profile().JudgedByText() {
 		p.crosses = q.Profile()
@@ -8864,7 +8870,7 @@ func generatedOf(p *stmttest.Profile) uint64 {
 	case stmttest.Conditional, stmttest.ReturningExprs, stmttest.TextFns, stmttest.JSON:
 		// Include each statement that follows a refusal, and an upsert that chooses or each error.
 		return 100
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.InLookups, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.InLookups, stmttest.Accesses, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
 		// Include each statement that follows a refusal.
 		return 150
 	case stmttest.Snapshots:

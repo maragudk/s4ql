@@ -464,27 +464,39 @@ func (m *JoinModel) filterKinds(o JoinOutcome, count func(string)) error {
 	return nil
 }
 
+// kept gives the texts of the conditions of each ON, and those of WHERE, that keep holds.
+func (m *JoinModel) kept(keep func(c *joinCondition) bool) (on [][]string, where []string) {
+	for i := range len(m.tables) - 1 {
+		on = append(on, m.texts(func(c *joinCondition) bool { return c.join == i+1 && keep(c) }))
+	}
+	return on, m.texts(func(c *joinCondition) bool { return c.inWhere() && keep(c) })
+}
+
 // passes reports whether a pair, or a row of one table, passes all conditions and test, which stands where
 // the condition c does.
 func (m *JoinModel) passes(c *joinCondition, test string) (bool, error) {
-	on, where := m.texts(func(o *joinCondition) bool { return o.join > 0 }), m.texts((*joinCondition).inWhere)
-	// Without the condition c, whose truth test asks for in another way.
-	if isLike(c.Operator) {
-		on, where = m.texts(func(o *joinCondition) bool { return o.join > 0 && o != c }), m.texts(func(o *joinCondition) bool { return o.join == 0 && o != c })
+	// Without the condition c where test asks for its truth in another way.
+	on, where := m.kept(func(o *joinCondition) bool { return o != c || !isLike(c.Operator) })
+	last := len(m.tables) - 1
+	if c.match {
+		last = c.join
 	}
 	// SQLite would test a condition on the outer table alone before it reads the inner one.
-	key := m.keyColumn(len(m.tables) - 1)
-	test = "case when typeof(" + key + ") = '' then 0 else " + test + " end"
+	test = "case when typeof(" + m.keyColumn(last) + ") = '' then 0 else " + test + " end"
+	what := "count(*)"
 	if c.match {
-		n, err := m.number("count("+m.keyColumn(1)+")", append(slices.Clone(on), test), m.read())
-		return n > 0, err
+		what = "count(" + m.keyColumn(last) + ")"
 	}
-	// ON of an inner join comes after WHERE.
-	tested, last := append(slices.Clone(on), test), where
 	if c.join == 0 {
-		tested, last = on, append(slices.Clone(where), test)
+		where = append(where, test)
+	} else {
+		// ON of an inner join comes after WHERE.
+		on[c.join-1] = append(on[c.join-1], test)
 	}
-	n, err := m.number("count(*)", tested, last)
+	if c.match {
+		where = m.read()
+	}
+	n, err := m.numberOf(len(m.tables), what, on, where)
 	return n > 0, err
 }
 
@@ -501,19 +513,19 @@ func (m *JoinModel) place(c *joinCondition) string {
 
 // rejects reports whether a pair, or a row of one table, passes the conditions without c and not with it.
 func (m *JoinModel) rejects(c *joinCondition) bool {
-	texts := func(on, with bool) []string {
-		return m.texts(func(o *joinCondition) bool { return (o.join > 0) == on && (with || o != c) })
+	number := func(keep func(o *joinCondition) bool) (int64, error) {
+		on, where := m.kept(keep)
+		if c.match {
+			return m.numberOf(len(m.tables), "count("+m.keyColumn(c.join)+")", on, m.read())
+		}
+		return m.numberOf(len(m.tables), "count(*)", on, where)
 	}
-	what, read := "count(*)", func(with bool) []string { return texts(false, with) }
-	if c.match {
-		what, read = "count("+m.keyColumn(1)+")", func(bool) []string { return m.read() }
-	}
-	all, err := m.number(what, texts(true, false), read(false))
+	all, err := number(func(o *joinCondition) bool { return o != c })
 	if err != nil {
 		// The condition c guards an error of another one.
 		return false
 	}
-	some, err := m.number(what, texts(true, true), read(true))
+	some, err := number(func(*joinCondition) bool { return true })
 	return err == nil && all > some
 }
 

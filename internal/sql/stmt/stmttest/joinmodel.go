@@ -1425,6 +1425,10 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 	var terms []stmt.Condition
 	for c := range m.each() {
 		in := c.Operator == stmt.OpIn && c.Value.Subquery == 0 && !slices.ContainsFunc(c.List, func(e stmt.Term) bool { return e.Subquery > 0 || e.Expression.PerRow() })
+		if or, ok := m.rangeSides(c); ok {
+			terms = append(terms, or)
+			continue
+		}
 		if c.match || c.last > 0 || c.Column.Raw == "" || isIn(c.Condition) && !in || isLike(c.Operator) || c.Value.Expression.PerRow() || m.ofLateral(c.Condition) {
 			continue
 		}
@@ -1461,6 +1465,74 @@ func (m *JoinModel) outerTerms() ([]stmt.Condition, error) {
 	return terms, nil
 }
 
+// rangeSides gives the OR c with those conditions of its sides that can make ranges of a key, with their values, or false
+// for another condition, for an OR of a join or of a later table, and for one with a side that has none. A condition whose value
+// is an expression makes none: it is computed when a row reaches it.
+func (m *JoinModel) rangeSides(c *joinCondition) (stmt.Condition, bool) {
+	or := stmt.Condition{Operator: stmt.OpOr}
+	if c.sides == nil || c.match || c.last > 0 {
+		return or, false
+	}
+	columns := m.tables[0].Columns
+	known := func(t stmt.Term) bool { return !t.Expression.Present() && t.Subquery == 0 }
+	for _, side := range c.sides {
+		var terms []stmt.Condition
+		for _, in := range side {
+			if in.Column.Raw == "" || in.sides != nil || in.Expression.Present() || isLike(in.Operator) {
+				continue
+			}
+			term := stmt.Condition{Operator: in.Operator}
+			switch in.Operator {
+			case stmt.OpIn:
+				if in.Value.Subquery > 0 || slices.ContainsFunc(in.List, func(t stmt.Term) bool { return !known(t) }) {
+					continue
+				}
+				for _, t := range in.List {
+					term.List = append(term.List, LiteralTerm(BoundValue(t, m.args)))
+				}
+			case stmt.OpEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual:
+				if !known(in.Value) {
+					continue
+				}
+				term.Value = LiteralTerm(BoundValue(in.Value, m.args))
+			case stmt.OpIsNull:
+			default:
+				continue
+			}
+			_, position, err := m.resolve(in.Column)
+			if err != nil {
+				return or, false
+			}
+			term.Column = stmt.Name{Raw: Quote(columns[position].Name), Value: columns[position].Name}
+			terms = append(terms, term)
+		}
+		if terms == nil {
+			return or, false
+		}
+		or.Sides = append(or.Sides, terms)
+	}
+	return or, true
+}
+
+// ends gives the one min or max of a column that is all that the select of one table computes, or nothing. terms are the
+// conditions that serve its access.
+func (m *JoinModel) ends(terms []stmt.Condition) []AccessEnd {
+	if !m.one || m.tables[0].Body != nil {
+		return nil
+	}
+	n := 0
+	for range m.each() {
+		n++
+	}
+	return endsOf(m.q, len(terms) < n, func(name stmt.Name) int {
+		_, position, err := m.resolve(name)
+		if err != nil {
+			return -1
+		}
+		return position
+	})
+}
+
 // access chooses how the outer table is read, by the conditions on it alone that filter, and whether
 // the loops deliver the order.
 func (m *JoinModel) access(forced *Access) error {
@@ -1472,12 +1544,12 @@ func (m *JoinModel) access(forced *Access) error {
 	if err != nil {
 		return err
 	}
-	if m.one && len(m.all) == 0 && m.q.GroupBy == nil && m.q.OrderBy == nil && forced != nil && !forced.Full {
-		// The engine reads one table without a condition or an order by the rules, whatever index is forced.
+	if m.one && len(m.all) == 0 && m.q.GroupBy == nil && m.q.OrderBy == nil && len(m.ends(terms)) == 0 && forced != nil && !forced.Full {
+		// The engine reads one table without a condition, an order, or the end of a key by the rules, whatever index is forced.
 		forced = nil
 	}
 	var ok bool
-	if m.Outer, ok = ChosenAccess(columns, m.tables[0].Indexes, m.outerSelect(terms), nil); !ok && m.tables[0].Body == nil {
+	if m.Outer, ok = ChosenAccess(columns, m.tables[0].Indexes, m.outerSelect(terms), nil, m.ends(terms)...); !ok && m.tables[0].Body == nil {
 		return errors.New("no access to the outer table")
 	}
 	switch {
@@ -1501,9 +1573,17 @@ func (m *JoinModel) access(forced *Access) error {
 			}
 			m.Outer = fitAccess(columns, accessTerms(columns, terms, nil), positions)
 			m.Outer.Index = forced.Index
+			m.Outer.Covering = forced.Index != "" && covers(columns, positions)
+			for _, end := range m.ends(terms) {
+				var descending []bool
+				for _, k := range key {
+					descending = append(descending, k.Descending)
+				}
+				m.Outer.End, m.Outer.Backward = end.placed(columns, accessTerms(columns, terms, nil), positions, descending, m.Outer)
+			}
 		}
 	}
-	if m.one && forced != nil && !m.Outer.None && !m.Outer.Get {
+	if m.one && forced != nil && !m.Outer.None && !m.Outer.Get && m.Outer.End == nil {
 		m.Outer.Delivered, m.Outer.Backward = m.placed(terms)
 	}
 	if m.Order == "sorted" && (!m.one || !m.sortsValue()) && m.delivers() {
@@ -1595,6 +1675,7 @@ func (m *JoinModel) delivers() bool {
 func (m *JoinModel) directions(drawn []bool) []bool {
 	backward := make([]bool, len(m.tables))
 	if m.aggregated() {
+		backward[0] = m.Outer.End != nil && m.Outer.Backward
 		return backward
 	}
 	copy(backward, drawn)
@@ -1701,7 +1782,12 @@ func (m *JoinModel) nest(n int, backward []bool, on [][]string, where []string, 
 		}
 		pairs = append(pairs, shield(guard))
 	}
-	return NestedLoops(reads, pairs, slices.Concat(matched, where, filters, after)), args
+	loops := NestedLoops(reads, pairs, slices.Concat(matched, where, filters, after))
+	if m.one && m.Outer.End != nil {
+		// The first row that passes has the value, and no row after it is read.
+		loops = " from (select a.*" + loops + " limit 1) as a"
+	}
+	return loops, args
 }
 
 // arrival gives the terms by which the loops in the directions of backward order their pairs. A select of
@@ -2378,6 +2464,14 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		if m.Outer.kind() == "index" {
 			want["statement.index"] = m.Outer.Index
 		}
+		want["statement.reads"] = m.Outer.reads(m.q.Table)
+		for _, l := range m.loops {
+			want["statement.reads"] += "," + l.access.reads(l.Table)
+		}
+		if len(m.q.Subqueries) > 0 || slices.ContainsFunc(m.tables, func(t JoinTable) bool { return t.Body != nil }) {
+			// Those of the subqueries and of the bodies are not in the model.
+			delete(want, "statement.reads")
+		}
 		want["statement.in.lookups"] = ""
 		if m.Outer.Points != nil {
 			want["statement.in.lookups"] = fmt.Sprint(len(m.Outer.Points))
@@ -2455,11 +2549,42 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
+		if k == "statement.reads" && asciiFold(got.Event[k]) == asciiFold(want[k]) {
+			// The event has the name of the table as it was created.
+			continue
+		}
 		if got.Event[k] != want[k] {
 			return fmt.Sprintf("the event of the join has %v %q, and the model %q", k, got.Event[k], want[k]), nil
 		}
 	}
 	return "", nil
+}
+
+// reads gives how the event says that the access a reads the table of the name.
+func (a Access) reads(table stmt.Name) string {
+	kind := "scan"
+	switch {
+	case a.None:
+		return table.Value + " none"
+	case a.Get:
+		return table.Value + " row"
+	case a.End != nil:
+		kind = "end"
+	case a.Ranges != nil:
+		kind = "ranges"
+	case a.Lower != nil || a.Upper != nil:
+		kind = "range"
+	case a.Held() > 0:
+		kind = "search"
+	}
+	index := a.Index
+	if index == "" {
+		index = "primary_key"
+	}
+	if a.Covering {
+		index += " covering"
+	}
+	return table.Value + " " + kind + " " + index
 }
 
 // words of the joins for an attribute of the event, which is not there if no join has one.

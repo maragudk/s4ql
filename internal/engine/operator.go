@@ -228,6 +228,10 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 			}
 			out := make([]*s4qlpb.Value, len(p.positions))
 			for i, position := range p.positions {
+				if err := asked(row[position], position); err != nil {
+					yield(nil, err)
+					return
+				}
 				out[i] = row[position]
 			}
 			if !yield(out, nil) {
@@ -260,7 +264,7 @@ func (a aggInput) eval(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 		if a.col >= len(row) {
 			return nil, internalError("the column at %v of a row of %v values", a.col, len(row))
 		}
-		return row[a.col], nil
+		return row[a.col], asked(row[a.col], a.col)
 	case a.bound != nil:
 		v, err := a.bound.Eval(row)
 		if err != nil {
@@ -344,6 +348,8 @@ type aggregate struct {
 	repeated *groupInputs
 	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
 	firstRow bool
+	// one is whether the first row that passes has the value of its min or max, as [endOf] says.
+	one bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
 	// sorted holds the values that its sums add in the order of their calls, or is nil without one.
@@ -781,6 +787,9 @@ func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] 
 					}
 				}
 			}
+			if a.one {
+				break
+			}
 			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
 				// The planted bug: snapshot the first row's aggregate values for outer expressions.
 				firstOut = make([]*s4qlpb.Value, len(a.terms))
@@ -876,6 +885,8 @@ type condition struct {
 	// listNull is whether the list has a NULL then.
 	points   []*s4qlpb.Value
 	listNull bool
+	// unlisted is whether an IN inside an OR, as [servingOf] gives it, fails for a value of its list that is too long.
+	unlisted bool
 	// set of IN and NOT IN of a subquery, or nil. The list is nil then.
 	set *inSet
 	// not is set for NOT EXISTS.
@@ -913,7 +924,7 @@ func (c condition) correlated() bool {
 	return c.lateral != nil || c.testedLateral != nil || c.set != nil && c.set.lateral != nil
 }
 
-// serves reports whether the condition may serve the access: one that is not computed for each row, or
+// serves reports whether the condition may serve the access on its own: one that is not computed for each row, or
 // an IN of a list as [condition.listed] says.
 func (c condition) serves() bool {
 	return !c.perRow() || c.op == stmt.OpIn && c.listed()
@@ -926,15 +937,15 @@ func (c condition) listed() bool {
 }
 
 // bounds of the conditions: those that may serve the access, which are those that compare a column
-// with a value of one run of the statement, or with a list of them, or test it for NULL. A condition
-// that is computed for each row is left to the filter.
+// with a value of one run of the statement, or with a list of them, or test it for NULL, and each OR, of which
+// [servingSides] says what serves. A condition that is computed for each row is left to the filter.
 func bounds(conditions []condition) []condition {
-	if !slices.ContainsFunc(conditions, func(c condition) bool { return !c.serves() }) {
+	if !slices.ContainsFunc(conditions, func(c condition) bool { return !c.serves() && c.sides == nil }) {
 		return conditions
 	}
 	var bs []condition
 	for _, c := range conditions {
-		if c.serves() {
+		if c.serves() || c.sides != nil {
 			bs = append(bs, c)
 		}
 	}
@@ -1033,6 +1044,9 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 			// The planted bug.
 			return true, nil
 		}
+	}
+	if err := asked(v, c.position); err != nil {
+		return false, err
 	}
 	switch c.op {
 	case stmt.OpIsNull:
@@ -2583,6 +2597,10 @@ func (b build) changeOrder(ctx context.Context, t *s4qlpb.CreateTable, s *scan, 
 	if err != nil {
 		return changeOrder{}, err
 	}
+	if a.ranges != nil {
+		// It collects the keys of the rows that several searches of the index find.
+		return changeOrder{}, nil
+	}
 	i := slices.IndexFunc(indexes, func(ix *s4qlpb.CreateIndex) bool { return ix.GetIndex() == a.index })
 	if i < 0 {
 		return changeOrder{}, internalError("the access of an update by the index %v, which its table does not have", a.index)
@@ -3189,6 +3207,7 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 		}
 	}
 	var src source = s
+	b.order.end = b.list.endOf(s, b.order)
 	if s.join != nil {
 		var err error
 		src, err = b.joinRows(ctx, s, conditions, places, keys, n)
@@ -3202,7 +3221,7 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 			return nil, err
 		}
 		keys = nil
-	} else if f != nil || o != nil || b.order.grouped || d != nil {
+	} else if f != nil || o != nil || b.order.grouped || b.order.end != nil || d != nil {
 		if err := b.reach(ctx, s, conditions); err != nil {
 			return nil, err
 		}
@@ -4270,7 +4289,7 @@ func (b build) reach(ctx context.Context, s *scan, conditions []condition) error
 	if err != nil {
 		return err
 	}
-	if a.order != delivered && (b.how.bugs.forwardBackward || b.turned()) {
+	if a.order != delivered && a.end == nil && (b.how.bugs.forwardBackward || b.turned()) {
 		a.backward = true
 	}
 	if b.how.bugs.distinctShowsLast && b.order.distinct != nil && a.order == sorted {
@@ -4303,17 +4322,31 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 	if emptied(conditions) {
 		return o.sort(t, access{none: true}), nil
 	}
-	conditions = bounds(b.how.bugs.serving(conditions))
+	serving, err := servingSides(bounds(b.how.bugs.serving(conditions)), b.limit)
+	if err != nil {
+		return access{}, err
+	}
+	if o.end != nil {
+		o.end = &endOf{position: o.end.position, min: o.end.min, filtered: len(serving) < len(conditions)}
+	}
+	conditions = serving
 	if kept := b.how.kept.chosen().access; kept != nil && !never(t, conditions) {
 		return kept.access(t, conditions)
 	}
+	names := b.how.names
+	if names != nil && b.how.wholeRows {
+		names = &textNames{star: true}
+	}
+	o.used = names.of(t)
 	// rules is what the rules choose for: the statement without its ORDER BY, for a path that sorts.
 	rules := o
 	if p.sort {
-		rules = orderBy{}
+		rules = orderBy{used: o.used}
 	}
 	switch p.kind {
 	case pathFull:
+		// Every row is read, also for a min or a max.
+		o.end = nil
 		return p.place(o, t, core.IndexKey(t, nil), conditions, access{}), nil
 	case pathPrimary:
 		a, _, err := forcedAccess(t, nil, conditions, o, p, b.how.bugs)
@@ -4839,6 +4872,7 @@ func buildSinkOf(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b 
 // [build.compute] says, so it is computed from the rows as they are before the statement.
 func (b build) change(ctx context.Context, w writer, from Node, set []Assignment, returning *Returning, isUpdate bool) (sink, error) {
 	f, filtered := from.(*Filter)
+	b.how.wholeRows = true
 	c := b.how.kept.taken().change.clone(b.r)
 	if c == nil {
 		var err error

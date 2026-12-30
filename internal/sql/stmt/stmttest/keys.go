@@ -23,6 +23,8 @@ type keySequence struct {
 	queue []Call
 	// lookups is set for a sequence of [Profile.Lookups], as [newLookupSequence] draws it.
 	lookups bool
+	// accesses is set for a sequence of [Profile.Accesses], as [newAccessSequence] draws it, which has lookups too.
+	accesses bool
 }
 
 // keyTable is a table of a [keySequence].
@@ -120,6 +122,9 @@ func (s *keySequence) next(r Rand) Call {
 		c := s.queue[0]
 		s.queue = s.queue[1:]
 		return c
+	}
+	if s.accesses {
+		return s.access(r)
 	}
 	if s.lookups {
 		return s.lookup(r)

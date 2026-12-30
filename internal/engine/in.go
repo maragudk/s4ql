@@ -451,6 +451,9 @@ func (b build) readSet(ctx context.Context, in *inner) (subqueryRead, error) {
 			read.index = strings.Join(indexes, "+")
 		}
 	}
+	if !none {
+		read.of = from
+	}
 	before := b.r.rowsRead()
 	s.values, read.set = &valueSet{ctx: ctx, how: b.how, limit: b.limit}, true
 	var err error

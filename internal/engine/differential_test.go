@@ -292,6 +292,8 @@ type oracle struct {
 	ran []ranStatement
 	// now is the time of the clock of vfs.
 	now time.Time
+	// judged is the text of the statement that is judged, whose names decide which columns a scan can do without, or "".
+	judged string
 	// twin, if not nil, runs every statement too, on tables that were created with every column that c
 	// added: see [oracle.follow].
 	twin *oracle
@@ -1915,7 +1917,9 @@ type pair struct {
 	// of which a model judges, uniques for one of the second, whose updates [pair.runUpdate] runs in SQLite,
 	// and lookups for one of the third, whose events [pair.reachLookups] reads.
 	keys, uniques, lookups bool
-	// event is that of the last write of a sequence of [stmttest.InLookups].
+	// accesses is set for a sequence of [stmttest.Accesses], whose events [pair.reachAccess] reads.
+	accesses bool
+	// event is that of the last write of a sequence of [stmttest.InLookups] or of [stmttest.Accesses].
 	event map[string]string
 	// foreigns is set for a sequence of [stmttest.Profile.HasForeignKeys], whose statements other than selects
 	// [pair.checkKeyed] judges.
@@ -2154,10 +2158,11 @@ func (p *pair) of(profile *stmttest.Profile) {
 	p.joins, p.prefix = profile.DrawsJoins(), profile.RefusalKind()
 	p.distinct, p.countDistinct = profile == stmttest.Distinct, profile == stmttest.CountDistinct
 	p.bodies, p.uniques = profile == stmttest.CTE || profile == stmttest.Union || profile == stmttest.BodyAnswers, profile == stmttest.Unique
+	p.accesses = profile == stmttest.Accesses
 	p.lookups, p.uniqueOrders = profile == stmttest.InLookups, profile == stmttest.UniqueOrder || profile == stmttest.LimitText
 	// The text judges the writes of chains of bodies.
 	p.foreigns, p.renames = profile.HasForeignKeys() && !profile.BodyChains, profile == stmttest.AlterRename
-	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || profile.OfForeignKeys() || p.renames || p.uniqueOrders
+	p.keys = profile == stmttest.Keys || p.uniques || p.lookups || p.accesses || profile.OfForeignKeys() || p.renames || p.uniqueOrders
 	p.unions, p.bodyJoins = profile == stmttest.Union, profile == stmttest.BodyJoins
 	if p.crosses, p.orders = nil, profile == stmttest.Ordered; profile.JudgedByText() {
 		p.crosses = profile
@@ -2306,6 +2311,8 @@ func (p *pair) refusalKindOf(c stmttest.Call) string {
 		return p.prefix
 	case p.lookups:
 		return "inlookup: "
+	case p.accesses:
+		return "access: "
 	case p.nested:
 		return "nested: "
 	case p.orders:
@@ -2328,6 +2335,7 @@ func (p *pair) refusalKindOf(c stmttest.Call) string {
 // statement that can change the schema, sqlite_master must hold what it does in SQLite, as [pair.sameSchema] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	p.o.judged = c.Src
 	open, ok := p.o.opened(p.t, c.Src, c.Args)
 	if ok && c.Statements == 0 && !p.walking {
 		// The select is judged before it runs, since no model holds one whose rows are left open. One of a text of several runs once,
@@ -2462,6 +2470,7 @@ func aliased(s stmt.Statement) bool {
 func (p *pair) stepAlone(c stmttest.Call) string {
 	t, i, o := p.t, p.i, p.o
 	t.Helper()
+	o.judged = c.Src
 	if c.Statements > 0 && !c.Query {
 		return p.several(c)
 	}
@@ -2544,7 +2553,7 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	})
 	p.event = nil
 	// An insert of several rows keeps its event itself, and looks nothing up.
-	looks := p.lookups && i.events != nil && !strings.HasPrefix(src, "insert ")
+	looks := (p.lookups || p.accesses) && i.events != nil && !strings.HasPrefix(src, "insert ")
 	if looks {
 		i.events.keep(true)
 	}
@@ -3075,7 +3084,7 @@ func (p *pair) checkAccess(s *stmt.Select, args []any, got answer) string {
 		}
 		chosen, chosenArgs = reduced, nil
 	}
-	want, ok := stmttest.ChosenAccess(columns, indexes, chosen, chosenArgs)
+	want, ok := stmttest.ChosenAccess(columns, indexes, chosen, chosenArgs, stmttest.Ends(columns, s, len(chosen.Where))...)
 	if !ok {
 		return ""
 	}
@@ -3646,8 +3655,15 @@ func (p *pair) checkPlan(src, table string, a engine.Access, ct *s4qlpb.CreateTa
 // on the table ct with the indexes cis: the row of [wantPlan], and then SQLite's sort exactly where a
 // is sorted and can read more than one row. A scan that pins every column of a unique index to one
 // value other than NULL reads one row at most, and so does a scan of a list of one value that pins every
-// column of the primary key. SQLite plans no sort for these.
+// column of the primary key. SQLite plans no sort for these. Of a scan with ranges they are the search of each.
 func wantPlans(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) []string {
+	if len(a.Ranges) > 0 {
+		var plan []string
+		for _, r := range a.Ranges {
+			plan = append(plan, wantPlan(core.IndexScan{Index: a.Index, Equal: r.Equal, Lower: r.Lower, Upper: r.Upper, Columns: a.Columns}, ct, cis))
+		}
+		return plan
+	}
 	plan := []string{wantPlan(a, ct, cis)}
 	oneRow := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
 		n := len(ci.GetColumns())
@@ -3679,6 +3695,10 @@ func scanPlan(t testing.TB, i *instance, table string, a core.IndexScan) (string
 	defer func() { is.NotError(t, r.Close(ctx)) }()
 	sql, plan, err := r.ScanPlan(ctx, table, a)
 	is.NotError(t, err)
+	if len(a.Ranges) > 0 {
+		// SQLite merges the rows of the ranges, as it sorts each or finds it in order.
+		plan = slices.DeleteFunc(plan, func(row string) bool { return !strings.HasPrefix(row, "SEARCH ") && !strings.HasPrefix(row, "SCAN ") })
+	}
 	return sql, plan
 }
 
@@ -3686,7 +3706,7 @@ func scanPlan(t testing.TB, i *instance, table string, a core.IndexScan) (string
 // a on the table ct with the indexes cis: a search of the index of a, or of the primary key, with a
 // constraint for each pinned column and for each bound of the next, or a scan of the index or of the
 // table where a pins and bounds nothing, and no sort, since the statement orders by the key that the
-// index holds. An index whose key holds every column of the table covers it, but SQLite does not see that of the
+// index holds. An index whose key holds every column of the table, or every one that the scan asks for, covers it, but SQLite does not see that of the
 // index of a UNIQUE constraint that has them only with the columns of the primary key behind its own.
 func wantPlan(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateIndex) string {
 	key := accessKey(engine.Access{Index: a.Index}, ct, cis)
@@ -3707,7 +3727,7 @@ func wantPlan(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateInde
 		appended := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
 			return ci.GetIndex() == a.Index && strings.HasPrefix(a.Index, "sqlite_autoindex_") && len(ci.GetColumns()) < len(key)
 		})
-		if len(key) == len(ct.GetColumns()) && !appended {
+		if (len(key) == len(ct.GetColumns()) || a.Columns != nil) && !appended {
 			by = "COVERING " + by
 		}
 	}
@@ -3988,6 +4008,8 @@ func (p *pair) reach(c stmttest.Call, got answer) {
 		p.reachUnique(s, got)
 	} else if p.y != nil && p.lookups {
 		p.reachLookups(s, c, got, p.event)
+	} else if p.y != nil && p.accesses {
+		p.reachAccess(s, got, p.event)
 	} else if p.y != nil && p.keys {
 		p.reachKeyWrite(s, got)
 	}
@@ -4183,6 +4205,7 @@ func onAndWhere(s stmt.Statement) []stmt.Condition {
 // changes of the engine after the call, changes.
 func reach(t testing.TB, o *oracle, c stmttest.Call, got answer, changes int64, count func(string)) {
 	t.Helper()
+	o.judged = c.Src
 	outcome := "ok"
 	switch {
 	case got.err == "not supported" && typeRefusal(c.Src, got.message):
@@ -4863,9 +4886,22 @@ func accessOf(a engine.Access) stmttest.Access {
 		return nil
 	}
 	m := stmttest.Access{None: a.None, Get: a.Point != nil, Full: a.Full, Index: a.Index, LowerOpen: a.LowerOpen, UpperOpen: a.UpperOpen,
-		Delivered: a.Delivered, Backward: a.Delivered && a.Backward, Sorted: a.Sorted}
+		Delivered: a.Delivered, Backward: (a.Delivered || a.End) && a.Backward, Sorted: a.Sorted, Covering: a.Covering}
+	if a.End {
+		m.End = &stmttest.AccessEnd{Position: a.EndAt, Min: a.EndMin}
+	}
 	for _, v := range append(slices.Clone(a.Point), a.Equal...) {
 		m.Pins = append(m.Pins, value(v))
+	}
+	if a.Ranges != nil {
+		m.Ranges = []stmttest.Access{}
+	}
+	for _, r := range a.Ranges {
+		in := stmttest.Access{Lower: value(r.Lower.Value), LowerOpen: r.Lower.Open, Upper: value(r.Upper.Value), UpperOpen: r.Upper.Open}
+		for _, v := range r.Equal {
+			in.Pins = append(in.Pins, value(v))
+		}
+		m.Ranges = append(m.Ranges, in)
 	}
 	if a.Points != nil {
 		m.Points = []any{}
@@ -4891,7 +4927,7 @@ func checkChoice(t testing.TB, o *oracle, s *stmt.Select, args []any, c stmttest
 		// A column that * gives comes before a later alias of its name.
 		s = o.named(t, s)
 	}
-	want, ok := stmttest.ChosenAccess(columns, indexes, s, args)
+	want, ok := stmttest.ChosenAccess(columns, indexes, s, args, stmttest.Ends(columns, s, len(s.Where))...)
 	if !ok {
 		return
 	}
@@ -4919,6 +4955,12 @@ func checkChoice(t testing.TB, o *oracle, s *stmt.Select, args []any, c stmttest
 		}
 		if want.Lower != nil || want.Upper != nil {
 			kind += " and a range"
+		}
+		if want.End != nil {
+			kind += " and an end"
+		}
+		if want.Covering {
+			kind += " that covers"
 		}
 	}
 	if len(cis) > 1 {
@@ -5532,6 +5574,9 @@ func (p *pair) engineOrder(u *stmt.Update, args []any) (order, index string, ok 
 	if !ok {
 		return "", "", false
 	}
+	if a.Ranges != nil {
+		return p.changeOrderOf(u, ""), "", true
+	}
 	return p.changeOrderOf(u, a.Index), a.Index, true
 }
 
@@ -5889,12 +5934,16 @@ func keyType(t testing.TB, o *oracle, insert *stmt.Insert) string {
 
 // columns of the table with the name, as SQLite compares names, in SQLite, in the order of the
 // table, and the name of the table as the table stores it. They are nil and "" if SQLite has no such
-// table.
+// table. Those that the text of the statement that is judged does not name say so.
 func (o *oracle) columns(t testing.TB, name string) (string, []stmttest.TableColumn) {
 	t.Helper()
 	if strings.EqualFold(name, stmttest.SchemaTable) {
 		// SQLite reports it with the columns that s4ql refuses, and without a key.
-		return stmttest.SchemaTable, stmttest.SchemaColumns()
+		columns := stmttest.SchemaColumns()
+		if o.judged != "" {
+			columns = stmttest.Unnamed(stmttest.SchemaTable, columns, o.judged)
+		}
+		return stmttest.SchemaTable, columns
 	}
 	s, err := o.c.Prepare(`select m.name, p.name, p.type, p.pk, p."notnull", p.dflt_value from sqlite_schema m, pragma_table_info(m.name) p where m.type = 'table' and m.name = ?1 collate nocase order by p.cid`)
 	is.NotError(t, err)
@@ -5906,6 +5955,9 @@ func (o *oracle) columns(t testing.TB, name string) (string, []stmttest.TableCol
 		ok, err := s.Step()
 		is.NotError(t, err)
 		if !ok {
+			if o.judged != "" {
+				columns = stmttest.Unnamed(table, columns, o.judged)
+			}
 			return table, columns
 		}
 		table = s.ColumnText(0)
@@ -6015,7 +6067,7 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Conditional, stmttest.TextFns, stmttest.JSON:
 		// Include each form in each place, and each statement that follows a refusal.
 		n *= 3
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.Snapshots, stmttest.InLookups, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.Schema, stmttest.Snapshots, stmttest.InLookups, stmttest.Accesses, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
 		// Include each statement that follows a refusal, and a snapshot of each form of a schema.
 		n *= 3
 	}

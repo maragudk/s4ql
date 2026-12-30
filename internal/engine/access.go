@@ -11,9 +11,9 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// How a statement with a WHERE or an ORDER BY reads the rows of its table. The engine picks the
-// access by fixed rules, [chooseAccess], from the table, its indexes, the conditions, the ORDER BY,
-// and whether there is a LIMIT, alone: it has no statistics, so the choice is the same on every
+// How a statement with a WHERE, an ORDER BY, or a single min or max reads the rows of its table. The engine picks the
+// access by fixed rules, [accessRules], from the table, its indexes, the conditions, the ORDER BY,
+// whether there is a LIMIT, and the columns that the statement uses, alone: it has no statistics, so the choice is the same on every
 // instance and for every state of the rows, but that a value of a condition can decide that no row is
 // read, as [never] says, and a subquery can give that value. The filter above the scan tests every
 // condition on every row that the access gives, so an access only leaves rows out, and the rows of a
@@ -44,10 +44,21 @@ type access struct {
 	after []*s4qlpb.Value
 	// descending is whether the key holds the column of points in descending order.
 	descending bool
-	// planted are the planted bugs of the points.
+	// whole is whether the access is that of [access.wholeKeys].
+	whole bool
+	// planted are the planted bugs of the access.
 	planted plantedPoints
 	// lower and upper bound the column of the key after the pinned ones and that of points.
 	lower, upper bound
+	// ranges, if it is not nil, holds what an OR of ranges of the key leaves to read, as [rangesOf] says: parts of the
+	// key that have no row in common, in its order, which the scan reads one after the other, or none, and the scan then
+	// reads no row. Each begins with the values of equal, and is within lower and upper.
+	ranges []keyRange
+	// end is how the scan reads for the one value of a min or a max, or nil.
+	end *keyEnd
+	// columns are the positions of those that the scan asks for, which are all that the statement uses of the table, for
+	// an index whose key holds every one of them, so that no row is looked up. It is nil for a scan of whole rows.
+	columns []int
 	// backward makes the scan give its rows in the reverse of the order of the key, and, for an access
 	// whose rows are sorted, the rows that tie in the reverse of the order of the primary key. The
 	// rules set it for an access that delivers the order of an ORDER BY, to the direction that
@@ -83,9 +94,9 @@ func (a access) ranged() bool {
 	return a.lower.value != nil || a.upper.value != nil
 }
 
-// full reports whether the access reads every row of the table.
+// full reports whether the access reads every row of the table, or the first or the last of them for a min or a max.
 func (a access) full() bool {
-	return !a.none && a.point == nil && a.index == "" && a.pins() == 0 && !a.ranged()
+	return !a.none && a.point == nil && a.index == "" && a.pins() == 0 && !a.ranged() && a.ranges == nil && a.end == nil
 }
 
 // pins is the number of the leading columns of the key that each lookup of the access holds to a value.
@@ -102,7 +113,7 @@ func (a access) limitedTo(n int) access {
 		return a
 	}
 	n = max(n, 0)
-	a.lower, a.upper = bound{}, bound{}
+	a.lower, a.upper, a.ranges = bound{}, bound{}, nil
 	if n <= len(a.equal) {
 		a.equal, a.points, a.after = a.equal[:n], nil, nil
 	} else {
@@ -111,10 +122,17 @@ func (a access) limitedTo(n int) access {
 	return a
 }
 
-// directed is the access, a scan by the key, with the direction of the column of its points.
-func (a access) directed(key []core.KeyColumn) access {
+// directed is the access, a scan by the key, with the direction of the column of its points, and with its ranges in
+// the order of the key, as [keyOrdered] says.
+func (a access) directed(key []core.KeyColumn) (access, error) {
 	a.descending = a.points != nil && key[len(a.equal)].Descending
-	return a
+	if a.ranges == nil {
+		return a, nil
+	}
+	var err error
+	a.ranges, err = keyOrdered(a.ranges, key, a.planted.rangesTwice)
+	a.ranges = a.planted.kept(a.ranges)
+	return a, err
 }
 
 // wholeKeys reports whether the access is a scan of whole primary keys of the table t, one for each of its
@@ -135,19 +153,44 @@ func (a access) atMostOne(t *s4qlpb.CreateTable) bool {
 }
 
 // scans of the access, which is neither none nor a point, as the storage reads them, one after the
-// other: one, or for an access with points one for each, in the order in which the key holds them, or in
+// other: one, or for an access with points or ranges one for each, in the order in which the key holds them, or in
 // its reverse where the scan reads that column of the key backward. So the rows come as those of one
-// scan of the key that leaves the other values out. The storage sorts the rows of all the points in one
-// scan.
+// scan of the key that leaves the other values out. The storage sorts the rows of all of them in one
+// scan. For a min or a max they come as [keyEnd.scans] says.
 func (a access) scans() iter.Seq[core.IndexScan] {
+	scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by, Columns: a.columns}
+	switch {
+	case a.end != nil:
+		return a.end.scans(a.inParts(scan))
+	case a.points == nil && a.ranges == nil:
+		return func(yield func(core.IndexScan) bool) { yield(scan) }
+	}
+	return a.inParts(scan)
+}
+
+// inParts gives the scans of the access, whose scan is that of its pinned values and its bounds: one for each of its points
+// or ranges, or scan itself for an access without either.
+func (a access) inParts(scan core.IndexScan) iter.Seq[core.IndexScan] {
 	return func(yield func(core.IndexScan) bool) {
-		scan := core.IndexScan{Index: a.index, Equal: a.equal, Lower: a.lower.core(), Upper: a.upper.core(), Backward: a.backward, Order: a.by}
-		at := len(a.equal)
-		switch {
-		case a.points == nil:
+		switch at := len(a.equal); {
+		case a.points == nil && a.ranges == nil:
 			yield(scan)
 			return
-		case len(a.points) == 0:
+		case len(a.points) == 0 && len(a.ranges) == 0:
+			return
+		case a.ranges != nil && len(a.by) > 0:
+			yield(sortedRanges(scan, a.ranges))
+			return
+		case a.ranges != nil:
+			for i := range a.ranges {
+				if a.backward {
+					i = len(a.ranges) - 1 - i
+				}
+				scan.Equal, scan.Lower, scan.Upper = a.ranges[i].equal, a.ranges[i].lower.core(), a.ranges[i].upper.core()
+				if !yield(scan) {
+					return
+				}
+			}
 			return
 		case len(a.by) > 0:
 			scan.Equal, scan.In, scan.InAt = slices.Concat(a.equal, a.after), a.planted.in(a.points, true), at
@@ -181,6 +224,10 @@ type orderBy struct {
 	explicit int
 	// limited is whether the query has a LIMIT.
 	limited bool
+	// end is the column of the one min or max that is all that the query computes, or nil. columns are nil then.
+	end *endOf
+	// used are the positions of the columns of the table that the statement can use, or nil for all of them.
+	used []int
 	// scalar is whether the query is a subquery used as a value, which gives one row, also where the statement
 	// around it has no table.
 	scalar bool
@@ -246,6 +293,9 @@ func delivers(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []conditio
 // BY keeps a as it is.
 func (o orderBy) place(t *s4qlpb.CreateTable, key []core.KeyColumn, conditions []condition, a access) access {
 	conditions = a.planted.placed(a, key, conditions)
+	if o.end != nil {
+		return o.end.place(t, key, conditions, a)
+	}
 	if o.distinct != nil {
 		return o.placeDistinct(t, key, conditions, a)
 	}
@@ -288,6 +338,8 @@ func (o orderBy) sort(t *s4qlpb.CreateTable, a access) access {
 	switch {
 	case o.distinct != nil:
 		return o.sortDistinct(t, a)
+	case o.end != nil:
+		// The one value needs no order, but reads every row.
 	case o.columns == nil:
 	case a.atMostOne(t):
 		a.order = delivered
@@ -299,92 +351,6 @@ func (o orderBy) sort(t *s4qlpb.CreateTable, a access) access {
 		}
 	}
 	return a
-}
-
-// better reports whether the access a of a candidate wins over the access best of the candidates
-// before it, both fitted to the same conditions and placed in the order of o, as rule 4 of
-// [chooseAccess] says.
-func (o orderBy) better(a, best access) bool {
-	if a.pins() != best.pins() {
-		return a.pins() > best.pins()
-	}
-	if (a.points == nil) != (best.points == nil) {
-		return a.points == nil
-	}
-	byOrder := (a.order == delivered) != (best.order == delivered)
-	byRange := a.ranged() != best.ranged()
-	switch {
-	case o.limited && byOrder, !byRange && byOrder:
-		return a.order == delivered
-	case byRange:
-		return a.ranged()
-	}
-	return false
-}
-
-// chooseAccess to the rows of the table t, which has the indexes, in the order in which they were
-// created, for a filter of the conditions, and for the ORDER BY and the LIMIT of o. These are the
-// rules, and the first that holds decides:
-//
-//  1. No row, if a condition is never true: a comparison with NULL, and a test for NULL of a column
-//     of the primary key.
-//  2. The one row of a primary key, if a condition with = pins every column of the primary key.
-//  3. The rows of a primary key, one for each value, if conditions with = and one IN of a list pin every
-//     column of the primary key.
-//  4. Otherwise each candidate is fitted to the conditions, as [fit] says, and placed in the order
-//     of the ORDER BY, as [orderBy.place] says: the primary key, and each index, whose key is its
-//     columns and then the columns of the primary key that it does not hold, as [core.IndexKey]
-//     gives it. The candidate that pins the most leading columns of its key wins, where the column of
-//     an IN of a list that serves counts as pinned. Of those that pin as many, one that needs no IN
-//     wins over one that does. Of those that are the same in that:
-//     - for a statement without ORDER BY, one with a bound on the next column wins over one without;
-//     - for a query with ORDER BY and LIMIT, one that delivers the order wins over one that does not,
-//     since it reads only up to the last row that the query gives, and of those that are the same in
-//     that, one with a bound wins over one without;
-//     - for a query with ORDER BY and without LIMIT, one with a bound wins over one without, since
-//     the query reads every row of its access, and a bound leaves rows out, and of those that are
-//     the same in that, one that delivers the order wins over one that does not, since it saves the
-//     sort.
-//     Of those that are still the same, the primary key wins, and then the index that was created
-//     first.
-//  5. Every row, in the order of the primary key, if the winner pins nothing, bounds nothing, and is
-//     the primary key. An index wins over the primary key by pinning more, by a bound, or by
-//     delivering the order: with nothing pinned and nothing bounded, an index that delivers the
-//     order wins over the scan of every row with a sort.
-//
-// The rows of the winner are sorted, as [ordering] says, unless it delivers the order.
-//
-// Rules 1 and 2 do not depend on the indexes: the access is no row, or the row of a primary key, for
-// no indexes exactly when it is for any. They deliver every order. Rule 3 does not depend on them
-// either, but its rows have an order. The values of the conditions are of the types of their
-// columns, as [checkType] checks them.
-func chooseAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditions []condition, o orderBy, b bugs) (access, error) {
-	if never(t, conditions) {
-		return o.sort(t, access{none: true}), nil
-	}
-	if point := pointOf(t, conditions); point != nil {
-		return o.sort(t, access{point: point}), nil
-	}
-	best, err := fit(t, "", b.keyOf(t), conditions, b)
-	if err != nil {
-		return access{}, err
-	}
-	key := core.IndexKey(t, nil)
-	best = o.place(t, key, conditions, best.directed(key))
-	if best.wholeKeys(t) {
-		return best, nil
-	}
-	for _, ix := range indexes {
-		a, err := fit(t, ix.GetIndex(), indexKey(t, ix), conditions, b)
-		if err != nil {
-			return access{}, err
-		}
-		key := core.IndexKey(t, ix)
-		if a = o.place(t, key, conditions, a.directed(key)); o.better(a, best) {
-			best = a
-		}
-	}
-	return best, nil
 }
 
 // never reports whether a condition is never true of a row of the table t, as the rules know it: a
@@ -465,11 +431,16 @@ func primaryKey(t *s4qlpb.CreateTable) []int {
 // indexKey is the key that a scan by the index ix of the table t reads in the order of, as
 // positions of the columns of t, in the order of [core.IndexKey], which defines it.
 func indexKey(t *s4qlpb.CreateTable, ix *s4qlpb.CreateIndex) []int {
-	var key []int
-	for _, c := range core.IndexKey(t, ix) {
-		key = append(key, c.Position)
+	return placesOf(core.IndexKey(t, ix))
+}
+
+// placesOf the columns of a key in the table.
+func placesOf(key []core.KeyColumn) []int {
+	var places []int
+	for _, c := range key {
+		places = append(places, c.Position)
 	}
-	return key
+	return places
 }
 
 // fit the conditions, none of which is never true, to the key of the index of the table t with the
@@ -479,8 +450,23 @@ func indexKey(t *s4qlpb.CreateTable, ix *s4qlpb.CreateIndex) []int {
 // column after these by the tightest bounds of the conditions that compare it with <, <=, >, or
 // >=. One IN alone serves, and one on a later column is left to the filter. It never sets none or
 // point. The bugs b are those planted in it.
+//
+// If there is no IN, the first OR that has a range of the column after the pinned ones in each of its sides gives the
+// ranges to read, as [rangesOf] says, not yet in the order of the key.
 func fit(t *s4qlpb.CreateTable, index string, key []int, conditions []condition, b bugs) (access, error) {
-	a := access{index: index, planted: plantedPoints{pointBugs: b.pointBugs}}
+	a := access{index: index, planted: plantedPoints{pointBugs: b.pointBugs, accessBugs: b.accessBugs}}
+	var ors []condition
+	if slices.ContainsFunc(conditions, func(c condition) bool { return c.sides != nil }) {
+		all := conditions
+		conditions = nil
+		for _, c := range all {
+			if c.sides != nil {
+				ors = append(ors, c)
+			} else {
+				conditions = append(conditions, c)
+			}
+		}
+	}
 	for i, position := range key {
 		pinned := position
 		if b.pinByPlace {
@@ -525,6 +511,19 @@ func fit(t *s4qlpb.CreateTable, index string, key []int, conditions []condition,
 			}
 		}
 		break
+	}
+	for _, or := range ors {
+		if a.points != nil {
+			break
+		}
+		ranges, ok, err := rangesOf(t, key, conditions, or, a.equal, b)
+		if err != nil {
+			return access{}, err
+		}
+		if ok {
+			a.ranges = ranges
+			break
+		}
 	}
 	return a, nil
 }
@@ -664,7 +663,11 @@ func forcedAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditio
 	if p.limited {
 		a = a.limitedTo(p.pins)
 	}
-	return p.place(o, t, ordered, conditions, a.directed(ordered)), true, nil
+	if a, err = a.directed(ordered); err != nil {
+		return access{}, false, err
+	}
+	a.columns = o.covered(name, ordered, a.planted.accessBugs)
+	return p.place(o, t, ordered, conditions, a), true, nil
 }
 
 // place the rows of the access a, which the path p forces, a scan by the key, in the order of o:
@@ -699,6 +702,10 @@ type reading struct {
 	// e is the engine that gives the reading of a subquery, or nil, for a reading of a test, whose
 	// subqueries read by the path of the zero value.
 	e *Engine
+	// names are those of the text of the statement, or nil, and wholeRows is whether its own scan needs every column of
+	// its rows, as an update and a delete do, whatever the names are.
+	names     *textNames
+	wholeRows bool
 	// observe is the hook of the tests of this package that is given the context of the statement and
 	// the values of its subqueries, in the order of the text, once they are computed, and gives the
 	// values that the statement uses; nil uses them as they are.
@@ -722,7 +729,7 @@ func (r reading) inner() reading {
 		return reading{}
 	}
 	in := r.e.reading()
-	in.path.direction = directionDrawn
+	in.path.direction, in.names = directionDrawn, r.names
 	in.usage, in.sets, in.ordered = r.usage, r.sets, r.ordered
 	return in
 }

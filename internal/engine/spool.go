@@ -846,7 +846,11 @@ func (b build) groupedRows(src source) *aggregate {
 	r := b.list
 	g := r.inputs
 	if g == nil {
-		return b.orderingSums(b.countingDistinct(r.aggregate(src, b.how.bugs)))
+		a := b.orderingSums(b.countingDistinct(r.aggregate(src, b.how.bugs)))
+		if s := src.scanned(); s != nil {
+			a.one = s.access.end != nil
+		}
+		return a
 	}
 	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit
 	if b.joined && b.how.bugs.joinUncharged {

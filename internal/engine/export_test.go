@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -202,7 +203,7 @@ func (e *Engine) checkResolution(of *planned) error {
 			}
 		}
 		k := &keptRun{e: &Engine{}, planned: &planned{}, types: typesOf(args)}
-		how := reading{e: e, bugs: e.bugs, kept: k, usage: &core.SpoolUsage{}, sets: &[]closer{}, ordered: &[]string{}}
+		how := reading{e: e, bugs: e.bugs, kept: k, names: of.names(), usage: &core.SpoolUsage{}, sets: &[]closer{}, ordered: &[]string{}}
 		var err error
 		if q, ok := of.plan.(*Query); ok {
 			how.returns = true
@@ -500,6 +501,14 @@ type Access struct {
 	// rows or groups. Sorted means the storage sorts by the columns By.
 	Delivered, Sorted bool
 	By                []core.KeyColumn
+	// Ranges are those that the access reads for an OR, in the order of the key, or nil for no OR.
+	Ranges []core.KeyRange
+	// Covering is whether the access asks the index alone for its rows.
+	Covering bool
+	// End is whether the access gives the one min, if EndMin, or max of the query, of the column at the position EndAt, by the
+	// first row that passes.
+	End, EndMin bool
+	EndAt       int
 	// Scans are those that the access asks the storage for, in their order, and nil for no row and a get.
 	Scans []core.IndexScan
 }
@@ -566,9 +575,18 @@ func exported(a access) Access {
 	if !a.none && a.point == nil {
 		scans = slices.Collect(a.scans())
 	}
+	var ranges []core.KeyRange
+	if a.ranges != nil {
+		ranges = []core.KeyRange{}
+	}
+	for _, r := range a.ranges {
+		ranges = append(ranges, core.KeyRange{Equal: r.equal, Lower: r.lower.core(), Upper: r.upper.core()})
+	}
+	end := cmp.Or(a.end, &keyEnd{})
 	return Access{Scans: scans, Points: a.points, After: a.after, None: a.none, Point: a.point, Full: a.full(), Index: a.index, Equal: a.equal,
 		Lower: a.lower.value, Upper: a.upper.value, LowerOpen: a.lower.open, UpperOpen: a.upper.open, Backward: a.backward,
-		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by}
+		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by, Ranges: ranges, Covering: a.columns != nil,
+		End: a.end != nil, EndMin: end.min, EndAt: end.position}
 }
 
 // ChooseAccess is [chooseAccess] for conditions on the columns at the positions, each with its
@@ -602,19 +620,19 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 	if err != nil || s == nil || len(args) != s.Parameters() {
 		return Access{}, false
 	}
-	return pathAccess(s, ct, indexes, args, p)
+	return pathAccess(s, ct, indexes, args, p, namesInText(src))
 }
 
 // PathAccessOfSelect is [PathAccessOf] for the parsed select s, which may be a part of a statement,
 // such as a subquery: args are the arguments of the whole statement, as the parameters of s number
 // them.
 func PathAccessOfSelect(s *stmt.Select, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, args []*s4qlpb.Value, p Path) (Access, bool) {
-	return pathAccess(s, ct, indexes, args, p)
+	return pathAccess(s, ct, indexes, args, p, nil)
 }
 
-// pathAccess is [PathAccessOf] for the parsed statement s.
-func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, args []*s4qlpb.Value, p Path) (Access, bool) {
-	how := reading{path: p.path()}
+// pathAccess is [PathAccessOf] for the parsed statement s, in whose text the names are.
+func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, args []*s4qlpb.Value, p Path, names *textNames) (Access, bool) {
+	how := reading{path: p.path(), names: names}
 	// The access does not depend on the time, which strftime alone reads, nor on random bytes.
 	now := expr.Env{Now: func() time.Time { return time.Unix(0, 0) }, Random: func([]byte) {}}
 	var built any
@@ -762,6 +780,12 @@ var plantable = map[string]func(b *bugs){
 	"pointsWrongColumn":     func(b *bugs) { b.pointsWrongColumn = true },
 	"pointsOneRow":          func(b *bugs) { b.pointsOneRow = true },
 	"pointsTrusted":         func(b *bugs) { b.pointsTrusted = true },
+	"endOther":              func(b *bugs) { b.endOther = true },
+	"endNull":               func(b *bugs) { b.endNull = true },
+	"rangesTwice":           func(b *bugs) { b.rangesTwice = true },
+	"rangesLast":            func(b *bugs) { b.rangesLast = true },
+	"columnsLacking":        func(b *bugs) { b.columnsLacking = true },
+	"ruleMisplaced":         func(b *bugs) { b.ruleMisplaced = true },
 	"keyTableOrder":         func(b *bugs) { b.keyTableOrder = true },
 	"keyFirstFinds":         func(b *bugs) { b.keyFirstFinds = true },
 	"keyRangePast":          func(b *bugs) { b.keyRangePast = true },
@@ -1357,6 +1381,7 @@ const (
 	AttrOrderUnique  = attrOrderUnique
 	AttrOrder        = attrOrder
 	AttrRowsRead     = attrRowsRead
+	AttrReads        = attrReads
 	AttrPosition     = attrPosition
 	AttrParent       = attrParent
 	AttrOutcome      = attrOutcome

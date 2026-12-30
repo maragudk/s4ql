@@ -111,15 +111,15 @@ func TestEngine_or(t *testing.T) {
 		}
 	})
 
-	t.Run("should choose the access by the conditions outside the OR alone, and read the whole table without one", func(t *testing.T) {
+	t.Run("should choose the access by the conditions outside the OR, or by the ranges of one key that its sides make, and read the whole table without either", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		for _, src := range orSetUp {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
 		for _, c := range []struct{ where, want string }{
-			{"k = 1 or k = 2", "full_scan reads 6 gives 1 2"},
-			{"n = 1 or n = 1", "full_scan reads 6 gives 1 2"},
+			{"k = 1 or k = 2", "primary_key reads 2 gives 1 2"},
+			{"n = 1 or n = 1", "index t_n reads 2 gives 1 2"},
 			{"(k = 1 or a = 20)", "full_scan reads 6 gives 1 2"},
 			{"n = 1 and (a = 10 or k = 2)", "index t_n reads 2 gives 1 2"},
 			{"(a = 10 or k = 2) and n = 1", "index t_n reads 2 gives 1 2"},

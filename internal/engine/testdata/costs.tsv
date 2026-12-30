@@ -92,6 +92,7 @@ TestDefault_typings	1.3	1.2	-	-	-
 TestDefault_vectors	1.4	1.5	-	-	-
 TestDefault_vectorsOfSQLite	9.9	22.7	1.5	-	-
 TestDifferences	5.1	5.9	1.5	-	-
+TestDifferential/access	8.6	16.8	23.5	-	-
 TestDifferential/addcolumn	6.8	17.1	20.2	-	-
 TestDifferential/aggregates	69.4	243.0	170.4	-	-
 TestDifferential/alterdrop	9.5	26.0	40.2	-	-
@@ -279,6 +280,7 @@ TestPair_text	2.9	3.8	1.2	-	-
 TestPair_upsert	1.1	1.4	-	-	-
 TestPrepareRefusals_names	1.2	1.9	-	-	-
 TestReturningMemory	4.2	5.9	1.5	-	-
+TestSimulation/access	11.5	18.2	36.6	-	-
 TestSimulation/addcolumn	33.1	62.9	129.8	-	-
 TestSimulation/aggregates	57.3	142.5	181.9	-	-
 TestSimulation/alterdrop	18.8	77.6	88.5	-	-
@@ -431,6 +433,7 @@ TestSimulation_plantedBugs/checkOutside	4.9	11.1	-	-	455.5
 TestSimulation_plantedBugs/choiceEager	41.1	55.8	-	-	854.4
 TestSimulation_plantedBugs/coalesceLast	3.4	8.5	-	-	851.9
 TestSimulation_plantedBugs/columnsKept	5.2	9.2	-	-	719.4
+TestSimulation_plantedBugs/columnsLacking	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/commitFailed	4.5	16.0	-	-	435.2
 TestSimulation_plantedBugs/commitLater	2.6	13.0	-	-	500.1
 TestSimulation_plantedBugs/commitsMiscounted	9.2	11.3	-	-	824.6
@@ -484,6 +487,8 @@ TestSimulation_plantedBugs/dropLast	9.9	18.4	-	-	824.7
 TestSimulation_plantedBugs/dropNeighbour	3.5	7.1	-	-	497.3
 TestSimulation_plantedBugs/dropsReversed	32.2	52.4	-	-	414.9
 TestSimulation_plantedBugs/emptiedTakes	25.2	30.3	-	-	437.9
+TestSimulation_plantedBugs/endNull	8.5	18.7	-	-	450.0
+TestSimulation_plantedBugs/endOther	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/errorSkipsRow	18.0	31.5	-	-	407.9
 TestSimulation_plantedBugs/evalStops	26.6	57.5	-	-	448.1
 TestSimulation_plantedBugs/excludedNoDefault	42.4	90.3	-	-	430.3
@@ -793,6 +798,8 @@ TestSimulation_plantedBugs/randomOnce	11.1	16.9	-	-	426.4
 TestSimulation_plantedBugs/randomRepeats	6.2	4.9	-	-	301.3
 TestSimulation_plantedBugs/randomServes	7.7	18.8	-	-	428.5
 TestSimulation_plantedBugs/randomSettled	4.3	19.0	-	-	451.2
+TestSimulation_plantedBugs/rangesLast	8.5	18.7	-	-	450.0
+TestSimulation_plantedBugs/rangesTwice	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/readNewest	6.3	13.2	-	-	396.2
 TestSimulation_plantedBugs/refusalShifted	5.6	11.1	-	-	305.5
 TestSimulation_plantedBugs/renameForgotten	6.0	20.7	-	-	1279.5
@@ -840,6 +847,7 @@ TestSimulation_plantedBugs/rowsOfFailed	6.7	14.3	-	-	520.4
 TestSimulation_plantedBugs/rowsReturnedOnce	6.4	10.2	-	-	501.1
 TestSimulation_plantedBugs/rowsReversed	3.0	4.4	-	-	341.9
 TestSimulation_plantedBugs/rowsTypeOfFirst	1.6	5.0	-	-	337.5
+TestSimulation_plantedBugs/ruleMisplaced	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/schemaAutomaticMissing	3.4	5.1	-	-	303.5
 TestSimulation_plantedBugs/schemaAutomaticNumbered	2.9	14.4	-	-	305.9
 TestSimulation_plantedBugs/schemaBoundOpen	49.1	250.0	-	-	306.7
