@@ -78,10 +78,10 @@
 5	keys: refused: create an index
 14	keys: refused: leave ASC out of a PRIMARY KEY
 15	keys: refused: leave DESC out of a PRIMARY KEY
+21	keys: refused: leave a PRIMARY KEY unnamed
 11	keys: refused: name a column of a PRIMARY KEY once
 5	keys: refused: order by the whole key
 16	keys: refused: write ON CONFLICT in the INSERT
-21	keys: refused: write one PRIMARY KEY
 5	keys: refused: write the tables in the other order
 34	keys: select by 1 of 2 columns of the key
 27	keys: select by 1 of 2 columns of the key and a range

@@ -2634,6 +2634,22 @@ func (p *pair) stepAlone(c stmttest.Call) string {
 	if failure := p.bothWays(c, got); failure != "" {
 		return failure
 	}
+	// Query checks one statement. An error in its declaration comes before the
+	// refusal of a second statement, even when IF NOT EXISTS would hide the
+	// error on the populated database. Exec checks each statement in [pair.several].
+	if c.Query && c.Statements > 0 && utf8.ValidString(src) && !strings.ContainsRune(src, 0) {
+		if err := p.empty.prepare(t, src); err != nil && sqloracle.IsActionMessage(err.Message) {
+			p.y.compared()
+			want := sqliteAnswer(t, err)
+			if got.err != want.err || got.offset != want.offset {
+				return fmt.Sprintf("%q: the engine gives %v at %d, and SQLite on an empty database %v at %d", src, got, got.offset, want, want.offset)
+			}
+			if i.changes != p.prev {
+				return fmt.Sprintf("%q: the engine counts %v changes after the declaration error, and %v before", src, i.changes, p.prev)
+			}
+			return ""
+		}
+	}
 	if kind, failure := checkArguments(c, got); kind != "" {
 		if failure == "" {
 			p.y.excused(kind)
@@ -6420,9 +6436,16 @@ func TestDifferential(t *testing.T) {
 			runs[p.Name], names = merged[p.Name], append(names, p.Name)
 		}
 	default:
+		pins := pinnedExamples(t)
 		for _, p := range share {
-			for k := range sequencesOf(p, n) {
+			count := sequencesOf(p, n)
+			for k := range count {
 				add(p, p.Seed(k))
+			}
+			if !slow() && n >= flagDefault("sequences") {
+				for _, s := range pins.Extra(t.Name(), p.Name, p.Seed(count)) {
+					add(p, s)
+				}
 			}
 		}
 	}

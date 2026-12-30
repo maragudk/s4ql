@@ -209,3 +209,45 @@ I recorded two decisions in `/docs/todo/access.md` in the same step, at the lead
 ### Future work
 
 Record these seeds in the replay suite that `main` has since 9843f892, at the next merge.
+
+## Step 5: The merge with the replay suite
+
+**Author:** access-rules (fabrik:builder)
+
+### Prompt Context
+
+**Verbatim prompt:** "Now merge origin/main (7aa38316, with #466 and #464), run the replay suite and add your seeds, follow TestJobs and TestReachedFiles, push, add two lines to the report, and wait again: I start CI and the full premerge on that head at once."
+**Interpretation:** Merge, and record what failed in the premerge so that it is replayed from now on.
+**Inferred intent:** None of the 17 failures should come back unseen.
+
+### What I did
+
+I resolved two conflicts. `main` had moved the scope of a planted bug's violations into `simulationBugs` in `/internal/engine/simulation_test.go`, so the scope of the profile `access` moved there too. In `/internal/sql/stmt/stmttest/profile_internal_test.go` the digest of `keys` is that of `main`, and that of `access` is mine. I added 45 records of run 52817879206 to `/internal/engine/testdata/replays.tsv` with `go run ./internal/testshard/replay add 465 52817879206 <reason>`.
+
+### Why
+
+The logs of the failed jobs give the seeds, so the command and not I decided what to record.
+
+### What worked
+
+The suite passed on the merged tree before I added a record, so no record of `main` had to be retired or marked, and each mark of a statement that is absent still holds.
+
+### What didn't work
+
+Two of the four logs of the `cte` control name the same seeds, and the command refused them: "replay: duplicate replay TestSimulation_plantedBugs/cte/default/-/once/5596".
+
+### What I learned
+
+The command records every failure as active. Seed 8852 of `nameTableColumns` finds nothing since its instance no longer stops, so I set it to `miss`, with the cause in its reason.
+
+### What was tricky
+
+The moved scope: git marks the conflict at the old place, and taking the side of `main` there drops the scope of `access` without a word.
+
+### What warrants review
+
+The record of seed 8852, the only one that is not active.
+
+### Future work
+
+None.

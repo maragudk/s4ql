@@ -8,6 +8,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/sql/oracle"
 	"maragu.dev/s4ql/internal/sql/parsetest"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -25,7 +26,7 @@ func checkStarted(t testing.TB, src string) bool {
 	t.Helper()
 	_, err := stmt.Check(src)
 	var se *sqlerr.Error
-	if !errors.As(err, &se) {
+	if !errors.As(err, &se) || !oracle.IsSyntaxMessage(se.Message) {
 		return false
 	}
 	n, ok := stmttest.StartedTable(src, se)

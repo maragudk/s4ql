@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode"
 
+	"maragu.dev/s4ql/internal/sql/parser"
 	"maragu.dev/s4ql/internal/sql/token"
 )
 
@@ -46,14 +47,14 @@ type Part struct {
 // later one from src without the spaces at its end, as mattn hands the tail to SQLite, which shows
 // in the text that SQLite keeps of a CREATE TABLE or a CREATE INDEX without a semicolon.
 func Split(src string) ([]Part, error) {
-	if err := checkWhole(src); err != nil {
+	if err := checkWhole(src, parser.MaxLength); err != nil {
 		return nil, err
 	}
 	var parts []Part
 	view := src
 	at := 0
 	for {
-		s, tail, err := statementAt(view, at)
+		s, tail, err := statementAt(view, at, false)
 		if err != nil {
 			return parts, err
 		}

@@ -386,7 +386,7 @@ func Differences() []Difference {
 		{
 			ID: "form", Class: ErrorForAnswer,
 			When:   "the statement has a form that the statement pass refuses",
-			Record: "../internal/sql/stmt/README.md", Words: "when SQLite's parser accepts the text and the text is not, token for token, a statement of",
+			Record: "../internal/sql/stmt/README.md", Words: "when none of the errors above applies and the text is not, token for token, a statement of",
 			Excuses: []string{
 				"a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules",
 				"a refusal, judged by the model of the statement or by the rules, where SQLite answers",

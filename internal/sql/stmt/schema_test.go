@@ -8,6 +8,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/sql/oracle"
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
@@ -123,7 +124,7 @@ func TestCheck_schema(t *testing.T) {
 		{"select * from pragma_foreign_key_list('t')", "pragma_foreign_key_list"},
 		{"pragma temp.table_info(t)", "PRAGMA table_info"},
 		{"pragma temp.foreign_key_list(t)", "PRAGMA foreign_key_list"},
-		{"pragma other.table_info(t)", "PRAGMA"},
+		{"pragma other.table_info(t)", "unknown database other"},
 		{"select name from pragma_table_info('t', 'TEMP')", "pragma_table_info"},
 		{"select name from pragma_table_info('t', 'main')", "pragma_table_info"},
 		{"select name from pragma_table_info('t', ?)", "table-valued function"},
@@ -142,8 +143,8 @@ func TestCheck_schema(t *testing.T) {
 		{"update sqlite_master set name = 't'", "reserved table name"},
 		{"delete from sqlite_master", "reserved table name"},
 		{"drop table sqlite_master", "reserved table name"},
-		{"create table sqlite_master (name text primary key) strict, without rowid", "reserved table name"},
-		{"create table Sqlite_x (name text primary key) strict, without rowid", "reserved table name"},
+		{"create table sqlite_master (name text primary key) strict, without rowid", "object name reserved for internal use: sqlite_master"},
+		{"create table Sqlite_x (name text primary key) strict, without rowid", "object name reserved for internal use: Sqlite_x"},
 		{"create index i on sqlite_master (name)", "reserved table name"},
 		{"alter table sqlite_master add column n int", "reserved table name"},
 	} {
@@ -154,6 +155,10 @@ func TestCheck_schema(t *testing.T) {
 				return
 			}
 			_, err := stmt.Check(test.src)
+			if oracle.IsActionMessage(test.what) {
+				is.Equal(t, test.what, err.Error())
+				return
+			}
 			is.Error(t, stmt.ErrNotSupported, err)
 			got := messageForm.FindStringSubmatch(err.Error())
 			is.True(t, got != nil, err.Error())

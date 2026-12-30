@@ -65,10 +65,10 @@
 2	reached: keys: refused: create an index
 3	reached: keys: refused: leave ASC out of a PRIMARY KEY
 2	reached: keys: refused: leave DESC out of a PRIMARY KEY
+5	reached: keys: refused: leave a PRIMARY KEY unnamed
 6	reached: keys: refused: name a column of a PRIMARY KEY once
 2	reached: keys: refused: order by the whole key
 4	reached: keys: refused: write ON CONFLICT in the INSERT
-5	reached: keys: refused: write one PRIMARY KEY
 3	reached: keys: refused: write the tables in the other order
 12	reached: keys: select by 1 of 2 columns of the key
 4	reached: keys: select by 1 of 2 columns of the key and a range
