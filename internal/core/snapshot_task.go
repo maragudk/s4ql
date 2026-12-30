@@ -158,8 +158,9 @@ func (d *DB) startSnapshotLocked(f func(ctx context.Context)) {
 // returns its name and the commit that it is of. If the snapshot that the manifest names is of that commit
 // already, it returns that one and writes nothing. It waits for a snapshot that the instance is writing. It
 // fails with an error that wraps [ErrNoLease] on an instance that does not serve, or that loses the lease
-// meanwhile, with one that wraps [ErrInvalid] on a log without a commit, and with the error of the wait if
-// ctx is done first, which ends the snapshot.
+// meanwhile, with [ErrSuperseded] if the manifest came to name another snapshot meanwhile, with one that
+// wraps [ErrInvalid] on a log without a commit, and with the error of the wait if ctx is done first, which
+// ends the snapshot.
 func (d *DB) Snapshot(ctx context.Context) (name, commit format.Name, _ error) {
 	for {
 		d.mu.Lock()
@@ -196,9 +197,9 @@ func (d *DB) Snapshot(ctx context.Context) (name, commit format.Name, _ error) {
 	}
 }
 
-// errSuperseded is the error of a snapshot that is whole and that the manifest will not name, because it
-// names another one than when the snapshot was begun.
-var errSuperseded = errors.New("the manifest names another snapshot meanwhile")
+// ErrSuperseded is the error of a snapshot that is whole and that the manifest will not name, because it
+// names another one than when the snapshot began.
+var ErrSuperseded = errors.New("the manifest names another snapshot meanwhile")
 
 // snapshotWork is a snapshot that is being written, and what its event says of it.
 type snapshotWork struct {
@@ -395,7 +396,8 @@ func (w *snapshotWork) put(ctx context.Context, u upload) error {
 // task. An earlier renewal whose outcome is unknown is sent again first, as it is. So this sends a renewal,
 // looks at what the manifest then names, and goes on until it is the snapshot. Two things end that, both
 // looked at under the manifest lock: the instance has lost the lease meanwhile, also if it has it again, or
-// the manifest names another snapshot than the base, which is then the newer one.
+// the manifest names another snapshot than the base. That one is of another holder and newer, or of an earlier
+// call here whose renewal had no answer and is found only now, and the next snapshot that is due replaces it.
 func (w *snapshotWork) publish(ctx context.Context, name format.Name) error {
 	d := w.d
 	wait := retrySoon
@@ -441,7 +443,7 @@ func (w *snapshotWork) renew(ctx context.Context, name format.Name, first bool) 
 			return 0, errLeaseLost
 		case named != w.base.name && !d.bugs.namedOverOther:
 			// (With namedOverOther, the planted bug.)
-			return 0, errSuperseded
+			return 0, ErrSuperseded
 		case !serving:
 			// The lease task finds out first whether a commit is in the log, and its renewal names the
 			// snapshot too.
@@ -462,7 +464,7 @@ func (w *snapshotWork) finish(ctx context.Context, clock *stopwatch, size *logSi
 	switch {
 	case err == nil:
 		d.snapshots.last = w.written
-	case errors.Is(err, errSuperseded):
+	case errors.Is(err, ErrSuperseded):
 		outcome, level = "superseded", slog.LevelInfo
 	case errors.Is(err, ErrNoLease):
 		outcome, level = "lease_lost", slog.LevelInfo

@@ -486,7 +486,7 @@ func TestDB_Snapshot_lease(t *testing.T) {
 			is.NotError(t, b.Close(t.Context()))
 			s.clear()
 			is.NotError(t, a.Wait(t.Context()))
-			is.True(t, <-done != nil, "the snapshot has no error")
+			is.Error(t, core.ErrSuperseded, <-done)
 			outcome(t, events, "superseded")
 			elapse(time.Minute)
 			is.Equal(t, newer, w.manifest(t).Snapshot)
