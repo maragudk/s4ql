@@ -81,7 +81,7 @@ The test of a total order, which #458 added, was 5 to 9 % of the CPU time and 15
 
 ## Open
 
-- **Design question: a query that can give one row at most could be read to its end at the first `Next`.** The driver runs the loop over the rows in a task of its own, and each row is two handovers between goroutines, about 2.5 µs for a read by key. Reading the one row and the end at once removes them, but then the read transaction ends, and the event of the statement is logged, before the application has read the row, and an application that closes after one row no longer stops the statement early. The same holds for handing over several rows at a time.
+- **A query whose rows come from a `group by`, a join, or another operator that gives rows as it reads still has a goroutine,** and pays two handovers for each row and the growth of a stack. See [What is still read by a loop](#what-is-still-read-by-a-loop).
 - **Only the columns that a statement uses need to be read.** A scan reads every column of a row, and each costs about 12 ns in SQLite and as much in Go. The engine reads a row by position in more than a hundred places, so it needs one place that knows which columns a plan reads.
 - **A `distinct`, and the rows of a body in the order of their arrival, still open a temporary SQLite database for each statement,** about 60 µs. `ReadSpool.Held` and `ReadSpool.Replace` find an equal row by the index of that database, and the buffer in Go has no such index.
 - **`max` under a prefix of an index still reads every row of the prefix,** and an `or` of ranges the whole table. Both are plan rules, not cost per statement.
@@ -94,43 +94,23 @@ The test of a total order, which #458 added, was 5 to 9 % of the CPU time and 15
 [profiles-2026-12-29.md](../research/profiles-2026-12-29.md) has the evidence for each, and ranks them together with the items above. The shares are of the CPU time of an operation at the scale medium, without the store.
 
 - **An index that holds every column that a statement uses could answer it alone.** A scan by an index reads `select *`, so SQLite looks up the row of each entry by its key: nearly all of the 59 % of `ranges/last-night` that goes to searching trees, with 93 pages read where SQLite reads one. This is more than the cost of a column that the item above names.
-- **The goroutine of each query also grows its stack,** 6 to 12 % of short reads, on top of the hand-over. The growth shows up under whatever function happens to call deep first. It belongs to the design question above: a query without a goroutine of its own has neither.
 - **A read reads pages again after each commit.** The probable cause is that the read connection has a page cache of its own, which a commit by the write connection empties: `cloakroom/find` reads 4.3 pages where SQLite on one connection reads 1.0, 14 % of its time, and `ladders/around` 15.3 against 5.7, 21 %. The position of the cache, read from its table at each begin, is 11 %.
 - **The commit object is checked for unknown fields in messages that s4ql has just built,** `format.checkKnownAt`: 3 to 7 % of a write and up to 18 % of its allocations. Whether it can go is a question of trust in the format.
 - **The keys that a write touches go through temporary tables and are read back for the commit object:** 13 % of a small write, 29 % of `rabbits/rehouse`.
 
-### A query without a goroutine: why there is one, and a design (2026-12-30, for the lead to decide)
+### What is still read by a loop
 
-**There is one reason for the goroutine: the engine pushes its rows, and `database/sql` pulls them.** Every operator is an `iter.Seq2`, so the state of a query between two rows is a stack of suspended loops, and a suspended stack needs a goroutine or a coroutine. `iter.Pull2` was built first (17a8492f) and replaced by a task of the host (c9bc7037), because the Go runtime ends the process when a coroutine is resumed under another thread lock than its creator's, and `database/sql` closes rows from a goroutine of its own. What the goroutine might seem to give comes from elsewhere:
+Since 2026-12-30 most queries give their rows at `Next`, without a goroutine: [Cursors](../../internal/engine/README.md#cursors) has the rule and how it is checked. `cursorOf` in `internal/engine/cursor.go` gives no cursor for the rest, whose rows the driver still reads by a loop in a task of its own. The aim is a cursor for every operator, and then no task. In the order in which to convert them:
 
-| What | Where it comes from | Without the goroutine |
-|---|---|---|
-| Cancellation while SQLite steps | `sqlite.Stmt.StepContext`: SQLite's progress handler reads `ctx.Err()` every 10,000 instructions, on the goroutine of the step. No other goroutine interrupts it. | The same |
-| `Close` beside a running `Next` | `rows.mu` in the driver, and `closemu` in `database/sql`: the close waits for the row. | The same |
-| The end of the read when the caller stops early | `Rows.end`, after the loops have unwound through their defers. | The close of a cursor does what the defers do, inner first, and then `Rows.end` runs. |
-| One thread for the calls into C | Nothing: `Query` already runs on the caller's goroutine and the loop on another. | Not needed |
-| A panic raised on the goroutine of `Next`, and logged with its stack | `recover` in the task. | `recover` in `rows.Next` and `rows.close` |
+1. **`group by` whose groups come as the access gives them** (`aggregate` with `group`). It is by far the most common: a third of the queries that the driver's `TestGenerated` runs, and the only one in the benchmark suite (`by-pier`, `by-pier-and-weather`, a check of `ladders`). The state between two groups is one group, and the row that began the next one.
+2. **`distinct`** (`aggregate` with `firstRow` over `distinctRows`). The aggregate is that of 1. `distinctRows` groups the rows of a delivered order as they come, and those that a sort orders come from a spool, whose cursor is there. The arms of a `union` go through it too.
+3. **Joins whose rows come in the order of the outer table** (`nestedLoop`, for two tables and for more). The state is the row and the lookup of each table, so the cursor holds one scan for each table at once. They close inner first, which the stack of the core's budgets requires.
+4. **A body whose rows run through** (`scan.streams`, and the rows that `held` finds for a join). The cursor of the body's operators does it, once 1 to 3 have theirs. The names and errors of a body are those of its own level.
+5. **`union all`** (`compoundRows`). It is the cursors of the arms, one after the other.
+6. **Windows** (`windowRows`, `windowGroups`). The rows are held for a partition, or in a spool, and the numbers are computed between two of them.
 
-**Without a goroutine for any query, every operator changes:** 26 `rows` functions of the engine that a query can run, 10 planted ones in `bugs.go`, and the scans of the core. The large ones are the aggregate, the nested loops, the windows, and `distinct`. So nothing is built yet.
+After the last, `rows.go` loses its task, `Rows.All` stays as the loop over `Rows.Next`, and `Options.loops` and `checkForms` go with the loops.
 
-**The smallest sound design is a cursor beside the loops,** with `next(ctx)` and `close(ctx)`, for part of the operators:
+**Why there was a goroutine:** the engine pushes its rows and `database/sql` pulls them, and a loop that stands still between two rows needs a stack of its own. `iter.Pull2` was built first (17a8492f) and replaced by a task of the host (c9bc7037), because the Go runtime ends the process when a coroutine is resumed under another thread lock than its creator's, and `database/sql` closes rows from a goroutine of its own. Nothing else hung on it: SQLite's progress handler reads the context on the goroutine of the step, a close beside a running `Next` waits for `rows.mu`, and a panic is logged and raised by `rows.next`.
 
-1. **The scan.** The core gets a cursor over a scan, and its `iter.Seq2` becomes a loop over that cursor, so the core has one implementation. The scan of the engine, by key or by ranges, does the same.
-2. **What passes rows on:** `project`, `resultRows`, `filter`, `limit`, and `named`. These have both forms while an operator that only pushes can be below them. The work on a row is in one function that both call.
-3. **What reads all its input before its first row:** the sorts (`spooledRows`, `spooledGroups`, `shuffledRows`) and an aggregate without `group by`. Their first `next` runs the loops below them to the end, inside that one call, and the rows then come from the spool. So **any** operator can be below them, joins included, and stays as it is. The rows of a `returning` come from their spool or slice in the same way, and a select without `from` has one row.
-
-**The rule:** a query has a cursor if, from the top, it is made of the operators of 2 down to one of 1 or 3. One function of the engine decides it from the built operators. Every other query keeps the goroutine: a `group by`, a join, a window, a `distinct`, or a compound that gives rows as it reads, a body that is not sorted, and any query whose operators a planted bug wraps. Each can move later, alone, by getting a cursor of its own.
-
-**What it covers.** The operators were printed for each query of a run of the benchmark suite. Every statement has a cursor except the three with `group by` whose groups come straight from the scan (`by-pier`, `by-pier-and-weather`, and a check of `ladders`). `find`, `player`, `post`, and `around` are all `project(filter(scan))`. In a quarter of the driver's `TestGenerated` (60,595 queries), about 66 % have one, 33 % are such a `group by`, and 2 % are joins and windows that give rows as they read.
-
-**The generated checks of the engine must run it too.** They range over `Rows.All` and never use the driver, so `Rows.All` becomes a loop over the cursor where there is one. A cursor that only the driver used would be checked by the driver's tests alone.
-
-**What must be kept, and is easy to lose:**
-
-- `Rows.reading` stays set from the first `next` to the end of the rows, and not only during a call. `Conn.Commit`, `Conn.Rollback`, `Conn.Close`, and the loss of the lease read it to leave the end of a transaction to its open rows.
-- `Query` gives the errors of the begin, of the names, and of the values that are computed once. The first `Next` gives the first error of the scan or of a row. After an error, `Next` gives `io.EOF`, and the read and its span end at that call or at the close. After the last row, they end at the `Next` that gives `io.EOF`.
-- A `limit` closes its source at the `Next` after its last row, and a scan with a sort then counts the rows that it read and did not give, before the transaction ends, so that `rows read` in the event stays.
-- The core's cursor holds its use of the connection and its budget for temporary files from its first row to its close, as the suspended loop does now. The budgets are a stack, so cursors must close in reverse order. With one scan in a cursor at a time, they do.
-- Rows that are never closed hold what they held: the read transaction, the connection, the statement of SQLite, and the spools, until the context of the query ends or the database is closed. Only the goroutine is gone.
-
-**Smaller:** without 3, only the scans have a cursor. That covers the short reads that pay most, but not the joins of `trails`, whose rows are sorted. **Other ways that were left out:** reading a query of one row to its end at the first `Next`, or handing over several rows at a time, changes when the read and its span end, which a caller can see.
+**Rows that are never closed** hold what they held: the read transaction, the connection, the statement of SQLite, and the spools, until the context of the query ends or the database is closed. Those with a cursor hold no goroutine beside.
