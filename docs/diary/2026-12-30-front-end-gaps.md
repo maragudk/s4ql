@@ -319,3 +319,47 @@ I ran `GOMAXPROCS=3 S4QL_SIM_SEEDS=1000 S4QL_TEST_SHARD="$shard/19" go test -p 1
 ### Future work
 
 The lead reruns premerge.
+
+## Step 8. Merge the replay suite
+
+**Author** front-end-gaps
+
+### Prompt Context
+
+**Verbatim brief excerpt** “Merge origin/main (no conflicts expected), run that suite and the core's on the merged tree (one process, GOMAXPROCS=3)”
+
+**Interpretation** Check the historical regressions and the individual seeds of the pinned examples after merging 9843f892.
+
+**Inferred intent** Confirm that the front end still exercises the cases that caught earlier faults.
+
+### What I did
+
+I merged origin/main and ran `GOMAXPROCS=3 go test -p 1 -count=1 -v -run '^(TestSeedReplays|TestPinnedExamples|TestReplayDefaults|TestReachedFiles|TestJobs)$' ./internal/engine ./internal/core ./internal/testshard/shardtest`. From internal/sqlite/crosscheck I ran `GOMAXPROCS=3 go test -p 1 -count=1 -v -run '^(TestPinnedExamples|TestReachedFiles)$' ./drivercheck`.
+
+### Why
+
+The merge changed the simulation and the tests of generated statements on both sides.
+
+### What worked
+
+All 537 replays, 49 engine pins and 16 driver pins passed, as did TestReplayDefaults, TestJobs and both TestReachedFiles.
+
+### What didn't work
+
+No failures or skips.
+
+### What I learned
+
+The counts matched the replay branch. 352 records drew the original SQL, 107 drew different SQL, and 78 had no SQL digest. The 63 historical misses were already marked.
+
+### What was tricky
+
+A changed statement is logged even for a passing replay. The recorded digests distinguish those changes from a failure of a comparison.
+
+### What warrants review
+
+No replay record, pin, cost or floor needed a change.
+
+### Future work
+
+The lead runs premerge on the merged tree.

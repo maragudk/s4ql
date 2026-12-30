@@ -1180,8 +1180,29 @@ func replaySeed(t *testing.T) {
 	seed, err := strconv.ParseUint(*replay, 10, 64)
 	is.NotError(t, err)
 
+	w := replayWork(t, *replayWorkload)
+	if name := *replayBug; name != "" {
+		i := slices.IndexFunc(plantedBugs, func(b plantedBug) bool { return b.bug == name })
+		is.True(t, i >= 0, "no planted bug is named "+name)
+		w = plantedBugs[i].workload
+		if *replayControl {
+			is.True(t, plantedBugs[i].control != nil, "the bug "+name+" has no control")
+			w = *plantedBugs[i].control
+		}
+		if *replayClean {
+			w.options = w.options.Unplanted()
+		}
+	}
+
+	s := simulate(t, seed, w)
+	t.Logf("seed %v: %v steps, hash %v, trace:\n%v", seed, s.steps, s.hash(), strings.Join(s.lines, "\n"))
+	is.EqualSlice(t, nil, s.violations())
+}
+
+func replayWork(t *testing.T, name string) workload {
+	t.Helper()
 	w := singleWorkload
-	switch *replayWorkload {
+	switch name {
 	case "single":
 	case "inserts":
 		w = insertWorkload
@@ -1204,24 +1225,9 @@ func replaySeed(t *testing.T) {
 	case "snapshot-stall":
 		w = stalledSnapshots(3*time.Minute, handingBack)
 	default:
-		t.Fatalf("no workload is named %v", *replayWorkload)
+		t.Fatalf("no workload is named %v", name)
 	}
-	if name := *replayBug; name != "" {
-		i := slices.IndexFunc(plantedBugs, func(b plantedBug) bool { return b.bug == name })
-		is.True(t, i >= 0, "no planted bug is named "+name)
-		w = plantedBugs[i].workload
-		if *replayControl {
-			is.True(t, plantedBugs[i].control != nil, "the bug "+name+" has no control")
-			w = *plantedBugs[i].control
-		}
-		if *replayClean {
-			w.options = w.options.Unplanted()
-		}
-	}
-
-	s := simulate(t, seed, w)
-	t.Logf("seed %v: %v steps, hash %v, trace:\n%v", seed, s.steps, s.hash(), strings.Join(s.lines, "\n"))
-	is.EqualSlice(t, nil, s.violations())
+	return w
 }
 
 // replayCommand is the command that replays the seed with [replaySeed], with the flags that choose
