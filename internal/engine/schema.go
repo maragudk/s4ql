@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"iter"
 	"slices"
 	"strings"
 
@@ -56,19 +55,17 @@ type objectsTx interface {
 
 // scanSchema gives the rows of [schemaTable] in the transaction tx that s says, as [reader.scan] does. Each
 // scan lists every object of the schema once.
-func scanSchema(ctx context.Context, tx objectsTx, s core.IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
+func scanSchema(ctx context.Context, tx objectsTx, s core.IndexScan) cursor {
+	load := func() ([][]*s4qlpb.Value, error) {
 		objects, err := tx.Objects(ctx)
 		if err != nil {
-			yield(nil, fromCore(err))
-			return
+			return nil, fromCore(err)
 		}
 		key := []int{1}
 		if i := slices.IndexFunc(schemaIndexes, func(ix *s4qlpb.CreateIndex) bool { return ix.GetIndex() == s.Index }); i >= 0 {
 			key = []int{int(schemaIndexes[i].GetColumns()[0].GetColumn()), 1}
 		} else if s.Index != "" {
-			yield(nil, internalError("a scan of %v by the index %v, which it does not have", schemaName, s.Index))
-			return
+			return nil, internalError("a scan of %v by the index %v, which it does not have", schemaName, s.Index)
 		}
 		var rows [][]*s4qlpb.Value
 		for _, o := range objects {
@@ -77,16 +74,9 @@ func scanSchema(ctx context.Context, tx objectsTx, s core.IndexScan) iter.Seq2[[
 			}
 		}
 		slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int { return compareSchema(a, b, key, s) })
-		for _, row := range rows {
-			if err := tx.Aborted(); err != nil {
-				yield(nil, fromCore(err))
-				return
-			}
-			if !yield(row, nil) {
-				return
-			}
-		}
+		return rows, nil
 	}
+	return &heldCursor{load: load, aborted: func() error { return fromCore(tx.Aborted()) }}
 }
 
 // within reports whether the row has the values and is within the bounds of the scan s by the columns key.
@@ -140,7 +130,7 @@ func compareSchema(a, b []*s4qlpb.Value, key []int, s core.IndexScan) int {
 
 // getSchema is the row of [schemaTable] of the key, or nil if there is none, as [reader.get] gives it.
 func getSchema(ctx context.Context, tx objectsTx, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	for row, err := range scanSchema(ctx, tx, core.IndexScan{Equal: key}) {
+	for row, err := range cursorRows(scanSchema(ctx, tx, core.IndexScan{Equal: key})) {
 		return row, err
 	}
 	return nil, nil

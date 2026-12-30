@@ -58,6 +58,10 @@ func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64) source {
 const defaultSortBuffer = 1 << 20
 
 func (r *spooledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return cursorRows(r.cursor(ctx))
+}
+
+func (r *spooledRows) cursor(ctx context.Context) *spoolCursor {
 	dirs := r.dirs
 	if len(dirs) > core.MaxSpoolKeys {
 		dirs = []bool{false}
@@ -75,9 +79,9 @@ func (r *spooledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 	}
 	// types of the terms, each from its first value that is not NULL.
 	types := make([]expr.Type, len(r.keys))
-	return readSpoolFrom(ctx, r.source, open, func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+	return &spoolCursor{ctx: ctx, src: r.source, open: open, put: func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
 		return r.put(ctx, s, row, types)
-	})
+	}}
 }
 
 func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, types []expr.Type) error {
@@ -361,36 +365,43 @@ type spooledGroups struct {
 func (g *spooledGroups) columns() []Column { return g.list.columns }
 
 func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		dirs := make([]bool, len(g.list.keys))
-		for i, k := range g.list.keys {
-			dirs[i] = k.descending
-		}
-		readBuffered(ctx, g.source, g.engine, g.usage, dirs, g.put)(yield)
+	return cursorRows(g.cursor(ctx))
+}
+
+func (g *spooledGroups) cursor(ctx context.Context) *spoolCursor {
+	dirs := make([]bool, len(g.list.keys))
+	for i, k := range g.list.keys {
+		dirs[i] = k.descending
 	}
+	return bufferedSpool(ctx, g.source, g.engine, g.usage, dirs, g.put)
 }
 
 // readSpool fills the entire spool before yielding its first row. All
 // spools share the statement budget and close on an early stop.
 func readSpool(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
-	return readSpoolFrom(ctx, src, func() (*core.ReadSpool, error) {
+	return cursorRows(&spoolCursor{ctx: ctx, src: src, open: func() (*core.ReadSpool, error) {
 		if engine == nil || engine.newSpool == nil {
 			return nil, internalError("missing read spool")
 		}
 		return engine.newSpool(ctx, dirs, usage)
-	}, put)
+	}, put: put})
 }
 
-// readBuffered is [readSpool] with the rows in Go up to the limit of [Engine.sortBuffer], for a put that does
+// readBuffered is [readSpool] of [bufferedSpool].
+func readBuffered(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
+	return cursorRows(bufferedSpool(ctx, src, engine, usage, dirs, put))
+}
+
+// bufferedSpool is the cursor of a spool with the rows in Go up to the limit of [Engine.sortBuffer], for a put that does
 // not look for a key that the spool holds. The spool counts the bytes of the values that put gives it, so they
 // must hold no more than that, as those of [cloneValues] do: a value of a row can hold the whole row.
-func readBuffered(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
-	return readSpoolFrom(ctx, src, func() (*core.ReadSpool, error) {
+func bufferedSpool(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) *spoolCursor {
+	return &spoolCursor{ctx: ctx, src: src, open: func() (*core.ReadSpool, error) {
 		if engine == nil || engine.newBufferedSpool == nil {
 			return nil, internalError("missing read spool")
 		}
 		return engine.newBufferedSpool(ctx, dirs, usage, engine.sortBuffer, compareStored)
-	}, put)
+	}, put: put}
 }
 
 // compareStored compares two values as SQLite orders those of a column without a type: NULL first, then the
@@ -432,55 +443,6 @@ func compareIntegerReal(i int64, r float64) int {
 		return c
 	}
 	return cmp.Compare(whole, r)
-}
-
-// readSpoolFrom is [readSpool] with the spool that open gives.
-func readSpoolFrom(ctx context.Context, src source, open func() (*core.ReadSpool, error), put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		s, err := open()
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-		defer func() { _ = s.Close(ctx) }()
-		var late error
-		var sequence int64
-		for row, err := range src.rows(ctx) {
-			if err == nil {
-				err = put(ctx, s, row, sequence)
-				if e, ok := err.(lateKeyError); ok {
-					// The planted bug reads the partial spool before failing.
-					late = e.error
-					break
-				}
-				sequence++
-			}
-			if err != nil {
-				yield(nil, first(s.Close(ctx), err))
-				return
-			}
-		}
-		for {
-			if err := ctx.Err(); err != nil {
-				yield(nil, err)
-				return
-			}
-			row, err := s.Next(ctx)
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			if row == nil {
-				if late != nil {
-					yield(nil, late)
-				}
-				return
-			}
-			if !yield(row, nil) {
-				return
-			}
-		}
-	}
 }
 
 // put evaluates ordinary results before the sort keys. With LIMIT,

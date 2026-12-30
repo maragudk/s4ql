@@ -3347,6 +3347,8 @@ func (s simulation) count(substring string) int {
 // own.
 func simulate(t *testing.T, seed uint64, w workload) simulation {
 	t.Helper()
+	// What a transaction holds in memory depends on the seed, and changes nothing that the checks see.
+	w.options = coretest.SpoolMemoryOf(w.options, seed)
 	s := simulation{outcome: newOutcome()}
 	synctest.Test(t, func(t *testing.T) {
 		scheduler := sim.New(seed, sim.Options{Jitter: 50 * time.Millisecond, Buggify: sim.Buggify{On: w.buggify}, MaxSteps: 5_000_000})
