@@ -122,6 +122,8 @@ The first runs of the planted bugs expected `, and SQLite, in the order of its w
 
 The model of the compounds called itself unsure wherever a real column was in play. `Tied` already follows the sign of a zero, so the model now asks it with every result column in the `order by`.
 
+A second round of codex, over the fixes alone, found no statement that runs and should not. It named two that are refused and need not be, which stay, and three where `statement.order.unique` names an index too many or too few: an insert into the table that it reads, and two over a `distinct` with a join. The attribute is read by people and by no code, so these stay too.
+
 ### What was tricky
 
 The same select has two tests, one for all rows and one for the rows that meet, and each needs indexes of its own.

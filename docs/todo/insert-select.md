@@ -62,7 +62,7 @@ SQLite writes each row as its `select` gives it, so the order is that of the `se
 
 ### Known differences from SQLite
 
-- **More is refused than has to be,** since s4ql reads the text and the schema, and no rows. `insert into d select g, v from t where true on conflict (k) do nothing` is refused also where no two rows of `t` have the same `g`. `select g, 7 from t` runs, since the rows that meet are the same.
+- **More is refused than has to be,** since s4ql reads the text and the schema, and no rows. `insert into d select g, v from t where true on conflict (k) do nothing` is refused also where no two rows of `t` have the same `g`. `select g, 7 from t` runs, since the rows that meet are the same. Over a `union all` in a body, a `randomblob` anywhere in the `select` is enough, also in its `where`, and so is a `cast` of a real to a real.
 - **The zero that a `union` shows** of two equal rows of one arm is that of the first one read, and SQLite reads an arm by an index where one helps its sort. The stored zero can then be the other one, as in a [`select`](../roadmap.md#order-of-rows-and-expressions).
 
 ### Checks
