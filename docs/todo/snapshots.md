@@ -1,6 +1,6 @@
 # Snapshots
 
-Status: steps 1 and 2 of the [steps](#steps) are built: the format, and the write and the load that only tests can call. What they decided is in [Steps 1 and 2](#steps-1-and-2-the-format-the-write-and-the-load-2026-12-25). Nothing writes a snapshot in production, names one, or opens from one: that is agreed and not built. The plan of 2026-12-25, from the code of `main` at ee366010 and of the branches `cold-open` and `foreign-keys`, which both landed before it. The study behind it is [research/snapshots-2026-12-25.md](../research/snapshots-2026-12-25.md); its digest, its listing, and its extra pointers are rejected. Nothing here is measured, except where a number names its source.
+Status: steps 1 to 4 of the [steps](#steps) are built: the format, the load that only tests can call, the holder that writes snapshots and names them in the manifest, and the check of a real log. What they decided is in [Steps 1 and 2](#steps-1-and-2-the-format-the-write-and-the-load-2026-12-25) and [Steps 3 and 4](#steps-3-and-4-the-holder-writes-and-the-check-of-a-real-log-2026-12-30). Writing is off unless `SnapshotCommits` turns it on. Nothing opens from a snapshot: that is agreed and not built. The plan of 2026-12-25, from the code of `main` at ee366010 and of the branches `cold-open` and `foreign-keys`, which both landed before it. The study behind it is [research/snapshots-2026-12-25.md](../research/snapshots-2026-12-25.md); its digest, its listing, and its extra pointers are rejected. Nothing in the plan is measured, except where a number names its source.
 
 ## Decided with Markus
 
@@ -160,7 +160,7 @@ Only `DB.catchUp` changes, and only when the position of the cache is `EmptyLog`
 
 Each in `bugs.go`, run by `TestSimulation_plantedBugs` with a control that writes no snapshots, unless the last column says otherwise. The numbers of seeds are the builder's to set and record.
 
-The bugs of what a snapshot says and of the load are built: `snapshotBugs` in `internal/core/snapshot.go` lists them, `TestSnapshot_replay` finds all of them, and `TestSimulation_plantedBugs` of the engine ten of them. These wait for their steps:
+The bugs of what a snapshot says and of the load are built: `snapshotBugs` in `internal/core/snapshot.go` lists them, `TestSnapshot_replay` finds all of them, and `TestSimulation_plantedBugs` of the engine ten of them. `namedEarly`, `namedOverOther`, and `snapshotUnpinned` are built too, and the other two wait for step 5:
 
 | Bug | What is wrong | Found by |
 | --- | --- | --- |
@@ -189,8 +189,8 @@ Each lands alone, with its checks, after `cold-open` and `foreign-keys`. The sto
 
 1. **The format.** Built, but for `Manifest.Snapshot`, which moved to step 3: nothing could have set or read it.
 2. **Write and load, for tests.** Built.
-3. **The holder writes and names.** `Manifest.Snapshot`, where a manifest without the field gives the bytes that it gave before; the key of an object in the store; the task, the rule of when, `SnapshotCommits` with none as the default, `DB.Snapshot`, the renewal that carries the name, and the event `snapshot`. *Checks:* invariant e, the cells of the simulation with every fault, the first half of `TestSnapshot_faults`, `namedEarly`, `namedOverOther`, `snapshotUnpinned`, a test of the rule at its edges, `TestSpans`, and a benchmark of commits while a snapshot is written. *Uptime:* nothing, until it sets the option. Its manifest then has one field more, and an older build still opens the database.
-4. **The check of a real log.** `internal/snapshotcheck`. *Checks:* against logs with each planted bug of the content, and one clean one. *Uptime:* turn the option on, and run the check on its log. A difference here stops the rest.
+3. **The holder writes and names.** Built. `Manifest.Snapshot`, where a manifest without the field gives the bytes that it gave before; the key of an object in the store; the task, the rule of when, `SnapshotCommits` with none as the default, `DB.Snapshot`, the renewal that carries the name, and the event `snapshot`. *Checks:* invariant e, the cells of the simulation with every fault, the first half of `TestSnapshot_faults`, `namedEarly`, `namedOverOther`, `snapshotUnpinned`, a test of the rule at its edges, `TestSpans`, and a benchmark of commits while a snapshot is written. *Uptime:* nothing, until it sets the option. Its manifest then has one field more, and an older build still opens the database.
+4. **The check of a real log.** Built, and not run on a real log yet. `internal/snapshotcheck`. *Checks:* against logs with each planted bug of the content, and one clean one. *Uptime:* turn the option on, and run the check on its log. A difference here stops the rest.
 5. **Opening from a snapshot.** `DB.catchUp`, the fallback, and the events. *Checks:* invariants a and f, the rest of the planted bugs and of `TestSnapshot_faults`, the engine's share, and the nightly's sizes of both simulations and of `TestDifferential`. Measure an open of 2,000 commits at 10 ms, which `cold-open` measured at 20 s, and one of a large database. *Uptime:* an open on an empty cache starts from the snapshot. One with its cache is as before.
 6. **On by default.** 1,000 commits, after step 4 has run on a real log and step 5 has passed some nights. *Checks:* the numbers of the simulations that move. *Uptime:* its log grows by a snapshot for each 1,000 commits or more. The status in the README, and the sentence "there are no snapshots" in the README of the core, change here.
 
@@ -226,10 +226,59 @@ Formats still break freely, but no step needs it: every step reads the log and t
 
 There is no difference from SQLite to list: a snapshot adds no statement, and changes none.
 
+## Steps 3 and 4: the holder writes, and the check of a real log, 2026-12-30
+
+**What there is.** `Manifest.Snapshot` in `internal/format`; `Options.SnapshotCommits` in the core and in `s4ql`; `DB.Snapshot`, the task, and the naming in `internal/core/snapshot_task.go`; one upload for commit objects and snapshots in `upload.go`; and `internal/snapshotcheck`, run with `make snapshot-check SNAPSHOTFLAGS='-bucket b1 -prefix p1 -region eu-north-1'`.
+
+### Decided while building
+
+- **The rule is in bytes.** A snapshot is due when the commits since the last one, each as 1 MiB, plus the bytes of their commit objects reach the larger of `SnapshotCommits` MiB and the size of the last snapshot. That size is the sum of its parts and its head.
+- **The default is none, and so is a negative number,** until step 6.
+- **The task reads the head of the snapshot before,** so no commit waits for that request. It starts once the whole log reaches the option. If the head then says that no snapshot is due, the look has a span with the outcome `not_due` and no event, and the holder keeps the numbers in memory. An explicit call for a commit that has a snapshot gives `unchanged` in the same way.
+- **An unusable head counts as no snapshot,** at once when it is missing, malformed, or of a newer version, and after a second download when it does not match its name.
+- **A failed snapshot is tried again after another tenth of the option,** whatever failed, and not only for a full disk: every try reads the cache from its start. One that lost the lease or was superseded is not a failure, and the next one goes by the rule alone. After `ErrTooLarge` none is tried until the instance is opened again.
+- **The naming waits while the instance does not serve,** as when the outcome of a commit is unknown. It then leaves the snapshot for the next renewal of the lease task, which carries it too. A loss of the lease while it waits clears it, also when the lease comes back.
+- **A content that the store refuses twice for its checksum stops the instance,** as it does for a commit object, because the two share the upload.
+- **`DB.Snapshot` runs in the same task,** so there is one snapshot at a time, and a close ends it. Its span is a root too. If its context ends first, the snapshot is given up. After a stop it gives the error of the stop.
+- **The levels.** `lease_lost`, `superseded`, and a snapshot that a close cut off are at Info, since an operator needs to do nothing. `attempts` counts each request, and a renewal as one.
+- **The keys of the store are functions of the core,** `ManifestKey`, `CommitKey`, and `SnapshotKey`, and `Scratch` is a cache without an instance, for the check of a real log and the checks of the simulation.
+- **The check of a real log keeps the log up to the snapshot in one file,** since the log is read from its head back and replayed from its start. It downloads each commit object once, and each object up to five times after failures. The parts of a snapshot in another order hold the same rows, so that counts as another encoding.
+
+### How it is checked
+
+- `TestSnapshot_faults` runs one written snapshot again for every request and every kind of fault, and closes the instance at each. `TestDB_Snapshot_lease` and `TestDB_snapshots_failures` hold the rest of the table of failures.
+- `TestSimulation` has three cells with snapshots: every fault, a failing disk, and a writer that is slower than its lease. The seeds of the other cells give the traces that they gave before. In every run, `run.verifyHistory` holds invariant e, and `run.verifySnapshots` holds b and c for every snapshot that a manifest ever named. A snapshot that fails while its instance goes on is a violation.
+- `internal/snapshotcheck` is checked against a log with each planted bug of the content, a clean one, a server of S3 in memory, and the bucket of the tests.
+
+| Planted bug | Seeds of 1,000 that find it | Symptom |
+| --- | --- | --- |
+| `namedEarly` | EARLY | the manifest names a snapshot that is not whole |
+| `namedOverOther` | OTHER | the manifest names a snapshot of an older commit than before |
+| `snapshotUnpinned` | UNPINNED | the snapshot does not hold what the log does, or its write fails for rows that do not fit the schema |
+
+### What was measured
+
+`BenchmarkDB_Snapshot` with `-benchtime 5000x`: 5,000 commits, each an update of one row, over a table of 100,000 rows of 200 bytes. The counts depend on no clock. The machine was loaded, so the times are not recorded.
+
+| | Most frames in the write-ahead log |
+| --- | --- |
+| No snapshot | 1,048, which is the threshold of the checkpoint and one commit |
+| One snapshot that is open for all 5,000 commits | 10,699, or 42 MiB |
+| Snapshots one after another without a pause | 10,699: the log starts again only when no reader is open at a commit |
+
+So the log grows by about two frames, or 8.4 KiB, for each such commit while a snapshot is written. SQLite keeps the file at its largest size until the last connection closes.
+
+**An idle machine must measure:**
+
+- the commits a second and the slowest commits with no snapshot, and beside one of 1 GB
+- how long the writing of that snapshot takes to a real store, and how many commits come meanwhile, which gives the growth of the log
+- the time of an open by the log for 1,000 commits, against a load of the snapshot, which says whether 1,000 is the right default (step 5)
+- parts of 16, 64, and 256 MiB, for the time of the write and of the load
+
 ## Open, for the lead
 
 - **1,000 commits and 64 MiB are chosen, not measured.** Step 5 measures both. A MiB for a commit stands for a round trip of 10 ms at 100 MB/s.
-- **How long the write-ahead log gets** while a large snapshot is written under many commits. Step 3 measures it. If it is too long, the remedy is a snapshot copied to disk first.
+- **How long the write-ahead log gets** while a large snapshot is written under many commits: about two frames for each small commit, as [measured in step 3](#what-was-measured). How many commits come while a real snapshot is written needs an idle machine and a real store. If it is too long, the remedy is a snapshot copied to disk first.
 - **Twice the disk during a load.** If step 5 shows that it matters, the load could write to a file beside the cache that replaces it when it is whole. That needs a new way to switch files under open connections.
 - **A holder with a cache never reads its snapshot,** so a damaged one is found only by the next cold open or by the check of step 4. Left so: the log is the truth.
 - **A renamed table** has its name in every batch, so all of its parts are new. Left so.
