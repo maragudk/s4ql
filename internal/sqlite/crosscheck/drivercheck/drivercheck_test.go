@@ -8654,9 +8654,14 @@ func TestGenerated(t *testing.T) {
 		if merging {
 			return
 		}
+		pins := pinnedExamples(t)
 		for _, p := range share {
 			for k := range generatedOf(p) {
 				sequence(t, p, k, true)
+			}
+			for _, s := range pins.Extra("TestGenerated", p.Name, p.Seed(generatedOf(p))) {
+				left[p.Name]++
+				sequence(t, p, (s-p.Seed(0))/stmttest.Slots, true)
 			}
 		}
 		// An update whose SET fails with an evaluation error on a row after it changed another is rare

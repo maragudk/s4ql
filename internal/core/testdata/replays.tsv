@@ -1,0 +1,17 @@
+# Date	Fix PR	Source	Test	Profile	Seed	Workload	Bug	Mode	SQL digest	State	Reason
+# Add with go run ./internal/testshard/replay add <fix-pr> <run-or-local> <reason> < failure.log
+# miss still runs the bug and its clean control. Only a listed detection or no violation is allowed.
+2026-11-21	155	44855847000	TestSimulation_plantedBugs	-	411	-	renewOutsideLock	-	-	active	Unlisted symptom of renewOutsideLock.
+2026-12-08	335	47970938695	TestSimulation_plantedBugs	-	268	-	scanEndsAtError	-	-	miss	A failed read during rollback looked like a missed scan error.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	115	-	localAsBroken	-	-	miss	Unlisted symptom of localAsBroken.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	25	-	rollbackIgnoresStop	control	-	active	The control exposed a stop during rollback.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	292	-	rollbackIgnoresStop	control	-	active	The control exposed a stop during rollback.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	380	-	skipUnreadable	-	-	miss	Unlisted symptom of skipUnreadable.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	444	-	writeFailsTxOnly	-	-	miss	Unlisted symptom of writeFailsTxOnly.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	472	-	rollbackIgnoresStop	control	-	active	The control exposed a stop during rollback.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	493	-	wallOnly	-	-	miss	Unlisted symptom of wallOnly.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	650	-	rollbackIgnoresStop	control	-	active	The control exposed a stop during rollback.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	724	-	rollbackIgnoresStop	control	-	active	The control exposed a stop during rollback.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	756	-	rollbackIgnoresStop	control	-	active	The control exposed a stop during rollback.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	-	987	-	rollbackIgnoresStop	control	-	active	The control exposed a stop during rollback.
+2026-12-25	434	51835465988	TestSimulation_plantedBugs	-	202	-	fullNotLocal	-	-	active	Unlisted symptom of fullNotLocal.

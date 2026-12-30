@@ -564,6 +564,7 @@ func TestConn_differential(t *testing.T) {
 	runs := map[string]tally{}
 	var names []string
 	var seqs []sequenceRun
+	pins := pinnedExamples(t)
 	for _, p := range share {
 		runs[p.Name], names = tally{}, append(names, p.Name)
 		if merging {
@@ -617,6 +618,11 @@ func TestConn_differential(t *testing.T) {
 		for k := range n * times {
 			// Other seeds of each profile than those of [TestDifferential].
 			seqs = append(seqs, sequenceRun{run: p.Name, seed: p.Seed(2_000_000 + k)})
+		}
+		if !slow() {
+			for _, s := range pins.Extra(t.Name(), p.Name, p.Seed(2_000_000+n*times)) {
+				seqs = append(seqs, sequenceRun{run: p.Name, seed: s})
+			}
 		}
 	}
 	runSequences(t, seqs, runs, func(t *testing.T, seed uint64, y tally) string {

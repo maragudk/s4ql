@@ -6302,9 +6302,16 @@ func TestDifferential(t *testing.T) {
 			runs[p.Name], names = merged[p.Name], append(names, p.Name)
 		}
 	default:
+		pins := pinnedExamples(t)
 		for _, p := range share {
-			for k := range sequencesOf(p, n) {
+			count := sequencesOf(p, n)
+			for k := range count {
 				add(p, p.Seed(k))
+			}
+			if !slow() && n >= flagDefault("sequences") {
+				for _, s := range pins.Extra(t.Name(), p.Name, p.Seed(count)) {
+					add(p, s)
+				}
 			}
 		}
 	}
