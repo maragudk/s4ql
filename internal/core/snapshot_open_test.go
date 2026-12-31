@@ -92,6 +92,28 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 		}
 	})
 
+	t.Run("should give back the disk that the write-ahead log took for the load at the next commit", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			d := w.serve(t, "writer", core.Options{})
+			transact(t, d, func(t *testing.T, tx *core.Tx) {
+				is.NotError(t, tx.CreateTable(t.Context(), typedTable("big", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)))
+			})
+			for i := range 5 {
+				transact(t, d, upsert("big", i, strings.Repeat("s4ql", 4<<20)))
+			}
+			_, _, err := d.Snapshot(t.Context())
+			is.NotError(t, err)
+			is.NotError(t, d.Close(t.Context()))
+
+			d = w.serve(t, "a", core.Options{})
+			loaded := sizeOf(filepath.Join(w.dir, "a.db-wal"))
+			is.True(t, loaded > 80<<20, fmt.Sprint(loaded))
+			transact(t, d, upsert("big", 5, "v"))
+			left := sizeOf(filepath.Join(w.dir, "a.db-wal"))
+			is.True(t, left <= 64<<20, fmt.Sprint(left))
+		})
+	})
+
 	t.Run("should not look at the snapshot with a cache that has a commit", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			d := w.serve(t, "a", core.Options{})

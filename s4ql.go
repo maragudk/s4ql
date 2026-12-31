@@ -352,7 +352,8 @@ type Options struct {
 	// the next one waits for as many. Zero, the default, and a negative number write none. Nothing deletes a
 	// snapshot. An instance with an empty cache starts from the newest snapshot, whatever its own options say,
 	// and applies only the commits after it. If it cannot use the snapshot, it logs the event
-	// snapshot_unusable and applies the whole log.
+	// snapshot_unusable and applies the whole log. While it loads the snapshot, its cache takes about twice the
+	// size of the database on disk.
 	SnapshotCommits int
 
 	// CloseTimeout is how long [database/sql.DB.Close] waits for the instance to close and to
