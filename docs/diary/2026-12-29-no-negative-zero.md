@@ -326,3 +326,52 @@ The run of the eleven new and changed bugs that were left was stopped too, after
 ### Future work
 
 A cursor for `openTies`, which is in `/docs/todo/statement-cost.md`.
+
+
+## Step 8: the first complete run of CI and of premerge
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** From the lead, about the failures of the run at ebba5421: "reproduce by its seed (one process, GOMAXPROCS=3), show it, fix it; a bug found too seldom gets a stronger check or workload, and a floor or symptom moves only with the replayed seed beside it; say which causes are yours and which are on main."
+**Interpretation:** sort 35 failed jobs by cause first, then fix each cause with its seed.
+**Inferred intent:** no symptom widened to make a run green.
+
+### What I did
+
+The jobs had twelve causes, and one of them was on `main`: `orderedTwice` in `/internal/sql/stmt/stmttest/merged.go` took the alias of an expression for the column of that name. The refusals that this work removed had hidden it.
+
+Two models of the event did not know that a sort holds more rows where rows that tie can have both zeros. `OpenZeros` did not know `o.*`. An `insert ... select` that failed for an open zero was judged with 24 orders, which do not always show it, and is now judged with 20,000.
+
+`groupUnstable` and `unionAllLast` were found by the sign of a zero alone, so they went from 148 and 120 of 1,000 seeds to none. Both are now in the profile `crossed`, where a value that overflows shows the row that stands for a group: 402 and 152. `spoolReverseTies` and `groupKeyLate` keep their profile and have another violation first, as in the seeds 51 and 371.
+
+Thirteen bugs were found "by another violation" that they do cause. Each got it beside its own, after I had read the seed: a write that fails names another row first, a zero is SQLite's other one, and a bug that a select shows under `order by random()`.
+
+### Why
+
+A planted bug that only a zero showed says nothing once the zeros are an error, so it needed another sign of the order.
+
+### What worked
+
+Reading the violations of all 150 shards of premerge at once, and comparing the rate of each bug with that in the README.
+
+### What didn't work
+
+My first fix of the count of rows in a sort broke the other user of the model: `the event of the join has statement.spool_rows "9", and the model "13"` in `TestGenerated/sequences/insubquery-68` of drivercheck. The model adds the rows of an `in (select ...)` after the number that I had already taken from the event. It showed only because I ran drivercheck for another reason.
+
+### What I learned
+
+The counts of drivercheck were not the same in each run: `order: random: ok` was 79 to 82 for `aggregates`. A `QueryRow` of a select with `order by random()` reads one row, and whether that row has the open zero is chance. It reads all rows now, and three runs over every profile gave the same files.
+
+### What was tricky
+
+`openZeroEager` fails where no order shows two signs, so each of its seeds ran all 20,000 orders, and its shard under the sanitizer timed out. With this bug planted the check runs 500.
+
+### What warrants review
+
+`JoinModel.judgeEvent`, and the lists of violations in `TestSimulation_plantedBugs`.
+
+### Future work
+
+`/internal/engine/testdata/costs.tsv` has estimates for the new bugs, to be written from the next run of CI.

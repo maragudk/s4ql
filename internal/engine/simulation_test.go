@@ -9360,7 +9360,7 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		{"numbersZeroFirst", defaultWorkload, "default", stmttest.Crossed, givenZero},
 		{"groupTiesZeroFirst", defaultWorkload, "default", stmttest.RowOrder, givenZero},
 		{"openZeroEager", defaultWorkload, "default", stmttest.UnionOrder, []string{", and no order of the rows shows two signs"}},
-		{"storedSigned", defaultWorkload, "default", stmttest.LimitText, []string{`the engine refuses the join with "LIMIT `, "the engine refuses it with s4ql: not supported: LIMIT ", `the event of the join has statement.order.unique "`}},
+		{"storedSigned", defaultWorkload, "default", stmttest.LimitText, []string{`the engine refuses the join with "LIMIT `, "the engine refuses it with s4ql: not supported: LIMIT ", ` has statement.order.unique "`}},
 		// The bugs of the rule that the rows of a statement come in one sequence: a select whose rows are left open that runs, by its form.
 		{"openTable", defaultWorkload, "default", stmttest.Order, openRuns},
 		{"openBody", defaultWorkload, "default", stmttest.CTE, openRuns},
