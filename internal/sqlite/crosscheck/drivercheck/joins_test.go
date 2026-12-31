@@ -1280,6 +1280,27 @@ func joinTexts(tb testing.TB, rows []string) []string {
 	return texts
 }
 
+// The judge of a statement by its text, over a select of LIMIT 0, which starts no body that it does not merge.
+func TestPair_textOutcome(t *testing.T) {
+	for _, test := range []struct{ name, src, want string }{
+		{"take the error of a LIKE in a merged body", "select x.k, x.b from (select k, k + 1 as b from a where s like 'a' escape 'ab') as x order by x.k limit 0", "1/1: ESCAPE expression must be a single character"},
+		{"take no row for a LIKE that fails in a streamed body", "select x.k from (select distinct k from a where s like 'a' escape 'ab') as x order by x.k limit 0", ""},
+	} {
+		t.Run("should "+test.name, func(t *testing.T) {
+			p := newPair(t, newWorld(t), false, tally{})
+			defer p.close()
+			for _, src := range []string{"create table a (k int primary key, s text) strict, without rowid", "insert into a values (1, 'a')"} {
+				_, failure := p.step(src, callExec, true)
+				is.Equal(t, "", failure)
+			}
+			p.crosses = stmttest.Crossed
+			got, failure := p.step(test.src, callQuery, true)
+			is.Equal(t, "", failure)
+			is.Equal(t, test.want, got.err)
+		})
+	}
+}
+
 func TestPair_joins(t *testing.T) {
 	t.Run("should leave the rows of a join under a LIMIT open each time that it runs again", func(t *testing.T) {
 		p := newPair(t, newWorld(t), false, tally{})
