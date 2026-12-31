@@ -118,7 +118,7 @@ The writes include the checkpoints that fell in the runs that were traced, so th
 
 ## Open
 
-- **A query whose rows come from a `group by`, a join, or another operator that gives rows as it reads still has a goroutine,** and pays two handovers for each row and the growth of a stack. See [What is still read by a loop](#what-is-still-read-by-a-loop).
+- **A query whose rows come from a join, a body, a `union all`, or a window as they are read still has a goroutine,** and pays two handovers for each row and the growth of a stack. See [What is still read by a loop](#what-is-still-read-by-a-loop).
 - **Only the columns that a statement uses need to be read.** A scan of an index that holds them all asks for those alone, since 2026-12-30. Every other scan reads each column of a row, and each costs about 12 ns in SQLite and as much in Go. The place that knows them is there now, `textNames` in `used.go` of the engine, by the names in the text of the statement.
 - **A `distinct`, and the rows of a body in the order of their arrival, still open a temporary SQLite database for each statement,** about 60 µs. `ReadSpool.Held` and `ReadSpool.Replace` find an equal row by the index of that database, and the buffer in Go has no such index.
 - **The commit of the cache is over a third of what is left of a small write,** about 25 µs, and is SQLite's: the write-ahead log and its sync.
@@ -141,15 +141,14 @@ One option is to lend the connection that wrote last to a reader and keep anothe
 
 ### What is still read by a loop
 
-Since 2026-12-30 most queries give their rows at `Next`, without a goroutine: [Cursors](../../internal/engine/README.md#cursors) has the rule and how it is checked. `cursorOf` in `internal/engine/cursor.go` gives no cursor for the rest, whose rows the driver still reads by a loop in a task of its own. In the profiles before and after (`make bench-profile`, at the scale medium), waking the thread of the other goroutine went from 20 % of the CPU of `cloakroom/find` to none, and the growth of the stack from 7 % to none. A short read allocates 16 objects fewer, `find` 72 where it had 88, and a scan of 45 rows (`ranges/rest-of-night`) 642 where it had 703. The aim is a cursor for every operator, and then no task. In the order in which to convert them:
+Since 2026-12-30 most queries give their rows at `Next`, without a goroutine: [Cursors](../../internal/engine/README.md#cursors) has the rule and how it is checked. `cursorOf` in `internal/engine/cursor.go` gives no cursor for the rest, whose rows the driver still reads by a loop in a task of its own. In the profiles before and after (`make bench-profile`, at the scale medium), waking the thread of the other goroutine went from 20 % of the CPU of `cloakroom/find` to none, and the growth of the stack from 7 % to none. A short read allocates 16 objects fewer, `find` 72 where it had 88, and a scan of 45 rows (`ranges/rest-of-night`) 642 where it had 703. Since 2026-12-31 a `group by` and a `distinct` whose rows come as the access gives them, the arms of a `union`, and rows that can tie on both zeros have a cursor too, and no query of the benchmark suite has a task. The hand-over and the new stack were 16 % of the CPU of `aggregates/by-pier` and 26 % of that of `by-pier-and-weather`, and are none. Their goroutines were woken 19 and 73 times for each run, and are not. The first allocates 4,410 objects where it had 4,444, and the second 8,713 where it had 8,774: nearly all are those of the rows that are read.
 
-1. **`group by` whose groups come as the access gives them** (`aggregate` with `group`). It is by far the most common: a third of the queries that the driver's `TestGenerated` runs, and the only one in the benchmark suite (`by-pier`, `by-pier-and-weather`, a check of `ladders`). The state between two groups is one group, and the row that began the next one.
-2. **`distinct`** (`aggregate` with `firstRow` over `distinctRows`). The aggregate is that of 1. `distinctRows` groups the rows of a delivered order as they come, and those that a sort orders come from a spool, whose cursor is there. The arms of a `union` go through it too.
-3. **Joins whose rows come in the order of the outer table** (`nestedLoop`, for two tables and for more). The state is the row and the lookup of each table, so the cursor holds one scan for each table at once. They close inner first, which the stack of the core's budgets requires.
-4. **A body whose rows run through** (`scan.streams`, and the rows that `held` finds for a join). The cursor of the body's operators does it, once 1 to 3 have theirs. The names and errors of a body are those of its own level.
-5. **`union all`** (`arms`). It is the cursors of the arms, one after the other.
-6. **Windows** (`windowInput`, `windowNumbers`, `windowTotals`, `windowGroups`). The rows are held for a partition, or in a spool, and the numbers are computed between two of them.
-7. **An `order by` whose rows can tie on both zeros** (`openTies`), as `order by price * n` can. It holds the rows that tie until the last of them, where the first has a zero, so the state is one tie and its spool.
+The aim is a cursor for every operator, and then no task. Four kinds are left, in the order in which to convert them:
+
+1. **Joins whose rows come in the order of the outer table** (`nestedLoop`, for two tables and for more). The state is the row and the lookup of each table, so the cursor holds one scan for each table at once. They close inner first, which the stack of the core's budgets requires. A `passing` closes after its source, so the work of a join, which opens the inner scan while the outer one is open, needs a close before it.
+2. **A body whose rows run through** (`scan.streams`, and the rows that `held` finds for a join). The cursor of the body's operators does it, once a join has its own. The names and errors of a body are those of its own level.
+3. **`union all`** (`arms`). It is the cursors of the arms, one after the other.
+4. **Windows** (`windowInput`, `windowNumbers`, `windowTotals`, `windowGroups`). The rows are held for a partition, or in a spool, and the numbers are computed between two of them.
 
 After the last, `rows.go` loses its task, `Rows.All` stays as the loop over `Rows.Next`, and `Options.loops` and `checkForms` go with the loops.
 

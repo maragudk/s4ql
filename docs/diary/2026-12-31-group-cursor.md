@@ -42,3 +42,65 @@ Since #463 the rows of most queries come from a cursor on the goroutine of the c
 **Interpretation:** Take the first two items of the list, and the ties on both zeros with them if the same mechanism carries them, with one implementation of the work on a row and the generated checks on both paths.
 
 **Inferred intent:** No query of the benchmark suite pays for a second goroutine, and nobody has to trust two versions of the grouping.
+
+### What I did
+
+In `/internal/engine/cursor.go`, `passing`, the work of an operator on the rows of its source, had one answer: a row or nothing for each row that comes, and whether that was the last. It now has `row`, `end`, and `close`, and says what it needs next: another row, the same call again, or no more. `passRows` and `passCursor` drive it.
+
+On that stand the work of a `group by` (`grouping` in `operator.go`), of a `distinct` over an order (`firstRows` in `distinct.go`), and of the rows that tie on both zeros (`tie` in `openzero.go`). A group is given at the row that begins the next one, and the work takes that row again at the next call. The spools of `groupInputs`, of a sorted `distinct`, and of `spooledGroups` with a LIMIT and ties are cursors with `rows` as the loop over them.
+
+`TestRows_Next` reads some 50 more queries by both forms. Four more bugs are planted in the cursors alone, and `TestCursorOf_oneImplementation` no longer lets an aggregate through because one of its forms runs whole.
+
+### Why
+
+A cursor written beside each loop would have been a second grouping. The rows that tie were the last item of the list, not the next, but a tie is a group that is held, and with a cursor for it `ErrOpenZero` comes at the same call in both forms by construction.
+
+### What worked
+
+The generated checks of all profiles passed on the first run that compiled, with no count moved. `TestRows_Next` counts what is open after each call, which checks the order of the closes without a test of its own.
+
+The hand-over is gone from `aggregates`. It and the new stack were 16 % of the CPU of `by-pier` and 26 % of `by-pier-and-weather`. A run of 10,000 rows through an aggregate alone takes as long as before (0.49 ms without groups, 0.62 ms with groups of 30), and one through a `limit` 2 ns more for each row.
+
+### What didn't work
+
+`cursorKeepsGroup` first kept a group only for the next one over the same terms, and 37 of 1,000 seeds found it. It now keeps the key for the next one over a key of the same types, and 235 do.
+
+At 1,000 seeds `cursorKeepsGroup` failed with `seed 26323 finds the bug by another violation`, "aggregate finalization requires 1/1: integer overflow after [x'0000',3], got  after []": the kept group takes a place of the LIMIT, so the group that overflows is never reached. The bug causes that, so the violation is in its list, with the seed.
+
+The first run of `TestRows_Next` with `-race -count=50` did not end in 40 minutes. One run took 50 s, of which 26 s were planted bugs that read every query before the first one that shows them. Each bug now starts at that query, one run takes 18 s, and 50 passed.
+
+One run of the planted bugs at 1,000 seeds had no `GOMAXPROCS`: an `export` does not last from one command of the shell to the next.
+
+### What I learned
+
+Most of the objects of a grouped read are those of its rows. The goroutine was 34 of 4,444.
+
+### What was tricky
+
+The order of the closes. The source closes before what the work holds, since the work opened first, after the last row but not at an error, and before the first call after the row at which the work has enough.
+
+### What warrants review
+
+`passRows` and `passCursor.step` side by side, and `grouping.row`, which runs twice for a row that ends a group.
+
+### Future work
+
+Joins, bodies, `union all`, and windows still have a goroutine. `/docs/todo/statement-cost.md` has them in order. I stopped before the joins: a join opens the inner scan while the outer one is open and must close it first, so a `passing` needs a close before its source for it, and planted bugs of its own.
+
+## Step 2: Review
+
+**Author:** fabrik:builder
+
+### What I did
+
+Two reviewers read the diff: Claude on Opus 5.6, and codex on `gpt-6.3-astra`, with two prompts of one topic each.
+
+- A lookup by a whole key can give a row and an error at once, when its statement fails after the row. The loop took the error, and my cursor took the row and lost the error at its next read (codex). `TestPassCursor` failed first.
+- A closed cursor kept the row that begins the next group, and the connection keeps its last rows (codex, twice). `TestPassCursor` failed first.
+- `TestRows_Next` could not see whether the spool of a sorted `distinct` was closed, and opened a database for each `count(distinct)` that it did not close (codex).
+- `firstRows` compared the row that begins a group twice (codex).
+- The to-do file and the comment of `cursorOf` still had the old rule, and the planted `cursorKeepsGroup` shared its key between two cursors (Claude).
+
+### What I learned
+
+The storage's `get` gives its row beside an error. The old `passCursor` looked at the error first, and I lost that when I rewrote it. No generated check stops a lookup between its row and its end.
