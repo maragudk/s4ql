@@ -311,9 +311,9 @@ func (p *pair) listedAggregateSubquery(src string, s stmt.Statement, j int, q st
 		return stmt.Term{}, f, "", false
 	}
 	columns, indexes := p.tableOf(q.Table.Value, o)
-	a, chosen := p.listedAccess(&stmt.Select{Table: q.Table, Where: q.Where}, bound, o)
+	a, chosen := p.listedAccess(&stmt.Select{Table: q.Table, Results: q.Results, Where: q.Where}, bound, o)
 	is.True(tb, chosen, q.Table.Value)
-	rangeText, rangeArgs, read, ok := stmttest.AccessText(columns, indexes, a, false)
+	rangeText, rangeArgs, read, ok := stmttest.AccessText(columns, indexes, a, a.End != nil && a.Backward)
 	is.True(tb, ok)
 	rw := stmttest.NewRowWalk(defaultLengthLimit)
 	where, whereArgs := rw.Where(q.Where, bound)
@@ -343,9 +343,12 @@ func (p *pair) listedAggregateSubquery(src string, s stmt.Statement, j int, q st
 				fail := rw.Failure(code)
 				return stmt.Term{}, &fail, "arg", false
 			}
+			if a.End != nil {
+				break
+			}
 		}
 	}
-	input := stmttest.AggregateInput(from, passing, read)
+	input := stmttest.AggregateInput(a, from, passing, read)
 	fail, err := stmttest.AggregateFailure(q.Results, bound, input, passingArgs, walk)
 	is.NotError(tb, err)
 	if fail != nil {
@@ -739,6 +742,12 @@ func (p *pair) listedAccess(s *stmt.Select, args []any, o runner) (stmttest.Acce
 		return stmttest.LiteralTerm(v), true
 	}
 	for _, c := range s.Where {
+		if c.Operator == stmt.OpOr {
+			if or, ok := stmttest.RangeSides(c, args); ok {
+				chosen.Where = append(chosen.Where, or)
+			}
+			continue
+		}
 		perRow := func(e stmt.Term) bool { return e.Expression.PerRow() }
 		if c.Expression.Present() || perRow(c.Value) || c.List != nil && (c.Operator != stmt.OpIn || slices.ContainsFunc(c.List, perRow)) {
 			continue
@@ -766,7 +775,7 @@ func (p *pair) listedAccess(s *stmt.Select, args []any, o runner) (stmttest.Acce
 		chosen.Where = append(chosen.Where, c)
 	}
 	columns, indexes := p.tableOf(s.Table.Value, o)
-	return stmttest.ChosenAccess(columns, indexes, chosen, nil)
+	return stmttest.ChosenAccess(columns, indexes, chosen, nil, stmttest.Ends(columns, s, len(chosen.Where))...)
 }
 
 // tableOf the name on o: the columns of the table, in its order, and its indexes, in the order in
@@ -776,6 +785,9 @@ func (p *pair) tableOf(name string, o runner) ([]stmttest.TableColumn, []stmttes
 	tb := p.tb
 	tb.Helper()
 	table, columns := p.columnsIn(o, name)
+	if p.judged != "" {
+		columns = stmttest.Unnamed(table, columns, p.judged)
+	}
 	if table == stmttest.SchemaTable {
 		return columns, stmttest.SchemaIndexes()
 	}
@@ -1034,7 +1046,7 @@ func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Sel
 	if !ok {
 		return "the rules choose no access for it"
 	}
-	backward := a.Backward && !f.HasAggregate()
+	backward := a.Backward && (!f.HasAggregate() || a.End != nil)
 	var primary []string
 	for _, name := range stmttest.KeyNames(columns) {
 		primary = append(primary, stmttest.Quote(name))
@@ -1088,12 +1100,15 @@ func (p *pair) listedSelect(src string, c call, orig stmt.Statement, f *stmt.Sel
 					codes, failed, argFailed = []string{ac}, true, true
 					break
 				}
+				if a.End != nil {
+					break
+				}
 			} else if w != "null" {
 				codes, failed = []string{w}, true
 				break
 			}
 		}
-		input := stmttest.AggregateInput(from, passing, read)
+		input := stmttest.AggregateInput(a, from, passing, read)
 		if !failed {
 			fail, err := stmttest.AggregateFailure(f.Results, args, input, passingArgs, walk)
 			is.NotError(tb, err)

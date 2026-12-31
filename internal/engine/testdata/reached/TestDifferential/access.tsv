@@ -1,0 +1,417 @@
+# What access of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
+24277	8092	compared with SQLite
+142	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+3	=	excused: evaluation error that SQLite's result of its operator justifies
+27	9	insert with a parameter UNIQUE constraint failed
+22	7	insert with a parameter ok
+1	-	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
+3	1	reached: NULL argument into a column that takes NULL ok
+2	-	reached: NULL argument into the key NOT NULL constraint failed
+2	-	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+1	-	reached: NULL literal into a column that takes NULL ok
+1	-	reached: NULL literal into the key NOT NULL constraint failed
+101	33	reached: ORDER BY run by every path
+1	-	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+1	-	reached: SET of the key NOT NULL constraint failed
+12	4	reached: SET of the key UNIQUE constraint failed
+2	-	reached: SET of the key ok, rows changed
+1	-	reached: SET with argument string ok, rows changed
+12	4	reached: SET with literal integer ok, rows changed
+10	3	reached: SET with literal null ok, rows changed
+97	32	reached: WHERE run by a sample of its paths
+101	33	reached: WHERE run by every path
+101	33	reached: WHERE run by every path on a table with an index
+19	6	reached: access: delete by range of an index that covers
+11	3	reached: access: delete by range of the primary key
+4	1	reached: access: delete by row
+6	2	reached: access: delete by search of an index
+22	7	reached: access: delete by search of an index that covers
+4	1	reached: access: delete by search of the primary key
+60	20	reached: access: groups that a key gives
+20	6	reached: access: groups that are sorted
+5	1	reached: access: inner join that looks up by 1 of 2 columns of the key and a range
+3	1	reached: access: inner join that looks up by a key of one column
+8	2	reached: access: inner join that looks up by every column of the key
+4	1	reached: access: inner join with an aggregate
+3	1	reached: access: inner join with rows
+11	3	reached: access: inner join without a row
+4	1	reached: access: join by range of an index that covers
+17	5	reached: access: join by range of an index that covers, sorted
+18	6	reached: access: join by range of the primary key
+5	1	reached: access: join by range of the primary key, delivered
+62	20	reached: access: join by range of the primary key, sorted
+7	2	reached: access: join by ranges of an index
+25	8	reached: access: join by ranges of an index that covers
+69	23	reached: access: join by ranges of an index that covers, sorted
+15	5	reached: access: join by ranges of an index, sorted
+11	3	reached: access: join by ranges of the primary key
+10	3	reached: access: join by ranges of the primary key, delivered
+25	8	reached: access: join by ranges of the primary key, sorted
+37	12	reached: access: join by row
+11	3	reached: access: join by row, delivered
+117	39	reached: access: join by row, sorted
+3	1	reached: access: join by scan of the primary key
+6	2	reached: access: join by scan of the primary key, sorted
+5	1	reached: access: join by search of an index that covers
+12	4	reached: access: join by search of an index that covers, sorted
+3	1	reached: access: join by search of an index, sorted
+26	8	reached: access: join by search of the primary key
+7	2	reached: access: join by search of the primary key, delivered
+44	14	reached: access: join by search of the primary key, sorted
+4	1	reached: access: join of 3 tables that looks up by 1 of 2 columns of the key
+5	1	reached: access: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+3	1	reached: access: join of 3 tables that looks up by 1 of 3 columns of the key
+4	1	reached: access: join of 3 tables that looks up by a key of one column
+11	3	reached: access: join of 3 tables that looks up by every column of the key
+3	1	reached: access: join of 3 tables with GROUP BY
+9	3	reached: access: join of 3 tables without a row
+3	1	reached: access: join of 3 tables: earlier rows without a match
+3	1	reached: access: join that fails by range of the primary key
+4	1	reached: access: join that fails by ranges of an index that covers
+3	1	reached: access: join that fails by search of the primary key
+8	2	reached: access: left join in sorted order
+4	1	reached: access: left join that looks up by 1 of 2 columns of the key
+5	1	reached: access: left join that looks up by 1 of 2 columns of the key and a range
+3	1	reached: access: left join that looks up by every column of the key
+3	1	reached: access: left join with GROUP BY
+3	1	reached: access: left join: several matches of one row by 1 of 2 columns of the key
+7	2	reached: access: left row without a match
+47	15	reached: access: select by 1 of 2 columns of the key
+14	4	reached: access: select by 1 of 2 columns of the key and a range
+43	14	reached: access: select by 1 of 3 columns of the key
+18	6	reached: access: select by 1 of 3 columns of the key and a range
+34	11	reached: access: select by 2 of 3 columns of the key
+5	1	reached: access: select by 2 of 3 columns of the key and a range
+187	62	reached: access: select by a key of one column
+22	7	reached: access: select by a range of the first column of the key
+1313	437	reached: access: select by an index
+457	152	reached: access: select by an index and a range
+7	2	reached: access: select by end of an index
+718	239	reached: access: select by end of an index that covers
+62	20	reached: access: select by end of an index that covers, delivered
+47	15	reached: access: select by end of an index that covers, sorted
+252	84	reached: access: select by end of the primary key
+26	8	reached: access: select by end of the primary key, delivered
+6	2	reached: access: select by every column of the key
+210	70	reached: access: select by every row
+24	8	reached: access: select by no row
+25	8	reached: access: select by none, delivered
+3	1	reached: access: select by range of an index
+58	19	reached: access: select by range of an index that covers
+115	38	reached: access: select by range of an index that covers, delivered
+117	39	reached: access: select by range of an index that covers, sorted
+5	1	reached: access: select by range of an index, delivered
+8	2	reached: access: select by range of an index, sorted
+9	3	reached: access: select by range of the primary key
+16	5	reached: access: select by range of the primary key, delivered
+18	6	reached: access: select by range of the primary key, sorted
+6	2	reached: access: select by ranges of an index
+90	30	reached: access: select by ranges of an index that covers
+132	44	reached: access: select by ranges of an index that covers, delivered
+225	75	reached: access: select by ranges of an index that covers, sorted
+20	6	reached: access: select by ranges of an index, delivered
+50	16	reached: access: select by ranges of an index, sorted
+26	8	reached: access: select by ranges of the primary key
+43	14	reached: access: select by ranges of the primary key, delivered
+110	36	reached: access: select by ranges of the primary key, sorted
+29	9	reached: access: select by row, delivered
+110	36	reached: access: select by scan of an index that covers, delivered
+10	3	reached: access: select by scan of an index, delivered
+77	25	reached: access: select by scan of the primary key
+96	32	reached: access: select by scan of the primary key, delivered
+40	13	reached: access: select by scan of the primary key, sorted
+4	1	reached: access: select by search of an index
+109	36	reached: access: select by search of an index that covers
+308	102	reached: access: select by search of an index that covers, delivered
+196	65	reached: access: select by search of an index that covers, sorted
+23	7	reached: access: select by search of an index, delivered
+16	5	reached: access: select by search of an index, sorted
+17	5	reached: access: select by search of the primary key
+22	7	reached: access: select by search of the primary key, delivered
+20	6	reached: access: select by search of the primary key, sorted
+114	38	reached: access: select in delivered order
+105	35	reached: access: select in delivered order backward
+54	18	reached: access: select in delivered order backward with LIMIT
+48	16	reached: access: select in delivered order with LIMIT
+143	47	reached: access: select in sorted order
+41	13	reached: access: select in sorted order with LIMIT
+3	1	reached: access: select that fails by end of an index
+19	6	reached: access: select that fails by end of an index that covers
+5	1	reached: access: select that fails by end of the primary key
+4	1	reached: access: select that fails by ranges of an index that covers, sorted
+5	1	reached: access: select that fails by scan of the primary key
+5	1	reached: access: select that fails by scan of the primary key, delivered
+41	13	reached: access: select that fails: s4ql: division by zero
+252	84	reached: access: select with GROUP BY
+31	10	reached: access: select with LIMIT by range of an index that covers, delivered
+11	3	reached: access: select with LIMIT by range of an index that covers, sorted
+5	1	reached: access: select with LIMIT by range of an index, delivered
+5	1	reached: access: select with LIMIT by range of an index, sorted
+3	1	reached: access: select with LIMIT by range of the primary key, delivered
+45	15	reached: access: select with LIMIT by ranges of an index that covers, delivered
+35	11	reached: access: select with LIMIT by ranges of an index that covers, sorted
+9	3	reached: access: select with LIMIT by ranges of an index, delivered
+17	5	reached: access: select with LIMIT by ranges of the primary key, delivered
+23	7	reached: access: select with LIMIT by ranges of the primary key, sorted
+5	1	reached: access: select with LIMIT by row, delivered
+65	21	reached: access: select with LIMIT by scan of an index that covers, delivered
+13	4	reached: access: select with LIMIT by scan of an index, delivered
+49	16	reached: access: select with LIMIT by scan of the primary key, delivered
+11	3	reached: access: select with LIMIT by scan of the primary key, sorted
+72	24	reached: access: select with LIMIT by search of an index that covers, delivered
+44	14	reached: access: select with LIMIT by search of an index that covers, sorted
+17	5	reached: access: select with LIMIT by search of an index, delivered
+8	2	reached: access: select with LIMIT by search of an index, sorted
+3	1	reached: access: select with LIMIT by search of the primary key, delivered
+7	2	reached: access: select with LIMIT by search of the primary key, sorted
+1142	380	reached: access: select with an aggregate
+190	63	reached: access: select with rows
+5	1	reached: access: select with rows before its error
+211	70	reached: access: select without a row
+5	1	reached: access: update by range of an index that covers
+5	1	reached: access: update by range of the primary key
+7	2	reached: access: update by row
+42	14	reached: access: update by scan of the primary key
+15	5	reached: access: update by search of an index
+75	25	reached: access: update by search of an index that covers
+84	28	reached: access: update by search of the primary key
+3	1	reached: access: update that fails by range of the primary key
+11	3	reached: access: update that fails by scan of the primary key
+4	1	reached: access: update that fails by search of an index that covers
+31	10	reached: access: update that fails by search of the primary key
+1	-	reached: argument empty string
+26	8	reached: argument int64
+7	2	reached: argument nil
+10	3	reached: argument string
+38	12	reached: arithmetic with a column in SET of a update, UNIQUE constraint failed
+1	-	reached: arithmetic with a column in SET of a update, an evaluation error: s4ql: division by zero
+172	57	reached: arithmetic with a column in SET of a update, ok
+2	-	reached: arithmetic with a column in WHERE of a delete, an evaluation error: s4ql: division by zero
+3	1	reached: arithmetic with a column in WHERE of a delete, ok
+1	-	reached: arithmetic with a column in WHERE of a update, UNIQUE constraint failed
+3	1	reached: arithmetic with a column in WHERE of a update, ok
+1	-	reached: arithmetic without a column in WHERE of a update, an evaluation error: s4ql: division by zero
+96	32	reached: arithmetic without a column in WHERE of a update, ok
+6	2	reached: arithmetic: expression compared with a plain value, ok
+3	1	reached: arithmetic: s4ql: division by zero in WHERE
+3	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+47	15	reached: arithmetic: update that computes its key from its row that changed rows
+16	5	reached: arithmetic: update that copies another column alone that changed rows
+122	40	reached: arithmetic: update that sets a column from itself that changed rows
+1	-	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
+340	113	reached: changed both ways
+1	-	reached: chosen a get
+5	1	reached: chosen a get of a table of several indexes
+5	1	reached: chosen an index with 0 pinned and a range
+4	1	reached: chosen an index with 1 pinned
+2	-	reached: chosen an index with 1 pinned and a range
+14	4	reached: chosen an index with 1 pinned of a table of several indexes
+4	1	reached: chosen an index with 2 pinned
+2	-	reached: chosen every row
+4	1	reached: chosen every row of a table of several indexes
+1	-	reached: chosen the primary key with 0 pinned and a range
+705	235	reached: create index if not exists did its work
+1476	492	reached: create index if not exists did nothing: an index of the name exists
+231	77	reached: create index of 1 columns ok
+474	158	reached: create index of 2 columns ok
+673	224	reached: create index of a column of type INT ok
+506	168	reached: create index of a column of type TEXT ok
+1113	371	reached: create index of a column that takes NULL ok
+455	151	reached: create index of a descending column ok
+705	235	reached: create index ok
+66	22	reached: create index that holds the primary key ok
+360	120	reached: create table if not exists did its work
+762	254	reached: create table if not exists did nothing: a table of the name exists
+120	40	reached: create table of 3 columns ok
+360	120	reached: create table of mixed types ok
+120	40	reached: create table of which every column outside the key takes NULL ok
+240	80	reached: create table of which some columns outside the key take NULL ok
+87	29	reached: create table with the key at 0 ok
+97	32	reached: create table with the key at 1 ok
+89	29	reached: create table with the key at 2 ok
+360	120	reached: create table with two columns of a type ok
+3	1	reached: delete WHERE that reads a get of one key ok, rows changed
+4	1	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+11	3	reached: delete WHERE that reads a scan of every row ok, rows changed
+1	-	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
+1	-	reached: delete WHERE that tests a column more than once ok, rows changed
+1	-	reached: delete that changes every row of a table with rows
+26	8	reached: delete that changes no row of a table with rows
+35	11	reached: delete that changes some rows of a table
+4	1	reached: delete with RETURNING of a name twice ok
+9	3	reached: delete with RETURNING of names ok
+13	4	reached: delete with RETURNING read by the access that the model chooses
+2	-	reached: delete with RETURNING that gives NULL
+9	3	reached: delete with RETURNING that gives a column of INT
+2	-	reached: delete with RETURNING that gives a column of TEXT
+4	1	reached: delete with RETURNING that gives no row
+4	1	reached: delete with RETURNING that gives one row
+5	1	reached: delete with RETURNING that gives several rows
+13	4	reached: delete with RETURNING through Query ok
+1	-	reached: delete with RETURNING whose rows came in the order of the key
+4	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+28	9	reached: delete with WHERE ok, no row found
+36	12	reached: delete with WHERE ok, rows changed
+242	80	reached: distinct: DISTINCT over a table
+126	42	reached: distinct: DISTINCT over a table: duplicates dropped
+3	1	reached: distinct: DISTINCT that fails: s4ql: division by zero
+84	28	reached: distinct: delivered order
+34	11	reached: distinct: duplicate apart from its first row
+113	37	reached: distinct: duplicate next to its first row
+40	13	reached: distinct: duplicate with a NULL
+41	13	reached: distinct: sorted order
+244	81	reached: exact write errors: an update or a delete judged by the rules of order
+3	1	reached: exact write errors: the first failure by the rules of order, due and given
+3	1	reached: insert into INT UNIQUE constraint failed
+7	2	reached: insert into INT ok
+4	1	reached: insert into TEXT ok
+3	1	reached: insert with NULL in the key: NOT NULL constraint failed
+2	-	reached: insert with RETURNING * ok
+3	1	reached: insert with RETURNING of names ok
+2	-	reached: insert with RETURNING that gives NULL
+5	1	reached: insert with RETURNING that gives a column of INT
+5	1	reached: insert with RETURNING that gives a column of TEXT
+4	1	reached: insert with RETURNING that gives one row
+3	1	reached: insert with RETURNING through Query NOT NULL constraint failed
+8	2	reached: insert with RETURNING through Query UNIQUE constraint failed
+5	1	reached: insert with RETURNING through Query ok
+1	-	reached: insert with a column without a value: NOT NULL constraint failed
+2	-	reached: insert with a list in another order NOT NULL constraint failed
+2	-	reached: insert with a list in another order ok
+9	3	reached: insert without a list ok
+2	-	reached: literal empty text
+22	7	reached: literal integer
+4	1	reached: literal null
+10	3	reached: literal text
+1026	342	reached: or: and in an or
+412	137	reached: or: or below an aggregate or GROUP BY
+13	4	reached: or: or beside an error: s4ql: division by zero
+60	20	reached: or: or beside the access full_scan
+827	275	reached: or: or beside the access index
+266	88	reached: or: or beside the access primary_key
+1166	388	reached: or: or in WHERE
+53	17	reached: or: or in a select of a left join
+131	43	reached: or: or in a select of an inner join
+996	332	reached: or: or in a select of one table
+14	4	reached: or: or in a subquery
+173	57	reached: or: or in delivered order
+254	84	reached: or: or in sorted order
+136	45	reached: or: or with a LIMIT that ends it
+453	151	reached: or: row that a later side alone lets through
+43	14	reached: or: row that a later side lets through beside a NULL of the first
+120	40	reached: or: row that no side lets through, in WHERE
+472	157	reached: or: row that the first side lets through
+1	-	reached: or: rows before the error of a select with or
+267	89	reached: or: side with IN
+165	55	reached: or: side with IS NOT NULL
+116	38	reached: or: side with IS NULL
+4	1	reached: order: open: SELECT of more than one row without ORDER BY
+6	2	reached: order: open: SELECT with an ORDER BY that can tie
+1	-	reached: order: random: ok
+154	51	reached: path backward
+250	83	reached: path forward
+130	43	reached: path of an index of a descending column
+161	53	reached: path of an index that holds every column
+144	48	reached: path of an index with 0 pinned
+29	9	reached: path of an index with 0 pinned and a range
+38	12	reached: path of an index with 1 pinned
+8	2	reached: path of an index with 1 pinned and a range
+11	3	reached: path of an index with 2 pinned
+129	43	reached: path of every row
+6	2	reached: path of the primary key with 0 pinned and a range
+12	4	reached: path of the primary key with 1 pinned
+64	21	reached: path that delivers the order
+340	113	reached: path that sorts
+7	2	reached: path with a pin of NULL
+9	3	reached: path with a range on a descending column
+115	38	reached: plan of the cache checked
+134	44	reached: replay of indexes into an empty cache
+139	46	reached: restart with indexes in the cache
+13	4	reached: rows: RETURNING in the order of the text
+14	4	reached: rows: RETURNING in the reverse of the order of the text
+10	3	reached: rows: do nothing that writes some of its rows
+1	-	reached: rows: do nothing whose row meets an earlier one
+5	1	reached: rows: do nothing with RETURNING that writes some of its rows
+8	2	reached: rows: do nothing with RETURNING with parameters
+8	2	reached: rows: do nothing with RETURNING: ok
+21	7	reached: rows: do nothing with parameters
+2	-	reached: rows: do nothing: fails on the first row
+2	-	reached: rows: do nothing: fails on the first row: NOT NULL constraint failed
+21	7	reached: rows: do nothing: ok
+41	13	reached: rows: do update that changes a row
+28	9	reached: rows: do update that writes some of its rows
+1	-	reached: rows: do update whose row meets an earlier one
+18	6	reached: rows: do update with RETURNING that changes a row
+8	2	reached: rows: do update with RETURNING that writes some of its rows
+1	-	reached: rows: do update with RETURNING whose row meets an earlier one
+36	12	reached: rows: do update with RETURNING with parameters
+36	12	reached: rows: do update with RETURNING: ok
+88	29	reached: rows: do update with parameters
+4	1	reached: rows: do update: fails on a later row
+4	1	reached: rows: do update: fails on a later row: NOT NULL constraint failed
+2	-	reached: rows: do update: fails on the first row
+2	-	reached: rows: do update: fails on the first row: NOT NULL constraint failed
+88	29	reached: rows: do update: ok
+21	7	reached: rows: fails before its rows: 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+1	-	reached: rows: insert with RETURNING with parameters
+3	1	reached: rows: insert with RETURNING: fails on a later row
+4	1	reached: rows: insert with RETURNING: fails on the first row
+1	-	reached: rows: insert with RETURNING: ok
+10	3	reached: rows: insert with parameters
+7	2	reached: rows: insert: fails on a later row
+1	-	reached: rows: insert: fails on a later row: NOT NULL constraint failed
+9	3	reached: rows: insert: fails on a later row: UNIQUE constraint failed
+12	4	reached: rows: insert: fails on the first row
+1	-	reached: rows: insert: fails on the first row: NOT NULL constraint failed
+15	5	reached: rows: insert: fails on the first row: UNIQUE constraint failed
+10	3	reached: rows: insert: ok
+640	213	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+11845	3948	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+5193	1731	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
+8	2	reached: several statements: a text of 2 statements that ran to its end
+32	10	reached: several statements: a text of 3 statements that ran to its end
+53	17	reached: several statements: a text of 4 statements that ran to its end
+21	7	reached: several statements: a text of 5 statements that ran to its end
+51	17	reached: several statements: one commit of a text outside a transaction
+4	1	reached: update WHERE that reads a scan of every row ok, rows changed
+3	1	reached: update that changes every row of a table with rows
+9	3	reached: update that changes no row of a table with rows
+20	6	reached: update that changes some rows of a table
+1	-	reached: update with RETURNING * ok
+1	-	reached: update with RETURNING of a name twice ok
+6	2	reached: update with RETURNING of names ok
+7	2	reached: update with RETURNING read by the access that the model chooses
+3	1	reached: update with RETURNING that fails on a constraint where its WHERE finds two rows or more
+1	-	reached: update with RETURNING that gives NULL
+7	2	reached: update with RETURNING that gives a column of INT
+4	1	reached: update with RETURNING that gives a column of TEXT
+1	-	reached: update with RETURNING that gives no row
+1	-	reached: update with RETURNING that gives one row
+6	2	reached: update with RETURNING that gives several rows
+8	2	reached: update with RETURNING that sets a column of an index ok
+3	1	reached: update with RETURNING that sets the key UNIQUE constraint failed
+3	1	reached: update with RETURNING through Query UNIQUE constraint failed
+8	2	reached: update with RETURNING through Query ok
+18	6	reached: update with RETURNING whose rows came in the order of the key
+16	5	reached: update with RETURNING whose rows came in the reverse of the order of the key
+1	-	reached: update with WHERE NOT NULL constraint failed
+4	1	reached: update with WHERE UNIQUE constraint failed
+11	3	reached: update with WHERE ok, no row found
+21	7	reached: update with WHERE ok, rows changed
+8	2	reached: update without WHERE UNIQUE constraint failed
+2	-	reached: update without WHERE ok, rows changed
+11453	3817	reached: upsert do nothing on a conflict ok
+4655	1551	reached: upsert do nothing without a conflict ok
+11	3	reached: upsert do update on a conflict ok
+26	8	reached: upsert do update on a conflict whose WHERE is false
+35	11	reached: upsert do update with WHERE on a conflict ok
+18	6	reached: upsert do update with WHERE without a conflict ok
+16	5	reached: upsert do update without a conflict ok
+25	8	reached: upsert that SQLite does not prepare 1/1: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint
+10	3	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+17	5	reached: upsert with RETURNING on a conflict ok
+17	5	reached: upsert with RETURNING that gives a row
+11	3	reached: upsert with RETURNING that gives no row
+11	3	reached: upsert with RETURNING without a conflict ok
+7	2	reached: upsert with arithmetic in DO UPDATE ok
+41	13	reached: upsert with excluded.c in DO UPDATE ok

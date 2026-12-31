@@ -485,7 +485,7 @@ func TestEngine_compoundAccess(t *testing.T) {
 		{"should have the subqueries of every arm in the order of the text", "select k from t where a = (select max(t) from u where k = 1) union all select k from u where t in (select k from t) order by 1",
 			map[string]string{"statement.subqueries": "2", "statement.subqueries.access": "primary_key,full_scan", "statement.arms.rows": "2,2"}},
 		{"should have the subqueries of the bodies of an arm, the innermost first", "select k from (select k from t where k > (select min(k) from u) order by k limit 2) as x where exists (select * from u where k = 3) union all select 0 order by 1",
-			map[string]string{"statement.subqueries": "2", "statement.subqueries.access": "full_scan,primary_key"}},
+			map[string]string{"statement.subqueries": "2", "statement.subqueries.access": "primary_key,primary_key"}},
 		{"should have the bodies of the arms and the one that is the compound", "select max(k) from (select k from (select k, a from t) where a = 1 union all select n from (select count(*) as n from u))",
 			map[string]string{"statement.bodies": "merged,streamed,merged", "statement.arms": "2", "statement.arms.table": "t,u", "statement.arms.access": "index,full_scan", "statement.arms.rows": "2,1", "statement.rows": "1"}},
 		{"should have the table of the join of an arm", "select u.k from u join t on t.k = u.t union all select k from t where k = 1 order by 1",

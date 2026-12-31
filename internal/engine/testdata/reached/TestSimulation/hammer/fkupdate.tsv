@@ -83,7 +83,7 @@
 44	14	key updates: insert into a parent that changes rows
 8	2	key updates: insert into a parent that fails: UNIQUE constraint failed of the key
 60	20	key updates: left join
-10	3	key updates: left join in delivered order
+8	2	key updates: left join in delivered order
 23	7	key updates: left join of a table with itself
 10	3	key updates: left join that looks up by an index
 20	6	key updates: left join that looks up by every column of the key

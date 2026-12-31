@@ -314,7 +314,7 @@ func (d *DistinctModel) choose(forced *Access) error {
 		if forced != nil && forced.Full {
 			break
 		}
-		if t.op == stmt.OpIsNull && columns[t.position].PrimaryKey || t.op != stmt.OpIsNull && t.op != stmt.OpIsNotNull && t.op != stmt.OpIn && t.value == nil {
+		if neverTrue(columns, t) {
 			return nil
 		}
 	}
@@ -328,7 +328,7 @@ func (d *DistinctModel) choose(forced *Access) error {
 		d.access = Access{Get: true, Pins: get}
 		return nil
 	}
-	best := -1
+	var best *Access
 	names := []string{""}
 	for _, ix := range m.tables[0].Indexes {
 		names = append(names, ix.Name)
@@ -349,18 +349,15 @@ func (d *DistinctModel) choose(forced *Access) error {
 		if forced == nil || !forced.Full {
 			a = fitAccess(columns, terms, positions)
 			a.Index = index
-			a.Full = index == "" && a.Held() == 0 && a.Lower == nil && a.Upper == nil
+			a.Full = index == "" && a.Held() == 0 && a.Lower == nil && a.Upper == nil && a.Ranges == nil
+			a.Covering = index != "" && covers(columns, positions)
 		}
 		delivered, backward, turns := d.delivers(key, pinned)
-		score := a.held()
-		ranged := a.Lower != nil || a.Upper != nil
-		for i, holds := range map[bool][2]bool{true: {delivered, ranged}, false: {ranged, delivered}}[d.q.Limited()] {
-			if holds {
-				score += 2 - i
-			}
-		}
-		if score > best {
-			best, d.access, d.delivered, d.backward, d.turns = score, a, delivered, backward, turns
+		// How a delivers the groups is not in the access of the model.
+		ranked := a
+		ranked.Delivered = delivered
+		if best == nil || ranked.beats(*best, d.q.Limited()) {
+			best, d.access, d.delivered, d.backward, d.turns = &ranked, a, delivered, backward, turns
 		}
 		if index == "" && forced == nil && a.Points != nil && a.Held() == len(key) {
 			// The rows of a primary key, whatever the indexes.

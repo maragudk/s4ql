@@ -256,7 +256,8 @@ func TestJoinModel_Judge(t *testing.T) {
 	const left, inner = "select a.k, b.k from a left join b on b.g = a.g", "select a.k, b.k from a join b on b.g = a.g"
 	event := func(unmatched string) map[string]string {
 		kind := map[bool]string{true: "inner", false: "left"}[unmatched == ""]
-		return map[string]string{"statement.access": "full_scan", "statement.join.access": "index", "statement.join.index": "b_g", "statement.join.kind": kind, "statement.join.unmatched": unmatched}
+		return map[string]string{"statement.access": "full_scan", "statement.join.access": "index", "statement.join.index": "b_g", "statement.join.kind": kind, "statement.join.unmatched": unmatched,
+			"statement.reads": "a scan primary_key,b search b_g"}
 	}
 	rows := func(texts string) []string { return strings.Fields(texts) }
 	tests := []struct {

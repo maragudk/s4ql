@@ -230,7 +230,7 @@
 29	9	statements with RETURNING that gave rows in a transaction that was rolled back
 652	217	statements with RETURNING with SQLite's error
 1798	599	statements with a value on the left
-841	280	statements with a value on the left read by a key or an index
+843	281	statements with a value on the left read by a key or an index
 281	93	statements with a value on the left that found rows
 821	273	statements with a value on the left with SQLite's error
 778	259	statements with arithmetic

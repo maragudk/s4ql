@@ -5054,6 +5054,7 @@ func (r *run) listed(o *oracle, a *attempt, s stmt.Statement, readOnly bool) str
 
 func (r *run) listedInfo(o *oracle, a *attempt, s stmt.Statement, readOnly bool) (string, bool, bool, bool) {
 	r.t.Helper()
+	o.judged = a.src
 	args := oracleValues(a.args)
 	refusedOrFailed := a.answer.err == "not supported" || a.answer.err == evaluationError
 	if len(args) != s.Parameters() {
@@ -5245,7 +5246,7 @@ func (r *run) modelled(s stmt.Statement) bool {
 	case stmttest.JSON:
 		// The rules of the select list judge the others, and require an error where one is due.
 		return ok && (joins(s) || sel.Body != nil || sel.Distinct || hasWindow(s) || len(sel.GroupBy) > 0 || testsValue(s) || stmttest.FormOf(sel) != "")
-	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries, stmttest.ForeignKeys, stmttest.InLookups, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
+	case stmttest.Keys, stmttest.Unique, stmttest.CorrelatedSubqueries, stmttest.ForeignKeys, stmttest.InLookups, stmttest.Accesses, stmttest.Params, stmttest.AlterRename, stmttest.KeyUpdates:
 		return ok && (sel.HasTable() || sel.Body != nil)
 	case stmttest.CTE, stmttest.BodyAnswers:
 		return ok && (sel.Body != nil || joins(s))
@@ -5401,6 +5402,7 @@ func (r *run) forced(a *attempt) *stmttest.Access {
 // failed changes nothing in SQLite either. It gives what is wrong, or "".
 func (r *run) filterWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
 	r.t.Helper()
+	o.judged = src
 	prefix := r.modelNames(s).prefix
 	if r.q.Profile() == stmttest.InSubquery {
 		// Its statements have an OR too.
@@ -5527,6 +5529,7 @@ func (r *run) returnsMore(s stmt.Statement) bool {
 // failed changes nothing in SQLite either. It gives what is wrong, or "".
 func (r *run) returningWrite(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool, where string) string {
 	r.t.Helper()
+	o.judged = src
 	if !stmttest.HoldsReturning(s) && r.q.Profile() == stmttest.Params {
 		return r.filterWrite(o, a, s, src, args, readOnly, where)
 	}
@@ -5633,6 +5636,7 @@ func (r *run) stray(o *oracle, a *attempt, s stmt.Statement) bool {
 // of the log, which succeeded. It gives what is wrong, or "".
 func (r *run) strayed(o *oracle, a *attempt, s stmt.Statement, src string, args []any, readOnly bool) string {
 	r.t.Helper()
+	o.judged = src
 	if r.q.Profile() == stmttest.Nested {
 		return r.nested(o, a, s, src, args)
 	}
@@ -5731,7 +5735,7 @@ func (r *run) modelNames(s stmt.Statement) modelNames {
 		return modelNames{"join", "joins", "time: "}
 	case stmttest.Or, stmttest.Like:
 		return modelNames{"join", "joins", r.q.Profile().Name + ": "}
-	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.InLookups, stmttest.AlterRename, stmttest.KeyUpdates:
+	case stmttest.Keys, stmttest.Unique, stmttest.ForeignKeys, stmttest.InLookups, stmttest.Accesses, stmttest.AlterRename, stmttest.KeyUpdates:
 		switch {
 		case distincts(s):
 			return modelNames{"DISTINCT", "DISTINCTs", "distinct: "}
@@ -5818,6 +5822,7 @@ func (r *run) sums(o *oracle, a *attempt) (failure string, done bool) {
 // the model does not hold. It gives what is wrong, or "".
 func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	r.t.Helper()
+	o.judged = a.src
 	correlated, params := r.q.Profile() == stmttest.CorrelatedSubqueries, r.q.Profile() == stmttest.Params
 	if beyond := correlated && !holdsLateral(r.t, o, a.call, s); beyond || params || r.q.Profile() == stmttest.Time || r.q.Profile() == stmttest.JSON {
 		if params {
@@ -5870,6 +5875,11 @@ func (r *run) model(o *oracle, a *attempt, s *stmt.Select) string {
 	if r.q.Profile() == stmttest.InLookups && a.answer.err != "not supported" {
 		for _, kind := range stmttest.LookupKinds(s, oracleArgs(call.Args), event, a.answer.err != "") {
 			r.event("inlookup: " + kind)
+		}
+	}
+	if r.q.Profile() == stmttest.Accesses && a.answer.err != "not supported" {
+		for _, kind := range stmttest.AccessKinds(s, event, a.answer.err != "") {
+			r.event("access: " + kind)
 		}
 	}
 	judge, prefix := judgeJoin, r.modelNames(s).prefix
@@ -6913,11 +6923,11 @@ type simEnvironment struct {
 var simEnvironments = []simEnvironment{
 	{"default", *defaultWorkload, 100_000, []simCell{{stmttest.Mixed, 34}, {stmttest.Tables, 6}, {stmttest.Where, 6}, {stmttest.Changes, 8}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 6}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 6}, {stmttest.Subquery, 8},
-		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 90}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 60}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 70}, {stmttest.Crossed, 40}, {stmttest.UnionOrder, 40}, {stmttest.InsertOrder, 40}, {stmttest.LimitText, 40}, {stmttest.BodyChain, 40}, {stmttest.OrderedSums, 40}, {stmttest.RowOrder, 40}, {stmttest.Ordered, 40}}, 0.07},
+		{stmttest.Arithmetic, 8}, {stmttest.Several, 30}, {stmttest.TextFunctions, 8}, {stmttest.Upserts, 8}, {stmttest.SelectList, 10}, {stmttest.Computed, 8}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 40}, {stmttest.InSubquery, 40}, {stmttest.Keys, 40}, {stmttest.Windows, 40}, {stmttest.AddColumns, 40}, {stmttest.Unique, 90}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 40}, {stmttest.Schema, 40}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 40}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 40}, {stmttest.InLookups, 40}, {stmttest.Accesses, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 60}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 70}, {stmttest.Crossed, 40}, {stmttest.UnionOrder, 40}, {stmttest.InsertOrder, 40}, {stmttest.LimitText, 40}, {stmttest.BodyChain, 40}, {stmttest.OrderedSums, 40}, {stmttest.RowOrder, 40}, {stmttest.Ordered, 40}}, 0.07},
 	{"idle", idleWorkload, 200_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Changes, 8}, {stmttest.Indexes, 10}, {stmttest.Exists, 6}, {stmttest.Transactions, 12}}, 0.2},
 	{"hammer", *hammerWorkload, 300_000, []simCell{{stmttest.Mixed, 33}, {stmttest.Tables, 8}, {stmttest.Where, 10}, {stmttest.Changes, 6}, {stmttest.Indexes, 10},
 		{stmttest.Exists, 6}, {stmttest.Defaults, 6}, {stmttest.ValueFirst, 10}, {stmttest.Transactions, 6}, {stmttest.Arguments, 6}, {stmttest.Order, 6}, {stmttest.Returning, 16}, {stmttest.Subquery, 20},
-		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 60}, {stmttest.InSubquery, 40}, {stmttest.Keys, 100}, {stmttest.Windows, 90}, {stmttest.AddColumns, 90}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 50}, {stmttest.Schema, 65}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 70}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 70}, {stmttest.InLookups, 50}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 80}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}, {stmttest.LimitText, 90}}, 0.06},
+		{stmttest.Arithmetic, 12}, {stmttest.Several, 12}, {stmttest.TextFunctions, 12}, {stmttest.Upserts, 12}, {stmttest.SelectList, 30}, {stmttest.Computed, 12}, {stmttest.Aggregates, 100}, {stmttest.Joins, 40}, {stmttest.Distinct, 40}, {stmttest.Time, 20}, {stmttest.Inserts, 20}, {stmttest.Or, 40}, {stmttest.Joins3, 40}, {stmttest.Conditional, 30}, {stmttest.TextFns, 30}, {stmttest.CountDistinct, 40}, {stmttest.CTE, 40}, {stmttest.ReturningExprs, 40}, {stmttest.Like, 40}, {stmttest.ValuesExprs, 60}, {stmttest.InSubquery, 40}, {stmttest.Keys, 100}, {stmttest.Windows, 90}, {stmttest.AddColumns, 90}, {stmttest.Unique, 40}, {stmttest.Union, 40}, {stmttest.CorrelatedSubqueries, 40}, {stmttest.ForeignKeys, 50}, {stmttest.Schema, 65}, {stmttest.JSON, 40}, {stmttest.Nested, 40}, {stmttest.DropColumns, 70}, {stmttest.InsertErrors, 40}, {stmttest.Snapshots, 40}, {stmttest.UniqueOrder, 70}, {stmttest.InLookups, 50}, {stmttest.Accesses, 40}, {stmttest.Params, 20}, {stmttest.InsertSelect, 40}, {stmttest.AlterRename, 40}, {stmttest.KeyUpdates, 40}, {stmttest.Forward, 80}, {stmttest.BodyJoins, 40}, {stmttest.BodyAnswers, 40}, {stmttest.Crossed, 40}, {stmttest.Ordered, 40}, {stmttest.LimitText, 90}}, 0.06},
 	{"turns", *turnsWorkload, 400_000, []simCell{{stmttest.Computed, 20}, {stmttest.AddColumns, 20}, {stmttest.Schema, 20}}, 0.25},
 }
 
@@ -8417,7 +8427,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"countBeforeFilter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere",
 			`gives evaluation error ("s4ql: integer overflow in - (at offset N)"), and aggregate finalization requires 1/1: integer overflow`}},
 		// Leaving out the last row when at least one row matched.
-		{"countDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "and the rules ", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		{"countDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "and the rules ", "by the rules subquery ", "the engine computed no scalar subquery", `, and SQLite columns "`}},
 		// Yielding no row over an empty input. In one seed this gives
 		// a null scalar instead of dividing by a count of zero.
 		{"countNoEmptyRow", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules subquery ", "the engine computes null for subquery 1, and by the rules it fails, s4ql: division by zero in /"}},
@@ -8464,7 +8474,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// min(x)/max(x) keeping a winning value without copying it out of a reused row buffer.
 		{"aggNoCopyWinner", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "the engine computed no scalar subquery"}},
 		// Expressions over aggregate results computed from the first row's aggregate values.
-		{"aggExprFromFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "and the error is at no operator of the statement", "the engine computed no scalar subquery"}},
+		{"aggExprFromFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "and by the rules it fails", "and the error is at no operator of the statement", "the engine computed no scalar subquery", `, and SQLite columns "`}},
 		// Aggregate scalar subqueries in a write transaction reading committed state on a fresh reader.
 		{"aggSubqueryOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes ", "the engine computed no scalar subquery", "by the rules subquery ", ": gives ", ": succeeds, and SQLite gives", "and the rules, in their order", "and the error is at no operator of the statement", "changes ", "the storage core refused a call that the engine had checked"}},
 		// UPDATE or DELETE with an aggregate scalar subquery recomputing its subqueries after each changed row.
@@ -8720,7 +8730,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"nameOrderColumn", defaultWorkload, "default", stmttest.Aggregates, sortedOther},
 		{"nameValuePosition", defaultWorkload, "default", stmttest.Aggregates, sortedOther},
 		{"nameFromZero", defaultWorkload, "default", stmttest.Joins, reordered("left join in sorted order with another error: the engine gives")},
-		{"nameTableColumns", defaultWorkload, "default", stmttest.Joins, reordered("join in sorted order with its rows in another order: the engine gives")},
+		{"nameTableColumns", defaultWorkload, "default", stmttest.Joins, append(reordered("join in sorted order with its rows in another order: the engine gives"), ", which the scan did not ask for")},
 		{"nameStarOne", defaultWorkload, "default", stmttest.Joins, reordered("join in sorted order with another error: the engine gives")},
 		{"nameStarLast", defaultWorkload, "default", stmttest.Joins,
 			// ORDER BY h of "*, g as h" is then by the index of g.
@@ -8728,16 +8738,22 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"nameOneSpelling", defaultWorkload, "default", stmttest.Joins, []string{"s4ql: internal error: a result column outside the group", "s4ql: internal error: a column of type TYPE_UNSPECIFIED"}},
 		// The bugs of an OR, on the profile that has one in most statements.
 		// A bound of the first side can also turn the choice between two indexes.
-		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, "the write reads its rows by the access ", `the event of the join has statement.direction "`, `the event of the join has statement.order "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{unmatched, writeSucceeds})},
+		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.reads "`, "the write reads its rows by the access ", `the event of the join has statement.direction "`, `the event of the join has statement.order "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{unmatched, writeSucceeds})},
 		{"orFlat", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds, "the write reads its rows by the access none"})},
 		{"orBothSides", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails)},
 		{"orErrorLost", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, writeSucceeds)},
 		{"orNullEnds", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
 		{"orFalseEnds", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
 		{"orLastFilters", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{"the replay of the log holds", unmatched, writeFails, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
-		{"orOuterLoop", defaultWorkload, "default", stmttest.Or, append([]string{unmatched}, joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error")...)},
+		// A condition with a column of the inner table in its second side bounds the scan of the outer one. In seed 30232
+		// the event says so where every row is right.
+		{"orOuterLoop", defaultWorkload, "default", stmttest.Or, append([]string{unmatched, `the event of the join has statement.access "index", and the model "full_scan"`, `the event of the join has statement.access "primary_key", and the model "full_scan"`}, joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error")...)},
 		{"orOnWhere", defaultWorkload, "default", stmttest.Or, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched)},
-		{"orEager", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, `the event of the join has statement.access "none"`, `the event of the join has statement.access ""`)},
+		// An OR whose subqueries have a value before the scan opens gives ranges, as one of values does. In seed
+		// 7928 they win over the index that has the order.
+		{"orEager", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, `the event of the join has statement.access "none"`, `the event of the join has statement.access ""`,
+			`the event of the join has statement.access "index", and the model "full_scan"`, `the event of the join has statement.access "primary_key", and the model "full_scan"`, `, and the model by full_scan ""`,
+			`the event of the join has statement.index "`)},
 		// The bugs of a RETURNING that computes values, each found by [run.returningWrite]. A value over
 		// another row can also fail where SQLite's does not, or not fail where it does.
 		{"returningOld", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
@@ -8933,7 +8949,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"joinedLimitLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody, streamedBody}, "with rows too many", "without some rows", "with other rows", "with another error"), joinedOther, []string{heldRows})},
 		{"joinedUnmatchedLost", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "without some rows"), joinedOther)},
 		{"joinedUnmatchedTwice", defaultWorkload, "default", stmttest.BodyJoins, joinedOther},
-		{"joinedAcross", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{mergedBodies, streamedBody}, "without some rows", "with other rows"), joinedOther, []string{`the engine refuses the join of a body with "left join without a lookup on `, `the event of the join has statement.join.index "`, `the event of the join has statement.join.access "`})},
+		{"joinedAcross", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{mergedBodies, streamedBody}, "without some rows", "with other rows"), joinedOther, []string{`the engine refuses the join of a body with "left join without a lookup on `, `the event of the join has statement.join.index "`, `the event of the join has statement.join.access "`, `the event of the join has statement.reads "`})},
 		{"joinedWindowLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "with other rows"), joinedOther)},
 		{"joinedGroupsSplit", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody, streamedBody}, "with other rows", "with rows too many", "without some rows"), joinedOther, []string{heldRows})},
 		{"joinedNullsMatch", defaultWorkload, "default", stmttest.BodyJoins, joinedOther},
@@ -8962,7 +8978,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"valuesRecomputed", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{"the replay of the log holds", "the log is broken: it deletes a row", "the log is broken: it changes some columns of a row"}, stored...)},
 		// The bugs of a primary key of several columns. A value of one column of the key that pins another is
 		// often of the wrong type for it.
-		{"keyTableOrder", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the DISTINCT has statement.access "`, `the event of the count(distinct x) has statement.access "`, `the event of the join has statement.in.lookups "`,
+		{"keyTableOrder", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.reads "`, `the event of the DISTINCT has statement.access "`, `the event of the count(distinct x) has statement.access "`, `the event of the join has statement.in.lookups "`,
 			"the storage core refused a call that the engine had checked: invalid: a value of kind ", exists}, misread, miswritten)},
 		{"keyFirstFinds", defaultWorkload, "default", stmttest.Keys, append(append([]string{"inner join in delivered order without some rows: the engine gives"}, keyReads("without some rows", "with other rows", "with other rows before its error", "with another error", "with a lower count")...), append(unmatchedToo, compared, lookups, unmatched)...)},
 		{"keyRangePast", defaultWorkload, "default", stmttest.Keys, append(append([]string{"select of one table in delivered order with rows too many: the engine gives"}, keyReads("with rows too many", "with other rows", "with other rows before its error", "with another error", "with a higher count")...), compared)},
@@ -8988,6 +9004,16 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"pointsWrongColumn", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" without some rows: the engine gives", `gives columns "", rows [], and in SQLite 19/1299: NOT NULL constraint failed: `}, touched)},
 		{"pointsOneRow", defaultWorkload, "default", stmttest.InLookups, append([]string{" with its rows in another order: the engine gives", compared}, append(placedOther, otherOrder...)...)},
 		{"pointsTrusted", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" with rows too many: the engine gives"}, touched)},
+		// The bugs of the rules of access, and of the ends, the ranges, and the columns that an access reads of a key.
+		{"endOther", defaultWorkload, "default", stmttest.Accesses, append([]string{"select of one table with aggregates with other rows: the engine gives"}, touched...)},
+		{"endNull", defaultWorkload, "default", stmttest.Accesses, append([]string{"select of one table with aggregates with other rows: the engine gives"}, touched...)},
+		{"rangesTwice", defaultWorkload, "default", stmttest.Accesses, append([]string{" with rows too many: the engine gives"}, touched...)},
+		{"rangesLast", defaultWorkload, "default", stmttest.Accesses, append([]string{" without some rows: the engine gives"}, touched...)},
+		// A row has no value in a column that the scan did not ask for, so the statement fails, and gives no wrong value.
+		// One that only sorts by the column gives the right rows, since the storage sorts, and its event the wrong read.
+		{"columnsLacking", defaultWorkload, "default", stmttest.Accesses, []string{"which the scan did not ask for", "kind not set", `has statement.reads "`, `has statement.index "`}},
+		// Another access can fail at another row.
+		{"ruleMisplaced", defaultWorkload, "default", stmttest.Accesses, append([]string{`has statement.index "`, `has statement.access "`, `has statement.reads "`, " with another error: the engine gives"}, placedOther...)},
 		// The bugs of LIKE, on the profile that has one in most statements.
 		{"likeCase", defaultWorkload, "default", stmttest.Like, likeFinds},
 		// This one, likeByte, and likeNullFalse run in the hammer environment, as turnMixed does. In the
@@ -9414,11 +9440,16 @@ func simulationBugs(t *testing.T) []simulationBug {
 	ofBoth := map[string]*regexp.Regexp{overflowsAlone: bothKinds, overflowsBeside: bothKinds}
 	// laterLong is of a statement that makes a text after an AND of its WHERE.
 	laterLong := regexp.MustCompile(` where [^"]* and [^"]*\|\|`)
+	// drawnByCount is of a statement with a call of randomblob whose argument has a count.
+	drawnByCount := regexp.MustCompile(`(?is)\brandomblob\b.*\bcount\b`)
 	// causes are the violations of a bug that others give too, by the text that is among its finds, with what the statement
 	// must hold for the bug to cause it.
 	causes := map[string]map[string]*regexp.Regexp{
 		"cursorErrorEarly": {" with another error: ": regexp.MustCompile(`(?s)(?i: limit ).* with another error: the engine gives the error "s4ql: .*, and SQLite the error "" and the rows `)},
 		"sumEmptyZero":     {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
+		// The bytes that a call of randomblob gives depend on their number, which is a count here. Seed 19187 of the hammer
+		// has no other violation of either.
+		"countDropLast": {`, and SQLite columns "`: drawnByCount}, "aggExprFromFirst": {`, and SQLite columns "`: drawnByCount},
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},
 		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder,
 		"maxDropLast": {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)}, "maxLastReal": {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
@@ -9662,6 +9693,10 @@ func simulationBugs(t *testing.T) []simulationBug {
 		if b.profile == stmttest.InLookups {
 			// The tables of the profile, and for a bug of the order alone the IN itself.
 			form = regexp.MustCompile(map[bool]string{true: `\b(lines|links|owners)\b`, false: ` in \(`}[bug == "pointsNull" || bug == "pointsLast" || bug == "pointsWrongColumn" || bug == "pointsTrusted"])
+		}
+		if b.profile == stmttest.Accesses {
+			// The tables of the profile.
+			form = regexp.MustCompile(`\b(lines|links|owners)\b`)
 		}
 		if b.profile == stmttest.AddColumns && bug != "staleSwap" {
 			// A column that the profile adds, in a statement or in the columns of an answer, or a log that is wrong.

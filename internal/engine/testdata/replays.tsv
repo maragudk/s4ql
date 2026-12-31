@@ -526,3 +526,48 @@
 2026-12-29	458	52579988261	TestSimulation_plantedBugs	crossed	4611686018427405874	default	conditionsTurned	once	4cca8c1a590300635cb630c6	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	diary	TestDifferential	arguments	10377	-	-	-	-	active	The check disagreed after SELECT began requiring a total order.
 2026-12-29	458	diary	TestSimulation_plantedBugs	alterrename	4611686018427388344	default	renamedUniqueLost	once	-	miss	The new row order exposed an unlisted symptom.
+2026-12-30	465	52817879206	TestDifferential	crossed	4611686018427414770	-	-	-	66081cd17287f5a81de28e71	active	The judge of errors knew no ranges of an OR around a merged body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5596	default	-	both	58a4c54ffb982592533e56b7	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5980	default	-	both	5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	27772	default	-	both	5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5596	default	-	once	58a4c54ffb982592533e56b7	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5980	default	-	once	5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	27772	default	-	once	5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427389290	default	joinedAcross	once	ce7b4c7e577b179b8b10d235	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427389482	default	joinedAcross	once	f3b4c71d95a6c66f01ac9dbf	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427393930	default	joinedAcross	once	8d34912fbf7e28c3a2b0a186	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427399338	default	joinedAcross	once	48f0067044d7f679f173061f	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427401610	default	joinedAcross	once	2a02e187b5c2125bd37eb9a7	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427402922	default	joinedAcross	once	f7f1c83a8f4d1add271423b2	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427404458	default	joinedAcross	once	86708f7a28e7e8f7e460cf57	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427406602	default	joinedAcross	once	8c32714ddedee927934526c4	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427407114	default	joinedAcross	once	f53c0247972ed813d334638b	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427407882	default	joinedAcross	once	0c6bd19df740944ab9a4adf6	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427415626	default	joinedAcross	once	9922b2c3be5ac5139258d16f	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427416362	default	joinedAcross	once	f944ee9366e5a64de60c1738	active	Unlisted symptom of joinedAcross in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427389793	default	keyTableOrder	once	a7aa51535618c600f35b1a60	active	Unlisted symptom of keyTableOrder in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427407649	default	keyTableOrder	once	e6d3f96be8f48f5496e888ff	active	Unlisted symptom of keyTableOrder in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427409601	default	keyTableOrder	once	bb653c9511506695e0fa73b1	active	Unlisted symptom of keyTableOrder in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427411905	default	keyTableOrder	once	1a82fd7b9075e486b69595da	active	Unlisted symptom of keyTableOrder in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427412577	default	keyTableOrder	once	3a0b6c7553db6a96040c7ca6	active	Unlisted symptom of keyTableOrder in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427416609	default	keyTableOrder	once	b261eb20ed53a8354417623f	active	Unlisted symptom of keyTableOrder in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427418881	default	keyTableOrder	once	8ec9077847e6fa103d8dd9ab	active	Unlisted symptom of keyTableOrder in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	9016	default	orServes	once	959f95bf9968d231ea0bcaa4	active	Unlisted symptom of orServes in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	28600	default	orServes	once	5f229136a9e953b623684c77	active	Unlisted symptom of orServes in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	29880	default	orServes	once	18a4f28413ed92b940293455	active	Unlisted symptom of orServes in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	600	default	orEager	once	1c11cc2b9d9b1844e2749ef8	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	728	default	orEager	once	e851a7b1d843190b982c515c	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	2168	default	orEager	once	6c935c67d15192792c0e4df7	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	4856	default	orEager	once	6346206af0ac8b8a1633af37	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	5368	default	orEager	once	faa2097b774df273973ee60b	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	5528	default	orEager	once	dbc46bd14ac7b7695ce920fb	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	7928	default	orEager	once	3635c54756247705d62cde21	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	10040	default	orEager	once	14c8cb74d7c5d1099116a5b9	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	10264	default	orEager	once	42e0355ad9405128bf9752e5	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	12984	default	orEager	once	02cb55b7d463121c8f46b26f	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	25144	default	orEager	once	ddc6bf02cbca5848bee10c26	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	29368	default	orEager	once	e65aba67efef37f4208f2baa	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	30232	default	orOuterLoop	once	6acb22dcec32df8e9cf8da18	active	Unlisted access of orOuterLoop, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	joins	8852	default	nameTableColumns	once	-	miss	A sort key that a covering scan left out stopped the instance. The caller now drops the error after one row.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	aggregates	19187	hammer	countDropLast	once	908dd31c2b2fe082c3752bf6	active	Unlisted symptom of countDropLast in the length of a randomblob.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	aggregates	19187	hammer	aggExprFromFirst	once	908dd31c2b2fe082c3752bf6	active	Unlisted symptom of aggExprFromFirst in the length of a randomblob.

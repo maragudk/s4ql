@@ -1,0 +1,157 @@
+# What the profile access must reach: see stmttest.Reached.
+
+# The access of a statement by the fixed rules, of the profile access: a third of what it reaches.
+4	reached: access: delete by range of an index that covers
+2	reached: access: delete by range of the primary key
+5	reached: access: delete by search of an index that covers
+1	reached: access: delete that fails by range of an index that covers
+1	reached: access: delete that fails by range of the primary key
+1	reached: access: delete that fails by search of an index that covers
+18	reached: access: groups that a key gives
+6	reached: access: groups that are sorted
+1	reached: access: inner join in sorted order
+2	reached: access: inner join that looks up by 1 of 2 columns of the key
+1	reached: access: inner join that looks up by 1 of 2 columns of the key and a range
+1	reached: access: inner join that looks up by 1 of 3 columns of the key and a range
+2	reached: access: inner join that looks up by every column of the key
+1	reached: access: inner join with rows
+3	reached: access: inner join without a row
+1	reached: access: join by range of an index that covers
+3	reached: access: join by range of an index that covers, sorted
+1	reached: access: join by range of an index, sorted
+9	reached: access: join by range of the primary key
+4	reached: access: join by range of the primary key, delivered
+26	reached: access: join by range of the primary key, sorted
+1	reached: access: join by ranges of an index
+12	reached: access: join by ranges of an index that covers
+26	reached: access: join by ranges of an index that covers, sorted
+10	reached: access: join by ranges of an index, sorted
+5	reached: access: join by ranges of the primary key
+5	reached: access: join by ranges of the primary key, delivered
+6	reached: access: join by ranges of the primary key, sorted
+17	reached: access: join by row
+6	reached: access: join by row, delivered
+35	reached: access: join by row, sorted
+3	reached: access: join by scan of the primary key
+2	reached: access: join by scan of the primary key, delivered
+2	reached: access: join by scan of the primary key, sorted
+1	reached: access: join by search of an index that covers
+7	reached: access: join by search of an index that covers, sorted
+9	reached: access: join by search of the primary key
+2	reached: access: join by search of the primary key, delivered
+22	reached: access: join by search of the primary key, sorted
+1	reached: access: join of 3 tables in sorted order
+2	reached: access: join of 3 tables that looks up by 1 of 2 columns of the key
+3	reached: access: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+1	reached: access: join of 3 tables that looks up by a key of one column
+5	reached: access: join of 3 tables that looks up by every column of the key
+3	reached: access: join of 3 tables without a row
+1	reached: access: join of 3 tables: earlier rows without a match
+1	reached: access: left join that looks up by a key of one column
+1	reached: access: left join that looks up by every column of the key
+1	reached: access: left join without a row
+17	reached: access: select by 1 of 2 columns of the key
+5	reached: access: select by 1 of 2 columns of the key and a range
+14	reached: access: select by 1 of 3 columns of the key
+3	reached: access: select by 1 of 3 columns of the key and a range
+14	reached: access: select by 2 of 3 columns of the key
+1	reached: access: select by 2 of 3 columns of the key and a range
+83	reached: access: select by a key of one column
+9	reached: access: select by a range of the first column of the key
+485	reached: access: select by an index
+165	reached: access: select by an index and a range
+4	reached: access: select by end of an index
+271	reached: access: select by end of an index that covers
+20	reached: access: select by end of an index that covers, delivered
+13	reached: access: select by end of an index that covers, sorted
+1	reached: access: select by end of an index, delivered
+92	reached: access: select by end of the primary key
+15	reached: access: select by end of the primary key, delivered
+1	reached: access: select by every column of the key
+90	reached: access: select by every row
+13	reached: access: select by no row
+14	reached: access: select by none, delivered
+3	reached: access: select by range of an index
+18	reached: access: select by range of an index that covers
+47	reached: access: select by range of an index that covers, delivered
+47	reached: access: select by range of an index that covers, sorted
+1	reached: access: select by range of an index, delivered
+7	reached: access: select by range of an index, sorted
+5	reached: access: select by range of the primary key
+4	reached: access: select by range of the primary key, delivered
+6	reached: access: select by range of the primary key, sorted
+27	reached: access: select by ranges of an index that covers
+57	reached: access: select by ranges of an index that covers, delivered
+76	reached: access: select by ranges of an index that covers, sorted
+6	reached: access: select by ranges of an index, delivered
+17	reached: access: select by ranges of an index, sorted
+11	reached: access: select by ranges of the primary key
+18	reached: access: select by ranges of the primary key, delivered
+39	reached: access: select by ranges of the primary key, sorted
+7	reached: access: select by row, delivered
+44	reached: access: select by scan of an index that covers, delivered
+7	reached: access: select by scan of an index, delivered
+49	reached: access: select by scan of the primary key
+48	reached: access: select by scan of the primary key, delivered
+26	reached: access: select by scan of the primary key, sorted
+3	reached: access: select by search of an index
+30	reached: access: select by search of an index that covers
+106	reached: access: select by search of an index that covers, delivered
+64	reached: access: select by search of an index that covers, sorted
+11	reached: access: select by search of an index, delivered
+8	reached: access: select by search of an index, sorted
+5	reached: access: select by search of the primary key
+6	reached: access: select by search of the primary key, delivered
+6	reached: access: select by search of the primary key, sorted
+230	reached: access: select in a read-only transaction
+233	reached: access: select in a write transaction
+166	reached: access: select in a write transaction after a change of rows
+38	reached: access: select in delivered order
+45	reached: access: select in delivered order backward
+21	reached: access: select in delivered order backward with LIMIT
+15	reached: access: select in delivered order with LIMIT
+53	reached: access: select in sorted order
+11	reached: access: select in sorted order with LIMIT
+6	reached: access: select that fails by end of an index that covers
+1	reached: access: select that fails by end of the primary key
+2	reached: access: select that fails by scan of the primary key
+2	reached: access: select that fails by scan of the primary key, delivered
+15	reached: access: select that fails: s4ql: division by zero
+100	reached: access: select with GROUP BY
+8	reached: access: select with LIMIT by range of an index that covers, delivered
+1	reached: access: select with LIMIT by range of an index that covers, sorted
+1	reached: access: select with LIMIT by range of an index, delivered
+1	reached: access: select with LIMIT by range of the primary key, delivered
+18	reached: access: select with LIMIT by ranges of an index that covers, delivered
+15	reached: access: select with LIMIT by ranges of an index that covers, sorted
+3	reached: access: select with LIMIT by ranges of an index, delivered
+2	reached: access: select with LIMIT by ranges of an index, sorted
+5	reached: access: select with LIMIT by ranges of the primary key, delivered
+5	reached: access: select with LIMIT by ranges of the primary key, sorted
+1	reached: access: select with LIMIT by row, delivered
+19	reached: access: select with LIMIT by scan of an index that covers, delivered
+6	reached: access: select with LIMIT by scan of an index, delivered
+26	reached: access: select with LIMIT by scan of the primary key, delivered
+6	reached: access: select with LIMIT by scan of the primary key, sorted
+24	reached: access: select with LIMIT by search of an index that covers, delivered
+14	reached: access: select with LIMIT by search of an index that covers, sorted
+2	reached: access: select with LIMIT by search of an index, delivered
+5	reached: access: select with LIMIT by search of an index, sorted
+1	reached: access: select with LIMIT by search of the primary key, sorted
+442	reached: access: select with an aggregate
+61	reached: access: select with rows
+1	reached: access: select with rows before its error
+92	reached: access: select without a row
+2	reached: access: update by range of an index that covers
+1	reached: access: update by range of the primary key
+1	reached: access: update by row
+11	reached: access: update by scan of the primary key
+7	reached: access: update by search of an index
+17	reached: access: update by search of an index that covers
+23	reached: access: update by search of the primary key
+1	reached: access: update that fails by range of an index that covers
+1	reached: access: update that fails by range of the primary key
+10	reached: access: update that fails by scan of the primary key
+3	reached: access: update that fails by search of an index
+9	reached: access: update that fails by search of an index that covers
+20	reached: access: update that fails by search of the primary key

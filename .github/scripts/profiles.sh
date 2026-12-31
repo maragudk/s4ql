@@ -187,6 +187,7 @@ owners() {
 	aggregates.go | groups.go | spool.go) echo Aggregates ;;
 	arithmetic.go) echo Arithmetic ;;
 	bodyjoinmodel.go) echo BodyJoins ;;
+	accesses.go) echo Accesses ;;
 	bodymodel.go) echo CTE BodyAnswers ;;
 	chains.go) echo Joins3 ;;
 	choices.go) echo Conditional ;;
@@ -204,10 +205,10 @@ owners() {
 	insubquerymodel.go) echo InSubquery ;;
 	joinmodel.go | joins.go) echo Joins Joins3 ;;
 	jsonrule.go) echo JSON ;;
-	keys.go) echo Keys InLookups ;;
+	keys.go) echo Keys InLookups Accesses ;;
 	likemodel.go) echo Like ;;
 	limitmodel.go) echo LimitText UniqueOrder ;;
-	lookups.go) echo InLookups ;;
+	lookups.go) echo InLookups Accesses ;;
 	ormodel.go) echo Or ;;
 	renamemodel.go) echo AlterRename ;;
 	returningmodel.go) echo ReturningExprs ;;

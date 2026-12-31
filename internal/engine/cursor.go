@@ -246,8 +246,10 @@ type scanCursor struct {
 	// n is the number of the lookups of the access that are left, which lookup gives by their place at.
 	lookup func(i int) core.IndexScan
 	at, n  int
-	// rows of the lookup that is read, or nil between two.
-	rows cursor
+	// rows of the lookup that is read, or nil between two, and between is whether they can be in no range of the
+	// access, as [access.between] says.
+	rows    cursor
+	between bool
 }
 
 func (c *scanCursor) next() ([]*s4qlpb.Value, error) {
@@ -274,7 +276,9 @@ func (c *scanCursor) next() ([]*s4qlpb.Value, error) {
 			if err := c.ctx.Err(); err != nil {
 				return nil, err
 			}
-			c.rows = c.s.r.scan(c.ctx, name, c.lookup(c.at))
+			lookup := c.lookup(c.at)
+			c.between = c.s.access.between(lookup)
+			c.rows = c.s.r.scan(c.ctx, name, lookup)
 			c.at++
 		}
 		row, err := c.rows.next()
@@ -283,6 +287,15 @@ func (c *scanCursor) next() ([]*s4qlpb.Value, error) {
 		}
 		if err != nil {
 			return nil, err
+		}
+		if row != nil && c.between {
+			in, err := c.s.access.inRanges(row)
+			if err != nil {
+				return nil, err
+			}
+			if !in {
+				continue
+			}
 		}
 		if row != nil {
 			return row, nil

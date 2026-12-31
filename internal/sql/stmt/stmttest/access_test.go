@@ -1,6 +1,7 @@
 package stmttest_test
 
 import (
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -181,5 +182,33 @@ func TestFlatten(t *testing.T) {
 		is.Equal(t, "e", f.Results[1].Alias.Value)
 		is.Equal(t, stmt.ExprExists, s.Results[1].Value.Expression.Kind)
 		is.Equal(t, 1, len(s.Subqueries))
+	})
+}
+
+func TestUnnamed(t *testing.T) {
+	t.Run("should mark the columns that the text does not name, which a number, a parameter, a blob, or a comment does not", func(t *testing.T) {
+		for src, want := range map[string]string{
+			"select 1, \"b c\" from t":                         "1 x n g",
+			"select \"1\", [b c] from t -- x":                  "x n g",
+			"select N from t where x = :g /* 1 */":             "1 b c g",
+			"select x'aa' from t where g = 1.5":                "1 b c x n",
+			"select t.* from t":                                "",
+			"select count(*) from t where g * 2 > 1":           "1 b c x n",
+			"select \ufeffx, 1 as `n` from t":                  "1 b c g",
+			"update t set x = 1":                               "",
+			"insert into u select g from t order by n limit 1": "1 b c x",
+		} {
+			var columns []stmttest.TableColumn
+			for _, name := range []string{"1", "b c", "x", "n", "g"} {
+				columns = append(columns, stmttest.TableColumn{Name: name})
+			}
+			var unnamed []string
+			for _, c := range stmttest.Unnamed("t", columns, src) {
+				if c.Unnamed {
+					unnamed = append(unnamed, c.Name)
+				}
+			}
+			is.Equal(t, want, strings.Join(unnamed, " "), src)
+		}
 	})
 }

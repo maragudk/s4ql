@@ -80,7 +80,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	reads := how
 	if how.e != nil && !lookups {
 		reads = how.e.reading()
-		reads.usage, reads.sets, reads.ordered = how.usage, how.sets, how.ordered
+		reads.usage, reads.sets, reads.ordered, reads.names = how.usage, how.sets, how.ordered, how.names
 		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}
 	from := build{r: r, args: args, limit: limit, env: env, how: reads, merged: p.Conflict != nil && !how.bugs.mergedDrawn}

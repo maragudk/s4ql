@@ -1,0 +1,150 @@
+# What the profile access must reach: see stmttest.Reached.
+
+# The access of a statement by the fixed rules, of the profile access: a third of what it reaches.
+345	access: and in an or
+17	access: groups that a key gives
+13	access: groups that are sorted
+1	access: inner join that looks up by 1 of 2 columns of the key
+4	access: inner join that looks up by every column of the key
+2	access: inner join with GROUP BY
+4	access: inner join without a row
+1	access: join by range of an index that covers
+1	access: join by range of an index that covers, sorted
+1	access: join by range of an index, sorted
+9	access: join by range of the primary key
+7	access: join by range of the primary key, delivered
+10	access: join by range of the primary key, sorted
+2	access: join by ranges of an index that covers
+7	access: join by ranges of an index that covers, sorted
+1	access: join by ranges of an index, sorted
+4	access: join by ranges of the primary key
+4	access: join by ranges of the primary key, delivered
+4	access: join by ranges of the primary key, sorted
+14	access: join by row
+10	access: join by row, delivered
+24	access: join by row, sorted
+12	access: join by scan of the primary key
+12	access: join by scan of the primary key, delivered
+15	access: join by scan of the primary key, sorted
+5	access: join by search of the primary key
+7	access: join by search of the primary key, delivered
+15	access: join by search of the primary key, sorted
+2	access: join of 3 tables that looks up by 1 of 2 columns of the key
+2	access: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+1	access: join of 3 tables that looks up by 1 of 3 columns of the key
+2	access: join of 3 tables that looks up by a key of one column
+6	access: join of 3 tables that looks up by every column of the key
+1	access: join of 3 tables with GROUP BY
+5	access: join of 3 tables without a row
+1	access: join of 3 tables: earlier rows without a match
+1	access: left join with an aggregate
+131	access: or below an aggregate or GROUP BY
+5	access: or beside an error: s4ql: division by zero
+200	access: or beside the access full_scan
+84	access: or beside the access index
+80	access: or beside the access primary_key
+370	access: or in WHERE
+17	access: or in a select of a left join
+38	access: or in a select of an inner join
+320	access: or in a select of one table
+4	access: or in a subquery
+39	access: or in delivered order
+59	access: or in sorted order
+28	access: or with a LIMIT that ends it
+113	access: row that a later side alone lets through
+14	access: row that a later side lets through beside a NULL of the first
+77	access: row that no side lets through, in WHERE
+113	access: row that the first side lets through
+1	access: rows before the error of a select with or
+13	access: select by 1 of 2 columns of the key
+5	access: select by 1 of 2 columns of the key and a range
+10	access: select by 1 of 3 columns of the key
+3	access: select by 1 of 3 columns of the key and a range
+9	access: select by 2 of 3 columns of the key
+1	access: select by 2 of 3 columns of the key and a range
+158	access: select by a key of one column
+9	access: select by a range of the first column of the key
+142	access: select by an index
+43	access: select by an index and a range
+3	access: select by end of an index
+79	access: select by end of an index that covers
+4	access: select by end of an index that covers, delivered
+4	access: select by end of an index that covers, sorted
+1	access: select by end of an index, delivered
+76	access: select by end of the primary key
+10	access: select by end of the primary key, delivered
+1	access: select by end of the primary key, sorted
+3	access: select by every column of the key
+351	access: select by every row
+18	access: select by no row
+20	access: select by none, delivered
+5	access: select by range of an index that covers
+10	access: select by range of an index that covers, delivered
+8	access: select by range of an index that covers, sorted
+1	access: select by range of an index, delivered
+3	access: select by range of an index, sorted
+3	access: select by range of the primary key
+6	access: select by range of the primary key, delivered
+6	access: select by range of the primary key, sorted
+1	access: select by ranges of an index
+9	access: select by ranges of an index that covers
+16	access: select by ranges of an index that covers, delivered
+22	access: select by ranges of an index that covers, sorted
+2	access: select by ranges of an index, delivered
+6	access: select by ranges of an index, sorted
+9	access: select by ranges of the primary key
+17	access: select by ranges of the primary key, delivered
+28	access: select by ranges of the primary key, sorted
+1	access: select by row
+5	access: select by row, delivered
+9	access: select by scan of an index that covers, delivered
+3	access: select by scan of an index, delivered
+247	access: select by scan of the primary key
+162	access: select by scan of the primary key, delivered
+201	access: select by scan of the primary key, sorted
+1	access: select by search of an index
+9	access: select by search of an index that covers
+27	access: select by search of an index that covers, delivered
+20	access: select by search of an index that covers, sorted
+3	access: select by search of an index, delivered
+6	access: select by search of an index, sorted
+4	access: select by search of the primary key
+8	access: select by search of the primary key, delivered
+4	access: select by search of the primary key, sorted
+26	access: select in delivered order
+19	access: select in delivered order backward
+7	access: select in delivered order backward with LIMIT
+5	access: select in delivered order with LIMIT
+43	access: select in sorted order
+9	access: select in sorted order with LIMIT
+1	access: select that fails by end of an index that covers
+4	access: select that fails by scan of the primary key
+2	access: select that fails by scan of the primary key, delivered
+2	access: select that fails by scan of the primary key, sorted
+10	access: select that fails: s4ql: division by zero
+85	access: select with GROUP BY
+2	access: select with LIMIT by range of an index that covers, delivered
+1	access: select with LIMIT by range of an index that covers, sorted
+1	access: select with LIMIT by range of the primary key, sorted
+4	access: select with LIMIT by ranges of an index that covers, delivered
+5	access: select with LIMIT by ranges of an index that covers, sorted
+1	access: select with LIMIT by ranges of an index, delivered
+4	access: select with LIMIT by ranges of the primary key, delivered
+7	access: select with LIMIT by ranges of the primary key, sorted
+2	access: select with LIMIT by row, delivered
+6	access: select with LIMIT by scan of an index that covers, delivered
+1	access: select with LIMIT by scan of an index, delivered
+37	access: select with LIMIT by scan of the primary key, delivered
+50	access: select with LIMIT by scan of the primary key, sorted
+6	access: select with LIMIT by search of an index that covers, delivered
+3	access: select with LIMIT by search of an index that covers, sorted
+2	access: select with LIMIT by search of an index, delivered
+1	access: select with LIMIT by search of an index, sorted
+1	access: select with LIMIT by search of the primary key, sorted
+383	access: select with an aggregate
+45	access: select with rows
+1	access: select with rows before its error
+113	access: select without a row
+92	access: side with IN
+66	access: side with IS NOT NULL
+39	access: side with IS NULL

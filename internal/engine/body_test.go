@@ -538,7 +538,7 @@ func TestEngine_bodyAccess(t *testing.T) {
 		{"should not take the condition around a streamed join of three tables into it", "select v from (select t.k, v.b as v from t join u on u.t = t.k left join t as v on v.k = u.k order by t.k, u.k, v.k limit 9) as x where k = 2 order by 1",
 			map[string]string{"statement.bodies": "streamed", "statement.access": "full_scan", "statement.join.table_lookups": "4,2", "statement.bodies.rows": "2", "statement.rows": "0"}},
 		{"should count the subqueries of every body", "select k from (select k from t where k > (select min(k) from u) order by k limit 2) as x where exists (select * from u where k = 3) order by 1",
-			map[string]string{"statement.subqueries": "2", "statement.subqueries.found": "2", "statement.subqueries.access": "full_scan,primary_key"}},
+			map[string]string{"statement.subqueries": "2", "statement.subqueries.found": "2", "statement.subqueries.access": "primary_key,primary_key"}},
 		{"should have no access over a body without FROM", "select * from (select 1 as a) as x",
 			map[string]string{"statement.bodies": "streamed", "statement.table": "", "statement.access": "", "statement.rows_read": "", "statement.bodies.rows": "1", "statement.rows": "1"}},
 		{"should have nothing of bodies without one", "select k from t order by k",

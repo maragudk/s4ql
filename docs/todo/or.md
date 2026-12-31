@@ -12,6 +12,8 @@ On 2026-12-22, from the research:
 
 - **An `or` is a filter.** The conditions that `and` joins at the top choose the access as before. Nothing inside an `or` serves an access or the lookup of a join, so no rule about the order of rows changes.
 - **No union of index reads.** A statement whose only conditions stand in an `or` reads the whole table.
+
+  Since 2026-12-30 an `or` whose every side bounds the same column of one key does serve the access: see [access.md](access.md#one-list-of-rules-and-three-new-ones-built-2026-12-30). The first two points hold for every other `or`, and for joins.
 - **`not` stays refused.** Every form has a rewrite, and under `not` a condition would have to tell false from NULL, which it need not do today.
 
 ## Step 1
@@ -55,6 +57,6 @@ A division by zero, an integer overflow, and a subquery of two rows are errors o
 
 ## Next and open
 
-- **Open.** A union of index reads, one for each side, as for `a = 1 or b = 2` with an index on each column. It needs a rule for the order of the rows and for a row that two sides find, and most published bugs of `or` in other engines are in that merge. The research has a form that keeps today's rules. `statement.ors` with `statement.access` at `full_scan` shows who needs it.
+- **Open.** A union of reads of several indexes, one for each side, as for `a = 1 or b = 2` with an index on each column. It needs a rule for the order of the rows and for a row that two sides find, and most published bugs of `or` in other engines are in that merge. The research has a form that keeps today's rules. `statement.ors` with `statement.access` at `full_scan` shows who needs it.
 - **Open.** The optional filter, `(? is null or name = ?)`, runs, and reads the table by the other conditions or whole, also with an index on `name`. The engine chooses the access after it knows the arguments, so it could drop a side that is false before the rows and look `name` up. It must not drop a side because a later one is true, since the error of the earlier side would vanish.
-- **Open.** The next page, `views < ? or (views = ? and id > ?)` with `order by views desc, id limit 20`, reads its index from the start. The caller can give the access a bound with the same rows: `views <= ? and (views < ? or id > ?)`. No documentation for callers shows this form yet.
+- **The next page** reads its rows alone since 2026-12-30: with an index on `(views desc, id)`, `views < ? or (views = ? and id > ?)` with `order by views desc, id limit 20` reads the rest of the ties and then the lower values, in the order of the key. No documentation for callers shows this form yet.

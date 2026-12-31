@@ -687,7 +687,15 @@ func (l *lateral) prepared(row []*s4qlpb.Value) (build, *inner, error) {
 	if l.ctx == nil {
 		return build{}, nil, internalError("a run of the subquery %v before the statement starts", l.in.number)
 	}
-	b := l.build(l.checked, l.lateralRow(row))
+	outer := l.lateralRow(row)
+	for _, position := range l.columns {
+		if position >= 0 {
+			if err := asked(outer[position], position); err != nil {
+				return build{}, nil, err
+			}
+		}
+	}
+	b := l.build(l.checked, outer)
 	b.how.usage = l.usage
 	b.how.bugs.firstOfSeveral = b.how.bugs.firstOfSeveral || b.how.bugs.lateralFirstTaken
 	in := b.subs.list[0]

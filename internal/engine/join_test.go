@@ -1498,6 +1498,8 @@ func (p *pair) checkJoinModel(c stmttest.Call, s *stmt.Select) string {
 		prefix, what = p.prefix, "select"
 	} else if p.lookups {
 		prefix, what = "inlookup: ", "select"
+	} else if p.accesses {
+		prefix, what = "access: ", "select"
 	} else if p.keys {
 		prefix, what = "keys: ", "select"
 	}
@@ -1577,10 +1579,13 @@ func (p *pair) checkModel(c stmttest.Call, prefix, what string, judge func(got a
 		if failure := judge(got, event, forced, count); failure != "" {
 			return failure
 		}
+		s, _ := stmt.Check(c.Src)
+		if p.accesses && n == 0 {
+			p.reachAccess(s, got, event)
+		}
 		if !p.lookups {
 			continue
 		}
-		s, _ := stmt.Check(c.Src)
 		if n == 0 {
 			looked = got
 			p.reachLookups(s, c, got, event)

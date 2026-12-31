@@ -197,13 +197,13 @@ func TestEngine_report(t *testing.T) {
 		for _, err := range rows.All() {
 			is.NotError(t, err)
 		}
-		is.Equal(t, fmt.Sprintf("map[msg:statement outcome:ok statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.rows:2 statement.rows_read:2 statement.table:t1]", empty), h.last())
+		is.Equal(t, fmt.Sprintf("map[msg:statement outcome:ok statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.reads:t1 scan primary_key statement.rows:2 statement.rows_read:2 statement.table:t1]", empty), h.last())
 
 		// The scan read one row before it failed.
 		f.scanFails = 1
 		_, err = conn.Exec(t.Context(), "select * from t1 order by v1")
 		is.Equal(t, "the scan fails", err.Error())
-		is.Equal(t, fmt.Sprintf("map[error:the scan fails msg:statement outcome:core_error statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.rows:1 statement.rows_read:1 statement.table:t1]", empty), h.last())
+		is.Equal(t, fmt.Sprintf("map[error:the scan fails msg:statement outcome:core_error statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.reads:t1 scan primary_key statement.rows:1 statement.rows_read:1 statement.table:t1]", empty), h.last())
 
 		f.scanFails, f.endFails = 1, errors.New("the end fails")
 		_, err = conn.Exec(t.Context(), "select * from t1 order by v1")
@@ -292,7 +292,7 @@ func TestEngine_report(t *testing.T) {
 		for _, c := range []struct{ src, want string }{
 			// An aggregate reads all passing rows and gives one row even for an empty range.
 			{src: "select * from t where w = (select max(w) from t) order by k",
-				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:4 subqueries.access:full_scan access:index rows_read:5 rows:1 outcome:ok"},
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i access:index rows_read:2 rows:1 outcome:ok"},
 			{src: "select * from t where k = (select min(k) from t where w = 99)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:0 subqueries.access:index subqueries.index:i access:none rows_read:0 rows:0 outcome:ok"},
 			// A subquery reads by the access that the rules choose for it, up to its second row, or up

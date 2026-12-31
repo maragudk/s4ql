@@ -436,7 +436,9 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	if t.write == nil {
 		// SQLite looks the names up when it prepares the statement, and refuses the write when it
 		// steps it.
-		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading())
+		how := c.e.reading()
+		how.names = r.planned.names()
+		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), how)
 		if _, stepped := errors.AsType[*stepError](err); stepped {
 			// SQLite refuses the write before it finds the error.
 			return Result{SetsChanges: setsChanges(p)}, nil, readOnlyDatabase()
@@ -497,7 +499,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	order := c.e.order(p)
 	how := c.e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
-	how.kept = c.e.keptRunOf(ctx, r.planned, w, args)
+	how.kept, how.names = c.e.keptRunOf(ctx, r.planned, w, args), r.planned.names()
 	ctx = r.spool.Context(ctx)
 	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
 		// The planted bug: subqueries (or aggregate subqueries) read the newest committed state on a
@@ -589,7 +591,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 	rd := t.reader()
 	how := c.e.reading()
 	how.returns = true
-	how.kept = c.e.keptRunOf(ctx, r.planned, rd, args)
+	how.kept, how.names = c.e.keptRunOf(ctx, r.planned, rd, args), r.planned.names()
 	if how.kept.taken().sel == nil {
 		var err error
 		if q, err = q.resolved(ctx, rd, c.e.bugs.nameBugs); err != nil {

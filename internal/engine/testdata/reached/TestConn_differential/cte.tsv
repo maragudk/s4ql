@@ -48,10 +48,10 @@
 39	13	reached: cte: bodies of both kinds under no clause
 1396	465	reached: cte: body merged
 4244	1414	reached: cte: body streamed
-126	42	reached: cte: condition over a merged body: full scan
+122	40	reached: cte: condition over a merged body: full scan
 43	14	reached: cte: condition over a merged body: index
 72	24	reached: cte: condition over a merged body: none
-83	27	reached: cte: condition over a merged body: primary key
+87	29	reached: cte: condition over a merged body: primary key
 29	9	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
 74	24	reached: cte: condition that drops rows of a streamed body with GROUP BY
 137	45	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT

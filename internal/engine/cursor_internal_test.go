@@ -57,6 +57,14 @@ var pulledQueries = []string{
 	"select count(*) from t having count(*) > 100",
 	"select 1, 'a'",
 	"select k from (select k, count(*) as n from t group by k) order by k",
+	// An index holds every column that the query uses, an OR is ranges of one key, and the value is at the end of one.
+	"select g, v from i where g = 1 order by v",
+	"select v from i where g = 1 and v > 10 or g = 2 order by g, v, k",
+	"select v from i where g = 2 or g = 1 and v < 30 order by g desc, v desc, k desc",
+	"select v from i where g = 1 and v > 10 or g = 2 order by v, k",
+	"select w from i where k < 3 or k > 4 order by k",
+	"select max(v) from i where g = 1",
+	"select min(v) from i where g = 1 and w > 100",
 	"insert into t (k, v) values (7, 70), (8, 80), (9, 90) returning k, v",
 	"update t set v = v + 1 where k > 2 returning v",
 	"delete from t where k > 2 returning k",
@@ -64,10 +72,10 @@ var pulledQueries = []string{
 
 // oneGroup reports whether the query of [pulledQueries] is an aggregate without GROUP BY.
 func oneGroup(src string) bool {
-	return strings.HasPrefix(src, "select count(*)") || strings.HasPrefix(src, "select sum(")
+	return slices.ContainsFunc([]string{"select count(*)", "select sum(", "select max(", "select min("}, func(s string) bool { return strings.HasPrefix(src, s) })
 }
 
-// stepped is an engine on a fake with two tables, whose spools are those of a real core.
+// stepped is an engine on a fake with three tables, whose spools are those of a real core.
 type stepped struct {
 	f *fake
 	c *Conn
@@ -98,7 +106,9 @@ func newStepped(t *testing.T, d *core.DB, b bugs, loop bool) *stepped {
 	t.Helper()
 	p := &stepped{f: newFake().
 		with("t", []string{"k", "v"}, []int64{1, 10}, []int64{2, 20}, []int64{3, 20}, []int64{4, 30}, []int64{5, 30}, []int64{6, 40}).
-		with("u", []string{"k"}, []int64{10}, []int64{20}, []int64{30})}
+		with("u", []string{"k"}, []int64{10}, []int64{20}, []int64{30}).
+		with("i", []string{"k", "g", "v", "w"}, []int64{1, 1, 10, 100}, []int64{2, 1, 20, 200}, []int64{3, 1, 30, 100}, []int64{4, 2, 10, 100}, []int64{5, 2, 20, 200}, []int64{6, 3, 10, 100}).
+		index("i_gv", "i", 1, 2)}
 	forms := &Forms{}
 	forms.Force(&loop)
 	o := Options{bugs: b, Logger: slog.New(&p.events), Directions: new(uint64(1))}
