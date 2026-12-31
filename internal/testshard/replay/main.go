@@ -129,9 +129,6 @@ func failures(in io.Reader) ([]testshard.Replay, error) {
 		if m := sequence.FindStringSubmatch(line); m != nil {
 			r.Test, r.Profile, number = m[1], m[2], m[3]
 		} else if m := command.FindStringSubmatch(line); m != nil {
-			if strings.Contains(m[0], "go test -asan ") || strings.Contains(m[0], "go test -race ") {
-				return nil, fmt.Errorf("instrumented simulation in a plain replay: %s", m[0])
-			}
 			number = m[2]
 			r.Test = "TestSimulation"
 			if m[1] == "engine" {
@@ -165,6 +162,14 @@ func failures(in io.Reader) ([]testshard.Replay, error) {
 			}
 			if strings.Contains(line, "gives two traces; replay it with:") || strings.Contains(line, "gave another trace when run again; replay it with:") {
 				r.Mode = "trace"
+			}
+			// A planted engine bug under the address sanitizer runs without the crasher.
+			// Record that difference for both the bug and its control.
+			asan := strings.Contains(m[0], "go test -asan ")
+			if asan && m[1] == "engine" && r.Mode == "once" && r.Bug != "-" {
+				r.Mode = "once-no-crash"
+			} else if asan || strings.Contains(m[0], "go test -race ") {
+				return nil, fmt.Errorf("instrumented simulation in a plain replay: %s", m[0])
 			}
 		} else {
 			continue

@@ -3856,7 +3856,10 @@ func wantPlan(a core.IndexScan, ct *s4qlpb.CreateTable, cis []*s4qlpb.CreateInde
 		appended := slices.ContainsFunc(cis, func(ci *s4qlpb.CreateIndex) bool {
 			return ci.GetIndex() == a.Index && strings.HasPrefix(a.Index, "sqlite_autoindex_") && len(ci.GetColumns()) < len(key)
 		})
-		if (len(key) == len(ct.GetColumns()) || a.Columns != nil) && !appended {
+		covered := a.Columns != nil && !slices.ContainsFunc(a.Columns, func(position int) bool {
+			return !slices.ContainsFunc(key, func(k keyColumn) bool { return k.name == ct.GetColumns()[position].GetName() })
+		})
+		if (len(key) == len(ct.GetColumns()) || covered) && !appended {
 			by = "COVERING " + by
 		}
 	}

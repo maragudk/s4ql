@@ -514,7 +514,7 @@ func (tx *Tx) child(ctx context.Context, r Reference, of, at []*s4qlpb.Value) (*
 	t.childSQL(q, r.Columns, at != nil)
 	if err := tx.c.queryContext(ctx, q, func(s *sqlite.Stmt) error {
 		var err error
-		row, err = readRow(s, 0, len(t.columns))
+		row, err = readValues(s, 0, len(t.columns))
 		return err
 	}, values(slices.Concat(of, at))...); err != nil {
 		ok, err := tx.c.harmless(ctx, tx.open(), err)
@@ -595,7 +595,7 @@ func (k *KeySet) addChildren(ctx context.Context, positions []int, of []*s4qlpb.
 		q.add(" indexed by ").name(by)
 	}
 	if err := tx.c.queryContext(ctx, q.add(" where ").columnsAre(k.t, positions), func(s *sqlite.Stmt) error {
-		row, err := readRow(s, 0, len(k.t.key))
+		row, err := readValues(s, 0, len(k.t.key))
 		if err != nil {
 			return err
 		}

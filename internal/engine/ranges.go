@@ -380,6 +380,9 @@ func (a access) inRanges(row []*s4qlpb.Value) (bool, error) {
 		in := true
 		var err error
 		for i, v := range r.equal {
+			if err := asked(row[a.places[i]], a.places[i]); err != nil {
+				return false, err
+			}
 			var n int
 			if n, err = compareKey(row[a.places[i]], v); err != nil {
 				return false, err
@@ -389,7 +392,11 @@ func (a access) inRanges(row []*s4qlpb.Value) (bool, error) {
 			}
 		}
 		if in && r.bounded() {
-			in, err = r.has(row[a.places[len(r.equal)]])
+			position := a.places[len(r.equal)]
+			if err := asked(row[position], position); err != nil {
+				return false, err
+			}
+			in, err = r.has(row[position])
 		}
 		if in || err != nil {
 			return in, err

@@ -404,7 +404,7 @@ func (c *cascades) cascade(ctx context.Context, r core.Reference, was, now []*s4
 				return nil
 			}
 			first = false
-			old, err := c.w.get(ctx, r.Child, key)
+			old, err := c.w.get(ctx, r.Child, key, nil)
 			if err != nil {
 				return err
 			}

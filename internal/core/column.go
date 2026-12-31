@@ -381,7 +381,7 @@ func (tx *Tx) widen(e *txTable, t *table) error {
 	}
 	var keys [][]*s4qlpb.Value
 	if err := tx.c.query(fmt.Sprint("select ", t.columnList(t.key), " from main.", quote(t.name), " where ", where, t.sizeSQL(t.all()), " > ", tx.c.limit), func(s *sqlite.Stmt) error {
-		key, err := readRow(s, 0, len(t.key))
+		key, err := readValues(s, 0, len(t.key))
 		keys = append(keys, key)
 		return err
 	}); err != nil {

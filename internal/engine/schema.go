@@ -141,8 +141,8 @@ func compareSchema(a, b []*s4qlpb.Value, key []int, s core.IndexScan) int {
 }
 
 // getSchema is the row of [schemaTable] of the key, or nil if there is none, as [reader.get] gives it.
-func getSchema(ctx context.Context, tx objectsTx, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	for row, err := range cursorRows(scanSchema(ctx, tx, core.IndexScan{Equal: key})) {
+func getSchema(ctx context.Context, tx objectsTx, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
+	for row, err := range cursorRows(scanSchema(ctx, tx, core.IndexScan{Equal: key, Columns: columns})) {
 		return row, err
 	}
 	return nil, nil

@@ -619,7 +619,7 @@ func exported(a access) Access {
 	end := cmp.Or(a.end, &keyEnd{})
 	return Access{Scans: scans, Points: a.points, After: a.after, None: a.none, Point: a.point, Full: a.full(), Index: a.index, Equal: a.equal,
 		Lower: a.lower.value, Upper: a.upper.value, LowerOpen: a.lower.open, UpperOpen: a.upper.open, Backward: a.backward,
-		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by, Ranges: ranges, Covering: a.columns != nil,
+		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by, Ranges: ranges, Covering: a.covering,
 		End: a.end != nil, EndMin: end.min, EndAt: end.position}
 }
 
@@ -740,7 +740,7 @@ func (t tableOf) scan(context.Context, string, core.IndexScan) cursor {
 	panic("engine: a scan of a table of AccessOf")
 }
 
-func (t tableOf) get(context.Context, string, []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+func (t tableOf) get(context.Context, string, []*s4qlpb.Value, []int) ([]*s4qlpb.Value, error) {
 	panic("engine: a get of a table of AccessOf")
 }
 
@@ -1415,3 +1415,63 @@ const (
 
 // FromCore is [fromCore].
 var FromCore = fromCore
+
+// BreakColumn plants a bug in the open write transaction. Reads of table omit the given column,
+// or reuse its value between rows if reuse. Other tables keep their own columns.
+func (c *Conn) BreakColumn(table string, column int, reuse bool) {
+	c.tx.write = brokenColumn{writeTx: c.tx.write, name: table, column: column, reuse: reuse}
+}
+
+type brokenColumn struct {
+	writeTx
+	name   string
+	column int
+	reuse  bool
+}
+
+func (b brokenColumn) omit(ctx context.Context, columns []int) []int {
+	if columns == nil {
+		t, err := b.table(ctx, b.name)
+		if err != nil {
+			panic(err)
+		}
+		for i := range t.GetColumns() {
+			columns = append(columns, i)
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(columns), func(i int) bool { return i == b.column })
+}
+
+func (b brokenColumn) get(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
+	if name == b.name && !b.reuse {
+		columns = b.omit(ctx, columns)
+	}
+	return b.writeTx.get(ctx, name, key, columns)
+}
+
+func (b brokenColumn) scan(ctx context.Context, name string, scan core.IndexScan) cursor {
+	if name != b.name {
+		return b.writeTx.scan(ctx, name, scan)
+	}
+	if b.reuse {
+		return &reusedColumn{cursor: b.writeTx.scan(ctx, name, scan), column: b.column}
+	}
+	scan.Columns = b.omit(ctx, scan.Columns)
+	return b.writeTx.scan(ctx, name, scan)
+}
+
+type reusedColumn struct {
+	cursor
+	column int
+	value  s4qlpb.Value
+	blob   []byte
+}
+
+func (r *reusedColumn) next() ([]*s4qlpb.Value, error) {
+	row, err := r.cursor.next()
+	if row != nil && row[r.column] != nil {
+		overwriteValue(&r.value, row[r.column], &r.blob)
+		row[r.column] = &r.value
+	}
+	return row, err
+}

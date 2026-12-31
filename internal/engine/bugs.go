@@ -1254,9 +1254,12 @@ func (b orderedBugs) placing(p Plan, t *s4qlpb.CreateTable, indexes []*s4qlpb.Cr
 }
 
 // add the result columns out of the row.
-func (p *placing) add(row, out []*s4qlpb.Value) {
+func (p *placing) add(row, out []*s4qlpb.Value) error {
 	r := placedRow{out: out}
 	for _, c := range p.by {
+		if err := asked(row[c.Position], c.Position); err != nil {
+			return err
+		}
 		r.by = append(r.by, row[c.Position])
 	}
 	at := len(p.rows)
@@ -1269,6 +1272,7 @@ func (p *placing) add(row, out []*s4qlpb.Value) {
 		}
 	}
 	p.rows = slices.Insert(p.rows, at, r)
+	return nil
 }
 
 func (p *placing) compare(x, y placedRow) int {
@@ -2004,11 +2008,11 @@ type partKeys struct {
 	bugs keyBugs
 }
 
-func (p partKeys) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+func (p partKeys) get(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	if p.bugs.keyFirstFinds && len(key) > 1 {
 		return firstOfPart(ctx, p.reader, name, key)
 	}
-	return p.reader.get(ctx, name, key)
+	return p.reader.get(ctx, name, key, columns)
 }
 
 func (p partKeys) scan(ctx context.Context, name string, s core.IndexScan) cursor {
@@ -2293,11 +2297,11 @@ func (o otherSchema) scan(ctx context.Context, name string, s core.IndexScan) cu
 	return scanSchema(ctx, o, s)
 }
 
-func (o otherSchema) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+func (o otherSchema) get(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	if !isSchema(name) {
-		return o.reader.get(ctx, name, key)
+		return o.reader.get(ctx, name, key, columns)
 	}
-	return getSchema(ctx, o, key)
+	return getSchema(ctx, o, key, columns)
 }
 
 // lateralBugs are the planted bugs of correlated subqueries.
@@ -2438,9 +2442,9 @@ func (r committedReader) scan(ctx context.Context, name string, s core.IndexScan
 	}}
 }
 
-func (r committedReader) get(ctx context.Context, name string, key []*s4qlpb.Value) (row []*s4qlpb.Value, err error) {
+func (r committedReader) get(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) (row []*s4qlpb.Value, err error) {
 	err = r.outside(ctx, name, func(tx readTx) error {
-		row, err = tx.get(ctx, name, key)
+		row, err = tx.get(ctx, name, key, columns)
 		return err
 	})
 	return row, err
