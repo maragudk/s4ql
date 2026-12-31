@@ -24,6 +24,7 @@ import (
 	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
+	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/store/simstore"
 )
 
@@ -179,13 +180,14 @@ func newStepped(t *testing.T, d *core.DB, b bugs, loop bool) *stepped {
 		return s, err
 	}
 	e.newSpool = func(ctx context.Context, descending []bool, usage *core.SpoolUsage) (*core.ReadSpool, error) {
-		s, err := d.NewReadSpool(ctx, descending, usage)
+		s, err := d.NewReadSpool(ctx, descending, usage.Repeated())
 		p.spools = append(p.spools, s)
 		return s, err
 	}
 	e.newValueSet = func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error) {
-		// An empty spool of the same budget tells whether the set holds bytes.
-		s, err := d.NewBufferedReadSpool(t.Context(), nil, usage, limit, compareKey)
+		// An empty spool of the same budget, which has no database, tells whether the set holds bytes.
+		usage = usage.Repeated()
+		s, err := d.NewBufferedReadSpool(t.Context(), nil, usage, spoolLimit, compareKey)
 		is.NotError(t, err)
 		p.spools = append(p.spools, s)
 		return d.NewValueSet(usage, limit)
@@ -456,6 +458,41 @@ func TestRows_Next(t *testing.T) {
 	})
 }
 
+// givenCursor gives one row and one error at each call.
+type givenCursor struct {
+	rows [][]*s4qlpb.Value
+	errs []error
+	n    int
+}
+
+func (c *givenCursor) next() ([]*s4qlpb.Value, error) {
+	c.n++
+	return c.rows[c.n-1], c.errs[c.n-1]
+}
+
+func (c *givenCursor) close(bool) {}
+
+func TestPassCursor(t *testing.T) {
+	t.Run("should give the error of a source and not the row beside it, as a lookup that fails after its row gives both", func(t *testing.T) {
+		failure := errors.New("the lookup fails")
+		src := &givenCursor{rows: [][]*s4qlpb.Value{{integer(1)}, nil}, errs: []error{failure, nil}}
+		row, err := (&passCursor{ctx: t.Context(), p: &limit{n: 2}, src: src}).next()
+		is.Equal(t, 0, len(row))
+		is.Error(t, failure, err)
+	})
+
+	t.Run("should not keep the row that begins the next group once it is closed", func(t *testing.T) {
+		src := &givenCursor{rows: [][]*s4qlpb.Value{{integer(1)}, {integer(2)}}, errs: []error{nil, nil}}
+		c := &passCursor{ctx: t.Context(), p: &aggregate{group: []int{0}, terms: []aggInput{{agg: stmt.AggCountStar, col: -1}}}, src: src}
+		row, err := c.next()
+		is.NotError(t, err)
+		is.Equal(t, "1,1", rowText(row))
+		is.True(t, c.row != nil)
+		c.close(false)
+		is.True(t, c.row == nil)
+	})
+}
+
 func TestCursorOf(t *testing.T) {
 	d := spoolCore(t)
 	pulls := func(t *testing.T, src string) bool {
@@ -467,7 +504,7 @@ func TestCursorOf(t *testing.T) {
 		return rows.Pulls()
 	}
 
-	t.Run("should give a cursor over a table, a sort, one row, and a RETURNING, below operators that pass each row on", func(t *testing.T) {
+	t.Run("should give a cursor over a table, a sort, one row, and a RETURNING, below operators that give their rows as they read", func(t *testing.T) {
 		for _, src := range pulledQueries {
 			is.True(t, pulls(t, src), src)
 		}

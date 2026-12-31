@@ -444,7 +444,8 @@ type grouping struct {
 	// key of the group, or nil until a row of it has passed, and rows is the number of those that have.
 	key  []*s4qlpb.Value
 	rows int64
-	// given is whether the group has been given, or left out by HAVING. The row at which that was begins the next one.
+	// given is whether the group has been given, or left out by HAVING. The row that ended it then
+	// begins the next one, in the same call or in the next.
 	given bool
 	// counts, sums, and bests are by the index of the term. sums is nil if no term adds.
 	counts []int64

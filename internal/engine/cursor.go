@@ -20,7 +20,7 @@ import (
 // cursor over rows. It does nothing before the first call of next. Whoever makes it closes it once
 // next has been called, also after the last row, an error, or a panic.
 type cursor interface {
-	// next row, or nil after the last. It is not called again after that or after an error.
+	// next row, or nil after the last. A row beside an error does not count. It is not called again after either.
 	next() ([]*s4qlpb.Value, error)
 	// close the cursor, and give back everything that it holds. panicked is whether a panic ended the
 	// reading of the rows. Closing a closed cursor does nothing.
@@ -39,7 +39,7 @@ func (e *Engine) cursor(ctx context.Context, src source) cursor {
 
 // cursorOf gives a cursor over the rows of the source of a query, or nil for a query whose rows only
 // the push form gives. The operators alone decide it: a query has a cursor if, from the top, it is
-// made of operators that pass each row on, down to one of these:
+// made of operators that give their rows as they read, each a [passer], down to one of these:
 //
 //   - a scan of a table;
 //   - a sort, also of the rows that a GROUP BY, a DISTINCT, or a UNION groups, which reads every row of its
@@ -255,7 +255,7 @@ func (c *passCursor) step() ([]*s4qlpb.Value, error) {
 		if !c.enough {
 			c.row, c.err = c.src.next()
 		}
-		if c.ending = c.row == nil; c.ending && c.err == nil {
+		if c.ending = c.row == nil || c.err != nil; c.ending && c.err == nil {
 			c.src.close(false)
 		}
 	}
@@ -273,7 +273,7 @@ func (c *passCursor) step() ([]*s4qlpb.Value, error) {
 
 func (c *passCursor) close(panicked bool) {
 	work := c.work
-	c.work = nil
+	c.work, c.row = nil, nil
 	if work != nil {
 		defer work.close()
 	}

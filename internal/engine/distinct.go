@@ -716,7 +716,8 @@ func (f *firstRows) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
 			return nil, goOn, nil
 		}
 		if held := f.held; held != nil {
-			f.held = nil
+			// The next call has the same row, and begins the next group.
+			f.held, f.found = nil, false
 			return held, again, nil
 		}
 	}

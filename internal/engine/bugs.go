@@ -2980,7 +2980,7 @@ func (k *keptGroup) keep(g *grouping) {
 		if k.last == nil {
 			k.last = map[string]grouping{}
 		}
-		k.last[types] = grouping{key: g.key, rows: g.rows}
+		k.last[types] = grouping{key: slices.Clone(g.key), rows: g.rows}
 	}
 }
 
@@ -2988,7 +2988,7 @@ func (k *keptGroup) take(g *grouping) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	last := k.last[k.typesOf(g)]
-	g.key, g.rows = last.key, last.rows
+	g.key, g.rows = slices.Clone(last.key), last.rows
 }
 
 // aheadCursor reads a row ahead of the one that it gives, for the planted bugs cursorDropsLast and
