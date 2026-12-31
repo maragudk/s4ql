@@ -35,10 +35,16 @@ func TestEngine_kept(t *testing.T) {
 			{"insert into t1 values (?, 7, 'a') on conflict do nothing", []any{1}, 1},
 			{"update t1 set v2 = v2 + ? where v1 = 1 returning *", []any{1}, 1},
 			{"delete from t1 where v1 = ? returning v1", []any{1}, 1},
-			// Each of these has more than one select, or a part that is not kept.
-			{"select v1 from t1 where v1 in (select v2 from t1 where v1 = ?) order by v1", []any{1}, 0},
-			{"with t2 as (select v1 from t1) select v1 from t2 where v1 = ? order by v1", []any{1}, 0},
-			{"select distinct v2 from t1 where v1 > ? order by v2", []any{1}, 0},
+			{"select v1, (select max(v2) from t1 where v1 > ?) from t1 order by v1", []any{1}, 1},
+			{"select v1, (select max(t2.v2) from t1 as t2 where t2.v1 = t1.v2 and t2.v2 >= ?) from t1 order by v1", []any{1}, 1},
+			{"select v1 from t1 where exists (select v2 from t1 where v2 = ?) order by v1", []any{1}, 1},
+			{"select v1 from (select v1 from t1 where v2 >= ?) as t2 order by v1", []any{1}, 1},
+			{"select v1 from t1 where v1 > ? union select v2 from t1 order by 1", []any{1}, 1},
+			{"select v1, row_number() over (order by v2, v1) from t1 where v1 > ? order by v1", []any{1}, 1},
+			{"insert into t1 select v1, v2, v3 from t1 where v1 < ? order by v1", []any{1}, 1},
+			{"select v1 from t1 where v1 in (select v2 from t1 where v1 = ?) order by v1", []any{1}, 1},
+			{"with t2 as (select v1 from t1) select v1 from t2 where v1 = ? order by v1", []any{1}, 1},
+			{"select distinct v2 from t1 where v1 > ? order by v2", []any{1}, 1},
 		} {
 			i := newInstance(t, engine.Options{})
 			is.Equal(t, "", i.exec(table).err)
@@ -118,7 +124,7 @@ func TestEngine_kept(t *testing.T) {
 			{"select iif(v1 = 1, 0.0, ?1) as v4 from t1 group by iif(v1 = 1, 0.0, ?1) order by v4", row, true},
 			{"select min(iif(v1 = 1, 0.0, ?)) from t1", row, true},
 			{"select min(iif(v1 < 3, 0.0, ?)) as v4 from t1 group by v1 order by v4 limit 1", row, true},
-			{"select distinct iif(v1 = 1, 0.0, ?) as v4 from t1 order by v4", row, false},
+			{"select distinct iif(v1 = 1, 0.0, ?) as v4 from t1 order by v4", row, true},
 			{"update t1 set v2 = ? where v1 = 1", column, true},
 			{"insert into t1 values (1, ?) on conflict (v1) do update set v2 = excluded.v2", column, true},
 			{"insert into t1 values (1, 0.5) on conflict (v1) do update set v2 = ?", column, true},
@@ -255,6 +261,15 @@ func TestEngine_kept(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec("create table t1 (v1 int primary key, v2 int not null) strict, without rowid").err)
 		is.Equal(t, "", i.exec("insert into t1 (v1, v2) values (1, 10), (2, 20), (3, 30), (4, 40), (5, 50)").err)
+		queries := []string{
+			"select v1 from t1 where v2 = ? order by v1",
+			"select v1 from t1 where v1 in (select v1 from t1 where v2 = ?) order by v1",
+			"select v1 from t1 where v1 = (select max(v1) from t1 where v2 = ?) order by v1",
+			"with q as (select v1, v2 + 0 as n from t1) select v1 from q where n = ? order by v1",
+			"select distinct v1 from t1 where v2 = ? order by v1",
+			"select v1, row_number() over (order by v1) from t1 where v2 = ? order by v1",
+			"select v1 from t1 where v2 = ? union select v1 from t1 where v1 = 0 order by 1",
+		}
 		var wg sync.WaitGroup
 		for g := range 6 {
 			c := i.e.Conn()
@@ -270,7 +285,7 @@ func TestEngine_kept(t *testing.T) {
 					if (g+n)%4 == 0 {
 						expected, arg = "[]", s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
 					}
-					rows, err := c.Query(t.Context(), "select v1 from t1 where v2 = ? order by v1", arg)
+					rows, err := c.Query(t.Context(), queries[(g+n)%len(queries)], arg)
 					if err != nil {
 						t.Error(err)
 						return
@@ -330,4 +345,25 @@ func runText(t *testing.T, c *engine.Conn, sql string, args ...any) ([]string, e
 		all = append(all, strings.Join(texts, ","))
 	}
 	return all, nil
+}
+
+func TestEngine_keptCorrelatedSets(t *testing.T) {
+	i := newInstance(t, engine.Options{})
+	is.Equal(t, "", i.exec("create table a (k int primary key) strict, without rowid").err)
+	is.Equal(t, "", i.exec("create table b (j int primary key) strict, without rowid").err)
+	is.Equal(t, "", i.exec("insert into a values (1),(2),(3)").err)
+	is.Equal(t, "", i.exec("insert into b values (1),(2),(3)").err)
+	const sql = "select k from a where k in (select j from b where j = a.k) order by k"
+	for run := range 4 {
+		rows, err := i.c.Query(t.Context(), sql)
+		is.NotError(t, err)
+		n := 0
+		for _, err := range rows.All() {
+			is.NotError(t, err)
+			n++
+			is.Equal(t, 0, rows.StatementSets(), fmt.Sprint("after row ", n, " of run ", run+1))
+		}
+		is.Equal(t, 3, n)
+	}
+	is.True(t, i.e.TextsHaveResolution(sql))
 }

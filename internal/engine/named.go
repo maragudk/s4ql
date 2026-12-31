@@ -12,6 +12,8 @@ import (
 // needs of its text and of the schema alone, before its arguments are looked at. A run changes the scan, the
 // list, the conditions, and the keys, and only reads the rest.
 type namedSelect struct {
+	// one marks a select without FROM.
+	one    bool
 	scan   *scan
 	filter *Filter
 	order  *Order
@@ -50,11 +52,21 @@ func (b build) selected(ctx context.Context, sel *namedSelect) (source, error) {
 	return &resultRows{src: rows, list: list}, nil
 }
 
-// keepNames of the select sel over the tables of n for the runs of the statement after this one, unless it has a
-// part that a run changes and [namedSelect.clone] does not copy.
+// keepNames saves a separate template for each part of the statement.
+// Its enclosing query already has the dependencies of all its parts.
 func (b build) keepNames(ctx context.Context, n *Scan, sel *namedSelect) error {
-	if b.how.kept == nil || b.level != nil || b.subs != nil || b.shuffle != nil || sel.by.distinct != nil || sel.list != nil && (sel.list.windowed() || sel.list.carried != nil) {
+	k := b.how.kept
+	if k == nil {
 		return nil
+	}
+	saved := sel.clone(nil)
+	subs := b.subs.clone(nil, saved.list, saved.conditions)
+	if k.planned == nil {
+		k.add(func(c *choice) { c.sel, c.subs = saved, subs })
+		return nil
+	}
+	if n == nil {
+		return k.name(ctx, b.r, resolution{sel: saved, subs: subs}, b.subs.dependencies(nil)...)
 	}
 	tables := []resolvedTable{{name: n.Table.Value, indexed: true}}
 	if n.Inner == nil && !n.Qualified {
@@ -63,7 +75,43 @@ func (b build) keepNames(ctx context.Context, n *Scan, sel *namedSelect) error {
 	for n = n.Inner; n != nil; n = n.Inner {
 		tables = append(tables, resolvedTable{name: n.Table.Value, indexed: true})
 	}
-	return b.how.kept.name(ctx, b.r, resolution{sel: sel.clone(nil)}, tables...)
+	return k.name(ctx, b.r, resolution{sel: saved, subs: subs}, b.subs.dependencies(tables)...)
+}
+
+// selectAgain binds the names to this run's reader, subqueries, and bodies.
+func (b build) selectAgain(ctx context.Context, saved *namedSelect, subs *subqueries) (source, error) {
+	sel := saved.clone(b.r)
+	if b.how.bugs.resolvedItems && saved.list != nil {
+		sel.list.items = saved.list.items
+	}
+	b.subs = subs.clone(b.r, sel.list, sel.conditions)
+	b.bindSets()
+	if err := b.subs.rebuild(ctx, b); err != nil {
+		return nil, err
+	}
+	s := sel.scan
+	if sel.one {
+		return b.oneRow(ctx, s.table, sel.list)
+	}
+	if b.level != nil {
+		if s.streams {
+			s.body, s.held = b.level.body, b.level.bodyRead.held
+		}
+		for _, j := range s.join.loops() {
+			if j.outer.streams {
+				at := b.level.reading(0)
+				j.outer.body, j.outer.held = at.body, at.held
+			}
+			if j.inner.streams {
+				at := b.level.reading(j.number)
+				j.inner.body, j.inner.held = at.body, at.held
+			}
+		}
+	}
+	if sel.list == nil {
+		b.typed(s.table, nil, sel.shown)
+	}
+	return b.selected(ctx, sel)
 }
 
 // statedOnce is [build.stated], unless a run on the same tables with arguments of the same types has passed it.
@@ -133,7 +181,7 @@ func (c *namedChange) clone(r reader) *namedChange {
 	return &n
 }
 
-// namedInsert is an insert of VALUES once its names are resolved. A run changes the conflict and the RETURNING.
+// namedInsert holds the resolved target of an insert of VALUES or a select. A run changes the conflict and the RETURNING.
 type namedInsert struct {
 	// table to insert into, and what [insertTarget] gives with it.
 	table          *s4qlpb.CreateTable
@@ -200,6 +248,24 @@ func (r *resultList) clone() *resultList {
 	}
 	n := *r
 	n.items, n.keys = slices.Clone(r.items), slices.Clone(r.keys)
+	n.windows = slices.Clone(r.windows)
+	for i, w := range r.windows {
+		n.windows[i] = new(*w)
+	}
+	n.carried = slices.Clone(r.carried)
+	for i := range r.items {
+		if w := r.items[i].window; w != nil {
+			n.items[i].window = n.windows[slices.Index(r.windows, w)]
+		}
+		for j, c := range r.carried {
+			if c.item == &r.items[i] {
+				n.carried[j].item = &n.items[i]
+			}
+			if c.constant == &r.items[i] {
+				n.carried[j].constant = &n.items[i]
+			}
+		}
+	}
 	if r.inputs != nil {
 		inputs := *r.inputs
 		inputs.sortKeys = slices.Clone(inputs.sortKeys)
@@ -215,6 +281,10 @@ func (sel *namedSelect) clone(r reader) *namedSelect {
 	c.conditions = cloneConditions(sel.conditions)
 	c.keys = slices.Clone(sel.keys)
 	c.list = sel.list.clone()
+	if d := sel.by.distinct; d != nil {
+		c.by.distinct = new(*d)
+		c.by.distinct.items = c.list.items
+	}
 	for i, k := range sel.keys {
 		for j := range c.list.items {
 			if k.item == &sel.list.items[j] {
@@ -229,6 +299,7 @@ func (sel *namedSelect) clone(r reader) *namedSelect {
 func (s *scan) clone(r reader) *scan {
 	c := *s
 	c.r = r
+	c.body, c.held = nil, nil
 	c.join = s.join.clone(r)
 	return &c
 }
@@ -241,6 +312,7 @@ func (j *nestedLoop) clone(r reader) *nestedLoop {
 	c := *j
 	c.before = j.before.clone(r)
 	c.outer.r, c.inner.r = r, r
+	c.outer.body, c.outer.held, c.inner.body, c.inner.held = nil, nil, nil, nil
 	return &c
 }
 
@@ -258,4 +330,87 @@ func cloneConditions(conditions []condition) []condition {
 		}
 	}
 	return conditions
+}
+
+// clone of the names of the subqueries. Redirect every reference from a
+// result or predicate to its own subquery. The rows of IN and the build of
+// a correlated query belong to one run, even before the first row is read.
+func (s *subqueries) clone(r reader, list *resultList, cs []condition) *subqueries {
+	if s == nil {
+		return nil
+	}
+	copy := *s
+	copy.list = make([]*inner, len(s.list))
+	for i, in := range s.list {
+		n := new(*in)
+		copy.list[i] = n
+		if in.s != nil {
+			n.s = in.s.clone(r)
+		}
+		n.list = in.list.clone()
+		n.conditions = cloneConditions(in.conditions)
+		if d := in.by.distinct; d != nil {
+			n.by.distinct = new(*d)
+		}
+		if in.set != nil {
+			n.set = &inSet{not: in.set.not}
+		}
+		if l := in.lateral; l != nil {
+			n.lateral = &lateral{in: n, template: l.template, query: l.query, columns: l.columns, names: l.names, result: l.result, refused: l.refused}
+		}
+	}
+	if list != nil {
+		for i := range list.items {
+			if in := list.items[i].subquery; in != nil {
+				list.items[i].subquery = copy.list[in.number-1]
+			}
+		}
+	}
+	var redirect func([]condition)
+	redirect = func(cs []condition) {
+		for i := range cs {
+			c := &cs[i]
+			if c.set != nil {
+				for j, in := range s.list {
+					if c.set == in.set {
+						c.set = copy.list[j].set
+						break
+					}
+				}
+			}
+			if c.lateral != nil {
+				c.lateral = copy.list[c.lateral.in.number-1].lateral
+			}
+			if c.testedLateral != nil {
+				c.testedLateral = copy.list[c.testedLateral.in.number-1].lateral
+			}
+			redirect(c.list)
+			for _, side := range c.sides {
+				redirect(side)
+			}
+		}
+	}
+	redirect(cs)
+	return &copy
+}
+
+// rebuild the parts whose preparation binds values, in the order in
+// which name resolution encountered them.
+func (s *subqueries) rebuild(ctx context.Context, b build) error {
+	if s == nil {
+		return nil
+	}
+	for _, number := range s.order {
+		in := s.list[number-1]
+		if in.lateral != nil {
+			if err := s.checkLateral(ctx, b, in.lateral, nil); err != nil {
+				return err
+			}
+		} else if in.set != nil {
+			if err := s.buildSet(ctx, b, in); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

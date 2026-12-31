@@ -2058,6 +2058,14 @@ type setBugs struct {
 
 // resolvedBugs are the planted bugs of what the runs of a text share: see [resolution]. An engine with them alone keeps texts.
 type resolvedBugs struct {
+	// resolvedDrop ignores a missing table, resolvedPartIndex an index
+	// added to a table read only by a subquery.
+	resolvedDrop, resolvedPartIndex bool
+	// resolvedTypes reuses a choice for other types. resolvedCheck
+	// assumes a column comparison passed merely because names did.
+	resolvedTypes, resolvedCheck bool
+	// resolvedItems lets two runs bind the same select list.
+	resolvedItems bool
 	// resolvedIndexKept takes a resolution though the indexes of a table are others than those that it was made from.
 	resolvedIndexKept bool
 	// resolvedTableKept takes one though a table has got more columns after those that it had.
@@ -2111,6 +2119,16 @@ func (e *Engine) taken(ctx context.Context, res *resolution, r reader) bool {
 	as.tables = slices.Clone(res.tables)
 	for i := range as.tables {
 		t := &as.tables[i]
+		if e.bugs.resolvedDrop {
+			if table, err := r.table(ctx, t.name); err == nil && table == nil {
+				t.table, t.indexed = nil, false
+			}
+		}
+		if e.bugs.resolvedPartIndex && res.subs != nil && i > 0 {
+			if indexes, err := r.indexes(ctx, t.name); err == nil && len(indexes) > len(t.indexes) {
+				t.indexed = false
+			}
+		}
 		if e.bugs.resolvedTableKept {
 			table, err := r.table(ctx, t.name)
 			was := t.table.GetColumns()

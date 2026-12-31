@@ -636,6 +636,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 	how := e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
 	how.kept, how.names = e.keptRunOf(ctx, r.planned, tx, args), r.planned.names()
+	r.kept = how.kept
 	ctx = r.spool.Context(ctx)
 	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
@@ -959,7 +960,10 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 	how := c.e.reading()
 	how.returns = true
 	how.kept, how.names = c.e.keptRunOf(ctx, r.planned, tx, args), r.planned.names()
-	if how.kept.taken().sel == nil {
+	r.kept = how.kept
+	if res := how.kept.taken(); res.query != nil {
+		q = res.query
+	} else if res.sel == nil {
 		if q, err = q.resolved(ctx, tx, c.e.bugs.nameBugs); err != nil {
 			return nil, err
 		}

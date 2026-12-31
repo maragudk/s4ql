@@ -116,14 +116,18 @@ The writes include the checkpoints that fell in the runs that were traced, so th
 - **Replay updates rows in place on tables with non-unique indexes too.** As on a write, it leaves out at most 16 different sets of unchanged columns per table. In `TestReplay` the table and each of its two indexes fit on one page apiece. An update that changed neither index went from four frames to two, one for the row and one for the position. Changing one index took three frames and inserting a row took four.
 - **The sets of primary keys that a statement collects before it changes rows share 256 KiB per transaction.** A set moves to a temporary table if it runs out of room or a key might exceed SQLite's length limit. A set in index order still uses two temporary tables. In the small run, 276 operations of `trails/repaint` prepared 5 statements against 10 before and made 63,290 calls into C against 94,018. The [diary](../diary/2026-12-31-core-writes.md) has the counts for the other writes.
 
+## The sixth round (built 2026-12-31)
+
+- **A repeated statement keeps the names and access of each part.** This includes subqueries, CTEs, compounds, DISTINCT, windows, and `insert ... select`. A run copies what it changes and publishes the choices together, since a body can first choose its access while reading rows.
+- **The choice for a set of argument types keeps the checked expressions.** Each run binds its own values and computes constants in the same order. [What the runs of a text share](../../internal/engine/README.md#what-the-runs-of-a-text-share) gives the keys, limits, and counts for the planted bugs.
+- **`TestEngine_keptProfiles` sampled 470 of 3,404 generated calls by checksum.** Of the 331 that left a resolution, 92 took parameters and 326 named tables. The test also ran a parameterized subquery for each of the 65 profiles. A separate search against SQLite found no differences in 909,375 runs of 300,000 texts of 12 forms, including 9,375 runs after a schema change.
+
 ## Open
 
 - **A query whose rows come from a join, a body, a `union all`, or a window as they are read still has a goroutine,** and pays two handovers for each row and the growth of a stack. See [What is still read by a loop](#what-is-still-read-by-a-loop).
 - **Only the columns that a statement uses need to be read.** A scan of an index that holds them all asks for those alone, since 2026-12-30. Every other scan reads each column of a row, and each costs about 12 ns in SQLite and as much in Go. The place that knows them is there now, `textNames` in `used.go` of the engine, by the names in the text of the statement.
 - **A `distinct`, and the rows of a body in the order of their arrival, still open a temporary SQLite database for each statement,** about 60 µs. `ReadSpool.Held` and `ReadSpool.Replace` find an equal row by the index of that database, and the buffer in Go has no such index.
 - **The commit of the cache is over a third of what is left of a small write,** about 25 µs, and is SQLite's: the write-ahead log and its sync.
-- **A run of a statement with a subquery, a CTE, a subquery in FROM, a compound, a `distinct`, a window function, or an `insert ... select` resolves its names and chooses its access anew.** Each part of such a statement is built on its own, and changes parts of what it was built from.
-- **The types and constants of the expressions are checked at each run,** `expr.Check` and `bindExpression`. They depend on the text, the table, and the types of the arguments, as the choices do, but the check also computes with the values, in an order that decides which error comes first.
 
 ### From the profiles of 2026-12-29
 
