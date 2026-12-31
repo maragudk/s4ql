@@ -154,3 +154,23 @@ The test first failed at random at `rows.Pulls()`: an instance of the tests read
 ### What warrants review
 
 The time limits of the jobs hold by old numbers. A full `make test-costs` needs more shards, or the smaller sizes that another branch works on.
+
+## Step 5: Merge the smaller samples
+
+**Author:** fabrik:builder
+
+### Prompt Context
+
+**Verbatim prompt (excerpt):** "merge origin/lower-sizes into your branch now (git fetch; git merge origin/lower-sizes), keeping its sizes, pins, and costs and adding your four bugs' rows"
+
+### What I did
+
+The conflict was in `/internal/engine/testdata/costs.tsv`. I took the file of `lower-sizes` and added the rows of the four planted bugs of step 4. At 1,000 seeds the four are found as often as before (287, 289, 235, and 664 by their own violation), and no control fails. The planted bugs take their seeds apart from the sizes of the samples, so the smaller ones do not touch them.
+
+### What I learned
+
+With the new costs the tightest job of `TestJobs` is `asan-engine`: 9m00s on a slow runner, where half of its limit is 10m00s.
+
+### What warrants review
+
+The rows of the four bugs come from slower runs than the others of the file, so they are high if anything. The next `make test-costs` evens them out.
