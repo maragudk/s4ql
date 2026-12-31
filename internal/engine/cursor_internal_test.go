@@ -68,6 +68,60 @@ var pulledQueries = []string{
 	"insert into t (k, v) values (7, 70), (8, 80), (9, 90) returning k, v",
 	"insert into t (k, v) values (9, 90), (7, 70), (8, 80), (7, 71) on conflict (k) do update set v = excluded.v returning k, v",
 	"insert into t (k, v) select k + 10, v from t order by k desc returning k",
+	// Groups in the order of a key, with one that WHERE empties, one that HAVING leaves out, and an error in the
+	// last row of a group, in the first of the next one, in HAVING, in the list, and in a call.
+	"select v, count(*) from t group by v order by v",
+	"select v, count(*), max(k) from t where k <> 3 group by v order by v desc",
+	"select k, count(*) from t where k > 100 group by k order by k",
+	"select g, count(*), sum(v), min(w), max(w) from i group by g order by g",
+	"select g, v, count(*) as n from i where w > 100 group by g, v order by g, v",
+	"select g, count(*) from i group by g having count(*) < 3 order by g",
+	"select g from i group by g having count(*) > 100 order by g",
+	"select g, sum(v) from i group by g order by g limit 2",
+	"select g, sum(v) from i group by g order by g limit 3",
+	"select g, count(*) from i where 10 / (k - 3) < 99 group by g order by g",
+	"select g, count(*) from i where 10 / (k - 4) < 99 group by g order by g",
+	"select g, count(*) from i group by g having 10 / (count(*) - 2) < 99 order by g",
+	"select g, 10 / (count(*) - 2) from i group by g order by g",
+	"select g, sum(10 / (k - 5)) from i group by g order by g",
+	"select g, count(distinct w), count(distinct v) from i group by g order by g",
+	"select g, count(distinct 10 / (k - 5)) from i group by g order by g",
+	"select g, avg(v * 0.5 order by k) from i group by g order by g",
+	"select g, avg(v * 0.5 order by k), count(distinct w) from i group by g having avg(v * 0.5 order by k) > 6.0 order by g limit 1",
+	"select -v as x, count(*) from t group by -v order by -v",
+	"select k / 3, sum(v) from t group by k / 3 order by k / 3 limit 1",
+	"select 10 / (k - 4), count(*) from t group by 10 / (k - 4) order by 1",
+	"select t.v, count(*) from t join u on u.k = t.v group by t.v order by t.v",
+	"select x, count(*) from (select v as x from t union all select k from u) group by x order by x",
+	// The rows of a DISTINCT in the order of a key, and of one, and of a UNION, that a spool sorts.
+	"select distinct k from t order by k",
+	"select distinct g from i order by g",
+	"select distinct g from i order by g desc limit 2",
+	"select distinct g, v from i where w < 200 order by g, v",
+	"select distinct g, 10 / (k - 5) as x, k from i order by g, k",
+	"select distinct v from t order by v",
+	"select distinct v from t order by v desc limit 2",
+	"select distinct w from i where v < 1000 order by w limit 1",
+	"select distinct 10 / (k - 4) as x from t order by x",
+	"select distinct t.v from t join u on u.k = t.v order by t.v",
+	"select v from t union select k from u order by 1",
+	"select v from t union select k from u order by 1 limit 3",
+	// Rows that tie and have 0.0 and -0.0, of which the first query shows both in its second tie.
+	"select k / 3 as g, (k - 4) * 0.0 as z from t order by g, z",
+	"select k / 3 as g, (k - 4) * 0.0 as z from t order by g, z limit 2",
+	"select k / 3 as g, (k - 4) * 0.0 as z from t order by g, z limit 3",
+	"select k / 3 as g, (k - 4) * 0.0 as z from t where 10 / (k - 6) < 99 order by g, z",
+	"select min((k - 4) * 0.0) as z from t group by v order by z",
+	"select min(case when k < 2 then -1.0 else (k - 4) * 0.0 end) as z from t group by v order by z limit 3",
+	"select min(case when k < 2 then -1.0 else (k - 4) * 0.0 end) as z from t group by v order by z limit 1",
+	"select min(case when k < 2 then -1.0 else (k - 3) * 0.0 end) as z from t where k <> 2 group by v order by z limit 3",
+	"select (k - 3) * 0.0 as z from t order by z",
+	"select (k - 3) * 0.0 as z from t order by z limit 2",
+	"select (k - 3) * 0.0 as z from t where k > 2 order by z",
+	"select (k - 3) * 0.0 + v as z from t order by z",
+	"select (k - 3) * 0.0, count(*) from t group by (k - 3) * 0.0 order by 1",
+	"select distinct (k - 3) * 0.0 as z from t order by z",
+	"select (k - 3) * 0.0 as z from t where k < 3 union select k * 1.0 from u order by 1",
 	"update t set k = 100 - k where k > 2 returning k",
 	"update t set v = v + 1 where k > 2 returning v",
 	"delete from t where k > 2 returning k",
@@ -124,7 +178,19 @@ func newStepped(t *testing.T, d *core.DB, b bugs, loop bool) *stepped {
 		p.spools = append(p.spools, s)
 		return s, err
 	}
-	e.newSpool, e.newValueSet, e.newRowTable, e.newReturning = d.NewReadSpool, d.NewValueSet, d.NewRowTable, d.NewReturningSpool
+	e.newSpool = func(ctx context.Context, descending []bool, usage *core.SpoolUsage) (*core.ReadSpool, error) {
+		s, err := d.NewReadSpool(ctx, descending, usage)
+		p.spools = append(p.spools, s)
+		return s, err
+	}
+	e.newValueSet = func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error) {
+		// An empty spool of the same budget tells whether the set holds bytes.
+		s, err := d.NewBufferedReadSpool(t.Context(), nil, usage, limit, compareKey)
+		is.NotError(t, err)
+		p.spools = append(p.spools, s)
+		return d.NewValueSet(usage, limit)
+	}
+	e.newRowTable, e.newReturning = d.NewRowTable, d.NewReturningSpool
 	e.returningMemory = math.MaxInt64
 	p.c = e.Conn()
 	p.ctx, p.cancel = context.WithCancel(t.Context())
@@ -313,16 +379,23 @@ func TestRows_Next(t *testing.T) {
 	for _, b := range []struct {
 		name string
 		bugs cursorBugs
+		// from is in the first query that is read.
+		from string
 	}{
-		{"cursorDropsLast", cursorBugs{cursorDropsLast: true}},
-		{"cursorLimitMore", cursorBugs{cursorLimitMore: true}},
-		{"cursorErrorEarly", cursorBugs{cursorErrorEarly: true}},
-		{"cursorSortStops", cursorBugs{cursorSortStops: true}},
-		{"cursorKeepsRead", cursorBugs{cursorKeepsRead: true}},
-		{"cursorKeepsSpool", cursorBugs{cursorKeepsSpool: true}},
+		{"cursorDropsLast", cursorBugs{cursorDropsLast: true}, ""},
+		{"cursorLimitMore", cursorBugs{cursorLimitMore: true}, " limit "},
+		{"cursorErrorEarly", cursorBugs{cursorErrorEarly: true}, ""},
+		{"cursorSortStops", cursorBugs{cursorSortStops: true}, " as x "},
+		{"cursorKeepsRead", cursorBugs{cursorKeepsRead: true}, ""},
+		{"cursorKeepsSpool", cursorBugs{cursorKeepsSpool: true}, " as x "},
+		{"cursorGroupEarly", cursorBugs{cursorGroupEarly: true}, "group by v order by v"},
+		{"cursorGroupSkips", cursorBugs{cursorGroupSkips: true}, "group by v order by v"},
+		{"cursorDistinctForgets", cursorBugs{cursorDistinctForgets: true}, "select distinct"},
+		{"cursorKeepsGroup", cursorBugs{cursorKeepsGroup: &keptGroup{}}, "group by v order by v"},
 	} {
 		t.Run("should find the planted bug "+b.name+" by a call that differs", func(t *testing.T) {
-			failure := first(t, bugs{cursorBugs: b.bugs}, pulledQueries)
+			from := slices.IndexFunc(pulledQueries, func(src string) bool { return strings.Contains(src, b.from) })
+			failure := first(t, bugs{cursorBugs: b.bugs}, pulledQueries[from:])
 			t.Log(failure)
 			is.True(t, failure != "")
 		})
@@ -402,12 +475,8 @@ func TestCursorOf(t *testing.T) {
 
 	t.Run("should give none for a query with another operator that gives its rows as it reads", func(t *testing.T) {
 		for _, src := range []string{
-			"select v, count(*) from t group by v order by v",
-			"select distinct v from t order by v",
 			"select t.k, u.k from t join u on u.k = t.v order by t.k, u.k",
 			"select t.k, u.k from t left join u on u.k = t.v order by t.k, u.k",
-			"select distinct v + 1 as x from t order by x",
-			"select k from t union select k from u order by 1",
 			"select k, row_number() over (order by k) from t order by k",
 		} {
 			is.True(t, !pulls(t, src), src)
@@ -417,7 +486,7 @@ func TestCursorOf(t *testing.T) {
 
 // forks gives what the package in files breaks of the rule that an operator with a cursor has one
 // implementation of the work on its rows: the push form of each type that [cursorOf] knows only calls
-// [passRows], or [cursorRows] on its own cursor, and holds no loop, but for one whose cursor runs the push
+// [passRows], or [cursorRows] on its own cursor, and holds no loop, but for one whose only cursor runs the push
 // form itself, a [wholeCursor]; and only [passRows] and [passCursor] start the work of a [passer].
 func forks(files []*ast.File) []string {
 	rows := map[string]*ast.FuncDecl{}
@@ -439,7 +508,8 @@ func forks(files []*ast.File) []string {
 			if fn.Name.Name == "rows" && on != "" {
 				rows[on] = fn
 			}
-			if on != "passCursor" && fn.Name.Name != "passRows" && callsFunc(fn, "pass") {
+			// The planted bugs of the cursors are around the work.
+			if on != "passCursor" && on != "cursorGroups" && fn.Name.Name != "passRows" && callsFunc(fn, "pass") {
 				broken = append(broken, fmt.Sprintf("%v %v starts the work of a passer", on, fn.Name.Name))
 			}
 		}
@@ -457,7 +527,8 @@ func forks(files []*ast.File) []string {
 			types++
 			name := namedType(x)
 			fn := rows[name]
-			whole := slices.ContainsFunc(c.Body, func(s ast.Stmt) bool { return namesIdent(s, "wholeCursor") })
+			whole := slices.ContainsFunc(c.Body, func(s ast.Stmt) bool { return namesIdent(s, "wholeCursor") }) &&
+				!slices.ContainsFunc(c.Body, func(s ast.Stmt) bool { return namesIdent(s, "passCursorOf") })
 			switch {
 			case fn == nil && name == "named":
 				// Its rows are those of the source that it embeds.
@@ -567,5 +638,8 @@ func TestCursorOf_oneImplementation(t *testing.T) {
 			is.EqualSlice(t, []string{test.want}, forks(parse(t, rule, test.a, b, c)))
 		}
 		is.EqualSlice(t, []string{"there is no cursorOf"}, forks(parse(t, b)))
+		// A cursor of its own for some rows of the operator does not free the push form of the others.
+		const both = "func cursorOf(src source) cursor { switch s := src.(type) { case *a: if s.one { return &wholeCursor{src: s} }; return passCursorOf(s) }; return nil }\n"
+		is.EqualSlice(t, []string{"a has a push form beside its cursor"}, forks(parse(t, both, "func (a *a) rows() { for { yield() } }\n")))
 	})
 }

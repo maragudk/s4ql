@@ -115,62 +115,17 @@ type tieValue struct {
 }
 
 func (o *openTies) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		usage := o.how.usage
-		if usage == nil {
-			usage = &core.SpoolUsage{}
-		}
-		t := &tie{o: o, usage: usage.Repeated()}
-		defer func() { _ = t.close(ctx) }()
-		// left is whether the loop over the rows has ended, and more whether it takes another.
-		left, more := false, true
-		give := func(row []*s4qlpb.Value) bool {
-			t.given++
-			if o.given > 0 {
-				row = row[:o.given:o.given]
-			}
-			left = !yield(row, nil)
-			more = !left && (!o.limited || t.given < o.n)
-			return more
-		}
-		step := func(row []*s4qlpb.Value) error {
-			same, err := t.has(row)
-			if err != nil {
-				return err
-			}
-			if !same {
-				if err := t.flush(ctx, give); err != nil || !more {
-					return err
-				}
-				row = t.start(row)
-			}
-			if t.first == nil {
-				// The rows of the tie are the same.
-				give(row)
-				return nil
-			}
-			if same {
-				return t.add(ctx, row)
-			}
-			return nil
-		}
-		for row, err := range o.source.rows(ctx) {
-			if err != nil {
-				err = first(t.flush(ctx, give), err)
-			} else {
-				err = step(row)
-			}
-			if err != nil && !left {
-				yield(nil, err)
-			}
-			if err != nil || !more {
-				return
-			}
-		}
-		if err := t.flush(ctx, give); err != nil && !left {
-			yield(nil, err)
-		}
+	return passRows(ctx, o)
+}
+
+func (o *openTies) below() source { return o.source }
+
+func (o *openTies) pass(ctx context.Context) (passing, error) {
+	usage := o.how.usage
+	if usage == nil {
+		usage = &core.SpoolUsage{}
 	}
+	return &tie{o: o, ctx: ctx, usage: usage.Repeated()}, nil
 }
 
 // shown gives the values of the row, and the row with those that it computes after it, which serve [resultList.valueOf].
@@ -191,9 +146,10 @@ func (o *openTies) shown(row []*s4qlpb.Value) (values, with []*s4qlpb.Value, err
 	return values, with, nil
 }
 
-// tie is a run of rows that tie.
+// tie is the work of an [openTies]: it holds a run of rows that tie.
 type tie struct {
-	o *openTies
+	o   *openTies
+	ctx context.Context
 	// last is the last row.
 	last []*s4qlpb.Value
 	// values are those of the first row, and open tells which are zeros that differ in a later one.
@@ -205,10 +161,69 @@ type tie struct {
 	first []*s4qlpb.Value
 	held  *core.ReadSpool
 	rows  int64
+	// over is whether the last row has begun the next tie, and the rows that are held are being given.
+	over  bool
 	given int64
 	// usage is that of held, which gives its bytes back at the end of each tie.
 	usage *core.SpoolUsage
 }
+
+func (t *tie) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	if !t.over {
+		same, err := t.has(row)
+		switch {
+		case err != nil:
+			return nil, goOn, err
+		case same && t.first != nil:
+			return nil, goOn, t.add(t.ctx, row)
+		case same:
+			// The rows of the tie are the same.
+			return t.give(row, goOn)
+		}
+		t.over = true
+	}
+	held, err := t.flush(t.ctx)
+	if err != nil {
+		return nil, goOn, err
+	}
+	if held != nil {
+		return t.give(held, again)
+	}
+	t.over = false
+	if row = t.start(row); t.first != nil {
+		return nil, goOn, nil
+	}
+	return t.give(row, goOn)
+}
+
+func (t *tie) end(err error) ([]*s4qlpb.Value, verdict, error) {
+	if !t.enough() {
+		held, failed := t.flush(t.ctx)
+		if failed != nil {
+			return nil, goOn, failed
+		}
+		if held != nil {
+			out, _, _ := t.give(held, again)
+			return out, again, nil
+		}
+	}
+	return nil, goOn, err
+}
+
+// give the row, after which the work goes on as then says, unless the limit has its rows.
+func (t *tie) give(row []*s4qlpb.Value, then verdict) ([]*s4qlpb.Value, verdict, error) {
+	t.given++
+	if t.o.given > 0 {
+		row = row[:t.o.given:t.o.given]
+	}
+	if t.enough() {
+		then = enough
+	}
+	return row, then, nil
+}
+
+// enough reports whether the limit has its rows.
+func (t *tie) enough() bool { return t.o.limited && t.given >= t.o.n }
 
 // has reports whether the row ties with those of t.
 func (t *tie) has(row []*s4qlpb.Value) (bool, error) {
@@ -291,57 +306,49 @@ func (t *tie) add(ctx context.Context, row []*s4qlpb.Value) error {
 	return t.held.Put(ctx, []*s4qlpb.Value{integerValue(t.rows)}, row)
 }
 
-// flush gives the rows of the tie that are held, up to the first for which give reports false.
-func (t *tie) flush(ctx context.Context, give func(row []*s4qlpb.Value) bool) error {
-	if t.first == nil {
-		return nil
-	}
-	next := func(row []*s4qlpb.Value) bool {
-		row = slices.Clone(row)
-		// Two rows can have different signs, so each has zeros of its own.
-		zeros := map[int]*s4qlpb.Value{}
-		computed := len(row)
-		for _, v := range t.o.values {
-			if v.position < 0 {
-				computed--
-			}
-		}
-		for i, v := range t.o.values {
-			position := v.position
-			if position < 0 {
-				position = computed
-				computed++
-			}
-			if !t.open[i] {
-				continue
-			}
-			if zeros[t.alike[i]] == nil {
-				zeros[t.alike[i]] = expr.OpenZero()
-			}
-			row[position] = zeros[t.alike[i]]
-		}
-		return give(row)
-	}
-	more := next(t.first)
+// flush gives the next row of the tie that is held, or nil after the last.
+func (t *tie) flush(ctx context.Context) ([]*s4qlpb.Value, error) {
+	row := t.first
 	t.first = nil
-	if t.held == nil {
-		return nil
-	}
-	for more {
-		row, err := t.held.Next(ctx)
-		if err != nil {
-			return err
+	if row == nil && t.held != nil {
+		var err error
+		if row, err = t.held.Next(ctx); err != nil {
+			return nil, err
 		}
-		if row == nil {
-			break
-		}
-		more = next(row)
 	}
-	return t.close(ctx)
+	if row == nil {
+		return nil, t.release(ctx)
+	}
+	row = slices.Clone(row)
+	// Two rows can have different signs, so each has zeros of its own.
+	zeros := map[int]*s4qlpb.Value{}
+	computed := len(row)
+	for _, v := range t.o.values {
+		if v.position < 0 {
+			computed--
+		}
+	}
+	for i, v := range t.o.values {
+		position := v.position
+		if position < 0 {
+			position = computed
+			computed++
+		}
+		if !t.open[i] {
+			continue
+		}
+		if zeros[t.alike[i]] == nil {
+			zeros[t.alike[i]] = expr.OpenZero()
+		}
+		row[position] = zeros[t.alike[i]]
+	}
+	return row, nil
 }
 
-// close the spool of the rows that are held.
-func (t *tie) close(ctx context.Context) error {
+func (t *tie) close() { _ = t.release(t.ctx) }
+
+// release the spool of the rows that are held.
+func (t *tie) release(ctx context.Context) error {
 	if t.held == nil {
 		return nil
 	}

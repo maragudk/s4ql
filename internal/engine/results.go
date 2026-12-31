@@ -1176,22 +1176,22 @@ func (p *resultRows) below() source { return p.src }
 
 func (p *resultRows) pass(context.Context) (passing, error) {
 	var sequence int64
-	return func(row []*s4qlpb.Value) ([]*s4qlpb.Value, bool, error) {
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
 		out := make([]*s4qlpb.Value, len(p.list.items))
 		for i, it := range p.list.items {
 			var err error
 			if out[i], err = p.list.valueOf(it, row); err != nil {
-				return nil, false, err
+				return nil, goOn, err
 			}
 		}
 		if record := p.list.record; record != nil {
 			if err := record.check(row[len(p.list.aggTerms):], out, sequence); err != nil {
-				return nil, false, err
+				return nil, goOn, err
 			}
 			sequence++
 		}
-		return out, false, nil
-	}, nil
+		return out, goOn, nil
+	}), nil
 }
 
 // valueOf the item it of the list for the row, which it computes unless a sort has.

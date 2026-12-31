@@ -8603,6 +8603,11 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"groupFoldText", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", missingSecondGroup, "for subquery 1, and the rules ["}},
 		// In 9779 moving a singleton into the next group leaves one max(d).
 		{"groupCarry", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", missingSecondGroup, "for subquery 1, and the rules ["}},
+		// The bugs of the cursor over groups, which a loop over the same aggregate does not have.
+		{"cursorGroupEarly", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		{"cursorGroupSkips", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order,"}},
+		// In 26323 the group of the last run takes a place of the LIMIT, before a group that overflows.
+		{"cursorKeepsGroup", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order,", "aggregate finalization requires 1/1: integer overflow after ["}},
 		{"groupTrimBlob", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
 		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "aggregate finalization requires 1/1: integer overflow after []", "and by the rules it fails, s4ql: subquery used as a value gave more than one row", overflowLost}},
 		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
@@ -8697,6 +8702,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The bugs of DISTINCT. One that changes the value of a subquery gives other rows, or another error.
 		// Under these two the first row can be another one, and a scalar subquery takes the first, so
 		// that the statement around it reads other rows.
+		{"cursorDistinctForgets", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, []string{"delivered", "sorted"}, "with rows too many", "with other rows", "with other rows before its error")},
 		{"distinctLimitFirst", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "without some rows", "with other rows", "with rows too many", "with another row of a group", "with another error", "with other rows before its error"), compared, "gives the subquery")},
 		{"distinctUnsorted", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "with rows too many", "with its rows in another order", "with other rows", "with other rows before its error"), spooled, compared, "gives the subquery")},
 		{"distinctLastLeftOut", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "without some rows", "with other rows", "with other rows before its error"), compared)},

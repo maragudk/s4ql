@@ -206,16 +206,16 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 func (p *project) below() source { return p.src }
 
 func (p *project) pass(context.Context) (passing, error) {
-	return func(row []*s4qlpb.Value) ([]*s4qlpb.Value, bool, error) {
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
 		out := make([]*s4qlpb.Value, len(p.positions))
 		for i, position := range p.positions {
 			if err := asked(row[position], position); err != nil {
-				return nil, false, err
+				return nil, goOn, err
 			}
 			out[i] = row[position]
 		}
-		return out, false, nil
-	}, nil
+		return out, goOn, nil
+	}), nil
 }
 
 // aggInput is one bound aggregate term computed by an [aggregate] operator: count(*), count(x),
@@ -323,7 +323,7 @@ type aggregate struct {
 	inputs *groupInputs
 	// repeated checks the length of the rows of a group by columns that names one of them more than once, or is nil.
 	repeated *groupInputs
-	// firstRow makes it give the first row of each group, as [aggregate.firstRows] says.
+	// firstRow makes it give the first row of each group, as [firstRows] says.
 	firstRow bool
 	// signed is whether the rows of a group of firstRow can have 0.0 and -0.0.
 	signed bool
@@ -343,6 +343,10 @@ func (r *resultList) aggregate(src source, bugs bugs) *aggregate {
 	a := &aggregate{src: src, terms: r.aggTerms, group: r.group, extremum: r.extremum, repeated: r.repeated, having: r.having, bugs: bugs}
 	if f, ok := src.(*filter); ok && len(r.group) > 0 {
 		a.src, a.where = f.src, f
+	}
+	if bugs.groupCarry && len(a.group) > 0 {
+		// The planted bug: advance the key one input too soon.
+		a.src = &advancedKeys{source: a.src}
 	}
 	return a
 }
@@ -402,395 +406,404 @@ func (a *aggregate) columns() []Column {
 }
 
 func (a *aggregate) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	if a.firstRow {
-		return a.firstRows(ctx)
-	}
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		if err := ctx.Err(); err != nil {
-			yield(nil, err)
-			return
-		}
-		if ok, err := a.passesHaving(a.having.constant, nil); err != nil {
-			yield(nil, err)
-			return
-		} else if !ok {
-			if err := a.src.scanned().begin(ctx); err != nil {
-				yield(nil, err)
-			}
-			return
-		}
-		if err := a.seen.open(); err != nil {
-			yield(nil, err)
-			return
-		}
-		defer func() { _ = a.seen.close(ctx) }()
-		defer func() { _ = a.sorted.reset(ctx) }()
-		counts := make([]int64, len(a.terms))
-		var sums []sum
-		for _, term := range a.terms {
-			if term.agg.Adds() {
-				sums = make([]sum, len(a.terms))
-				break
-			}
-		}
-		bests := make([]*s4qlpb.Value, len(a.terms))
-		var prevBests []*s4qlpb.Value
-		if a.bugs.maxDropLast {
-			prevBests = make([]*s4qlpb.Value, len(a.terms))
-		}
-		var firstOut []*s4qlpb.Value
-		var scratch []*s4qlpb.Value
-		var blobBufs [][]byte
-		var seenRows int64
-		var key []*s4qlpb.Value
-		var failure int64
-		skip := a.bugs.groupDropFirst && len(a.group) > 0
-		finish := func() bool {
-			if err := ctx.Err(); err != nil {
-				yield(nil, err)
-				return false
-			}
-			if (a.bugs.countNoEmptyRow || len(a.group) > 0) && seenRows == 0 {
-				// The planted bug: no row over an empty input.
-				return true
-			}
-			if skip {
-				// The planted bug: lose the first completed group.
-				skip = false
-				return true
-			}
-			out := make([]*s4qlpb.Value, len(a.terms))
-			for i, term := range a.terms {
-				switch term.agg {
-				case stmt.AggCountStar:
-					n := counts[i]
-					if a.bugs.countDropLast && n > 0 {
-						// The planted bug: the last row is left out.
-						n--
-					}
-					out[i] = s4qlpb.Value_builder{Integer: new(n)}.Build()
-				case stmt.AggCount:
-					out[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
-				case stmt.AggCountDistinct:
-					out[i] = s4qlpb.Value_builder{Integer: new(a.seen.count(i, counts[i]))}.Build()
-				case stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
-					if err := a.sorted.finish(ctx, i, &sums[i]); err != nil {
-						yield(nil, err)
-						return false
-					}
-					if term.agg == stmt.AggSum {
-						if a.bugs.sumFinalOverflow {
-							// The planted bug: ignore intermediate overflows that cancel.
-							sums[i].overflow = counts[i] != 0
-						}
-						if a.bugs.sumEmptyZero && seenRows == 0 && term.col >= 0 {
-							// The planted bug: start an empty column sum at a typed zero.
-							sums[i].count = 1
-							sums[i].approx = a.src.columns()[term.col].DeclType == "REAL"
-						}
-					} else if term.agg == stmt.AggAvg && a.bugs.avgCountsNull && sums[i].count > 0 {
-						// The planted bug: divide by all passing rows.
-						sums[i].count = seenRows
-					}
-					v, err := sums[i].result(term, &a.bugs)
-					if err != nil {
-						yield(nil, err)
-						return false
-					}
-					out[i] = v
-				case stmt.AggMin, stmt.AggMax:
-					best := bests[i]
-					if a.bugs.maxDropLast && term.agg == stmt.AggMax && seenRows > 0 {
-						// The planted bug: the last row is left out of max.
-						best = prevBests[i]
-					}
-					if best == nil {
-						out[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
-					} else {
-						out[i] = best
-					}
-				}
-			}
-			if a.bugs.bodyRandomOnce {
-				// The planted bug: one draw serves the aggregates that differ in their arguments.
-				for i, term := range a.terms {
-					if j := slices.IndexFunc(a.terms[:i], func(t aggInput) bool { return t.random && term.random && t.agg == term.agg }); j >= 0 {
-						out[i] = out[j]
-					}
-				}
-			}
-			if firstOut != nil && seenRows >= 2 {
-				out = append(out, firstOut...)
-			}
+	return passRows(ctx, a)
+}
 
-			out = append(out, key...)
-			if a.bugs.openZeroEager && slices.ContainsFunc(out, expr.IsOpenZero) {
-				// The planted bug fails where nothing shows which zero it is.
-				yield(nil, checkOpenZero(out))
-				return false
+func (a *aggregate) below() source { return a.src }
+
+func (a *aggregate) pass(ctx context.Context) (passing, error) {
+	if a.firstRow {
+		return &firstRows{a: a}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if ok, err := a.passesHaving(a.having.constant, nil); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, a.src.scanned().begin(ctx)
+	}
+	if err := a.seen.open(); err != nil {
+		return nil, err
+	}
+	g := &grouping{a: a, ctx: ctx, counts: make([]int64, len(a.terms)), bests: make([]*s4qlpb.Value, len(a.terms)), skip: a.bugs.groupDropFirst && len(a.group) > 0}
+	if slices.ContainsFunc(a.terms, func(t aggInput) bool { return t.agg.Adds() }) {
+		g.sums = make([]sum, len(a.terms))
+	}
+	if a.bugs.maxDropLast {
+		g.prevBests = make([]*s4qlpb.Value, len(a.terms))
+	}
+	return g, nil
+}
+
+// grouping is the work of an [aggregate] that computes its groups. It holds one group, and gives it at the first row of
+// the next one, or after the last row.
+type grouping struct {
+	a   *aggregate
+	ctx context.Context
+	// key of the group, or nil until a row of it has passed, and rows is the number of those that have.
+	key  []*s4qlpb.Value
+	rows int64
+	// given is whether the group has been given, or left out by HAVING. The row at which that was begins the next one.
+	given bool
+	// counts, sums, and bests are by the index of the term. sums is nil if no term adds.
+	counts []int64
+	sums   []sum
+	bests  []*s4qlpb.Value
+	// failure is that of the row that stands for the group, as [aggregate.inputs] says.
+	failure int64
+	// The rest is of planted bugs.
+	prevBests, firstOut, scratch []*s4qlpb.Value
+	blobBufs                     [][]byte
+	skip                         bool
+}
+
+// begin the next group.
+func (g *grouping) begin() error {
+	if err := first(g.a.seen.reset(g.ctx), g.a.sorted.reset(g.ctx)); err != nil {
+		return err
+	}
+	clear(g.counts)
+	clear(g.sums)
+	clear(g.bests)
+	clear(g.prevBests)
+	g.key, g.rows, g.given, g.firstOut = nil, 0, false, nil
+	return nil
+}
+
+func (g *grouping) end(err error) ([]*s4qlpb.Value, verdict, error) {
+	if err != nil {
+		return nil, goOn, err
+	}
+	if g.a.bugs.groupDropLast && len(g.a.group) > 0 {
+		// The planted bug: finish only when a new key arrives.
+		return nil, goOn, nil
+	}
+	out, err := g.finish()
+	return out, goOn, err
+}
+
+func (g *grouping) close() {
+	_ = g.a.sorted.reset(g.ctx)
+	_ = g.a.seen.close(g.ctx)
+}
+
+// finish the group: its row, or nil for one that is left out.
+func (g *grouping) finish() ([]*s4qlpb.Value, error) {
+	a := g.a
+	if err := g.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if (a.bugs.countNoEmptyRow || len(a.group) > 0) && g.rows == 0 {
+		// The planted bug: no row over an empty input.
+		return nil, nil
+	}
+	if g.skip {
+		// The planted bug: lose the first completed group.
+		g.skip = false
+		return nil, nil
+	}
+	out := make([]*s4qlpb.Value, len(a.terms))
+	for i, term := range a.terms {
+		switch term.agg {
+		case stmt.AggCountStar:
+			n := g.counts[i]
+			if a.bugs.countDropLast && n > 0 {
+				// The planted bug: the last row is left out.
+				n--
 			}
-			ok, err := a.passesHaving(a.having.group, out)
+			out[i] = s4qlpb.Value_builder{Integer: new(n)}.Build()
+		case stmt.AggCount:
+			out[i] = s4qlpb.Value_builder{Integer: new(g.counts[i])}.Build()
+		case stmt.AggCountDistinct:
+			out[i] = s4qlpb.Value_builder{Integer: new(a.seen.count(i, g.counts[i]))}.Build()
+		case stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
+			if err := a.sorted.finish(g.ctx, i, &g.sums[i]); err != nil {
+				return nil, err
+			}
+			if term.agg == stmt.AggSum {
+				if a.bugs.sumFinalOverflow {
+					// The planted bug: ignore intermediate overflows that cancel.
+					g.sums[i].overflow = g.counts[i] != 0
+				}
+				if a.bugs.sumEmptyZero && g.rows == 0 && term.col >= 0 {
+					// The planted bug: start an empty column sum at a typed zero.
+					g.sums[i].count = 1
+					g.sums[i].approx = a.src.columns()[term.col].DeclType == "REAL"
+				}
+			} else if term.agg == stmt.AggAvg && a.bugs.avgCountsNull && g.sums[i].count > 0 {
+				// The planted bug: divide by all passing rows.
+				g.sums[i].count = g.rows
+			}
+			v, err := g.sums[i].result(term, &a.bugs)
 			if err != nil {
-				yield(nil, err)
-				return false
+				return nil, err
 			}
-			// The planted bug fails for a group that HAVING leaves out.
-			if !ok && (!a.bugs.carriedBeforeHaving || failure == 0) {
-				return true
+			out[i] = v
+		case stmt.AggMin, stmt.AggMax:
+			best := g.bests[i]
+			if a.bugs.maxDropLast && term.agg == stmt.AggMax && g.rows > 0 {
+				// The planted bug: the last row is left out of max.
+				best = g.prevBests[i]
 			}
-			if failure > 0 {
-				yield(nil, a.inputs.failures[failure-1])
-				return false
+			if best == nil {
+				out[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+			} else {
+				out[i] = best
 			}
-			// The values go before the row, which can take room of the same budget.
-			if err := first(a.seen.reset(ctx), a.sorted.reset(ctx)); err != nil {
-				yield(nil, err)
-				return false
-			}
-			return yield(out, nil)
 		}
-		rows := a.src.rows(ctx)
-		if a.bugs.groupCarry && len(a.group) > 0 {
-			// The planted bug: advance the key one input too soon.
-			rows = advanceGroupKey(rows)
+	}
+	if a.bugs.bodyRandomOnce {
+		// The planted bug: one draw serves the aggregates that differ in their arguments.
+		for i, term := range a.terms {
+			if j := slices.IndexFunc(a.terms[:i], func(t aggInput) bool { return t.random && term.random && t.agg == term.agg }); j >= 0 {
+				out[i] = out[j]
+			}
 		}
-		for row, err := range rows {
+	}
+	if g.firstOut != nil && g.rows >= 2 {
+		out = append(out, g.firstOut...)
+	}
+
+	out = append(out, g.key...)
+	if a.bugs.openZeroEager && slices.ContainsFunc(out, expr.IsOpenZero) {
+		// The planted bug fails where nothing shows which zero it is.
+		return nil, checkOpenZero(out)
+	}
+	ok, err := a.passesHaving(a.having.group, out)
+	if err != nil {
+		return nil, err
+	}
+	// The planted bug fails for a group that HAVING leaves out.
+	if !ok && (!a.bugs.carriedBeforeHaving || g.failure == 0) {
+		return nil, nil
+	}
+	if g.failure > 0 {
+		return nil, a.inputs.failures[g.failure-1]
+	}
+	// The values go before the row, which can take room of the same budget.
+	if err := first(a.seen.reset(g.ctx), a.sorted.reset(g.ctx)); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (g *grouping) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	a := g.a
+	keyRow := row
+	if a.bugs.groupCarry && len(a.group) > 0 {
+		row, keyRow = row[:len(row)/2], row[len(row)/2:]
+	}
+	if g.key != nil {
+		if !g.given {
+			same, err := a.sameGroup(g.key, keyRow)
 			if err != nil {
-				yield(nil, err)
-				return
+				return nil, goOn, err
 			}
-			keyRow := row
-			if a.bugs.groupCarry && len(a.group) > 0 {
-				row, keyRow = row[:len(row)/2], row[len(row)/2:]
-			}
-			if key != nil {
-				same, err := a.sameGroup(key, keyRow)
+			if !same {
+				out, err := g.finish()
 				if err != nil {
-					yield(nil, err)
-					return
+					return nil, goOn, err
 				}
-				if !same {
-					if !finish() {
-						return
-					}
-					if err := first(a.seen.reset(ctx), a.sorted.reset(ctx)); err != nil {
-						yield(nil, err)
-						return
-					}
-					clear(counts)
-					clear(sums)
-					clear(bests)
-					clear(prevBests)
-					firstOut = nil
-					seenRows = 0
-					key = nil
+				if g.given = true; out != nil {
+					return out, again, nil
 				}
 			}
-			if a.where != nil {
-				ok, err := a.where.holds(row)
-				if err != nil {
-					yield(nil, err)
-					return
+		}
+		if g.given {
+			if err := g.begin(); err != nil {
+				return nil, goOn, err
+			}
+		}
+	}
+	if a.where != nil {
+		ok, err := a.where.holds(row)
+		if err != nil {
+			return nil, goOn, err
+		}
+		if !ok {
+			return nil, goOn, nil
+		}
+	}
+	if ok, err := a.passesHaving(a.having.row, row); err != nil {
+		return nil, goOn, err
+	} else if !ok {
+		return nil, goOn, nil
+	}
+	if a.repeated != nil {
+		if err := a.repeated.checkStored(row); err != nil {
+			return nil, goOn, err
+		}
+	}
+	if a.bugs.groupLastKey {
+		// The planted bug copies the key again on every input.
+		g.key = nil
+	}
+	if g.key == nil {
+		for _, pos := range a.group {
+			g.key = append(g.key, cloneValue(keyRow[pos]))
+		}
+		if a.inputs != nil {
+			g.failure = keyRow[len(keyRow)-1].GetInteger()
+		}
+	} else {
+		for i, pos := range a.group {
+			g.key[i] = a.bugs.meet(g.key[i], keyRow[pos], a.bugs.groupZeroFirst)
+		}
+	}
+	// Only the key values can be observed outside aggregates.
+	// The last min/max replaces the representative on improvement,
+	// and on every NULL until it sees its first non-NULL.
+	won := a.extremum != 0 && (g.bests[a.extremum-1] == nil)
+	g.rows++
+	if a.bugs.carriedGroupEvery && a.inputs != nil {
+		// The planted bug fails with any row of the group.
+		g.failure = max(g.failure, keyRow[len(keyRow)-1].GetInteger())
+	}
+	evalRow := row
+	if a.bugs.aggNoCopyWinner {
+		// The planted bug: reuse a single row buffer across scan iterations without cloning winners.
+		if g.scratch == nil {
+			g.scratch = make([]*s4qlpb.Value, len(row))
+			g.blobBufs = make([][]byte, len(row))
+			for j := range g.scratch {
+				g.scratch[j] = &s4qlpb.Value{}
+			}
+		}
+		for j := range row {
+			overwriteValue(g.scratch[j], row[j], &g.blobBufs[j])
+		}
+		evalRow = g.scratch
+	}
+	for i, term := range a.terms {
+		switch term.agg {
+		case stmt.AggCountStar:
+			g.counts[i]++
+		case stmt.AggCount, stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
+			// SQLite computes the terms of the ORDER BY in the call before the argument.
+			key, err := term.order.key(evalRow)
+			if err != nil {
+				return nil, goOn, err
+			}
+			v, err := term.eval(evalRow)
+			if err != nil {
+				return nil, goOn, err
+			}
+			switch {
+			case term.agg == stmt.AggCount:
+				if !v.HasNull() || a.bugs.countArgCountsNull {
+					g.counts[i]++
 				}
-				if !ok {
-					continue
+			case term.agg == stmt.AggSum && (a.bugs.sumWrap || a.bugs.sumFinalOverflow) && v.HasInteger():
+				g.sums[i].addWrapping(v.GetInteger(), &g.counts[i])
+			default:
+				held := false
+				if len(key) > 0 {
+					if held, err = a.sorted.add(g.ctx, i, term, key, v); err != nil {
+						return nil, goOn, err
+					}
+				}
+				switch {
+				case held:
+				case term.order.settled || a.bugs.sumsOneOrder:
+					// The planted bug sumsOneOrder has the order in which the rows come decide on an overflow.
+					g.sums[i].add(v)
+				default:
+					g.sums[i].addInAnyOrder(v)
 				}
 			}
-			if ok, err := a.passesHaving(a.having.row, row); err != nil {
-				yield(nil, err)
-				return
-			} else if !ok {
+		case stmt.AggCountDistinct:
+			v, err := term.eval(evalRow)
+			if err != nil {
+				return nil, goOn, err
+			}
+			isNew, err := a.seen.add(g.ctx, i, term, v)
+			if err != nil {
+				return nil, goOn, err
+			}
+			if isNew {
+				g.counts[i]++
+			}
+		case stmt.AggMin, stmt.AggMax:
+			if a.bugs.maxDropLast && term.agg == stmt.AggMax {
+				g.prevBests[i] = g.bests[i]
+			}
+			v, err := term.eval(evalRow)
+			if err != nil {
+				return nil, goOn, err
+			}
+			if v.HasNull() {
+				if a.bugs.minTakesNull && term.agg == stmt.AggMin {
+					// The planted bug: min takes NULL as smaller than every non-NULL value.
+					g.bests[i] = cloneValue(v)
+				}
 				continue
 			}
-			if a.repeated != nil {
-				if err := a.repeated.checkStored(row); err != nil {
-					yield(nil, err)
-					return
+			if g.bests[i] == nil {
+				if a.bugs.aggNoCopyWinner {
+					g.bests[i] = v
+				} else {
+					g.bests[i] = cloneValue(v)
 				}
+				continue
 			}
-			if a.bugs.groupLastKey {
-				// The planted bug copies the key again on every input.
-				key = nil
+			if a.bugs.minTakesNull && term.agg == stmt.AggMin && g.bests[i].HasNull() {
+				continue
 			}
-			if key == nil {
-				for _, pos := range a.group {
-					key = append(key, cloneValue(keyRow[pos]))
-				}
-				if a.inputs != nil {
-					failure = keyRow[len(keyRow)-1].GetInteger()
-				}
+			var c int
+			if a.bugs.maxByLength && term.agg == stmt.AggMax && (v.HasText() && g.bests[i].HasText() || v.HasBlob() && g.bests[i].HasBlob()) {
+				// The planted bug: compare text or blobs by length first.
+				c = compareByLength(v, g.bests[i])
 			} else {
-				for i, pos := range a.group {
-					key[i] = a.bugs.meet(key[i], keyRow[pos], a.bugs.groupZeroFirst)
+				c, err = compare(v, g.bests[i])
+				if err != nil {
+					return nil, goOn, err
 				}
 			}
-			// Only the key values can be observed outside aggregates.
-			// The last min/max replaces the representative on improvement,
-			// and on every NULL until it sees its first non-NULL.
-			won := a.extremum != 0 && (bests[a.extremum-1] == nil)
-			seenRows++
-			if a.bugs.carriedGroupEvery && a.inputs != nil {
-				// The planted bug fails with any row of the group.
-				failure = max(failure, keyRow[len(keyRow)-1].GetInteger())
+			if c == 0 {
+				g.bests[i] = a.bugs.meet(g.bests[i], v, a.bugs.extremumZeroFirst)
+				continue
 			}
-			evalRow := row
-			if a.bugs.aggNoCopyWinner {
-				// The planted bug: reuse a single row buffer across scan iterations without cloning winners.
-				if scratch == nil {
-					scratch = make([]*s4qlpb.Value, len(row))
-					blobBufs = make([][]byte, len(row))
-					for j := range scratch {
-						scratch[j] = &s4qlpb.Value{}
-					}
-				}
-				for j := range row {
-					overwriteValue(scratch[j], row[j], &blobBufs[j])
-				}
-				evalRow = scratch
-			}
-			for i, term := range a.terms {
-				switch term.agg {
-				case stmt.AggCountStar:
-					counts[i]++
-				case stmt.AggCount, stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
-					// SQLite computes the terms of the ORDER BY in the call before the argument.
-					key, err := term.order.key(evalRow)
-					if err != nil {
-						yield(nil, err)
-						return
-					}
-					v, err := term.eval(evalRow)
-					if err != nil {
-						yield(nil, err)
-						return
-					}
-					switch {
-					case term.agg == stmt.AggCount:
-						if !v.HasNull() || a.bugs.countArgCountsNull {
-							counts[i]++
-						}
-					case term.agg == stmt.AggSum && (a.bugs.sumWrap || a.bugs.sumFinalOverflow) && v.HasInteger():
-						sums[i].addWrapping(v.GetInteger(), &counts[i])
-					default:
-						held := false
-						if len(key) > 0 {
-							if held, err = a.sorted.add(ctx, i, term, key, v); err != nil {
-								yield(nil, err)
-								return
-							}
-						}
-						switch {
-						case held:
-						case term.order.settled || a.bugs.sumsOneOrder:
-							// The planted bug sumsOneOrder has the order in which the rows come decide on an overflow.
-							sums[i].add(v)
-						default:
-							sums[i].addInAnyOrder(v)
-						}
-					}
-				case stmt.AggCountDistinct:
-					v, err := term.eval(evalRow)
-					if err != nil {
-						yield(nil, err)
-						return
-					}
-					isNew, err := a.seen.add(ctx, i, term, v)
-					if err != nil {
-						yield(nil, err)
-						return
-					}
-					if isNew {
-						counts[i]++
-					}
-				case stmt.AggMin, stmt.AggMax:
-					if a.bugs.maxDropLast && term.agg == stmt.AggMax {
-						prevBests[i] = bests[i]
-					}
-					v, err := term.eval(evalRow)
-					if err != nil {
-						yield(nil, err)
-						return
-					}
-					if v.HasNull() {
-						if a.bugs.minTakesNull && term.agg == stmt.AggMin {
-							// The planted bug: min takes NULL as smaller than every non-NULL value.
-							bests[i] = cloneValue(v)
-						}
-						continue
-					}
-					if bests[i] == nil {
-						if a.bugs.aggNoCopyWinner {
-							bests[i] = v
-						} else {
-							bests[i] = cloneValue(v)
-						}
-						continue
-					}
-					if a.bugs.minTakesNull && term.agg == stmt.AggMin && bests[i].HasNull() {
-						continue
-					}
-					var c int
-					if a.bugs.maxByLength && term.agg == stmt.AggMax && (v.HasText() && bests[i].HasText() || v.HasBlob() && bests[i].HasBlob()) {
-						// The planted bug: compare text or blobs by length first.
-						c = compareByLength(v, bests[i])
-					} else {
-						c, err = compare(v, bests[i])
-						if err != nil {
-							yield(nil, err)
-							return
-						}
-					}
-					if c == 0 {
-						bests[i] = a.bugs.meet(bests[i], v, a.bugs.extremumZeroFirst)
-						continue
-					}
-					if term.agg == stmt.AggMin && c < 0 || term.agg == stmt.AggMax && c > 0 {
-						won = won || i == a.extremum-1
-						if a.bugs.aggNoCopyWinner {
-							bests[i] = v
-						} else {
-							bests[i] = cloneValue(v)
-						}
-					}
-				}
-			}
-			// The planted bugs keep the failure of the first row, and that of any row.
-			if won && a.inputs != nil && !a.bugs.carriedGroupFirst && !a.bugs.carriedGroupEvery {
-				failure = keyRow[len(keyRow)-1].GetInteger()
-			}
-			// The planted bug maxByLength compares every row, also where the first from the end of a key has the max.
-			if a.one && !a.bugs.maxByLength {
-				break
-			}
-			if a.bugs.aggExprFromFirst && len(a.group) == 0 && seenRows == 1 {
-				// The planted bug: snapshot the first row's aggregate values for outer expressions.
-				firstOut = make([]*s4qlpb.Value, len(a.terms))
-				for i, term := range a.terms {
-					switch term.agg {
-					case stmt.AggCountStar, stmt.AggCount, stmt.AggCountDistinct:
-						firstOut[i] = s4qlpb.Value_builder{Integer: new(counts[i])}.Build()
-					case stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
-						firstOut[i], err = sums[i].result(term, &a.bugs)
-						if err != nil {
-							yield(nil, err)
-							return
-						}
-					case stmt.AggMin, stmt.AggMax:
-						if bests[i] == nil {
-							firstOut[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
-						} else {
-							firstOut[i] = cloneValue(bests[i])
-						}
-					}
+			if term.agg == stmt.AggMin && c < 0 || term.agg == stmt.AggMax && c > 0 {
+				won = won || i == a.extremum-1
+				if a.bugs.aggNoCopyWinner {
+					g.bests[i] = v
+				} else {
+					g.bests[i] = cloneValue(v)
 				}
 			}
 		}
-		if a.bugs.groupDropLast && len(a.group) > 0 {
-			// The planted bug: finish only when a new key arrives.
-			return
-		}
-		finish()
 	}
+	// The planted bugs keep the failure of the first row, and that of any row.
+	if won && a.inputs != nil && !a.bugs.carriedGroupFirst && !a.bugs.carriedGroupEvery {
+		g.failure = keyRow[len(keyRow)-1].GetInteger()
+	}
+	// The planted bug maxByLength compares every row, also where the first from the end of a key has the max.
+	if a.one && !a.bugs.maxByLength {
+		return nil, enough, nil
+	}
+	if a.bugs.aggExprFromFirst && len(a.group) == 0 && g.rows == 1 {
+		// The planted bug: snapshot the first row's aggregate values for outer expressions.
+		g.firstOut = make([]*s4qlpb.Value, len(a.terms))
+		for i, term := range a.terms {
+			switch term.agg {
+			case stmt.AggCountStar, stmt.AggCount, stmt.AggCountDistinct:
+				g.firstOut[i] = s4qlpb.Value_builder{Integer: new(g.counts[i])}.Build()
+			case stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
+				var err error
+				if g.firstOut[i], err = g.sums[i].result(term, &a.bugs); err != nil {
+					return nil, goOn, err
+				}
+			case stmt.AggMin, stmt.AggMax:
+				if g.bests[i] == nil {
+					g.firstOut[i] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+				} else {
+					g.firstOut[i] = cloneValue(g.bests[i])
+				}
+			}
+		}
+	}
+	return nil, goOn, nil
 }
 
 // filter gives the rows of its source for which every one of its conditions is true, in the order
@@ -941,17 +954,17 @@ func (f *filter) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 func (f *filter) below() source { return f.src }
 
 func (f *filter) pass(context.Context) (passing, error) {
-	return func(row []*s4qlpb.Value) ([]*s4qlpb.Value, bool, error) {
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
 		ok, err := f.holds(row)
 		if err != nil && f.crossed.failedRowGiven {
 			// The planted bug.
-			return row, false, err
+			return row, goOn, err
 		}
 		if err != nil || !ok {
-			return nil, false, err
+			return nil, goOn, err
 		}
-		return row, false, nil
-	}, nil
+		return row, goOn, nil
+	}), nil
 }
 
 // holds reports whether every condition is true of the row.
@@ -1428,10 +1441,12 @@ func (l *limit) pass(ctx context.Context) (passing, error) {
 		return nil, l.src.scanned().begin(ctx)
 	}
 	var given int64
-	return func(row []*s4qlpb.Value) ([]*s4qlpb.Value, bool, error) {
-		given++
-		return row, given == l.n, nil
-	}, nil
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+		if given++; given == l.n {
+			return row, enough, nil
+		}
+		return row, goOn, nil
+	}), nil
 }
 
 // insertCounts are what an insert counts for the event of its statement.
