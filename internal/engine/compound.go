@@ -360,13 +360,9 @@ func (arms) scanned() *scan { return nil }
 func (arms) columns() []Column { return nil }
 
 func (a arms) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		for _, arm := range a {
-			for row, err := range arm.rows(ctx) {
-				if !yield(row, err) || err != nil {
-					return
-				}
-			}
-		}
-	}
+	return cursorRows(a.cursor(ctx))
+}
+
+func (a arms) cursor(ctx context.Context) cursor {
+	return &armsCursor{ctx: ctx, arms: a}
 }

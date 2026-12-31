@@ -652,7 +652,7 @@ func TestTx_databaseSQL(t *testing.T) {
 		readersFree(t, db)
 	})
 
-	t.Run("should roll back and not commit a commit of the driver's own interface while a loop reads the rows of the transaction", func(t *testing.T) {
+	t.Run("should roll back and not commit a commit of the driver's own interface while rows of the transaction are read", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
@@ -1007,7 +1007,7 @@ func TestTx_instance(t *testing.T) {
 		exec(t, db, t1, insert1)
 		conn, err := db.Conn(t.Context())
 		is.NotError(t, err)
-		// No loop reads the rows, so nothing of them runs while the database closes.
+		// Nothing has read the rows, so nothing of them runs while the database closes.
 		rows, err := conn.QueryContext(t.Context(), select1)
 		is.NotError(t, err)
 
@@ -1063,7 +1063,7 @@ func TestTx_instance(t *testing.T) {
 		t.Cleanup(func() { _ = db.Close() })
 		is.NotError(t, db.PingContext(t.Context()))
 		exec(t, db, t1, insert1)
-		// No loop reads these rows, so the close of the database logs the event of their query on
+		// Nothing has read these rows, so the close of the database logs the event of their query on
 		// its goroutine, once it has marked the instance closed.
 		other, err := db.QueryContext(t.Context(), select1)
 		is.NotError(t, err)
@@ -1480,11 +1480,11 @@ func TestTx_raw(t *testing.T) {
 		is.EqualSlice(t, []int64{}, values(t, db, select1))
 	})
 
-	// The rows of the driver's interface that a loop reads end their transaction when they end, so a
+	// The rows of the driver's interface that are read end their transaction when they end, so a
 	// connection that is given back while they are open must not go back to the pool, whose next user
 	// would meet their refusal, and its close must not leave its transaction and its reader to no one.
 	for _, end := range []string{"commit", "rollback", "none"} {
-		t.Run("should keep a connection out of the pool while rows of its that a loop reads are open, and close it when they end, after the end of their transaction: "+end, func(t *testing.T) {
+		t.Run("should keep a connection out of the pool while rows of its that are read are open, and close it when they end, after the end of their transaction: "+end, func(t *testing.T) {
 			w := newWorld(t)
 			db := w.serve(t, "a")
 			exec(t, db, t1, insert1)

@@ -630,168 +630,238 @@ func (j *nestedLoop) columns() []Column {
 	}
 	return append(outer(), j.inner.columns()...)
 }
+
 func (j *nestedLoop) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		matched := false
-		// before is the scan of the table before the inner one.
-		rows, before := j.outer.rows, &j.outer
-		if j.before != nil {
-			rows, before = j.before.rows, &j.before.inner
+	return passRows(ctx, j)
+}
+
+func (j *nestedLoop) below() source {
+	if j.before != nil {
+		return j.before
+	}
+	return &j.outer
+}
+
+func (j *nestedLoop) pass(ctx context.Context) (passing, error) {
+	if j.before == nil {
+		if err := j.fill(ctx, !j.empty); err != nil {
+			return nil, err
 		}
-		if j.bugs.chainMiddleBackward && j.before != nil {
-			// Its direction in the event stays as it was.
-			before.access.backward = !before.access.backward
-			defer func() { before.access.backward = !before.access.backward }()
+	}
+	w := &joining{ctx: ctx, j: j}
+	if j.bugs.chainMiddleBackward && j.before != nil {
+		// Its direction in the event stays as it was.
+		w.turned = &j.scanBefore().access
+		w.turned.backward = !w.turned.backward
+	}
+	return w, nil
+}
+
+// scanBefore is the scan of the table before the inner one.
+func (j *nestedLoop) scanBefore() *scan {
+	if j.before != nil {
+		return &j.before.inner
+	}
+	return &j.outer
+}
+
+// joining is the work of a [nestedLoop] in one run: it looks up the rows of the inner table for each outer row. It is an
+// [opener], because the cursor over those rows is open from one row of the join to the next.
+type joining struct {
+	ctx context.Context
+	j   *nestedLoop
+	// inner is the scan of the inner table for the last outer row, and rows its cursor, or nil once it has ended.
+	inner scan
+	rows  cursor
+	// matched is whether the last outer row had a match.
+	matched bool
+	// more is how often the row of the last outer row without a match comes again, for the planted bugs.
+	more int
+	// tested is the outer row that the conditions see, which only the planted bug chainEarlierRow makes another one than the
+	// last, and read and pairs count the inner rows of the last that were read and given, for the planted bugs.
+	tested, last []*s4qlpb.Value
+	read, pairs  int
+	// turned is the access whose direction the planted bug chainMiddleBackward has changed, or nil.
+	turned *access
+}
+
+func (w *joining) row(outer []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	if w.more > 0 {
+		w.more--
+		return w.j.nulls(outer), w.then(), nil
+	}
+	if w.rows == nil {
+		if found, err := w.lookup(outer); err != nil || !found {
+			return nil, goOn, err
 		}
-		if j.before == nil {
-			if err := j.fill(ctx, !j.empty); err != nil {
-				yield(nil, err)
-				return
-			}
+	}
+	for {
+		right, err := w.rows.next()
+		if err != nil {
+			return nil, goOn, err
 		}
-		var last []*s4qlpb.Value
-		for outer, err := range rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			tested := outer
-			if j.bugs.orOuterLoop {
-				// The planted bug reads the columns of the inner table as NULL.
-				tested = slices.Clip(outer)
-				for range j.inner.table.GetColumns() {
-					tested = append(tested, null())
-				}
-			}
-			ok, err := j.left.holds(tested)
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			if !ok {
-				continue
-			}
-			if err := j.open(ctx); err != nil {
-				yield(nil, err)
-				return
-			}
-			inner := j.inner
-			inner.access, err = j.lookup(outer)
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			skips := !j.leftJoin
-			switch {
-			case j.bugs.joinNullKeySkips:
-				// The planted bug skips the outer row of a left join too.
-				skips = true
-			case j.bugs.chainNullsSurvive && j.nullsBefore(outer):
-				// The planted bug gives an outer row of NULLs of an inner join a row of NULLs below.
-				skips = false
-			}
-			if inner.access.none && skips {
-				continue
-			}
-			if !inner.access.none {
-				j.lookups++
-			}
-			switch {
-			case j.bugs.joinInnerBackward:
-				inner.access.backward = !inner.access.backward
-			case j.bugs.joinOuterDirection:
-				inner.access.backward = before.access.backward
-			}
-			if !j.bugs.joinMatchKept {
-				matched = j.bugs.chainMatchShared && j.before != nil && j.before.leftJoin && !j.nullsBefore(outer)
-			}
-			tested = outer
-			if j.bugs.chainEarlierRow && j.before != nil && last != nil {
-				tested = last
-			}
-			last = outer
-			pairs, read := 0, 0
-			for right, err := range inner.rows(ctx) {
-				if err != nil {
-					yield(nil, err)
-					return
-				}
-				if read++; read == 2 && j.bugs.keyLookupUnique && partOfKey(inner.table, inner.access) {
-					// The planted bug.
-					break
-				}
-				row := append(slices.Clip(tested), right...)
-				if j.bugs.joinedNullsMatch && j.inner.held != nil {
-					j.equalNulls(row, len(tested))
-				}
-				if j.bugs.joinWhereFirst {
-					// The planted bug lets an error of WHERE come before ON.
-					if _, err := j.right.holds(row); err != nil {
-						yield(nil, err)
-						return
-					}
-				}
-				if j.leftJoin {
-					ok, err := j.holds(&j.match, row)
-					if err != nil {
-						yield(nil, err)
-						return
-					}
-					if !ok {
-						continue
-					}
-					matched = matched || !j.bugs.joinWhereMatches
-				}
-				ok, err := j.holds(&j.right, row)
-				if err != nil {
-					yield(nil, err)
-					return
-				}
-				if !ok {
-					continue
-				}
-				matched = true
-				if j.bugs.chainEarlierRow || j.bugs.joinedNullsMatch {
-					// The planted bug tests the conditions on another row than the one it gives.
-					row = append(slices.Clip(outer), right...)
-				}
-				if pairs++; pairs == 2 && j.bugs.joinSecondMatch {
-					continue
-				}
-				if !yield(row, nil) {
-					return
-				}
-			}
-			if !j.leftJoin && (matched || !j.bugs.chainNullsSurvive || !j.nullsBefore(outer)) || j.leftJoin && matched && !j.bugs.joinNullsAlways {
-				continue
-			}
-			if j.leftJoin {
-				j.unmatched++
-			}
-			if j.bugs.joinUnmatchedLost || j.bugs.joinedUnmatchedLost && j.inner.held != nil {
-				continue
-			}
-			row := slices.Clip(outer)
-			for range j.inner.table.GetColumns() {
-				row = append(row, null())
-			}
-			ok, err = j.right.holds(row)
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			// With the planted bug joinWhereMatches, WHERE has made its choice on the pairs. The other one
-			// keeps the row of NULLs that the ON of the inner join removes.
-			if (ok || j.bugs.joinWhereMatches || !j.leftJoin && j.bugs.chainNullsSurvive) && !yield(row, nil) {
-				return
-			}
-			if ok && j.leftJoin && j.bugs.joinedUnmatchedTwice && j.inner.held != nil && !yield(row, nil) {
-				return
-			}
-			if ok && j.bugs.chainUnmatchedTwice && j.nullsBefore(outer) && !yield(row, nil) {
-				return
-			}
+		if w.read++; right == nil || w.read == 2 && w.j.bugs.keyLookupUnique && partOfKey(w.inner.table, w.inner.access) {
+			// (With keyLookupUnique, the planted bug.)
+			break
 		}
+		if row, err := w.pair(outer, right); row != nil || err != nil {
+			return row, again, err
+		}
+	}
+	w.leave(false)
+	return w.alone(outer)
+}
+
+// lookup opens the inner scan for the outer row, or reports false for an outer row that no row of the join comes from.
+func (w *joining) lookup(outer []*s4qlpb.Value) (bool, error) {
+	j := w.j
+	tested := outer
+	if j.bugs.orOuterLoop {
+		// The planted bug reads the columns of the inner table as NULL.
+		tested = slices.Clip(outer)
+		for range j.inner.table.GetColumns() {
+			tested = append(tested, null())
+		}
+	}
+	if ok, err := j.left.holds(tested); err != nil || !ok {
+		return false, err
+	}
+	if err := j.open(w.ctx); err != nil {
+		return false, err
+	}
+	w.inner = j.inner
+	var err error
+	if w.inner.access, err = j.lookup(outer); err != nil {
+		return false, err
+	}
+	skips := !j.leftJoin
+	switch {
+	case j.bugs.joinNullKeySkips:
+		// The planted bug skips the outer row of a left join too.
+		skips = true
+	case j.bugs.chainNullsSurvive && j.nullsBefore(outer):
+		// The planted bug gives an outer row of NULLs of an inner join a row of NULLs below.
+		skips = false
+	}
+	if w.inner.access.none && skips {
+		return false, nil
+	}
+	if !w.inner.access.none {
+		j.lookups++
+	}
+	switch {
+	case j.bugs.joinInnerBackward:
+		w.inner.access.backward = !w.inner.access.backward
+	case j.bugs.joinOuterDirection:
+		w.inner.access.backward = j.scanBefore().access.backward
+	}
+	if !j.bugs.joinMatchKept {
+		w.matched = j.bugs.chainMatchShared && j.before != nil && j.before.leftJoin && !j.nullsBefore(outer)
+	}
+	w.tested = outer
+	if j.bugs.chainEarlierRow && j.before != nil && w.last != nil {
+		w.tested = w.last
+	}
+	w.last = outer
+	w.read, w.pairs = 0, 0
+	w.rows = w.inner.cursor(w.ctx)
+	return true, nil
+}
+
+// pair gives the outer row with the row right of the inner table, or nil if they are no row of the join.
+func (w *joining) pair(outer, right []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	j := w.j
+	row := append(slices.Clip(w.tested), right...)
+	if j.bugs.joinedNullsMatch && j.inner.held != nil {
+		j.equalNulls(row, len(w.tested))
+	}
+	if j.bugs.joinWhereFirst {
+		// The planted bug lets an error of WHERE come before ON.
+		if _, err := j.right.holds(row); err != nil {
+			return nil, err
+		}
+	}
+	if j.leftJoin {
+		if ok, err := j.holds(&j.match, row); err != nil || !ok {
+			return nil, err
+		}
+		w.matched = w.matched || !j.bugs.joinWhereMatches
+	}
+	if ok, err := j.holds(&j.right, row); err != nil || !ok {
+		return nil, err
+	}
+	w.matched = true
+	if j.bugs.chainEarlierRow || j.bugs.joinedNullsMatch {
+		// The planted bug tests the conditions on another row than the one it gives.
+		row = append(slices.Clip(outer), right...)
+	}
+	if w.pairs++; w.pairs == 2 && j.bugs.joinSecondMatch {
+		return nil, nil
+	}
+	return row, nil
+}
+
+// alone gives the outer row with NULL for every inner column, once its lookup has ended, if a left join gives it so.
+func (w *joining) alone(outer []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	j := w.j
+	if !j.leftJoin && (w.matched || !j.bugs.chainNullsSurvive || !j.nullsBefore(outer)) || j.leftJoin && w.matched && !j.bugs.joinNullsAlways {
+		return nil, goOn, nil
+	}
+	if j.leftJoin {
+		j.unmatched++
+	}
+	if j.bugs.joinUnmatchedLost || j.bugs.joinedUnmatchedLost && j.inner.held != nil {
+		return nil, goOn, nil
+	}
+	row := j.nulls(outer)
+	ok, err := j.right.holds(row)
+	if err != nil {
+		return nil, goOn, err
+	}
+	// The planted bugs give the row again.
+	if ok && j.leftJoin && j.bugs.joinedUnmatchedTwice && j.inner.held != nil {
+		w.more++
+	}
+	if ok && j.bugs.chainUnmatchedTwice && j.nullsBefore(outer) {
+		w.more++
+	}
+	// With the planted bug joinWhereMatches, WHERE has made its choice on the pairs. The other one
+	// keeps the row of NULLs that the ON of the inner join removes.
+	if !ok && !j.bugs.joinWhereMatches && (j.leftJoin || !j.bugs.chainNullsSurvive) {
+		return nil, goOn, nil
+	}
+	return row, w.then(), nil
+}
+
+// then is what the work needs after an outer row without a match.
+func (w *joining) then() verdict {
+	if w.more > 0 {
+		return again
+	}
+	return goOn
+}
+
+// nulls gives the outer row with NULL for every inner column.
+func (j *nestedLoop) nulls(outer []*s4qlpb.Value) []*s4qlpb.Value {
+	row := slices.Clip(outer)
+	for range j.inner.table.GetColumns() {
+		row = append(row, null())
+	}
+	return row
+}
+
+func (w *joining) end(err error) ([]*s4qlpb.Value, verdict, error) { return nil, goOn, err }
+
+func (w *joining) leave(panicked bool) {
+	if rows := w.rows; rows != nil {
+		w.rows = nil
+		rows.close(panicked)
+	}
+}
+
+func (w *joining) close() {
+	if w.turned != nil {
+		w.turned.backward = !w.turned.backward
 	}
 }
 

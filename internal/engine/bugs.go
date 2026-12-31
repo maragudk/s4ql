@@ -2817,6 +2817,51 @@ type renameBugs struct {
 	renamed            *renamedNames
 }
 
+// windowUncharged gives usage only the numbers of the spools apart, whose budgets are their own: the
+// planted bug windowUncharged.
+type windowUncharged struct {
+	source
+	apart []*core.SpoolUsage
+	usage *core.SpoolUsage
+}
+
+func (w *windowUncharged) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		name := func() {
+			w.usage.Used, w.usage.Rows, w.usage.Bytes = false, 0, 0
+			for _, u := range w.apart {
+				w.usage.Used, w.usage.Rows, w.usage.Bytes = w.usage.Used || u.Used, w.usage.Rows+u.Rows, w.usage.Bytes+u.Bytes
+			}
+		}
+		w.source.rows(ctx)(func(row []*s4qlpb.Value, err error) bool {
+			name()
+			return yield(row, err)
+		})
+		name()
+	}
+}
+
+// countedAgain counts the rows of [windowInput.unfiltered] after those of the input, for the planted bug windowCountUnfiltered.
+type countedAgain struct {
+	rowWork
+	ctx context.Context
+	w   *windowInput
+}
+
+func (c *countedAgain) end(err error) ([]*s4qlpb.Value, verdict, error) {
+	if err != nil {
+		return nil, goOn, err
+	}
+	c.w.counts.rows = 0
+	for _, err := range c.w.unfiltered.rows(c.ctx) {
+		if err != nil {
+			return nil, goOn, err
+		}
+		c.w.counts.rows++
+	}
+	return nil, goOn, nil
+}
+
 // cursorBugs are the planted bugs of the cursors of the queries, which the push form of the same rows does not
 // have.
 type cursorBugs struct {
@@ -2841,6 +2886,24 @@ type cursorBugs struct {
 	// cursorKeepsGroup is where a cursor leaves the key of its last group at its close, with which the next one over keys of
 	// the same types begins, or nil.
 	cursorKeepsGroup *keptGroup
+	// cursorJoinHolds goes on with the inner rows of an outer row of a join for the next one, once it has given a pair of them.
+	cursorJoinHolds bool
+	// cursorOuterLost loses the outer row after one that a join has given pairs of.
+	cursorOuterLost bool
+	// cursorInnerLate closes the inner scan of a join after its source.
+	cursorInnerLate bool
+	// cursorKeepsMatch is where a cursor leaves at its close whether the last outer row of a left join had a match, which the first one
+	// of the next left join then has too, or nil.
+	cursorKeepsMatch *keptMatch
+	// cursorBodyErrorLost ends the rows of a body at its error, without the error.
+	cursorBodyErrorLost bool
+	// cursorArmTwice reads the first arm of a compound twice.
+	cursorArmTwice bool
+	// cursorWindowRest gives a row the number of the rows that are left for that of all rows, as count(*) over ().
+	cursorWindowRest bool
+	// cursorKeepsCount is where a cursor leaves at its close the number of the rows of its window, from which the next one counts, or
+	// nil.
+	cursorKeepsCount *atomic.Int64
 }
 
 // in gives the cursor c of a query with the planted bugs.
@@ -2858,8 +2921,23 @@ func (b cursorBugs) below(c cursor) cursor {
 	switch c := c.(type) {
 	case *spoolCursor:
 		c.stops, c.keeps = b.cursorSortStops, b.cursorKeepsSpool
+	case *armsCursor:
+		c.planted = b
 	case *passCursor:
+		if c.src == nil {
+			// Only a [lazy] makes its source later.
+			if c.planted = b; b.cursorBodyErrorLost {
+				return &errorLost{cursor: c}
+			}
+			return c
+		}
 		c.src = b.below(c.src)
+		switch p := c.p.(type) {
+		case *nestedLoop:
+			c.p = &cursorJoins{nestedLoop: p, b: b}
+		case *windowTotals:
+			c.p = &cursorTotals{windowTotals: p, b: b}
+		}
 		if l, ok := c.p.(*limit); ok && b.cursorLimitMore && l.n > 0 {
 			c.p = &limit{src: l.src, n: l.n + 1}
 		}
@@ -2876,6 +2954,127 @@ func (b cursorBugs) below(c cursor) cursor {
 		b.below(c.spoolCursor)
 	}
 	return c
+}
+
+// cursorJoins are the rows of a join with the planted bugs of the work of its cursor.
+type cursorJoins struct {
+	*nestedLoop
+	b cursorBugs
+}
+
+func (j *cursorJoins) pass(ctx context.Context) (passing, error) {
+	work, err := j.nestedLoop.pass(ctx)
+	if work == nil {
+		return nil, err
+	}
+	return &joiningBug{joining: work.(*joining), b: j.b}, err
+}
+
+// joiningBug has the planted bugs of the cursor of a join.
+type joiningBug struct {
+	*joining
+	b cursorBugs
+	// gave is whether the work on the last outer row has given a pair, lost whether the next one is lost, and later whether
+	// the first one has ended.
+	gave, lost, later bool
+	panicked          bool
+}
+
+func (g *joiningBug) row(outer []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	if g.lost {
+		g.lost = false
+		return nil, goOn, nil
+	}
+	out, then, err := g.joining.row(outer)
+	g.gave = g.gave || then == again
+	if then == again && g.b.cursorJoinHolds {
+		then = goOn
+	}
+	if then == goOn {
+		if kept := g.b.cursorKeepsMatch; kept != nil && !g.later && g.j.leftJoin && !g.matched && kept.matched.Load() {
+			out = nil
+		}
+		g.lost, g.gave, g.later = g.b.cursorOuterLost && g.gave, false, true
+	}
+	return out, then, err
+}
+
+func (g *joiningBug) leave(panicked bool) {
+	if g.b.cursorInnerLate {
+		g.panicked = panicked
+		return
+	}
+	g.joining.leave(panicked)
+}
+
+func (g *joiningBug) close() {
+	g.joining.leave(g.panicked)
+	if kept := g.b.cursorKeepsMatch; kept != nil && g.j.leftJoin {
+		kept.matched.Store(g.matched)
+	}
+	g.joining.close()
+}
+
+// keptMatch is whether the last outer row of the last left join had a match, for the planted bug cursorKeepsMatch.
+type keptMatch struct{ matched atomic.Bool }
+
+// errorLost has the planted bug cursorBodyErrorLost.
+type errorLost struct{ cursor }
+
+func (c *errorLost) next() ([]*s4qlpb.Value, error) {
+	row, err := c.cursor.next()
+	if err != nil {
+		return nil, nil
+	}
+	return row, nil
+}
+
+// cursorTotals are the rows with the values of the window functions, with the planted bugs of the work of their cursor.
+type cursorTotals struct {
+	*windowTotals
+	b cursorBugs
+}
+
+func (t *cursorTotals) pass(ctx context.Context) (passing, error) {
+	work, err := t.windowTotals.pass(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kept := int64(0)
+	if t.b.cursorKeepsCount != nil {
+		kept = t.b.cursorKeepsCount.Load()
+	}
+	return &totalsBug{passing: work, t: t, kept: kept}, nil
+}
+
+// totalsBug has the planted bugs cursorWindowRest and cursorKeepsCount.
+type totalsBug struct {
+	passing
+	t           *cursorTotals
+	given, kept int64
+}
+
+func (g *totalsBug) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	out, then, err := g.passing.row(row)
+	for _, f := range g.t.list.windows {
+		if f.expression.Window.Function != stmt.WindowCount || err != nil {
+			continue
+		}
+		count := out[f.position].GetInteger() + g.kept
+		if g.t.b.cursorWindowRest {
+			count -= g.given
+		}
+		out[f.position] = integerValue(count)
+	}
+	g.given++
+	return out, then, err
+}
+
+func (g *totalsBug) close() {
+	if kept := g.t.b.cursorKeepsCount; kept != nil {
+		kept.Store(g.t.counts.rows)
+	}
+	g.passing.close()
 }
 
 // groupEnds leaves out the last row of each group of several rows, for the planted bug cursorGroupEarly.
@@ -3623,57 +3822,49 @@ func (j *nestedLoop) equalNulls(row []*s4qlpb.Value, width int) {
 	}
 }
 
-// misfound gives the rows that find gives for the scan s under the planted bugs of a lookup: every row, tested one by one.
-func (h *heldBody) misfound(ctx context.Context, s *scan) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		all, err := h.table.Reader(ctx, nil)
+// misfound gives the rows that a [heldLookup] gives for the scan s under the planted bugs of a lookup: it tests every row one by one.
+func (h *heldBody) misfound(ctx context.Context, s *scan) ([][]*s4qlpb.Value, error) {
+	all, err := h.table.Reader(ctx, nil)
+	if err != nil {
+		return nil, fromCore(err)
+	}
+	bugs := h.how.bugs
+	var rows [][]*s4qlpb.Value
+	n := int64(0)
+	for row, err := range all.Rows(ctx, nil) {
 		if err != nil {
-			yield(nil, fromCore(err))
-			return
+			return nil, fromCore(err)
 		}
-		bugs := h.how.bugs
-		var rows [][]*s4qlpb.Value
-		n := int64(0)
-		for row, err := range all.Rows(ctx, nil) {
-			if err != nil {
-				yield(nil, fromCore(err))
-				return
+		matches, number := true, true
+		for i, position := range s.by {
+			x, y := row[position], s.access.equal[i]
+			is := x.HasNull() && y.HasNull() && bugs.joinedNullsMatch
+			if !x.HasNull() && !y.HasNull() {
+				c, _ := compare(x, y)
+				is = c == 0
 			}
-			matches, number := true, true
-			for i, position := range s.by {
-				x, y := row[position], s.access.equal[i]
-				is := x.HasNull() && y.HasNull() && bugs.joinedNullsMatch
-				if !x.HasNull() && !y.HasNull() {
-					c, _ := compare(x, y)
-					is = c == 0
-				}
-				if bugs.joinedWindowLate && position == h.number {
-					number = false
-					continue
-				}
-				matches = matches && is
-			}
-			if !matches {
+			if bugs.joinedWindowLate && position == h.number {
+				number = false
 				continue
 			}
-			if bugs.joinedWindowLate {
-				n++
-				row = slices.Clone(row)
-				row[h.number] = s4qlpb.Value_builder{Integer: new(n)}.Build()
-				if at := slices.Index(s.by, h.number); !number {
-					if c, _ := compare(row[h.number], s.access.equal[at]); c != 0 {
-						continue
-					}
+			matches = matches && is
+		}
+		if !matches {
+			continue
+		}
+		if bugs.joinedWindowLate {
+			n++
+			row = slices.Clone(row)
+			row[h.number] = s4qlpb.Value_builder{Integer: new(n)}.Build()
+			if at := slices.Index(s.by, h.number); !number {
+				if c, _ := compare(row[h.number], s.access.equal[at]); c != 0 {
+					continue
 				}
 			}
-			rows = append(rows, row)
 		}
-		for _, row := range rows {
-			if !yield(row, nil) {
-				return
-			}
-		}
+		rows = append(rows, row)
 	}
+	return rows, nil
 }
 
 // plantCompounds moves the LIMIT or the ORDER BY of each compound in and around the level root into its arms, for the

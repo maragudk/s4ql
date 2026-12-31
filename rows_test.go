@@ -32,7 +32,7 @@ func three(t *testing.T) (*world, *sql.DB) {
 	t.Helper()
 	w := newWorld(t)
 	db := w.serve(t, "a")
-	exec(t, db, t1, insert1, "insert into t1 (v1) values (2)", "insert into t1 (v1) values (3)")
+	exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)", "insert into t1 (v1) values (3)")...)
 	return w, db
 }
 
@@ -43,8 +43,11 @@ func held(t *testing.T, db *sql.DB, ctx func() context.Context) []*sql.Rows {
 	return heldBy(t, db, select1, ctx)
 }
 
-// looped is [select1] as a query whose rows the engine gives only to a loop, which a task runs.
-const looped = "select a.v1 from t1 as a join t1 as b on b.v1 = a.v1 order by a.v1"
+// joined is [select1] as a join, over [pairs], that holds two scans open between two rows: the row of t1 can have several in t2.
+const joined = "select a.v1 from t1 as a join t2 as b on b.v1 = a.v1 order by a.v1, b.v1, b.n"
+
+// pairs are the statements that give each integer of t1 in the tests a row in t2.
+var pairs = []string{"create table t2 (v1 int, n int, primary key (v1, n)) strict, without rowid", "insert into t2 (v1, n) values (1, 0), (2, 0), (3, 0), (4, 0), (5, 0)"}
 
 // heldBy is [held] with the query src.
 func heldBy(t *testing.T, db *sql.DB, src string, ctx func() context.Context) []*sql.Rows {
@@ -83,8 +86,8 @@ func TestValue(t *testing.T) {
 
 func TestRows(t *testing.T) {
 	for _, form := range []struct{ name, src string }{
-		{"rows that the engine gives one at a time", select1},
-		{"rows that a task reads by a loop", looped},
+		{"rows of one scan", select1},
+		{"rows of a join", joined},
 	} {
 		t.Run(form.name, func(t *testing.T) { testRows(t, form.src) })
 	}
@@ -308,7 +311,7 @@ func testRows(t *testing.T, src string) {
 		is.NotError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
 		is.NotError(t, db.PingContext(t.Context()))
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 
 		rows, err := db.QueryContext(t.Context(), src)
 		is.NotError(t, err)
@@ -336,14 +339,13 @@ func testRows(t *testing.T, src string) {
 		is.EqualSlice(t, []int64{1, 2, 3}, values(t, w.serve(t, "b"), src))
 	})
 
-	t.Run("should give a panic at the end of the loop as an internal error of Close, and log it with its stack", func(t *testing.T) {
+	t.Run("should give a panic at the end of the reading as an internal error of Close, and log it with its stack", func(t *testing.T) {
 		w := newWorld(t)
 		log := &panickyLog{}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 
-		// The engine logs the event of the query when the loop over its rows has ended, in the turn
-		// that the close gives the task.
+		// The engine logs the event of the query when the reading of its rows has ended, in the close.
 		rows, err := db.QueryContext(t.Context(), src)
 		is.NotError(t, err)
 		is.True(t, rows.Next())
@@ -364,12 +366,12 @@ func testRows(t *testing.T, src string) {
 		is.EqualSlice(t, []int64{1, 2, 3}, values(t, w.serve(t, "b"), src))
 	})
 
-	t.Run("should not raise a panic at the end of the loop when database/sql closes the rows from its own goroutine, as the context of the query ends", func(t *testing.T) {
+	t.Run("should not raise a panic at the end of the reading when database/sql closes the rows from its own goroutine, as the context of the query ends", func(t *testing.T) {
 		w := newWorld(t)
 		panicked := make(chan struct{})
 		log := &panickyLog{panicked: panicked}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 
 		ctx, cancel := context.WithCancel(t.Context())
 		rows, err := db.QueryContext(ctx, src)
@@ -394,12 +396,12 @@ func testRows(t *testing.T, src string) {
 		w := newWorld(t)
 		log := &panickyLog{}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1)
+		exec(t, db, append(pairs, t1, insert1)...)
 		conn, err := db.Conn(t.Context())
 		is.NotError(t, err)
 
 		is.NotError(t, conn.Raw(func(driverConn any) error {
-			// No loop reads the rows, so their close logs the event of the query, and panics there.
+			// Nothing has read the rows, so their close logs the event of the query, and panics there.
 			rows, err := driverConn.(driver.QueryerContext).QueryContext(t.Context(), src, nil)
 			is.NotError(t, err)
 			is.True(t, !driverConn.(driver.Validator).IsValid())
@@ -418,11 +420,11 @@ func testRows(t *testing.T, src string) {
 		is.EqualSlice(t, []int64{1}, values(t, db, src))
 	})
 
-	t.Run("should not raise a panic at the end of the loop when the close of the database closes the rows, and log it", func(t *testing.T) {
+	t.Run("should not raise a panic at the end of the reading when the close of the database closes the rows, and log it", func(t *testing.T) {
 		w := newWorld(t)
 		log := &panickyLog{}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 
 		rows, err := db.QueryContext(t.Context(), src)
 		is.NotError(t, err)
@@ -444,7 +446,8 @@ func testRows(t *testing.T, src string) {
 		_, db := three(t)
 		// The third row fails.
 		from, by, _ := strings.Cut(src, " order by ")
-		rows, err := db.QueryContext(t.Context(), from+" where 10 / ("+by+" - 3) < 99 order by "+by)
+		key, _, _ := strings.Cut(by, ",")
+		rows, err := db.QueryContext(t.Context(), from+" where 10 / ("+key+" - 3) < 99 order by "+by)
 		is.NotError(t, err)
 		for range 2 {
 			is.True(t, rows.Next())
@@ -461,7 +464,7 @@ func testRows(t *testing.T, src string) {
 		w := newWorld(t)
 		log := &panickyLog{}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 		events := func() int { return len(log.lines.of("statement")) }
 		for _, read := range []int{0, 1, 2, 3} {
 			before := events()
@@ -480,14 +483,14 @@ func testRows(t *testing.T, src string) {
 }
 
 func TestRows_task(t *testing.T) {
-	t.Run("should start no task for a query whose rows the engine gives one at a time, whether they are read or closed early, and one for another", func(t *testing.T) {
+	t.Run("should start no task for the rows of a query, whether they are read or closed early", func(t *testing.T) {
 		w := newWorld(t)
 		h := &rowHost{Free: w.host}
 		db, err := s4ql.OpenStore(t.Context(), h, w.client(), w.options("a"), coreOptions())
 		is.NotError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
 		is.NotError(t, db.PingContext(t.Context()))
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)", "insert into t1 (v1) values (3)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)", "insert into t1 (v1) values (3)")...)
 
 		tasks := func(src string, read int) int64 {
 			t.Helper()
@@ -502,7 +505,8 @@ func TestRows_task(t *testing.T) {
 		}
 		for _, src := range []string{
 			select1, "select v1 from t1 where v1 > 0 order by v1 limit 3", "select -v1 as x from t1 order by x", "select v1 from t1 order by random()",
-			"select v1, count(*) as n from t1 group by v1 order by n, v1",
+			"select v1, count(*) as n from t1 group by v1 order by n, v1", joined,
+			"select v1, count(*) over () as n from t1 order by v1", "select v1 from (select v1 from t1 union all select v1 from t1) order by v1",
 		} {
 			for read := range 3 {
 				is.Equal(t, int64(0), tasks(src, read), src)
@@ -510,8 +514,7 @@ func TestRows_task(t *testing.T) {
 		}
 		is.Equal(t, int64(0), tasks("select count(*) from t1", 1))
 		is.Equal(t, int64(0), tasks("insert into t1 (v1) values (4) returning v1", 1))
-		is.Equal(t, int64(0), tasks(looped, 0))
-		is.Equal(t, int64(1), tasks(looped, 1))
+		is.Equal(t, int64(0), tasks("select n + 1 from (select count(*) as n from t1)", 1))
 	})
 }
 
@@ -718,12 +721,12 @@ var errPanic = errors.New("a panic of the test")
 type rowHost struct {
 	*sim.Free
 	between atomic.Pointer[func()]
-	// tasks counts those that read the rows of a query.
+	// tasks counts those that are not of the lease, a snapshot, or a catch-up, which the instance starts by its own clock.
 	tasks atomic.Int64
 }
 
 func (h *rowHost) Go(ctx context.Context, name string, f func(ctx context.Context)) host.Task {
-	if strings.HasPrefix(name, "rows of query ") {
+	if !slices.ContainsFunc([]string{"lease of ", "snapshot of ", "renewals during a catch-up of "}, func(own string) bool { return strings.HasPrefix(name, own) }) {
 		h.tasks.Add(1)
 	}
 	return h.Free.Go(ctx, name, f)

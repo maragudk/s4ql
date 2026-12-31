@@ -9,7 +9,7 @@ import (
 func TestStageOf(t *testing.T) {
 	g := func(name string) frame { return frame{function: name} }
 	const internal = "maragu.dev/s4ql/internal/"
-	loop := []frame{g(internal + "engine.(*scan).rows.func1"), g(internal + "engine.(*Rows).read"), g("maragu.dev/s4ql.(*rows).start.func1"), g(internal + "host.(*production).Go.func1")}
+	loop := []frame{g(internal + "engine.(*scan).rows.func1"), g(internal + "engine.(*spoolCursor).fill"), g(internal + "engine.(*Rows).Next"), g("maragu.dev/s4ql.(*rows).Next")}
 	query := []frame{g(internal + "engine.(*Conn).QueryNamed"), g("maragu.dev/s4ql.(*conn).QueryContext"), g("database/sql.(*DB).retry")}
 	on := func(caller []frame, frames ...frame) []frame { return append(frames, caller...) }
 

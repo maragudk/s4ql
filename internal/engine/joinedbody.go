@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"iter"
 	"slices"
 	"strings"
 
@@ -595,34 +594,56 @@ func (s *scan) begin(ctx context.Context) error {
 // close the rows, which nothing reads after that.
 func (h *heldBody) close(ctx context.Context) error { return h.table.Close(ctx) }
 
-// find gives the rows of the scan s that have the values of its access in the columns of its lookup, or every row
-// without one.
-func (h *heldBody) find(ctx context.Context, s *scan) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		err := h.fill(ctx)
-		if err == nil && s.found == nil {
-			s.found, err = h.table.Reader(ctx, s.by)
-			err = fromCore(err)
+// heldLookup is the cursor of a [scan] over the rows that a body holds: those that have the values of the access of the scan
+// in the columns of its lookup, or every row without one.
+type heldLookup struct {
+	ctx context.Context
+	s   *scan
+	// rows from the first call of next, or misfound with the planted bugs of a lookup.
+	rows     *core.RowCursor
+	misfound cursor
+}
+
+func (c *heldLookup) next() ([]*s4qlpb.Value, error) {
+	if c.rows == nil && c.misfound == nil {
+		if err := c.start(); err != nil {
+			return nil, err
 		}
-		if err != nil {
-			yield(nil, err)
-			return
+	}
+	if c.misfound != nil {
+		return c.misfound.next()
+	}
+	row, err := c.rows.Next()
+	if err == nil && row != nil {
+		err = c.ctx.Err()
+	}
+	return row, fromCore(err)
+}
+
+func (c *heldLookup) start() error {
+	ctx, s := c.ctx, c.s
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.held.fill(ctx); err != nil {
+		return err
+	}
+	if s.found == nil {
+		var err error
+		if s.found, err = s.held.table.Reader(ctx, s.by); err != nil {
+			return fromCore(err)
 		}
-		if h.planted() {
-			h.misfound(ctx, s)(yield)
-			return
-		}
-		for row, err := range s.found.Rows(ctx, s.access.equal) {
-			if err == nil {
-				err = ctx.Err()
-			}
-			if err != nil {
-				yield(nil, fromCore(err))
-				return
-			}
-			if !yield(row, nil) {
-				return
-			}
-		}
+	}
+	if s.held.planted() {
+		c.misfound = &heldCursor{load: func() ([][]*s4qlpb.Value, error) { return s.held.misfound(ctx, s) }}
+		return nil
+	}
+	c.rows = s.found.Cursor(ctx, s.access.equal)
+	return nil
+}
+
+func (c *heldLookup) close(bool) {
+	if c.rows != nil {
+		c.rows.Close()
 	}
 }

@@ -1684,8 +1684,6 @@ internal/core/cache.go conn.create condition: len(t.foreignKeys) == 0 => false
 	recordForeignKeys then deletes the rows of a table that has none, since a drop deletes them with the table, and inserts none.
 
 # The survivors of the sample of 2026-12-27.
-internal/engine/join.go nestedLoop.rows remove statement: return => #13
-	The planted bug joinedUnmatchedTwice then goes on after its consumer has stopped, in the bug alone, whose tests still find it.
 internal/engine/default.go passNode remove statement: return stmt.Expression{}, err =>
 	No test can reach it: an operand fails only for a kind, an operator, or a function that the check of a commit object refuses.
 internal/engine/operator.go insert.run condition: collided(err) != nil => false

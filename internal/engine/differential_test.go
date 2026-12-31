@@ -1499,12 +1499,12 @@ func (y tally) compared() {
 	}
 }
 
-// The kinds under which a tally counts the queries by what gave their rows: a cursor, a loop for a query
-// that has a cursor, and a loop for one that has none.
+// The kinds under which a tally counts the queries by what gave their rows.
 const (
-	readByCursor   = "read by a cursor"
-	readByLoop     = "read by a loop in place of a cursor"
-	readByLoopOnly = "read by a loop, without a cursor"
+	readByCursor = "read by a cursor"
+	readByLoop   = "read by a loop in place of a cursor"
+	// readFrom begins, and byCursor and byLoop end, the kind of the queries whose rows come from an operator as they are read.
+	readFrom, byCursor, byLoop = "rows as they come from a ", ", by a cursor", ", by a loop"
 )
 
 // forms counts the queries of f.
@@ -1512,24 +1512,36 @@ func (y tally) forms(f *engine.Forms) {
 	if y != nil {
 		y[readByCursor] += int(f.Cursors.Load())
 		y[readByLoop] += int(f.Loops.Load())
-		y[readByLoopOnly] += int(f.LoopsOnly.Load())
+		f.Streams(func(operator string, cursors, loops int) {
+			y[readFrom+operator+byCursor] += cursors
+			y[readFrom+operator+byLoop] += loops
+		})
 	}
 }
 
-// checkForms requires of each run that it read queries that have a cursor both by the cursor and by a
-// loop, logs how many, and takes these counts out of the tallies.
+// checkForms requires of each run that it read its queries both by a cursor and by a loop, also those whose rows come from
+// each operator as they are read. It logs how many, and takes these counts out of the tallies.
 func checkForms(t *testing.T, runs map[string]tally) {
 	t.Helper()
 	for _, name := range slices.Sorted(maps.Keys(runs)) {
 		y := runs[name]
-		cursors, loops, only := y[readByCursor], y[readByLoop], y[readByLoopOnly]
-		t.Logf("%v reads %v queries by a cursor, %v that have one by a loop, and %v that have none", name, cursors, loops, only)
+		cursors, loops := y[readByCursor], y[readByLoop]
+		t.Logf("%v reads %v queries by a cursor, and %v by a loop", name, cursors, loops)
 		if cursors+loops >= 40 && (cursors == 0 || loops == 0) {
-			t.Errorf("%v reads the queries that have a cursor in one form alone: %v by it and %v by a loop", name, cursors, loops)
+			t.Errorf("%v reads its queries in one form alone: %v by it and %v by a loop", name, cursors, loops)
 		}
-		for _, kind := range []string{readByCursor, readByLoop, readByLoopOnly} {
-			delete(y, kind)
+		for _, operator := range []string{"join", "body", "union all", "window"} {
+			cursors, loops := y[readFrom+operator+byCursor], y[readFrom+operator+byLoop]
+			if cursors+loops > 0 {
+				t.Logf("%v reads %v of them from a %v by a cursor, and %v by a loop", name, cursors, operator, loops)
+			}
+			if cursors+loops >= 40 && (cursors == 0 || loops == 0) {
+				t.Errorf("%v reads the rows of a %v in one form alone: %v by a cursor and %v by a loop", name, operator, cursors, loops)
+			}
 		}
+		maps.DeleteFunc(y, func(kind string, _ int) bool {
+			return kind == readByCursor || kind == readByLoop || strings.HasPrefix(kind, readFrom)
+		})
 	}
 }
 
@@ -1784,6 +1796,9 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 		if failure := p.reachForms(c); failure != "" {
 			return fail("%v", failure)
 		}
+	}
+	if crossed := i.forms.Crossed.Load() + p.other.forms.Crossed.Load(); crossed > 0 {
+		return fail("%v scans of a join ended before one that started after them", crossed)
 	}
 	want := p.o.state(t)
 	if got := i.state(); got != want {

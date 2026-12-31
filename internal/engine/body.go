@@ -1925,24 +1925,24 @@ func (l *lazy) scanned() *scan {
 func (l *lazy) columns() []Column { return nil }
 
 func (l *lazy) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		if l.src == nil {
-			src, err := l.build(ctx)
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			l.src = src
+	return passRows(ctx, l)
+}
+
+func (l *lazy) below() source { return l.src }
+
+// pass builds the source, whose errors are those of the first row.
+func (l *lazy) pass(ctx context.Context) (passing, error) {
+	if l.src == nil {
+		src, err := l.build(ctx)
+		if err != nil {
+			return nil, err
 		}
-		for row, err := range l.src.rows(ctx) {
-			if err == nil {
-				l.given++
-			}
-			if !yield(row, err) || err != nil {
-				return
-			}
-		}
+		l.src = src
 	}
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+		l.given++
+		return row, goOn, nil
+	}), nil
 }
 
 // shortened gives the first n columns of its source, whose rest only sort its rows.
@@ -1954,16 +1954,13 @@ type shortened struct {
 func (s *shortened) columns() []Column { return s.source.columns()[:s.n] }
 
 func (s *shortened) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		for row, err := range s.source.rows(ctx) {
-			if err == nil {
-				row = row[:s.n:s.n]
-			}
-			if !yield(row, err) {
-				return
-			}
-		}
-	}
+	return passRows(ctx, s)
+}
+
+func (s *shortened) below() source { return s.source }
+
+func (s *shortened) pass(context.Context) (passing, error) {
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) { return row[:s.n:s.n], goOn, nil }), nil
 }
 
 // named gives the rows of a query with a body, whose columns are as says. bodies says how each body runs,

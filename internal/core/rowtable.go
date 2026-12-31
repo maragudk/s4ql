@@ -313,7 +313,7 @@ func (t *RowTable) fail(ctx context.Context, err error) error {
 	return err
 }
 
-// RowReader reads the rows of a [RowTable], one loop at a time. Loops of several readers can be open at once.
+// RowReader reads the rows of a [RowTable], one loop or [RowCursor] at a time. Those of several readers can be open at once.
 type RowReader struct {
 	t *RowTable
 	// lookup is the number of the lookup by which the reader finds rows, or -1 for one that gives all of them.
@@ -352,99 +352,136 @@ func (t *RowTable) Reader(ctx context.Context, columns []int) (*RowReader, error
 }
 
 // Rows whose columns of the reader equal the values, as SQLite compares them, in the order of their arrival: none for
-// values with a NULL. A reader without columns takes no values, and gives every row. The rows are read-only.
+// values with a NULL. A reader without columns takes no values, and gives every row. The rows are read-only. It is a loop
+// over a [RowCursor].
 func (r *RowReader) Rows(ctx context.Context, values []*s4qlpb.Value) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		t := r.t
-		if err := t.d.Err(); err != nil {
-			yield(nil, err)
-			return
-		}
-		if t.closed || r.lookup < 0 && values != nil || r.lookup >= 0 && len(values) != len(t.lookups[r.lookup].columns) {
-			yield(nil, invalidf("invalid read of a row table"))
-			return
-		}
-		var key string
-		if r.lookup >= 0 {
-			var ok bool
-			if key, ok = rowKey(values); !ok {
-				return
-			}
-		}
-		if r.next != nil {
-			r.stored(ctx, key, yield)
-			return
-		}
-		if r.lookup < 0 {
-			for _, row := range t.rows {
-				if !r.give(row, yield) {
-					return
-				}
-			}
-			return
-		}
-		rows := t.rows
-		for _, at := range t.lookups[r.lookup].found[key] {
-			if !r.give(rows[at], yield) {
+		c := r.Cursor(ctx, values)
+		defer c.Close()
+		for {
+			row, err := c.Next()
+			if row == nil && err == nil || !yield(row, err) || err != nil {
 				return
 			}
 		}
 	}
 }
 
-// give the row to yield, or an error if the table was closed after the row before it.
-func (r *RowReader) give(row []*s4qlpb.Value, yield func([]*s4qlpb.Value, error) bool) bool {
-	if r.t.closed {
-		yield(nil, invalidf("a read of a closed row table"))
-		return false
-	}
-	return yield(row, nil)
+// Cursor over the rows of [RowReader.Rows], one for each call of [RowCursor.Next].
+func (r *RowReader) Cursor(ctx context.Context, values []*s4qlpb.Value) *RowCursor {
+	return &RowCursor{ctx: ctx, r: r, values: values}
 }
 
-// stored rows of the key in the database.
-func (r *RowReader) stored(ctx context.Context, key string, yield func([]*s4qlpb.Value, error) bool) {
-	defer func() {
-		if r.next != nil {
-			// A step before gave the error that this repeats.
-			_ = r.next.Reset()
+// RowCursor gives the rows of a [RowReader] that have given values. The reader has one that is not closed at most. It is
+// not safe for concurrent use.
+type RowCursor struct {
+	ctx    context.Context
+	r      *RowReader
+	values []*s4qlpb.Value
+	// started is set by the first call of Next, and stepping while the statement of a table in the database is in use.
+	started, stepping bool
+	// rows of a table in Go that are left: those at the places, or all of them if places is nil.
+	rows   [][]*s4qlpb.Value
+	places []int
+}
+
+// Next row, or nil after the last. It is not called again after that or after an error.
+func (c *RowCursor) Next() ([]*s4qlpb.Value, error) {
+	if !c.started {
+		c.started = true
+		if err := c.start(); err != nil {
+			return nil, err
 		}
-	}()
+	}
+	if c.stepping {
+		return c.stored()
+	}
+	switch {
+	case len(c.rows) == 0 || c.places != nil && len(c.places) == 0:
+		return nil, nil
+	case c.r.t.closed:
+		return nil, invalidf("a read of a closed row table")
+	case c.places != nil:
+		row := c.rows[c.places[0]]
+		c.places = c.places[1:]
+		return row, nil
+	}
+	row := c.rows[0]
+	c.rows = c.rows[1:]
+	return row, nil
+}
+
+// start the read: find the places of the rows in Go, or bind the statement of the database.
+func (c *RowCursor) start() error {
+	r, t := c.r, c.r.t
+	if err := t.d.Err(); err != nil {
+		return err
+	}
+	if t.closed || r.lookup < 0 && c.values != nil || r.lookup >= 0 && len(c.values) != len(t.lookups[r.lookup].columns) {
+		return invalidf("invalid read of a row table")
+	}
+	var key string
 	if r.lookup >= 0 {
-		err := r.next.BindInt64(1, int64(r.lookup))
-		if err == nil {
-			err = r.next.BindBlob(2, []byte(key))
-		}
-		if err != nil {
-			yield(nil, r.t.fail(ctx, err))
-			return
+		var ok bool
+		if key, ok = rowKey(c.values); !ok {
+			return nil
 		}
 	}
-	for {
-		if err := r.t.d.Err(); err != nil {
-			yield(nil, err)
-			return
+	if r.next == nil {
+		c.rows = t.rows
+		if r.lookup >= 0 {
+			if c.places = t.lookups[r.lookup].found[key]; c.places == nil {
+				c.rows = nil
+			}
 		}
-		if r.next == nil {
-			yield(nil, invalidf("a read of a closed row table"))
-			return
-		}
-		ok, err := r.next.Step()
-		if err != nil {
-			yield(nil, r.t.fail(ctx, err))
-			return
-		}
-		if !ok {
-			return
-		}
-		var row s4qlpb.Row
-		if err := proto.Unmarshal(r.next.ColumnBlob(0), &row); err != nil {
-			yield(nil, r.t.fail(ctx, err))
-			return
-		}
-		if !yield(row.GetValues(), nil) {
-			return
-		}
+		return nil
 	}
+	c.stepping = true
+	if r.lookup < 0 {
+		return nil
+	}
+	err := r.next.BindInt64(1, int64(r.lookup))
+	if err == nil {
+		err = r.next.BindBlob(2, []byte(key))
+	}
+	if err != nil {
+		return t.fail(c.ctx, err)
+	}
+	return nil
+}
+
+// stored gives the next row of the database.
+func (c *RowCursor) stored() ([]*s4qlpb.Value, error) {
+	r, t := c.r, c.r.t
+	if err := t.d.Err(); err != nil {
+		return nil, err
+	}
+	if r.next == nil {
+		return nil, invalidf("a read of a closed row table")
+	}
+	ok, err := r.next.Step()
+	if err != nil {
+		return nil, t.fail(c.ctx, err)
+	}
+	if !ok {
+		c.Close()
+		return nil, nil
+	}
+	var row s4qlpb.Row
+	if err := proto.Unmarshal(r.next.ColumnBlob(0), &row); err != nil {
+		return nil, t.fail(c.ctx, err)
+	}
+	return row.GetValues(), nil
+}
+
+// Close the cursor, which frees its reader for the next one. Closing a closed cursor does nothing.
+func (c *RowCursor) Close() {
+	c.started, c.rows, c.places = true, nil, nil
+	if c.stepping && c.r.next != nil {
+		// A step before gave the error that this repeats.
+		_ = c.r.next.Reset()
+	}
+	c.stepping = false
 }
 
 // Close the table, and give the bytes of its rows back to the budget of the statement.
