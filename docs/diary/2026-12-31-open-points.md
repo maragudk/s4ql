@@ -1,0 +1,78 @@
+# Diary: small open points of the last rounds
+
+The diaries and notes of 30 and 31 December left small points open. This settles those that are a fault, a needless refusal, or a missing check, and records the others.
+
+## Step 1: The five points of the brief
+
+**Author:** open-points
+
+### Prompt Context
+
+**Verbatim prompt:**
+
+> # Brief: small open points of the last rounds
+>
+> You are a builder for s4ql (`maragu.dev/s4ql`). You work in the git worktree `/Users/maragubot/Developer/s4ql/.claude/worktrees/open-points`, on the branch `open-points`, new from `main` at 7672bc7a. Work only there. Commit; push; open no pull request and start no workflow: the lead does. No attribution lines. Interact with no project outside this repository (reading is fine). Scratch: `~/scratch/s4ql/open-points/` only; delete only that. Other builders work on this machine (one on what a prepared statement keeps between runs (`kept-plans`: the resolving of names and the check of types; leave those alone)): one test process at a time, with `GOMAXPROCS=4` in its environment, and when the lead asks you to hold your runs for a benchmark, hold them. The branch `group-cursor` (pull request #472: cursors for `group by` and `distinct`, in `cursor.go`, `operator.go`, `rows.go`) lands on `main` shortly; merge `origin/main` when the lead says so.
+>
+> **How the work is checked.** You run your hand tests, the shards of the profiles you change and their neighbours at CI's size, your own planted bugs at 1,000 seeds and every planted bug that shares a check you change, your own search where the brief names one, `make lint`, `TestJobs`, `TestReachedFiles`, the replay suite and pinned examples (`TestSeedReplays`, `TestPinnedExamples`; `internal/engine/README.md`), and, before every push, the tests of the root package and of `internal/sql/mutation` (they are outside the engine's shards, and two branches today failed CI on them). You run **no** full run at the nightly's sizes: when the branch is complete, reviewed, merged with `origin/main`, and pushed, write your report with first line `STATUS: question` and second line `ready for premerge`, and wait in your tab. The lead runs CI and `premerge` once and sends you the failed jobs; fixing them is part of this task. A floor, an excuse, or a list of symptoms changes only with the replayed seed that shows why; raise no time limit (`make test-costs`, `make recount PROFILES=<name>`, each moved count explained).
+>
+> Read `AGENTS.md` first; its Memory section binds you (SQLite's answer or an error; strict and refuse; a refusal names the form only; formats break freely; nothing for state no writer produces; no test depends on timing or skips itself except under `-short`; JSON through `encoding/json/v2`; compute is not free). Use fabrik's `go`, `git`, `sql`, and `diary` skills; write the first step of the diary from this brief. The spec (`docs/spec.md`) is not yours to edit: where it is silent or in the way, say so in the report with a proposed sentence.
+>
+> Several branches of 30 and 31 December left small open points in their diaries and notes. Collect and settle them. Read the "open" parts of `docs/diary/2026-12-30-*.md` and `docs/diary/2026-12-31-*.md` and the "Open" sections of `docs/todo/returning.md` (or the file of that work), `access.md`, `statement-cost.md`, `snapshots.md`, `ci.md`. Known to the lead:
+>
+> 1. **A seed that fails on `main`:** the hammer's profile `crossed`, seed 4611686018436993138 (`docs/diary/2026-12-30-access-rules.md`): an error of `ESCAPE` under `limit 0` where SQLite gives no rows, or the reverse. Replay it; decide by the rules (an evaluation error comes only from rows the statement reads, `docs/todo/access.md`); fix the engine or the model, whichever is wrong; add it to the replay suite.
+> 2. **Two needless refusals from the work on the order of `returning`:** a statement that calls `randomblob` only in its `where` is refused though the function is not in what is returned or ordered; and a `cast` of a real over `union all` is refused. Find them in that work's diary and notes; accept each where the reason for the refusal does not apply, with SQLite's answer checked by the generated checks; keep the refusal where in doubt, and say why.
+> 3. **A `limit` over a computed real that can tie holds all rows** (the spool of the limit, `SpoolLimit`): say what it costs, and bound it if a clean bound exists (rows that tie on both zeros are the only reason to hold); otherwise record it.
+> 4. **The core's statement cache with many column sets** (from `docs/diary/2026-12-31-column-reads.md`): a transaction that reads one table with many different sets of asked columns prepares one SQL text per set. Measure with a test that runs 1,000 different sets in one transaction (memory, statements held, time per statement); if the cache grows without bound or evicts what it needs, cap the number of sets per table as replay caps its sets of unchanged columns (16, then read whole rows), and show the same answers.
+> 5. Whatever else the diaries name as open that is **a fault, a needless refusal, or a missing check**, and small. List what you found first, in the report's table, with one line each: fixed, recorded where, or left and why. Do not start anything that is a feature (a new form of SQL, a new rule of access, another cursor): record it and go on. Nothing for state no writer produces.
+>
+> Each fix: a test that fails first; where it changes what a statement gives, the generated checks must reach it, and a search of your own of a few hundred statements against SQLite around it.
+>
+> ## Review and report
+>
+> Review with fabrik's `code-review` skill, two reviewers: one Claude reviewer **on Opus** (not Fable) and one codex reviewer **on `gpt-6.3-astra`** (plain correctness wording, one narrow topic per prompt). Fix what matters, each with a test that fails first. If something is undecided and changes what a caller sees beyond this brief, ask in the report and wait.
+>
+> Report to `/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-open-points/report.md`, under 350 words: a table of every open point found (source, what it is, fixed / recorded where / left and why); for each fix the cause and the test; what a caller sees differently; the review by family with model and commit; commits.
+
+**Interpretation:** Fix the seed that fails on `main`, take away refusals whose reason does not hold, bound two things that grow with the data or with the statements, and go through the open sections for more of the same size. Record what is a feature.
+
+**Inferred intent:** Small doubts should not pile up beside the large work.
+
+### What I did
+
+- **The seed 4611686018436993138.** s4ql merges a body into the `select` around it and checks the operands of a `like` before it reads a row, so it gives the error of a wrong `escape` also under `limit 0`. That is within the rules. The judge of a text did not know it. `stmttest.LikeConstants` and `stmttest.MergedLikeConstants` in /internal/sql/stmt/stmttest/likemodel.go say now where s4ql must give the error and where it can. The seed is in /internal/engine/testdata/replays.tsv.
+- **`randomblob` in the `where` alone.** `build.draws` in /internal/engine/sequence.go counted every call in the statement. Two equal rows of a `union all` that pass a random condition are still equal, so only a call in the list, in the `order by`, or in the `on` of a left join counts now. The `cast` of a real over a `union all` runs since 79a0659fa already, and has its test in `TestEngine_insertSelectOnConflict`.
+- **A `limit` over rows that can tie on both zeros.** The sort held every row, since a row that is left out can turn a zero that is given. A row that is left out counts only where it ties with the last row that the sort holds, and that last row only moves up. So one row beside the first ones is enough (`openTies.leave` in /internal/engine/openzero.go). `core.ReadSpool.Last` gives the last row.
+- **The sets of columns.** 1,000 sets of one table in one transaction prepared 1,002 statements, about 4 KB each, and 8,192 sets took 34 MB. Nothing was evicted. `conn.readColumns` in /internal/core/cache.go takes 16 sets of a table in a transaction as they are, and then reads the key of the index or the whole row.
+- **From the notes:** `not in` of a list, an `or` whose sides each leave out NULL, and a condition around a body now count for a `unique` column that takes NULL (/docs/todo/row-order.md).
+
+### Why
+
+Each of the refusals came from a test that was wider than its reason. The two bounds follow rules that the code has elsewhere: a `limit` holds its first rows, and replay caps its sets of unchanged columns.
+
+### What worked
+
+Writing the rule of a bound as a property of the sort. Once it was clear that the last row held only moves up, the summary of the rows left out needed no list. A search of 5,000 statements, whose expected failure a few lines of Go computed from the data, agreed in every one at the first run.
+
+### What didn't work
+
+- The first form of the judge said that s4ql always merges a body whose list has columns alone. `S4QL_ENGINE_SIM_SEEDS=1000 go test ./internal/engine -run 'TestSimulation_plantedBugs/limitZeroHeld$'` then failed in the control: `seed 4611686018427413106 fails without a planted bug: ... the engine gives columns "k INT, r REAL", rows [], without the error "1/1: ESCAPE expression must be a single character" of a LIKE for every row`. A subquery that names a column of the body keeps the body apart. Commit 0f65ac351 says so.
+- A sort that kept no more than the first rows first failed as expected before the change: `statement spool size limit exceeded (2000 bytes)`.
+- `make recount PROFILES=roworder,insertorder` refused the first draw of the new form in `insertorder`: `reach "insertorder: insert of a UNION and a UNION ALL: refused" 2 times together in their files, and a kind that is required needs three`. The new form had shifted the draws of all others. It now takes half of one case and leaves the others where they were.
+- `askedOnly` let through a whole row for a read that asked for no column, since both lists had the length 0. The test with 1,000 sets had no empty set until I added one, and failed then with `Expected "false", but got "true" (type bool)`.
+
+### What I learned
+
+The generators consult the same model as the judge: an `order by` gets a key where the model says that rows tie. So a wider model moved two sequences of `params` and `nested`, which draw nothing new.
+
+### What was tricky
+
+`origin/main` turned `openTies` from a loop into a cursor while this branch changed it. The merge puts the rows left out into the first `flush` of a tie, and the spool beside the sort of groups is gone, with the field of the cursor that opened it.
+
+### What warrants review
+
+`openTies.bound`, `evicted`, and `leave`, and the order in which `spooledRows.put` and `spooledGroups.put` call them. The instances of the engine's tests take 0 to 3 sets of columns, by the seed of their buffers, so most transactions of the generated checks pass the cap.
+
+### Future work
+
+The items that stay open are in /docs/todo: `ci.md` (the tests that read documents do not run on a change of documents alone), `mutation.md` (four survivors and `shortened.columns`), and `row-order.md` (a condition inside a body, and `row_number` further out).

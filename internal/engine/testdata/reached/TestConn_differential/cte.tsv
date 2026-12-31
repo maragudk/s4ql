@@ -1,5 +1,5 @@
 # What cte of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-13225	4408	compared with SQLite
+13224	4408	compared with SQLite
 434	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 309	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 3	1	reached: ORDER BY that gives rows in a write transaction after a change of rows

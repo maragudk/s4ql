@@ -68,14 +68,10 @@ SQLite runs every one of these, and gives rows by its plan where they tie. With 
 
 - `select k from t order by n limit 2` is refused. Write `order by n, k`.
 - `select k from t order by a limit 2` is refused. Write `order by a, b` or `order by a, k`.
-- `select k from t where a = 1 order by b limit 2` is refused, though `a` is pinned and no two rows tie. Write `order by a, b`.
-- `select k from t where n is not null order by n limit 2` is refused, though no `null` is left. Write `order by n, k`.
-- `select y from (select e as x, e as y from t) order by y limit 2` is refused, as it is for the primary key: a body that shows a column twice passes on the first. Write `order by y, x`.
 - `select distinct e, n from (select t.e, t.n, s.k as s from t join s on s.t = t.k) order by e limit 2` is refused, as it is for the primary key, though `e` decides `n`: for a body that is a join, each column counts as one of every table. Write `order by e, n`.
 
 ### Open
 
-- **A `where` that pins or excludes.** `a = 1` beside `order by b`, and `n is not null` beside `order by n`, would make both orders total from the text alone.
 - **A shorter sort.** `order by e, a` with a unique `e` that takes no `null` sorts, though the index on `e` gives the order, since the engine does not cut an order after a set that decides it.
 
 ## Primary keys of several columns
