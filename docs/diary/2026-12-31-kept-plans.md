@@ -153,3 +153,47 @@ Claude Opus 5.6 and OpenAI gpt-6.3-astra both reviewed 081e33dd and found the re
 ### Future work
 
 The lead runs CI and premerge on the branch that will land. No floors, symptoms or time limits changed.
+
+## Step 3: merge the group cursors
+
+**Author:** kept-plans
+
+### Prompt Context
+
+**Verbatim prompt:** “Lead here. group-cursor (#472) has landed on main, with lower-sizes (#474) before it. Merge origin/main at your next clean point; nothing else changes for you.”
+
+**Interpretation:** Merge the landed cursor work before handing off the branch.
+
+**Inferred intent:** Check reuse with the new operators while keeping the measurements of the two changes separate.
+
+### What I did
+
+`git fetch origin main && git merge --no-edit origin/main` merged b5f7061cb as 3f766fda3. I checked the merged changes to /internal/engine/operator.go, /internal/engine/results.go and /internal/engine/spool.go and read the profiles of e1e4bf7a that arrived with the merge.
+
+### Why
+
+The cursor now holds a group while a caller is reading its rows. Its inputs still have to belong to that run.
+
+### What worked
+
+The merge needed no conflict resolution. The cursor, grouping, DISTINCT, kept statement, replay, pinned, shard and reached-file tests passed on the merge. I reran the differential, transaction and simulation checks at CI size for `aggregates,distinct,countdistinct,bodyjoins,cte,orderedsums`, then `make lint` and `go test -short -p 1 -count=1 . ./internal/sql/mutation`, all with `GOMAXPROCS=4`.
+
+### What didn't work
+
+No new failure on the merge. The root package's real bucket still needs CI credentials.
+
+### What I learned
+
+The named suite operations have different baselines after the cursor work. Step 2 compares two revisions on the same base.
+
+### What was tricky
+
+The operator files changed on both branches. The merge kept the new cursor code and the copies of the input lists.
+
+### What warrants review
+
+CI and premerge on the combined tree.
+
+### Future work
+
+Replay any failing jobs from the lead before merging.
