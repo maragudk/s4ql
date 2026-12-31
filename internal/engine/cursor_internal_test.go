@@ -10,11 +10,13 @@ import (
 	"io/fs"
 	"iter"
 	"log/slog"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"maragu.dev/is"
@@ -28,8 +30,7 @@ import (
 	"maragu.dev/s4ql/internal/store/simstore"
 )
 
-// pulledQueries are queries on the tables of [newStepped], of every operator that a query with a cursor can
-// have, each with a row at least but where it says otherwise.
+// pulledQueries are queries on the tables of [newStepped], of every operator that a query can have, each with a row at least but where it says otherwise.
 var pulledQueries = []string{
 	"select * from t order by k",
 	"select k from t where v > 10 order by k",
@@ -123,17 +124,82 @@ var pulledQueries = []string{
 	"select (k - 3) * 0.0, count(*) from t group by (k - 3) * 0.0 order by 1",
 	"select distinct (k - 3) * 0.0 as z from t order by z",
 	"select (k - 3) * 0.0 as z from t where k < 3 union select k * 1.0 from u order by 1",
+	// Joins in the order of their tables: a lookup by a key, one by an index with several rows for an outer row, three tables, left
+	// joins with and without a match, and an error in ON, in WHERE, and in the list. The last ones are below a sort or a group by.
+	"select t.k, u.k from t join u on u.k = t.v order by t.k, u.k",
+	"select t.k, u.k from t join u on u.k = t.v order by t.k desc, u.k desc limit 3",
+	"select t.k, u.k from t left join u on u.k = t.v order by t.k, u.k",
+	"select t.k, u.k from t left join u on u.k = t.v and u.k < 15 where t.k > 1 order by t.k, u.k",
+	"select t.k, c.k, c.v from t join c on c.g = t.k order by t.k, c.k",
+	"select t.k, c.k from t join c on c.g = t.k where c.v > 10 order by t.k desc, c.k",
+	"select t.k, c.k from t join c on c.g = t.k order by t.k, c.k limit 2",
+	"select t.k, c.k from t left join c on c.g = t.k and c.v > 10 order by t.k, c.k",
+	"select t.k, c.k from t left join c on c.g = t.k where coalesce(c.v, 0) < 20 order by t.k, c.k desc limit 4",
+	"select t.k, c.k, u.k from t join c on c.g = t.k join u on u.k = c.v order by t.k, c.k, u.k",
+	"select t.k, c.k, u.k from t left join c on c.g = t.k left join u on u.k = c.v and u.k > 10 where t.k < 5 order by t.k, c.k, u.k",
+	"select t.k, c.k, d.k from t join c on c.g = t.k join c as d on d.g = c.g order by t.k, c.k, d.k limit 7",
+	"select t.k, c.k from t join c on c.g = t.k and 10 / (c.k - 3) < 99 order by t.k, c.k",
+	"select t.k, c.k from t left join c on c.g = t.k and 10 / (c.k - 2) < 99 order by t.k, c.k",
+	"select t.k, c.k from t left join c on c.g = t.k where 10 / (t.k - 3) < 99 order by t.k, c.k",
+	"select t.k, c.k from t left join c on c.g = t.k where 10 / (coalesce(c.k, 0) - 0) < 99 order by t.k, c.k",
+	"select t.k, 10 / (c.k - 5) from t join c on c.g = t.k order by t.k, c.k",
+	"select t.k, u.k from t join u on u.k = t.v and u.k = 1000 order by t.k, u.k",
+	"select t.k, (select count(*) from c where c.g = t.k) as n, u.k from t join u on u.k = t.v order by t.k, u.k",
+	"select t.k, c.v from t join c on c.g = t.k order by c.v, t.k, c.k",
+	"select t.k, count(*), sum(c.v) from t join c on c.g = t.k group by t.k order by t.k",
+	"select count(*) from t join c on c.g = t.k",
+	"select distinct t.k from t join c on c.g = t.k order by t.k",
+	"select t.v, u.k from t join u on u.k = t.v where t.k = 1",
+	// A body that a join holds, and one that it reads as its first table, which can give one row at most.
+	"select t.k, b.n from t join (select g, count(*) as n from i group by g) as b on b.g = t.k order by t.k",
+	"select t.k, b.n from t left join (select g, count(*) as n from i group by g) as b on b.g = t.k order by t.k",
+	"select t.k, b.n from t left join (select g, 10 / (count(*) - 2) as n from i group by g) as b on b.g = t.k order by t.k",
+	"select t.k, b.k, c.k from t join (select u.k as k, w.v as v from t as w join u on u.k = w.v group by u.k, w.v) as b on b.v = t.v join c on c.g = t.k order by t.k, b.k, c.k",
+	"select b.n, u.k from (select min(v) as n from i) as b join u on u.k = b.n",
+	"with a as (select g, count(*) as n from i group by g) select t.k, x.n, y.n from t join a as x on x.g = t.k join a as y on y.g = x.g order by t.k",
+	// A body whose rows run through, one in another, and one that fails.
+	"select n + 1 from (select count(*) as n from t)",
+	"select n + 1 from (select n * 2 as n from (select max(v) as n from t))",
+	"select 1 / n from (select count(*) as n from t where k > 100)",
+	"select n from (select 1 / count(*) as n from t where k > 100)",
+	"select n from (select count(*) as n from t) where n > 100",
+	"select k from (select k, v from t order by k limit 1)",
+	"select k, n from (select k, count(*) as n from t group by k order by k limit 1) where 10 / (k - 1) < 99",
+	// The arms of a UNION ALL, whose rows are alike without an ORDER BY: each arm with rows, one without, one that fails, and arms
+	// of other forms. The last ones are below a sort and an aggregate.
+	"select 5 as n from (select k from t where k > 4 union all select k from u)",
+	"select v from (select v from t union all select k from u union all select v from c) where v = 20",
+	"select 5 as n from (select k from t where k > 100 union all select k from u)",
+	"select 5 as n from (select k from u union all select k from t where k > 100 union all select k from t where k > 5)",
+	"select 5 as n from (select k from u union all select k from t where 10 / (k - 3) < 99)",
+	"select 5 as n from (select t.k from t join c on c.g = t.k union all select count(*) as k from u union all select k from (select k from u order by k desc limit 2))",
+	"select n from (select 1 as n from t where k < 3 union all select 1 as n from u) where n = 1 limit 4",
+	"select k from (select k from t union all select k from u) order by k",
+	"select count(*), sum(k) from (select k from t where k > 100 union all select k from u)",
+	"select sum(k) from (select k from t union all select 10 / (k - 20) from u)",
+	// Window functions over a spool, and over groups.
+	"select k, row_number() over (order by k) from t order by k",
+	"select k, count(*) over () as n from t where k > 1 order by k limit 3",
+	"select k, row_number() over (partition by v order by k) as r, count(*) over () from t order by k",
+	"select v, count(*) over () from t group by v order by v",
+	"select v, sum(k), count(*) over () from t group by v order by v limit 2",
+	"select k, 10 / (k - 4), count(*) over () from t order by k",
+	"select t.k, u.k, count(*) over () from t join u on u.k = t.v order by t.k, u.k",
+	"select n, k from (select k, row_number() over (order by k desc) as n from t) order by n",
+	"select n, k from (select k, count(*) over () as n from t order by k limit 1)",
 	"update t set k = 100 - k where k > 2 returning k",
 	"update t set v = v + 1 where k > 2 returning v",
 	"delete from t where k > 2 returning k",
 }
 
-// oneGroup reports whether the query of [pulledQueries] is an aggregate without GROUP BY.
+// oneGroup reports whether the query of [pulledQueries], or a body whose rows run through it, is an aggregate without GROUP BY.
 func oneGroup(src string) bool {
-	return slices.ContainsFunc([]string{"select count(*)", "select sum(", "select max(", "select min("}, func(s string) bool { return strings.HasPrefix(src, s) })
+	return slices.ContainsFunc([]string{"select count(*)", "select sum(", "select max(", "select min(", "select 1 / count(*)"}, func(s string) bool {
+		return strings.HasPrefix(src, s) || strings.Contains(src, "from ("+s)
+	})
 }
 
-// stepped is an engine on a fake with three tables, whose spools are those of a real core.
+// stepped is an engine on a fake with four tables, whose spools are those of a real core.
 type stepped struct {
 	f *fake
 	c *Conn
@@ -158,15 +224,16 @@ func spoolCore(t *testing.T) *core.DB {
 	return d
 }
 
-// newStepped engine with the planted bugs b, whose queries read their rows by a loop if loop, and by a cursor,
-// where they have one, otherwise.
+// newStepped engine with the planted bugs b, whose queries read their rows by a loop if loop, and by a cursor otherwise.
 func newStepped(t *testing.T, d *core.DB, b bugs, loop bool) *stepped {
 	t.Helper()
 	p := &stepped{f: newFake().
 		with("t", []string{"k", "v"}, []int64{1, 10}, []int64{2, 20}, []int64{3, 20}, []int64{4, 30}, []int64{5, 30}, []int64{6, 40}).
 		with("u", []string{"k"}, []int64{10}, []int64{20}, []int64{30}).
 		with("i", []string{"k", "g", "v", "w"}, []int64{1, 1, 10, 100}, []int64{2, 1, 20, 200}, []int64{3, 1, 30, 100}, []int64{4, 2, 10, 100}, []int64{5, 2, 20, 200}, []int64{6, 3, 10, 100}).
-		index("i_gv", "i", 1, 2)}
+		index("i_gv", "i", 1, 2).
+		with("c", []string{"k", "g", "v"}, []int64{1, 1, 10}, []int64{2, 1, 20}, []int64{3, 1, 30}, []int64{4, 3, 10}, []int64{5, 3, 20}, []int64{6, 5, 10}).
+		index("c_g", "c", 1)}
 	forms := &Forms{}
 	forms.Force(&loop)
 	o := Options{bugs: b, Logger: slog.New(&p.events)}
@@ -227,8 +294,9 @@ type sighting struct {
 	call, row, err, panicked    string
 	open, scans, spools, events int
 	given                       int64
-	// busy is whether the rows hold their connection, which then does not close.
-	busy bool
+	// busy is whether the rows hold their connection, which then does not close, and crossed whether a scan has ended before one that
+	// started after it.
+	busy, crossed bool
 }
 
 // is reports whether a cursor looks as a loop does. An aggregate without GROUP BY, which one tells, has ended
@@ -241,7 +309,7 @@ func (s sighting) is(loop sighting, one bool) bool {
 }
 
 func (p *stepped) at(call string, row []*s4qlpb.Value, err error, panicked any) sighting {
-	m := sighting{call: call, row: rowText(row), open: p.f.open, scans: p.f.scans, spools: p.spoolsOpen(), events: len(p.events.events), given: p.f.rowsGiven}
+	m := sighting{call: call, row: rowText(row), open: p.f.open, scans: p.f.scans, spools: p.spoolsOpen(), events: len(p.events.events), given: p.f.rowsGiven, crossed: p.f.crossed}
 	m.busy = p.c.rows != nil && p.c.rows.reading
 	if err != nil {
 		m.err = err.Error()
@@ -394,6 +462,14 @@ func TestRows_Next(t *testing.T) {
 		{"cursorGroupSkips", cursorBugs{cursorGroupSkips: true}, "group by v order by v"},
 		{"cursorDistinctForgets", cursorBugs{cursorDistinctForgets: true}, "select distinct"},
 		{"cursorKeepsGroup", cursorBugs{cursorKeepsGroup: &keptGroup{}}, "group by v order by v"},
+		{"cursorJoinHolds", cursorBugs{cursorJoinHolds: true}, "c on c.g = t.k order"},
+		{"cursorOuterLost", cursorBugs{cursorOuterLost: true}, "c on c.g = t.k order"},
+		{"cursorInnerLate", cursorBugs{cursorInnerLate: true}, "c on c.g = t.k order"},
+		{"cursorKeepsMatch", cursorBugs{cursorKeepsMatch: &keptMatch{}}, "u on u.k = t.v and u.k < 15"},
+		{"cursorBodyErrorLost", cursorBugs{cursorBodyErrorLost: true}, "from (select 1 / count(*)"},
+		{"cursorArmTwice", cursorBugs{cursorArmTwice: true}, "select 5 as n from ("},
+		{"cursorWindowRest", cursorBugs{cursorWindowRest: true}, "over ("},
+		{"cursorKeepsCount", cursorBugs{cursorKeepsCount: &atomic.Int64{}}, "over ("},
 	} {
 		t.Run("should find the planted bug "+b.name+" by a call that differs", func(t *testing.T) {
 			from := slices.IndexFunc(pulledQueries, func(src string) bool { return strings.Contains(src, b.from) })
@@ -491,32 +567,142 @@ func TestPassCursor(t *testing.T) {
 		c.close(false)
 		is.True(t, c.row == nil)
 	})
+
+	for _, test := range []struct {
+		name string
+		// read the rows of p, up to the first one or to the end.
+		read func(t *testing.T, o *openedOperator, all bool)
+	}{
+		{"cursor", func(t *testing.T, o *openedOperator, all bool) {
+			c := &passCursor{ctx: t.Context(), p: o, src: openedSource{o: o, cursor: &givenCursor{rows: [][]*s4qlpb.Value{{integer(1)}, nil}, errs: []error{nil, nil}}}}
+			panicked := true
+			defer func() { c.close(panicked) }()
+			for {
+				if row, err := c.next(); row == nil || err != nil || !all {
+					is.NotError(t, err)
+					panicked = false
+					return
+				}
+			}
+		}},
+		{"loop", func(t *testing.T, o *openedOperator, all bool) {
+			for _, err := range passRows(t.Context(), o) {
+				is.NotError(t, err)
+				if !all {
+					return
+				}
+			}
+		}},
+	} {
+		t.Run("should end the work on a row before its source closes, and the rest of the work after it, at each end of a "+test.name, func(t *testing.T) {
+			for _, c := range []struct {
+				name                     string
+				all                      bool
+				panicsAtRow, panicsAtEnd bool
+				want                     string
+			}{
+				{"after the last row", true, false, false, "leave false, source closed, end, work closed"},
+				{"after the first row", false, false, false, "leave false, source closed, work closed"},
+				{"at a panic of the work on a row", true, true, false, "leave true, source closed, work closed"},
+				{"at a panic of the end of that work", false, false, true, "leave false, source closed, work closed"},
+			} {
+				t.Run(c.name, func(t *testing.T) {
+					o := &openedOperator{panicsAtRow: c.panicsAtRow, panicsAtEnd: c.panicsAtEnd}
+					var panicked any
+					func() {
+						defer func() { panicked = recover() }()
+						test.read(t, o, c.all)
+					}()
+					is.Equal(t, c.panicsAtRow || c.panicsAtEnd, panicked != nil)
+					is.Equal(t, c.want, strings.Join(o.calls, ", "))
+				})
+			}
+		})
+	}
 }
+
+// openedOperator is a [passer] over one row whose work is an [opener], and which records what ends when.
+type openedOperator struct {
+	source
+	panicsAtRow, panicsAtEnd bool
+	calls                    []string
+	// open is whether the work on the row has begun and not ended, and closed whether the source has.
+	open, closed bool
+}
+
+func (o *openedOperator) record(call string) { o.calls = append(o.calls, call) }
+
+func (o *openedOperator) below() source { return openedSource{o: o} }
+
+func (o *openedOperator) pass(context.Context) (passing, error) { return openedWork{o}, nil }
+
+// openedSource gives the one row of an [openedOperator], by its push form or by the cursor in it.
+type openedSource struct {
+	source
+	cursor
+	o *openedOperator
+}
+
+func (s openedSource) close(bool) {
+	if !s.o.closed {
+		s.o.closed = true
+		s.o.record("source closed")
+	}
+}
+
+func (s openedSource) rows(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		defer s.close(false)
+		yield([]*s4qlpb.Value{integer(1)}, nil)
+	}
+}
+
+type openedWork struct{ o *openedOperator }
+
+func (w openedWork) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	if w.o.open {
+		w.leave(false)
+		return nil, goOn, nil
+	}
+	if w.o.open = true; w.o.panicsAtRow {
+		panic("the work panics")
+	}
+	return row, again, nil
+}
+
+func (w openedWork) end(err error) ([]*s4qlpb.Value, verdict, error) {
+	w.o.record("end")
+	return nil, goOn, err
+}
+
+func (w openedWork) leave(panicked bool) {
+	if !w.o.open {
+		return
+	}
+	w.o.open = false
+	w.o.record(fmt.Sprint("leave ", panicked))
+	if w.o.panicsAtEnd {
+		panic("the end of the work panics")
+	}
+}
+
+func (w openedWork) close() { w.o.record("work closed") }
 
 func TestCursorOf(t *testing.T) {
 	d := spoolCore(t)
-	pulls := func(t *testing.T, src string) bool {
+	pulls := func(t *testing.T, src string, loop bool) bool {
 		t.Helper()
-		p := newStepped(t, d, bugs{}, false)
+		p := newStepped(t, d, bugs{}, loop)
 		rows, err := p.c.Query(p.ctx, src)
 		is.NotError(t, err, src)
 		defer func() { is.NotError(t, rows.Close()) }()
 		return rows.Pulls()
 	}
 
-	t.Run("should give a cursor over a table, a sort, one row, and a RETURNING, below operators that give their rows as they read", func(t *testing.T) {
+	t.Run("should give a cursor for every query, and a loop for one that the hook asks it for", func(t *testing.T) {
 		for _, src := range pulledQueries {
-			is.True(t, pulls(t, src), src)
-		}
-	})
-
-	t.Run("should give none for a query with another operator that gives its rows as it reads", func(t *testing.T) {
-		for _, src := range []string{
-			"select t.k, u.k from t join u on u.k = t.v order by t.k, u.k",
-			"select t.k, u.k from t left join u on u.k = t.v order by t.k, u.k",
-			"select k, row_number() over (order by k) from t order by k",
-		} {
-			is.True(t, !pulls(t, src), src)
+			is.True(t, pulls(t, src, false), src)
+			is.True(t, !pulls(t, src, true), src)
 		}
 	})
 }
@@ -524,9 +710,12 @@ func TestCursorOf(t *testing.T) {
 // forks gives what the package in files breaks of the rule that an operator with a cursor has one
 // implementation of the work on its rows: the push form of each type that [cursorOf] knows only calls
 // [passRows], or [cursorRows] on its own cursor, and holds no loop, but for one whose only cursor runs the push
-// form itself, a [wholeCursor]; and only [passRows] and [passCursor] start the work of a [passer].
+// form itself, a [wholeCursor]; and only [passRows] and [passCursor] start the work of a [passer]. Each source of files has to be
+// one that cursorOf knows.
 func forks(files []*ast.File) []string {
 	rows := map[string]*ast.FuncDecl{}
+	// sources are the types with a push form and columns, and known those of cursorOf.
+	sources, known := map[string]bool{}, map[string]bool{}
 	var rule *ast.FuncDecl
 	var broken []string
 	for _, f := range files {
@@ -545,8 +734,11 @@ func forks(files []*ast.File) []string {
 			if fn.Name.Name == "rows" && on != "" {
 				rows[on] = fn
 			}
+			if fn.Name.Name == "columns" && on != "" {
+				sources[on] = true
+			}
 			// The planted bugs of the cursors are around the work.
-			if on != "passCursor" && on != "cursorGroups" && fn.Name.Name != "passRows" && callsFunc(fn, "pass") {
+			if !slices.Contains([]string{"passCursor", "cursorGroups", "cursorJoins", "cursorTotals"}, on) && fn.Name.Name != "passRows" && callsFunc(fn, "pass") {
 				broken = append(broken, fmt.Sprintf("%v %v starts the work of a passer", on, fn.Name.Name))
 			}
 		}
@@ -563,6 +755,7 @@ func forks(files []*ast.File) []string {
 		for _, x := range c.List {
 			types++
 			name := namedType(x)
+			known[name] = true
 			fn := rows[name]
 			whole := slices.ContainsFunc(c.Body, func(s ast.Stmt) bool { return namesIdent(s, "wholeCursor") }) &&
 				!slices.ContainsFunc(c.Body, func(s ast.Stmt) bool { return namesIdent(s, "passCursorOf") })
@@ -582,6 +775,11 @@ func forks(files []*ast.File) []string {
 	})
 	if types == 0 {
 		broken = append(broken, "cursorOf knows no operator")
+	}
+	for _, name := range slices.Sorted(maps.Keys(rows)) {
+		if sources[name] && !known[name] {
+			broken = append(broken, name+" has no cursor")
+		}
 	}
 	return broken
 }
@@ -651,7 +849,8 @@ func TestCursorOf_oneImplementation(t *testing.T) {
 		is.NotError(t, err)
 		var files []*ast.File
 		for _, name := range names {
-			if strings.HasSuffix(name, "_test.go") {
+			if strings.HasSuffix(name, "_test.go") || name == "bugs.go" {
+				// The operators of the planted bugs have a push form alone.
 				continue
 			}
 			f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
@@ -675,6 +874,7 @@ func TestCursorOf_oneImplementation(t *testing.T) {
 			is.EqualSlice(t, []string{test.want}, forks(parse(t, rule, test.a, b, c)))
 		}
 		is.EqualSlice(t, []string{"there is no cursorOf"}, forks(parse(t, b)))
+		is.EqualSlice(t, []string{"d has no cursor"}, forks(parse(t, rule, "func (a *a) rows() { return cursorRows(a.cursor()) }\nfunc (a *a) columns() {}\n", b, c, "func (d *d) rows() {}\nfunc (d *d) columns() {}\n")))
 		// A cursor of its own for some rows of the operator does not free the push form of the others.
 		const both = "func cursorOf(src source) cursor { switch s := src.(type) { case *a: if s.one { return &wholeCursor{src: s} }; return passCursorOf(s) }; return nil }\n"
 		is.EqualSlice(t, []string{"a has a push form beside its cursor"}, forks(parse(t, both, "func (a *a) rows() { for { yield() } }\n")))

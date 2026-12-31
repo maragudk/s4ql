@@ -4661,7 +4661,7 @@ func TestClose(t *testing.T) {
 		is.NotError(t, err)
 		is.True(t, rows.Next())
 
-		// The close of the rows ends the loop over them, whose task logs the event of the query
+		// The close of the rows ends their reading, which logs the event of the query
 		// while the close holds the connection: the log holds the close there until the statement
 		// waits for the connection.
 		held, release := make(chan struct{}), make(chan struct{})
@@ -4707,7 +4707,7 @@ func TestClose(t *testing.T) {
 		exec(t, db, t1, insert1)
 		conn, err := db.Conn(t.Context())
 		is.NotError(t, err)
-		// No loop reads the rows, so their close logs the event of the query on the goroutine that
+		// Nothing has read the rows, so their close logs the event of the query on the goroutine that
 		// closes them.
 		rows, err := conn.QueryContext(t.Context(), select1)
 		is.NotError(t, err)
@@ -4745,7 +4745,7 @@ func TestClose(t *testing.T) {
 		log := &panickyLog{}
 		db := openLogged(t, w, w.host, log)
 		exec(t, db, t1, insert1)
-		// No loop reads the rows, so their close by the close of the database logs the event of the
+		// Nothing has read the rows, so their close by the close of the database logs the event of the
 		// query on its goroutine. The close of the first of them panics there, and the other closes
 		// as usual.
 		rows, err := db.QueryContext(t.Context(), select1)
@@ -4864,8 +4864,8 @@ func (s *turnSemaphore) Release(ctx context.Context) {
 // and gives whether to run it again, and its error, if it is one that the test does not expect, and
 // end, which ends what open began. The goroutine runs the statement once before the close begins,
 // and then until it is not to run again, and then closes the rows and calls end. Every second time,
-// the rows are read up to their first row first, so that the close ends a loop of the engine over
-// them; the other times no loop reads them.
+// the rows are read up to their first row first, so that the close ends a scan of the engine; the other
+// times nothing has read them.
 func closeBeside(t *testing.T, open func(t *testing.T, db *sql.DB) (rows *sql.Rows, statement func() (bool, error), end func() error)) {
 	t.Helper()
 	for i := range 20 {

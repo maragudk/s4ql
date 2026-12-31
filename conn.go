@@ -15,7 +15,6 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"maragu.dev/s4ql/internal/core"
@@ -50,8 +49,6 @@ type connector struct {
 	store io.Closer
 	// stopSeen logs the first answer of a stop.
 	stopSeen sync.Once
-	// queries counts the queries whose rows a task reads by a loop, for the names of the tasks.
-	queries atomic.Uint64
 
 	mu sync.Mutex
 	// closed is set when Close starts.

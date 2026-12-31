@@ -47,6 +47,9 @@ type fake struct {
 	endFails      error
 	// scans counts the scans that have started and not ended, and open the transactions.
 	scans, open int
+	// stack holds the numbers of the scans that have started and not ended, and crossed is set once one ended before a later one.
+	stack   []int
+	crossed bool
 	// scanned counts the scans that have started, getFails is the error of a get, and deleteFails of
 	// a delete.
 	scanned               int
@@ -284,7 +287,14 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) cursor {
 	return pulled(func(yield func([]*s4qlpb.Value, error) bool) {
 		x.f.scans++
 		x.f.scanned++
-		defer func() { x.f.scans-- }()
+		number := x.f.scanned
+		x.f.stack = append(x.f.stack, number)
+		defer func() {
+			x.f.scans--
+			last := len(x.f.stack) - 1
+			x.f.crossed = x.f.crossed || x.f.stack[last] != number
+			x.f.stack = x.f.stack[:last]
+		}()
 		rows := slices.Clone(t.rows)
 		slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int {
 			for _, position := range key {

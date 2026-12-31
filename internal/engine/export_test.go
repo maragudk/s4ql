@@ -417,27 +417,130 @@ func (o *Options) OnStatement(f func()) {
 }
 
 // Forms of the rows of the queries of some engines: how many queries a cursor gave, and how many a loop. An
-// engine whose options have them reads one in four of the queries that have a cursor by a loop, as a
+// engine whose options have them reads one in four of its queries by a loop, as a
 // draw of the seed and the number of the query says, unless [Forms.Force] chose the form.
 type Forms struct {
 	Seed uint64
-	// Cursors is the number of the queries that a cursor gave, Loops that of those that have a cursor and
-	// that a loop gave, and LoopsOnly that of those that have none.
-	Cursors, Loops, LoopsOnly atomic.Int64
-	forced                    atomic.Pointer[bool]
+	// Cursors is the number of the queries that a cursor gave, and Loops that of those that a loop gave.
+	Cursors, Loops atomic.Int64
+	forced         atomic.Pointer[bool]
+	mu             sync.Mutex
+	// streams is the number of the queries whose rows come from each operator of [Forms.streamsOf] as they are read, by a cursor and by
+	// a loop.
+	streams map[string][2]int
+	// Crossed is the number of the scans of a join that ended while a scan which started after them had not. The storage core
+	// keeps what the calls on a connection have set as a stack, so they end in the reverse order.
+	Crossed atomic.Int64
 }
 
-// Force the form of the next queries that have a cursor: a loop or the cursor. Nil draws it again.
+// orderedReader reads for the scans of one join, and counts in [Forms.Crossed] each that ends before a later one. open
+// holds the numbers of those that have started and not ended, and started is the last number.
+type orderedReader struct {
+	reader
+	f *Forms
+	*scanOrder
+}
+
+type scanOrder struct {
+	started int
+	open    []int
+}
+
+func (r *orderedReader) scan(ctx context.Context, name string, s core.IndexScan) cursor {
+	return &orderedCursor{cursor: r.reader.scan(ctx, name, s), r: r}
+}
+
+type orderedCursor struct {
+	cursor
+	r *orderedReader
+	// number of the scan once it has started, and 0 before and after.
+	number int
+}
+
+func (c *orderedCursor) next() ([]*s4qlpb.Value, error) {
+	if c.number == 0 {
+		c.r.started++
+		c.number = c.r.started
+		c.r.open = append(c.r.open, c.number)
+	}
+	return c.cursor.next()
+}
+
+func (c *orderedCursor) close(panicked bool) {
+	if c.number > 0 {
+		if at := slices.Index(c.r.open, c.number); at < len(c.r.open)-1 {
+			c.r.f.Crossed.Add(1)
+		}
+		c.r.open = slices.DeleteFunc(c.r.open, func(n int) bool { return n == c.number })
+		c.number = 0
+	}
+	c.cursor.close(panicked)
+}
+
+// order gives the scans of the join one [orderedReader].
+func (f *Forms) order(j *nestedLoop) {
+	loops, order := j.loops(), &scanOrder{}
+	for i, l := range loops {
+		if i == 0 && l.outer.r != nil {
+			l.outer.r = &orderedReader{reader: l.outer.r, f: f, scanOrder: order}
+		}
+		if l.inner.r != nil {
+			l.inner.r = &orderedReader{reader: l.inner.r, f: f, scanOrder: order}
+		}
+	}
+}
+
+// Streams calls f with each operator below which rows come as they are read, and how many queries a cursor and a loop gave
+// from it.
+func (f *Forms) Streams(each func(operator string, cursors, loops int)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for operator, n := range f.streams {
+		each(operator, n[0], n[1])
+	}
+}
+
+// streamsOf gives the operators that the rows of src come from as they are read, of those that hold a scan, or several, of
+// their own: a join, a body, the arms of a compound, and the window functions over a spool.
+func (f *Forms) streamsOf(src source) (of []string) {
+	c := cursorOf(context.Background(), src)
+	for {
+		if _, ok := c.(*groupCounts); ok {
+			return append(of, "window")
+		}
+		p, ok := c.(*passCursor)
+		if !ok {
+			return of
+		}
+		switch s := p.p.(type) {
+		case *nestedLoop:
+			if !slices.Contains(of, "join") {
+				of = append(of, "join")
+				f.order(s)
+			}
+		case *windowTotals:
+			of = append(of, "window")
+		case *scan:
+			if of = append(of, "body"); s.body.arms != nil {
+				of = append(of, "union all")
+			}
+		}
+		c = p.src
+	}
+}
+
+// Force the form of the next queries: a loop or the cursor. Nil draws it again.
 func (f *Forms) Force(loop *bool) {
 	f.forced.Store(loop)
 }
 
-// loops chooses the form of a query, which has a cursor or not.
-func (f *Forms) loops(cursor bool) bool {
-	if !cursor {
-		f.LoopsOnly.Add(1)
-		return true
-	}
+// Pulls reports whether a cursor gives the rows, and not a loop.
+func (r *Rows) Pulls() bool {
+	return r.cursor != nil
+}
+
+// loops chooses the form of a query.
+func (f *Forms) loops(src source) bool {
 	// The mix of splitmix64.
 	draw := f.Seed + uint64(f.Cursors.Load()+f.Loops.Load())*0x9e3779b97f4a7c15
 	draw = (draw ^ draw>>30) * 0xbf58476d1ce4e5b9
@@ -446,10 +549,22 @@ func (f *Forms) loops(cursor bool) bool {
 	if forced := f.forced.Load(); forced != nil {
 		loop = *forced
 	}
+	form := 0
 	if loop {
+		form = 1
 		f.Loops.Add(1)
 	} else {
 		f.Cursors.Add(1)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, operator := range f.streamsOf(src) {
+		if f.streams == nil {
+			f.streams = map[string][2]int{}
+		}
+		n := f.streams[operator]
+		n[form]++
+		f.streams[operator] = n
 	}
 	return loop
 }
@@ -766,6 +881,14 @@ var plantable = map[string]func(b *bugs){
 	"cursorGroupSkips":      func(b *bugs) { b.cursorGroupSkips = true },
 	"cursorDistinctForgets": func(b *bugs) { b.cursorDistinctForgets = true },
 	"cursorKeepsGroup":      func(b *bugs) { b.cursorKeepsGroup = &keptGroup{} },
+	"cursorJoinHolds":       func(b *bugs) { b.cursorJoinHolds = true },
+	"cursorOuterLost":       func(b *bugs) { b.cursorOuterLost = true },
+	"cursorInnerLate":       func(b *bugs) { b.cursorInnerLate = true },
+	"cursorKeepsMatch":      func(b *bugs) { b.cursorKeepsMatch = &keptMatch{} },
+	"cursorBodyErrorLost":   func(b *bugs) { b.cursorBodyErrorLost = true },
+	"cursorArmTwice":        func(b *bugs) { b.cursorArmTwice = true },
+	"cursorWindowRest":      func(b *bugs) { b.cursorWindowRest = true },
+	"cursorKeepsCount":      func(b *bugs) { b.cursorKeepsCount = &atomic.Int64{} },
 	"ackUnknown":            func(b *bugs) { b.ackUnknown = true },
 	"checkOutside":          func(b *bugs) { b.checkOutside = true },
 	"keepOpen":              func(b *bugs) { b.keepOpen = true },

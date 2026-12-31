@@ -3403,6 +3403,9 @@ func (r *run) readsFree(ctx context.Context, live []*node) {
 		}
 		n.do(ctx, "closer", func(ctx context.Context) { r.close(ctx, n) })
 	}
+	if crossed := r.forms.Crossed.Load(); crossed > 0 {
+		r.violate(ctx, "%v scans of a join ended before one that started after them", crossed)
+	}
 }
 
 // logCommit is a commit object of the log: its name, its changes, and the texts of its annotations.
@@ -7633,6 +7636,15 @@ func simulationBugs(t *testing.T) []simulationBug {
 		}
 		return finds
 	}
+	// joinGives are the differences of joinFinds that a bug of the cursor over the rows of a join causes: those of a join whose loops
+	// give its rows, without a sort or an aggregate.
+	joinGives := func(differences ...string) []string {
+		return slices.DeleteFunc(joinFinds([]string{"left", "inner"}, differences...), func(v string) bool {
+			return strings.Contains(v, " in sorted order ") || strings.Contains(v, " with aggregates ")
+		})
+	}
+	// crossed is of the scans of a join that a cursor closes in another order than the reverse of their starts, which no row shows.
+	const crossed = " scans of a join ended before one that started after them"
 	// directed is the difference between two runs of one select that read in the two directions.
 	const directed = "the answer depends on the direction of the scans: "
 	// storedZero is SQLite's answer to a write of -0.0 that the engine stores, and givenZero what the check says of a zero that the engine
@@ -8704,6 +8716,12 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"joinWhereFirst", hammerWorkload, "hammer", stmttest.Joins, joinFinds(left, "with another error")},
 		{"joinLimitFirst", hammerWorkload, "hammer", stmttest.Joins, []string{"left join in sorted order with other rows: the engine gives", "inner join in sorted order with other rows: the engine gives",
 			"left join in sorted order with another error: the engine gives", "inner join in sorted order with another error: the engine gives", unmatched}},
+		// The bugs of the cursor over the rows of a join, which a loop over the same join does not have. No join with aggregates
+		// has one.
+		{"cursorJoinHolds", defaultWorkload, "default", stmttest.Joins, append(joinGives("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), unmatched, crossed)},
+		{"cursorOuterLost", defaultWorkload, "default", stmttest.Joins, append(joinGives("without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched)},
+		{"cursorInnerLate", defaultWorkload, "default", stmttest.Joins, []string{crossed}},
+		{"cursorKeepsMatch", defaultWorkload, "default", stmttest.Joins, append(joinGives("without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched)},
 		{"joinUncharged", hammerWorkload, "hammer", stmttest.Joins, []string{"two spools of a grouped left join exceeded", "two spools of a grouped join exceeded"}},
 		// The bugs of DISTINCT. One that changes the value of a subquery gives other rows, or another error.
 		// Under these two the first row can be another one, and a scalar subquery takes the first, so
@@ -8740,6 +8758,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"windowCountUnfiltered", defaultWorkload, "default", stmttest.Windows, append(append(windowFinds(table, "with a higher count", "with other rows before its error"), `the event of the window function has statement.windows.rows "`), around...)},
 		{"windowCountRunning", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
 		{"windowCountGroupRows", defaultWorkload, "default", stmttest.Windows, append(windowFinds(groupsAlone, "with a higher count", "with other rows before its error"), around...)},
+		// The bugs of the cursor over the rows of a window function, which a loop over the same rows does not have.
+		{"cursorWindowRest", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
+		{"cursorKeepsCount", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a higher count", "with other rows before its error"), around...)},
 		{"windowPartitionLost", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
@@ -8979,6 +9000,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// A body that starts and that nothing reads counts its first rows, as in seed 18396.
 		{"bodyStarts", defaultWorkload, "default", stmttest.CTE, slices.Concat(bodyFinds(running, "with another error"), bodyEvents("access", "bodies"), []string{"the event of the join has statement.rows_read "})},
 		// The pass refuses a LIMIT that can tie over the table of a merged body itself, with other words.
+		// The bug of the cursor over the rows of a body, which a loop over the same body does not have.
+		{"cursorBodyErrorLost", defaultWorkload, "default", stmttest.CTE, bodyFinds(running, "with another error", "with other rows")},
 		{"bodyTiesTaken", defaultWorkload, "default", stmttest.CTE, []string{openRuns[1], openRuns[0], `the engine refuses the statement with "", and the form is "`, `the engine refuses the statement with "s4ql: not supported: LIMIT under an ORDER BY that can tie`}},
 		// The bugs of the columns of a body that a select with a window function computes for every row or group, whose
 		// error comes where none is due, or is lost, and of the aggregates of randomblob over a body.
@@ -9004,6 +9027,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// A min and a max of the rows give the zero of the first arm that has one: -0.0, and 0.0 where the arms are turned.
 		{"unionTurned", defaultWorkload, "default", stmttest.Union, append([]string{armRows}, compoundFinds("with another error", "with other rows", "with other rows before its error")...)},
 		{"unionErrorLost", defaultWorkload, "default", stmttest.Union, append(compoundFinds("with another error"), compoundRows...)},
+		// The bug of the cursor over the arms, which a loop over the same arms does not have.
+		{"cursorArmTwice", defaultWorkload, "default", stmttest.Union, append([]string{armRows}, compoundRows...)},
 		{"unionLimitPerArm", defaultWorkload, "default", stmttest.Union, compoundRows},
 		{"unionOrderFirst", defaultWorkload, "default", stmttest.Union, append([]string{"a compound select with its rows in another order: the engine gives", `the engine refuses the compound select with "LIMIT on a compound SELECT without ORDER BY`}, compoundRows...)},
 		{"unionUncharged", hammerWorkload, "hammer", stmttest.Union, []string{"spools of an arm and around it exceeded "}},

@@ -671,66 +671,54 @@ type windowInput struct {
 }
 
 func (w *windowInput) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		if w.bugs.carriedUnfiltered && w.scan != nil {
-			// The planted bug computes them for every row that the scan reads.
-			for row, err := range w.scan.rows(ctx) {
-				if err == nil {
-					err = w.carry(row, make([]*s4qlpb.Value, w.total))
-				}
-				if err != nil {
-					yield(nil, err)
-					return
-				}
+	return passRows(ctx, w)
+}
+
+func (w *windowInput) below() source { return w.source }
+
+func (w *windowInput) pass(ctx context.Context) (passing, error) {
+	if w.bugs.carriedUnfiltered && w.scan != nil {
+		// The planted bug computes them for every row that the scan reads.
+		for row, err := range w.scan.rows(ctx) {
+			if err == nil {
+				err = w.carry(row, make([]*s4qlpb.Value, w.total))
 			}
-		}
-		// first is the first row, for the planted bug carriedOnce.
-		var first []*s4qlpb.Value
-		for row, err := range w.source.rows(ctx) {
 			if err != nil {
-				yield(nil, err)
-				return
+				return nil, err
 			}
-			w.counts.rows++
-			wide := make([]*s4qlpb.Value, w.total)
-			for i := range wide {
-				if i < w.width && w.used[i] {
-					if err := asked(row[i], i); err != nil {
-						yield(nil, err)
-						return
-					}
-					wide[i] = row[i]
-				} else {
-					wide[i] = null()
-				}
-			}
-			wide[w.sequence] = integerValue(w.counts.rows)
-			if w.bugs.carriedOnce && w.counts.rows > 1 {
-				// The planted bug: every row has the values of the first.
-				copy(wide[w.sequence+1:], first[w.sequence+1:])
-			} else if err := w.carry(row, wide); err != nil {
-				yield(nil, err)
-				return
-			}
-			if first == nil {
-				first = wide
-			}
-			if !yield(wide, nil) {
-				return
-			}
-		}
-		if w.unfiltered == nil {
-			return
-		}
-		w.counts.rows = 0
-		for _, err := range w.unfiltered.rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			w.counts.rows++
 		}
 	}
+	// first is the first row, for the planted bug carriedOnce.
+	var first []*s4qlpb.Value
+	work := rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+		w.counts.rows++
+		wide := make([]*s4qlpb.Value, w.total)
+		for i := range wide {
+			if i < w.width && w.used[i] {
+				if err := asked(row[i], i); err != nil {
+					return nil, goOn, err
+				}
+				wide[i] = row[i]
+			} else {
+				wide[i] = null()
+			}
+		}
+		wide[w.sequence] = integerValue(w.counts.rows)
+		if w.bugs.carriedOnce && w.counts.rows > 1 {
+			// The planted bug: every row has the values of the first.
+			copy(wide[w.sequence+1:], first[w.sequence+1:])
+		} else if err := w.carry(row, wide); err != nil {
+			return nil, goOn, err
+		}
+		if first == nil {
+			first = wide
+		}
+		return wide, goOn, nil
+	})
+	if w.unfiltered != nil {
+		return &countedAgain{rowWork: work, ctx: ctx, w: w}, nil
+	}
+	return work, nil
 }
 
 // carry computes the values of carried for the row, and gives wide those of the result columns.
@@ -783,46 +771,43 @@ type windowNumbers struct {
 }
 
 func (w *windowNumbers) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var number int64
-		var before []*s4qlpb.Value
-		for row, err := range w.source.rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
+	return passRows(ctx, w)
+}
+
+func (w *windowNumbers) below() source { return w.source }
+
+func (w *windowNumbers) pass(context.Context) (passing, error) {
+	var number int64
+	var before []*s4qlpb.Value
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+		partition := make([]*s4qlpb.Value, len(w.keys))
+		computed := w.width
+		for i, k := range w.keys {
+			if k.item == nil {
+				partition[i] = row[k.position]
+				continue
 			}
-			partition := make([]*s4qlpb.Value, len(w.keys))
-			computed := w.width
-			for i, k := range w.keys {
-				if k.item == nil {
-					partition[i] = row[k.position]
-					continue
-				}
-				partition[i] = row[computed]
-				computed++
-			}
-			same := before != nil && !w.bugs.windowRestartAlways
-			for i := 0; same && i < len(partition); i++ {
-				c, err := compareKey(before[i], partition[i])
-				if err != nil {
-					yield(nil, err)
-					return
-				}
-				// The planted bug starts a partition at each NULL.
-				same = c == 0 && (!w.bugs.windowPartitionNull || !partition[i].HasNull())
-			}
-			if !same {
-				number = 0
-			}
-			number++
-			before = partition
-			row = row[:w.width]
-			row[w.position] = integerValue(number)
-			if !yield(row, nil) {
-				return
-			}
+			partition[i] = row[computed]
+			computed++
 		}
-	}
+		same := before != nil && !w.bugs.windowRestartAlways
+		for i := 0; same && i < len(partition); i++ {
+			c, err := compareKey(before[i], partition[i])
+			if err != nil {
+				return nil, goOn, err
+			}
+			// The planted bug starts a partition at each NULL.
+			same = c == 0 && (!w.bugs.windowPartitionNull || !partition[i].HasNull())
+		}
+		if !same {
+			number = 0
+		}
+		number++
+		before = partition
+		row = row[:w.width]
+		row[w.position] = integerValue(number)
+		return row, goOn, nil
+	}), nil
 }
 
 // windowCopy gives the rows of its source with the value at from also at to.
@@ -832,18 +817,16 @@ type windowCopy struct {
 }
 
 func (w *windowCopy) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		for row, err := range w.source.rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			row[w.to] = row[w.from]
-			if !yield(row, nil) {
-				return
-			}
-		}
-	}
+	return passRows(ctx, w)
+}
+
+func (w *windowCopy) below() source { return w.source }
+
+func (w *windowCopy) pass(context.Context) (passing, error) {
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+		row[w.to] = row[w.from]
+		return row, goOn, nil
+	}), nil
 }
 
 // windowTotals gives the rows of its source, which reads every row before it gives one, with the
@@ -860,40 +843,38 @@ type windowTotals struct {
 }
 
 func (w *windowTotals) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var given int64
-		for row, err := range w.source.rows(ctx) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			given++
-			count := w.counts.rows
+	return passRows(ctx, w)
+}
+
+func (w *windowTotals) below() source { return w.source }
+
+func (w *windowTotals) pass(context.Context) (passing, error) {
+	var given int64
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+		given++
+		count := w.counts.rows
+		switch {
+		case w.list.bugs.windowCountAfterLimit && w.limited:
+			// The planted bug counts the rows that the LIMIT leaves.
+			count = min(count, w.n)
+		case w.list.bugs.windowCountRunning:
+			// The planted bug counts the rows up to this one.
+			count = given
+		}
+		if w.counted != nil {
+			count = min(count, *w.counted)
+		}
+		for _, f := range w.list.windows {
 			switch {
-			case w.list.bugs.windowCountAfterLimit && w.limited:
-				// The planted bug counts the rows that the LIMIT leaves.
-				count = min(count, w.n)
-			case w.list.bugs.windowCountRunning:
-				// The planted bug counts the rows up to this one.
-				count = given
-			}
-			if w.counted != nil {
-				count = min(count, *w.counted)
-			}
-			for _, f := range w.list.windows {
-				switch {
-				case f.expression.Window.Function == stmt.WindowCount:
-					row[f.position] = integerValue(count)
-				case w.list.bugs.windowOutputOrder:
-					// The planted bug numbers the rows as they come.
-					row[f.position] = integerValue(given)
-				}
-			}
-			if !yield(row, nil) {
-				return
+			case f.expression.Window.Function == stmt.WindowCount:
+				row[f.position] = integerValue(count)
+			case w.list.bugs.windowOutputOrder:
+				// The planted bug numbers the rows as they come.
+				row[f.position] = integerValue(given)
 			}
 		}
-	}
+		return row, goOn, nil
+	}), nil
 }
 
 // windowUncharged gives usage only the numbers of the spools apart, whose budgets are their own: the
@@ -1042,7 +1023,12 @@ func (w *windowGroups) repeated(terms []*s4qlpb.Value) int64 {
 }
 
 func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return cursorRows(w.cursor(ctx))
+}
+
+func (w *windowGroups) cursor(ctx context.Context) *groupCounts {
 	position, numbers := w.list.windows[0].position, w.length.beside
+	c := &groupCounts{w: w, position: position}
 	open := func() (*core.ReadSpool, error) {
 		e := w.how.e
 		if e == nil || e.newBufferedSpool == nil {
@@ -1050,10 +1036,9 @@ func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 		}
 		return e.newBufferedSpool(ctx, []bool{false}, w.how.usage, e.sortBuffer, compareKey)
 	}
-	var total int64
 	put := func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
 		w.counts.rows++
-		total += row[position].GetInteger()
+		c.total += row[position].GetInteger()
 		columns := slices.Clone(row)
 		for _, i := range w.copies {
 			columns = append(columns, row[i])
@@ -1070,21 +1055,29 @@ func (w *windowGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 		}
 		return s.Put(ctx, []*s4qlpb.Value{integerValue(w.counts.rows)}, row)
 	}
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		for row, err := range cursorRows(&spoolCursor{ctx: ctx, src: w.source, open: open, put: put}) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			count := w.counts.rows
-			if w.list.bugs.windowCountGroupRows {
-				// The planted bug counts the rows of the groups.
-				count = total
-			}
-			row[position] = integerValue(count)
-			if !yield(row, nil) {
-				return
-			}
-		}
+	c.spoolCursor = &spoolCursor{ctx: ctx, src: w.source, open: open, put: put}
+	return c
+}
+
+// groupCounts is the cursor of a [windowGroups], over the spool of the groups.
+type groupCounts struct {
+	*spoolCursor
+	w *windowGroups
+	// position is that of the count(*) in a row, and total the number of the rows of the groups.
+	position int
+	total    int64
+}
+
+func (c *groupCounts) next() ([]*s4qlpb.Value, error) {
+	row, err := c.spoolCursor.next()
+	if err != nil || row == nil {
+		return nil, err
 	}
+	count := c.w.counts.rows
+	if c.w.list.bugs.windowCountGroupRows {
+		// The planted bug counts the rows of the groups.
+		count = c.total
+	}
+	row[c.position] = integerValue(count)
+	return row, nil
 }

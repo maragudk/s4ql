@@ -14,7 +14,7 @@ var stages = []struct {
 	functions []string
 }{
 	{"new stack", "Go gives the goroutine a larger stack, and copies the old one", []string{"runtime.newstack"}},
-	{stageHandOver, "the goroutine that runs the loop over the rows is made, and is woken and waited for", []string{
+	{stageHandOver, "a goroutine that runs a part of the statement is made, and is woken and waited for", []string{
 		"runtime.newproc", "runtime.goready", "runtime.ready", "runtime.mcall", "runtime.gopark", "runtime.goexit0", "runtime.wakep",
 		"host.(*production).Go$", "host.(*production).NewSemaphore", "host.productionSemaphore.Acquire", "host.productionSemaphore.Release",
 	}},

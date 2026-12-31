@@ -84,9 +84,9 @@ type Options struct {
 	// time, or nil: for each statement, and also for a text of several and for a refused statement,
 	// which read no time. It is a pointer, so that options stay comparable.
 	started *func()
-	// loops is the hook of the tests that is told of each query whether it has a cursor, and says whether a
-	// loop gives its rows also then, or nil. It is a pointer for the same reason.
-	loops *func(cursor bool) bool
+	// loops is the hook of the tests that says of each query whether a loop over the push form of its
+	// operators gives its rows, in place of its cursor, or nil. It is a pointer for the same reason.
+	loops *func(src source) bool
 }
 
 // Engine runs statements on one database, each on a [Conn] of the engine. It is safe for concurrent
@@ -124,7 +124,7 @@ type Engine struct {
 	// started is the hook of the tests of [Options.started], or nil.
 	started *func()
 	// loops is the hook of the tests of [Options.loops], or nil.
-	loops *func(cursor bool) bool
+	loops *func(src source) bool
 	// kept stores subquery values by plan and defaults, table definitions,
 	// indexes, and column descriptions by table for the planted bugs.
 	kept sync.Map
@@ -991,8 +991,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 // row or an error, when the loop over it stops early or panics, or when [Rows.Close] is called
 // outside a loop over All. Rows are not safe for concurrent use.
 //
-// Rows that [Rows.Pulls] is true of can be read by [Rows.Next] in place of a loop. They are
-// then being read from the first call of Next to the one that gives the end, the call after an error, or
+// The rows can be read by [Rows.Next] in place of a loop. They are then being read from the first call of Next to the one that gives the end, the call after an error, or
 // [Rows.Stop], as they are while a loop over All runs.
 //
 // A loop over All holds the transaction while it runs, also while it is suspended in the body of
@@ -1007,7 +1006,7 @@ type Rows struct {
 		end(ctx context.Context) error
 	}
 	src source
-	// cursor over the rows of src, or nil where only a loop over All reads them: see [Rows.Pulls].
+	// cursor over the rows of src, or nil where the hook of the tests makes a loop over All read their push form.
 	cursor  cursor
 	columns []Column
 	report  *report
@@ -1093,15 +1092,15 @@ func (r *Rows) All() iter.Seq2[[]*s4qlpb.Value, error] {
 				}
 			}
 		} else {
-			r.read(consume, &err)
+			r.push(consume, &err)
 		}
 		returned = true
 	}
 }
 
-// read the rows of the query, and give each to yield, up to the first error, which read sets in
-// failed before it gives it.
-func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
+// push the rows of the query, by the push form of its operators, and give each to yield, up to the first error, which push sets
+// in failed before it gives it.
+func (r *Rows) push(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 	for row, err := range r.src.rows(r.ctx) {
 		if row, err = r.taken(row, err); err != nil {
 			*failed = err
@@ -1124,14 +1123,8 @@ func (r *Rows) read(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 	}
 }
 
-// Pulls reports whether [Rows.Next] reads the rows. The operators of the query decide it, as [cursorOf]
-// says.
-func (r *Rows) Pulls() bool {
-	return r.cursor != nil
-}
-
-// Next row of rows that [Rows.Pulls] is true of, or nil after the last, on rows that have ended, and
-// during a loop over [Rows.All]. Its rows and errors are those of a loop over All, one for each call.
+// Next row, or nil after the last, on rows that have ended, and during a loop over [Rows.All]. Its rows and
+// errors are those of a loop over All, one for each call.
 // After an error the reading has not ended yet: the next call ends it, as [Rows.Stop] does, and gives
 // nil. A panic of the engine ends it too.
 func (r *Rows) Next() ([]*s4qlpb.Value, error) {
