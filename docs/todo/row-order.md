@@ -79,7 +79,7 @@ The commonest forms that stay refused although they may have one order:
 
 These have no order that s4ql takes, but for a random one: a compound, a `distinct`, or a `group by` over values of several types.
 
-A row that a `union all` gives twice is one row for this rule, but two draws of `randomblob`. So a `select` over such a body that calls `randomblob` in its list, in its `order by`, in the `on` of a `left join`, or in a subquery of one of these that runs for each row, is refused unless its columns show the same: `select k, hex(randomblob(1)) from (select k from t union all select k from t) order by k`. A draw in the `where` or in the `on` of another join decides only whether a row is there, and the rows that pass are the same, so it runs since 2026-12-31.
+A row that a `union all` gives twice is one row for this rule, but two draws of `randomblob`. So a `select` over such a body that calls `randomblob` in its list, in its `order by`, in the `on` of a `left join` after it, or in a subquery of one of these that runs for each row, is refused unless its columns show the same: `select k, hex(randomblob(1)) from (select k from t union all select k from t) order by k`. A draw in the `where` or in the `on` of another join decides only whether a row is there, and the rows that pass are the same, so it runs since 2026-12-31.
 
 ## The search against SQLite
 

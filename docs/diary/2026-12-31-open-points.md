@@ -150,3 +150,58 @@ A `sql.DB` that is closed is still held by its goroutine for a moment. The test 
 ### Future work
 
 `TestGenerated` still has 1.1 GB at its peak, most of it from the sequences that run at once. The leak of `iter.Pull` under `-race` is a fault of Go. I reported it nowhere.
+
+## Step 3: The merge with the cursors of joins, and a third review
+
+**Author:** open-points
+
+### Prompt Context
+
+**Verbatim prompt:**
+
+> Lead here. Good work, and thank you for correcting my guess. Your pull request is #477: correct replays.tsv. Before premerge, three things: (1) join-cursor (pull request #476, head ca9512e6, in its full premerge now) lands before you and conflicts with your branch in two files: merge origin/join-cursor now and resolve; every query has a cursor there and the task in rows.go is gone, so check your cursor tests' stepping (d03d8515b) against it. (2) The code you changed after the panel's last review at 5b2e7489f (internal/core/cache.go, index.go, core.go, internal/engine/body.go, sequence.go, testshard/cleanup.go: the cap of statements at rest, the columns of a scan that sorts by a long key, the unique indexes of a join over bodies, the new refusal) has had no review: run both reviewers on that diff (Claude on Opus, codex on gpt-6.3-astra), fix what matters. (3) Then your usual checks on the merged tree (the profiles you touched at CI's size, your planted bugs and join-cursor's eight at 1,000 seeds, root and mutation packages, TestJobs, TestReachedFiles, replays, pins, lint), push, and wait with STATUS: question, ready for premerge. If join-cursor changes before it lands I will tell you.
+
+**Interpretation:** Merge the branch that lands first, have the late fixes read by both families, and check all of it again.
+
+**Inferred intent:** No code of this branch reaches `main` that only its author has read.
+
+### What I did
+
+I merged `origin/join-cursor`. The two conflicts were the number of planted bugs, 622 now, and an item of /docs/todo/statement-cost.md that both branches had closed. `TestRows_Next` still reads the loop of its forced form through `pull`, and with the new queries of that branch one run under `-race` peaks at 620 MiB and five at 783.
+
+The third review gave these fixes, each with a test that failed first or that drops each index in turn:
+
+- The event of a join over bodies named one unique index too many where a table of the join, or a body that shows its primary key, still tells the rows apart. It named one too few where the join does not show the column of the lost index. `bodyRead.relies` and `bodyRead.lost` replace `joined`.
+- The refusal of a random `on` was wider than its reason. It now looks at the `on` of that `left join` alone and at the items before it (`tying.matchesAlike`), and the model does the same. The generator draws a select that the wide form refused.
+- `conn.trim` built a slice of all texts at the end of every transaction. It returns first where nothing is over the limit.
+- `TestReadTx_columnSets` runs a scan by a long key past the limit of its sorter. The test before read `ScanPlan` alone, and would have passed without the fix in the scan itself.
+- `TestPair_released` fails if it had no time to look.
+
+### Why
+
+Both reviewers had the fault of the event and the slice. Only the Opus one had the wide refusal.
+
+### What worked
+
+The test of `TestEngine_uniqueOrder` that drops each index was the judge for both faults of the event.
+
+### What didn't work
+
+- My first form of `drawsOn` broke every update: `subqueries.draws` is called with nil for all subqueries, and gave `invalid memory address or nil pointer dereference`.
+- The test of the scan by a long key passed twice on the old code. The index held all the columns that it asked for, and then ten rows of 64,000 bytes did not fill the sorter.
+
+### What I learned
+
+The check of the event accepts one that names more indexes than the model does. So a needless name is seen by a hand test alone.
+
+### What was tricky
+
+A body can keep its own unique set and still lose it one level further out, because a join gives up all its keys once one of its bodies has none.
+
+### What warrants review
+
+`level.describe` where it fills `relies` and `lost`, and `tying.tells` where it reads them.
+
+### Future work
+
+A connection can hold 129 statements after a rollback, since it settles before the `rollback` comes to rest. I left it.
