@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -170,6 +171,7 @@ func TestEngine_scanColumns_plantedBugs(t *testing.T) {
 		{"point", "t", 4, "select r from t where k = ?"},
 		{"condition", "t", 4, "select k from t where k >= ? and r is null order by k"},
 		{"order", "t", 4, "select v + 1 as x from t where k >= ? order by r, x, k"},
+		{"aggregate order", "t", 4, "select sum(v order by r) from t where k >= ?"},
 		{"group", "t", 4, "select r, count(*) from t where k >= ? group by r order by r"},
 		{"window", "t", 4, "select row_number() over (order by r, k) as n from t where k >= ? order by k"},
 		{"join probe", "t", 1, "select t.k, u.a from t join u on t.g = u.g where t.k >= ? order by t.k"},
@@ -201,8 +203,30 @@ func TestEngine_scanColumns_plantedBugs(t *testing.T) {
 						d.run("update t set v = ?, r = ? where k = ?", x, float64(x)+0.5, int64(k)).ok()
 					}
 				}
+				run := func() ([]string, error) {
+					rows, err := d.i.c.Query(t.Context(), c.sql, values([]any{int64(k)})...)
+					if err != nil {
+						return nil, err
+					}
+					var held [][]*s4qlpb.Value
+					for row, err := range rows.All() {
+						if err != nil {
+							return nil, err
+						}
+						held = append(held, row)
+					}
+					var result []string
+					for _, row := range held {
+						var texts []string
+						for _, v := range row {
+							texts = append(texts, valueText(t, v))
+						}
+						result = append(result, strings.Join(texts, ","))
+					}
+					return result, nil
+				}
 				begin()
-				want, err := runText(t, d.i.c, c.sql, k)
+				want, err := run()
 				is.NotError(t, err)
 				control := d.o.run(t, c.sql, int64(k))
 				is.Equal(t, "", control.err, c.sql)
@@ -210,27 +234,12 @@ func TestEngine_scanColumns_plantedBugs(t *testing.T) {
 				d.end(false)
 				begin()
 				d.i.c.BreakColumn(c.table, c.position, c.name == "alias")
-				rows, err := d.i.c.Query(t.Context(), c.sql, values([]any{int64(k)})...)
-				var held []*s4qlpb.Value
-				if err == nil {
-					for row, e := range rows.All() {
-						if e != nil {
-							err = e
-							break
-						}
-						if c.name == "alias" {
-							held = append(held, row[0])
-						}
-					}
-				}
+				got, err := run()
 				d.end(false)
 				if c.name == "alias" {
 					is.NotError(t, err)
-					for i, v := range held {
-						if valueText(t, v) != want[i] {
-							found++
-							break
-						}
+					if !slices.Equal(got, want) {
+						found++
 					}
 				} else if err != nil {
 					is.Error(t, engine.ErrInternal, err)
@@ -238,6 +247,8 @@ func TestEngine_scanColumns_plantedBugs(t *testing.T) {
 						t.Fatalf("seed %d: %v", seed, err)
 					}
 					found++
+				} else {
+					is.EqualSlice(t, want, got, c.sql)
 				}
 			}
 			t.Logf("%d of %d seeds found the bug", found, n)

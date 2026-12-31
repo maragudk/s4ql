@@ -84,7 +84,7 @@ func unquoted(word string) string {
 // asked fails if v, the value of the column at the position, is none, which a row has in a column that its scan did not
 // ask for. Without this, a mistake in the columns of a scan would show as a NULL where the engine tests for one.
 func asked(v *s4qlpb.Value, position int) error {
-	// A hole in a row that passed through a protobuf spool is an empty message.
+	// Both nil and an empty value stand for an absent column.
 	if !v.HasKind() {
 		return internalError("the column at %v, which the scan did not ask for", position)
 	}
@@ -98,7 +98,7 @@ func (n *textNames) of(t *s4qlpb.CreateTable) []int {
 	return n.withKey(t, nil)
 }
 
-// withKey also asks for the columns that order the changes of an update.
+// withKey includes the columns of the key, even those absent from the text.
 func (n *textNames) withKey(t *s4qlpb.CreateTable, key []core.KeyColumn) []int {
 	if n == nil {
 		return nil

@@ -125,7 +125,7 @@ func (o orderBy) candidate(t *s4qlpb.CreateTable, index string, positions []int,
 	return o.place(t, key, conditions, a), nil
 }
 
-// project the columns the statement uses, whether the index holds them all or the cache looks up the row.
+// project the columns the statement uses, whether or not the index holds them all.
 // An unknown set asks for whole rows and makes no claim of coverage.
 func (a *access) project(used []int, key []core.KeyColumn) {
 	a.columns = a.planted.without(used, a.index, key)

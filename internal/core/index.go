@@ -744,11 +744,11 @@ func compareValues(a, b *s4qlpb.Value) int {
 	return bytes.Compare(a.GetBlob(), b.GetBlob())
 }
 
-// checkColumns checks the positions of [IndexScan.Columns] for a scan or a get.
+// checkColumns checks that the positions of [IndexScan.Columns] are in table order.
 func (t *table) checkColumns(columns []int) error {
 	for i, position := range columns {
 		if position < 0 || position >= len(t.columns) || i > 0 && position <= columns[i-1] {
-			return invalidf("a scan of the column at %v of the table %q, which has %v columns, or not in their order", position, t.name, len(t.columns))
+			return invalidf("the column at %v of the table %q is out of range or out of order among its %v columns", position, t.name, len(t.columns))
 		}
 	}
 	return nil
