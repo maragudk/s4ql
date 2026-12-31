@@ -962,7 +962,13 @@ func (t *table) scanSQL(q *sqlText, ix *index, scan IndexScan, bugs bugs) ([]any
 			q.add(" desc")
 		}
 	}
-	return args, len(key)-len(scan.Equal) > maxOrderedTerms, nil
+	return args, t.sorts(ix, scan, bugs), nil
+}
+
+// sorts reports whether SQLite sorts the rows of the scan by the index ix: for an Order, and for a key with more than
+// [maxOrderedTerms] columns that the scan does not pin.
+func (t *table) sorts(ix *index, scan IndexScan, bugs bugs) bool {
+	return len(scan.Order) > 0 || len(t.scanKey(ix, bugs))-len(scan.Equal) > maxOrderedTerms
 }
 
 // sortTerms writes to q the ORDER BY of the statement of a scan with Order: a term for each column of Order,
@@ -1158,7 +1164,7 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 // first prepares the statement of the scan and steps it to its first row. A statement whose step
 // fails stays in s.
 func (i *indexSteps) first() (bool, error) {
-	i.scan.Columns = i.c.readColumns(i.t, i.ix, i.columns, len(i.scan.Order) > 0)
+	i.scan.Columns = i.c.readColumns(i.t, i.ix, i.columns, i.t.sorts(i.ix, i.scan, i.c.bugs))
 	q := i.c.text()
 	args, sorting, err := i.t.scanSQL(q, i.ix, i.scan, i.c.bugs)
 	if err != nil {
@@ -1305,7 +1311,7 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 	if err != nil {
 		return "", nil, err
 	}
-	scan.Columns = r.c.readColumns(t, ix, scan.Columns, len(scan.Order) > 0)
+	scan.Columns = r.c.readColumns(t, ix, scan.Columns, t.sorts(ix, scan, r.c.bugs))
 	const explain = "explain query plan "
 	q := r.c.text().add(explain)
 	if _, _, err := t.scanSQL(q, ix, scan, r.c.bugs); err != nil {

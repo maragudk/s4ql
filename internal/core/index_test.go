@@ -1809,6 +1809,16 @@ func TestScanIndex(t *testing.T) {
 			// then sorts what it read.
 			is.EqualSlice(t, []string{wantPlan(wide, ci, scan), "USE TEMP B-TREE FOR ORDER BY"}, plan)
 		}
+		// The sorter holds only the columns that the scan asks for, however many sets came before.
+		sql := func(position int) string {
+			sql, _, err := r.ScanPlan(t.Context(), "wide", core.IndexScan{Index: "wide_i", Columns: []int{position}})
+			is.NotError(t, err)
+			return sql
+		}
+		first := sql(69)
+		for position := range 40 {
+			is.Equal(t, strings.Replace(first, "c69", fmt.Sprint("c", position), 1), sql(position))
+		}
 		is.NotError(t, r.Close(t.Context()))
 	})
 }
