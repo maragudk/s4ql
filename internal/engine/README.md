@@ -3544,7 +3544,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `callsTaken` | 80 of 1,000, 68 of them by its own violation, ", and SQLite fails on every path:" (on 2026-12-31) | none, a bug of two features in one statement | 0 |
 | `callsRefused` | 239 of 1,000, each by its own violation, ": the engine refuses it with" (on 2026-12-31) | none, a bug of two features in one statement | 0 |
 | `unionsJoined` | 237 of 1,000, each by its own violation, "1/1: integer overflow" (on 2026-12-31) | none, a bug of the order of a body | 0 |
-| `extremumZeroFirst` | 723 of 1,000, 721 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `extremumZeroFirst` | 722 of 1,000, 720 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `storedSigned` | 657 of 1,000, 617 of them by its own violation, "the engine refuses the join with "LIMIT" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `distinctZeroFirst` | 319 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `openZeroEager` | 285 of 1,000, each by its own violation, ", and no order of the rows shows two signs" (on 2026-12-31) | none, a bug of the zeros | 0 |

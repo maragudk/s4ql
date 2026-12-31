@@ -428,3 +428,46 @@ A conflict hunk that holds deletions of one side can hold an unrelated addition 
 ### Future work
 
 No generated check draws an `insert ... select ... returning` with both zeros and without an `on conflict`. Tests by hand have it.
+
+
+## Step 10: one seed of premerge
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "the full premerge run 52906728690 passed 196 jobs and failed one: bugs-engine (101), job 163795177060. Read it (gh api --allow-escape-sequences repos/maragudk/s4ql/actions/jobs/163795177060/logs, filtered), reproduce at 1,000 seeds (one process, GOMAXPROCS=4), fix with the cause shown by a replayed seed, add the seed to the replay suite, push, add a section to the report, and wait with STATUS: question, ready for premerge."
+**Interpretation:** find why one seed of `extremumZeroFirst` found the bug by a violation that is not listed.
+**Inferred intent:** a listed violation has a known cause.
+
+### What I did
+
+Seed 4611687117939032452 of `bodychains` stores `max(z)` of a body where both zeros meet, and the planted bug stores the first of them instead of failing. The violation is `and SQLite s4ql: 0.0 or -0.0 by the order of the rows`. I listed it beside the other violations of the zeros in `/internal/engine/simulation_test.go`, and added the seed to `/internal/engine/testdata/replays.tsv`.
+
+### Why
+
+The check of a statement runs SQLite in 4 orders of the rows, and the walk of the log in 100. For this seed 4 orders do not show both signs, and 100 do, so only the walk of the log sees it. With 100 orders in the check of the statement, the seed has the listed violation too.
+
+### What worked
+
+Replaying the seed took under a second.
+
+### What didn't work
+
+This bug passed at 1,000 seeds before the merge, 723 of them. The merge drew the statements of `bodychains` anew, and I ran the bug at 100 seeds only afterwards, so premerge was the first to see the seed.
+
+### What I learned
+
+A finding of the walk of the log needs its own text in the list of a bug's violations.
+
+### What was tricky
+
+Nothing beyond telling the two numbers of orders apart.
+
+### What warrants review
+
+`givenZero` in `/internal/engine/simulation_test.go`, which every planted bug now accepts in its two forms.
+
+### Future work
+
+None.

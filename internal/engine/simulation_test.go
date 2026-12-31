@@ -7588,8 +7588,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 	// gives though the order of the rows decides its sign.
 	// The error of a write names the first row that it fails for, which is another one then.
 	storedZero := []string{"s4ql: negative zero for the REAL column ", `: its event has the row "`}
-	// Where few orders of the rows show that, the zero can still be another one than SQLite's.
-	givenZero := []string{", and the order of the rows decides the sign of a zero", `, and SQLite columns "`}
+	// Where few orders of the rows show that, the zero can still be another one than SQLite's, and the walk of the log, which tries more
+	// of them, finds a write that stored one.
+	givenZero := []string{", and the order of the rows decides the sign of a zero", `, and SQLite columns "`, ", and SQLite " + openZero}
 	// firstRow is what a wrong order of the rows of a body causes: a computed column of another row of a group, which overflows or does not.
 	firstRow := []string{`"1/1: integer overflow"`, ", and SQLite fails on every path: 1/1: integer overflow"}
 	// openRuns are of a select that runs, though its rows can come in more than one order.
@@ -9689,7 +9690,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 			bugs[i].finds = append(slices.Clip(b.finds), shuffledRows)
 		}
 		// The rows that a bug changes, or has in another order, tell which zeros meet, so it can show there too.
-		bugs[i].finds = append(slices.Clip(bugs[i].finds), givenZero[0], ", and no order of the rows shows two signs")
+		bugs[i].finds = append(slices.Clip(bugs[i].finds), givenZero[0], givenZero[2], ", and no order of the rows shows two signs")
 	}
 	// controls are the workloads without a bug that also leave out what those of most bugs do.
 	controls := map[*workload]*workload{}
