@@ -305,9 +305,9 @@ So the log grows by about two frames, or 8.4 KiB, for each such commit while a s
 
 | Planted bug | Seeds of 1,000 that find it | Symptom |
 | --- | --- | --- |
-| `loadThenAll` | @A | the log is called broken, because a commit object creates what is there, or deletes what is not |
-| `loadPartTwice` | @B | a snapshot that no fault explains cannot be used; or, where the damage gave a row another key, a read that sees that row |
-| `fallbackFromCommit` | @C | a catch-up finds the cache at another position than its own |
+| `loadThenAll` | 989 | the log is called broken, because a commit object creates what is there, or deletes what is not |
+| `loadPartTwice` | 196 | a snapshot that no fault explains cannot be used; or, where the damage gave a row another key, a read or a new snapshot that has that row |
+| `fallbackFromCommit` | 445 | a catch-up finds the cache at another position than its own; or, where no commit is left to apply, commits on an empty cache are refused |
 
 The same seeds find nothing without the bug, and nothing with it where no snapshot is written. The bugs of the holder are found as before: `namedEarly` by 1,000, `namedOverOther` by 212, and `snapshotUnpinned` by 1,000. The rates of the ten bugs that the engine finds are in [its README](../../internal/engine/README.md).
 

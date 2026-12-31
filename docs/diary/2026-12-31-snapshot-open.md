@@ -113,6 +113,8 @@ Narrow prompts. The most serious finding came from the prompt on the fallback al
 - An instance that a renewal stopped during the load, for a manifest of a newer version, logged `snapshot_unusable`, since its error wraps `format.ErrNewerVersion`. The test for it failed for the wrong reason twice, because a canceled download ended the load first; it needs a store whose content keeps coming after the stop.
 - `Options.SnapshotCommits` of the engine's simulation was `1 + seed%4`, and the seeds of a profile are 32 apart, so it was 3 in every run. It varies now, and the counts of the profile were taken again.
 - I put a kind in a `.kinds` file with the prefix `reached: ` both there and in the call that counts it, which adds the prefix itself: "reach "reached: snapshots: open from the snapshot that the manifest names, of the last commit" 0 times together in their files".
+- At 1,000 seeds two more symptoms showed that were not listed: `loadPartTwice` in seed 835, "does not hold what the log does", where the row with the damaged key went into the next snapshot, and `fallbackFromCommit` in seed 298, where every commit of an instance with an empty cache was refused. Both are listed now. The rates after the merge with `main` are 989, 196, and 445 of 1,000.
+- `go test ./...` in `/bench` failed with "Expected "        "prepared": 30,", but got "        "prepared": 31,"": the pragma that limits the write-ahead log is a statement more when the cache is opened. The counts were taken again.
 - The checks had gaps that could hide a fault: an excuse for a damaged object lasted for later opens, and nothing required that the instance compared with the replay had started from the snapshot. Both are closed.
 
 ### What I learned

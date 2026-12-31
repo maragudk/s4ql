@@ -3608,16 +3608,16 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `accessKept` | 628 of 1,000, each by a missed equality on `v` | none, a bug of lease transfers | 0 |
 | `indexesKept` | 905 of 1,000, 379 by a missing `relay_v` and 526 by the wrong path for `relay` | none, a bug of lease transfers | 0 |
 | `columnsKept` | 931 of 1,000, each by column descriptions that differ from SQLite's | none, a bug of lease transfers | 0 |
-| `snapshotNoUnique` | 969 of 1,000, 947 of them by its own violation, "… wrote holds", and 22 by a head that counts more unique sets before the key than the table has | none, a bug of snapshots | 0 |
-| `snapshotNoForeignKey` | 940 of 1,000, each by its own violation, "… wrote holds" | none, a bug of snapshots | 0 |
-| `snapshotSwapped` | 737 of 1,000, 733 of them by its own violation, "… wrote holds", and four by rows that are not in the order of their keys | none, a bug of snapshots | 0 |
-| `snapshotAddedNull` | 599 of 1,000, each by its own violation, "… wrote holds" | none, a bug of snapshots | 0 |
-| `snapshotPartCut` | 606 of 1,000, 604 of them by its own violation, "… wrote holds", and two by the cache of an instance that opened from the snapshot | none, a bug of snapshots | 0 |
+| `snapshotNoUnique` | 968 of 1,000, 951 of them by its own violation, "… wrote holds", and 17 by a snapshot that cannot be used, such as one with a foreign key to columns that are no longer unique | none, a bug of snapshots | 0 |
+| `snapshotNoForeignKey` | 936 of 1,000, each by its own violation, "… wrote holds" | none, a bug of snapshots | 0 |
+| `snapshotSwapped` | 711 of 1,000, 707 of them by its own violation, "… wrote holds", and four by rows that are not in the order of their keys | none, a bug of snapshots | 0 |
+| `snapshotAddedNull` | 569 of 1,000, each by its own violation, "… wrote holds" | none, a bug of snapshots | 0 |
+| `snapshotPartCut` | 607 of 1,000, each by its own violation, "… wrote holds" | none, a bug of snapshots | 0 |
 | `snapshotStale` | 972 of 1,000, 970 of them by its own violation, "… wrote says the commit …", and two by the empty log as the commit | none, a bug of snapshots | 0 |
-| `commitsMiscounted` | 972 of 1,000, 688 of them by its own violation, "… wrote says a log of …", and 284 by a head that counts no commit objects | none, a bug of snapshots | 0 |
-| `loadPosition` | 972 of 1,000, 614 of them by its own violation, another snapshot after the rest of the log, and 358 by a cache that does not serve or does not open | none, a bug of snapshots | 0 |
-| `loadUnchecked` | 620 of 1,000, 619 of them by its own violation, "… loads although its object … is damaged", and one by damaged rows that do not fit together | none, a bug of snapshots | 0 |
-| `loadCommitsEarly` | 495 of 1,000, 493 of them by its own violation, a cache that is not empty after a load that failed, and two by what an instance writes from such a cache | none, a bug of snapshots | 0 |
+| `commitsMiscounted` | 972 of 1,000, 655 of them by its own violation, "… wrote says a log of …", and 317 by a head that counts no commit objects | none, a bug of snapshots | 0 |
+| `loadPosition` | 972 of 1,000, 592 of them by its own violation, another snapshot after the rest of the log, and 380 by a cache that does not serve or does not open | none, a bug of snapshots | 0 |
+| `loadUnchecked` | 614 of 1,000, 613 of them by its own violation, "… loads although its object … is damaged", and one by damaged rows that do not fit together | none, a bug of snapshots | 0 |
+| `loadCommitsEarly` | 478 of 1,000, 476 of them by its own violation, a cache that is not empty after a load that failed, and two by what an instance writes from such a cache | none, a bug of snapshots | 0 |
 | `updateSkipped` | 842 of 1,000, 839 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of the updates of keys | 0 |
 | `updateColumns` | 463 of 1,000, 326 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of the updates of keys | 0 |
 | `updateOneLevel` | 125 of 1,000, 124 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of the updates of keys | 0 |
