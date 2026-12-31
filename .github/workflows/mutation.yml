@@ -4,7 +4,7 @@ name: Mutation
 # internal/sql/mutation/README.md. It starts by hand only, when a piece of work is complete, so that
 # its compute goes to finished code and not to a schedule. By default it runs a sample of the mutants
 # of the declarations that changed since the last recorded round, in every package that the runner
-# knows: the round is the commit in internal/sql/mutation/round.txt, which a builder writes when it has
+# knows: each package has a commit in internal/sql/mutation/round.txt, which a builder writes when it has
 # worked through one, or a later run whose whole round left no work, which records itself as the
 # artifact mutation-round. Its inputs can narrow it to a package or a file, or widen it to everything.
 #
@@ -26,6 +26,10 @@ on:
       since:
         description: "round mutates the declarations that changed since the last recorded round; a commit, those that changed since it; all, every declaration."
         default: round
+      changed_tests:
+        description: "With since, also select every mutant of packages where a test file changed."
+        type: boolean
+        default: false
       pkgs:
         description: "The packages to mutate, separated by commas, such as internal/engine or ., or all for every package that the runner knows."
         default: all
@@ -78,6 +82,7 @@ permissions:
 # started when no CI run waits, and its shards make a later one wait for at most their budget.
 env:
   SINCE: ${{ inputs.since }}
+  CHANGED_TESTS: ${{ inputs.changed_tests }}
   PKGS: ${{ inputs.pkgs }}
   RUN: ${{ inputs.run }}
   SAMPLE: ${{ inputs.sample }}
@@ -115,8 +120,7 @@ jobs:
         with:
           cache: sql
 
-      # The base of round is the commit of round.txt, or the newest commit of a run on main whose
-      # round left no work, if it comes after that commit and before this one.
+      # Resolve the per-package bases once, before the draw, for all jobs.
       - name: Select the mutants
         id: select
         env:
@@ -132,21 +136,10 @@ jobs:
           fi
           case "$SINCE" in
           all) base= ;;
-          round)
-            base=$(sed -e '/^#/d' -e '/^[[:space:]]*$/d' internal/sql/mutation/round.txt | head -n 1)
-            base=$(git rev-parse --verify "$base^{commit}")
-            commits=$(gh api "repos/$GH_REPO/actions/artifacts?name=mutation-round&per_page=50" \
-              --jq '.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "main") | .workflow_run.head_sha')
-            for c in $commits; do
-              if git merge-base --is-ancestor "$base" "$c" 2>/dev/null && git merge-base --is-ancestor "$c" HEAD; then
-                base=$c
-                break
-              fi
-            done
-            ;;
+          round) base=$(sh .github/scripts/mutation-bases.sh) ;;
           *) base=$(git rev-parse --verify "$SINCE^{commit}") ;;
           esac
-          go run ./internal/sql/mutation -list -pkgs "$PKGS" -run "$RUN" -since "$base" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" >"$RUNNER_TEMP/mutants"
+          go run ./internal/sql/mutation -list -pkgs "$PKGS" -run "$RUN" -since "$base" -changed-tests="$CHANGED_TESTS" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" >"$RUNNER_TEMP/mutants"
           mutants=$(wc -l <"$RUNNER_TEMP/mutants" | tr -d ' ')
           shards=$(( (mutants + 29) / 30 ))
           if [ "$shards" -gt "$MOST_SHARDS" ]; then
@@ -170,7 +163,7 @@ jobs:
           SHARDS: ${{ steps.select.outputs.shards }}
         run: |
           set -o pipefail
-          if ! go run ./internal/sql/mutation -plan -bug-shards 32 -baselines "$RUNNER_TEMP/baselines.json" -plan-shards "$SHARDS" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" \
+          if ! go run ./internal/sql/mutation -plan -bug-shards 32 -baselines "$RUNNER_TEMP/baselines.json" -plan-shards "$SHARDS" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -changed-tests="$CHANGED_TESTS" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" \
             -baseline-time "$BASELINE_TIME" -max-time "$MAX_TIME" -j 3 -memory 3221225472 2>&1 >"$RUNNER_TEMP/estimate" | tee "$RUNNER_TEMP/plan.log"; then
             {
               echo "## Mutation round failed"
@@ -230,7 +223,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/mutation"
-          go run ./internal/sql/mutation -out "$RUNNER_TEMP/mutation" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" -shard "$SHARD" \
+          go run ./internal/sql/mutation -out "$RUNNER_TEMP/mutation" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -changed-tests="$CHANGED_TESTS" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" -shard "$SHARD" \
             -baselines "$RUNNER_TEMP/baselines/baselines.json" -budget "$BUDGET" -max-time "$MAX_TIME" -j 3 -memory 3221225472 2>&1 | tee "$RUNNER_TEMP/mutation/log"
 
       - uses: actions/upload-artifact@v7
@@ -288,7 +281,7 @@ jobs:
             mkdir shards/mutation-shard-1
             find shards -maxdepth 1 -type f -exec mv {} shards/mutation-shard-1/ \;
           fi
-          go run ./internal/sql/mutation -out merged -merge 'shards/*' -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" 2>&1 | tee "$RUNNER_TEMP/merge.log"
+          go run ./internal/sql/mutation -out merged -merge 'shards/*' -pkgs "$PKGS" -run "$RUN" -since "$BASE" -changed-tests="$CHANGED_TESTS" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" 2>&1 | tee "$RUNNER_TEMP/merge.log"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.merge.outcome != 'skipped' }}
@@ -331,7 +324,7 @@ jobs:
           sh .github/scripts/mutation-report.sh "$RUNNER_TEMP/report.md" >>"$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/round"
-          echo "$SHA" >"$RUNNER_TEMP/round/round"
+          printf '%s\n' "$PKGS" >"$RUNNER_TEMP/round/round"
 
       # A round of everything that changed, on main, that left no work is complete: the commit of this
       # run is then the last recorded round, which the job plan of the next round finds.
@@ -359,7 +352,9 @@ jobs:
             echo "The report of the mutation round is too long for an issue. It is in the summary of $RUN_URL, and in its artifact mutation-report." >"$body"
           fi
           title="Mutation testing since ${BASE:-the start} leaves work"
-          if [ -n "$BASE" ]; then
+          if [ "$SINCE" = round ]; then
+            title="Mutation testing since the last package rounds leaves work"
+          elif [ -n "$BASE" ]; then
             title="Mutation testing since $(echo "$BASE" | cut -c 1-8) leaves work"
           fi
           gh label create mutation --color 5319E7 --description "A round of mutation testing left work" || true

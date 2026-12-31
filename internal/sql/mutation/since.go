@@ -12,23 +12,36 @@ import (
 	"strings"
 )
 
-// roundFile holds the commit of the last completed round, relative to the root of the module.
+// roundFile names the last completed round of each package.
 const roundFile = "internal/sql/mutation/round.txt"
 
-// readRound gives the commit in the file at path: its first line that is not empty and does not
-// start with #.
-func readRound(path string) (string, error) {
+func readRound(path string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	var lines []string
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimSpace(line)
 		if line != "" && !strings.HasPrefix(line, "#") {
-			return line, nil
+			lines = append(lines, line)
 		}
 	}
-	return "", fmt.Errorf("%v holds no commit", path)
+	return parseRounds(strings.Join(lines, ","))
+}
+
+// parseRounds accepts the same package=commit pairs as round.txt, joined
+// with commas so CI can pass a single resolved selection to every job.
+func parseRounds(pairs string) (map[string]string, error) {
+	revs := map[string]string{}
+	for pair := range strings.SplitSeq(pairs, ",") {
+		pkg, rev, _ := strings.Cut(pair, "=")
+		if pkg == "" || rev == "" || revs[pkg] != "" {
+			return nil, fmt.Errorf("invalid or duplicate package round %q", pair)
+		}
+		revs[pkg] = rev
+	}
+	return revs, nil
 }
 
 // hunk of a diff, in the lines of the file as it is now: count lines from line are added or changed,
@@ -85,11 +98,59 @@ func parseDiff(diff string) (map[string][]hunk, error) {
 	return hunks, nil
 }
 
-// changedSince gives the mutants of ms whose declaration changed since the commit rev, in the tree
-// of root, which is the root of its git repository: a declaration that holds a line that git diff
-// rev adds or changes, or the place of a removal. The diff is of the working tree, so that a change
-// that is not committed counts too, and a file that git does not track counts as new.
-func changedSince(root, rev string, ms []mutant) ([]mutant, error) {
+// changedSince selects declarations changed since the requested commit, or
+// each package's own round. Read each distinct diff once and keep the order
+// of the draw. With tests, a changed test selects its whole package.
+func changedSince(root, rev string, ms []mutant, tests bool) ([]mutant, error) {
+	var bases map[string]string
+	var err error
+	switch {
+	case rev == "round":
+		bases, err = readRound(filepath.Join(root, roundFile))
+	case strings.Contains(rev, "="):
+		bases, err = parseRounds(rev)
+	}
+	if err != nil {
+		return nil, err
+	}
+	diffs := map[string]changes{}
+	var changed []mutant
+	for _, m := range ms {
+		base := rev
+		if bases != nil {
+			base = bases[m.Pkg]
+			if base == "" {
+				return nil, fmt.Errorf("no recorded round for %v", m.Pkg)
+			}
+		}
+		diff, ok := diffs[base]
+		if !ok {
+			diff, err = changesSince(root, base, tests)
+			if err != nil {
+				return nil, err
+			}
+			diffs[base] = diff
+		}
+		if diff.tests[m.Pkg] {
+			changed = append(changed, m)
+			continue
+		}
+		for _, h := range diff.hunks[filepath.ToSlash(m.File)] {
+			if h.touches(m.declFrom, m.declTo) {
+				changed = append(changed, m)
+				break
+			}
+		}
+	}
+	return changed, nil
+}
+
+type changes struct {
+	hunks map[string][]hunk
+	tests map[string]bool
+}
+
+func changesSince(root, rev string, tests bool) (changes, error) {
 	git := func(args ...string) (string, error) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = root
@@ -101,31 +162,38 @@ func changedSince(root, rev string, ms []mutant) ([]mutant, error) {
 		}
 		return string(out), nil
 	}
-	diff, err := git("diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", rev+"^{commit}", "--", "*.go")
+	diff, err := git("diff", "-U0", "--relative", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--end-of-options", rev+"^{commit}", "--", "*.go")
 	if err != nil {
-		return nil, err
+		return changes{}, err
 	}
 	hunks, err := parseDiff(diff)
 	if err != nil {
-		return nil, err
+		return changes{}, err
 	}
 	untracked, err := git("ls-files", "--others", "--exclude-standard", "--", "*.go")
 	if err != nil {
-		return nil, err
+		return changes{}, err
 	}
 	for f := range strings.Lines(untracked) {
 		hunks[strings.TrimSpace(f)] = []hunk{{line: 1, count: 1 << 30}}
 	}
-	var changed []mutant
-	for _, m := range ms {
-		for _, h := range hunks[filepath.ToSlash(m.File)] {
-			if h.touches(m.declFrom, m.declTo) {
-				changed = append(changed, m)
-				break
+	c := changes{hunks: hunks}
+	if tests {
+		// The patch has no +++ path for a deletion. Count removed tests
+		// and both sides of a rename too.
+		names, err := git("diff", "--name-only", "--no-renames", "--end-of-options", rev+"^{commit}", "--", "*_test.go")
+		if err != nil {
+			return changes{}, err
+		}
+		c.tests = map[string]bool{}
+		for file := range strings.Lines(names + untracked) {
+			file = strings.TrimSpace(file)
+			if strings.HasSuffix(file, "_test.go") {
+				c.tests[filepath.Dir(file)] = true
 			}
 		}
 	}
-	return changed, nil
+	return c, nil
 }
 
 // built gives the mutants of ms in files that the build of the tests compiles on this machine, of

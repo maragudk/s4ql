@@ -78,6 +78,7 @@ func start() error {
 	gocache := flag.String("gocache", "", "GOCACHE for the builds of the mutants, or empty for the usual one; each mutant adds about 3 MB to it")
 	equivalent := flag.String("equivalent", "internal/sql/mutation/equivalent.txt", "the list of equivalent mutants")
 	first := flag.String("first", "", "a regular expression of the hand-written tests of the mutated package that run first, in a stage of their own")
+	changedTests := flag.Bool("changed-tests", false, "with -since, include every mutant of packages whose own tests changed")
 	since := flag.String("since", "", "run only the mutants of the declarations that changed since this commit, or since that of "+roundFile+" with round")
 	shard := flag.String("shard", "", "run only the share i/n of the mutants, the i-th of n shards")
 	merge := flag.String("merge", "", "a pattern of the directories of the results of shards to merge into -out, which then gets the report")
@@ -147,7 +148,7 @@ func start() error {
 		return err
 	}
 	var sel selection
-	c := choice{since: *since, listed: *listed, sample: *sample, seed: *seed, shard: *shard}
+	c := choice{since: *since, changedTests: *changedTests, listed: *listed, sample: *sample, seed: *seed, shard: *shard}
 	if *skip != "" {
 		if c.skip, err = regexp.Compile(*skip); err != nil {
 			return err

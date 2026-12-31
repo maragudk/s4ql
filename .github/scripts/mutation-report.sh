@@ -1,7 +1,7 @@
 #!/bin/sh
 # mutation-report.sh writes the report of a round of the workflow mutation.yml into the file in $1,
 # in Markdown, for the summary of the run and its issue, and prints two lines for $GITHUB_OUTPUT:
-# issue=true when the round leaves work for a builder, which is an unexplained survivor, a stale
+# issue=true when the round leaves work for a builder, which is an uncovered mutant, an unexplained survivor, a stale
 # entry of the list of equivalent mutants, a mutant without a result, a shard that failed, or a
 # merge that failed; and complete=true when the round is of everything that changed since the last one,
 # with no sample and nothing left out, and left no work, so that it records itself.
@@ -11,8 +11,9 @@
 #
 #	SHA            the commit of the round
 #	SINCE          the input since: round, all, or a commit
-#	BASE           the commit that the round diffs against, empty for all
+#	BASE           the commit or package=commit pairs to diff against, empty for all
 #	PKGS, RUN      the inputs pkgs and run
+#	CHANGED_TESTS  include packages with changed tests
 #	SAMPLE, SEED   the inputs sample and seed
 #	SKIP, LISTED   the inputs skip and listed
 #	MUTANTS        the number of mutants of the selection
@@ -26,7 +27,7 @@ set -u
 out=$1
 work=false
 default=false
-if [ "$SINCE" = round ] && [ -z "$RUN" ] && [ "$PKGS" = all ] && [ "$SAMPLE" = 1 ] && [ -z "$SKIP" ] && [ "$LISTED" = true ]; then
+if [ "$SINCE" = round ] && [ -z "$RUN" ] && [ "$SAMPLE" = 1 ] && [ -z "$SKIP" ] && [ "$LISTED" = true ]; then
 	default=true
 fi
 
@@ -42,7 +43,11 @@ seconds() {
 	if [ -n "$BASE" ]; then
 		selection="the declarations of \`${PKGS}\` that changed since ${BASE}"
 		if [ "$SINCE" = round ]; then
-			selection="$selection, the last recorded round"
+			selection="the declarations of \`${PKGS}\` that changed since each package's last recorded round"
+			printf 'Bases: `%s`\n\n' "$BASE"
+		fi
+		if [ "${CHANGED_TESTS:-false}" = true ]; then
+			selection="$selection, including whole packages whose tests changed"
 		fi
 	fi
 	if [ -n "$RUN" ]; then
@@ -116,9 +121,9 @@ EOF
 	echo "### The round"
 	echo
 	if [ "$default" = true ] && [ "$work" = false ]; then
-		echo "The round counts from ${BASE} and left no work, so on \`main\` it records itself: the next round counts from ${SHA}."
+		echo "The round left no work. On \`main\` it records ${SHA} for \`${PKGS}\`."
 	elif [ "$default" = true ]; then
-		echo "The round counts from ${BASE}, the last recorded round, and until a new one is recorded, every such round reports again what it lists here, with what changed since. Work through it: kill each unexplained survivor with a test, remove the code that nothing needs, or list it in \`internal/sql/mutation/equivalent.txt\` with its reason, and remove the stale entries, as the runner's README says. Then write ${SHA} into \`internal/sql/mutation/round.txt\` in the same pull request, and close the issue of the round."
+		echo "Resolve the survivors, coverage gaps, stale entries, and missing results. Then record ${SHA} for the completed packages of \`${PKGS}\` in \`internal/sql/mutation/round.txt\` and close the issue."
 	else
 		echo "This run ran a selection of its own or a sample, or left mutants out, so it does not complete a round: the last recorded round stays as it is."
 	fi

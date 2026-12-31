@@ -73,3 +73,49 @@ Compare verdicts by key, and check that a profile of one package or one test can
 ### Future work
 
 Measure the change on the same draw and record which later stages have added kills.
+
+## Step 2: Plan by coverage and record each package separately
+
+**Author:** mutation-cost
+
+### Prompt Context
+
+**Verbatim prompt:** See the brief in step 1.
+
+**Interpretation:** Measure each test once, select the tests that reach each edit, and advance only complete packages.
+
+**Inferred intent:** Keep the benefit of later stages where they can catch a mutant, and avoid repeating a package's completed work.
+
+### What I did
+
+The runner builds with counters in the selected packages during planning. It keeps the counters per test, so even the tests sharing a stage can be filtered. CI splits the engine's planted bugs into 32 groups through the same sharding as their tests. The baseline records each group separately. The six reports give the first kills per second by test package and layer. The runner uses that order within the quick tests and within the longer tests. It records stage names for later rounds.
+
+I changed `/internal/sql/mutation/round.txt` and the workflow to name a base per package. A complete run records its selected packages. The planning job resolves their commits once for the draw, the shards, and the merge. The optional `-changed-tests` selects whole packages for changes to their own test files.
+
+### Why
+
+Running a test that cannot reach the edit can cost both a build and minutes of testing. A test of another package can be the only test that calls a function. Its counters must come from that binary.
+
+### What worked
+
+`GOMAXPROCS=4 go test -p 1 -shuffle on ./internal/sql/mutation` passed after the coverage changes. The tiny driver module kills a mutant in the driver check after skipping the root binary. The round tests exercise new, deleted, and unchanged files. The selection before drawing on this checkout grew from 98,415 to 107,196 with changed tests included.
+
+### What didn't work
+
+The first `go test ./internal/sql/mutation -run TestCoverage` gave `undefined: readCoverage`. Before the separate tally, `TestUncovered` reported a score of `50.00%` and marked the listed mutant stale. The first `sh .github/scripts/mutation_test.sh` after adding the resolver gave `syntax error near unexpected token ';;'` in the shell's parsing of a case inside command substitution. Moving the loop into a function fixed it.
+
+### What I learned
+
+The tests of a package occupy different layers for different mutations. A baseline can be shared across them by test name. The old reports lack the names of individual stages within the same package and layer.
+
+### What was tricky
+
+A missing counter is inconclusive. The runner skips a test only if all the lines of the edit have counters and none fired. A switch or select label keeps all tests. The measured times of the planned stages still bound the filtered tests.
+
+### What warrants review
+
+Check the coverage of the sharded planted bugs, the distinction between an uncovered mutant and a survivor, and the choice of bases in `/.github/scripts/mutation-bases.sh`.
+
+### Future work
+
+Compare [the second draw](https://github.com/maragudk/s4ql/actions/runs/52904571808) with the first. A change to a dependent package's tests can still weaken the tests of unchanged code.
