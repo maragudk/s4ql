@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"maragu.dev/s4ql/internal/engine"
-	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
@@ -17,12 +16,10 @@ import (
 // close of their connector. The rows of a RETURNING outside a transaction hold only their spool, as
 // [engine.Rows.Holds] says, so the connector does not hold them, and its close does not close them.
 //
-// [rows.Next] is asked for one row at a time. Where the engine can give one, as [engine.Rows.Pulls]
-// says, Next asks it for the row on the goroutine that calls it. The engine gives the rows of every
-// other query by pushing them into a loop, which runs in a task of its own and waits between two rows;
-// see [loop]. The read transaction ends when the reading of the rows does, so the close ends it.
+// [rows.Next] asks the engine for one row, on the goroutine that calls it. The read transaction ends when
+// the reading of the rows does, so the close ends it.
 //
-// A panic of the engine at Next goes on, or is raised again, on the goroutine that calls Next, so that
+// A panic of the engine at Next goes on, on the goroutine that calls Next, so that
 // an application that recovers panics can recover it. The rows are closed then, and the read
 // transaction has ended. A panic at the end of the reading, which a close asks for, is not raised,
 // because database/sql closes rows also from a goroutine of its own, when the context of their query
@@ -39,8 +36,6 @@ type rows struct {
 
 	// mu is held by Next, Close, and the close by the connector, which can come beside either.
 	mu sync.Mutex
-	// loop over the rows, from the first call of Next on, or nil for rows that need none.
-	loop *loop
 	// closed is set once the rows are closed, byConnector if the connector closed them before
 	// [rows.Close] was called, and panicked if Next raised a panic of the engine.
 	closed, byConnector, panicked bool
@@ -50,60 +45,6 @@ var (
 	_ driver.Rows                           = (*rows)(nil)
 	_ driver.RowsColumnTypeDatabaseTypeName = (*rows)(nil)
 )
-
-// loop over the rows of a query, in a task of the host, which hands over one row at a time: the
-// task gives a row and waits for its turn, and the one that reads the rows takes the row, and gives
-// the task its turn when it wants the next. So only one of the two runs at any time, and the fields
-// need no lock.
-//
-// It is a task and not a coroutine of [iter.Pull2], because the rows are read and closed from more
-// than one goroutine, and the Go runtime ends the process when a coroutine is resumed from a
-// goroutine whose lock to an operating system thread differs from that of the goroutine that
-// created it.
-type loop struct {
-	// turn is released for the task to go on, and given by the task when it has a row or has ended.
-	// Both start with their one permit taken.
-	turn, given host.Semaphore
-	// row and err are what the loop gave last.
-	row []*s4qlpb.Value
-	err error
-	// ended is set once the loop has ended, and the read transaction with it.
-	ended bool
-	// stop tells the task to end the loop at its turn.
-	stop bool
-	// panic is the value of a panic in the loop, which ended it, if it panicked.
-	panic any
-}
-
-// start the loop over the rows.
-func (r *rows) start(ctx context.Context) *loop {
-	h := r.c.host
-	l := &loop{turn: h.NewSemaphore("turn of the rows", 1), given: h.NewSemaphore("row of the rows", 1)}
-	// Neither wait can fail, here or later: the context cannot end, and that is all a wait fails on.
-	_ = l.turn.Acquire(ctx)
-	_ = l.given.Acquire(ctx)
-	h.Go(ctx, fmt.Sprint("rows of query ", r.c.queries.Add(1)), func(ctx context.Context) {
-		// The loop ends here also when it panics, and the panic goes to the one whose turn it is.
-		// The engine has ended the read transaction then.
-		defer func() {
-			if v := recover(); v != nil {
-				r.logPanic(ctx, v)
-				l.panic = v
-			}
-			l.row, l.err, l.ended = nil, nil, true
-			l.given.Release(ctx)
-		}()
-		for row, err := range r.rows.All() {
-			l.row, l.err = row, err
-			l.given.Release(ctx)
-			_ = l.turn.Acquire(ctx)
-			if l.stop {
-				break
-			}
-		}
-	})
-	return l
-}
 
 // logPanic logs the panic v of the engine, in the deferred function that recovered it.
 func (r *rows) logPanic(ctx context.Context, v any) {
@@ -163,9 +104,6 @@ func (r *rows) Next(dest []driver.Value) error {
 
 // next row of the engine, with mu held, or nil after the last and after an error.
 func (r *rows) next() ([]*s4qlpb.Value, error) {
-	if !r.rows.Pulls() {
-		return r.pushed()
-	}
 	defer func() {
 		if v := recover(); v != nil {
 			r.logPanic(context.WithoutCancel(r.ctx), v)
@@ -178,46 +116,12 @@ func (r *rows) next() ([]*s4qlpb.Value, error) {
 	return r.rows.Next()
 }
 
-// pushed is [rows.next] of rows that need a loop.
-func (r *rows) pushed() ([]*s4qlpb.Value, error) {
-	// The waits of the loop do not end with the context of the query, which the engine watches.
-	ctx := context.WithoutCancel(r.ctx)
-	switch {
-	case r.loop == nil:
-		r.loop = r.start(ctx)
-	case r.loop.ended:
-		return nil, nil
-	default:
-		r.loop.turn.Release(ctx)
-	}
-	_ = r.loop.given.Acquire(ctx)
-
-	if v := r.loop.panic; v != nil {
-		r.loop.panic = nil
-		r.panicked = true
-		// The loop has ended, so the close only closes the rows of the engine, which have ended too.
-		_ = r.close()
-		panic(v)
-	}
-	return r.loop.row, r.loop.err
-}
-
 // stop the reading of the rows of the engine, with mu held, which ends their read transaction, and give
 // the value of a panic in that end, or nil.
 func (r *rows) stop() (panicked any) {
-	ctx := context.WithoutCancel(r.ctx)
-	if l := r.loop; l != nil {
-		if !l.ended {
-			// The task waits for its turn, and holds the transaction until the loop ends.
-			l.stop = true
-			l.turn.Release(ctx)
-			_ = l.given.Acquire(ctx)
-		}
-		return l.panic
-	}
 	defer func() {
 		if panicked = recover(); panicked != nil {
-			r.logPanic(ctx, panicked)
+			r.logPanic(context.WithoutCancel(r.ctx), panicked)
 		}
 	}()
 	r.rows.Stop()

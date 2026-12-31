@@ -135,31 +135,30 @@ func tableColumns(t *s4qlpb.CreateTable) []Column {
 }
 
 func (s *scan) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		if !s.runsThrough() {
-			cursorRows(s.cursor(ctx))(yield)
-			return
-		}
-		if err := ctx.Err(); err != nil {
-			yield(nil, err)
-			return
-		}
-		if s.held != nil {
-			s.held.find(ctx, s)(yield)
-			return
-		}
-		s.body.rows(ctx)(yield)
+	if s.runsThrough() {
+		return passRows(ctx, s)
 	}
+	return cursorRows(s.cursor(ctx))
 }
 
-// runsThrough reports whether the rows are those of a body as it gives them, or those that s.held finds. The
-// rows of a table, and an access of no row, have a [scanCursor].
+// runsThrough reports whether the rows are those of a body as it gives them.
 func (s *scan) runsThrough() bool {
-	return !s.access.none && (s.held != nil || s.streams)
+	return !s.access.none && s.held == nil && s.streams
 }
 
-// cursor over the rows of a scan for which runsThrough is false.
-func (s *scan) cursor(ctx context.Context) *scanCursor {
+// below is the body, for a scan for which runsThrough is true.
+func (s *scan) below() source { return s.body }
+
+func (s *scan) pass(ctx context.Context) (passing, error) {
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) { return row, goOn, nil }), ctx.Err()
+}
+
+// cursor over the rows of a scan for which runsThrough is false: those that s.held finds, or those of a table, which an
+// access of no row reads too.
+func (s *scan) cursor(ctx context.Context) cursor {
+	if s.held != nil && !s.access.none {
+		return &heldLookup{ctx: ctx, s: s}
+	}
 	return &scanCursor{ctx: ctx, s: s}
 }
 

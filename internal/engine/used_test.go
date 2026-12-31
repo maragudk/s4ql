@@ -259,7 +259,7 @@ func TestEngine_scanColumns_plantedBugs(t *testing.T) {
 	}
 }
 
-// TestEngine_scanColumns_cursors reads each form whose rows a cursor gives over a table with more columns than the form
+// TestEngine_scanColumns_cursors reads each form of a query over a table with more columns than the form
 // names. It gives SQLite's rows by a cursor and by a loop, and without one of the columns that it uses it fails, so it
 // neither compares nor shows a value that its scan did not read.
 func TestEngine_scanColumns_cursors(t *testing.T) {
@@ -297,6 +297,18 @@ func TestEngine_scanColumns_cursors(t *testing.T) {
 		{"rows that tie in a sort of a column", "select z, f * 0.0 as n from wide order by z, n", "z f"},
 		{"groups that tie", "select max(f) * 0.0 as n from wide group by g order by n", "f g"},
 		{"rows of a body that tie", "select f * 0.0 as n from (select f, g, k from wide) order by g, n", "f g"},
+		{"a join by a key", "select o.k, i.s from wide as o join wide as i on i.k = o.a order by o.k, i.k", "k a s"},
+		{"a left join by an index with a condition of its own", "select o.b, i.z from wide as o left join wide as i on i.g = o.a and i.r > 0.0 order by o.k, i.k", "b z g a r"},
+		{"a join with a condition on the pair", "select o.k from wide as o join wide as i on i.g = o.a where i.b + o.z > 9 order by o.k, i.k", "k g a b z"},
+		{"a join of three tables", "select o.k, i.k, j.x from wide as o join wide as i on i.g = o.a left join wide as j on j.k = i.b order by o.k, i.k, j.k", "k g a b x"},
+		{"a join of a body that it holds", "select o.k, t.n from wide as o join (select g, max(s) as n from wide group by g) as t on t.g = o.a order by o.k", "k g s a"},
+		{"a join in a sort", "select o.k, i.s from wide as o join wide as i on i.k = o.a order by i.s, o.k", "k a s"},
+		{"a body whose row runs through", "select n + 1 from (select sum(b) as n from wide where r > 0.0)", "b r"},
+		{"a body with a limit", "select a from (select a, z from wide order by z, k limit 1)", "a z"},
+		{"arms of a union all whose rows are alike", "select 5 as n from (select z from wide where r > 0.0 union all select b from wide where g > 1)", "z r b g"},
+		{"arms of a union all in a sort", "select n from (select z as n from wide union all select b as n from wide) order by n", "z b"},
+		{"a row_number and a count of all rows", "select s, row_number() over (partition by g order by z, k) as n, count(*) over () from wide order by k", "s g z k"},
+		{"a count of all groups", "select g, sum(b), count(*) over () from wide group by g order by g", "g b"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// read the form by a loop, or by a cursor, without the column at the position, or with all for -1.
@@ -354,8 +366,13 @@ func TestEngine_scanColumns_cursors(t *testing.T) {
 					}
 					is.True(t, err != nil, "should fail without the column "+name)
 					is.Error(t, engine.ErrInternal, err)
-					// An expression names the kind of the value and not the column.
-					is.True(t, strings.Contains(err.Error(), fmt.Sprintf("the column at %v, which the scan did not ask for", position)) || strings.HasSuffix(err.Error(), "a value of kind not set"), err.Error())
+					// An expression names the kind of the value and not the column, and a row of a join has the columns of the table
+					// once for each time that it reads it.
+					named := strings.HasSuffix(err.Error(), "a value of kind not set")
+					for table := range 3 {
+						named = named || strings.Contains(err.Error(), fmt.Sprintf("the column at %v, which the scan did not ask for", position+table*len(names)))
+					}
+					is.True(t, named, err.Error())
 				}
 			}
 		})

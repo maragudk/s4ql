@@ -129,6 +129,65 @@ func TestRowTable_Reader(t *testing.T) {
 	}
 }
 
+func TestRowReader_Cursor(t *testing.T) {
+	for _, limit := range []int64{math.MaxInt64, 0} {
+		t.Run(fmt.Sprintf("should give a row for each call beside another cursor, and free the reader when it is closed, also early, with %d bytes in Go", limit), func(t *testing.T) {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			s, err := d.NewRowTable(nil, limit)
+			is.NotError(t, err)
+			for i := range 6 {
+				is.NotError(t, s.Put(t.Context(), row(i%2, i)))
+			}
+			all, err := s.Reader(t.Context(), nil)
+			is.NotError(t, err)
+			some, err := s.Reader(t.Context(), []int{0})
+			is.NotError(t, err)
+			next := func(c *core.RowCursor, want int64) {
+				t.Helper()
+				got, err := c.Next()
+				is.NotError(t, err)
+				if want < 0 {
+					is.True(t, got == nil)
+					return
+				}
+				is.Equal(t, want, got[1].GetInteger())
+			}
+
+			outer := all.Cursor(t.Context(), nil)
+			next(outer, 0)
+			inner := some.Cursor(t.Context(), row(1))
+			next(inner, 1)
+			next(outer, 1)
+			next(inner, 3)
+			inner.Close()
+			inner.Close()
+			next(outer, 2)
+
+			inner = some.Cursor(t.Context(), row(0))
+			for _, want := range []int64{0, 2, 4, -1} {
+				next(inner, want)
+			}
+			inner.Close()
+			// A cursor that is closed before its first row, and one for a value that no row has.
+			some.Cursor(t.Context(), row(1)).Close()
+			inner = some.Cursor(t.Context(), row(7))
+			next(inner, -1)
+			inner.Close()
+			next(outer, 3)
+
+			// One that is open while the table closes.
+			inner = some.Cursor(t.Context(), row(1))
+			next(inner, 1)
+			is.NotError(t, s.Close(t.Context()))
+			_, err = inner.Next()
+			is.Error(t, core.ErrInvalid, err)
+			inner.Close()
+			outer.Close()
+			is.NotError(t, d.Err())
+		})
+	}
+}
+
 func TestRowTable_Put(t *testing.T) {
 	t.Run("should charge the rows and the lookups, and give the bytes back at the end", func(t *testing.T) {
 		for _, limit := range []int64{math.MaxInt64, 0, 60} {

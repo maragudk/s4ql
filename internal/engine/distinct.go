@@ -593,10 +593,6 @@ func (r *distinctRows) spooled(ctx context.Context) *spoolCursor {
 // rowSequence is a source of rows alone.
 type rowSequence iter.Seq2[[]*s4qlpb.Value, error]
 
-func (rowSequence) scanned() *scan { return nil }
-
-func (rowSequence) columns() []Column { return nil }
-
 func (r rowSequence) rows(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return iter.Seq2[[]*s4qlpb.Value, error](r)
 }

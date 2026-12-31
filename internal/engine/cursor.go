@@ -10,10 +10,10 @@ import (
 
 // The rows of an operator come in one of two forms. The push form is [rowSource.rows], a loop that
 // yields each row, and stands on its stack until the yield returns. The other is a [cursor], which gives a
-// row for each call and holds nothing on a stack between two of them.
+// row for each call and holds nothing on a stack between two of them. The rows of a query come from its
+// cursor, and a sort reads those below it by their push form, inside one call.
 //
-// Every operator has the push form, and [cursorOf] says which queries have a cursor. An operator with
-// both forms has one implementation of the work on its rows: a [passer] in its [passing], which
+// An operator has one implementation of the work on its rows for both: a [passer] in its [passing], which
 // [passRows] and [passCursor] call, and every other one in its cursor, which [cursorRows] loops over, or in
 // its push form, which [wholeCursor] runs to its end.
 
@@ -27,24 +27,23 @@ type cursor interface {
 	close(panicked bool)
 }
 
-// cursor gives the cursor over the rows of the source of a query, as [cursorOf] does, or nil also where the
-// hook of the tests asks for the push form of a query that has a cursor.
+// cursor gives the cursor over the rows of the source of a query, as [cursorOf] does, or nil where the hook of
+// the tests asks for the push form.
 func (e *Engine) cursor(ctx context.Context, src source) cursor {
-	c := cursorOf(ctx, src)
-	if loops := e.loops; loops != nil && (*loops)(c != nil) || c == nil {
+	if loops := e.loops; loops != nil && (*loops)(src) {
 		return nil
 	}
-	return e.bugs.in(c)
+	return e.bugs.in(cursorOf(ctx, src))
 }
 
-// cursorOf gives a cursor over the rows of the source of a query, or nil for a query whose rows only
-// the push form gives. The operators alone decide it: a query has a cursor if, from the top, it is
-// made of operators that give their rows as they read, each a [passer], down to one of these:
+// cursorOf gives the cursor over the rows of the source of a query, by what its operators are when it is called: nothing
+// changes their plan afterwards. From the top, a query is made of
+// operators that give their rows as they read, each a [passer], down to one of these:
 //
-//   - a scan of a table;
+//   - a scan of a table, or the lookup of the rows that a body holds;
+//   - the arms of a compound, whose cursors come one after the other;
 //   - a sort, also of the rows that a GROUP BY, a DISTINCT, or a UNION groups, which reads every row of its
-//     source before it gives the first: its first call of next runs the push form of its source to its end,
-//     so every operator can be below it;
+//     source before it gives the first: its first call of next runs the push form of its source to its end;
 //   - an operator that gives one row at most, an aggregate without GROUP BY and a select without FROM,
 //     whose first call of next runs its push form to its end;
 //   - the rows of a RETURNING, which the statement has written.
@@ -55,7 +54,7 @@ func cursorOf(ctx context.Context, src source) cursor {
 	case *filter:
 		if s.bugs != nil {
 			// The planted bugs of [bugs.repeated] are around the push form.
-			return nil
+			return &wholeCursor{ctx: ctx, src: s}
 		}
 		return passCursorOf(ctx, s)
 	case *project:
@@ -66,6 +65,24 @@ func cursorOf(ctx context.Context, src source) cursor {
 		return passCursorOf(ctx, s)
 	case *openTies:
 		return passCursorOf(ctx, s)
+	case *shortened:
+		return passCursorOf(ctx, s)
+	case *nestedLoop:
+		return passCursorOf(ctx, s)
+	case *windowInput:
+		return passCursorOf(ctx, s)
+	case *windowNumbers:
+		return passCursorOf(ctx, s)
+	case *windowCopy:
+		return passCursorOf(ctx, s)
+	case *windowTotals:
+		return passCursorOf(ctx, s)
+	case *windowGroups:
+		return s.cursor(ctx)
+	case *lazy:
+		return passCursorOf(ctx, s)
+	case arms:
+		return s.cursor(ctx)
 	case *distinctRows:
 		if s.sort {
 			return s.spooled(ctx)
@@ -75,7 +92,7 @@ func cursorOf(ctx context.Context, src source) cursor {
 		return s.cursor(ctx)
 	case *scan:
 		if s.runsThrough() {
-			return nil
+			return passCursorOf(ctx, s)
 		}
 		return s.cursor(ctx)
 	case *spooledRows:
@@ -94,7 +111,8 @@ func cursorOf(ctx context.Context, src source) cursor {
 	case *returned:
 		return s.cursor(ctx)
 	}
-	return nil
+	// The operators of the planted bugs have a push form alone. TestCursorOf_oneImplementation finds any other.
+	return &wholeCursor{ctx: ctx, src: src}
 }
 
 // cursorRows gives the push form of the rows of the cursor, once.
@@ -118,7 +136,7 @@ func cursorRows(c cursor) iter.Seq2[[]*s4qlpb.Value, error] {
 // passer is an operator that gives its rows while its source gives them, and holds a part of them at most.
 type passer interface {
 	source
-	// below is the source.
+	// below is the source. That of a [lazy] is there once pass was called.
 	below() source
 	// pass starts a run of the operator, before its source starts, and gives its work on the rows, or nil
 	// for a run without rows, whose source does not start.
@@ -135,6 +153,15 @@ type passing interface {
 	end(err error) ([]*s4qlpb.Value, verdict, error)
 	// close gives back what the work holds, once the source is closed.
 	close()
+}
+
+// opener is a [passing] that opens a scan of its own for a row of the source, below which it reads until it goes on. That scan
+// has started after the source, so it ends before it.
+type opener interface {
+	passing
+	// leave ends the work on the last row of the source, if it has not ended, before the source closes. panicked is
+	// whether a panic ended the reading of the rows. Leaving the work on a row that has ended does nothing.
+	leave(panicked bool)
 }
 
 // verdict is what a [passing] needs after a call.
@@ -187,12 +214,25 @@ func passRows(ctx context.Context, p passer) iter.Seq2[[]*s4qlpb.Value, error] {
 				}
 			}
 		}
+		take := func(row []*s4qlpb.Value) (more, run bool) {
+			return call(func() ([]*s4qlpb.Value, verdict, error) { return work.row(row) })
+		}
+		if o, ok := work.(opener); ok {
+			inside := take
+			take = func(row []*s4qlpb.Value) (more, run bool) {
+				panicked := true
+				defer func() { o.leave(panicked) }()
+				more, run = inside(row)
+				panicked = false
+				return more, run
+			}
+		}
 		for row, err := range p.below().rows(ctx) {
 			if err != nil {
 				call(func() ([]*s4qlpb.Value, verdict, error) { return work.end(err) })
 				return
 			}
-			more, run := call(func() ([]*s4qlpb.Value, verdict, error) { return work.row(row) })
+			more, run := take(row)
 			if !run {
 				return
 			}
@@ -206,10 +246,13 @@ func passRows(ctx context.Context, p passer) iter.Seq2[[]*s4qlpb.Value, error] {
 
 // passCursor is the cursor of a [passer], over that of its source.
 type passCursor struct {
-	ctx  context.Context
-	p    passer
+	ctx context.Context
+	p   passer
+	// src is that of the source, or nil before the first call of next where the pass of p makes the source.
 	src  cursor
 	work passing
+	// planted gives src the planted bugs of the cursors, if the first call of next makes it.
+	planted cursorBugs
 	// started is set by the first call of next.
 	started bool
 	// row is that of the source which the work takes again, or nil, and enough whether the work takes no other.
@@ -223,11 +266,11 @@ type passCursor struct {
 }
 
 func passCursorOf(ctx context.Context, p passer) cursor {
-	src := cursorOf(ctx, p.below())
-	if src == nil {
-		return nil
+	c := &passCursor{ctx: ctx, p: p}
+	if below := p.below(); below != nil {
+		c.src = cursorOf(ctx, below)
 	}
-	return &passCursor{ctx: ctx, p: p, src: src}
+	return c
 }
 
 func (c *passCursor) next() ([]*s4qlpb.Value, error) {
@@ -237,6 +280,9 @@ func (c *passCursor) next() ([]*s4qlpb.Value, error) {
 		if c.work, err = c.p.pass(c.ctx); err != nil || c.work == nil {
 			c.work, c.ended = nil, true
 			return nil, err
+		}
+		if c.src == nil {
+			c.src = c.planted.below(cursorOf(c.ctx, c.p.below()))
 		}
 	}
 	for c.failed == nil && !c.ended {
@@ -277,11 +323,20 @@ func (c *passCursor) close(panicked bool) {
 	if work != nil {
 		defer work.close()
 	}
-	c.src.close(panicked)
+	o, opens := work.(opener)
+	if c.src != nil {
+		// A panic of leave reaches the source as one of the reading.
+		left := !opens
+		defer func() { c.src.close(panicked || !left) }()
+		if opens {
+			o.leave(panicked)
+			left = true
+		}
+	}
 }
 
 // wholeCursor gives the rows of a source that gives one row at most: its first call of next runs the
-// push form to its end.
+// push form to its end. The operators of the planted bugs also have it, and can give more.
 type wholeCursor struct {
 	ctx context.Context
 	src rowSource
@@ -385,6 +440,45 @@ func (c *scanCursor) close(panicked bool) {
 	if c.rows != nil {
 		c.rows.close(panicked)
 	}
+}
+
+// armsCursor gives the rows of each arm of a compound after those of the one before it.
+type armsCursor struct {
+	ctx context.Context
+	// arms are those that have not started, and arm the cursor of the one that is read, or nil between two.
+	arms arms
+	arm  cursor
+	// planted are the planted bugs of the cursors, and last is the arm that is read, for one of them.
+	planted cursorBugs
+	last    *lazy
+}
+
+func (c *armsCursor) next() ([]*s4qlpb.Value, error) {
+	for {
+		if c.arm == nil {
+			if len(c.arms) == 0 {
+				return nil, nil
+			}
+			c.arm = c.planted.below(cursorOf(c.ctx, c.arms[0]))
+			c.last, c.arms = c.arms[0], c.arms[1:]
+		}
+		if row, err := c.arm.next(); row != nil || err != nil {
+			return row, err
+		}
+		c.arm.close(false)
+		c.arm = nil
+		if c.planted.cursorArmTwice {
+			// The planted bug.
+			c.arms, c.planted.cursorArmTwice = append(arms{c.last}, c.arms...), false
+		}
+	}
+}
+
+func (c *armsCursor) close(panicked bool) {
+	if c.arm != nil {
+		c.arm.close(panicked)
+	}
+	c.arms, c.arm = nil, nil
 }
 
 // spoolCursor gives the rows that a [core.ReadSpool] holds, in its order. Its first call of next puts
