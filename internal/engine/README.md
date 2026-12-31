@@ -1344,7 +1344,7 @@ A select from one table or a [join](#joins) can compute `count(*)`, `count(x)`, 
 - **Grouping by an expression or grouping a join.** With any computed term on one table, `build.reach` chooses the access from WHERE alone and reads it forward. A join reads every access forward for every grouping key. `build.groupedRows` puts `groupInputs` between the filter and the aggregate. After WHERE, `groupInputs.put` tests the deterministic HAVING conditions on grouping terms, computes the terms in text order, and spools the row. The engine fills the spool before it evaluates the first aggregate argument. Even LIMIT 1 sees an error in the last grouping key. LIMIT 0 skips both spools.
 - **Input spool.** Explicitly ordered grouping terms come first in ORDER BY order. Omitted terms follow in GROUP BY order, ascending. The insertion number keeps rows within each group in forward access order. The payload holds the keys in GROUP BY order, preserving the sign of zero, followed by any other columns that aggregate arguments need. `groupInputs.rows` restores those columns at their table positions and appends the grouping values. The [spool](../core/README.md#a-read-spool) holds up to 999 key terms.
 - **Boundaries.** `aggregate.rows` keeps a copy of the first passing row's key. Two NULLs compare equal, as do both signs of zero and an integer and a real with the same exact value. Text and blobs compare byte for byte within each type. With grouping columns alone on one table, the operator detects a change of key before testing WHERE on the next row. With computed keys or a join, the spool has already filtered every input. When the query streams groups, a [LIMIT](#the-order-under-a-limit) can stop before the next group's aggregate arguments. A key with no passing rows gives no group.
-- **Which key to show.** A grouping term that is a plain column of the type REAL always shows the zero of the row that supplied the last distinct `min` or `max`, or of the first row. For a computed term, like SQLite, `resultList.bindAggregate` uses the first row's key for the last result that matches a computed term, except when a separate ORDER BY sort supplies that result. Other occurrences, including nested ones, use the key from the row that supplied the last distinct `min` or `max`. To find that call, the [statement pass](../sql/stmt/README.md#aggregates) walks the select list, ORDER BY, then HAVING. It records the call in `stmt.Select.GroupExtremum`. The engine still evaluates arguments in the select list first, then HAVING, then ORDER BY. Ties keep the first winner. If every argument to that extremum is NULL, the last row supplies the key. Without either extremum, the first row supplies it. Both keys compare equal, but their [signs of zero can differ](../../docs/todo/aggregates.md#step-6).
+- **Which key to show.** That of the first row, with [an open zero](#the-two-zeros) in each term for which both zeros are in the group. Where a term is computed beside the result, the row that supplied the last distinct `min` or `max` decides whether it fails, as in SQLite. To find that call, the [statement pass](../sql/stmt/README.md#aggregates) walks the select list, ORDER BY, then HAVING, and records it in `stmt.Select.GroupExtremum`. The engine still evaluates arguments in the select list first, then HAVING, then ORDER BY. Ties keep the first winner. If every argument to that extremum is NULL, the last row decides. Without either extremum, the first row does.
 - **Binding.** `bindAggregateTerm` checks the argument on each run, even over an empty table. `sum`, `avg`, and `total` take integers, reals, and NULL. The engine refuses `text in sum`, `blob in sum`, and the same in `avg` and `total`. A parameter can change type between runs. Within one run, all non-NULL values of an argument have the same type.
 - **Scan.** Each call of `aggregate.rows` starts with fresh accumulators. For each passing row the operator evaluates the arguments in term order. `count(*)` counts every row. The others ignore NULL. `min` and `max` keep the first of two equal values, and [an open zero](#the-two-zeros) for `0.0` and `-0.0`. They copy winning text and blob values before the source reuses its row buffer.
 - **Sums and averages.** `sum` of integers keeps a signed 64-bit total and records any overflow, even if later values would bring the total back into range. `avg` of integers switches to compensated summation on overflow. Both use SQLite's Kahan–Babuška–Neumaier summation for reals. `avg` divides by the number of non-NULL values in floating point.
@@ -3089,9 +3089,9 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `countOutsideTx` | 728 of 1,000, 281 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
 | `countArgCountsNull` | 405 of 1,000, 375 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `minTakesNull` | 138 of 1,000, 84 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
-| `maxByLength` | 100 of 1,000, 73 of them by its own violation, "and the rules" (on 2026-12-30) | none, a bug of aggregates | 0 |
-| `maxDropLast` | 649 of 1,000, 489 of them by its own violation, "and the rules, in their order" (on 2026-12-30) | none, a bug of aggregates | 0 |
-| `aggNoCopyWinner` | 544 of 1,000, 394 of them by its own violation, "and the rules, in their order" (on 2026-12-30) | none, a bug of aggregates | 0 |
+| `maxByLength` | 87 of 1,000, 66 of them by its own violation, "and the rules" (on 2026-12-31) | none, a bug of aggregates | 0 |
+| `maxDropLast` | 655 of 1,000, 491 of them by its own violation, "and the rules, in their order" (on 2026-12-31) | none, a bug of aggregates | 0 |
+| `aggNoCopyWinner` | 521 of 1,000, 375 of them by its own violation, "and the rules, in their order" (on 2026-12-31) | none, a bug of aggregates | 0 |
 | `aggExprFromFirst` | 553 of 1,000, 489 of them by its own violation, "and the rules, in their order" | none, a bug of aggregates | 0 |
 | `aggSubqueryOutsideTx` | 438 of 1,000, 360 of them by its own violation, "the engine computes" | none, a bug of aggregates | 0 |
 | `aggSubqueryOwnChanges` | 513 of 1,000, 323 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of aggregates | 0 |
@@ -3131,7 +3131,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `groupHavingIgnored` | 257 of 1,000, 246 of them by its own violation, "rows ignored aggregate HAVING" | none, a bug of grouping | 0 |
 | `groupKeyLate` | 161 of 1,000, 95 of them by its own violation, "by the rules of order the first failure is s4ql: division by zero in /" (on 2026-12-31) | none, a bug of grouping | 0 |
 | `groupRankLast` | 216 of 1,000, each by its own violation, "scalar last ranked group" | none, a bug of grouping | 0 |
-| `spoolReverseTies` | 251 of 1,000, 249 of them by its own violation, ", matches rows reversed" (on 2026-12-31) | none, a bug of the read spool | 0 |
+| `spoolReverseTies` | 282 of 1,000, 276 of them by its own violation, ", matches rows reversed" (on 2026-12-31) | none, a bug of the read spool | 0 |
 | `spoolFirstDirection` | 250 of 1,000, 249 of them by its own violation, "rows ascending spool suffix" | none, a bug of the read spool | 0 |
 | `spoolEvictBest` | 453 of 1,000, 244 of them by its own violation, "rows evicted best candidate" | none, a bug of the read spool | 0 |
 | `spoolSeparate` | 276 of 1,000, each by its own violation, "two read spools exceeded" | none, a bug of the read spool | 0 |
@@ -3336,13 +3336,13 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `callOrderFreeInSubquery` | 352 of 1,000, 343 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |
 | `longGroupsRefused` | 676 of 1,000, 610 of them by its own violation, "the engine refuses it after the rows" | none, a bug of the record of a group | 0 |
 | `longGroupsGiven` | 632 of 1,000, each by its own violation, ", and SQLite's record of a finished group is too long:" | none, a bug of the record of a group | 0 |
-| `meetsTaken` | 609 of 1,000, each by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
-| `meetsInKey` | 222 of 1,000, each by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
-| `meetsUnmoved` | 67 of 1,000, each by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
-| `meetsUnion` | 235 of 1,000, each by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
-| `meetsArms` | 296 of 1,000, each by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
+| `meetsTaken` | 548 of 1,000, each by its own violation, ", and the rules refuse it with " (on 2026-12-31) | none, a bug of inserts of a select | 0 |
+| `meetsInKey` | 226 of 1,000, each by its own violation, ", and the rules refuse it with " (on 2026-12-31) | none, a bug of inserts of a select | 0 |
+| `meetsUnmoved` | 64 of 1,000, each by its own violation, ", and the rules refuse it with " (on 2026-12-31) | none, a bug of inserts of a select | 0 |
+| `meetsUnion` | 228 of 1,000, each by its own violation, ", and the rules refuse it with " (on 2026-12-31) | none, a bug of inserts of a select | 0 |
+| `meetsArms` | 147 of 1,000, each by its own violation, ", and the rules refuse it with " (on 2026-12-31) | none, a bug of inserts of a select | 0 |
 | `windowBodyScanned` | 136 of 1,000, each by its own violation, "1/1: integer overflow" (on 2026-12-31) | none, a bug of the order of a body | 0 |
-| `selectedCascaded` | 179 of 1,000, each by its own violation, ", and the rules refuse it with " | none, a bug of inserts of a select | 0 |
+| `selectedCascaded` | 260 of 1,000, each by its own violation, ", and the rules refuse it with " (on 2026-12-31) | none, a bug of inserts of a select | 0 |
 | `joinedPerRow` | 820 of 1,000, 820 of them by its own violation, "the event of the join has statement.rows_read" | none, a bug of a body as a table of a join | 0 |
 | `joinedTwice` | 750 of 1,000, 728 of them by its own violation, `` the event of the select over a body has statement.bodies.held_rows " `` | none, a bug of a body as a table of a join | 0 |
 | `joinedTwoStates` | 724 of 1,000, 195 of them by its own violation, "join of a held body without some rows: the engine gives" | none, a bug of a body as a table of a join | 0 |
@@ -3370,7 +3370,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `selectedPartial` | 101 of 1,000, 98 of them by its own violation, "and the select fails with" | none, a bug of `insert ... select` | 0 |
 | `selectedByName` | 450 of 1,000, 99 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
 | `selectedReversed` | 661 of 1,000, 517 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
-| `selectedReturningOpen` | 225 of 1,000, each by its own violation, ", and the rules refuse it with " | none, a bug of `insert ... select` | 0 |
+| `selectedReturningOpen` | 233 of 1,000, each by its own violation, ", and the rules refuse it with " (on 2026-12-31) | none, a bug of `insert ... select` | 0 |
 | `selectedDefaultNull` | 657 of 1,000, 275 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
 | `selectedUnchecked` | 233 of 1,000, each by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the" | none, a bug of `insert ... select` | 0 |
 | `selectedDeduplicated` | 350 of 1,000, 212 of them by its own violation, "the insert gives the error "" | none, a bug of `insert ... select` | 0 |
@@ -3424,7 +3424,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `schemaBoundOpen` | 91 of 1,000, 22 of them by its own violation, "select of one table in delivered order without some rows: the engine gives" (on 2026-12-29) | none, a bug of reading the schema | 0 |
 | `schemaOrderFirst` | 404 of 1,000, 299 of them by its own violation, "select of one table in sorted order with its rows in another order" | none, a bug of reading the schema | 0 |
 | `forwardBackward` | 129 of 1,000, each by its own violation, "1/1: integer overflow" (on 2026-12-31) | none, a bug of the order of rows | 0 |
-| `zeroSignLost` | 576 of 1,000, 573 of them by its own violation, "a compound select with other rows: the engine gives" | none, a bug of the order of rows | 0 |
+| `zeroSignLost` | 419 of 1,000, 417 of them by its own violation, "a compound select with other rows: the engine gives" (on 2026-12-31) | none, a bug of the order of rows | 0 |
 | `zeroSignLost` in `distinct` | 778 of 1,000, 726 of them by its own violation, "DISTINCT over a table in sorted order with another row of a group" (on 2026-12-29) | none, a bug of the order of rows | 0 |
 | `zeroSignLost` in `aggregates` | 491 of 1,000, 477 of them by its own violation, "and the rules, in their order" (on 2026-12-29) | none, a bug of the order of rows | 0 |
 | `sumPlain` in `forward` | 412 of 1,000, 406 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
@@ -3548,12 +3548,12 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `storedSigned` | 657 of 1,000, 617 of them by its own violation, "the engine refuses the join with "LIMIT" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `distinctZeroFirst` | 319 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `openZeroEager` | 285 of 1,000, each by its own violation, ", and no order of the rows shows two signs" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `negativeUpserted` | 79 of 1,000, 74 of them by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `negativeUpserted` | 76 of 1,000, 71 of them by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `unionZeroFirst` | 424 of 1,000, 422 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `groupZeroFirst` | 361 of 1,000, 359 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `negativeInserted` | 349 of 1,000, 348 of them by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `negativeDefault` | 115 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-30) | none, a bug of the zeros | 0 |
-| `negativeSelected` | 240 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-30) | none, a bug of the zeros | 0 |
+| `negativeSelected` | 195 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `negativeUpdated` | 151 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-30) | none, a bug of the zeros | 0 |
 | `tiesZeroFirst` | 582 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-30) | none, a bug of the zeros | 0 |
 | `limitZeroFirst` | 94 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
@@ -3643,7 +3643,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `returningFilterSwaps` | 321 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returningNestedSwaps` | 259 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returningInsertSwaps` | 564 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `returnedByKey` | 610 of 1,000, each by its own violation, "], and its rows in the order of the text " | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returnedByKey` | 569 of 1,000, each by its own violation, "], and its rows in the order of the text " (on 2026-12-31) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedByNewKey` | 147 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedByIndex` | 97 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedBeside` | 135 of 1,000, each by its own violation, "], and its rows in the order of the text " | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
@@ -3663,7 +3663,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `sequenceGroupPart` | 235 of 1,000, 227 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceTwice` | 301 of 1,000, 231 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `numberAlone` | 414 of 1,000, 341 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceTurned` | 822 of 1,000, each by its own violation, ", and in SQLite columns" | none, a bug of the order of the rows of a select | 0 |
+| `sequenceTurned` | 819 of 1,000, each by its own violation, ", and in SQLite columns" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
 | `randomSettled` | 538 of 1,000, each by its own violation, "runs give one order in place of a random one" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `randomRepeats` | 395 of 1,000, each by its own violation, "in a random order, and SQLite" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 

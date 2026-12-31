@@ -198,6 +198,23 @@ func TestBodyModel_Judge(t *testing.T) {
 		})
 	}
 
+	t.Run("should have a max over a merged body read by the index that is forced, also where the index does not have the max at its end", func(t *testing.T) {
+		const src = "with x as (select k, h from a) select max(h) from x"
+		for _, test := range []struct {
+			forced        *stmttest.Access
+			access, index string
+		}{
+			{nil, "full_scan", ""},
+			{&stmttest.Access{Full: true}, "full_scan", ""},
+			{&stmttest.Access{Index: "a_g"}, "index", "a_g"},
+		} {
+			e := map[string]string{"statement.access": test.access, "statement.index": test.index, "statement.bodies": "merged"}
+			got, err := planForced(t, test.forced, src).Judge(stmttest.JoinOutcome{Rows: []string{"3"}, Event: e}, nil)
+			is.NotError(t, err)
+			is.Equal(t, "", got)
+		}
+	})
+
 	t.Run("should not know the rows of a body under a DISTINCT of values alone whose first row alone is read", func(t *testing.T) {
 		const src = "select distinct 1 from (select k from a order by k limit 2) as x where k > 0"
 		e := map[string]string{"statement.access": "full_scan", "statement.order": "delivered", "statement.bodies": "streamed", "statement.bodies.rows": "1"}

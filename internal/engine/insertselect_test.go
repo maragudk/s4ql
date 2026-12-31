@@ -1204,6 +1204,7 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 			{none, "insert into d (k, v) select g, v from s union select 1, 8 on conflict (k) do nothing"},
 			{none, "insert into d (k, v) select 1, 20 union select g, v from s union all select 2, 8" + update},
 			{none, "insert into d (k, v) select 1, 8 union all select 1, 7" + update},
+			{none, "insert into d (k, z) select g, z from s union select 9, 9.0 union all select g, z from s where true on conflict (k) do nothing"},
 			{none, "insert into d (k, v) select k, v from s union all select k, v + 1 from s where k < 4 on conflict (k) do nothing"},
 			{tie, "insert into d (k, v) select g, v from s union select 1, 8 order by 1" + update},
 			{tie, "insert into d (k, v) select g, v from s order by g" + update},

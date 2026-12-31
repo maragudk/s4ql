@@ -8,6 +8,7 @@ SQLite stores `-0.0` in a `real` column. s4ql fails: `s4ql: negative zero for th
 
 - The proposed row of an upsert fails also where the conflict would drop it, as it does for NOT NULL.
 - An `insert ... select ... on conflict do nothing` fails at the first row with `-0.0`, also where that row would be left out.
+- The rows of an `insert ... select ... order by ... returning` that tie with both zeros fail for the `-0.0` that would be stored, and not for their order.
 - An integer `-0` is 0, and is stored as `0.0`.
 
 SQLite 3.55.0, by running it: a strict `real` column keeps the sign of `-0.0`, also in a primary key without rowid and in an index, and gives it back. The two zeros are one key: a second row with the other zero fails with `UNIQUE constraint failed`, and an upsert finds the row and keeps the zero that is stored. `cast(x as text)` is `0.0` for both, so the sign shows in the value alone.

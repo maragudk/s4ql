@@ -441,7 +441,7 @@ func (b build) numberedZeros(s *scan) (values []tieValue) {
 // ties gives the rows of the select over the scan s, before its limit, with an [openTies] where two that tie by the terms of keys, or by
 // the columns of total, can have 0.0 and -0.0, and nil where none can. Only the rows of a statement and those under a limit need it.
 func (b build) ties(ctx context.Context, s *scan, conditions []condition, order *Order, total []core.KeyColumn, keys []sortKey, limited bool, n int64) (*openTies, error) {
-	ordered := b.how.returns && b.outermost() && !b.shuffled()
+	ordered := b.how.returns && !b.how.stores && b.outermost() && !b.shuffled()
 	if b.order.distinct != nil || !ordered && !limited || limited && n == 0 {
 		return nil, nil
 	}

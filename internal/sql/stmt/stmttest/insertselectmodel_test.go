@@ -120,8 +120,9 @@ func TestSelectedPlan_Judge(t *testing.T) {
 
 	t.Run("should ask for no refusal where the rows of a compound that meet tie in every column, also where these can have either zero", func(t *testing.T) {
 		for _, src := range []string{
-			"insert into b (k, h) select g, h * -1.0 from a where g > 0 union all select 1, 0.0 order by 1, 2 on conflict (k) do nothing",
-			"insert into b (k, h) select g, h * -1.0 from a where g > 0 union select 1, 0.0 order by 1, 2 on conflict (k) do nothing",
+			// The row of a is 1 and -0.0.
+			"insert into b (k, h) select g - 6, h * -1.0 from a where g = 7 union all select 1, 0.0 order by 1, 2 on conflict (k) do nothing",
+			"insert into b (k, h) select g - 6, h * -1.0 from a where g = 7 union select 1, 0.0 order by 1, 2 on conflict (k) do nothing",
 			"insert into b (k, h) select g, h from a where g > 0 union all select 1, 1.0 order by 1, 2 on conflict (k) do nothing",
 		} {
 			plan, err := planSelected(t, src)

@@ -84,7 +84,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}
 	// The rows of RETURNING come in the order of the select, which then has to be stated as for a statement.
-	reads.returns = p.Returning != nil && !how.bugs.selectedReturningOpen
+	reads.returns, reads.stores = p.Returning != nil && !how.bugs.selectedReturningOpen, true
 	from := build{r: r, args: args, limit: limit, env: env, how: reads, at: q.At}
 	root, err := from.prepareLevels(ctx, q)
 	if err != nil {

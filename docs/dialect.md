@@ -685,11 +685,11 @@ Three things can stand in for a part of the order, or for all of it:
 
 - **A pinned column** counts as named, in a unique set also where it takes `NULL`. `WHERE`, or the `ON` of an inner join, pins a column by `=` with a value that has no column of the query: a literal, a parameter, or a subquery. `IN`, `IS NULL`, and a condition under `OR` pin nothing, and neither does the inside of a subquery in `FROM`.
 - **A column that follows from the named ones** counts as named: every column of a table whose key is named, and a column that `WHERE` or `ON` sets by `=` to one that is named. So `ORDER BY p.id` is enough for posts and their authors. A unique set that takes `NULL` counts where a condition leaves the `NULL`s out, such as `code IS NOT NULL` or `code > 3`.
-- **A list in which tied rows cannot differ**, one that reads only columns that are named or count as named, and, in a subquery, columns of the query around it, needs no more. A `REAL` that is named or pinned does not count here, as `0.0` and `-0.0` tie.
+- **A list in which tied rows cannot differ**, one that reads only columns that are named or count as named, and, in a subquery, columns of the query around it, needs no more.
 
 A subquery used as a value has stricter rules for its `LIMIT`: nothing follows from the named columns, so a join needs a key of each table, and the last rule holds for tables alone.
 
-`UNION ALL` can give both `0.0` and `-0.0`, which no `ORDER BY` tells apart, so a query that returns its rows with a `REAL` column among them is refused.
+`0.0` and `-0.0` are equal, so no `ORDER BY` tells them apart. No `REAL` column of a table holds `-0.0`: a statement that would store one fails. A computed value can be `-0.0`, and a query fails where its result would show one of the two zeros by the order of the rows. `x + 0.0` is never `-0.0`.
 
 `ORDER BY random()` gives the rows in another random order each time, also under a `LIMIT`. It must be the only term, and of the query itself: not of a subquery, a `UNION`, or the `SELECT` of an `INSERT`.
 
@@ -799,7 +799,7 @@ select id from (select id from posts order by views desc, id limit 1) as top uni
 
 ## Window functions
 
-There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table, where a [pinned column](#order-by-and-limit) counts as named. Two rows of a `UNION ALL` can differ in the sign of a zero alone, which no order tells apart, so a `row_number()` over one is refused beside a `real` column that can be `-0.0`; `x + 0.0` is never `-0.0`. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
+There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table, where a [pinned column](#order-by-and-limit) counts as named. A `row_number()` fails where it numbers two rows that tie and show `0.0` and `-0.0`; `x + 0.0` is never `-0.0`. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
 
 ```sql
 select id, title, count(*) over () as total from posts where user_id = 'u1' order by id limit 1;
