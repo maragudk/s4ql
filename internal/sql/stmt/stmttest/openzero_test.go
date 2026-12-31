@@ -71,6 +71,7 @@ func TestOpenZeros_Judge(t *testing.T) {
 			"select g, max(r * s) from t where r = 0.0 group by g",
 			"select r * s as z, count(*) from t group by z",
 			"select r * s as z from t order by z",
+			"select y.*, x.r * x.s as z, 0 * row_number() over (order by y.k, x.k) as n from t as x join raise as y on y.k > 0 order by y.k, z",
 			"select r * s as z from t order by z limit 1",
 			"select r * s from t union select 9.0",
 			"select k, (select min(r * s) from t where g = 'a') from t",

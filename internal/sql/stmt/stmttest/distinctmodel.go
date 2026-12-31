@@ -39,6 +39,9 @@ type DistinctModel struct {
 	// backward is the direction of the scan that delivers the order.
 	backward bool
 	access   Access
+	// ends is the number of the rows that the engine compares where the last one that a LIMIT takes has a computed 0.0 or -0.0, or 0: it
+	// reads to the first row after those equal to it, one of which can have the other sign.
+	ends int
 	// from is what the statement reads in place of its table, with the arguments of it, or "".
 	from     string
 	fromArgs []any
@@ -472,7 +475,7 @@ type distinctRow struct {
 }
 
 // Outcome of the statement, where drawn is whether the scan reads backward though no order asks for it, the number of rows that
-// it compares, and the number of those that it keeps, without a LIMIT.
+// it compares, and the number of those that it keeps, without a LIMIT. Under a LIMIT in a delivered order it sets d.ends.
 func (d *DistinctModel) Outcome(drawn bool) (o JoinOutcome, compared, kept int, err error) {
 	backward := false
 	if d.delivered {
@@ -485,6 +488,7 @@ func (d *DistinctModel) Outcome(drawn bool) (o JoinOutcome, compared, kept int, 
 	if err != nil || d.limit == 0 && all.Err == "" {
 		return JoinOutcome{Err: all.Err}, 0, 0, err
 	}
+	d.ends = 0
 	var rows []distinctRow
 	for _, text := range all.Rows {
 		compared++
@@ -498,6 +502,9 @@ func (d *DistinctModel) Outcome(drawn bool) (o JoinOutcome, compared, kept int, 
 		rows = append(rows, distinctRow{text, values})
 		if d.delivered && int64(len(rows)) == d.limit {
 			all.Err = ""
+			if d.ends, err = d.end(all.Rows, compared); err != nil {
+				return o, 0, 0, err
+			}
 			break
 		}
 	}
@@ -530,6 +537,32 @@ func (d *DistinctModel) Outcome(drawn bool) (o JoinOutcome, compared, kept int, 
 		o.Rows = append(o.Rows, r.text)
 	}
 	return o, compared, kept, nil
+}
+
+// end gives [DistinctModel.ends] of the rows, of which the LIMIT takes the last at compared-1.
+func (d *DistinctModel) end(rows []string, compared int) (int, error) {
+	last, err := splitRow(rows[compared-1])
+	if err != nil {
+		return 0, err
+	}
+	signed := false
+	for i, v := range last {
+		f, ok := v.(float64)
+		signed = signed || ok && f == 0 && d.columns[i].side < 0
+	}
+	if !signed {
+		return 0, nil
+	}
+	for i, text := range rows[compared:] {
+		values, err := splitRow(text)
+		if err != nil {
+			return 0, err
+		}
+		if slices.CompareFunc(last, values, compareDistinct) != 0 {
+			return compared + i + 1, nil
+		}
+	}
+	return len(rows), nil
 }
 
 // splitRow gives the values of a row as a [JoinQuery] writes it: nil, an int64, a float64, a string,
@@ -699,6 +732,9 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 	}
 	unsure := d.visits.Unsure
 	want := map[string]string{"statement.order": d.order(), "statement.distinct.rows": fmt.Sprint(compared)}
+	if d.ends > 0 {
+		want["statement.distinct.rows"] = fmt.Sprint(d.ends)
+	}
 	if !d.joined {
 		want["statement.access"], want["statement.index"] = d.access.kind(), ""
 		if d.access.kind() == "index" {

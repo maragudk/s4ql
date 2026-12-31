@@ -563,7 +563,10 @@ func (e *edits) byPosition(by *ast.OrderBy, cores []ast.SelectCore) (others []as
 		if _, ok := term.X.(*ast.Literal); ok {
 			continue
 		}
-		name, found := "", false
+		name, table, found := "", "", false
+		if c, ok := term.X.(*ast.ColumnRef); ok && c.Table.Present() {
+			table = strings.ToLower(dequoteAny(c.Table.Text))
+		}
 		if c, ok := term.X.(*ast.ColumnRef); ok && !c.Table.Present() {
 			name = spelled(c)
 		}
@@ -571,7 +574,7 @@ func (e *edits) byPosition(by *ast.OrderBy, cores []ast.SelectCore) (others []as
 			columns := e.shown(core, spelled)
 			position := slices.IndexFunc(columns, func(c shownColumn) bool { return name != "" && c.name == name })
 			if position == -1 {
-				position = slices.IndexFunc(columns, func(c shownColumn) bool { return c.of == spelled(term.X) })
+				position = slices.IndexFunc(columns, func(c shownColumn) bool { return c.of == spelled(term.X) && (table == "" || c.table == "" || c.table == table) })
 			}
 			if position != -1 {
 				e.replace(term.X.Bounds(), fmt.Sprint(position+1))
@@ -586,10 +589,11 @@ func (e *edits) byPosition(by *ast.OrderBy, cores []ast.SelectCore) (others []as
 	return others
 }
 
-// shownColumn is a result column: its name, or "" where it has none of its own, and its expression as it is spelled.
-type shownColumn struct{ name, of string }
+// shownColumn is a result column: its name, or "" where it has none of its own, its expression as it is spelled, and the table or the
+// alias of that where it names one, or "".
+type shownColumn struct{ name, of, table string }
 
-// shown gives the result columns of the core. A * stands for those of each table and of each subquery in FROM.
+// shown gives the result columns of the core. A * stands for those of each table and of each subquery in FROM, or of the one that it names.
 func (e *edits) shown(core ast.SelectCore, spelled func(ast.Expr) string) []shownColumn {
 	s, ok := core.(*ast.SimpleSelect)
 	if !ok {
@@ -599,8 +603,8 @@ func (e *edits) shown(core ast.SelectCore, spelled func(ast.Expr) string) []show
 	for _, r := range s.Columns {
 		if r.Expr != nil {
 			c := shownColumn{of: spelled(r.Expr)}
-			if _, ok := r.Expr.(*ast.ColumnRef); ok {
-				c.name = c.of
+			if of, ok := r.Expr.(*ast.ColumnRef); ok {
+				c.name, c.table = c.of, strings.ToLower(dequoteAny(of.Table.Text))
 			}
 			if r.Alias.Present() {
 				c.name = strings.ToLower(dequoteAny(r.Alias.Text))
@@ -612,14 +616,22 @@ func (e *edits) shown(core ast.SelectCore, spelled func(ast.Expr) string) []show
 			return nil
 		}
 		for _, i := range s.From.Items {
+			table := i.Alias.Text
+			if of, ok := i.Source.(*ast.TableSource); ok && !i.Alias.Present() {
+				table = of.Name.Name.Text
+			}
+			table = strings.ToLower(dequoteAny(table))
+			if r.Table.Present() && strings.ToLower(dequoteAny(r.Table.Text)) != table {
+				continue
+			}
 			switch of := i.Source.(type) {
 			case *ast.SubquerySource:
 				for _, c := range e.shown(of.Select.First, spelled) {
-					all = append(all, shownColumn{name: c.name, of: c.name})
+					all = append(all, shownColumn{name: c.name, of: c.name, table: table})
 				}
 			case *ast.TableSource:
 				for _, c := range e.columns(unquoted(of.Name.Name.Text)) {
-					all = append(all, shownColumn{name: strings.ToLower(c.Name), of: strings.ToLower(c.Name)})
+					all = append(all, shownColumn{name: strings.ToLower(c.Name), of: strings.ToLower(c.Name), table: table})
 				}
 			}
 		}

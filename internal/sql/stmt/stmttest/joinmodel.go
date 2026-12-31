@@ -2419,12 +2419,18 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 			if err != nil {
 				return "", err
 			}
+			all := n
 			if m.limit >= 0 {
 				n = min(n, m.limit)
 			}
 			want["statement.spool_rows"] = ""
 			if m.Order == "sorted" && m.limit != 0 {
 				want["statement.spool_rows"] = fmt.Sprint(n)
+				// Rows that tie can have both zeros in a value, also a row that a LIMIT leaves out. The sort then holds every row, and
+				// those that the LIMIT takes again, and what looks for the two zeros the rows of a tie.
+				if held, err := strconv.ParseInt(got.Event["statement.spool_rows"], 10, 64); err == nil && signs(m.q) && (held == n || held >= all && held <= all+2*n) {
+					want["statement.spool_rows"] = fmt.Sprint(held)
+				}
 			}
 			if m.Unsure && n == 0 {
 				delete(want, "statement.spool_rows")
@@ -2454,6 +2460,11 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// signs reports whether a result column of the select q computes a value, which can be -0.0 where it is a real. No column holds it.
+func signs(q *stmt.Select) bool {
+	return slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column.Raw == "" })
 }
 
 // words of the joins for an attribute of the event, which is not there if no join has one.

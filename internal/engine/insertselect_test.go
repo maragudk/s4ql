@@ -683,6 +683,20 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 			}
 		}
 		answers = append(answers, got)
+		if n == 1 && unheld == "" && (got.err == openZero || answers[0].err == openZero) {
+			// The insert fails before SQLite runs it. [pair.judgeZeros] tried too few orders of the rows to see the two signs.
+			if got.err != answers[0].err {
+				return fail("the engine gives %v, and the other instance %v", answers[0], got)
+			}
+			if z := o.openZeros(t, c.Src, c.Args, everyOrder); !z.Due && !z.Unsure {
+				return fail("the engine gives %v, and no order of the rows shows two signs", got)
+			}
+			count("an open zero that few orders of the rows show")
+			return ""
+		}
+		if got.err == openZero && unheld == "" {
+			continue
+		}
 		if excuse, failure := checkArguments(c, got); excuse != "" {
 			if failure == "" && n == 1 {
 				p.y.excused(excuse)
