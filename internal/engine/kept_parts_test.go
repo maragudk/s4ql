@@ -196,7 +196,11 @@ func keptName(name string) string { return `"` + strings.ReplaceAll(name, `"`, `
 func compareKept(t *testing.T, i *instance, other *engine.Conn, src, table string, args []*s4qlpb.Value) bool {
 	t.Helper()
 	var changes []string
-	run := func(c *engine.Conn, sql string, args []*s4qlpb.Value) answer {
+	type outcome struct {
+		answer answer
+		table  []string
+	}
+	run := func(c *engine.Conn, args []*s4qlpb.Value, inspect bool) outcome {
 		t.Helper()
 		saved := i.c
 		i.c = c
@@ -207,17 +211,27 @@ func compareKept(t *testing.T, i *instance, other *engine.Conn, src, table strin
 			_, err := runText(t, c, change)
 			is.NotError(t, err, change, src)
 		}
-		a := i.queryCall(src, typedCall{src: sql, args: args})
+		a := i.queryCall(src, typedCall{src: src, args: args})
 		if a.open {
 			slices.Sort(a.rows)
 		}
-		return a
+		out := outcome{answer: a}
+		if inspect && table != "" && a.result.SetsChanges {
+			// The change count and RETURNING can agree even if the stored row differs.
+			i.e.WithoutTexts(func() {
+				rows, err := runText(t, c, "select * from "+keptName(table)+" order by random()")
+				is.NotError(t, err, src)
+				slices.Sort(rows)
+				out.table = rows
+			})
+		}
+		return out
 	}
 	i.e.ForgetTexts()
-	if a := run(i.c, src, args); a.err != "" {
+	if a := run(i.c, args, false); a.answer.err != "" {
 		return false
 	}
-	run(other, src, args)
+	run(other, args, false)
 	if !i.e.TextsHaveResolution(src) {
 		return false
 	}
@@ -238,11 +252,11 @@ func compareKept(t *testing.T, i *instance, other *engine.Conn, src, table strin
 	}
 	check := func(c *engine.Conn) {
 		t.Helper()
-		got := run(c, src, next)
-		var want answer
-		i.e.WithoutTexts(func() { want = run(c, src, next) })
+		got := run(c, next, true)
+		var want outcome
+		i.e.WithoutTexts(func() { want = run(c, next, true) })
 		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s with %v after %v: kept %+v (%s), fresh %+v (%s)", src, next, changes, got, got.message, want, want.message)
+			t.Fatalf("%s with %v after %v: kept %+v (%s), fresh %+v (%s)", src, next, changes, got, got.answer.message, want, want.answer.message)
 		}
 	}
 	check(i.c)
@@ -255,5 +269,6 @@ func compareKept(t *testing.T, i *instance, other *engine.Conn, src, table strin
 		changes = nil
 		check(i.c)
 	}
+	is.NotError(t, i.e.CheckTexts(), src)
 	return true
 }

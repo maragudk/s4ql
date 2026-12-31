@@ -349,6 +349,7 @@ func outcomeOf(err error) (string, slog.Level) {
 
 // report of one statement, which becomes its event when it ends.
 type report struct {
+	// kept publishes the resolution when the last rows close.
 	kept *keptRun
 	join *nestedLoop
 	// distinct is the DISTINCT of a select.

@@ -261,6 +261,15 @@ func TestEngine_kept(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec("create table t1 (v1 int primary key, v2 int not null) strict, without rowid").err)
 		is.Equal(t, "", i.exec("insert into t1 (v1, v2) values (1, 10), (2, 20), (3, 30), (4, 40), (5, 50)").err)
+		queries := []string{
+			"select v1 from t1 where v2 = ? order by v1",
+			"select v1 from t1 where v1 in (select v1 from t1 where v2 = ?) order by v1",
+			"select v1 from t1 where v1 = (select max(v1) from t1 where v2 = ?) order by v1",
+			"with q as (select v1, v2 + 0 as n from t1) select v1 from q where n = ? order by v1",
+			"select distinct v1 from t1 where v2 = ? order by v1",
+			"select v1, row_number() over (order by v1) from t1 where v2 = ? order by v1",
+			"select v1 from t1 where v2 = ? union select v1 from t1 where v1 = 0 order by 1",
+		}
 		var wg sync.WaitGroup
 		for g := range 6 {
 			c := i.e.Conn()
@@ -276,7 +285,7 @@ func TestEngine_kept(t *testing.T) {
 					if (g+n)%4 == 0 {
 						expected, arg = "[]", s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
 					}
-					rows, err := c.Query(t.Context(), "select v1 from t1 where v2 = ? order by v1", arg)
+					rows, err := c.Query(t.Context(), queries[(g+n)%len(queries)], arg)
 					if err != nil {
 						t.Error(err)
 						return
@@ -336,4 +345,25 @@ func runText(t *testing.T, c *engine.Conn, sql string, args ...any) ([]string, e
 		all = append(all, strings.Join(texts, ","))
 	}
 	return all, nil
+}
+
+func TestEngine_keptCorrelatedSets(t *testing.T) {
+	i := newInstance(t, engine.Options{})
+	is.Equal(t, "", i.exec("create table a (k int primary key) strict, without rowid").err)
+	is.Equal(t, "", i.exec("create table b (j int primary key) strict, without rowid").err)
+	is.Equal(t, "", i.exec("insert into a values (1),(2),(3)").err)
+	is.Equal(t, "", i.exec("insert into b values (1),(2),(3)").err)
+	const sql = "select k from a where k in (select j from b where j = a.k) order by k"
+	for run := range 4 {
+		rows, err := i.c.Query(t.Context(), sql)
+		is.NotError(t, err)
+		n := 0
+		for _, err := range rows.All() {
+			is.NotError(t, err)
+			n++
+			is.Equal(t, 0, rows.StatementSets(), fmt.Sprint("after row ", n, " of run ", run+1))
+		}
+		is.Equal(t, 3, n)
+	}
+	is.True(t, i.e.TextsHaveResolution(sql))
 }

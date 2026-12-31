@@ -1460,6 +1460,7 @@ type insertCounts struct {
 // before that for an insert of one row, and when its row is written for one of several rows, or that
 // computes a value or a default, as [insert.check] says.
 type insert struct {
+	// kept receives checked expressions as the insert binds its rows.
 	kept  *keptRun
 	w     writer
 	table *s4qlpb.CreateTable

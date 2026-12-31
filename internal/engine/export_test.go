@@ -1529,3 +1529,6 @@ func (e *Engine) WithoutTexts(f func()) {
 	defer func() { e.keepsTexts = old }()
 	f()
 }
+
+// StatementSets counts the sets that wait for the statement to close.
+func (r *Rows) StatementSets() int { return len(r.report.sets) }

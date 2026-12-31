@@ -12,6 +12,7 @@ import (
 // needs of its text and of the schema alone, before its arguments are looked at. A run changes the scan, the
 // list, the conditions, and the keys, and only reads the rest.
 type namedSelect struct {
+	// one marks a select without FROM.
 	one    bool
 	scan   *scan
 	filter *Filter
@@ -180,7 +181,7 @@ func (c *namedChange) clone(r reader) *namedChange {
 	return &n
 }
 
-// namedInsert is an insert of VALUES once its names are resolved. A run changes the conflict and the RETURNING.
+// namedInsert holds the resolved target of an insert of VALUES or a select. A run changes the conflict and the RETURNING.
 type namedInsert struct {
 	// table to insert into, and what [insertTarget] gives with it.
 	table          *s4qlpb.CreateTable

@@ -39,7 +39,7 @@ const maxChoices = 4
 type resolution struct {
 	// tables that the statement names, each as often as it does.
 	tables []resolvedTable
-	// Of these, a select has the first, an update or a delete the second, and an insert the third.
+	// sel is the select of a single level. An insert of a select also has query and levels.
 	sel    *namedSelect
 	change *namedChange
 	insert *namedInsert
@@ -118,7 +118,9 @@ type keptRun struct {
 	types []byte
 	of    *choice
 	made  *choice
+	// parts collect their choices separately until publication.
 	parts map[part]*keptRun
+	// ready is set once the statement has been built successfully.
 	ready bool
 }
 

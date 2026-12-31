@@ -643,9 +643,11 @@ func (l *lateral) build(b build, row []*s4qlpb.Value) build {
 	if b.how.bugs.lateralNullMatches {
 		query = nullMatched(query, args)
 	}
-	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, subs: newSubqueries([]*Query{query}), columns: len(b.args) + 1}
+	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, columns: len(b.args) + 1}
 	r.env.Set = nil
 	r.how.kept = nil
+	// A correlated set closes with its row. The statement must not retain it.
+	r.how.sets = nil
 	if l.template != nil {
 		r.subs = l.template.clone(l.tables, nil, nil)
 		return r
@@ -653,8 +655,7 @@ func (l *lateral) build(b build, row []*s4qlpb.Value) build {
 	if b.how.bugs.nestedColumnEnds {
 		r.columns = 0
 	}
-	// The set of a run is closed after it.
-	r.how.sets = nil
+	r.subs = newSubqueries([]*Query{query})
 	r.subs.outer = &s4qlpb.CreateTable{}
 	in := r.subs.list[0]
 	in.number, in.exists = l.in.number, l.in.exists

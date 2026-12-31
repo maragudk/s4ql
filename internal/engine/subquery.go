@@ -55,6 +55,7 @@ import (
 // subqueries of a statement, as the build of its operators finds them, one [inner] for each, in the
 // order of the text. A nil *subqueries is the subqueries of a statement without one.
 type subqueries struct {
+	// order records the order of name resolution for the next build.
 	order []int
 	list  []*inner
 	// outer is the table of the statement, once it is found.
