@@ -17,6 +17,7 @@ import (
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -1444,8 +1445,8 @@ var plantedBugs = []plantedBug{
 		workload: plant(opening(200, func(*workload) {}), "loadPartTwice"),
 		control:  new(plant(opening(200, withoutSnapshots), "loadPartTwice")),
 		// Where the damage gave a row another key (seeds 55 and 61), the row stays beside those that are loaded
-		// afterwards, and shows wherever the table is read.
-		symptoms: []string{"a snapshot cannot be used, which no fault explains: ", "a read saw at commit", "a transaction scanned ", " holds at commit "},
+		// afterwards, and shows wherever the table is read, as in the next snapshot (seed 835).
+		symptoms: []string{"a snapshot cannot be used, which no fault explains: ", "a read saw at commit", "a transaction scanned ", " holds at commit ", " does not hold what the log does, but "},
 	},
 	{
 		// It takes a part whose downloads are damaged twice in a row.
@@ -1453,8 +1454,9 @@ var plantedBugs = []plantedBug{
 		name:     "a snapshot that cannot be used, after which only the commits after it are applied",
 		workload: plant(opening(400, func(*workload) {}), "fallbackFromCommit"),
 		control:  new(plant(opening(400, withoutSnapshots), "fallbackFromCommit")),
-		// Where the snapshot is of the head, no commit is left to apply, and the cache stays empty (seed 66).
-		symptoms: []string{"a catch-up found the cache at another position than its own", ", where this instance has it at "},
+		// Where the snapshot is of the head, no commit is left to apply, and the cache stays empty (seed 66), so
+		// that the commits of the instance are refused (seed 298).
+		symptoms: []string{"a catch-up found the cache at another position than its own", ", where this instance has it at ", fmt.Sprint(", and the transaction began at ", format.EmptyLog)},
 	},
 	{
 		// Every snapshot with a part is named too early, so the first one of a run is found.
