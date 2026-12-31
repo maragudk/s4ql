@@ -311,7 +311,7 @@ So the log grows by about two frames, or 8.4 KiB, for each such commit while a s
 
 The same seeds find nothing without the bug, and nothing with it where no snapshot is written. The bugs of the holder are found as before: `namedEarly` by 1,000, `namedOverOther` by 212, and `snapshotUnpinned` by 1,000. The rates of the ten bugs that the engine finds are in [its README](../../internal/engine/README.md).
 
-**A search beyond the tests** compared, at every commit where a snapshot was named, an instance that opened from the snapshot at that commit, and one that opened from it and applied the rest of the log, with a replay of the whole log: tables, columns, defaults, keys, indexes in their order, and rows as text, and the name of the snapshot that each writes. 20,000 logs of the generated statements of ten profiles, with 533,103 commits and 102,709 named snapshots, gave 199,350 opens, and none was unlike. How many of the logs held each kind of change:
+**A search beyond the tests** compared, at every commit where a snapshot was named, an instance that opened from the snapshot at that commit, and one that opened from it and applied the rest of the log, with a replay of the whole log: tables, columns, defaults, keys, indexes in their order, and rows as text, and the name of the snapshot that each writes. 20,000 logs of the generated statements of ten profiles, with 533,103 commits and 102,709 named snapshots, gave 199,350 opens, and none was unlike. Another 2,000 logs after the replay had changed to write only what changed (#468) gave none either. How many of the logs held each kind of change:
 
 | Change | Logs | Before a named snapshot | After one |
 | --- | --- | --- | --- |
