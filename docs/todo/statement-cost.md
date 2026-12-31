@@ -110,6 +110,12 @@ What one operation takes, before and after: the statements prepared and the call
 
 The writes include the checkpoints that fell in the runs that were traced, so those of `inspect` before the change are 4 of its own and 4 of a checkpoint, and none after it: its pages are the same.
 
+## The fifth round (built 2026-12-31)
+
+- **The cache keeps its position in `s4ql_cache`.** A one-row update wrote one frame to the write-ahead log on its own and two with the position. Changing `user_version` in the header also took a second frame. An update can touch any leaf page, and the two header fields for the application hold eight bytes between them. The name of the commit object alone takes 32 bytes in binary. The position and the rows still change in one transaction, on replay as on a write.
+- **Replay updates rows in place on tables with non-unique indexes too.** As on a write, it leaves out at most 16 different sets of unchanged columns per table. In `TestReplay` the table and each of its two indexes fit on one page apiece. An update that changed neither index went from four frames to two, one for the row and one for the position. Changing one index took three frames and inserting a row took four.
+- **The sets of primary keys that a statement collects before it changes rows share 256 KiB per transaction.** A set moves to a temporary table if it runs out of room or a key might exceed SQLite's length limit. A set in index order still uses two temporary tables. In the small run, 276 operations of `trails/repaint` prepared 5 statements against 10 before and made 63,290 calls into C against 94,018. The [diary](../diary/2026-12-31-core-writes.md) has the counts for the other writes.
+
 ## Open
 
 - **A query whose rows come from a `group by`, a join, or another operator that gives rows as it reads still has a goroutine,** and pays two handovers for each row and the growth of a stack. See [What is still read by a loop](#what-is-still-read-by-a-loop).
@@ -121,12 +127,17 @@ The writes include the checkpoints that fell in the runs that were traced, so th
 
 ### From the profiles of 2026-12-29
 
-[profiles-2026-12-29.md](../research/profiles-2026-12-29.md) has the evidence for each, and ranks them together with the items above. The shares are of the CPU time of an operation at the scale medium, without the store.
+[profiles-2026-12-29.md](../research/profiles-2026-12-29.md) ranks the costs together with the items above. The shares are of the CPU time of an operation at the scale medium, without the store.
 
-- **A read reads pages again after each commit, because it has another connection than the write.** Confirmed on 2026-12-30: with the reads on the write connection, the misses of SQLite's page cache went from 4.33 to 1.00 pages for each `cloakroom/find`, 3.68 to 0.85 for `ladders/player`, 2.95 to 0.68 for `trails/post`, 15.2 to 5.6 for `ladders/around`, 14.5 to 6.7 for `trails/stretch`, 9.4 to 3.5 for `trails/trails-at-post`, and 38.6 to 23.6 for `trails/open-faults`, which is what SQLite on one connection has. SQLite empties the page cache of a connection when a read transaction begins and another connection has committed since its last one (`pagerBeginReadTransaction`; the [file format](https://www.sqlite.org/fileformat2.html#file_change_counter) describes the change counter, whose place the wal-index takes in WAL mode). No setting keeps the pages. It is not cut: a read on the write connection would hold up every write while its rows are open, and an application that writes while it reads a query's rows would wait for itself, and to let every connection write, so that the one that wrote reads next, changes how connections are used across the core. The gain would be up to the time in `pread64`: 14 % of `find`, 21 % of `around`, 15 % of `open-faults`, 12 % of `stretch`, and 11 % of `trails-at-post`. The position of the cache, read from its table at each begin, is 11 %.
-- **Every commit writes the page of `s4ql_cache`,** the position of the cache, which is one page of each small write beside the 1 to 9 that SQLite writes too.
-- **A replay of a table with an index that is not unique uses `insert or replace`,** and so writes every index entry of a row again.
-- **The keys that a statement collects before it changes their rows still go through a temporary table,** `Tx.Keys`.
+**Can a reader keep its pages across a commit without holding up writes?** SQLite empties the page cache of a connection when a read transaction begins and another connection has committed since its last one (`pagerBeginReadTransaction`). In WAL mode the wal-index takes the place of the [file change counter](https://www.sqlite.org/fileformat2.html#file_change_counter). The misses count reads of the pages themselves.
+
+On 2026-12-30, with the reads on the write connection, the misses of SQLite's page cache went from 4.33 to 1.00 pages for each `cloakroom/find`, 3.68 to 0.85 for `ladders/player`, 2.95 to 0.68 for `trails/post`, 15.2 to 5.6 for `ladders/around`, 14.5 to 6.7 for `trails/stretch`, 9.4 to 3.5 for `trails/trails-at-post`, and 38.6 to 23.6 for `trails/open-faults`. The gain would be at most the time in `pread64`, 14 % of `find`, 21 % of `around`, 15 % of `open-faults`, 12 % of `stretch`, and 11 % of `trails-at-post`. Reading the position at the start of the transaction took 11 % of `find`. A read on the write connection would hold up every write while its rows are open. An application that writes before closing those rows would wait for itself.
+
+[On 2026-12-31](../diary/2026-12-31-core-writes.md) a warm reader read the position, the schema version, and key 5,000 of 10,000 without a miss until another connection committed. With a write to key 10 and the position before each of 100 reads, the reader fetched 400 pages from the database and 100 from the WAL. When the writer changed key 5,000 instead, the counts were 300 and 200. Raising the page cache from 2 MiB to 64 MiB changed neither count. The writer's page cache stayed warm.
+
+In a separate build, a 256 MiB mapping served all the database reads except those of page one. Writes to key 10 left 200 misses, 100 reads of page one and 100 from the WAL. Writes to key 5,000 left 300 misses, 100 reads of page one and 200 from the WAL. [The binding](../../internal/sqlite/options.h) disables memory mapping of the database because an error reading a mapped page can kill the process with a signal.
+
+One option is to lend the connection that wrote last to a reader and keep another connection available to write. Whether to do so is open.
 
 ### What is still read by a loop
 

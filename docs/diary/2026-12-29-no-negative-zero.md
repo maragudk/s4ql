@@ -377,3 +377,54 @@ The counts of drivercheck were not the same in each run: `order: random: ok` was
 ### Future work
 
 `/internal/engine/testdata/costs.tsv` has estimates for the new bugs, to be written from the next run of CI.
+
+
+## Step 9: the merge with the access rules, the replay suite, and the order of `returning`
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "When your fixes of the 35 failed jobs are pushed, the merge of origin/main is your next step, and nothing else lands before you: resolve it file by file (your rule decides what a real zero does; their rules decide access and the order of returning rows), run the replay suite and retire or mark records with causes, recount (make recount, each moved count explained), follow TestJobs and TestReachedFiles, rerun what the merge touches, push, and wait with STATUS: question, ready for premerge."
+**Interpretation:** one merge of four pull requests of `main` (#462, #464, #465, #466), and later #468, into this branch.
+**Inferred intent:** the two sides, each right alone, have to be right together.
+
+### What I did
+
+I resolved the conflicts file by file. What `main` had for stored zeros of two signs went, also the parts that were new there: `meetsZeroSame`, the "other zero" of a max that is read from the end of a key, and a term in the refusal of an insert whose rows meet. Its ordered list of access rules, the order of `returning`, and the refusal of an `on conflict` without an `order by` stayed as they are.
+
+`TestSeedReplays` had 28 records to change in `/internal/engine/testdata/replays.tsv`: 18 are now `miss`, seven are `retired` because their bug is gone, and three because their bug moved to the profile `crossed`. Three that were `miss` find their bug again. In `/internal/engine/testdata/examples.tsv` 18 rows went and six came, and in that of drivercheck nine went.
+
+A panel of two, Claude (Opus) and OpenAI (codex, `gpt-6.3-astra`), read the merge commit. A search of 150,000 generated statements over random tables and indexes found no answer other than SQLite's.
+
+### Why
+
+A record that only `-0.0` in a table could show has nothing to replay, and says so with its cause.
+
+### What worked
+
+For each count that moved I compared it with the count here plus that of `main` less that of the common ancestor. Nearly all are that sum, so only the few that are not had to be explained by hand.
+
+### What didn't work
+
+Both reviewers found one fault of the merge, and no generated check had. `main` marks the select of an `insert ... returning` as one whose rows come in a stated order, and this branch gives an open zero to tied rows of such a select. So `insert into t (k, r, n) select 1, 0.0, 1 union all select 1, -0.0, 1 order by 1, 2, 3 returning k` failed with `s4ql: 0.0 or -0.0 by the order of the rows`, and without `returning` with `s4ql: negative zero for the REAL column t.r`. The second is right in both, since every order stores the `-0.0`.
+
+The merge had also lost a test of `main` that stood between two tests about zeros, one refused statement, and, in an earlier merge, two passages of `/internal/engine/README.md`.
+
+My script that marked the records read the lines of `go test -v` without `=== CONT`, gave results to the wrong subtest, and set 72 states wrong before I corrected it.
+
+### What I learned
+
+A conflict hunk that holds deletions of one side can hold an unrelated addition of the other. Comparing the names of all subtests of both sides with those of the merge finds it.
+
+### What was tricky
+
+`insertorder` and `bodychains` were drawn anew on both sides, so their counts are those of a third generator, and the rate of `meetsArms` went from 296 to 147 of 1,000 seeds.
+
+### What warrants review
+
+`reading.stores` in `/internal/engine/access.go`, and the causes in `/internal/engine/testdata/replays.tsv`.
+
+### Future work
+
+No generated check draws an `insert ... select ... returning` with both zeros and without an `on conflict`. Tests by hand have it.

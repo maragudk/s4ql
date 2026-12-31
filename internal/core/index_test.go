@@ -3158,6 +3158,18 @@ func indexFaults() []indexFault {
 		{name: "drop index", steps: []step{dropIndex("i0")}},
 		{name: "drop and create index", steps: []step{dropIndex("i0"), createIndex("i1", "t", 2), createIndex("i0", "t", desc(1))}},
 		{name: "create table and index", steps: []step{create("u", 1, "k", "v"), upsert("u", 1, 10), upsert("u", 2, 20), createIndex("iu", "u", 1)}},
+		{name: "update beside and in an index", steps: []step{func(t *testing.T, tx *core.Tx) {
+			is.NotError(t, tx.Keys(t.Context(), "t", func(k *core.KeySet) error {
+				is.NotError(t, k.Add(t.Context(), row(4)))
+				is.NotError(t, k.Add(t.Context(), row(3)))
+				for key, err := range k.All(t.Context()) {
+					is.NotError(t, err)
+					// The index holds 0 for key 3 and 1 for key 4.
+					is.NotError(t, tx.Upsert(t.Context(), "t", row(int(key[0].GetInteger()), 0, long)))
+				}
+				return nil
+			}))
+		}}},
 		{name: "rows beside indexes", steps: []step{
 			upsert("t", 100, 7, long), upsert("t", 3, 30, "y"), remove("t", true, 4), dropIndex("i0"), createIndex("i1", "t", desc(1)), note("insert"),
 		}},

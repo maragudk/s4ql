@@ -10,7 +10,7 @@
 471	157	call prepare, query
 962	320	call query
 520	173	call query row
-6001	2000	compared with SQLite
+6003	2001	compared with SQLite
 7	2	createindex attempt to write a readonly database
 4	1	createindex no such table
 62	20	createindex ok
@@ -98,8 +98,8 @@
 279	93	reached: upsert do nothing without a conflict ok
 32	10	reached: upsert in a read-only transaction attempt to write a readonly database
 55	18	reached: upsert prepared and run again ok
-115	38	reached: zeros: -0.0 written
-186	62	reached: zeros: decided by the order of the rows
+117	39	reached: zeros: -0.0 written
+184	61	reached: zeros: decided by the order of the rows
 153	51	read-only transaction begin ok
 45	15	read-only transaction commit ok on a pinned connection
 62	20	read-only transaction commit ok through the pool

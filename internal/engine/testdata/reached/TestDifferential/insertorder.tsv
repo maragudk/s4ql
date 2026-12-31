@@ -1,5 +1,5 @@
 # What insertorder of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5510	1836	compared with SQLite
+5512	1837	compared with SQLite
 6	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 1095	365	reached: ORDER BY ascending ok
 1095	365	reached: ORDER BY of 1 columns ok
@@ -78,5 +78,5 @@
 53	17	reached: update with WHERE ok, rows changed
 35	11	reached: upsert do nothing on a conflict ok
 325	108	reached: upsert do nothing without a conflict ok
-141	47	reached: zeros: -0.0 written by an upsert
-214	71	reached: zeros: decided by the order of the rows
+143	47	reached: zeros: -0.0 written by an upsert
+212	70	reached: zeros: decided by the order of the rows

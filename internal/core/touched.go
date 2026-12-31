@@ -13,7 +13,8 @@ import (
 )
 
 // touchedMemory is the number of bytes, as [heldSize] counts them, that a transaction holds in memory of the
-// rows that it touched, before the keys of a table go to temporary tables.
+// rows that it touched, before the keys of a table go to temporary tables. The sets of [Tx.Keys] together
+// have as much again, counted separately by [KeySet.holdKey].
 const touchedMemory = 256 << 10
 
 // heldRow is what a transaction did to the row of one key that it touched and holds in memory.

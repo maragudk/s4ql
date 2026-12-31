@@ -1,5 +1,5 @@
 # What insertorder of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-6935	2311	compared with SQLite
+6936	2312	compared with SQLite
 277	92	delete attempt to write a readonly database
 4	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 194	64	reached: ORDER BY that gives rows in a write transaction after a change of rows
@@ -52,6 +52,6 @@
 66	22	reached: upsert in a read-only transaction attempt to write a readonly database
 31	10	reached: upsert on a conflict ok
 221	73	reached: upsert without a conflict ok
-108	36	reached: zeros: -0.0 written by an upsert
-225	75	reached: zeros: decided by the order of the rows
+109	36	reached: zeros: -0.0 written by an upsert
+224	74	reached: zeros: decided by the order of the rows
 51	17	update attempt to write a readonly database
