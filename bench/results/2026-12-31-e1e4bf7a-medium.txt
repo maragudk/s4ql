@@ -1,0 +1,112 @@
+s4ql e1e4bf7a, 2026-12-31 15:20 UTC, scale medium, seed 1, 10 repetitions
+Apple M6, 12 cores, Darwin 27.2.0 arm64, go1.27.5, SQLite 3.55.0, load average 1.39 at the start and 2.35 at the end
+
+cloakroom: 200000 rows, 20000 operations, 0.4 times SQLite
+
+       time  x SQLite  s4ql p50     p95     p99  SQLite p50     p95     p99  store p50      p95  samples
+       find       3.4    11.7µs  14.7µs  17.9µs       3.1µs   4.8µs   6.8µs          -        -    89290
+       move       0.6    45.9µs  54.8µs  71.6µs      21.5µs  40.7µs  67.6µs    100.0µs  157.5µs    37630
+       hang       0.3    41.3µs  57.9µs  75.8µs      22.3µs  48.4µs  76.0µs     99.8µs  156.7µs    26300
+  hand-back       0.5    46.7µs  56.5µs  81.2µs      23.2µs  41.5µs  67.8µs     99.9µs  157.9µs    26780
+      total       0.4    37.2µs  52.6µs  64.9µs      16.6µs  37.0µs  60.3µs    100.0µs  157.4µs   180000
+
+  for each operation  statements  rows read  by key  by index  full scans  join lookups  spooled B  commits   prepared  C calls  operations  | for each commit  commit B  requests  store B
+                find           1     0.9185       1         0           0             0          0        0   0.001514    27.85        9909                  |         -         -        -
+                move           1          2       1         0           0             0          0        1  0.0009524       59        4200                  |     290.4         2    599.4
+                hang           1          0       0         0           0             0          0        1  0.0003438       40        2909                  |     300.7         2    609.7
+           hand-back           1          2       1         0           0             0      96.49        1   0.004359    50.05        2982                  |     172.1         2    481.1
+               total           1      1.173  0.8546         0           0             0      14.39   0.5046    0.00165    39.47       20000                  |     258.4         2    567.4
+
+trails: 257076 rows, 20000 operations, 2.8 times SQLite
+
+            time  x SQLite  s4ql p50      p95      p99  SQLite p50     p95     p99  store p50      p95  samples
+            post       3.7     8.3µs   14.5µs   16.8µs       2.5µs   3.8µs   5.0µs          -        -    30760
+  trails-at-post       3.9    16.0µs   25.0µs   30.0µs       4.1µs   6.7µs   8.6µs          -        -    36740
+         stretch       3.4    35.0µs   47.2µs   53.5µs      10.3µs  14.8µs  17.5µs          -        -    27110
+     open-faults       3.8   114.4µs  161.0µs  177.2µs      30.2µs  44.0µs  51.0µs          -        -    20210
+    report-fault       1.9    44.2µs   56.4µs   69.6µs      20.4µs  35.7µs  46.9µs    155.6µs  171.1µs    24060
+       mend-post       2.6    47.2µs   59.2µs   76.0µs      19.1µs  33.6µs  37.9µs    155.6µs  171.2µs    17250
+         inspect       2.1    43.6µs   51.8µs   64.9µs      19.8µs  33.5µs  37.4µs    155.5µs  170.5µs    13650
+         repaint       2.6    75.8µs   93.5µs  110.8µs      21.0µs  34.7µs  42.2µs    155.9µs  170.8µs    10220
+           total       2.8    39.2µs  121.0µs  156.2µs      11.8µs  35.0µs  43.0µs    155.6µs  170.9µs   180000
+
+  for each operation  statements  rows read  by key  by index  full scans  join lookups  spooled B  commits   prepared  C calls  operations  | for each commit  commit B  requests  store B
+                post           1          1       1         0           0             0          0        0  0.0002894       27        3456                  |         -         -        -
+      trails-at-post           1      3.943       0         1           0         1.971      136.5        0   0.001226    40.79        4079                  |         -         -        -
+             stretch           1      18.13       1         0           0         9.064        397        0   0.005659    99.64        3004                  |         -         -        -
+         open-faults           1        109       1         0           0         29.62       2266        0  0.0008961    361.6        2232                  |         -         -        -
+        report-fault           1          0       0         0           0             0          0        1    0.00149    48.07        2684                  |     314.7         2    623.7
+           mend-post           1       4.16       1         0           0             0          0    0.818   0.008368    69.46        1912                  |     227.7         2    536.7
+             inspect           1          2       1         0           0             0          0        1   0.002656    56.19        1506                  |       193         2      502
+             repaint           1      17.93       1         0           0             0          0        1   0.004437    233.3        1127                  |     496.1         2    805.1
+               total           1      17.43  0.6619    0.2039           0          5.07      340.3   0.3441     0.0027    98.77       20000                  |       298         2      607
+
+ladders: 200000 rows, 5000 operations, 2.2 times SQLite
+
+       time  x SQLite  s4ql p50      p95      p99  SQLite p50     p95     p99  store p50      p95  samples
+  challenge       2.1   107.8µs  123.5µs  143.0µs      40.4µs  52.1µs  72.1µs    100.5µs  139.3µs    26860
+     player       3.6    11.8µs   14.1µs   16.3µs       3.1µs   4.1µs   5.5µs          -        -     7640
+     around       2.5    23.2µs   27.0µs   29.8µs       8.9µs  11.6µs  14.0µs          -        -    10500
+      total       2.2    71.4µs  120.3µs  132.5µs      30.0µs  49.2µs  62.8µs    100.5µs  139.3µs    45000
+
+  for each operation  statements  rows read  by key  by index  full scans  join lookups  spooled B  commits  prepared  C calls  operations  | for each commit  commit B  requests  store B
+           challenge        5.37      6.922   3.491    0.9397           0             0          0   0.9397  0.009377    136.7        2986                  |     438.9         2    747.9
+              player           1          1       1         0           0             0          0        0  0.001176       27         850                  |         -         -        -
+              around           1       5.69       0         1           0             0          0        0   0.01375    38.56        1164                  |         -         -        -
+               total        3.61      5.628   2.255     0.794           0             0          0   0.5612     0.009    95.17        5000                  |     438.9         2    747.9
+
+rabbits: 81017 rows, 3000 operations, 2.1 times SQLite
+
+      time  x SQLite  s4ql p50      p95       p99  SQLite p50      p95       p99  store p50      p95  samples
+     birth       2.6   176.0µs  227.9µs   444.1µs      65.4µs   84.1µs    99.1µs    158.7µs  175.8µs     9570
+       buy       1.8    89.0µs  110.2µs   142.3µs      46.0µs   64.0µs    75.0µs    156.4µs  172.6µs     4400
+   rehouse       1.9   290.4µs  447.7µs  1807.7µs     135.4µs  219.0µs  1531.9µs    156.4µs  174.3µs     5460
+  heaviest       2.0    15.6µs   18.2µs    21.8µs       7.5µs    9.0µs    12.7µs          -        -     7570
+     total       2.1   144.9µs  371.4µs  1463.2µs      59.2µs  174.7µs   235.2µs    157.7µs  174.7µs    27000
+
+  for each operation  statements  rows read  by key  by index  full scans  join lookups  spooled B  commits  prepared  C calls  operations  | for each commit  commit B  requests  store B
+               birth       12.78      10.71   5.357         2           0          2.35          0        1    0.0217    215.6        1060                  |      1092         2     1401
+                 buy           1          0       0         0           0             0          0        1  0.006061      114         495                  |       748         2     1057
+             rehouse           1      66.85       1         0           0             0          0        1  0.004983    770.3         602                  |      1975         2     2284
+            heaviest           1          1       0         1           0             0          0        0   0.02254    28.36         843                  |         -         -        -
+               total       5.161      17.48   2.093    0.9877           0        0.8303          0    0.719     0.016    257.5        3000                  |      1260         2     1569
+
+ranges: 200000 rows, 5000 operations, 2.6 times SQLite
+
+                  time  x SQLite  s4ql p50      p95      p99  SQLite p50     p95     p99  store p50  p95  samples
+         rest-of-night       2.5    23.9µs   27.2µs   29.9µs       9.8µs  11.0µs  14.2µs          -    -     9120
+      loudest-of-night       1.9    29.7µs   38.5µs   41.2µs      15.5µs  19.8µs  23.6µs          -    -     7630
+     loudest-of-nights       2.6   127.8µs  179.2µs  194.6µs      50.2µs  67.0µs  72.8µs          -    -     2370
+                 faint       4.4    49.3µs   70.7µs   76.1µs      11.0µs  17.9µs  20.3µs          -    -     7220
+         dusk-and-dawn       1.9    27.4µs   37.8µs        -      14.0µs  21.3µs       -          -    -      430
+  latest-of-microphone       1.9    15.4µs   18.2µs   21.1µs       8.2µs  10.0µs  12.1µs          -    -     8270
+            last-night       3.6     8.7µs   11.4µs   13.8µs       2.4µs   2.9µs   4.4µs          -    -     3010
+               by-song       2.3    10.0µs   12.7µs   17.0µs       4.4µs   5.3µs   8.1µs          -    -     6950
+                 total       2.6    22.8µs   78.7µs  158.6µs       9.2µs  33.1µs  60.1µs          -    -    45000
+
+    for each operation  statements  rows read  by key  by index  full scans  join lookups  spooled B  commits  prepared  C calls  operations  | for each commit  commit B  requests  store B
+         rest-of-night           1      36.82       1         0           0             0          0        0   0.01287    99.24        1010                  |         -         -        -
+      loudest-of-night           1      151.4       1         0           0             0          0        0  0.005875    55.01         851                  |         -         -        -
+     loudest-of-nights           1        991       1         0           0             0          0        0  0.007463    57.01         268                  |         -         -        -
+                 faint           1      149.3       1         0           0             0          0        0  0.001276    323.7         784                  |         -         -        -
+         dusk-and-dawn           1      40.78       1         0           0             0          0        0   0.04082    112.6          49                  |         -         -        -
+  latest-of-microphone           1          8       0         1           0             0          0        0   0.00108       40         926                  |         -         -        -
+            last-night           1          1       0         1           0             0          0        0  0.003012       26         332                  |         -         -        -
+               by-song           1          2       0         1           0             0          0        0  0.001282       29         780                  |         -         -        -
+                 total           1        112  0.5924    0.4076           0             0          0        0    0.0052    97.98        5000                  |         -         -        -
+
+aggregates: 199985 rows, 1000 operations, 3.5 times SQLite
+
+                 time  x SQLite  s4ql p50      p95      p99  SQLite p50      p95      p99  store p50  p95  samples
+               totals       4.7   142.7µs  183.2µs  240.2µs      30.5µs   40.6µs   43.8µs          -    -     2350
+              by-pier       3.4   120.8µs  152.9µs  175.4µs      36.2µs   45.7µs   47.9µs          -    -     2750
+  by-pier-and-weather       2.7   236.8µs  303.5µs  442.3µs      90.5µs  114.0µs  116.9µs          -    -     1880
+         fullest-days       5.1    95.0µs  122.0µs  131.2µs      18.8µs   24.3µs   26.6µs          -    -     2020
+                total       3.5   128.1µs  277.0µs  306.7µs      33.5µs  102.5µs  114.0µs          -    -     9000
+
+   for each operation  statements  rows read  by key  by index  full scans  join lookups  spooled B  commits  prepared  C calls  operations  | for each commit  commit B  requests  store B
+               totals           1      298.6       1         0           0             0  1.105e+04        0   0.04615    623.7         260                  |         -         -        -
+              by-pier           1      300.9       1         0           0             0          0        0   0.01303    627.8         307                  |         -         -        -
+  by-pier-and-weather           1      298.9       1         0           0             0      551.1        0  0.004831    623.8         207                  |         -         -        -
+         fullest-days           1      299.6       1         0           0             0      144.3        0  0.004425    625.2         226                  |         -         -        -
+                total           1      299.6       1         0           0             0       3019        0     0.018    625.3        1000                  |         -         -        -

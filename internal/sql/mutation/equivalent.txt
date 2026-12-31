@@ -1617,23 +1617,19 @@ stmt/split.go staysComment condition: pos >= end => false
 internal/engine/operator.go elements element: Column: fc.Column, =>
 	build.values and build.types, which read the elements, take the name of the tested column in their messages from its position in the table.
 
-# The planted bugs of groups and aggregates, in aggregate.sameGroup, aggregate.rows, build.ordered,
-# and resultList.valueOf. Each mutant is reached only with its bug planted, and changes which wrong
-# answers the bug gives; TestSimulation_plantedBugs still finds the bug.
+# The planted bugs of groups and aggregates, in aggregate.sameGroup, grouping.row, grouping.finish,
+# build.ordered, and resultList.valueOf. Each mutant is reached only with its bug planted, and
+# changes which wrong answers the bug gives; TestSimulation_plantedBugs still finds the bug.
 internal/engine/operator.go aggregate.sameGroup operator: i > 0 => i >= 0
 	The planted bug groupNullTail then also splits the groups of a NULL in the first key, as groupNull does, another wrong answer.
 internal/engine/operator.go aggregate.sameGroup constant: i > 0 => i > 1
 	The planted bug groupNullTail then splits only the groups of a NULL from the third key on, which its tests find as before.
-internal/engine/operator.go aggregate.rows constant: term.col >= 0 => term.col >= 1
+internal/engine/operator.go grouping.finish constant: term.col >= 0 => term.col >= 1
 	The planted bug sumEmptyZero then spares a sum of the first column of the table; the sums of the other columns find it.
-internal/engine/operator.go aggregate.rows operator: sums[i].count > 0 => sums[i].count >= 0
-	The planted bug avgCountsNull then also gives 0.0 in place of NULL where every value is NULL, another wrong answer.
-internal/engine/operator.go aggregate.rows condition: term.agg == stmt.AggMax => false #2
+internal/engine/operator.go grouping.row condition: term.agg == stmt.AggMax => false
 	The planted bug maxDropLast then keeps no maximum from before the last row, so every max is NULL, another wrong answer.
-internal/engine/operator.go aggregate.rows remove statement: yield(nil, err) => #13
+internal/engine/operator.go grouping.row remove statement: return nil, goOn, err => #14
 	The planted bug aggExprFromFirst reads the sum of one row here, which never fails: one integer does not overflow, and columns, arguments, and evaluated expressions hold no real that is not finite.
-internal/engine/operator.go aggregate.rows remove statement: return => #12
-	As for the yield before it: the sum of one row never fails.
 internal/engine/operator.go build.ordered condition: n == 0 => true #2
 	The planted bug groupHavingZero then evaluates a constant HAVING early under every LIMIT; its tests find it under LIMIT 0 as before.
 internal/engine/operator.go build.ordered operator: len(a.group) > 0 => len(a.group) >= 0
@@ -1667,13 +1663,13 @@ internal/engine/results.go newResultList condition: outer != nil || c.Alias != (
 
 # The survivors of the sample of 2026-12-23 in the engine, internal/engine.
 #
-# The planted bugs of groups and aggregates, in aggregate.rows and spooledGroups.put, and
+# The planted bugs of groups and aggregates, in grouping.finish and spooledGroups.put, and
 # uniqueFirst, in insert.check and buildSink. TestSimulation_plantedBugs still finds each.
-internal/engine/operator.go aggregate.rows remove statement: skip = false =>
+internal/engine/operator.go grouping.finish remove statement: g.skip = false =>
 	The planted bug groupDropFirst then drops every completed group and not only the first, another wrong answer.
-internal/engine/operator.go aggregate.rows operator: n > 0 => n >= 0
+internal/engine/operator.go grouping.finish operator: n > 0 => n >= 0
 	The planted bug countDropLast then also gives -1 in place of 0 where no row matches, another wrong answer.
-internal/engine/operator.go aggregate.rows constant: n > 0 => n > 1
+internal/engine/operator.go grouping.finish constant: n > 0 => n > 1
 	The planted bug countDropLast then spares a count of one row; the counts of more rows find it.
 internal/engine/operator.go insert.check operator: old != nil => old == nil
 	The planted bug uniqueFirst then fails with UNIQUE where the table has no row of the key, and computes the defaults where it has one, another wrong answer.

@@ -455,8 +455,12 @@ TestSimulation_plantedBugs/countDropLast	3.7	6.9	-	-	568.9
 TestSimulation_plantedBugs/countNoEmptyRow	3.2	7.0	-	-	519.7
 TestSimulation_plantedBugs/countNoInsert	2.3	7.4	-	-	385.6
 TestSimulation_plantedBugs/countOutsideTx	14.0	47.5	-	-	527.1
+TestSimulation_plantedBugs/cursorDistinctForgets	4.7	6.3	-	-	247.4
 TestSimulation_plantedBugs/cursorDropsLast	8.5	18.7	-	-	172.5
 TestSimulation_plantedBugs/cursorErrorEarly	8.5	18.7	-	-	183.4
+TestSimulation_plantedBugs/cursorGroupEarly	15.6	20.3	-	-	509.9
+TestSimulation_plantedBugs/cursorGroupSkips	16.4	30.7	-	-	485.0
+TestSimulation_plantedBugs/cursorKeepsGroup	14.7	23.0	-	-	542.4
 TestSimulation_plantedBugs/cursorKeepsRead	8.5	18.7	-	-	231.7
 TestSimulation_plantedBugs/cursorLimitMore	8.5	18.7	-	-	171.4
 TestSimulation_plantedBugs/cursorSortStops	8.5	18.7	-	-	476.2

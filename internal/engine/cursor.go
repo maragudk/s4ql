@@ -9,8 +9,8 @@ import (
 )
 
 // The rows of an operator come in one of two forms. The push form is [rowSource.rows], a loop that
-// yields each row, and stands on its stack until the yield returns. The other is a [cursor], which gives a row for each call and holds nothing on a stack
-// between two of them.
+// yields each row, and stands on its stack until the yield returns. The other is a [cursor], which gives a
+// row for each call and holds nothing on a stack between two of them.
 //
 // Every operator has the push form, and [cursorOf] says which queries have a cursor. An operator with
 // both forms has one implementation of the work on its rows: a [passer] in its [passing], which
@@ -20,7 +20,7 @@ import (
 // cursor over rows. It does nothing before the first call of next. Whoever makes it closes it once
 // next has been called, also after the last row, an error, or a panic.
 type cursor interface {
-	// next row, or nil after the last. It is not called again after that or after an error.
+	// next row, or nil after the last. A row beside an error does not count. It is not called again after either.
 	next() ([]*s4qlpb.Value, error)
 	// close the cursor, and give back everything that it holds. panicked is whether a panic ended the
 	// reading of the rows. Closing a closed cursor does nothing.
@@ -39,11 +39,12 @@ func (e *Engine) cursor(ctx context.Context, src source) cursor {
 
 // cursorOf gives a cursor over the rows of the source of a query, or nil for a query whose rows only
 // the push form gives. The operators alone decide it: a query has a cursor if, from the top, it is
-// made of operators that pass each row on, down to one of these:
+// made of operators that give their rows as they read, each a [passer], down to one of these:
 //
 //   - a scan of a table;
-//   - a sort, which reads every row of its source before it gives the first: its first call of next
-//     runs the push form of its source to its end, so every operator can be below it;
+//   - a sort, also of the rows that a GROUP BY, a DISTINCT, or a UNION groups, which reads every row of its
+//     source before it gives the first: its first call of next runs the push form of its source to its end,
+//     so every operator can be below it;
 //   - an operator that gives one row at most, an aggregate without GROUP BY and a select without FROM,
 //     whose first call of next runs its push form to its end;
 //   - the rows of a RETURNING, which the statement has written.
@@ -63,6 +64,15 @@ func cursorOf(ctx context.Context, src source) cursor {
 		return passCursorOf(ctx, s)
 	case *limit:
 		return passCursorOf(ctx, s)
+	case *openTies:
+		return passCursorOf(ctx, s)
+	case *distinctRows:
+		if s.sort {
+			return s.spooled(ctx)
+		}
+		return passCursorOf(ctx, s)
+	case *groupInputs:
+		return s.cursor(ctx)
 	case *scan:
 		if s.runsThrough() {
 			return nil
@@ -76,7 +86,7 @@ func cursorOf(ctx context.Context, src source) cursor {
 		return s.cursor(ctx)
 	case *aggregate:
 		if len(s.group) > 0 || s.firstRow {
-			return nil
+			return passCursorOf(ctx, s)
 		}
 		return &wholeCursor{ctx: ctx, src: s}
 	case oneRow:
@@ -105,49 +115,92 @@ func cursorRows(c cursor) iter.Seq2[[]*s4qlpb.Value, error] {
 	}
 }
 
-// passer is an operator that gives its rows as its source gives them, one at a time, and holds none.
+// passer is an operator that gives its rows while its source gives them, and holds a part of them at most.
 type passer interface {
 	source
 	// below is the source.
 	below() source
-	// pass starts a run of the operator, before its source starts, and gives its work on a row, or nil
+	// pass starts a run of the operator, before its source starts, and gives its work on the rows, or nil
 	// for a run without rows, whose source does not start.
 	pass(ctx context.Context) (passing, error)
 }
 
-// passing is the work of a [passer] on a row of its source: the row that it gives for it, or nil for a
-// row that it leaves out, and whether it gives no row after that. A planted bug gives a row with an
-// error, which then comes after the row.
-type passing func(row []*s4qlpb.Value) (out []*s4qlpb.Value, last bool, err error)
+// passing is the work of a [passer] in one run. Each call of row and end gives one row at most, or nil,
+// and whether another call comes before the next row of the source. A row with an error comes before it.
+type passing interface {
+	// row is the work on a row of the source.
+	row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error)
+	// end is the work after the last row of the source, with nil, or with the error of the source, which the
+	// work then gives after the rows that it still has.
+	end(err error) ([]*s4qlpb.Value, verdict, error)
+	// close gives back what the work holds, once the source is closed.
+	close()
+}
+
+// verdict is what a [passing] needs after a call.
+type verdict int
+
+const (
+	// goOn takes the next row of the source, or ends the run after its last.
+	goOn verdict = iota
+	// again takes another call with the same arguments, which can give another row.
+	again
+	// enough takes no more rows of the source, which closes, and then the call of end.
+	enough
+)
+
+// rowWork is a [passing] that gives a row at most for each of its source, and holds nothing.
+type rowWork func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error)
+
+func (w rowWork) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) { return w(row) }
+
+func (w rowWork) end(err error) ([]*s4qlpb.Value, verdict, error) { return nil, goOn, err }
+
+func (w rowWork) close() {}
 
 // passRows is the push form of a [passer].
 func passRows(ctx context.Context, p passer) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		pass, err := p.pass(ctx)
+		work, err := p.pass(ctx)
 		if err != nil {
 			yield(nil, err)
 			return
 		}
-		if pass == nil {
+		if work == nil {
 			return
+		}
+		defer work.close()
+		// call gives what one row of the source, or its end, needs, and reports whether the source goes on, and
+		// whether the run does.
+		call := func(f func() ([]*s4qlpb.Value, verdict, error)) (more, run bool) {
+			for {
+				out, then, err := f()
+				if out != nil && !yield(out, nil) {
+					return false, false
+				}
+				if err != nil {
+					yield(nil, err)
+					return false, false
+				}
+				if then != again {
+					return then == goOn, true
+				}
+			}
 		}
 		for row, err := range p.below().rows(ctx) {
 			if err != nil {
-				yield(nil, err)
+				call(func() ([]*s4qlpb.Value, verdict, error) { return work.end(err) })
 				return
 			}
-			out, last, err := pass(row)
-			if out != nil && !yield(out, nil) {
+			more, run := call(func() ([]*s4qlpb.Value, verdict, error) { return work.row(row) })
+			if !run {
 				return
 			}
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			if last {
-				return
+			if !more {
+				break
 			}
 		}
+		call(func() ([]*s4qlpb.Value, verdict, error) { return work.end(nil) })
 	}
 }
 
@@ -157,9 +210,15 @@ type passCursor struct {
 	p    passer
 	src  cursor
 	work passing
-	// started is set by the first call of next, and last once the operator has given its last row.
-	started, last bool
-	// failed is the error that comes after the row that the last call gave, or nil.
+	// started is set by the first call of next.
+	started bool
+	// row is that of the source which the work takes again, or nil, and enough whether the work takes no other.
+	row    []*s4qlpb.Value
+	enough bool
+	// ending is whether the source has ended, with the error err or without one, and ended whether the work has.
+	ending, ended bool
+	err           error
+	// failed is the error that ends the rows, which can come after a row, or nil.
 	failed error
 }
 
@@ -176,31 +235,48 @@ func (c *passCursor) next() ([]*s4qlpb.Value, error) {
 		c.started = true
 		var err error
 		if c.work, err = c.p.pass(c.ctx); err != nil || c.work == nil {
+			c.work, c.ended = nil, true
 			return nil, err
 		}
 	}
-	if c.failed != nil {
-		return nil, c.failed
-	}
-	for !c.last {
-		row, err := c.src.next()
-		if err != nil || row == nil {
-			return nil, err
-		}
-		out, last, err := c.work(row)
-		c.last = last
-		if out == nil && err != nil {
-			return nil, err
-		}
-		if out != nil {
-			c.failed = err
+	for c.failed == nil && !c.ended {
+		var out []*s4qlpb.Value
+		if out, c.failed = c.step(); out != nil {
 			return out, nil
 		}
 	}
-	return nil, nil
+	return nil, c.failed
+}
+
+// step is one call of the work. The source closes where a loop over it ends: after its last row, and before the first
+// call that follows the row at which the work has enough, but not at an error, at which the loop stands.
+func (c *passCursor) step() ([]*s4qlpb.Value, error) {
+	if !c.ending && c.row == nil {
+		if !c.enough {
+			c.row, c.err = c.src.next()
+		}
+		if c.ending = c.row == nil || c.err != nil; c.ending && c.err == nil {
+			c.src.close(false)
+		}
+	}
+	if c.ending {
+		out, then, err := c.work.end(c.err)
+		c.ended = then != again
+		return out, err
+	}
+	out, then, err := c.work.row(c.row)
+	if then != again {
+		c.row, c.enough = nil, then == enough
+	}
+	return out, err
 }
 
 func (c *passCursor) close(panicked bool) {
+	work := c.work
+	c.work, c.row = nil, nil
+	if work != nil {
+		defer work.close()
+	}
 	c.src.close(panicked)
 }
 
@@ -321,6 +397,9 @@ type spoolCursor struct {
 	// spool from the first call of next to the close.
 	spool  *core.ReadSpool
 	filled bool
+	// beside opens a spool that put uses beside the other, or is nil.
+	beside  func() (*core.ReadSpool, error)
+	besides *core.ReadSpool
 	// late is the error of a planted bug, which comes after the rows.
 	late error
 	// stops and keeps are set for the planted bugs cursorSortStops and cursorKeepsSpool.
@@ -347,6 +426,11 @@ func (c *spoolCursor) next() ([]*s4qlpb.Value, error) {
 // fill the spool.
 func (c *spoolCursor) fill() error {
 	var err error
+	if c.beside != nil {
+		if c.besides, err = c.beside(); err != nil {
+			return err
+		}
+	}
 	if c.spool, err = c.open(); err != nil {
 		return err
 	}
@@ -373,9 +457,14 @@ func (c *spoolCursor) fill() error {
 }
 
 func (c *spoolCursor) close(bool) {
-	if c.spool != nil && !c.keeps {
-		_ = c.spool.Close(c.ctx)
-		c.spool = nil
+	if c.keeps {
+		return
+	}
+	for _, spool := range []**core.ReadSpool{&c.spool, &c.besides} {
+		if *spool != nil {
+			_ = (*spool).Close(c.ctx)
+			*spool = nil
+		}
 	}
 }
 
