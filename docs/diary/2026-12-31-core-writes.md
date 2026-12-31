@@ -98,6 +98,39 @@ An instance that writes a transaction can have a different history of updates fr
 
 All 60,279 bodies matched. The savepoint tests wrote 1,202, the differential test 31,552, the core simulation 17,688 and the engine simulation 9,837. Both simulations also matched to the byte with their headers. The core simulation caught a lost key at spill on 253 seeds, reversed order on 445 and an old indexed value on 749, each out of 1,000, in 126 seconds together under load. It reported no fault in any control. The checks of an interrupted write and replay in `TestTx_Commit_indexFaults` and `TestReplay_indexFaults` passed without `-short`, including a statement that collects two keys and changes one indexed and one unindexed value.
 
+The other two suites use real time and fresh random values, so I repeated both with equal inputs for those two fields in the scratch copies of `format.NewCommitWriter` (`time.Unix(1718907863, 123456)` and `format.Random{1, 2, 3}`). The parent was still the hash of the preceding object. The bodies matched the original runs again, and the complete hashes matched between versions for all 60,279 objects with the same inputs. As a check on the comparison, these are the SHA-256 sums of the sorted lowercase hexadecimal hashes of the complete objects, concatenated without separators, the same on both sides.
+
+| Run | Objects | SHA-256 |
+| --- | ---: | --- |
+| Savepoints | 1,202 | `fe8a33bac04b74b9c2697cbef8dd7effbe767ba5978b083708eea4dc79b145e9` |
+| Core simulation | 17,688 | `370c8107303cae5b9164ea37b18ac5e9d13201fc4479eeddeb759f81a0bd23a6` |
+| Differential | 31,552 | `3ea981af130363523fb8a14db485e4f07c4c7756ff2db8614180dc13c0f6cedb` |
+| Engine simulation | 9,837 | `f7905ca77f23a31551abc5c496ec034a49e157ba3a71143a226a8f7297b406e1` |
+
+After the individual seed replays below, the run of the three engine bugs and their controls passed in 248 seconds under load. Out of 1,000 seeds per bug, 212 found a missing key (210 by rows affected), 429 found the writes reversed (all by the order of RETURNING) and 148 found an old index entry (143 in the final replay). The 3,000 controls all passed.
+
+#### The eleven operations that write
+
+I ran `make bench BENCHFLAGS='-scale small -repetitions 1'` at `4cb708de` and `f06950e8` with seed 1 and separate output directories. Across 5,696 operations, 5,521 commits, prepared statements fell from 126 to 96 and calls into C from 858,576 to 660,858. A second counted pass with a scratch overlay on `/internal/sqlite/tempfile.h` and `/bench/run.go` counted file writes at the VFS and WAL frames by the 24-byte headers at offsets 32 + 4120n. The two counts matched operation by operation, 37,357 writes and 18,277 frames in all. These counts are of the live statements. The pass that drops the cache and replays the store is separate.
+
+The objects per operation and the two CPU shares in percent come from `make bench-profile PROFILEWORKLOADS=cloakroom,trails,ladders,rabbits` at medium on Linux. Keys counts the calls of `KeySet.Add`, `Has`, `insert`, `after`, `holdKey`, `forgetKeys`, `checkKey`, and `conn.takeKeys` and `giveKeys`. Counting all of `Tx.Keys` would include the changes of the rows themselves. Position counts `conn.setPosition` and `movePosition`. A dot means no sample. A single number gives both runs. The machine was busy, so I compared no wall times.
+
+| Operation | Runs | Commits | Prepared | C calls | Objects/run | File writes | WAL frames | Keys % | Position % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| cloakroom/move | 841 | 841 | 16 → 11 | 64906 → 49760 | 226.2 → 231.2 | 3432 | 1682 | 5.9 → 1.1 | 8.1 → 6.9 |
+| cloakroom/hang | 560 | 560 | 1 | 22402 | 175.3 → 174.3 | 3078 | 1504 | . | 5.6 → 3.9 |
+| cloakroom/hand-back | 642 | 642 | 4 | 43662 → 32106 | 242.6 → 247.6 | 2763 | 1314 | 6.8 → 1.4 | 5.7 → 6.0 |
+| trails/report-fault | 686 | 686 | 1 | 33317 | 204.0 | 3080 | 1495 | . | 3.0 → 5.0 |
+| trails/mend-post | 443 | 350 | 21 → 16 | 42205 → 31403 | 247.4 → 255.5 | 1508 | 731 | 7.4 → 1.3 | 4.2 → 5.7 |
+| trails/inspect | 373 | 373 | 11 → 6 | 27155 → 21179 | 219.9 → 222.8 | 1498 | 749 | 7.4 → 1.6 | 7.3 → 6.5 |
+| trails/repaint | 276 | 276 | 10 → 5 | 94018 → 63290 | 552.6 → 602.5 | 1157 | 578 | 13.1 → 3.4 | 4.4 → 5.0 |
+| ladders/challenge | 1183 | 1102 | 29 → 24 | 211728 → 163608 | 705.5 → 710.0 | 9749 | 4799 | 3.9 → 0.7 | 2.8 → 2.0 |
+| rabbits/birth | 328 | 327 | 18 → 13 | 73025 → 67785 | 1502.5 → 1498.2 | 4460 | 2176 | 1.4 → 0.3 | 1.0 → 1.2 |
+| rabbits/buy | 154 | 154 | 12 | 17841 | 410.5 → 409.3 | 2642 | 1282 | . | 3.7 → 2.5 |
+| rabbits/rehouse | 210 | 210 | 3 | 228317 → 158167 | 2021.8 → 2112.2 | 3990 | 1967 | 9.1 → 2.3 | 0.9 → 1.8 |
+
+Copies of the keys have a cost in objects, particularly in `repaint` and `rehouse`. Both do less work in the key set. The largest share, 13.1 % in `repaint`, fell to 3.4 %.
+
 ### What didn't work
 
 With only ordinary catch-ups, the first 100 seeds of the core workload found an old index entry twice. A preference for changing existing keys found it three times. The final replay into an empty cache normally has all planted bugs switched off. For this one workload I put the same options on that replay and compared it with the independent model.
@@ -115,6 +148,8 @@ A reversed in-memory set becomes ordered again when it spills. The core model ch
 ### What warrants review
 
 OpenAI `gpt-6.3-astra` and Claude `claude-opus-5-6` reviewed `f06950e8` independently, one prompt on the keys and one on replay. Both found stale descriptions of the old temporary tables and replay. I corrected them, including the separate bounds on keys and touched rows. Astra also pointed out that changing a yielded key can change the next lower bound. That holds for the old temporary table too. I documented the lifetime of the cursor key. Neither reviewer found a change to the result for a commit that a writer can produce.
+
+The shuffled short hand tests passed in the core and engine, as did `go test -p 1 ./...` in `/bench`. The new key and replay cases passed with `-race -count=50`. I ran `TestConn_differential` on the six profiles of the hash comparison, and that test, `TestDifferential` and `TestSimulation` on `foreignkeys,fkupdate,unique,upserts`. They passed, as did `TestSeedReplays` in both packages, `TestReachedFiles`, `TestJobs` and `make lint`.
 
 ### Future work
 
