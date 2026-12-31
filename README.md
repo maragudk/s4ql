@@ -20,7 +20,7 @@ As of 2026-12-31:
 
 - **Works now,** through `database/sql`, with the package `maragu.dev/s4ql` as the driver:
   - `create table` and `drop table` of a strict table with a primary key of one or more columns, and a `default` on a column that is a literal or an expression in parentheses, computed for each row: literals, arithmetic, the functions of text and numbers, `cast`, the current time, and `randomblob`.
-  - The column types `int`, `integer`, `real`, `text`, and `blob`. A value must have the exact type of its column.
+  - The column types `int`, `integer`, `real`, `text`, and `blob`. A value must have the exact type of its column. A `real` column stores no negative zero (`ErrNegativeZero`), and a statement fails where the choice between a computed `0.0` and `-0.0` would show (`ErrOpenZero`).
   - Columns that are `not null`, and columns that take null.
   - `unique` constraints on one or more columns, and unique indexes. An `update` checks each row as it changes it, in s4ql's own order of rows.
   - Foreign keys, of one or more columns, to another table or to the same one, always enforced when a statement ends, with `on delete no action`, `on delete cascade`, `on delete set null`, and `on update cascade`.
@@ -50,12 +50,12 @@ As of 2026-12-31:
   - Arguments for `?`, `?1`, `:name`, `@name`, and `$name`, by position or by name, directly and through prepared statements.
   - Transactions, also read-only ones.
   - Several statements in one `Exec`, run one after another. `Query` and `Prepare` take one.
-  - Storage: a database is a log of commits in S3, with a local SQLite cache. One instance at a time holds a lease on it. Commits, recovery after a crash, and replay of the log work. With `Options.SnapshotCommits`, the lease holder writes snapshots, which nothing opens from yet.
+  - Storage: a database is a log of commits in S3, with a local SQLite cache. One instance at a time holds a lease on it. Commits, recovery after a crash, and replay of the log work. With `Options.SnapshotCommits`, the lease holder writes snapshots, and an instance with an empty cache opens from one and the commits after it. Snapshots are off by default.
   - Observability: structured log events through `log/slog`, and, if the caller passes a tracer provider in the options, OpenTelemetry spans for statements, transactions, commits, the lease, and each request to S3.
 
   The SQL that s4ql runs and refuses is listed in [docs/dialect.md](docs/dialect.md).
 - **How it is checked:** against SQLite with generated statements, in the engine and through `database/sql`, in a deterministic simulation with planted bugs, and with mutation testing and fuzzing. The storage is also tested against a real S3-compatible bucket in CI.
-- **Not built:** the other actions of a foreign key, `not` of a condition, other functions, such as `quote`, and other operators, bare columns beside aggregates, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses, in scalar subqueries, and in `exists`, comma joins, `with recursive`, a common table expression or a subquery in `from` inside a subquery, `intersect` and `except`, `with` before an `update`, a `delete`, or an `insert` of `values`, opening from a snapshot, and a statement while rows of the same transaction are open.
-- **Next:** consolidation of what is built, and then opening from a snapshot, which shortens the open of an empty cache. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).
+- **Not built:** the other actions of a foreign key, `not` of a condition, other functions, such as `quote`, and other operators, bare columns beside aggregates, and `distinct` in other aggregates, `offset`, `right` and `full join`, `using`, joins in parentheses, in scalar subqueries, and in `exists`, comma joins, `with recursive`, a common table expression or a subquery in `from` inside a subquery, `intersect` and `except`, `with` before an `update`, a `delete`, or an `insert` of `values`, snapshots on by default, and a statement while rows of the same transaction are open.
+- **Next:** consolidation of what is built, and then snapshots on by default, which shortens the open of an empty cache. The rest, by area, is in the [roadmap](docs/roadmap.md#at-a-glance).
 
 The roadmap by area, and the slices that were built with how each is checked, are in [docs/roadmap.md](docs/roadmap.md). What is open in detail is in [docs/todo.md](docs/todo.md).
