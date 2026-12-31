@@ -272,12 +272,12 @@ func MergedLikeConstants(s stmt.Statement, args []any) (texts []string, bound []
 
 // mergedConditions gives the conditions of the bodies of s that s4ql can merge into it, and of the bodies in those: of a body
 // with a FROM and without an aggregate, GROUP BY, HAVING, DISTINCT, LIMIT, or window function. If certain, it gives
-// only those of a body that s4ql always merges: the one of a select without a join and without an aggregate, whose list
-// has columns alone.
+// only those of a body that s4ql always merges: the one of a select without a join, an aggregate, and a subquery, which can
+// name a column of the body, whose list has columns alone.
 func mergedConditions(s *stmt.Select, certain bool) []stmt.Condition {
 	var conditions []stmt.Condition
 	for _, b := range s.Bodies() {
-		if b == nil || s.Compound || len(b.Arms) > 0 || certain && (len(s.Joins) > 0 || s.HasAggregate()) {
+		if b == nil || s.Compound || len(b.Arms) > 0 || certain && (len(s.Joins) > 0 || len(s.Subqueries) > 0 || s.HasAggregate()) {
 			continue
 		}
 		body := b.Select

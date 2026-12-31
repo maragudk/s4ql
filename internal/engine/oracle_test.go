@@ -262,6 +262,7 @@ func TestPair_ownAnswer(t *testing.T) {
 		{"the error of a LIKE in a merged body that computes a value under a LIMIT of 0", "select x.k, x.b from (select k, a + 1 as b from t where s like 'a' escape ?) as x order by x.k limit 0", []any{"ab"}},
 		{"no row for a LIMIT of 0 around a LIKE that fails in a streamed body", "select x.k from (select distinct k, s from t where s like 'a' escape ?) as x order by x.k limit 0", []any{"ab"}},
 		{"no row for a LIMIT of 0 around a LIKE that fails in a streamed body of a merged one", "select y.k from (select x.k from (select distinct k, s from t where s like 'a' escape ?) as x where x.k > 0) as y order by y.k limit 0", []any{"ab"}},
+		{"no row for a LIMIT of 0 around a LIKE that fails in a body that a subquery names", "select x.k from (select k, s from t where s like 'a' escape ?) as x where x.k in (select k from u where k = x.k) order by x.k limit 0", []any{"ab"}},
 		{"no row for a LIMIT of 0, whose result column without a column fails", "select x.k, x.r, 1 / ? from (select k, r from r) as x order by x.k limit 0", []any{int64(0)}},
 		{"no row for a LIMIT of 0, whose result column of a document fails", "select x.k, x.r, cast(? as text) -> '$.a' from (select k, r from r) as x order by x.k limit 0", []any{"{"}},
 		{"the error of an operator in a document that is no JSON", "select t.k from t join u on u.k = t.k where t.s || t.s <> 'z' and ('{' || cast(9223372036854775807 + t.k as text)) -> '$.a' = '1' order by t.k", nil},
