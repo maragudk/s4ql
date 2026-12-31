@@ -221,7 +221,7 @@ func (b build) doUpdate(ctx context.Context, w writer, t *s4qlpb.CreateTable, c 
 		return u, where, nil
 	}
 
-	if err := u.bind(of, set, b.args, b.limit, b.env); err != nil {
+	if err := u.bind(of, set, b.args, b.limit, b.env, b.how.kept); err != nil {
 		return nil, nil, err
 	}
 	if err := u.checkTypes(); err != nil {
@@ -297,7 +297,7 @@ func (b build) parts(both *s4qlpb.CreateTable, set []Assignment, f *Filter) erro
 	}
 	slices.SortStableFunc(parts, func(a, b stmt.Expression) int { return cmp.Compare(a.Span.Start, b.Span.Start) })
 	for _, e := range parts {
-		bound, err := bindExpression(both, b.positions(both), e, b.args, b.limit, b.env)
+		bound, err := b.how.kept.bindExpression(both, b.positions(both), e, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}

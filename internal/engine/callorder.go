@@ -52,7 +52,7 @@ func bindCallOrder(b build, t *s4qlpb.CreateTable, of map[string]int, at Aggrega
 			}
 			k.position, class = position, columnClass(t.GetColumns()[position].GetType())
 		} else {
-			bound, err := bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
+			bound, err := b.how.kept.bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
 			if err != nil {
 				return callOrder{}, err
 			}
@@ -164,7 +164,7 @@ func (b build) readsBeside(t *s4qlpb.CreateTable, of map[string]int, terms []stm
 		if term.Kind == stmt.ExprColumn || !resolvedExpression(term, of).Equal(whole) {
 			continue
 		}
-		bound, err := bindExpression(t, b.positions(t), term, b.args, b.limit, b.env)
+		bound, err := b.how.kept.bindExpression(t, b.positions(t), term, b.args, b.limit, b.env)
 		if err != nil {
 			return nil, err
 		}

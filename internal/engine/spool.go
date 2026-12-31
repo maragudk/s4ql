@@ -755,7 +755,7 @@ type groupInputs struct {
 func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[string]int, r *resultList) error {
 	g.restore = map[int]int{}
 	for i, key := range g.keys {
-		bound, err := bindExpression(t, b.positions(t), key, b.args, b.limit, b.env)
+		bound, err := b.how.kept.bindExpression(t, b.positions(t), key, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}
@@ -774,7 +774,7 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 			continue
 		}
 		var err error
-		if c.bound, err = bindExpression(t, b.positions(t), c.expression, b.args, b.limit, b.env); err != nil {
+		if c.bound, err = b.how.kept.bindExpression(t, b.positions(t), c.expression, b.args, b.limit, b.env); err != nil {
 			return err
 		}
 		g.carried = append(g.carried, c)

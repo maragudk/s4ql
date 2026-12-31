@@ -1460,6 +1460,7 @@ type insertCounts struct {
 // before that for an insert of one row, and when its row is written for one of several rows, or that
 // computes a value or a default, as [insert.check] says.
 type insert struct {
+	kept  *keptRun
 	w     writer
 	table *s4qlpb.CreateTable
 	// key holds the positions of the columns of the primary key of the table, in key order.
@@ -1868,6 +1869,7 @@ func (i *insert) sink(ctx context.Context, b build, p *Insert, c *namedConflict)
 		i.plantedForms = b.bugs.timeForms
 	}
 	i.e, i.usage = b.how.e, b.how.usage
+	i.kept = b.how.kept
 	i.wrong, i.valueEnv = b.bugs.valueBugs, b.bugs.plantEnv(b.env, b.how.e, false)
 	if b.bugs.timePerDefault {
 		// The planted bug.
@@ -2656,22 +2658,15 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	if q.WithError != nil {
 		return nil, q.WithError
 	}
-	if sel := how.kept.taken().sel; sel != nil {
-		b := build{r: r, args: args, limit: limit, env: env, how: how, unread: q.Unread, at: q.At}
-		b.env.Set = b.boundSet
-		src, err := b.selected(ctx, sel.clone(r))
-		if err == nil {
-			how.kept.keep()
+	res := how.kept.taken()
+	var err error
+	if res.query != nil {
+		q = res.query
+	} else if res.sel == nil {
+		q, err = q.resolved(ctx, r, how.bugs.nameBugs)
+		if err != nil {
+			return nil, err
 		}
-		return src, err
-	}
-	q, err := q.resolved(ctx, r, how.bugs.nameBugs)
-	if err != nil {
-		return nil, err
-	}
-	if q.bodies() != nil || q.Subqueries != nil || q.Random {
-		// Each select of the statement has an access of its own.
-		how.kept = nil
 	}
 	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries).plant(how.bugs), unread: q.Unread, at: q.At}
 	b.env.Set = b.boundSet
@@ -2679,7 +2674,9 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 		b.shuffle = &shuffle{how: how, random: how.e.host.Uint64}
 	}
 	var src source
-	if q.bodies() != nil {
+	if res.sel != nil {
+		src, err = b.selectAgain(ctx, res.sel, res.subs)
+	} else if q.bodies() != nil {
 		src, err = b.buildBodies(ctx, q)
 	} else {
 		src, err = b.node(ctx, q.Root)
@@ -2792,6 +2789,9 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		}
 		return b.filter(ctx, n, src)
 	case *Project:
+		if c := b.how.kept.chosen(); c.sel != nil {
+			return b.selectAgain(ctx, c.sel, c.subs)
+		}
 		if v, ok := n.Source.(*Values); ok {
 			return b.withoutTable(ctx, n, v)
 		}
@@ -2836,6 +2836,8 @@ func (b build) node(ctx context.Context, n Node) (source, error) {
 		}
 		if table.Inner != nil && f != nil {
 			// SQLite resolves the names of WHERE and then those of each ON, also for a left join.
+			// ON and WHERE can share their backing array with a plan.
+			f = &Filter{Source: f.Source, Conditions: slices.Clone(f.Conditions)}
 			slices.SortStableFunc(f.Conditions, func(a, b Condition) int { return a.Join - b.Join })
 			if b.how.bugs.chainLaterOnFirst {
 				slices.SortStableFunc(f.Conditions, func(a, b Condition) int { return b.Join - a.Join })
@@ -3127,7 +3129,7 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 	if err := b.types(f, s, conditions); err != nil {
 		return nil, err
 	}
-	if b.agg != nil || !b.how.kept.chosen().ordered {
+	if b.agg != nil || b.level != nil || b.list.windowed() || !b.how.kept.chosen().ordered {
 		b.pins = b.how.bugs.pinsOf(conditions)
 	}
 	var n int64
@@ -4149,6 +4151,12 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 		if arithmetic != nil || c.value == nil {
 			continue
 		}
+		// A literal or a parameter compared with a column has the same
+		// class each time for these types. The planted bug also trusts
+		// the names alone, before seeing these argument types.
+		if c.test == nil && b.how.kept.chosen().ordered || b.how.bugs.resolvedCheck && b.how.kept.taken().sel != nil {
+			continue
+		}
 		if c.test != nil {
 			if tested := expressionClass(fc.Expression, c.test); !comparable(valueClass(c.value), tested) {
 				what, err := valueName(fc.Value, c.value)
@@ -4211,7 +4219,7 @@ func (b build) fixedTypes(fc Condition, t *s4qlpb.CreateTable, c *condition) err
 func (b build) side(e Expr, t *s4qlpb.CreateTable, c *condition, constant **expr.Bound) (class, string, error) {
 	switch e := e.(type) {
 	case *Arithmetic:
-		bound, err := bindExpression(t, b.positions(t), e.Expression, b.args, b.limit, b.env)
+		bound, err := b.how.kept.bindExpression(t, b.positions(t), e.Expression, b.args, b.limit, b.env)
 		if err != nil {
 			return 0, "", err
 		}
@@ -4247,7 +4255,7 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 		if value == nil {
 			return nil
 		}
-		bound, err := bindExpression(t, b.positions(t), value.Expression, b.args, b.limit, b.env)
+		bound, err := b.how.kept.bindExpression(t, b.positions(t), value.Expression, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}
@@ -4266,7 +4274,7 @@ func (b build) arithmetic(fc Condition, t *s4qlpb.CreateTable, c *condition, val
 		}
 	}
 	if fc.Expression.Present() {
-		if c.test, err = bindExpression(t, b.positions(t), fc.Expression, b.args, b.limit, b.env); err != nil {
+		if c.test, err = b.how.kept.bindExpression(t, b.positions(t), fc.Expression, b.args, b.limit, b.env); err != nil {
 			return err
 		}
 	}
@@ -4893,8 +4901,15 @@ func buildSinkOf(ctx context.Context, w writer, p Plan, args []*s4qlpb.Value, b 
 func (b build) change(ctx context.Context, w writer, from Node, set []Assignment, returning *Returning, isUpdate bool) (sink, error) {
 	f, filtered := from.(*Filter)
 	b.how.wholeRows = true
-	c := b.how.kept.taken().change.clone(b.r)
-	if c == nil {
+	res := b.how.kept.taken()
+	c := res.change.clone(b.r)
+	if c != nil {
+		b.subs = res.subs.clone(b.r, nil, c.conditions)
+		b.env.Set = b.boundSet
+		if err := b.subs.rebuild(ctx, b); err != nil {
+			return nil, err
+		}
+	} else {
 		var err error
 		if c, err = b.namedChange(ctx, from, set, returning); err != nil {
 			return nil, err
@@ -4933,7 +4948,7 @@ func (b build) change(ctx context.Context, w writer, from Node, set []Assignment
 	// computed and no row is read before a refusal. In a read-only transaction, SQLite refuses the write
 	// before it looks at a value of SET, so the values of SET are neither checked nor computed there.
 	if !lookups {
-		if err := u.bind(of, set, b.args, b.limit, b.env); err != nil {
+		if err := u.bind(of, set, b.args, b.limit, b.env, b.how.kept); err != nil {
 			return nil, err
 		}
 		if err := u.bindSubqueries(b); err != nil {
@@ -5070,13 +5085,16 @@ func (b build) namedChange(ctx context.Context, from Node, set []Assignment, ret
 			return nil, err
 		}
 	}
-	if b.how.kept != nil && b.subs == nil {
+	if b.how.kept != nil {
 		raw := t
 		if inner.(*Scan).Qualified {
 			// The table of the scan has the columns with its name before theirs.
 			raw = nil
 		}
-		if err := b.how.kept.name(ctx, b.r, resolution{change: c.clone(nil)}, resolvedTable{name: inner.(*Scan).Table.Value, table: raw, indexed: true}); err != nil {
+		saved := c.clone(nil)
+		subs := b.subs.clone(nil, nil, saved.conditions)
+		tables := b.subs.dependencies([]resolvedTable{{name: inner.(*Scan).Table.Value, table: raw, indexed: true}})
+		if err := b.how.kept.name(ctx, b.r, resolution{change: saved, subs: subs}, tables...); err != nil {
 			return nil, err
 		}
 	}
@@ -5189,7 +5207,7 @@ func (u *update) evalConstants() error {
 // whose columns are of, that are expressions, in the order of the text: a column alone, as in `set a
 // = b`, is copied from the row, and every other expression is checked and bound to the arguments args
 // under the length limit, as [bindExpression] says.
-func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value, limit int, env expr.Env) error {
+func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value, limit int, env expr.Env, k *keptRun) error {
 	for i, a := range set {
 		arithmetic, ok := a.Value.(*Arithmetic)
 		if !ok {
@@ -5203,7 +5221,7 @@ func (u *update) bind(of map[string]int, set []Assignment, args []*s4qlpb.Value,
 			u.copied[i] = position
 			continue
 		}
-		bound, err := bindExpression(u.table, of, arithmetic.Expression, args, limit, env)
+		bound, err := k.bindExpression(u.table, of, arithmetic.Expression, args, limit, env)
 		if err != nil {
 			return err
 		}

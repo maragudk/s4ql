@@ -118,6 +118,8 @@ type Slot struct {
 // form that [Bound.Eval] computes. It is not changed after [Check], so it is safe for concurrent use.
 // The zero Program is not checked, and its [Program.Bind] fails.
 type Program struct {
+	// checkedLimit is the smallest limit already known to admit all literals, or zero.
+	checkedLimit int
 	// nodes of the expression, each operator after its operands, so that the last is the root.
 	nodes []node
 	// typ is the type of the expression, or 0 if it has a parameter, and sort the sort of its values
@@ -1240,9 +1242,11 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 			return Bound{}, err
 		}
 	}
-	for i := range x.nodes {
-		if n := &x.nodes[i]; n.kind == stmt.ExprValue && len(n.value.text) > limit {
-			return Bound{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
+	if x.checkedLimit == 0 || limit < x.checkedLimit {
+		for i := range x.nodes {
+			if n := &x.nodes[i]; n.kind == stmt.ExprValue && len(n.value.text) > limit {
+				return Bound{}, &Error{Kind: ErrTooLong, Op: n.kind, Span: n.span}
+			}
 		}
 	}
 	b := Bound{x: x, args: args, typ: typ, sort: of, limit: limit, random: env.Random, fault: env.Fault, sets: sets, matcher: env.Matcher()}
@@ -1256,6 +1260,19 @@ func (x *Program) Bind(args []*s4qlpb.Value, limit int, env Env) (Bound, error) 
 		b.now = julianMillis(env.Now())
 	}
 	return b, nil
+}
+
+// Checked gives a program for another binding with the same argument
+// types, counting NULL as a type. It keeps no values or environment.
+// The types of sets are supplied by the next binding, so a program with
+// sets still checks its operands against them.
+func (b Bound) Checked() *Program {
+	x := *b.x
+	x.checkedLimit = b.limit
+	if b.sets == nil {
+		x.typ, x.sort = b.typ, b.sort
+	}
+	return &x
 }
 
 // WithRandom gives b with random in place of the Random of its [Env].

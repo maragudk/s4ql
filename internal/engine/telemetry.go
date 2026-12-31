@@ -349,6 +349,7 @@ func outcomeOf(err error) (string, slog.Level) {
 
 // report of one statement, which becomes its event when it ends.
 type report struct {
+	kept *keptRun
 	join *nestedLoop
 	// distinct is the DISTINCT of a select.
 	distinct *distinct
@@ -1105,6 +1106,8 @@ func (r *report) end(ctx context.Context, err error) {
 		return
 	}
 	r.ended, r.ofBodies = true, r.readsBodies()
+	r.kept.publish()
+	r.kept = nil
 	for _, s := range r.sets {
 		// The statement has its outcome, which a failure to remove its values does not change.
 		_ = s.close(ctx)

@@ -150,6 +150,16 @@ func (b build) withoutTable(ctx context.Context, n *Project, v *Values) (source,
 	if b.level.reached(stagePrepared, none, list) {
 		return nil, errStage
 	}
+	if b.how.kept != nil {
+		sel := &namedSelect{scan: &scan{table: none}, list: list, one: true}
+		if err := b.keepNames(ctx, nil, sel); err != nil {
+			return nil, err
+		}
+	}
+	return b.oneRow(ctx, none, list)
+}
+
+func (b build) oneRow(ctx context.Context, none *s4qlpb.CreateTable, list *resultList) (source, error) {
 	if err := b.subs.aggregateMisuse(nil, false); err != nil {
 		return nil, err
 	}
@@ -843,7 +853,7 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 			// The planted bug: IS NOT NULL as IS NULL.
 			e.Operator = stmt.OpIsNull
 		}
-		bound, err := bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
+		bound, err := b.how.kept.bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
 		if err != nil {
 			return err
 		}
@@ -859,7 +869,7 @@ func (r *resultList) bind(b build, t *s4qlpb.CreateTable) error {
 	for i := range r.carried {
 		if c := &r.carried[i]; c.item == nil && c.constant == nil {
 			var err error
-			if c.bound, err = bindExpression(t, b.positions(t), c.expression, b.args, b.limit, b.env); err != nil {
+			if c.bound, err = b.how.kept.bindExpression(t, b.positions(t), c.expression, b.args, b.limit, b.env); err != nil {
 				return err
 			}
 		}
@@ -974,7 +984,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			// The planted bug: IS NOT NULL as IS NULL.
 			e.Operator = stmt.OpIsNull
 		}
-		bound, err := bindAggregateExpression(e, columns, lookup, b.args, b.limit, b.env)
+		bound, err := b.bindAggregateExpression(t, e, columns, lookup)
 		if err != nil {
 			return err
 		}
@@ -989,7 +999,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		// The planted bug groupHavingLate keeps key predicates on the finished group, and inHavingEarly tests
 		// those with a subquery on the rows.
 		if len(r.group) > 0 && !e.HasAggregate() && !e.Random() && (!e.HasSet() || r.bugs.inHavingEarly) && (!r.bugs.groupHavingLate || !e.HasColumn()) {
-			bound, err := bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
+			bound, err := b.how.kept.bindExpression(t, b.positions(t), e, b.args, b.limit, b.env)
 			if err != nil {
 				return err
 			}
@@ -1000,7 +1010,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			}
 			continue
 		}
-		bound, err := bindAggregateExpression(e, columns, lookup, b.args, b.limit, b.env)
+		bound, err := b.bindAggregateExpression(t, e, columns, lookup)
 		if err != nil {
 			return err
 		}
@@ -1009,7 +1019,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 	for i := range r.keys {
 		k := &r.keys[i]
 		if k.expression != nil {
-			bound, err := bindAggregateExpression(*k.expression, columns, lookup, b.args, b.limit, b.env)
+			bound, err := b.bindAggregateExpression(t, *k.expression, columns, lookup)
 			if err != nil {
 				return err
 			}
@@ -1071,7 +1081,7 @@ func bindAggregateTerm(b build, t *s4qlpb.CreateTable, of map[string]int, at Agg
 		in.col = pos
 		s = expr.Slot{Position: slot, Type: exprTypeOfColumn(t.GetColumns()[pos].GetType())}
 	default:
-		bound, err := bindExpression(t, b.positions(t), arg, b.args, b.limit, b.env)
+		bound, err := b.how.kept.bindExpression(t, b.positions(t), arg, b.args, b.limit, b.env)
 		if err != nil {
 			return aggInput{}, expr.Slot{}, err
 		}

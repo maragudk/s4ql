@@ -55,7 +55,8 @@ import (
 // subqueries of a statement, as the build of its operators finds them, one [inner] for each, in the
 // order of the text. A nil *subqueries is the subqueries of a statement without one.
 type subqueries struct {
-	list []*inner
+	order []int
+	list  []*inner
 	// outer is the table of the statement, once it is found.
 	outer *s4qlpb.CreateTable
 	// outerName is the name by which the statement calls its table, and changes whether it is an update
@@ -473,6 +474,9 @@ func (s *subqueries) names(ctx context.Context, b build, in *inner) error {
 		return internalError("the names of the subquery %v twice", in.number)
 	}
 	in.named = true
+	if b.how.kept != nil {
+		s.order = append(s.order, in.number)
+	}
 	if in.set != nil {
 		return s.setNames(ctx, b, in)
 	}
@@ -910,7 +914,7 @@ func (s *subqueries) existsTypes(b build, in *inner) error {
 	never := expr.Env{Now: func() time.Time { return time.Time{} }, Random: func([]byte) {}}
 	for _, c := range in.project.Results {
 		if a, ok := c.Value.(*Arithmetic); ok {
-			bound, err := bindExpression(in.s.table, b.positions(in.s.table), a.Expression, b.args, math.MaxInt, never)
+			bound, err := b.how.kept.bindExpression(in.s.table, b.positions(in.s.table), a.Expression, b.args, math.MaxInt, never)
 			if err != nil {
 				return err
 			}
@@ -1212,7 +1216,7 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 		return nil, subqueryRead{}, err
 	}
 	if in.filter != nil {
-		inside := build{r: b.r, how: b.how.inner()}
+		inside := build{r: b.r, how: b.how.inner(in.number)}
 		if err := inside.reach(ctx, in.s, in.conditions); err != nil {
 			return nil, subqueryRead{}, err
 		}
@@ -1295,7 +1299,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	if err := b.settle(in.conditions); err != nil {
 		return nil, subqueryRead{}, err
 	}
-	inside := build{r: b.r, how: b.how.inner(), limit: b.limit, list: in.list}
+	inside := build{r: b.r, how: b.how.inner(in.number), limit: b.limit, list: in.list}
 	if in.by.grouped || in.limit != nil && !b.how.bugs.orderIgnored {
 		// Else the planted bug orderIgnored: the access of the conditions alone, whose first row is
 		// taken.
