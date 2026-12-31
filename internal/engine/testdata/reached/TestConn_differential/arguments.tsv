@@ -18,7 +18,7 @@
 1	-	reached: drop table if exists did nothing: no table of the name exists in a write transaction
 14	4	reached: order: open: SELECT of more than one row without ORDER BY
 2	-	reached: order: random: ok
-198	66	reached: path that delivers the order
+197	65	reached: path that delivers the order
 301	100	reached: path that sorts
 169	56	reached: read both ways
 33	11	reached: read both ways in a read-only transaction
@@ -34,4 +34,5 @@
 1	-	reached: rows: insert: fails on the first row
 1	-	reached: rows: insert: fails on the first row: NOT NULL constraint failed
 68	22	reached: select read by the access that the model chooses
+5	1	reached: zeros: -0.0 written by an insert
 8	2	update with a parameter attempt to write a readonly database

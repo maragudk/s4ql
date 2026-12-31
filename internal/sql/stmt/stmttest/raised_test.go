@@ -589,3 +589,19 @@ func TestRaised_Windowed(t *testing.T) {
 		}
 	})
 }
+
+func TestRaised_Subqueries(t *testing.T) {
+	t.Run("should give a body alone with the common table expressions before it", func(t *testing.T) {
+		r, err := stmttest.Raise("with a as (select 1 as x), b as (select x from a) select s from (select sum(x) as s from b group by x) as q where s > 1", 0)
+		is.NotError(t, err)
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, c.Close()) })
+		texts := r.Subqueries(0)
+		is.Equal(t, 1, len(texts))
+		is.True(t, strings.HasPrefix(texts[0], "with a as ("), texts[0])
+		s, _, err := c.PrepareFirst(texts[0])
+		is.NotError(t, err, texts[0])
+		is.NotError(t, s.Finalize())
+	})
+}

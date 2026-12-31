@@ -109,14 +109,16 @@ func sumSequence(r Rand) []Call {
 	setup.Src = text.String()
 	calls = append(calls, setup, setup)
 	lists := []string{
-		"sum(r order by k), avg(r order by j, k), avg(i order by k desc), min(r * 0.0), max(r * 0.0)",
+		"sum(r order by k), avg(r order by j, k), avg(i order by k desc), min(r * 0.0) + 0.0, max(r * 0.0) + 0.0",
+		// The order of the rows decides which zero shows.
+		"sum(r order by k), min(r * 0.0), max(r * 0.0)",
 		// An average of small integers has a fraction, which that of i is too large for.
 		"avg(k), avg(j - 1) where k > 1",
 		"avg(k + g), sum(k)",
 		"sum(i)",
 		"avg(i)",
 		"total(i)",
-		"sum(r order by k desc), avg(i order by k desc), sum(i order by k desc) - 1, min(r * 0.0), max(r * 0.0) where g = 1",
+		"sum(r order by k desc), avg(i order by k desc), sum(i order by k desc) - 1, min(r * 0.0) + 0.0, max(r * 0.0) + 0.0 where g = 1",
 		"sum(r order by r desc), avg(r order by i, k desc), total(r order by k) where g = 1 and j <= 0",
 		"sum(9223372036854775807)",
 		"sum(1e308)",
@@ -141,7 +143,7 @@ func sumSequence(r Rand) []Call {
 	// Revisit both orders after the shuffled queries, giving writes time
 	// to commit. Keep the overflowing sum separate from the real result.
 	calls = append(calls,
-		Call{Src: "select sum(r order by k), avg(r order by k desc), min(r * 0.0), max(r * 0.0) from totals where k >= 0", Query: true, Supported: true},
+		Call{Src: "select sum(r order by k), avg(r order by k desc), min(r * 0.0) + 0.0, max(r * 0.0) + 0.0 from totals where k >= 0", Query: true, Supported: true},
 		Call{Src: "select sum(i order by k desc), sum(r order by k desc) from totals where g = 1 and j <= 0", Query: true, Supported: true},
 		Call{Src: "select sum(i) from totals where k >= 0", Query: true, Supported: true},
 		Call{Src: "select avg(k), avg(k * 3) from totals where j <= 0", Query: true, Supported: true},
@@ -1723,15 +1725,15 @@ func NumericKinds(results []stmt.ResultColumn, perRow [][]any, access Access, wr
 				}
 			}
 		}
-		// An outer expression can erase the sign of zero or the low bits
-		// of a sum. Only credit those bits in a result of their own.
+		// An outer expression can erase the low bits of a sum. Only credit those bits in a result of their own. It has to erase
+		// the sign of a zero that the order of the rows decides, or the statement fails.
 		direct := slices.ContainsFunc(results, func(r stmt.ResultColumn) bool {
 			e := r.Value.Expression
 			return e.Kind == stmt.ExprAggregate && e.Equal(c.Call)
 		})
 		switch c.Aggregate {
 		case stmt.AggMin, stmt.AggMax:
-			if direct && pos && neg && c.Arg.HasColumn() {
+			if pos && neg && c.Arg.HasColumn() {
 				winner := true
 				for _, v := range reals {
 					if c.Aggregate == stmt.AggMin && v.(float64) < 0 || c.Aggregate == stmt.AggMax && v.(float64) > 0 {

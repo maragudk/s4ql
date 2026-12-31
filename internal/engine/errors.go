@@ -58,6 +58,14 @@ var (
 	// and its transaction: see [subqueryRowsError].
 	ErrSubqueryRows = errors.New("s4ql: subquery used as a value gave more than one row")
 
+	// ErrNegativeZero is the kind of the evaluation error of a write of -0.0 into a REAL column, which SQLite
+	// stores. The error matches [expr.ErrEvaluation] too: see [negativeZeroError].
+	ErrNegativeZero = errors.New("s4ql: negative zero")
+
+	// ErrOpenZero is matched by the error of a statement that gives or stores a zero that is 0.0 or -0.0 by the order in
+	// which the rows are read, as [openZeroError] says.
+	ErrOpenZero = errors.New("s4ql: 0.0 or -0.0 by the order of the rows")
+
 	// errPanicked is the error in the event of a statement that panicked in the engine. The panic goes
 	// on to the caller, and the error is only in the event.
 	errPanicked = fmt.Errorf("%w: the statement panicked", ErrInternal)

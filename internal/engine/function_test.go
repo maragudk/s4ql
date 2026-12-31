@@ -440,7 +440,7 @@ func TestEngine_functionsBesideOthers(t *testing.T) {
 	d := newDuo(t, 0,
 		"create table t (k int primary key, i int, r real, s text, b blob) strict, without rowid",
 		"create table w (a int, c text, v int default (length('abc') + cast('4x' as int)), q text default (upper(substr('xyz', 2))), primary key (a, c)) strict, without rowid",
-		"insert into t values (1, 10, 1.5, 'abc', x'616263'), (2, -3, -0.0, 'ABC', x'3132'), (3, null, null, null, null), (4, 2, 100.0, ' 1e3 ', x'c3a9')",
+		"insert into t values (1, 10, 1.5, 'abc', x'616263'), (2, -3, 0.0, 'ABC', x'3132'), (3, null, null, null, null), (4, 2, 100.0, ' 1e3 ', x'c3a9')",
 		"insert into w (a, c) values (1, 'abc'), (2, 'ABC'), (3, 'b')",
 	)
 	for _, test := range []struct {

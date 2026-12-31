@@ -36,7 +36,6 @@ func TestCompoundModel_Judge(t *testing.T) {
 	}
 	// h is 1 and 0 in the first two rows of a.
 	const all, union = "select k from a where k < 3 union all select h from a where k < 3", "select k from a where k < 3 union select h from a where k < 3"
-	const zeros = "select 1.0, 1 union select (h - 1) * 0.0, max(k) from a where k < 3 group by (h - 1) * 0.0"
 	allEvent := func(more ...string) map[string]string {
 		return event(append([]string{"statement.arms", "2", "statement.arms.table", "a,a", "statement.arms.rows", "2,2"}, more...)...)
 	}
@@ -59,12 +58,6 @@ func TestCompoundModel_Judge(t *testing.T) {
 		{"should find another number of rows of an arm", all, stmttest.JoinOutcome{Rows: []string{"1", "2", "1", "0"}, Event: allEvent("statement.arms.rows", "2,1")}, `the event of the compound select has statement.arms.rows "2,1", and the model "2,2"`},
 		{"should find another number of rows that a UNION compares", union, stmttest.JoinOutcome{Rows: []string{"0", "1", "2"}, Event: unionEvent("statement.distinct.rows", "3")}, `the event of the compound select has statement.distinct.rows "3", and the model "4"`},
 		{"should find a refusal", all, stmttest.JoinOutcome{Refused: "UNION", Event: event()}, `the engine refuses the compound select with "UNION", and the rules with []`},
-		{"should take the refusal of an arm that groups by a term beside a max", zeros, stmttest.JoinOutcome{Refused: stmttest.MixedZeros}, ""},
-		{"should find a row before that refusal", zeros, stmttest.JoinOutcome{Rows: []string{"1,1"}, Refused: stmttest.MixedZeros}, "the engine refuses the compound select with "},
-		{"should ask for that refusal", zeros, stmttest.JoinOutcome{First: true, Rows: []string{"real 0,2"}}, "a compound that is not refused, a select of which has groups with zeros of both signs: "},
-		{"should find that refusal of the arm of a UNION ALL, whose rows no one sorts", strings.Replace(zeros, "union", "union all", 1), stmttest.JoinOutcome{Refused: stmttest.MixedZeros}, "the engine refuses the compound select with "},
-		{"should find that refusal beside another", union + " limit 1", stmttest.JoinOutcome{Refused: stmttest.MixedZeros}, "the engine refuses the compound select with "},
-		{"should find that refusal where no arm has groups", all, stmttest.JoinOutcome{Refused: stmttest.MixedZeros}, "the engine refuses the compound select with "},
 		{"should ask for the refusal of a LIMIT that does not decide", union + " limit 1", stmttest.JoinOutcome{Rows: []string{"0"}, Event: unionEvent()}, `the engine refuses the compound select with "", and the rules with ["LIMIT on a compound SELECT without ORDER BY"]`},
 		{"should take the refusal", union + " limit 1", stmttest.JoinOutcome{Refused: "LIMIT on a compound SELECT without ORDER BY (at offset 68)", Event: event()}, ""},
 		{"should not take a refusal with something to write", union + " limit 1", stmttest.JoinOutcome{Refused: "LIMIT on a compound SELECT without ORDER BY; do this (at offset 68)", Event: event()}, "the engine refuses the compound select with "},

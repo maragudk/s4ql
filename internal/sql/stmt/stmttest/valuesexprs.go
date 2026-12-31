@@ -29,7 +29,7 @@ func newValuesSequence(r Rand) *valuesSequence {
 	d := valuesDraw{&timeDraw{r: r}}
 	s := &valuesSequence{clock: &timeSequence{at: timeStarts[r.IntN(len(timeStarts))]}}
 	s.setup = []string{
-		"create table if not exists v (k int primary key, n int" + d.pick("", "", "", " default (2 * 3)", " default (2 * 3)", " default (2 * 3)", " default 7", " default 7", " default 7", " default (9223372036854775807 + 1)") + ", r real" + d.pick("", " default 0.5", " default (julianday())") +
+		"create table if not exists v (k int primary key, n int" + d.pick("", "", "", " default (2 * 3)", " default (2 * 3)", " default (2 * 3)", " default 7", " default 7", " default 7", " default (9223372036854775807 + 1)") + ", r real" + d.pick("", "", " default 0.5", " default 0.5", " default 0.5", " default (julianday())", " default (julianday())", " default (0.0 * -1)") +
 			", s text" + d.pick("", " default ('d' || current_date)") + ", b blob" + d.pick("", " default (randomblob(3))") +
 			", at text not null default " + d.pick("current_timestamp", "(datetime())") + ", m int not null default (4 - 1)) strict, without rowid",
 		"create table if not exists w (s text primary key" + d.pick("", " default (hex(randomblob(4)))") + ", n int not null, sec int default (unixepoch())) strict, without rowid",
@@ -88,9 +88,12 @@ func (d valuesDraw) integer() string {
 
 func (d valuesDraw) real() string {
 	small := func() any { return d.wrong(float64(d.r.IntN(9)-3) / 2) }
-	switch d.r.IntN(10) {
+	switch d.r.IntN(12) {
 	case 0:
 		return d.timeDraw.real()
+	case 10, 11:
+		// A -0.0 for some.
+		return "0.0 * " + d.param(small())
 	case 1:
 		return "-" + d.param(small())
 	case 2:
@@ -334,8 +337,11 @@ func (s *valuesSequence) draw(d valuesDraw) Call {
 		return d.call("delete from w where n " + d.pick("= ", "> ") + d.param(int64(r.IntN(6))))
 	case 6:
 		set := "m = m + 1"
-		if r.IntN(2) == 0 {
+		switch r.IntN(4) {
+		case 0, 1:
 			set = "n = " + d.integer()
+		case 2:
+			set = "r = " + d.pick("r * -1.0", d.real())
 		}
 		return d.call("update v set " + set + " where k <= " + d.param(int64(r.IntN(16))))
 	case 7:

@@ -59,26 +59,28 @@
 10	3	reached: several statements: stopped at a middle statement: SQLite's error
 45	15	reached: several statements: stopped at the first statement: SQLite's error
 2	-	reached: several statements: stopped at the last statement: SQLite's error
-854	284	reached: snapshots: UNIQUE after the key
-446	148	reached: snapshots: UNIQUE before the key
-840	280	reached: snapshots: a default that is a constant
-715	238	reached: snapshots: a default that is computed
-622	207	reached: snapshots: a foreign key after the columns
-576	192	reached: snapshots: a foreign key on its column
-613	204	reached: snapshots: a foreign key to its own table
-476	158	reached: snapshots: a foreign key with cascade
-472	157	reached: snapshots: a foreign key with no_action
-471	157	reached: snapshots: a foreign key with set_null
-794	264	reached: snapshots: a key in another order than its columns
-800	266	reached: snapshots: a key of several columns
-757	252	reached: snapshots: a row with NULL
-854	284	reached: snapshots: a table
-332	110	reached: snapshots: a table in several parts
-813	271	reached: snapshots: a table without rows
-167	55	reached: snapshots: a unique index
-443	147	reached: snapshots: an added column of a table with rows
-830	276	reached: snapshots: an index that is not unique
-798	266	reached: snapshots: an index with DESC
-729	243	reached: snapshots: indexes in another order than their names
+969	323	reached: snapshots: UNIQUE after the key
+504	168	reached: snapshots: UNIQUE before the key
+952	317	reached: snapshots: a default that is a constant
+810	270	reached: snapshots: a default that is computed
+705	235	reached: snapshots: a foreign key after the columns
+651	217	reached: snapshots: a foreign key on its column
+694	231	reached: snapshots: a foreign key to its own table
+538	179	reached: snapshots: a foreign key with cascade
+534	178	reached: snapshots: a foreign key with no_action
+533	177	reached: snapshots: a foreign key with set_null
+898	299	reached: snapshots: a key in another order than its columns
+904	301	reached: snapshots: a key of several columns
+866	288	reached: snapshots: a row with NULL
+969	323	reached: snapshots: a table
+385	128	reached: snapshots: a table in several parts
+918	306	reached: snapshots: a table without rows
+201	67	reached: snapshots: a unique index
+525	175	reached: snapshots: an added column of a table with rows
+940	313	reached: snapshots: an index that is not unique
+903	301	reached: snapshots: an index with DESC
+823	274	reached: snapshots: indexes in another order than their names
+27	9	reached: snapshots: open from the snapshot that the manifest names and the commits after it
+88	29	reached: snapshots: open from the snapshot that the manifest names, of the last commit
 27	9	update attempt to write a readonly database
 81	27	update with a parameter attempt to write a readonly database

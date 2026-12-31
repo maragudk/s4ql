@@ -1416,6 +1416,63 @@ func TestOpen_realBucket(t *testing.T) {
 		is.EqualSlice(t, []int64{1, 2, 10, 11, 12}, values(t, second, select1))
 	})
 
+	t.Run("should start an empty cache from a snapshot and the commits after it, and give the answers of the instance that wrote it", func(t *testing.T) {
+		prefix := s3test.NewPrefix(t, client, c.Bucket, "s4ql") + "db"
+		o := options(t, prefix, "a")
+		o.SnapshotCommits = 4
+		var log lines
+		o.Logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		db, err := s4ql.Open(t.Context(), o)
+		is.NotError(t, err)
+		defer func() { _ = db.Close() }()
+		is.NotError(t, db.PingContext(t.Context()))
+		exec(t, db, t1, insert1, "create table t2 (k int primary key, t text unique, b blob, r real default 1.5) strict, without rowid",
+			"insert into t2 (k, t, b) values (1, 'æ', x'00ff'), (2, null, null), (5, '', x'')")
+		// The snapshot is written after the commit, which does not wait for it, and no other is due before the close.
+		for len(log.of("snapshot")) == 0 {
+			select {
+			case <-t.Context().Done():
+				t.Fatal("no snapshot is written")
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		is.True(t, strings.Contains(log.of("snapshot")[0], " outcome=written "), log.of("snapshot")[0])
+		exec(t, db, "create index i1 on t2 (r desc)", "insert into t2 (k, r) values (3, -0.5)")
+		state := func(db *sql.DB) string {
+			t.Helper()
+			rows, err := db.QueryContext(t.Context(), "select k, t, b, r from t2 order by k")
+			is.NotError(t, err)
+			defer func() { _ = rows.Close() }()
+			var all []string
+			for rows.Next() {
+				var k int64
+				var text sql.NullString
+				var blob []byte
+				var r float64
+				is.NotError(t, rows.Scan(&k, &text, &blob, &r))
+				all = append(all, fmt.Sprintf("%v %v %#v %v", k, text, blob, r))
+			}
+			is.NotError(t, rows.Err())
+			return fmt.Sprint(values(t, db, select1), all)
+		}
+		want := state(db)
+		is.NotError(t, db.Close())
+
+		o = options(t, prefix, "b")
+		log = lines{}
+		o.Logger = slog.New(slog.NewTextHandler(&log, nil))
+		db, err = s4ql.Open(t.Context(), o)
+		is.NotError(t, err)
+		defer func() { _ = db.Close() }()
+		is.NotError(t, db.PingContext(t.Context()))
+		caughtUp := log.of("catch_up")
+		is.Equal(t, 1, len(caughtUp))
+		is.True(t, strings.Contains(caughtUp[0], " catch_up.source=snapshot ") && strings.Contains(caughtUp[0], " catch_up.commits=2 "), caughtUp[0])
+		is.Equal(t, want, state(db))
+		_, err = db.ExecContext(t.Context(), "insert into t2 (k, t) values (4, 'æ')")
+		sqliteError(t, 19, 2067, "UNIQUE constraint failed: t2.t", err)
+	})
+
 	t.Run("should open an instance through Register and sql.Open by name, which serves after a ping", func(t *testing.T) {
 		prefix := s3test.NewPrefix(t, client, c.Bucket, "s4ql") + "db"
 		name := driverName()

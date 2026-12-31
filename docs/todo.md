@@ -14,7 +14,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [sql-front-end.md](todo/sql-front-end.md): the tokenizer, the parser, and the pass after it, what is open in them, and the known differences from SQLite.
 - [driver.md](todo/driver.md): the public package and the `database/sql` driver.
 - [storage-core.md](todo/storage-core.md): what is open or not built in the storage core.
-- [snapshots.md](todo/snapshots.md): the piece of work snapshots, which shorten the open of an empty cache: the format, the writing by the holder, which is off by default, and the check of a real log are built; opening from one is agreed and not built.
+- [snapshots.md](todo/snapshots.md): the piece of work snapshots, which shorten the open of an empty cache: the format, the writing by the holder, which is off by default, the check of a real log, and the open from one are built; writing them by default is agreed and waits.
 - [storage-core-tests.md](todo/storage-core-tests.md): what the tests of the storage core and the simulation harness do not show yet.
 - [ci.md](todo/ci.md): faults seen in CI's jobs that are not fixed.
 - [mutation.md](todo/mutation.md): mutation testing: what is open in its rounds in CI, and the survivors of the last one.
@@ -51,6 +51,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [tracing-core.md](todo/tracing-core.md): the spans of the storage core, their keys, and which outcomes are errors.
 - [tracing-engine.md](todo/tracing-engine.md): the spans of the engine, for a statement and a transaction, and the text of a statement without its literals.
 - [row-order.md](todo/row-order.md): the piece of work the order of the rows of a `select`, which is refused unless its rows have one order, `order by random()`, and the order of the rows of `returning`.
+- [negative-zero.md](todo/negative-zero.md): the piece of work negative zero, which no `real` column holds, and the failure of a statement where the order of the rows decides between `0.0` and `-0.0`.
 - [limit-order.md](todo/limit-order.md): the piece of work the order under a `limit`, which must be total, and a `limit` without `order by`, which is refused.
 - [subquery-rows.md](todo/subquery-rows.md): the piece of work a scalar subquery that finds more than one row, which fails, and reads forward.
 - [exact-errors.md](todo/exact-errors.md): the piece of work exact errors, which judges which evaluation error a statement gives by the rules of order.

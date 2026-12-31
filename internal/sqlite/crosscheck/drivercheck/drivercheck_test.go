@@ -588,6 +588,16 @@ func s4qlText(tb testing.TB, err error) string {
 		}
 		return err.Error()
 	}
+	if negative, open := errors.Is(err, s4ql.ErrNegativeZero), errors.Is(err, s4ql.ErrOpenZero); negative || open {
+		kind := s4ql.ErrNegativeZero
+		if open {
+			kind = s4ql.ErrOpenZero
+		}
+		if negative == open || !errors.Is(err, s4ql.ErrEvaluation) || errors.Is(err, s4ql.ErrNotSupported) || !strings.HasPrefix(err.Error(), kind.Error()+" ") {
+			tb.Fatalf("s4ql gives %q, which matches ErrNegativeZero: %v, ErrOpenZero: %v, ErrEvaluation: %v, and ErrNotSupported: %v", err, negative, open, errors.Is(err, s4ql.ErrEvaluation), errors.Is(err, s4ql.ErrNotSupported))
+		}
+		return err.Error()
+	}
 	if errors.Is(err, s4ql.ErrEvaluation) {
 		// An evaluation error of arithmetic matches the kind that its message names, which is the kind
 		// that [stmttest.Justify] judges, and no other kind and no other sentinel; its message names
@@ -629,7 +639,7 @@ func s4qlText(tb testing.TB, err error) string {
 // noSentinel fails the test if err, an error of s4ql's own, matches one of s4ql's sentinels.
 func noSentinel(tb testing.TB, err error) {
 	tb.Helper()
-	for _, sentinel := range []error{s4ql.ErrNotSupported, s4ql.ErrNotServing, s4ql.ErrOutcomeUnknown, s4ql.ErrStopped, s4ql.ErrTooLarge, s4ql.ErrEvaluation} {
+	for _, sentinel := range []error{s4ql.ErrNotSupported, s4ql.ErrNotServing, s4ql.ErrOutcomeUnknown, s4ql.ErrStopped, s4ql.ErrTooLarge, s4ql.ErrEvaluation, s4ql.ErrNegativeZero, s4ql.ErrOpenZero} {
 		if errors.Is(err, sentinel) {
 			tb.Fatalf("s4ql gives %q, which matches %v", err, sentinel)
 		}
@@ -645,6 +655,9 @@ func mattnText(tb testing.TB, err error) string {
 	}
 	if e, ok := errors.AsType[sqlite3.Error](err); ok {
 		return fmt.Sprint(int(e.Code), "/", int(e.ExtendedCode), ": ", e.Error())
+	}
+	if e, ok := errors.AsType[negativeZero](err); ok {
+		return e.message
 	}
 	tb.Fatalf("mattn/go-sqlite3 gives %v", err)
 	return ""
@@ -2711,6 +2724,9 @@ func (p *pair) orderedReached(src string, got outcome) {
 func (p *pair) compare(src string, c call, supported bool, runs [][]any, got outcome, o runner) string {
 	tb := p.tb
 	tb.Helper()
+	if failure, decided := p.openZeros(src, c, runs, got, o); decided {
+		return failure
+	}
 	p.judged = src
 	if failure, decided := p.sumsRefused(src, c, runs, got, o); decided {
 		return failure
@@ -5625,7 +5641,7 @@ var sequences = map[string][]step{
 		{callExec, "insert into t4 values (3, 'a', 0.5, 3)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t4 values (4, 'b', 2.5, null)", "exec: 1 affected, last insert id 0"},
 		{callExec, "insert into t4 values (5, null, 0.5, 1)", "exec: 1 affected, last insert id 0"},
-		{callExec, "insert into t4 values (6, 'a', -0.0, 1)", "exec: 1 affected, last insert id 0"},
+		{callExec, "insert into t4 values (6, 'a', 0.0, 1)", "exec: 1 affected, last insert id 0"},
 		{callQuery, "select * from t4 order by v2, v3 desc, v1", ""},
 		{callQuery, "select v1, v2 from t4 order by v4 desc, v1", ""},
 		{callQuery, "select v1 from t4 order by v2, v1 limit 3", ""},
@@ -6018,10 +6034,11 @@ var sequences = map[string][]step{
 	"returning on an insert, an update, and a delete, through each call": {
 		{callExec, t5, ""},
 		{callExec, "create index i5 on t5 (v2)", ""},
-		// An insert gives the row as the table stores it, with the default and NULL, and -0.0 with its sign.
+		// An insert gives the row as the table stores it, with the default and NULL, and fails for -0.0.
 		{callQuery, "insert into t5 (v1, v2) values (1, 'a') returning *", `query: columns "v1,v2,v3,v4,v5" of types "INT,TEXT,REAL,BLOB,INTEGER", rows ["int64:1" "string:a" "float64:0.5" "<nil>:<nil>" "<nil>:<nil>"]`},
 		{callExec, "insert into t5 (v1, v2, v4) values (2, 'b', x'00') returning v1", "exec: 1 affected, last insert id 0"},
-		{callPrepareQuery, "insert into t5 (v1, v2, v3) values (3, 'a', -0.0) returning v3, V1, v3", `prepare, query: columns "v3,v1,v3" of types "REAL,INT,REAL", rows ["float64:-0" "int64:3" "float64:-0"]`},
+		{callPrepareQuery, "insert into t5 (v1, v2, v3) values (3, 'a', -0.0) returning v3, V1, v3", "prepare, query: query failed with s4ql: negative zero for the REAL column t5.v3"},
+		{callPrepareQuery, "insert into t5 (v1, v2, v3) values (3, 'a', 0.0) returning v3, V1, v3", `prepare, query: columns "v3,v1,v3" of types "REAL,INT,REAL", rows ["float64:0" "int64:3" "float64:0"]`},
 		{callQueryRow, "insert into t5 (v1, v5) values (4, -9223372036854775808) returning v5", `query row: row ["int64:-9223372036854775808"]`},
 		{callPrepareExec, "insert into t5 (v1, v4) values (5, x'') returning *", "prepare, exec: 1 affected, last insert id 0"},
 		{callQueryArgument, "insert into t5 (v1, v2) values (6, 'c') returning v1", ""},
@@ -6037,7 +6054,8 @@ var sequences = map[string][]step{
 		{callQuery, "update t5 set v2 = 'z' where v2 = 'z' returning v1", `query: columns "v1" of types "INT", rows ["int64:1"] ["int64:3"]`},
 		{callExec, "update t5 set v2 = 'y' where v1 = 3 returning *", "exec: 1 affected, last insert id 0"},
 		{callQuery, "update t5 set v1 = 30 where v1 = 3 returning v1, v2", `query: columns "v1,v2" of types "INT,TEXT", rows ["int64:30" "string:y"]`},
-		{callQueryArgument, "update t5 set v3 = -0.0 where v1 = ? returning v3, v1", `query with an argument: columns "v3,v1" of types "REAL,INT", rows ["float64:-0" "int64:1"]`},
+		{callQueryArgument, "update t5 set v3 = -0.0 where v1 = ? returning v3, v1", "query with an argument: query failed with s4ql: negative zero for the REAL column t5.v3"},
+		{callQueryArgument, "update t5 set v3 = 0.0 where v1 = ? returning v3, v1", `query with an argument: columns "v3,v1" of types "REAL,INT", rows ["float64:0" "int64:1"]`},
 		{callQuery, "update t5 set v3 = 1.5 where v1 > 100 returning *", `query: columns "v1,v2,v3,v4,v5" of types "INT,TEXT,REAL,BLOB,INTEGER", rows `},
 		{callPrepareQuery, "update t5 set v5 = 7 where v2 is null returning v1, v5", ""},
 		{callQuery, "update t5 set v1 = 1 where v1 = 2 returning v1", "query: query failed with 19/1555: UNIQUE constraint failed: t5.v1"},
@@ -6129,7 +6147,7 @@ func TestTypes(t *testing.T) {
 						step(fmt.Sprintf("create table %v (v %v primary key) strict, without rowid", table, typ), callExec)
 					}
 					var runs [][]any
-					// Each value twice: the second time it, or -0.0 after 0.0, is a key that exists.
+					// Each value twice: the second time it is a key that exists. A write of -0.0 fails.
 					for range 2 {
 						for _, e := range edges[kind] {
 							step("insert into t (v) values ("+e.literal+")", callExec)
@@ -8405,6 +8423,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 			// those that would run through a prepared statement, which s4ql refuses for its second statement.
 			c = callExec
 		}
+		if c == callQueryRow && stmttest.OrderedAtRandom(next.Src) {
+			// The one row that it reads is another one in each run, and only some of them can fail for an open zero.
+			c = callQuery
+		}
 		src, supported, runs := next.Src, next.Supported, [][]any{next.Args}
 		p.supports = nil
 		if next.Statements > 0 && c == callExec {
@@ -9102,7 +9124,7 @@ func (p *pair) severalMattn(src string, parts []stmt.Part, stopped int, at outco
 			return fmt.Sprintf("s4ql gives %v, and mattn's Exec runs the text to its end", got)
 		}
 		text := severalMattnText(tb, err)
-		if text != at.err {
+		if _, column, ok := strings.Cut(text, negativeZeroOf+anyTable); text != at.err && (!ok || !strings.HasPrefix(at.err, negativeZeroOf) || !strings.HasSuffix(at.err, column)) {
 			return fmt.Sprintf("s4ql gives %v, and mattn's Exec fails with %v, where its statements one after another fail with %v", got, text, at.err)
 		}
 		return ""

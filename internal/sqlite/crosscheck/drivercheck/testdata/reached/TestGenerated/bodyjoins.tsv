@@ -12,10 +12,10 @@
 71	23	call prepare, exec with arguments
 741	247	call prepare, query
 135	45	call prepare, query with arguments
-1293	431	call query
-768	256	call query row
-141	47	call query row with arguments
-249	83	call query with arguments
+1298	432	call query
+763	254	call query row
+140	46	call query row with arguments
+250	83	call query with arguments
 8054	2684	compared with SQLite
 12	4	createindex attempt to write a readonly database
 64	21	createindex no such table
@@ -26,7 +26,7 @@
 166	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 7	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 131	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-318	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+317	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 11	3	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 57	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 247	82	insert no such table
@@ -172,7 +172,7 @@
 178	59	select no rows
 382	127	select no such table
 1758	586	select ok
-868	289	select ok with rows
+870	290	select ok with rows
 282	94	write transaction begin ok
 16	5	write transaction commit ok after a create table
 76	25	write transaction commit ok after a failed call

@@ -1,7 +1,7 @@
 # What cte of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-8231	2743	compared with SQLite
-197	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-192	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+8234	2744	compared with SQLite
+193	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+194	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 3	1	reached: = on another column ok
 3	1	reached: > on another column ok
 3	1	reached: IS NOT NULL on another column ok
@@ -60,21 +60,21 @@
 160	53	reached: cte: a streamed body under GROUP BY
 135	45	reached: cte: a streamed body under GROUP BY and LIMIT
 67	22	reached: cte: a streamed body under LIMIT alone
-280	93	reached: cte: a streamed body under ORDER BY
+283	94	reached: cte: a streamed body under ORDER BY
 256	85	reached: cte: a streamed body under ORDER BY and LIMIT
 86	28	reached: cte: a streamed body under an aggregate
 83	27	reached: cte: a streamed body under no clause
 23	7	reached: cte: bodies of both kinds under DISTINCT
-17	5	reached: cte: bodies of both kinds under DISTINCT and LIMIT
+18	6	reached: cte: bodies of both kinds under DISTINCT and LIMIT
 46	15	reached: cte: bodies of both kinds under GROUP BY
 44	14	reached: cte: bodies of both kinds under GROUP BY and LIMIT
 15	5	reached: cte: bodies of both kinds under LIMIT alone
-114	38	reached: cte: bodies of both kinds under ORDER BY
+115	38	reached: cte: bodies of both kinds under ORDER BY
 73	24	reached: cte: bodies of both kinds under ORDER BY and LIMIT
 18	6	reached: cte: bodies of both kinds under an aggregate
 18	6	reached: cte: bodies of both kinds under no clause
-805	268	reached: cte: body merged
-2271	757	reached: cte: body streamed
+807	269	reached: cte: body merged
+2281	760	reached: cte: body streamed
 83	27	reached: cte: condition over a merged body: full scan
 33	11	reached: cte: condition over a merged body: index
 42	14	reached: cte: condition over a merged body: none
@@ -90,7 +90,7 @@
 29	9	reached: cte: condition that drops rows of a streamed body with no table
 14	4	reached: cte: error of a streamed body that is not run
 8	2	reached: cte: error of a streamed body: 1/1: integer overflow
-43	14	reached: cte: error of a streamed body: s4ql: division by zero
+44	14	reached: cte: error of a streamed body: s4ql: division by zero
 14	4	reached: cte: error of a streamed body: s4ql: integer overflow
 9	3	reached: cte: error over a merged body: s4ql: division by zero
 23	7	reached: cte: error over a streamed body: s4ql: division by zero
@@ -116,16 +116,16 @@
 12	4	reached: cte: refused: run the parts of a compound alone
 26	8	reached: cte: refused: run the subquery alone
 18	6	reached: cte: refused: show the key of the body
-1028	342	reached: cte: selects in a chain: 2
-676	225	reached: cte: selects in a chain: 3
-232	77	reached: cte: selects in a chain: 4
-265	88	reached: cte: streamed body that is not run
-162	54	reached: cte: streamed body with DISTINCT
+1029	343	reached: cte: selects in a chain: 2
+677	225	reached: cte: selects in a chain: 3
+235	78	reached: cte: selects in a chain: 4
+268	89	reached: cte: streamed body that is not run
+163	54	reached: cte: streamed body with DISTINCT
 163	54	reached: cte: streamed body with DISTINCT and LIMIT
-417	139	reached: cte: streamed body with GROUP BY
-281	93	reached: cte: streamed body with GROUP BY and LIMIT
+422	140	reached: cte: streamed body with GROUP BY
+283	94	reached: cte: streamed body with GROUP BY and LIMIT
 44	14	reached: cte: streamed body with LIMIT alone
-699	233	reached: cte: streamed body with ORDER BY and LIMIT
+701	233	reached: cte: streamed body with ORDER BY and LIMIT
 176	58	reached: cte: streamed body with an aggregate
 181	60	reached: cte: streamed body with no clause
 148	49	reached: cte: streamed body with no table
@@ -135,7 +135,7 @@
 15	5	reached: delete with WHERE ok, no row found
 23	7	reached: delete with WHERE ok, rows changed
 36	12	reached: order: open: SELECT of more than one row without ORDER BY
-28	9	reached: order: open: SELECT with an ORDER BY that can tie
+25	8	reached: order: open: SELECT with an ORDER BY that can tie
 6	2	reached: order: random: ok
 118	39	reached: path backward
 286	95	reached: path forward

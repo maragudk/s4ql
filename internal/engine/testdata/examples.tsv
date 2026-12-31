@@ -1,20 +1,16 @@
 # Test	Run	Seed	At least	Kind
-TestConn_differential	forward	4611686018491393107	1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
 TestConn_differential	forward	4611686018491393491	1	reached: forward: condition over a merged body: full scan
 TestConn_differential	uniqueorder	4611686018491387979	1	reached: uniqueorder: refused by the rules: LIMIT without ORDER BY
 TestConn_differential	uniqueorder	4611686018491389003	1	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
 TestConn_differential	uniqueorder	4611686018491390187	1	reached: in: refused: subquery: add the primary key to the order
 TestConn_differential	uniqueorder	4611686018491391211	1	reached: distinct: follows a refusal: distinct: add the primary key after a unique column that takes NULL
 TestConn_differential	uniqueorder	4611686018491391211	1	reached: distinct: refused: distinct: add the primary key after a unique column that takes NULL
-TestDifferential	forward	4611686018427389395	1	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
 TestDifferential	forward	4611686018427391763	1	reached: forward: error of a streamed body: 1/1: integer overflow
 TestDifferential	forward	4611686018427391891	1	reached: forward: UNION ALL and UNION as a body
 TestDifferential	forward	4611686018427391891	1	reached: forward: compound of 3 arms
 TestDifferential	forward	4611686018427391891	2	reached: forward: selects in a chain: 4
-TestDifferential	forward	4611686018427391923	1	reached: forward: UNION ALL and UNION as a body
 TestDifferential	forward	4611686018427391923	1	reached: forward: select over a compound with DISTINCT
 TestDifferential	forward	4611686018427392147	1	reached: forward: error of a streamed body: 1/1: integer overflow
-TestDifferential	forward	4611686018427392147	1	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
 TestDifferential	forward	4611686018427392435	2	reached: forward: UNION ALL and UNION as a body
 TestDifferential	forward	4611686018427392563	1	reached: forward: join of three tables or more in bodies of both kinds
 TestDifferential	forward	4611686018427392755	1	reached: forward: select over a compound with DISTINCT
@@ -29,43 +25,35 @@ TestDifferential	limittext	4611687117939016067	1	reached: limittext: follows a r
 TestDifferential	limittext	4611687117939016067	1	reached: limittext: follows a refusal: window: compare with = in place of a range
 TestDifferential	limittext	4611687117939016067	1	reached: limittext: refused: window: compare with = in place of IN
 TestDifferential	limittext	4611687117939016067	1	reached: limittext: refused: window: compare with = in place of a range
-TestDifferential	limittext	4611687117939016131	1	reached: limittext: refused: join: compare with = in place of IS NULL
 TestDifferential	limittext	4611687117939016771	1	reached: limittext: follows a refusal: subquery: pin outside of an OR
 TestDifferential	limittext	4611687117939016771	1	reached: limittext: subquery: a pin of a key
 TestDifferential	limittext	4611687117939016803	1	reached: limittext: follows a refusal: body: pin around the body in place of in it
 TestDifferential	limittext	4611687117939016803	1	reached: limittext: refused: body: pin around the body in place of in it
 TestDifferential	limittext	4611687117939018275	1	reached: limittext: follows a refusal: subquery: add the rest of a key or a unique set to the order
 TestDifferential	limittext	4611687117939018755	1	reached: limittext: refused: subquery: compare with = in place of IN
-TestDifferential	limittext	4611687117939019107	1	reached: limittext: refused: body: compare with a value in place of a column
+TestDifferential	limittext	4611687117939022979	1	reached: limittext: refused: body: compare with a value in place of a column
 TestSimulation	default/bodyanswers	4611686018430589791	1	answers: computed columns: one in the ORDER BY of each row: s4ql: integer overflow
 TestSimulation	hammer/addcolumn	4611686018436988100	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 TestSimulation	hammer/addcolumn	4611686018436988164	1	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
 TestSimulation	hammer/addcolumn	4611686018436988452	1	addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
-TestSimulation	hammer/forward	4611686018436988147	1	forward: answer that another order changes: GROUP BY over a UNION
-TestSimulation	hammer/forward	4611686018436988435	1	forward: answer that another order changes: an aggregate over a body with GROUP BY
 TestSimulation	hammer/forward	4611686018436989203	2	forward: select over a compound with DISTINCT
 TestSimulation	hammer/forward	4611686018436989331	1	forward: select over a compound with DISTINCT
-TestSimulation	hammer/forward	4611686018436989395	1	forward: answer that another order changes: an aggregate over a UNION
 TestSimulation	hammer/forward	4611686018436989395	1	forward: select over a compound with DISTINCT
-TestSimulation	hammer/forward	4611686018436989523	1	forward: answer that another order changes: an aggregate over a body with DISTINCT
-TestSimulation	hammer/forward	4611686018436989555	1	forward: answer that another order changes: an aggregate over a body with DISTINCT
 TestSimulation	hammer/forward	4611686018436989555	1	forward: select over a compound with DISTINCT
 TestSimulation	hammer/forward	4611686018436989587	1	forward: select over a compound with DISTINCT
-TestSimulation	hammer/forward	4611686018436989907	1	forward: answer that another order changes: GROUP BY over a body with DISTINCT
-TestSimulation	hammer/forward	4611686018436989907	1	forward: answer that another order changes: an aggregate over a UNION ALL
 TestSimulation	hammer/forward	4611686018436989939	2	forward: select over a compound with DISTINCT
 TestSimulation	hammer/forward	4611686018436990323	2	forward: select over a compound with DISTINCT
 TestSimulation	hammer/keys	4611686018436989185	1	keys: left join that looks up by 2 of 3 columns of the key and a range
-TestSimulation	hammer/limittext	4611687117948615875	1	limittext: NOT EXISTS in WHERE
-TestSimulation	hammer/limittext	4611687117948616227	1	limittext: follows a refusal: join: compare with = in place of IS NULL
-TestSimulation	hammer/limittext	4611687117948616963	1	limittext: refused: window: compare with = in place of a range
-TestSimulation	hammer/limittext	4611687117948616963	1	limittext: refused: window: compare with a value in place of a column
-TestSimulation	hammer/limittext	4611687117948617187	1	limittext: subquery with a NULL
 TestSimulation	hammer/limittext	4611687117948617763	1	limittext: refused: correlated subquery: list what the order or a condition decides
 TestSimulation	hammer/limittext	4611687117948617763	1	limittext: refused: join: pin in WHERE in place of the ON of a left join
 TestSimulation	hammer/limittext	4611687117948617763	1	limittext: refused: window: compare with a value in place of a column
 TestSimulation	hammer/limittext	4611687117948618211	1	limittext: refused: join: compare with a value in place of a column
 TestSimulation	hammer/limittext	4611687117948618211	1	limittext: refused: window: compare with = in place of a range
+TestSimulation	hammer/limittext	4611687117948622083	1	limittext: NOT EXISTS in WHERE
+TestSimulation	hammer/limittext	4611687117948622083	1	limittext: refused: window: compare with = in place of a range
+TestSimulation	hammer/limittext	4611687117948622467	1	limittext: follows a refusal: join: compare with = in place of IS NULL
+TestSimulation	hammer/limittext	4611687117948622467	1	limittext: refused: window: compare with a value in place of a column
+TestSimulation	hammer/limittext	4611687117948623267	1	limittext: subquery with a NULL
 TestSimulation	hammer/windows	4611686018436989859	1	windows: error over a merged body: s4ql: integer overflow
 TestSimulation	hammer/windows	4611686018436989859	1	windows: window function that fails: 1/1: integer overflow
 TestSimulation	hammer/windows	4611686018436990659	2	windows: error over a merged body: s4ql: integer overflow

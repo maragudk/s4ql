@@ -45,6 +45,7 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
+	"maragu.dev/s4ql/internal/store"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -290,9 +291,14 @@ type oracle struct {
 	// planned has a sum of integers overflow in SQLite's order of the rows alone, and not in any as [stmttest.AnyOrder]
 	// writes it.
 	planned bool
+	// plain has SQLite store a -0.0 in a REAL column, as it does itself.
+	plain bool
 	// tied are the offsets of the sums of the text tiedIn whose ORDER BY in the call can tie: see [oracle.sumsOf].
 	tied   map[int]bool
 	tiedIn string
+	// zeroed is the statement whose zeros [pair.step] or [run.sums] has judged, or "", and engine the last answer of the engine to it.
+	zeroed string
+	engine *answer
 }
 
 // ranStatement is a statement that an [oracle] ran, with its arguments and the time of its clock.
@@ -435,9 +441,13 @@ func sqliteAnswer(t testing.TB, err error) answer {
 
 // run the statement of src for s4ql's order, as [stmttest.Unserved] writes it, so that a comparison
 // that calls randomblob serves SQLite's access no more than s4ql's, and computes its value for each
-// row that reaches it: as [oracle.runAsWritten] runs it, with the offset of an error in src.
+// row that reaches it: as [oracle.runAsWritten] runs it, with the offset of an error in src. A statement in which the order
+// of the rows decides the sign of a zero has s4ql's error, and does not run.
 func (o *oracle) run(t testing.TB, src string, args ...any) answer {
 	t.Helper()
+	if o.opensZero(t, src, args) {
+		return answer{err: openZero}
+	}
 	text, at := stmttest.Unserved(src)
 	a := o.runAsWritten(t, text, args...)
 	if a.offset > 0 {
@@ -472,7 +482,8 @@ func (o *oracle) runAsWritten(t testing.TB, src string, args ...any) answer {
 func (o *oracle) restore(t testing.TB) {
 	t.Helper()
 	changes, _ := o.changes(t)
-	now, limit := o.now, cmp.Or(o.limit, math.MaxInt32)
+	now, limit := o.now, o.limit
+	o.limit = 0
 	is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
 	for _, r := range o.ran {
 		o.vfs.Set(r.at)
@@ -481,15 +492,26 @@ func (o *oracle) restore(t testing.TB) {
 		}
 	}
 	o.vfs.Set(now)
-	is.NotError(t, o.c.SetLengthLimit(limit))
+	o.limit = limit
+	is.NotError(t, o.c.SetLengthLimit(cmp.Or(limit, math.MaxInt32)))
 	is.True(t, !o.c.Autocommit(), "the transaction is open again")
 	o.setChanges(t, changes)
 }
 
 // step is [oracle.runAsWritten] without the restoring of a transaction. A sum of integers whose order nothing settles
 // overflows where it does in some order of its rows, unless planned is set.
+//
+// SQLite refuses a -0.0 in a REAL column of a table that it creates here, as s4ql does: see
+// [stmttest.NegativeZeroChecks]. The error is s4ql's own, so it leaves the count of changes as it was.
 func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 	t.Helper()
+	written := src
+	before, _ := o.changes(t)
+	if text := stmttest.NegativeZeroChecks(src); !o.plain && text != src && o.prepare(t, src) == nil {
+		src = text
+		is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
+		defer func() { is.NotError(t, o.c.SetLengthLimit(cmp.Or(o.limit, math.MaxInt32))) }()
+	}
 	s, _, err := o.c.PrepareFirst(src)
 	if err != nil {
 		return sqliteAnswer(t, err)
@@ -536,6 +558,14 @@ func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 	a.columns, a.open = strings.Join(columns, ", "), stmttest.OrderedAtRandom(src)
 	for {
 		ok, err := s.Step()
+		if se, failed := errors.AsType[*sqlite.Error](err); failed {
+			if column, ok := stmttest.NegativeZeroColumn(se.Message); ok {
+				_ = s.Finalize()
+				o.setChanges(t, before)
+				table, _ := o.columns(t, stmttest.WrittenTable(written))
+				return answer{err: fmt.Sprintf("%v for the REAL column %v.%v", engine.ErrNegativeZero, table, column)}
+			}
+		}
 		if err != nil {
 			return sqliteAnswer(t, err)
 		}
@@ -550,7 +580,7 @@ func (o *oracle) step(t testing.TB, src string, args []any) (a answer) {
 			case sqlite.TypeFloat:
 				values[i] = realText(s.ColumnDouble(i))
 			case sqlite.TypeText:
-				values[i] = strconv.Quote(s.ColumnText(i))
+				values[i] = strconv.Quote(stmttest.WithoutNegativeZeroChecks(s.ColumnText(i)))
 			case sqlite.TypeBlob:
 				values[i] = blobText(s.ColumnBlob(i))
 			case sqlite.TypeNull:
@@ -762,6 +792,12 @@ func errText(t testing.TB, src string, err error) string {
 		return "no statement"
 	case errors.Is(err, engine.ErrArguments):
 		return wrongArguments
+	case errors.Is(err, engine.ErrNegativeZero):
+		// The oracle gives this one with its message.
+		return err.Error()
+	case errors.Is(err, engine.ErrOpenZero):
+		// The oracle does not say where the zero shows, which the message does.
+		return openZero
 	case errors.Is(err, expr.ErrEvaluation):
 		return evaluationError
 	}
@@ -938,6 +974,13 @@ type instance struct {
 	limit int
 	// spoolLimit is the limit on the spools of a statement, 0 for the core's default.
 	spoolLimit int64
+	// partSize is the size of a part of the snapshots of the instance from the next open on, or 0 for the
+	// default.
+	partSize int
+	// start is what the last open says of the start of its cache, without a coreLog.
+	start openStart
+	// logAlone hides the snapshot that the manifest names from the next open.
+	logAlone bool
 	// seed of the orders in which the engines of the instance give the rows of RETURNING, for options
 	// that have none of their own: the engine of the n-th open has the seed plus n.
 	seed  uint64
@@ -962,6 +1005,8 @@ type instance struct {
 	// overlay, if not nil, gives the answer that the instance reports for the statement src instead of
 	// got, so that a test shows what the oracle says of a wrong answer. See [instance.overlaid].
 	overlay func(src string, got answer) answer
+	// last is the last answer that the instance reported.
+	last answer
 }
 
 // seeded gives the instance the seed of the flag -buffers, or one that it draws, and logs it if
@@ -1077,7 +1122,12 @@ func (i *instance) open(empty bool, options engine.Options) {
 		i.newCache()
 	}
 	ctx := context.WithoutCancel(i.t.Context())
-	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", i.coreOptions())
+	var s store.Store = i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil)
+	if i.logAlone {
+		s = coretest.LogAlone(s, "db")
+	}
+	i.start = openStart{}
+	d, err := core.Open(ctx, i.host, s, i.path, "db", i.coreOptions())
 	is.NotError(i.t, err)
 	is.NotError(i.t, d.Wait(ctx))
 	// The connection of the instance that was closed before, if there was one, is closed after its
@@ -1106,10 +1156,49 @@ func (i *instance) coreOptions() core.Options {
 	if _, ok := i.t.(*testing.B); !ok {
 		options = coretest.SpoolMemoryOf(options, i.seed/9+i.opens)
 	}
+	if i.partSize > 0 {
+		options = coretest.SnapshotPart(options, i.partSize)
+	}
+	if i.coreLog == nil {
+		options.Logger = slog.New(startHandler{&i.start})
+	}
 	for _, bug := range i.coreBugs {
 		is.True(i.t, coretest.PlantHandover(&options, bug), bug)
 	}
 	return options
+}
+
+// openStart is what the events of an open say of the start of its cache: the source, "log" or "snapshot", how
+// many commit objects it applied, and why a snapshot could not be used, if one could not.
+type openStart struct {
+	source, unusable string
+	commits          int64
+}
+
+// startHandler keeps in start what the events of the core say of the start of a cache.
+type startHandler struct {
+	start *openStart
+}
+
+func (h startHandler) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= slog.LevelInfo
+}
+func (h startHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h startHandler) WithGroup(string) slog.Handler      { return h }
+
+func (h startHandler) Handle(_ context.Context, rec slog.Record) error {
+	rec.Attrs(func(a slog.Attr) bool {
+		switch {
+		case rec.Message == "catch_up" && a.Key == "catch_up.source":
+			h.start.source = a.Value.String()
+		case rec.Message == "catch_up" && a.Key == "catch_up.commits":
+			h.start.commits = a.Value.Int64()
+		case rec.Message == "snapshot_unusable" && a.Key == "error":
+			h.start.unusable = a.Value.String()
+		}
+		return true
+	})
+	return nil
 }
 
 // close the instance, which releases the lease. Its connection stays, for the statements that a
@@ -1161,14 +1250,15 @@ func (i *instance) queryValues(src string, args []*s4qlpb.Value) answer {
 // overlaid gives the answer that the instance reports for src, where the engine gives got: got itself,
 // unless a test has set an overlay, whose count of changes is then that of the instance.
 func (i *instance) overlaid(src string, got answer) answer {
+	i.last = got
 	if i.overlay == nil {
 		return got
 	}
-	a := i.overlay(src, got)
-	if a.result.SetsChanges {
-		i.changes = a.result.Changes
+	i.last = i.overlay(src, got)
+	if i.last.result.SetsChanges {
+		i.changes = i.last.result.Changes
 	}
-	return a
+	return i.last
 }
 
 // queryEngine is [instance.queryValues] without the overlay. One select in eight, by its text, runs three times, since the
@@ -1632,7 +1722,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	// second restart.
 	var snaps *snapshots
 	if q.Profile() == stmttest.Snapshots && i.memory == nil {
-		snaps = newSnapshots(r.Uint64())
+		snaps = p.startSnapshots(r.Uint64(), options)
 	}
 	var log []string
 	fail := func(format string, args ...any) string {
@@ -1667,7 +1757,13 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 			if p.o.indexes(t) != "" {
 				p.count(map[bool]string{true: "replay of indexes into an empty cache", false: "restart with indexes in the cache"}[empty])
 			}
-			i.restart(empty, options)
+			if snaps != nil && empty {
+				if failure := p.restartOnEmpty(snaps, options); failure != "" {
+					return fail("%v", failure)
+				}
+			} else {
+				i.restart(empty, options)
+			}
 			if got, want := i.state(), p.o.state(t); got != want {
 				return fail("after the restart the engine holds\n%v\nand SQLite\n%v", got, want)
 			}
@@ -2104,6 +2200,12 @@ func (p *pair) stepInsertError(c stmttest.Call) string {
 // [clock] says. It counts what the call reached of the time.
 func (p *pair) stepAt(c stmttest.Call) string {
 	p.t.Helper()
+	p.last = answer{}
+	defer func() {
+		if zero := zeroFailure(c.Src, p.last); p.y != nil && zero != "" {
+			p.count("zeros: " + zero)
+		}
+	}()
 	if p.params {
 		return p.checkParams(c)
 	}
@@ -2351,6 +2453,15 @@ func (p *pair) refusalKindOf(c stmttest.Call) string {
 // statement that can change the schema, sqlite_master must hold what it does in SQLite, as [pair.sameSchema] says.
 func (p *pair) step(c stmttest.Call) string {
 	p.t.Helper()
+	p.last = answer{}
+	if c.Statements == 0 && !p.walking {
+		failure, done := p.judgeZeros(c)
+		if done {
+			return failure
+		}
+		p.o.zeroed, p.o.engine = c.Src, &p.i.last
+		defer func() { p.o.zeroed, p.o.engine = "", nil }()
+	}
 	p.o.judged = c.Src
 	open, ok := p.o.opened(p.t, c.Src, c.Args)
 	if ok && c.Statements == 0 && !p.walking {
@@ -2360,7 +2471,7 @@ func (p *pair) step(c stmttest.Call) string {
 		if c.Query {
 			run = p.i.queryValues
 		}
-		if open.random || open.refusal != "" || len(open.numbered) > 0 {
+		if open.random || open.refusal != "" {
 			got := run(c.Src, values(c.Args))
 			if failure, done := open.judge(p.t, p.o, c, got, p.count); done {
 				p.last = got
@@ -2369,9 +2480,8 @@ func (p *pair) step(c stmttest.Call) string {
 			}
 		}
 	}
-	p.last = answer{}
 	failure := p.stepOf(c)
-	if ok && c.Statements == 0 && !open.insert && (opens(p.last) || p.walking && open.random) {
+	if ok && c.Statements == 0 && (opens(p.last) || p.walking && open.random) {
 		failure, _ = open.judge(p.t, p.o, c, p.last, p.count)
 	}
 	return failure
@@ -6671,7 +6781,7 @@ func TestPair_tooLongForCache(t *testing.T) {
 				for i := range 3 {
 					columns = append(columns, fmt.Sprintf("d%v real default %v", i, dflt))
 				}
-				columns = append(columns, `"we""ird" int not null default 00012`, "b blob default X'aBcD'", "z real not null default -0.0", "u text default NULL",
+				columns = append(columns, `"we""ird" int not null default 00012`, "b blob default X'aBcD'", "z real not null default 0.0", "u text default NULL",
 					"q text default 'it''s'", "e text default ('a' || lower(hex(x'00FF')))", "i int default (-(1 + 2) * 3)", "s text default '"+strings.Repeat("x", n)+"'")
 				return "create table t(k int primary key," + strings.Join(columns, ",") + ")strict,without rowid"
 			}
@@ -8116,8 +8226,13 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		_, _ = io.WriteString(draw, src)
 		snaps := newSnapshots(draw.Sum64())
 		name, failure := p.takeSnapshot(snaps, "the instance")
-		if failure == "" {
+		switch {
+		case failure != "":
+		case draw.Sum64()>>8%2 == 0:
 			failure = p.restartFromSnapshot(snaps, name, engine.Options{}, draw.Sum64())
+		default:
+			// The instance starts from the snapshot by itself.
+			failure = p.restartOnEmpty(snaps, engine.Options{})
 		}
 		if failure != "" {
 			t.Fatalf("%q: %v", src, failure)

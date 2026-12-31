@@ -51,7 +51,7 @@ Why they are refused, after the widening for the generated statements and before
 | A tie, a compound | 26 | 0 | 0 | 0 | 1,319 |
 | A tie, `distinct` | 28 | 0 | 0 | 0 | 330 |
 
-Of the generated statements, 3,819 pass by the widening alone: 1,657 joins, 1,534 with `group by`, 481 over a body, and 147 others. 1,378 that passed before are refused, for the zeros of a `union all` that [What it refuses](#what-it-refuses) describes.
+Of the generated statements, 3,819 pass by the widening alone: 1,657 joins, 1,534 with `group by`, 481 over a body, and 147 others. 1,378 that passed before were refused, for the zeros of a `union all`. They run since 2026-12-29.
 
 ## The widenings
 
@@ -60,7 +60,7 @@ Each has its proof in a comment of `sequence.go`, and hand tests in `sequence_te
 - **A `unique` set tells the row,** also one with a column that takes NULL, where a condition of `where` or of an inner join lets no NULL of it pass. Two rows equal in the set, and not NULL there, are one.
 - **`=` of two columns,** in `where` or in the `on` of an inner join. Every row that is left passed it, so the value of one side decides that of the other.
 - **`on` of a left join,** for a column of the right table that is `=` to an earlier column or to a value. The rows that match are the same for two rows that are one before the join. Either none matches, and both have NULL, or each has the value.
-- **What the rows show.** Two rows that tie and are equal in every result column can come in either order, and the result is the same. A term of the `order by` counts where equal values are the same bytes, so not for a `real`.
+- **What the rows show.** Two rows that tie and are equal in every result column can come in either order, and the result is the same. A term of the `order by` counts, also a `real` since 2026-12-29: where rows that tie show both zeros, the statement [fails by the data](negative-zero.md).
 - **Groups and `distinct`.** Two groups that are equal in the named terms and in what follows from them are equal in every term, and then they are one. So `group by id, name` needs `id` alone, where `id` is the key.
 - **`row_number()`** with every term of its `partition by`, also where a body gives the number. No two rows of a partition have one number.
 
@@ -77,21 +77,21 @@ The commonest forms that stay refused although they may have one order:
 - groups ordered by an aggregate, or by some of their terms, where no key decides the rest
 - a body ordered by a column that is no key of it
 
-These have no order that s4ql takes, but for a random one: a compound, a `distinct`, or a `group by` over values of several types, and `union all` with a `real` that can be `-0.0` as a returned column. The last is new for a `limit` too: `0.0` and `-0.0` tie and are two values, and two plans of SQLite's gave them in two orders. `select z from (select r as z from t union all select 0.0) order by z limit 1` ran before. This goes when [a computed pair of zeros](oracle.md) fails by the data.
+These have no order that s4ql takes, but for a random one: a compound, a `distinct`, or a `group by` over values of several types.
 
 A row that a `union all` gives twice is one row for this rule, but two draws of `randomblob`. So a `select` over such a body that calls `randomblob`, in its list, in a condition, or in a subquery that runs for each row, is refused unless its columns show the same: `select k, hex(randomblob(1)) from (select k from t union all select k from t) order by k`.
 
 ## The search against SQLite
 
-500,000 random statements over 500 databases of three tables, whose rows repeat values, NULL, and both zeros, not committed: joins of up to three, bodies, groups, `distinct`, windows, and compounds, each with an `order by` that names a key most of the time. 322,545 ran, and gave SQLite's rows in SQLite's order, to the bit. SQLite then ran each that gave more than one row under seven other plans, 1,158,731 runs in all: `indexed by` and `not indexed` for each table, `cross join`, `reverse_unordered_selects`, other indexes, and `analyze`. All gave the same sequence, but for 2,899 where another of two equal zeros stands for a group, a `distinct`, a `union`, or a `row_number()`. The last is [refused since](#the-numbers-of-two-zeros). The others are the [open piece on zeros](oracle.md), and no row moves by them.
+500,000 random statements over 500 databases of three tables, whose rows repeat values, NULL, and both zeros, not committed: joins of up to three, bodies, groups, `distinct`, windows, and compounds, each with an `order by` that names a key most of the time. 322,545 ran, and gave SQLite's rows in SQLite's order, to the bit. SQLite then ran each that gave more than one row under seven other plans, 1,158,731 runs in all: `indexed by` and `not indexed` for each table, `cross join`, `reverse_unordered_selects`, other indexes, and `analyze`. All gave the same sequence, but for 2,899 where another of two equal zeros stands for a group, a `distinct`, a `union`, or a `row_number()`. Each of these [fails since 2026-12-29](negative-zero.md) where the zero shows, and no row moves by them.
 
-The holes that this search and the generated checks found in the test of the rule, which the `limit` had too: a compound that ends in `union all`, ordered by every column, and a `select` over such a body, whose two zeros tie; and a `row_number()` over a `union all`, which gives two equal rows two numbers. All are closed, the last where [the numbers themselves](#the-numbers-of-two-zeros) were open. The review of the change found two more, a random value and a left join on a random condition over a `union all`, closed in the same way, and a `select` over a body that was refused although its order is total. After that, 300,000 more statements over 300 other databases ran under the same plans with no difference but the zeros.
+The holes that this search and the generated checks found in the test of the rule, which the `limit` had too: a compound that ends in `union all`, ordered by every column, and a `select` over such a body, whose two zeros tie; and a `row_number()` over a `union all`, which gives two equal rows two numbers. All are closed, by [the failure by the data](negative-zero.md). The review of the change found two more, a random value and a left join on a random condition over a `union all`, closed in the same way, and a `select` over a body that was refused although its order is total. After that, 300,000 more statements over 300 other databases ran under the same plans with no difference but the zeros.
 
 ## What the draw left behind
 
 - **Gone:** the direction of a plain read and of tied rows, the scan that reversed a part of a key (`IndexScan.ReverseFrom` and `ReverseTo`), and the models, planted bugs, and floors that existed for them. `unionReadAhead`, `joinedTurned`, and `nestedKeysMerged` went too: with every order total, a `select` no longer shows them. So did `meetsArmsSame`, which only the draw showed, and a hand test holds what it broke (`TestEngine_insertSelectOfArms`).
 - **The rows of `order by random()`** are the only ones that the checks sort before they compare.
-- **The rules that follow SQLite's order stay:** through ordered bodies, and for the zero that a group shows.
+- **The rules that follow SQLite's order stay** for the row that stands for a group where a value of it can fail.
 - **A forced direction of the tests stays** (`engine.Path`). Every generated `select` runs again with each scan turned, and must give the same rows in the same order: an answer that depends on the direction is a hole in the rule.
 - **The models still hold a list of possible outcomes,** which has one entry now.
 
@@ -139,16 +139,9 @@ Built on 2026-12-29, after the rest. `select z, row_number() over (order by b, z
 
 The fourth escaped because the numbers do tell the two rows apart. An `order by n` is then total, and so is everything around the `select`, which trusts the number: another `select`, a `limit`, a join, and an `insert` that stores it. But which row has which number was open. `count(*) over ()`, the only other window function, gives every row the same.
 
-**A `row_number()` is refused** where two rows can be equal by every column of the body and a result column of the same `select` can show which has `-0.0`: `row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window`, or `row_number over a join of a CTE or a subquery in FROM ...`, at the `row_number`. This holds at the statement, in a body, in a common table expression, over a join, and in the `select` of an `insert`. No order of the window helps. What runs: the number alone, beside a column that is no `real`, and beside `z + 0.0`, which is never `-0.0`. It goes with the [pair of zeros](oracle.md).
+**It fails by the data** since later that day, as every pair of zeros that [the order decides](negative-zero.md). It was refused in between for every `real` of such a body, which took more statements than the rows needed.
 
-The rule is wider than the rows need, as it is for a `limit`, and `z + 0.0` or the join written without the body gets around it:
-
-- where no value is `-0.0`, and beside an expression that never gives a zero, such as `max(z, 1.0)` and `nullif(z, 0.0)`;
-- beside `z + ?`, whatever the argument is, unless it is NULL;
-- beside a subquery that gives a `real` and names the column in its `where` alone, such as `(select count(*) + 1.0 from p where p.r = u.z)`;
-- for every `real` of a body that joins a table to a `union all`, also one of the table, which is the same in both rows: `select r, row_number() over (order by b, s, k) as n from (select w.b, w.s, p.k, p.r from (... union all ...) as w join p on p.k = w.b) as j order by n`.
-
-**The search.** 770,000 random statements over 3,850 databases of two tables, whose rows repeat and hold both zeros and NULL, not committed: windows over compounds, bodies in bodies, and joins, in common table expressions and in `from`. Each ran without an index and with each of four pairs of indexes. 192,782 ran, 127,187 of them with more than one row, and gave SQLite's rows in SQLite's order. None changed with an index, but for 3,370 answers in which a `distinct`, a `group by`, or a `union` shows another of two equal zeros. In 370,000 of them, the change refuses 34,582 that ran before, and 1,088 of these had changed with an index. The first 620,000 had no `cast` of a column to `real` beside the number, which still ran and was wrong: the check took the column for an integer. The review found it, and the last 150,000 have it.
+**The search.** 770,000 random statements over 3,850 databases of two tables, whose rows repeat and hold both zeros and NULL, not committed: windows over compounds, bodies in bodies, and joins, in common table expressions and in `from`. Each ran without an index and with each of four pairs of indexes. 192,782 ran, 127,187 of them with more than one row, and gave SQLite's rows in SQLite's order. None changed with an index, but for 3,370 answers in which a `distinct`, a `group by`, or a `union` shows another of two equal zeros. These fail since.
 
 ## What the night's sizes found in the checks
 
@@ -166,7 +159,7 @@ The first full run at the night's sizes, on 2026-12-29, failed in 54 planted bug
 
 - Most show in the rows of an `order by random()` too, which are compared as a multiset, or in a refusal, since a bug that hides a key leaves the order open.
 - `bodyTurned` moved from `cte`, where 7 of 1,000 seeds still found it, to `bodychains`. There the order of a body decides the zero that a group shows, as in SQLite.
-- `armsUnsorted` and `orderFirstNamed` are found by 31 of 1,000 seeds, where it was 86 and 173, and run on 200 seeds in CI in place of 100.
+- `orderFirstNamed` is found by 31 of 1,000 seeds, where it was 173, and runs on 200 seeds in CI in place of 100.
 - For 15 others, the violation that a run must see twice is now the most common one of the bug's own.
 - The probe of a spare instance reads by `order by random()`. It ordered by the first column, which is not the key in half of the tables, so the statement was refused before the lease was asked.
 

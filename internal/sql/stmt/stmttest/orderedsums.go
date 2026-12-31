@@ -32,11 +32,11 @@ func newOrderedSumSequence(r Rand) *orderedSumSequence {
 	// Each group that has them all adds up to another sum in most orders.
 	reals := []string{"1e100", "1.0", "-1e100", "1e60", "3.0", "-1e60"}
 	shuffle(r, reals)
-	for k, v := range append(reals, d.real(), d.real()) {
+	for k, v := range append(reals, unsignedZeros(d.real()), unsignedZeros(d.real())) {
 		s.setup = append(s.setup, fmt.Sprintf("insert into prices values (%v, %v, %v, %v, %v) on conflict (k) do nothing", k+1, d.pick("1", "1", "1", "1", "2", "null"), d.pick("0", "1", "2", "2"), v, d.integer()))
 	}
 	shuffle(r, reals)
-	for k, v := range append(reals, d.real()) {
+	for k, v := range append(reals, unsignedZeros(d.real())) {
 		s.setup = append(s.setup, fmt.Sprintf("insert into parts values (%v, %v, %v, %v) on conflict do nothing", d.pick("1", "1", "1", "2"), k+1, v, d.integer()))
 	}
 	for _, src := range s.setup {

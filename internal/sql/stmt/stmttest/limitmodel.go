@@ -2,7 +2,6 @@ package stmttest
 
 import (
 	"slices"
-	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
@@ -65,13 +64,10 @@ func (m *JoinModel) steady(e stmt.Expression) bool {
 	return e.Kind != stmt.ExprWindow && !e.Random() && !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !m.steady(o) })
 }
 
-// constantUnder reports whether the column at a position of the table at side is the same, bit for bit, in all rows that
-// tie under an ORDER BY with the columns of ordered: it is ordered or pinned, and no REAL, whose zeros are equal.
+// constantUnder reports whether the column at a position of the table at side is the same in all rows that tie under an
+// ORDER BY with the columns of ordered: it is ordered or pinned.
 func (m *JoinModel) constantUnder(side int, ordered columnSet) columnSet {
-	pinned, t := m.pinned(side), m.tables[side]
-	return func(position int) bool {
-		return (ordered(position) || pinned(position)) && !strings.EqualFold(t.Columns[position].Type, "REAL") && !slices.Contains(t.Signed, position)
-	}
+	return ordered.or(m.pinned(side))
 }
 
 // showsAlike reports whether rows that tie under an ORDER BY with the columns of ordered, by the table at a side, give the

@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -102,6 +103,52 @@ func TestEngine_kept(t *testing.T) {
 			}
 		}
 		is.True(t, answered > 60, fmt.Sprint(answered))
+	})
+
+	t.Run("should decide by the values of each run where a -0.0 is stored, or meets a 0.0", func(t *testing.T) {
+		const row, column = "s4ql: 0.0 or -0.0 by the order of the rows in the result column 1", "s4ql: negative zero for the REAL column t1.v2"
+		for _, test := range []struct {
+			sql string
+			// failure is that of the run with -0.0.
+			failure string
+			kept    bool
+		}{
+			{"select iif(v1 = 1, 0.0, ?) as v4 from t1 order by v4", row, true},
+			{"select iif(v1 = 1, 0.0, ?) as v4 from t1 order by v4 limit 1", row, true},
+			{"select iif(v1 = 1, 0.0, ?1) as v4 from t1 group by iif(v1 = 1, 0.0, ?1) order by v4", row, true},
+			{"select min(iif(v1 = 1, 0.0, ?)) from t1", row, true},
+			{"select min(iif(v1 < 3, 0.0, ?)) as v4 from t1 group by v1 order by v4 limit 1", row, true},
+			{"select distinct iif(v1 = 1, 0.0, ?) as v4 from t1 order by v4", row, false},
+			{"update t1 set v2 = ? where v1 = 1", column, true},
+			{"insert into t1 values (1, ?) on conflict (v1) do update set v2 = excluded.v2", column, true},
+			{"insert into t1 values (1, 0.5) on conflict (v1) do update set v2 = ?", column, true},
+		} {
+			i := newInstance(t, engine.Options{})
+			for _, sql := range []string{"create table t1 (v1 int primary key, v2 real not null) strict, without rowid", "insert into t1 values (1, 0.5), (2, 1.5), (3, 2.5)"} {
+				is.Equal(t, "", i.exec(sql).err)
+			}
+			// The arguments of all runs have one type. The first run keeps nothing, and the second what the others take.
+			for n, arg := range []float64{0, 0, 0, math.Copysign(0, -1), math.Copysign(0, -1), 0, 0} {
+				got, err := runText(t, i.c, test.sql, arg)
+				if math.Signbit(arg) {
+					is.Equal(t, test.failure, fmt.Sprint(err), test.sql)
+				} else {
+					is.NotError(t, err, fmt.Sprint(test.sql, " in run ", n))
+					is.True(t, !strings.Contains(fmt.Sprint(got), "-0"), fmt.Sprint(test.sql, got))
+				}
+				is.NotError(t, i.e.CheckTexts(), test.sql)
+			}
+			is.Equal(t, test.kept, i.e.TextsHaveResolution(test.sql), test.sql)
+
+			// So does one that ran first with -0.0.
+			i = newInstance(t, engine.Options{})
+			is.Equal(t, "", i.exec("create table t1 (v1 int primary key, v2 real not null) strict, without rowid").err)
+			is.Equal(t, "", i.exec("insert into t1 values (1, 0.5), (2, 1.5), (3, 2.5)").err)
+			for _, arg := range []float64{math.Copysign(0, -1), math.Copysign(0, -1), 0, 0, math.Copysign(0, -1)} {
+				_, err := runText(t, i.c, test.sql, arg)
+				is.Equal(t, math.Signbit(arg), err != nil, fmt.Sprint(test.sql, err))
+			}
+		}
 	})
 
 	t.Run("should hold for the schema of each run, also in a transaction and after its rollback, and after a change by another connection", func(t *testing.T) {

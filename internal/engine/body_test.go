@@ -901,12 +901,6 @@ func judgeBody(t testing.TB, o *oracle, c stmttest.Call, s *stmt.Select, got ans
 			count(groupByAccessKind)
 		}
 	case got.err == "" && c.Query && text.String() != got.String():
-		if otherZero(t, o, c.Src, args, s, got, text) {
-			if count != nil {
-				count(otherZeroKind)
-			}
-			break
-		}
 		return fail("%v", againstText(got, text))
 	}
 	countNeeds("a select over a body", got, event, count)
@@ -1093,22 +1087,6 @@ func keepLeft(src string) string {
 	})
 }
 
-// otherZeroKind counts what [otherZero] takes.
-const otherZeroKind = "a zero of the sign that SQLite gives on another path"
-
-// otherZero reports whether SQLite's answer text for the select s with the text src differs from the engine's answer
-// got in the signs of zeros alone, and SQLite gives got to the bit on another path to the tables: of the rows that a
-// DISTINCT, a GROUP BY, an arm of a UNION, a min, or a max takes for equal, the first shows, and a zero can be the
-// other one in another order.
-func otherZero(t testing.TB, o *oracle, src string, args []any, s *stmt.Select, got, text answer) bool {
-	t.Helper()
-	if signless(got) != signless(text) {
-		return false
-	}
-	_, ok := onPath(t, o, src, args, s, got)
-	return ok
-}
-
 // onPath gives the text by which SQLite gives the engine's answer got, to the bit, on one of the paths of [pathAnswers], or on
 // one after which it sorts every row, also where the path has them in the order of the first terms of the ORDER BY. ok is whether
 // there is one.
@@ -1152,71 +1130,7 @@ func groupByAccess(t testing.TB, o *oracle, src string, args []any, s *stmt.Sele
 
 // againstText says how the engine's answer got differs from SQLite's answer text for the text of the statement.
 func againstText(got, text answer) string {
-	difference := fmt.Sprintf("the engine gives %v, and SQLite for the text %v", got, text)
-	if got.err == "" && text.err == "" && signless(got) == signless(text) {
-		difference += ", which has zeros of other signs"
-	}
-	return difference
-}
-
-// signless gives the text of the answer a with 0.0 for each -0.0, to tell a zero of the other sign from another value.
-func signless(a answer) string {
-	b := a
-	b.rows = nil
-	for _, row := range a.rows {
-		b.rows = append(b.rows, strings.ReplaceAll(row+",", "real -0,", "real 0,"))
-	}
-	return b.String()
-}
-
-func TestOtherZero(t *testing.T) {
-	o := newOracle(t)
-	for _, src := range []string{
-		"create table t (k int primary key, g int not null, x real not null) strict, without rowid",
-		"insert into t values (1, 1, -1.0), (2, 1, 1.0), (3, 2, 3.0), (4, 2, 2.0)",
-		"create index t_x on t (x desc)",
-	} {
-		is.Equal(t, "", o.run(t, src).err, src)
-	}
-	zeros := strings.NewReplacer("real -0", "real 0", "real 0", "real -0")
-	for _, test := range []struct {
-		name, src string
-		expected  bool
-	}{
-		{"should take the zero of a DISTINCT that the other end of an index gives", "select distinct x * 0.0 as z from t", true},
-		{"should take the zero of a max that the other end of an index gives", "select max(x * 0.0) as z from t", true},
-		{"should take the zero of a group that the other end of an index gives", "select x * 0.0 as z from t group by x * 0.0", true},
-		{"should take the zero of the last arm of a UNION on another path", "select 0.0 as z union select x * 0.0 from t where g = 1", true},
-		{"should take the zero of a correlated subquery on another path", "select k, (select max(b.x * 0.0) from t as b where b.g = a.g) as z from t as a where a.k = 1", true},
-		{"should take the zero over a DISTINCT that an index gives in another order", "select distinct x * 0.0 as z from (select distinct k * -1 as n, x from t where g = 1)", true},
-		{"should refuse the zero over a DISTINCT over a UNION ALL that is sorted by its list", "select distinct x from (select distinct 1 as n, x * 0.0 as x, k * -1 as k from (select k, x from t where k = 1 union all select k, x from t where k = 2)) as q", false},
-		{"should take the zero over a DISTINCT by an index of the table that ends it", "select max(z) as z from (select distinct k, x, (k - 4) * 0.0 as z from t)", true},
-		{"should refuse the zero over a body with a window function in the order of its table", "select distinct x * 0.0 as z from (select x, k, row_number() over (order by x desc) as n from t where g = 1 or k = 3)", false},
-		{"should refuse the zero of a UNION before the rows of a UNION ALL after it, which SQLite merges with them on every path", "select z, count(*) as n from (select -0.0 as z, 5 as b union select -0.0, 5 union all select x * 0.0, g from t where k = 3) as q group by z", false},
-		{"should refuse that zero of a UNION ALL inside a body, and with a UNION between two UNION ALL", "select z from (select * from (select -0.0 as z, 5 as b union all select -0.0, 5 union select -0.0, 6 union all select x * 0.0, g from t where k = 3) as p) as q group by z", false},
-		{"should refuse the zero of the rows of the UNION ALL where the merge gives them last", "select z, count(*) as n from (select -0.0 as z, 0 as b union select -0.0, 5 union all select x * 0.0, g from t where k = 3) as q group by z", false},
-		{"should refuse a zero that no row has", "select distinct x * 0.0 as z from t where g = 2", false},
-		{"should refuse the zero of the first of two arms", "select 0.0 as z union select -0.0", false},
-		{"should refuse the zero of the first arm of a UNION where the last has one sign", "select x * 0.0 as z from t where g = 1 union select x * -0.0 from t where g = 2", false},
-		{"should refuse the zero of a plain select", "select x * 0.0 as z from t where k = 1", false},
-		{"should refuse another value than a zero", "select max(x) as z from t", false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			text := o.run(t, test.src)
-			is.Equal(t, "", text.err)
-			got := text
-			got.rows = nil
-			for _, row := range text.rows {
-				if other := zeros.Replace(row); other != row {
-					row = other
-				} else {
-					row += "1"
-				}
-				got.rows = append(got.rows, row)
-			}
-			is.Equal(t, test.expected, otherZero(t, o, test.src, nil, stmtOf(test.src).(*stmt.Select), got, text), got.String())
-		})
-	}
+	return fmt.Sprintf("the engine gives %v, and SQLite for the text %v", got, text)
 }
 
 func TestGroupByAccess(t *testing.T) {
@@ -1258,23 +1172,23 @@ func TestGroupByAccess(t *testing.T) {
 func TestOnPath(t *testing.T) {
 	o := newOracle(t)
 	for _, src := range []string{
-		"create table t (k int primary key, g int not null, x real not null) strict, without rowid",
-		"insert into t values (1, 1, -1.0), (2, 1, 1.0), (3, 2, 3.0)",
+		"create table t (k int primary key, g int not null, x int not null) strict, without rowid",
+		"insert into t values (1, 1, 1), (2, 1, 2), (3, 2, 3)",
 		"create index t_g on t (g, x desc)",
 	} {
 		is.Equal(t, "", o.run(t, src).err, src)
 	}
-	const src = "select distinct g, x * 0.0 as z from t order by g"
+	const src = "select g, x from t order by g"
 	s := stmtOf(src).(*stmt.Select)
 	for _, test := range []struct {
 		name string
 		rows []string
 		want bool
 	}{
-		{"should take the zero that comes first by the index, with every row sorted", []string{"1,real 0", "2,real 0"}, true},
-		{"should take the zero that comes first by the primary key", []string{"1,real -0", "2,real 0"}, true},
-		{"should refuse a zero that no row of the group has", []string{"1,real 0", "2,real -0"}, false},
-		{"should refuse the rows in another order", []string{"2,real 0", "1,real 0"}, false},
+		{"should take the rows in the order of the index", []string{"1,2", "1,1", "2,3"}, true},
+		{"should take the rows in the order of the primary key", []string{"1,1", "1,2", "2,3"}, true},
+		{"should refuse a row that the table does not have", []string{"1,1", "1,2", "2,4"}, false},
+		{"should refuse the rows in another order", []string{"2,3", "1,1", "1,2"}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got := o.run(t, src)
@@ -1401,7 +1315,7 @@ func TestJudgeText_sumOverflow(t *testing.T) {
 	}
 }
 
-// The group of a body shows a column of its GROUP BY as the row of its last min or max has it.
+// TestEngine_groupOfBody groups the rows of a body by a value that has both zeros in some groups, beside min and max.
 func TestEngine_groupOfBody(t *testing.T) {
 	setup := []string{
 		"create table t (k int primary key, g int, a int, b int, r real) strict, without rowid",
@@ -1438,15 +1352,11 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select g, z, max(b) from q group by g, z, b + 0 order by g, z, b + 0",
 		} {
 			src := d.o.inOrder(t, "with q as ("+body+") "+list)
-			t.Run("should give the zeros of SQLite for "+src, func(t *testing.T) {
-				want := d.o.run(t, src)
-				is.Equal(t, "", want.err)
-				is.Equal(t, want.String(), d.i.query(src).String())
-			})
+			t.Run("should give the zeros of SQLite, or fail where the order of the rows decides one, for "+src, func(t *testing.T) { d.run(src) })
 		}
 	}
 
-	// SQLite sorts an arm of a compound, reads the terms from two rows, or takes two calls or two terms for other ones.
+	// SQLite sorts an arm of a compound here, reads the terms from two rows, or takes two calls or two terms for other ones.
 	for _, src := range []string{
 		"select z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z * 1.0",
 		"select z, z * 1.0, min(k), max(k), min(k2) from (select k, k as k2, r * 0.0 as z, 1 as one from t) group by z",
@@ -1464,25 +1374,23 @@ func TestEngine_groupOfBody(t *testing.T) {
 		"select q.z, max(q.k), count(*) over () from (select k, r * 0.0 as z from t) as q join t on t.k = q.k group by q.z",
 		"select z, z2, max(a) from (select a, r * 0.0 as z, r * 0.0 as z2 from t) group by z, z2",
 		"select coalesce(r, 0.0), max(k) from t group by coalesce(r, 0.0) union select 5.0, 1",
-		"select z, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z union select 5.0, 1, 1",
+		"select z, max(b), min(a) from (select r as z, k as a, (select t2.a from t as t2 where t2.k = t.k) as b from t) group by z union select 5.0, 1, 1 order by 1, 2, 3",
 		"select max(r, 0.0) as x, max(k) from t group by x union select 5.0, 1",
 		"select r * 0.0 - 0 as x, max(k) from t group by x union select 5.0, 1",
 		"select r * 0.0 - 0.0 as x, max(k) from t group by x union select 5.0, 1",
 		"select r * 0.0 - k as x, max(k) from t group by x union select 5.0, 1",
 		"select case when a > 1 then r else 0.0 end as x, max(k) from t group by x union select 5.0, 1",
 	} {
-		t.Run("should refuse "+src, func(t *testing.T) {
+		t.Run("should do so for "+src, func(t *testing.T) {
 			d := newDuo(t, 0, setup...)
-			src := anyOrder(src)
-			is.Equal(t, "", d.o.run(t, src).err)
-			got := d.i.query(src)
-			is.Equal(t, "not supported", got.err)
-			is.Equal(t, 0, len(got.rows))
-			is.True(t, strings.Contains(got.message, "GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX"), got.message)
+			if strings.Contains(outermost(src), " union ") && !strings.Contains(outermost(src), " order by ") {
+				src = withOrder(src, "1, 2")
+			}
+			d.paths(d.o.inOrder(t, src))
 		})
 	}
 
-	t.Run("should give a column of a body as the row of the max has it, and a computed one of the first row in its last place, where SQLite does, in an arm too", func(t *testing.T) {
+	t.Run("should do so for a body in a body, a window function, and an arm too", func(t *testing.T) {
 		d := newDuo(t, 0, setup...)
 		for _, src := range []string{
 			"select z, max(a) from (select a, r * 0.0 as z, 1 as one from t) group by z order by z",
@@ -1502,8 +1410,8 @@ func TestEngine_groupOfBody(t *testing.T) {
 			"select r, max(k) from (select r, k, 1 as one from (select r, k, 'x' as one from t)) group by r order by r",
 			"select r, max(m) from (select r, m, 'x' as one from (select r, max(k) as m, min(k) as n, count(*) as c, sum(a) as s, avg(a) as v from t group by r)) group by r order by r",
 			"select * from (select r * 0.0, max(k) from t group by r * 0.0 union all select 5.0, 1) order by random()",
-			"select z, m from (select r * 0.0 as z, max(k) as m from t group by r * 0.0 union all select 5.0, 1)",
-			"select cast(a as real) as x, max(k) as k from t group by x union select r, k from t",
+			"select z, m from (select r * 0.0 as z, max(k) as m from t group by r * 0.0 union all select 5.0, 1) order by 1, 2",
+			"select cast(a as real) as x, max(k) as k from t group by x union select r, k from t order by 1, 2",
 			"select * from (select abs(r) as x, max(k) from t group by x union all select 5.0, 1) order by random()",
 			"select total, max(latest) from (select total, latest, 'x' as kind from (select g, max(k) as latest, sum(r order by k) as total from t group by g)) group by total",
 			"select * from (select -(r * 0.0) as x, max(k) from t group by x union all select 5.0, 1) order by random()",

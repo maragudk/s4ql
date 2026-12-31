@@ -38,7 +38,6 @@
 32	reached: groups: later term displaces a group
 26	reached: groups: both signs of zero
 19	reached: groups: expression HAVING prevents overflow
-26	reached: groups: extremum chooses representative
 26	reached: groups: first input key error
 13	reached: groups: key and aggregate expression
 34	reached: groups: key concatenation

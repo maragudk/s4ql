@@ -28,13 +28,30 @@ type putObject = func(name format.Name, size int64, body io.ReadSeeker) error
 // getObject gives the bytes of the object of a snapshot with the given name.
 type getObject = func(ctx context.Context, name format.Name) (io.ReadCloser, error)
 
+// fetchObject hands the bytes of the object of a snapshot with the given name to use, and returns the error of
+// use. It may call use again after an error, with the bytes of another download, so use must leave nothing
+// behind when it fails.
+type fetchObject = func(ctx context.Context, name format.Name, use func(body io.Reader) error) error
+
+// once is a [fetchObject] that calls get once for each object.
+func once(get getObject) fetchObject {
+	return func(ctx context.Context, name format.Name, use func(body io.Reader) error) error {
+		body, err := get(ctx, name)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = body.Close() }()
+		return use(body)
+	}
+}
+
 // WriteSnapshot of the state that the read transaction sees, for tests: see [ReadTx.writeSnapshot].
 func WriteSnapshot(ctx context.Context, r *ReadTx, partSize int, put func(name format.Name, size int64, body io.Reader) error, _ testonly.Key) (format.Name, error) {
 	name, _, err := r.writeSnapshot(ctx, partSize, func(name format.Name, size int64, body io.ReadSeeker) error { return put(name, size, body) })
 	return name, err
 }
 
-// LoadSnapshot into the cache at path, for tests: see [loadSnapshot]. The cache must be empty, or not be
+// LoadSnapshot into the cache at path, for tests: see [snapshotLoad.run]. The cache must be empty, or not be
 // there, and no instance may use it. An instance that opens it afterwards starts from the commit of the
 // snapshot.
 func LoadSnapshot(ctx context.Context, path string, options Options, name format.Name, get getObject, _ testonly.Key) error {
@@ -248,17 +265,58 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 	return nil
 }
 
-// loadSnapshot with the given name into the cache through c, in one transaction of the cache: the tables,
-// the rows, the indexes, and the position, which is the commit of the snapshot, with what the log counts up
-// to it. The cache must be at [format.EmptyLog], which it is again after any error, so a cache is never
-// left between the two. The transaction is committed only after every object has matched its name.
+// loadSnapshot with the given name into the cache through c, as [snapshotLoad.run] does, with one download of
+// each object through get.
+func loadSnapshot(ctx context.Context, c *conn, name format.Name, get getObject) error {
+	l := snapshotLoad{c: c, name: name, fetch: once(get), tick: ctx.Err}
+	err := l.fetch(ctx, name, func(body io.Reader) (err error) {
+		l.head, err = format.ReadSnapshot(body, name)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("load the snapshot %v: %w", name, err)
+	}
+	return l.run(ctx)
+}
+
+// snapshotLoad is a load of the snapshot whose head has the given name into the cache of c.
+type snapshotLoad struct {
+	c    *conn
+	name format.Name
+	head *s4qlpb.Snapshot
+	// fetch gives each part.
+	fetch fetchObject
+	// tick is called between two batches of rows and before each index. The load ends with its error.
+	tick func() error
+}
+
+// partError is the error of a part of a snapshot.
+type partError struct {
+	table string
+	name  format.Name
+	err   error
+}
+
+func (e *partError) Error() string {
+	return fmt.Sprintf("the table %q: the part %v: %v", e.table, e.name, e.err)
+}
+
+func (e *partError) Unwrap() error {
+	return e.err
+}
+
+// run the load in one transaction of the cache: the tables, the rows, the indexes, and the position, which is
+// the commit of the snapshot, with what the log counts up to it. The cache must be at [format.EmptyLog]. After an
+// error it is there again, unless the commit was applied before the error, so a cache is never left between the
+// two. It fails with an error that wraps [ErrInvalid] and [errCacheMoved] for a cache at another position. The
+// transaction is committed only after every object has matched its name.
 //
-// It reads the objects through get, one after the other: the head, and then each part in the order in which
-// the head lists it, so in the order of the keys of the table. It holds the head and one batch of rows in
-// memory.
+// It fetches the parts one after the other, in the order in which the head lists them, so in the order of the
+// keys of the table. Each is loaded in a savepoint, so that a part whose download fails can be fetched and loaded
+// again. The load holds the head and one batch of rows in memory.
 //
-// An error of get is passed on, with the name of the object. The error of an object that cannot be read as
-// one is that of [maragu.dev/s4ql/internal/format], and one of a snapshot that does not fit together
+// An error of a part is a [partError]. The error of an object that cannot be read as one is that of
+// [maragu.dev/s4ql/internal/format], and one of a snapshot that does not fit together
 // [ErrSnapshotBroken]. An error of the rollback that stops an instance, as [mustStop] says, takes precedence
 // over these.
 //
@@ -266,11 +324,8 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 // key is there twice, the unique sets and the unique indexes, and that each foreign key finds the unique
 // columns that it references. As replay, it does not check that the rows satisfy the foreign keys, and it
 // does not check that they come in the order of their keys: the cache holds them in that order anyway.
-func loadSnapshot(ctx context.Context, c *conn, name format.Name, get getObject) (err error) {
-	s, err := getHead(ctx, name, get)
-	if err != nil {
-		return fmt.Errorf("load the snapshot %v: %w", name, err)
-	}
+func (l *snapshotLoad) run(ctx context.Context) (err error) {
+	c := l.c
 	// SQLite would look for the parent of a row that is not loaded yet, as in [replay].
 	if err := c.enforce(false); err != nil {
 		return err
@@ -302,30 +357,22 @@ func loadSnapshot(ctx context.Context, c *conn, name format.Name, get getObject)
 		return err
 	}
 	if position != format.EmptyLog {
-		return fmt.Errorf("load the snapshot %v: %w: the cache is at %v, and a snapshot is loaded into an empty one", name, ErrInvalid, position)
+		return fmt.Errorf("load the snapshot %v: %w: the cache is at %v, and a snapshot is loaded into an empty one: %w", l.name, ErrInvalid, position, errCacheMoved)
 	}
-	if err := c.loadTables(ctx, s, get); err != nil {
-		return fmt.Errorf("load the snapshot %v: %w", name, err)
+	if err := l.tables(ctx); err != nil {
+		return fmt.Errorf("load the snapshot %v: %w", l.name, err)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := l.tick(); err != nil {
 		return err
 	}
 	c.forget()
 	return c.c.Exec("commit")
 }
 
-// getHead of the snapshot with the given name.
-func getHead(ctx context.Context, name format.Name, get getObject) (*s4qlpb.Snapshot, error) {
-	body, err := get(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = body.Close() }()
-	return format.ReadSnapshot(body, name)
-}
-
-// loadTables of the snapshot whose head is s, and its position, into the empty cache, inside the transaction of [loadSnapshot].
-func (c *conn) loadTables(ctx context.Context, s *s4qlpb.Snapshot, get getObject) error {
+// tables of the snapshot with their rows and indexes, and its position, into the empty cache, inside the
+// transaction of [snapshotLoad.run].
+func (l *snapshotLoad) tables(ctx context.Context) error {
+	c, s := l.c, l.head
 	for _, st := range s.GetTables() {
 		if err := c.loadChange(s4qlpb.Change_builder{CreateTable: st.GetTable()}.Build()); err != nil {
 			return err
@@ -343,8 +390,8 @@ func (c *conn) loadTables(ctx context.Context, s *s4qlpb.Snapshot, get getObject
 			slices.Reverse(parts)
 		}
 		for _, ref := range parts {
-			if err := c.loadPart(ctx, t, st.GetTable(), ref, get); err != nil {
-				return fmt.Errorf("the table %q: the part %v: %w", t.name, format.Name(ref.GetName()), err)
+			if err := l.part(ctx, t, st.GetTable(), ref); err != nil {
+				return &partError{table: t.name, name: format.Name(ref.GetName()), err: err}
 			}
 			if c.bugs.snapshot.loadCommitsEarly {
 				// The planted bug.
@@ -356,7 +403,7 @@ func (c *conn) loadTables(ctx context.Context, s *s4qlpb.Snapshot, get getObject
 	}
 	for _, st := range s.GetTables() {
 		for _, ci := range st.GetIndexes() {
-			if err := ctx.Err(); err != nil {
+			if err := l.tick(); err != nil {
 				return err
 			}
 			if err := c.loadChange(s4qlpb.Change_builder{CreateIndex: ci}.Build()); err != nil {
@@ -391,14 +438,38 @@ func (c *conn) loadChange(change *s4qlpb.Change) error {
 	return snapshotError(err)
 }
 
-// loadPart of the table t, which ct describes, that the head of the snapshot names with ref.
-func (c *conn) loadPart(ctx context.Context, t *table, ct *s4qlpb.CreateTable, ref *s4qlpb.SnapshotPartRef, get getObject) error {
-	body, err := get(ctx, format.Name(ref.GetName()))
-	if err != nil {
+// part of the table t, which ct describes, that the head of the snapshot names with ref: fetch it, and load it in
+// a savepoint, which each error rolls back.
+func (l *snapshotLoad) part(ctx context.Context, t *table, ct *s4qlpb.CreateTable, ref *s4qlpb.SnapshotPartRef) error {
+	c := l.c
+	return l.fetch(ctx, format.Name(ref.GetName()), func(body io.Reader) error {
+		if err := c.c.Exec("savepoint s4ql_part"); err != nil {
+			return err
+		}
+		err := l.rows(t, format.NewSnapshotPartReader(body, ct, ref))
+		switch {
+		case err == nil || c.bugs.loadPartTwice:
+			// (With loadPartTwice, the planted bug.)
+		case classify(err) == kindLocal:
+			// It ends the load, and SQLite may have rolled back the whole transaction.
+			return err
+		case c.c.Autocommit():
+			return fmt.Errorf("%w, after: %v", errTxEnded, err)
+		default:
+			if rollbackErr := c.c.Exec("rollback to s4ql_part"); rollbackErr != nil {
+				return fmt.Errorf("%w, after: %v", rollbackErr, err)
+			}
+		}
+		if releaseErr := c.c.Exec("release s4ql_part"); releaseErr != nil {
+			return releaseErr
+		}
 		return err
-	}
-	defer func() { _ = body.Close() }()
-	r := format.NewSnapshotPartReader(body, ct, ref)
+	})
+}
+
+// rows of the part that r reads, into the table t.
+func (l *snapshotLoad) rows(t *table, r *format.SnapshotPartReader) error {
+	c := l.c
 	for {
 		ur, err := r.Next()
 		if errors.Is(err, io.EOF) || c.bugs.snapshot.loadUnchecked && errors.Is(err, format.ErrNameMismatch) {
@@ -407,7 +478,7 @@ func (c *conn) loadPart(ctx context.Context, t *table, ct *s4qlpb.CreateTable, r
 		if err != nil {
 			return err
 		}
-		if err := ctx.Err(); err != nil {
+		if err := l.tick(); err != nil {
 			return err
 		}
 		if err := c.loadRows(t, ur); err != nil {
@@ -448,6 +519,10 @@ func (c *conn) setLoaded(h *s4qlpb.SnapshotHeader) error {
 	position, err := format.NameFromBytes(h.GetCommit())
 	if err != nil {
 		return err
+	}
+	if c.bugs.loadThenAll {
+		// The planted bug.
+		return nil
 	}
 	if c.bugs.snapshot.loadPosition != nil {
 		// The planted bug.

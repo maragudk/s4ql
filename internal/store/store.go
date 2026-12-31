@@ -54,7 +54,8 @@ var (
 	ErrChanged = errors.New("the object changed since its version was read")
 
 	// ErrChecksum is wrapped by the error of a write whose content does not have the SHA-256
-	// checksum that came with it. The write was not applied.
+	// checksum that came with it, which was then not applied, and may be wrapped by that of a read whose
+	// content does not have the one that the store holds.
 	ErrChecksum = errors.New("the content does not match its checksum")
 
 	// ErrTooLarge is wrapped by the error of a write whose content is larger than the store takes
@@ -83,7 +84,8 @@ type Store interface {
 	// Get the object at key: its content, which the caller reads to its end or until it fails, and
 	// then closes, and its version. The content is the object as it was at one instant during the
 	// call, also if it is replaced while the caller reads it. Reading it can fail at any point with
-	// an error, and reports [io.EOF] only after the whole content. It can be read only until ctx is
+	// an error, and reports [io.EOF] only after the whole content. A store that finds the content damaged
+	// at its end may fail with [ErrChecksum]. It can be read only until ctx is
 	// done. Get fails with [ErrNotFound] if no object is at key.
 	Get(ctx context.Context, key string) (io.ReadCloser, Version, error)
 

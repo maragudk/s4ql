@@ -354,7 +354,7 @@ To add a shape, draw it in `distinctDraw`, and make the model below hold it: in 
 - **`DistinctModel.Outcome` gives the result.** It reads the visited rows in the order of the access, keeps the first of each group by `compareDistinct`, and stops at the LIMIT where the key delivers the order. Otherwise it sorts by the ORDER BY and then by the rest of the list, ascending, and an error of any row comes alone.
 - **`DistinctModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `DISTINCT over a left join in sorted order without some rows`, and the symptoms of the planted bugs are these names. `another row of a group` is a zero of the other sign. `DistinctModel.judgeEvent` then compares `statement.order`, `statement.distinct.rows`, `statement.order.unique`, the access and the index of a statement over one table, and `statement.spool_rows` where every row was read, at most as many as the LIMIT.
 
-`judgeDistinct` in `internal/engine/distinct_test.go` calls the model for the three tests of the engine, and also compares the rows with those that SQLite gives for the text, in their order, and takes a zero of the other sign where SQLite gives it on another path (`otherZero`). The driver check calls it in `pair.joinOutcome`. A DISTINCT outside the profile, of `selectlist` or of `FuzzSQL`, goes to `pair.checkDistinct` in the tests of the engine: the model judges it if it holds it, and otherwise its rows are compared with SQLite's in their order.
+`judgeDistinct` in `internal/engine/distinct_test.go` calls the model for the three tests of the engine, and also compares the rows with those that SQLite gives for the text, in their order. The driver check calls it in `pair.joinOutcome`. A DISTINCT outside the profile, of `selectlist` or of `FuzzSQL`, goes to `pair.checkDistinct` in the tests of the engine: the model judges it if it holds it, and otherwise its rows are compared with SQLite's in their order.
 
 To change a rule, change the model and add a case to `distinctmodel_test.go`. `DistinctModel.kinds` counts what a statement reached.
 
@@ -830,7 +830,7 @@ The same four tests use it. `HasLike`, `HasFilter`, and `FilterWord` are the hel
 A sequence of `forward` writes each call as text (`forwardSequence` in `forward.go`). Its statements are those whose answer depends on the order in which their rows are read. s4ql reads such rows forward, so each has one answer.
 
 - **The two tables,** `ledger` and `rates`, have the same columns. A sequence takes the reals of its rows from one of four sets. In two, small numbers stand beside large ones that cancel out, one set is of prices, and one overflows to an infinity in some orders. The integers are such that a running total overflows in some orders. An `h * -0.0` gives a zero of either sign.
-- **A body** is a DISTINCT, a compound, groups, a window function, a LIMIT, a join, or another body. An aggregate, with and without GROUP BY, a DISTINCT, or a LIMIT reads it. The other statements are compounds of zeros, joins, and correlated subqueries that aggregate. A third of the groups are by an `h * -0.0` of the body, beside `min` and `max`, whose row decides which zero shows. One body in six has a constant beside them, and one group in twelve is an arm of a compound: s4ql refuses the first, and the arms of a `union`, and the models take that error only where such a form groups by a real.
+- **A body** is a DISTINCT, a compound, groups, a window function, a LIMIT, a join, or another body. An aggregate, with and without GROUP BY, a DISTINCT, or a LIMIT reads it. The other statements are compounds of zeros, joins, and correlated subqueries that aggregate. A third of the groups are by an `h * -0.0` of the body, beside `min` and `max`. One body in six has a constant beside them, and one group in twelve is an arm of a compound.
 - **Statements with one aim** (`forwardDraw.aimed`, about one select in four) have few clauses: a sum of a whole body of each kind, mostly in one group of every row, whose order then decides it more often than that of the few rows of a `g`; a sum of a body with a `row_number()`; a count of a body under a LIMIT; a condition on the key of a merged body; and a compound whose last arm fails, or is refused.
 - **The sums of one select are all of reals or all of integers.** For an overflow in both, SQLite and s4ql name another one first.
 
@@ -954,13 +954,12 @@ A sequence of `uniqueorder` does not go through the `Generator` either. `uniqueO
 
 ### Limits that the text decides
 
-`limitTextSequence` in `limittexts.go` writes each call of `limittext` as text, over `lines`, with the key `(g, d, k)`, unique sets with and without a column that takes NULL, and the REAL `r` that holds both signs of zero, and `stock`. The column `t` of `lines` differs in every row, so a statement that shows it shows which of the tied rows it took.
+`limitTextSequence` in `limittexts.go` writes each call of `limittext` as text, over `lines`, with the key `(g, d, k)`, unique sets with and without a column that takes NULL, and the REAL `r`, and `stock`. The column `t` of `lines` differs in every row, so a statement that shows it shows which of the tied rows it took.
 
 - **A statement starts as one that the rules decide.** `decide` takes a unique set and pins some of its columns in the WHERE and puts the rest in the ORDER BY (rule 1), or lists only what the order and the pins fix (rule 2).
 - **`loosen` changes it at one place,** where the rows can tie then: a pin becomes IS NULL, IN of one value, a side of an OR, a range, or a comparison of two columns, it goes to the ON of a left join, a column of the set is left out, or the list gets a column that is not fixed, or a REAL. The changed statement comes as a call with `Refusal`, and the one that it was made from follows it.
 - **A correlated subquery that is refused comes again with a column of the statement around it as its list** (`limitDraw.showing`), as a result column, on a side of a comparison, or for IN. That column is the same in all rows of the subquery, so it runs. Nothing is drawn for it, so the rest of the sequence is as it was without it.
 - **The generator states the rules itself.** `decided` works on what was drawn, not on the text, so a call with `Decided` that is refused fails the check, and so does one with `Refusal` that runs. `JoinModel`, `DistinctModel`, `WindowModel`, and `BodyModel` judge the same from the text, by `ties.go`, and by `limitmodel.go` for a scalar subquery, and the engine by `pins.go`: several writings of the rules.
-- **A REAL needs its own care,** as `r` holds rows that are equal and show another zero. `zeros` keeps a DISTINCT that lists it from being decided by a pin, unless its table is told apart, and `canBeReal` in `bodymodel.go` says for the columns that a body computes whether a pin of them counts.
 - **`Call.Decided` says what decides the statement,** and names the kind that the run counts when it succeeds.
 
 ### Lookups by IN of a list
@@ -1062,12 +1061,21 @@ The other profiles draw what their model holds, so where two features meet, few 
 - **Its WHERE has one to three conditions,** each an AND or an OR of others, to a depth of two (`crossedDraw.condition`). One in several fails for some row (`crossedDraw.failing`): a division, a sum, a product, a long text, `like` with a wrong ESCAPE, an IN of a list, `abs`, `case`, or `coalesce`. Others never fail, so what stands before and behind an error differs from one statement to the next. One WHERE in fourteen has a comparison that the types refuse.
 - **The columns hold what makes them fail:** many zeros and NULLs, 1e308, and now and then a text of which two are longer than `LengthLimit`.
 - **A write fails after its first rows** where one row in several has a long text and the SET adds another, and the WHERE is absent or true for most.
-- **Three statements in ten come from a second stream,** so that a change of theirs leaves the others as they are. They read `zeros` too, whose reals are often `0.0` and `-0.0`:
+- **Three statements in ten come from a second stream,** so that a change of theirs leaves the others as they are. They read `zeros` too, whose reals are often `0.0` or, [times their sign](#the-two-zeros), `-0.0`:
   - joins of two bodies with a window function (`crossedDraw.bodies`), whose values fail for some row, so that a column that the window does not carry loses an error,
   - joins with a `union all` (`crossedDraw.unions`), whose equal rows differ in the sign of a zero alone, under a LIMIT, a `row_number`, DISTINCT, GROUP BY, an aggregate, or a UNION, also through a compound and a body around it, and one in four of them with a first row that finds its row in the second arm alone (`crossedDraw.armsLate`),
   - groups by a difference that can be `-0.0` or not, and by a column of a body that fails for one row of the group (`crossedDraw.groups`), beside calls of `min` and `max` of which one decides on the row,
+  - groups by such a column without a `min` or a `max`, over a body with a DISTINCT, a `row_number`, an ORDER BY, a GROUP BY, or a `union all`, whose first row then decides (`crossedDraw.firsts`),
   - groups by two names of one value (`crossedDraw.records`), whose text SQLite's record has twice.
-- **Their refusals and answers have rules of their own:** `UnionJoinRefusals`, `ZeroKeyRefusals`, `ExtremeCallRefusals`, `ComputesGroups`, and `GroupsRepeated`.
+- **Their refusals and answers have rules of their own:** `UnionJoinRefusals`, `ExtremeCallRefusals`, `ComputesGroups`, and `GroupsRepeated`.
+
+### The two zeros
+
+Every check compares zeros to the bit, and says when s4ql must fail for one.
+
+- **Both zeros reach every profile with a REAL column.** A stored value is 0.0. `signs.go` gives a table a column `sg` of 1 and -1, and a select reads the real times it. Now and then a write brings a -0.0, as a literal, an argument, or a computed value.
+- **A write of -0.0** (`negativezero.go`): `NegativeZeroChecks` gives each REAL column of a `create table` and an `add column` a CHECK that fails for -0.0, so SQLite itself says when the write fails, at which row, and for which column. `WithoutNegativeZeroChecks` takes them out of a text that SQLite gives back.
+- **A zero that the order decides** (`openzero.go`): `OpenZerosOf` writes the statement so that SQLite reads each table, body, and arm in another order (`OpenZeros.Text`). `OpenZeros.Judge` runs a number of those, and says that the failure is due where two of them give rows that differ in the sign of a zero alone. A run that s4ql fails for gets up to 20,000 orders, any other one 4, and a write in the differential test of the engine 24. It is unsure for a `do update` with a subquery, whose text holds no order.
 
 ### The order of a UNION beside a UNION ALL
 
@@ -1113,7 +1121,7 @@ The other profiles draw what their model holds, so where two features meet, few 
 
 - **A select** (`rowOrderDraw.ordered`) has an ORDER BY from one of two lists: the orders that leave no two rows tied, and those that lack a part of the reason, such as a term of the key or of GROUP BY, or a result column of a DISTINCT. One in sixteen has none. One in four has a LIMIT.
 - **The reasons** are those that `docs/todo/row-order.md` lists: a key, a unique column that a condition keeps from NULL, a column that a condition pins, an equality of a join, the ON of a left join, the groups, the columns of a DISTINCT and of a compound, and the number of a `row_number()`. The text of a tied select says which part it lacks.
-- **The numbers of two zeros** (`rowOrderDraw.numberedZeros`): a `row_number()` over a UNION ALL whose equal rows differ in the sign of a zero, at the statement, in a body, and over a join, beside the zero or beside a value that is the same for both. `NumberedZeros` in `ties.go` gives the refusals that are due, in every profile.
+- **The numbers of two zeros** (`rowOrderDraw.numberedZeros`): a `row_number()` over a UNION ALL whose equal rows differ in the sign of a zero, at the statement, in a body, and over a join, beside the zero or beside a value that is the same for both.
 - **`RowOrderForm`** names the form for the counts.
 - **A check judges each by its text,** in every profile that draws a sum. `AddingCalls` in `callorders.go` lists the calls that add, and says of each whether it can be a real and whether its rows have one order. It decides the second by asking whether a LIMIT under the same ORDER BY would be settled (`AddingCall.Limit`), by rules of its own. A call of reals that can tie must be refused with `AddingCall.Refusal`, and no other call may be. What runs is compared with SQLite in every bit.
 - **`AnyOrder`** writes a sum of integers whose order is open so that SQLite fails where some order of its rows overflows. **`Reordered`** turns the ORDER BY of the calls or leaves it out, by which a check counts the statements whose answer the order decides.

@@ -1446,6 +1446,9 @@ func (p *pair) listedWrite(src string, c call, s, flat stmt.Statement, terms []s
 		// SQLite's error, which SQLite must give too: the statement runs there, so that the count of
 		// changes after it is SQLite's on both sides.
 		kind = "listed: a write failed by the rules"
+	case f != nil && f.NegativeZero != "" && r.failed == before && strings.HasPrefix(r.err, negativeZeroOf) && strings.HasSuffix(r.err, "."+f.NegativeZero):
+		// The checks of the oracle give it too.
+		kind = "listed: a write failed by the rules"
 	case f != nil && f.Own() != "" && gaveFailure(r, before, *f):
 		// An error of SQLite's own, which SQLite must give too.
 		kind = "listed: a write failed by the rules"

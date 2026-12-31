@@ -11,10 +11,10 @@
 29	9	call prepare, exec with arguments
 49	16	call prepare, query
 33	11	call prepare, query with arguments
-81	27	call query
-35	11	call query row
-15	5	call query row with arguments
-41	13	call query with arguments
+83	27	call query
+33	11	call query row
+13	4	call query row with arguments
+43	14	call query with arguments
 427	142	compared with SQLite
 15	5	createindex already exists
 9	3	createindex no such table
@@ -43,7 +43,7 @@
 6	2	insert with a parameter UNIQUE constraint failed
 2	-	insert with a parameter argument of a type not supported
 12	4	insert with a parameter no such table
-33	11	insert with a parameter ok
+32	10	insert with a parameter ok
 28	9	other not supported
 1	-	reached: != on the key ok
 3	1	reached: < on another column ok
@@ -73,7 +73,7 @@
 1	-	reached: SET with argument nil ok, no row found
 2	-	reached: SET with literal null ok, rows changed
 4	1	reached: WHERE that gives every row of a table with rows
-17	5	reached: WHERE that gives no row of a table with rows
+18	6	reached: WHERE that gives no row of a table with rows
 2	-	reached: WHERE that gives some rows of a table
 1	-	reached: WHERE that reads a get of one key ok
 8	2	reached: WHERE that reads a scan of every row ok
@@ -122,7 +122,7 @@
 4	1	reached: insert into INTEGER ok
 8	2	reached: insert into TEXT UNIQUE constraint failed
 13	4	reached: insert into TEXT attempt to write a readonly database
-45	15	reached: insert into TEXT ok
+44	14	reached: insert into TEXT ok
 1	-	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
 3	1	reached: insert that leaves out a column that takes NULL ok
 2	-	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
@@ -137,7 +137,7 @@
 2	-	reached: insert with a column without a value: NOT NULL constraint failed
 7	2	reached: insert with a list UNIQUE constraint failed
 9	3	reached: insert with a list attempt to write a readonly database
-31	10	reached: insert with a list ok
+30	10	reached: insert with a list ok
 4	1	reached: insert with a value of another type in another column: a value of another type
 1	-	reached: insert with the wrong number of values:  values for 
 5	1	reached: insert with the wrong number of values: values were supplied
@@ -157,7 +157,7 @@
 1	-	reached: order: random: ok
 37	12	reached: select * of 3 columns ok
 2	-	reached: select * with NULL ok
-34	11	reached: select of names ok
+35	11	reached: select of names ok
 3	1	reached: select of names with NULL ok
 3	1	reached: select with a subquery through prepare, query ok
 1	-	reached: select with a subquery through query ok
@@ -206,6 +206,7 @@
 4	1	reached: value on the left of > a value of another type
 4	1	reached: value on the left of > finds no row
 3	1	reached: value on the left of >= a value of another type
+1	-	reached: zeros: -0.0 written
 18	6	read-only transaction begin ok
 6	2	read-only transaction commit ok on a pinned connection
 5	1	read-only transaction commit ok through the pool

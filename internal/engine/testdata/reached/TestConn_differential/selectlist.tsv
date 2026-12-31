@@ -85,5 +85,6 @@
 11	3	reached: upsert in a read-only transaction attempt to write a readonly database
 86	28	reached: upsert on a conflict ok
 95	31	reached: upsert without a conflict ok
+2	-	reached: zeros: -0.0 written by an insert
 6	2	update attempt to write a readonly database
 9	3	update with a parameter attempt to write a readonly database

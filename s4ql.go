@@ -234,9 +234,10 @@
 //     syntax error in SQLite, also where SQLite would give an error of its own for it.
 //     It carries no result code, and its message starts with "s4ql: not supported: ".
 //   - An error that matches [ErrEvaluation], and at most one of [ErrOverflow], [ErrDivisionByZero],
-//     [ErrNotFinite], or [ErrSubqueryRows], for an expression whose value SQLite gives and s4ql
-//     refuses: an integer overflow, a division by zero, a real result that is not finite, a scalar
-//     subquery that finds more than one row, a function of date and time, such as strftime, date,
+//     [ErrNotFinite], [ErrSubqueryRows], [ErrNegativeZero], or [ErrOpenZero], for a value that SQLite
+//     gives or stores and s4ql refuses: an integer overflow, a division by zero, a real result that is not
+//     finite, a scalar subquery that finds more than one row, -0.0 in a REAL column, a zero whose sign the
+//     order of the rows decides, a function of date and time, such as strftime, date,
 //     or current_timestamp, at a time outside the range of SQLite's date and time functions, or
 //     randomblob of a length that is NULL or below 1 (the last two match no kind). It carries no
 //     result code either.
@@ -350,7 +351,10 @@ type Options struct {
 	// holds the lease writes them to the object store in the background, beside the log, which stays whole.
 	// A mebibyte of the log counts as one commit, and after a snapshot of more mebibytes than SnapshotCommits
 	// the next one waits for as many. Zero, the default, and a negative number write none. Nothing deletes a
-	// snapshot, and an instance that opens the database does not read one: it applies the log.
+	// snapshot. An instance with an empty cache starts from the newest snapshot, whatever its own options say,
+	// and applies only the commits after it. If it cannot use the snapshot, it logs the event
+	// snapshot_unusable and applies the whole log. While it loads the snapshot, its cache takes about twice the
+	// size of the database on disk.
 	SnapshotCommits int
 
 	// CloseTimeout is how long [database/sql.DB.Close] waits for the instance to close and to

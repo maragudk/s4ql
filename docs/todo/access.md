@@ -6,7 +6,7 @@ Which index or scan a statement reads by. The [roadmap](../roadmap.md#order-of-r
 
 - **The access follows from the statement and the schema alone, by fixed rules, never from the data.** Agreed with Markus on 2026-12-30, as a trial: "Yeah, let's try that for now. We can revisit cost-based later if needed." So no statistics and no `analyze`: the same statement on the same schema always takes the same path. The reason beside predictability: the rows no longer depend on the access, but which error comes first and whether a statement meets a limit of its spools still do, and with statistics a change of the data could turn rows into an error. With fixed rules only a change of the schema can. It is not in the spec while it is a trial.
 - **A statement that reads a whole table runs.** Decided by Markus on 2026-12-30. Asked whether s4ql keeps running reads of a whole table, where Cassandra and Firestore refuse them, he said: "yes, definitely". A caller sees one in the attribute `statement.reads` of the span.
-- **An error of evaluation comes only from a row that the statement reads.** So s4ql can give rows where SQLite gives an error for a row that s4ql never read, such as one outside the ranges or one that a `limit` leaves out. The access follows fixed rules, so the outcome is the same for the same statement, schema, and data. To add or drop an index can turn an error into rows or back, and never rows into other rows; the one exception is the [other zero of a `max`](#what-changed-for-a-caller), as long as `-0.0` is stored. Decided by the lead on 2026-12-30, after Markus called it an edge case that he had no view on. It is decided for now and open to be revisited, and is not a rule of the spec.
+- **An error of evaluation comes only from a row that the statement reads.** So s4ql can give rows where SQLite gives an error for a row that s4ql never read, such as one outside the ranges or one that a `limit` leaves out. The access follows fixed rules, so the outcome is the same for the same statement, schema, and data. To add or drop an index can turn an error into rows or back, and never rows into other rows. Decided by the lead on 2026-12-30, after Markus called it an edge case that he had no view on. It is decided for now and open to be revisited, and is not a rule of the spec.
 
 ## One list of rules, and three new ones (built 2026-12-30)
 
@@ -30,7 +30,7 @@ The first error of a statement can be another one where an index is now read tha
 
 An `update` whose `where` has an `or` of `=` of one indexed column, as in `g = 1 or g = 2`, now changes its rows in the order of that index, as with `g in (1, 2)`, and not in that of the primary key, so another row can be the first that fails. SQLite does the same. It reads `g < 2 or g = 2` as `g <= 2`, in the order of the index too, where s4ql takes the primary key's as for any other `or`.
 
-A `max` alone over a real column can give the other zero where both `0.0` and `-0.0` are the greatest value, since it now reads from the far end of the key, as SQLite does.
+A `max` alone over a real column reads from the far end of the key, as SQLite does. That shows in no value, since [no `real` column holds `-0.0`](negative-zero.md).
 
 ## Open
 

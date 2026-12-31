@@ -3,7 +3,6 @@ package stmttest
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -166,35 +165,13 @@ func computesAlone(src string) bool {
 }
 
 // rowsForTooBig reports whether SQLite has `string or blob too big`, and s4ql the rows that SQLite gives without the
-// limit, but for the sign of a zero, or any where SQLite fails without it too.
+// limit, or any where SQLite fails without it too.
 func rowsForTooBig(o Observed) bool {
-	return o.Ours.Err == "" && o.Theirs.Err == GivenTooBig && (o.Unlimited.Err != "" || sameRows(unsigned(o.Ours.Rows), unsigned(o.Unlimited.Rows)))
+	return o.Ours.Err == "" && o.Theirs.Err == GivenTooBig && (o.Unlimited.Err != "" || sameRows(o.Ours.Rows, o.Unlimited.Rows))
 }
 
 // tooBigForRows reports whether s4ql has `string or blob too big`, and SQLite rows.
 func tooBigForRows(o Observed) bool { return o.Ours.Err == GivenTooBig && o.Theirs.Err == "" }
-
-// otherZero reports whether both give the same rows but for the sign of a zero.
-func otherZero(o Observed) bool {
-	return o.Ours.Err == "" && o.Theirs.Err == "" && !slices.Equal(o.Ours.Rows, o.Theirs.Rows) && slices.Equal(unsigned(o.Ours.Rows), unsigned(o.Theirs.Rows))
-}
-
-// textOrZero matches a TEXT of a row, which has quotes, and a REAL that is a zero with a sign.
-var textOrZero = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|real -0(?:,|$)`)
-
-// unsigned gives rows without the signs of their zeros.
-func unsigned(rows []string) []string {
-	all := make([]string, len(rows))
-	for i, r := range rows {
-		all[i] = textOrZero.ReplaceAllStringFunc(r, func(v string) string {
-			if strings.HasPrefix(v, `"`) {
-				return v
-			}
-			return strings.Replace(v, "-0", "0", 1)
-		})
-	}
-	return all
-}
 
 func sameRows(a, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
@@ -1360,35 +1337,38 @@ func Differences() []Difference {
 			Decided: "Markus, 2026-12-24",
 		},
 		{
-			ID: "zero-of-distinct", Class: OtherRows,
-			When:   "rows that a DISTINCT or a GROUP BY takes for one have a zero of each sign",
-			Record: "roadmap.md", Words: "Of equal rows, the first one read shows",
-			Excuses: []string{
-				"a zero of the sign that SQLite gives on another path",
+			ID: "negative-zero-write", Class: ErrorForAnswer,
+			When:   "a REAL column is given -0.0",
+			Record: "todo/negative-zero.md", Words: "SQLite stores `-0.0` in a `real` column",
+			Holds: func(o Observed) bool {
+				return strings.HasPrefix(o.Ours.Err, "s4ql: negative zero for the REAL column ") && o.Theirs.Err == ""
 			},
-			Holds: otherZero,
 			Shown: Shown{
-				Setup:  []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x desc)", "insert into z values (1, -1.0), (2, 1.0)"},
-				Src:    "select distinct x * 0.0 from z order by 1",
-				Ours:   "[real -0]",
-				Theirs: "[real 0]",
-				Near:   "select distinct x * 1.0 from z order by 1",
+				Setup:  []string{"create table z (k int primary key, x real) strict, without rowid"},
+				Src:    "insert into z values (1, 0.0 * -1) returning x",
+				Ours:   "s4ql: negative zero for the REAL column z.x",
+				Theirs: "[real -0]",
+				Near:   "insert into z values (1, 0.0 * -1 + 0.0) returning x",
 			},
-			Decided: "Markus, 2026-12-25: SQLite's rule for the order in which s4ql reads",
+			Planted: "negativeInserted",
+			Decided: "Markus, 2026-12-28",
 		},
 		{
-			ID: "zero-of-extremum", Class: OtherRows,
-			When:   "a min or a max has a zero of each sign to choose from",
-			Record: "todo/aggregates.md", Words: "which of 0.0 and -0.0 a `min` or `max` keeps",
-			Holds: otherZero,
-			Shown: Shown{
-				Setup:  []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x desc)", "insert into z values (1, -1.0), (2, 1.0)"},
-				Src:    "select max(x * 0.0) from z",
-				Ours:   "[real -0]",
-				Theirs: "[real 0]",
-				Near:   "select max(x) from z",
+			ID: "open-zero", Class: ErrorForAnswer,
+			When:   "the order of the rows decides whether a value that a statement returns or stores is 0.0 or -0.0",
+			Record: "todo/negative-zero.md", Words: "SQLite shows one of the two zeros",
+			Holds: func(o Observed) bool {
+				return strings.HasPrefix(o.Ours.Err, "s4ql: 0.0 or -0.0 by the order of the rows") && o.Theirs.Err == ""
 			},
-			Decided: "Markus, 2026-12-18: an aggregate reads forward",
+			Shown: Shown{
+				Setup:  []string{"create table z (k int primary key, x real) strict, without rowid", "insert into z values (1, -1.0), (2, 1.0)"},
+				Src:    "select distinct x * 0.0 from z order by 1",
+				Ours:   "s4ql: 0.0 or -0.0 by the order of the rows in the result column 1",
+				Theirs: "[real -0]",
+				Near:   "select distinct x * 0.0 + 0.0 from z order by 1",
+			},
+			Planted: "distinctZeroFirst",
+			Decided: "Markus, 2026-12-28",
 		},
 		{
 			ID: "clock", Class: OtherRows,

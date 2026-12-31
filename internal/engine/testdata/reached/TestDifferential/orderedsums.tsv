@@ -17,7 +17,6 @@
 403	134	reached: ORDER BY run by every path
 220	73	reached: ORDER BY without WHERE ok
 10	3	reached: SET with literal null ok, rows changed
-8	2	reached: SET with literal real -0.0 ok, rows changed
 83	27	reached: SET with literal real ok, rows changed
 154	51	reached: WHERE run by a sample of its paths
 183	61	reached: WHERE run by every path
@@ -103,11 +102,11 @@
 44	14	reached: delete without WHERE ok, no row found
 169	56	reached: delete without WHERE ok, rows changed
 85	28	reached: exact write errors: an update or a delete judged by the rules of order
-92	30	reached: groups: HAVING keeps all
-74	24	reached: groups: HAVING keeps none
+91	30	reached: groups: HAVING keeps all
+75	25	reached: groups: HAVING keeps none
 64	21	reached: groups: HAVING keeps some
 37	12	reached: groups: LIMIT cuts groups
-105	35	reached: groups: NULL key
+104	34	reached: groups: NULL key
 32	10	reached: groups: ORDER BY key alias
 188	62	reached: groups: WHERE rejects an input
 9	3	reached: groups: aggregate and key order
@@ -116,9 +115,9 @@
 174	58	reached: groups: aggregate order without LIMIT
 2	-	reached: groups: error after earlier rows
 4	1	reached: groups: error in first group
-156	52	reached: groups: key only
-75	25	reached: groups: no result
-165	55	reached: groups: one result
+155	51	reached: groups: key only
+76	25	reached: groups: no result
+164	54	reached: groups: one result
 139	46	reached: groups: order by aggregate
 35	11	reached: groups: order by aggregate alias
 1	-	reached: groups: point miss
@@ -134,9 +133,9 @@
 416	138	reached: listed: rows
 59	19	reached: order: open: SELECT of more than one row without ORDER BY
 16	5	reached: order: random: ok
-75	25	reached: orderedsums: HAVING: ran
+76	25	reached: orderedsums: HAVING: ran
 39	13	reached: orderedsums: HAVING: refused
-156	52	reached: orderedsums: HAVING: rows
+155	51	reached: orderedsums: HAVING: rows
 11	3	reached: orderedsums: ORDER BY: 1/1: integer overflow
 25	8	reached: orderedsums: ORDER BY: refused
 213	71	reached: orderedsums: ORDER BY: rows
@@ -176,13 +175,15 @@
 1875	625	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 46	15	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
 18	6	reached: several statements: one commit of a text outside a transaction
-101	33	reached: update WHERE that reads a get of one key ok, rows changed
+93	31	reached: update WHERE that reads a get of one key ok, rows changed
 13	4	reached: update that changes no row of a table with rows
-101	33	reached: update that changes some rows of a table
+93	31	reached: update that changes some rows of a table
 13	4	reached: update with WHERE ok, no row found
-101	33	reached: update with WHERE ok, rows changed
+93	31	reached: update with WHERE ok, rows changed
 1851	617	reached: upsert do nothing on a conflict ok
 1824	608	reached: upsert do nothing without a conflict ok
-72	24	reached: upsert do update on a conflict ok
-8	2	reached: upsert do update without a conflict ok
-72	24	reached: upsert with excluded.c in DO UPDATE ok
+66	22	reached: upsert do update on a conflict ok
+7	2	reached: upsert do update without a conflict ok
+66	22	reached: upsert with excluded.c in DO UPDATE ok
+8	2	reached: zeros: -0.0 written by an update
+7	2	reached: zeros: -0.0 written by an upsert

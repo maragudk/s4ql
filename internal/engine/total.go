@@ -99,7 +99,7 @@ func (l *level) keysOfItems(ctx context.Context, r reader, bugs bugs) (rowKeys, 
 				return nil, err
 			}
 		} else if keys == nil {
-			keys = rowKeys{{to: it.width(), sets: []uniqueSet{it.given(primaryKey(it.from))}}}
+			keys = rowKeys{{to: it.width(), sets: []uniqueSet{{columns: primaryKey(it.from)}}}}
 		}
 		all, first = append(all, keys.moved(first)...), first+it.width()
 	}
@@ -111,7 +111,7 @@ func (k rowKeys) moved(columns int) rowKeys {
 	sets := func(sets []uniqueSet) []uniqueSet {
 		var all []uniqueSet
 		for _, s := range sets {
-			to := uniqueSet{index: s.index, zeros: s.zeros}
+			to := uniqueSet{index: s.index}
 			for _, position := range s.columns {
 				to.columns = append(to.columns, position+columns)
 			}
@@ -235,7 +235,6 @@ func (b build) tells(ctx context.Context, s *scan, holds func(position int) bool
 		return nil, false, nil
 	}
 	all := uniqueSet{columns: primaryKey(s.table)}
-	all.zeros = b.joinsBodies(s) && slices.ContainsFunc(all.columns, func(position int) bool { return !oneSpelling(s.table.GetColumns()[position].GetType()) })
 	key := b.pins.hold(all, holds)
 	if key && !b.joinsBodies(s) {
 		return nil, true, nil
@@ -280,7 +279,7 @@ func (t tableKeys) shownBy(at func(position int) int, width int, bugs bugs) tabl
 			if !some && !s.held(func(position int) bool { return at(position) >= 0 }) {
 				continue
 			}
-			in := uniqueSet{index: s.index, zeros: s.zeros}
+			in := uniqueSet{index: s.index}
 			for _, position := range s.columns {
 				if at(position) >= 0 {
 					in.columns = append(in.columns, at(position))
@@ -477,14 +476,6 @@ func (o *orderBy) group(t *s4qlpb.CreateTable, a *Aggregate, list *resultList, o
 		// Computed keys occupy slots after the table columns. Only the
 		// spool sees this order. The access reads in its own forward order.
 		o.columns = nil
-		// SQLite can emit a matching ORDER BY directly from the grouping
-		// sort. A separate sort computes the ordered results again.
-		if separate {
-			list.inputs.sortedResults = map[int]bool{}
-			for _, k := range keys {
-				list.inputs.sortedResults[k.result] = true
-			}
-		}
 		for i, k := range list.keys {
 			if k.group != 0 {
 				pos := list.inputs.width + k.group - 1

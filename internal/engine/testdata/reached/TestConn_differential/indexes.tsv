@@ -5,11 +5,11 @@
 1	=	excused: a literal longer than the length limit, checked against s4ql's rule
 31	=	excused: a value of another type than its column, checked against s4ql's rule
 1	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-27	9	reached: ORDER BY that gives rows in a write transaction after a change of rows
+25	8	reached: ORDER BY that gives rows in a write transaction after a change of rows
 159	53	reached: WHERE run by every path on a table with an index
 151	50	reached: changed both ways
 31	10	reached: changed both ways in a read-only transaction
-15	5	reached: commit of a transaction whose update or delete changed rows
+14	4	reached: commit of a transaction whose update or delete changed rows
 19	6	reached: commit of a transaction with a create index or a drop index
 18	6	reached: create index attempt to write a readonly database
 5	1	reached: drop index attempt to write a readonly database
@@ -22,5 +22,7 @@
 5	1	reached: roll back of a transaction whose update or delete changed rows
 8	2	reached: roll back of a transaction with a create index or a drop index
 164	54	reached: select read by the access that the model chooses
+16	5	reached: zeros: -0.0 written by an insert
+1	-	reached: zeros: -0.0 written by an update
 4	1	update attempt to write a readonly database
 14	4	update with a parameter attempt to write a readonly database

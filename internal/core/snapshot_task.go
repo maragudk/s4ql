@@ -312,43 +312,23 @@ func (w *snapshotWork) begin(ctx context.Context, size *logSize) (_ *Reader, _ *
 	return nil, nil, outcome, errors.Join(err, reader.Close(ctx))
 }
 
-// readHead of the snapshot with the given name, or nothing for none. A head that cannot be used, because the
-// store does not have it, its bytes are others, or this version does not read it, gives its name alone. A
-// request that fails is sent again, with a longer wait after each, while the instance holds the lease.
+// readHead of the snapshot with the given name, or nothing for none, as [DB.fetchObject] fetches it. A head that
+// cannot be used gives its name alone.
 func (w *snapshotWork) readHead(ctx context.Context, name format.Name) (last lastSnapshot, err error) {
-	d := w.d
 	if name == (format.Name{}) {
 		return lastSnapshot{}, nil
 	}
-	wait := retrySoon
-	for damaged := 0; ; {
-		w.attempts++
-		err := d.fetchOnce(ctx, d.snapshotKey(name), func(body io.Reader) error {
-			s, err := format.ReadSnapshot(body, name)
-			if err == nil {
-				last, err = lastSnapshotOf(name, s)
-			}
-			return err
-		})
-		switch {
-		case err == nil:
-			return last, nil
-		case errors.Is(err, format.ErrNameMismatch):
-			// The bytes may have been damaged on their way once, as in [DB.download].
-			if damaged++; damaged == 2 {
-				return lastSnapshot{name: name}, nil
-			}
-		case errors.Is(err, store.ErrNotFound) || errors.Is(err, format.ErrMalformed) || errors.Is(err, format.ErrNewerVersion):
-			return lastSnapshot{name: name}, nil
+	err = w.d.fetchObject(ctx, name, &w.attempts, func(body io.Reader) error {
+		s, err := format.ReadSnapshot(body, name)
+		if err == nil {
+			last, err = lastSnapshotOf(name, s)
 		}
-		if sleepErr := d.host.Sleep(ctx, wait); sleepErr != nil {
-			return lastSnapshot{}, after(sleepErr, err)
-		}
-		wait = min(2*wait, max(retryAfter, d.options.Watch))
-		if err := d.stillHolds(); err != nil {
-			return lastSnapshot{}, err
-		}
+		return err
+	})
+	if unusable(err) {
+		return lastSnapshot{name: name}, nil
 	}
+	return last, err
 }
 
 // write the snapshot of the state that r sees: every part that the base does not have, and then the head.

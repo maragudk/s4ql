@@ -1378,11 +1378,17 @@ func (b Bound) Slot(position int) Slot {
 // literal, so a value may share its bytes with them; Go's strings never change, so the caller may
 // keep a value after the row changes, and a [Value.Proto] of it. A column of type BLOB alone is the
 // one value whose bytes Eval copies.
+//
+// Of an [OpenZero] in the row, an expression that shows the sign of it gives an open zero too.
 func (b Bound) Eval(row []*s4qlpb.Value) (Value, error) {
 	if b.x == nil {
 		return Value{}, internalError("an expression that is not bound")
 	}
-	return b.evalNode(int32(len(b.x.nodes)-1), row)
+	v, err := b.evalNode(int32(len(b.x.nodes)-1), row)
+	if read, open := err.(openZeroRead); open {
+		return b.evalOpen(row, read, 1)
+	}
+	return v, err
 }
 
 // Long computes the concatenations of b, which has no column, for one that is too long, and gives its
@@ -1473,10 +1479,15 @@ func (b Bound) evalNode(i int32, row []*s4qlpb.Value) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
+		typ := n.typ
 		if n.kind == stmt.ExprParameter {
-			return valueOf(p, 0)
+			typ = 0
 		}
-		return valueOf(p, n.typ)
+		v, err := valueOf(p, typ)
+		if v.openZero() {
+			return Value{}, openZeroRead{v}
+		}
+		return v, err
 	case stmt.ExprNegate:
 		v, err := b.evalNode(n.left, row)
 		if err != nil || v.kind == kindNull {

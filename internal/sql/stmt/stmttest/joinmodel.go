@@ -35,9 +35,6 @@ type JoinTable struct {
 	Others func(name stmt.Name) JoinTable
 	// Reals makes the models hold its columns of type REAL, and the sums of them, as those of [Forward] do.
 	Reals bool
-	// Signed are the positions of the columns of type REAL whose type Columns gives as another one, for a model that holds
-	// none: values of theirs that are equal can still show as two.
-	Signed []int
 	// Pinned, if it is not nil, are the columns that a condition pins, in place of those that the conditions of the select
 	// do. Rows that tie are then not taken for what they show.
 	Pinned func(position int) bool
@@ -55,9 +52,6 @@ type JoinBody struct {
 	// body with no such column that is not hidden has one row at the most.
 	Key    []int
 	Hidden bool
-	// Zeros is whether one of these can be a REAL that is a value of the body, and not a column of a table, so that no pin
-	// counts for them.
-	Zeros bool
 	// Alike is whether two of its rows can have the same key, where it hides none of it.
 	Alike bool
 	// One is whether it has one row at the most, whatever its Key.
@@ -2485,6 +2479,8 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		// Loops that read nothing deliver every order.
 		delete(want, "statement.order")
 	}
+	// least and most are how many rows more than the model says a sort holds that looks for the two zeros of rows that tie.
+	var least, most int64
 	if got.Err == "" && !got.First && (m.limit < 0 || m.Empty || m.Order == "sorted" || m.grouped()) {
 		var unmatched int64
 		var lookups []string
@@ -2519,12 +2515,19 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 			if err != nil {
 				return "", err
 			}
+			all := n
 			if m.limit >= 0 {
 				n = min(n, m.limit)
 			}
 			want["statement.spool_rows"] = ""
 			if m.Order == "sorted" && m.limit != 0 {
 				want["statement.spool_rows"] = fmt.Sprint(n)
+				if m.signs() {
+					least, most = 0, n
+					if m.limit >= 0 {
+						least, most = all-n, all+n
+					}
+				}
 			}
 			if m.Unsure && n == 0 {
 				delete(want, "statement.spool_rows")
@@ -2538,6 +2541,13 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		m.setEvent(want)
 		if err := m.lateralEvent(want); err != nil {
 			return "", err
+		}
+	}
+	if held, err := strconv.ParseInt(got.Event["statement.spool_rows"], 10, 64); err == nil && most > 0 {
+		// Rows that tie can have both zeros in a value, also a row that a LIMIT leaves out. The event then counts all rows, and once more
+		// those that tie and those of the LIMIT.
+		if n, err := strconv.ParseInt(want["statement.spool_rows"], 10, 64); err == nil && held >= n+least && held <= n+most {
+			want["statement.spool_rows"] = fmt.Sprint(held)
 		}
 	}
 	if slices.ContainsFunc(m.tables, func(t JoinTable) bool { return t.Body != nil }) {
@@ -2558,6 +2568,17 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// signs reports whether a result column computes a value that can be a real, so also -0.0. No column holds that.
+func (m *JoinModel) signs() bool {
+	var real func(e stmt.Expression) bool
+	real = func(e stmt.Expression) bool {
+		return e.Function == stmt.FuncCastReal || computesReal(e, m.tables) || slices.ContainsFunc(e.Operands, real)
+	}
+	return slices.ContainsFunc(m.q.Results, func(r stmt.ResultColumn) bool {
+		return !r.Star && r.Column.Raw == "" && (r.Value.Subquery > 0 || real(r.Value.Expression))
+	})
 }
 
 // reads gives how the event says that the access a reads the table of the name.

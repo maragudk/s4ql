@@ -17,14 +17,14 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 		"create table p (g int, d text, k int, e text unique, u int not null, h int not null, n int, r real not null, t text not null, primary key (g, d, k), unique (g, u), unique (r, h)) strict, without rowid",
 		"create index p_h on p (h)",
 		`insert into p values (1, 'a', 1, 'x', 1, 1, null, 0.5, 't1'), (1, 'a', 2, null, 2, 1, null, 1.5, 't2'), (1, 'a', 3, null, 3, 2, 7, 0.5, 't3'),
-			(1, 'b', 1, 'y', 4, 2, 7, 1.5, 't4'), (2, 'a', 1, null, 1, 3, 5, -0.0, 't5'), (2, 'a', 2, 'z', 2, 3, 5, 2.5, 't6'),
+			(1, 'b', 1, 'y', 4, 2, 7, 1.5, 't4'), (2, 'a', 1, null, 1, 3, 5, 0.0, 't5'), (2, 'a', 2, 'z', 2, 3, 5, 2.5, 't6'),
 			(2, 'b', 3, 'w', 3, 4, null, 0.0, 't7'), (3, 'c', 1, null, 1, 5, 1, 0.0, 't8')`,
 		"create table q (k int primary key, g int not null, d text not null, w int, c text unique) strict, without rowid",
 		"create index q_g on q (g, d)",
 		"insert into q values (1, 1, 'a', 5, 'c1'), (2, 1, 'a', 6, null), (3, 1, 'b', 5, null), (4, 2, 'a', null, 'c4'), (5, 4, 'a', 5, null)",
 		"create table z (k int primary key, r real, h int, b blob) strict, without rowid",
 		"create index z_r on z (r, h)",
-		"insert into z values (1, 0.0, 1, x'00'), (2, -0.0, 1, x'00'), (3, 0.0, 2, null), (4, -0.0, 2, x''), (5, 1.0, 1, x''), (6, null, 2, null)",
+		"insert into z values (1, 0.0, 1, x'00'), (2, 0.0, 1, x'00'), (3, 0.0, 2, null), (4, 0.0, 2, x''), (5, 1.0, 1, x''), (6, null, 2, null)",
 	}
 
 	t.Run("should take a column that a condition pins as one that the ORDER BY has, and give SQLite's rows by every access and in every draw", func(t *testing.T) {
@@ -55,7 +55,7 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{src: "select t from p where g = 2 order by u desc limit 2"},
 			{src: "select t from p where u = 1 order by g limit 2"},
 			{src: "select g, w from q where c = 'c4' limit 3"},
-			// A pinned REAL can hold both zeros, which are equal to the unique set.
+			// A pinned REAL, and one in the order.
 			{src: "select r, t from p where r = 0.0 order by h limit 3"},
 			{src: "select r, t from p where h = 3 order by r limit 3"},
 			// Joins, whose ON pins as WHERE does, but for that of a left join.
@@ -120,6 +120,18 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{src: "select h from z where r = 0.0 order by h limit 3"},
 			{src: "select h from z order by r, h limit 5"},
 			{src: "select (select min(k) from q), g from p order by g limit 4"},
+			// A REAL that ties is one value, of a table and of a body.
+			{src: "select r from z where r = 0.0 limit 2"},
+			{src: "select r from z order by r limit 2"},
+			{src: "select r + 1.0 from z order by r limit 2"},
+			{src: "select r, h from z where h = 1 order by r limit 2"},
+			{src: "select distinct r + 1.0, r from z order by r limit 2"},
+			{src: "select r from (select distinct r from z where h = 1) where r = 0.0 limit 1"},
+			{src: "select r, c from (select r, h, count(*) as c from z group by r, h) where h = 1 order by r limit 1"},
+			{src: "select r from (select r from z union all select 2.0) where r = 0.0 limit 1"},
+			{src: "select r from (select r, h from z union all select r, k from z) where h = 1 order by r limit 1"},
+			{src: "select r from (select r from z union select 2.0) where r = 0.0 limit 1"},
+			{src: "select x.r from q join (select r from z union all select 2.0) as x on x.r = 0.0 where q.k = 1 limit 1"},
 			// The rows of a table that is told apart show every column, also a REAL.
 			{src: "select p.t, p.r from p join q on q.g = p.g where p.d = 'a' order by p.g, p.k limit 7"},
 			{src: "select q.w, p.h from q left join p on p.g = q.g order by q.k, p.h limit 6"},
@@ -175,11 +187,6 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			// A set with a column that takes NULL does if a condition pins that one, and not if the order has it.
 			{"select t from p order by e limit 2", tied, "2"},
 			{"select u from p where t = 't1' order by e limit 2", tied, "2"},
-			// A REAL that ties can show either zero, also inside an expression.
-			{"select r from z where r = 0.0 limit 2", none, "2"},
-			{"select r from z order by r limit 2", tied, "2"},
-			{"select r + 1.0 from z order by r limit 2", tied, "2"},
-			{"select r, h from z where h = 1 order by r limit 2", tied, "2"},
 			// A column that the order does not decide.
 			{"select 1, t from p where g = 1 limit 1", none, "1"},
 			{"select h, n + 1 from p order by h limit 2", tied, "2"},
@@ -202,15 +209,7 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{"delete from q where k in (select k from p order by g limit 1)", tied, "1"},
 			// DISTINCT, GROUP BY, a compound, and a body.
 			{"select distinct g, h from p where g = 1 limit 2", "LIMIT on SELECT DISTINCT without ORDER BY", "2"},
-			{"select distinct r + 1.0, r from z order by r limit 2", distinct, "2"},
 			{"select distinct g, h from p where g = 1 or h = 1 order by h limit 2", distinct, "2"},
-			// Rows that are equal and show another zero, one of which a DISTINCT, a group, or a UNION gives, or all of them.
-			{"select r from (select distinct r from z where h = 1) where r = 0.0 limit 1", body, "1"},
-			{"select r, c from (select r, h, count(*) as c from z group by r, h) where h = 1 order by r limit 1", body, "1"},
-			{"select r from (select r from z union all select 2.0) where r = 0.0 limit 1", body, "1"},
-			{"select r from (select r, h from z union all select r, k from z) where h = 1 order by r limit 1", body, "1"},
-			{"select r from (select r from z union select 2.0) where r = 0.0 limit 1", body, "1"},
-			{"select x.r from q join (select r from z union all select 2.0) as x on x.r = 0.0 where q.k = 1 limit 1", join, "1"},
 			{"select g, d from p where g = 1 union all select g, d from q where g = 1 order by d limit 2", "LIMIT on a compound SELECT whose rows can tie in the ORDER BY", "2"},
 			{"select t from (select g, d, k, t from p) where g = 1 order by d limit 2", body, "2"},
 			{"select t from (select g, d, k, t from p) where g = 1 or d = 'a' order by d, k limit 2", body, "2"},

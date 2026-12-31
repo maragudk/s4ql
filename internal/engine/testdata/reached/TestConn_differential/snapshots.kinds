@@ -22,3 +22,5 @@
 276	reached: snapshots: an index that is not unique
 266	reached: snapshots: an index with DESC
 243	reached: snapshots: indexes in another order than their names
+9	reached: snapshots: open from the snapshot that the manifest names and the commits after it
+29	reached: snapshots: open from the snapshot that the manifest names, of the last commit

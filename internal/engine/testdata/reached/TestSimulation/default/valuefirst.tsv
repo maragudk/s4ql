@@ -1,75 +1,75 @@
 # What default/valuefirst of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-12	4	NULL values in the log
-214	71	SQLite's error
+11	3	NULL values in the log
+192	64	SQLite's error
 5	1	close and open
-81	27	commits
-13	4	commits of more than one statement
-23	7	commits with a parameter
-141	47	committed writes
+71	23	commits
+9	3	commits of more than one statement
+20	6	commits with a parameter
+114	38	committed writes
 4	1	crash, then a copy of the cache
 2	-	crash, then an empty cache
-1	-	crash, then an empty cache, of a log with an index
+2	-	crash, then an empty cache, of a log with an index
 3	1	create index: 1/1: index … already exists
 18	6	create index: 1/1: no such table: …
-1	-	create index: 1/1: there is already a table named …
-5	1	create index: 8/8: attempt to write a readonly database
-16	5	create index: ok
-1	-	deletes read by an index
-16	5	drop index: 1/1: no such index: …
+4	1	create index: 8/8: attempt to write a readonly database
+14	4	create index: ok
+12	4	drop index: 1/1: no such index: …
 5	1	drop index: ok
-18	6	failed: no lease
-5	1	failed: timeout
-10	3	fault: broken read
-1	-	fault: conflict
+19	6	failed: no lease
+4	1	failed: stopped
+4	1	failed: timeout
+11	3	fault: broken read
+3	1	fault: conflict
 3	1	fault: cut-off
-14	4	fault: lost request
-7	2	fault: lost response
-10	3	fault: no answer
+13	4	fault: lost request
+10	3	fault: lost response
+12	4	fault: no answer
 1	-	fault: outage
-22	7	fault: slow way
-1	-	fault: write applied after its caller gave up
-5	1	fault: write stuck in the network
+21	7	fault: slow way
+2	-	fault: write applied after its caller gave up
+6	2	fault: write stuck in the network
 1	-	indexes dropped while the rows of a query that read by them were open
 6	=	integrity checks after a crash
 6	=	integrity checks after the replay
 12	=	integrity checks at the end
 5	1	order: open: SELECT of more than one row without ORDER BY
-1	-	order: random: ok
 6	2	pending
 20	6	query not read to its end
 17	5	read-only transactions
-28	9	refused for the type
+26	8	refused for the type
 2	-	replays of a log with an index
-41	13	rows of several columns
-3	1	selects read by an index
+36	12	rows of several columns
+2	-	selects read by an index
 1	-	selects with ORDER BY that gave rows
-16	5	selects with ORDER BY with SQLite's error
-41	13	selects with WHERE in a transaction compared with SQLite
+13	4	selects with ORDER BY with SQLite's error
+36	12	selects with WHERE in a transaction compared with SQLite
 7	2	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-6	2	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+9	3	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 1	-	selects with WHERE in a transaction compared with SQLite, read by an index
-4	1	selects with WHERE in a transaction that give rows, compared with SQLite
-28	9	selects with WHERE of their own compared with SQLite
+6	2	selects with WHERE in a transaction that give rows, compared with SQLite
+25	8	selects with WHERE of their own compared with SQLite
 5	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 4	1	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 1	-	selects with WHERE of their own compared with SQLite, read by an index
-3	1	selects with WHERE of their own that give rows, compared with SQLite
-108	36	skipped
-319	106	statements in a transaction
+2	-	selects with WHERE of their own that give rows, compared with SQLite
+102	34	skipped
+278	92	statements in a transaction
 55	18	statements on an engine that forces an index path
 2	-	statements read by the index that their engine forces
-174	58	statements with a value on the left
-43	14	statements with a value on the left read by a key or an index
-13	4	statements with a value on the left that found rows
-42	14	statements with a value on the left with SQLite's error
-231	77	succeeded
-62	20	transactions committed
+159	53	statements with a value on the left
+33	11	statements with a value on the left read by a key or an index
+12	4	statements with a value on the left that found rows
+37	12	statements with a value on the left with SQLite's error
+200	66	succeeded
+53	17	transactions committed
 21	7	transactions rolled back
 1	-	transactions unknown
-4	1	unknown
-164	54	updates and deletes
-45	15	updates and deletes in a transaction whose count of changes is compared with SQLite
-6	2	updates and deletes of their own whose count of changes is compared with SQLite
-21	7	updates and deletes that change no row, compared with SQLite
-16	5	updates and deletes that succeeded and changed rows
-46	15	updates and deletes with SQLite's error
+5	1	unknown
+149	49	updates and deletes
+37	12	updates and deletes in a transaction whose count of changes is compared with SQLite
+5	1	updates and deletes of their own whose count of changes is compared with SQLite
+17	5	updates and deletes that change no row, compared with SQLite
+12	4	updates and deletes that succeeded and changed rows
+45	15	updates and deletes with SQLite's error
+3	1	zeros: -0.0 written by an insert
+1	-	zeros: -0.0 written by an update

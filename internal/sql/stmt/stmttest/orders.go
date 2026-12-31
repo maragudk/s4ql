@@ -13,8 +13,6 @@ import (
 // orders gives the selects of a sequence an ORDER BY that leaves no two rows tied, by the tables as the statements of the sequence
 // leave them, whether SQLite takes these or not. It leaves one in eight as it is, which s4ql refuses where its rows can tie.
 type orders struct {
-	// form of the refusal that the call is to get, or empty.
-	form   string
 	tables map[string]*JoinTable
 	// indexes holds the fold of the name of the table of each index.
 	indexes map[string]string
@@ -139,7 +137,6 @@ func (o *orders) call(r Rand, c Call) Call {
 	parts, _ := stmt.Split(c.Src)
 	keep := c.Typed != nil || strings.Contains(c.Form, "LIMIT") || strings.Contains(c.Form, "ORDER BY") || c.Form == "column named twice in GROUP BY"
 	src, end := "", 0
-	o.form = c.Form
 	for _, p := range parts {
 		o.note(p.Statement)
 		s, ok := p.Statement.(*stmt.Select)
@@ -259,12 +256,6 @@ func (o *orders) closed(r Rand, text string, s *stmt.Select, args []any, open bo
 		if of, err := stmt.Check(withOrder(text, false, []string{"random()"})); err == nil && of.(*stmt.Select).Random {
 			return withOrder(text, false, []string{"random()"})
 		}
-	case !strings.HasPrefix(o.form, "values of several types"):
-		// Two rows of a UNION ALL can be 0.0 and -0.0, and no order of a compound tells them apart.
-		whole := "select * from (" + strings.TrimRight(text, "; \t\r\n") + ") order by random()"
-		if of, err := stmt.Check(whole); err == nil && of.(*stmt.Select).Random {
-			return whole
-		}
 	}
 	return text
 }
@@ -284,7 +275,6 @@ func (m tieModel) ordersSeveral(s *stmt.Select) bool {
 			it := l.item(t.at)
 			kind = it.columns[t.at-it.from].kind
 		}
-		kind &^= tieMinus
 		return kind&(kind-1) != 0
 	})
 }

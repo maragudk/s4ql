@@ -1,0 +1,575 @@
+rabbits at the scale medium under profilers, s4ql 3f1fd901, seed 1
+unknown, 4 cores, Linux 7.0.14-linuxkit arm64, go1.27.3, SQLite 3.55.0
+container: Docker on macOS 27.2.1, Apple M6, cores 0-3, memory 4g, databases on ext4
+cpu: 2026-12-31 08:01 UTC, load average 1.44 of the machine at the start of the run, and 1.59 and 1.51 where this ran; write of 4 KiB with fsync 46 µs
+wait: 2026-12-31 08:01 UTC, load average 1.44 of the machine at the start of the run, and 1.51 and 1.63 where this ran; write of 4 KiB with fsync 46 µs
+allocs: 2026-12-31 08:01 UTC, load average 1.44 of the machine at the start of the run, and 1.63 and 1.61 where this ran; write of 4 KiB with fsync 59 µs
+
+CPU, at 500 samples for each second of CPU time, over 10 repetitions without their warm-up; frames of C: true.
+Wall and CPU time are means for one operation, without the requests to the store and what the goroutines of the operation used for them, which is the store CPU.
+process: the CPU time that the system counted for the whole process meanwhile, also for the fake store, the collector in the background, and threads that looked for work, which no sample gives to an operation.
+
+  operation  x SQLite  s4ql wall µs  CPU µs  store CPU µs  process µs  samples  SQLite wall µs  CPU µs  process µs  samples
+      birth       2.3         301.2   178.9          47.6       347.6     1084           132.5    62.9        80.9      301
+        buy       1.9         195.6    86.8          43.6       220.1      287           105.1    26.4        38.3       58
+    rehouse       2.0         487.0   305.9          55.7       442.3      987           248.0   102.9       113.4      281
+   heaviest       2.0          17.5    17.7           0.0        18.6       67             8.7     8.2         9.9       31
+
+Percent of the CPU time of an operation on s4ql, by what ran:
+
+              birth   buy  rehouse  heaviest
+      engine   15.7   2.1      2.5      19.4
+        stmt    1.3   2.1      0.1       1.5
+        core   11.9   8.9     18.3       9.0
+     binding    0.4     .      1.4         .
+  other s4ql    1.4   1.6      0.6         .
+  sql+driver    5.8   2.1      0.1       3.0
+   collector    0.7   0.5        .         .
+    allocate   13.7   5.2      8.6      14.9
+    schedule    2.6   0.5      0.4         .
+    crossing    6.5   4.2      7.9       3.0
+     runtime    8.8   7.3      8.5       6.0
+  SQLite's C   15.1  30.4     25.4      17.9
+     k:files   12.7  34.6     25.9      20.9
+     k:other    3.0     .        .       1.5
+     harness    0.5   0.5      0.1       3.0
+       other      .     .      0.1         .
+
+Percent of the CPU time of an operation on SQLite, by what ran:
+
+              birth   buy  rehouse  heaviest
+  sql+driver   10.0   5.2      0.4      19.4
+    allocate    5.6     .        .       3.2
+    schedule    4.7     .        .         .
+    crossing    5.3     .        .         .
+     runtime    4.3     .        .         .
+  SQLite's C   30.2  29.3     34.9      41.9
+     k:files   35.2  63.8     64.4      35.5
+     k:other    3.7     .        .         .
+     harness    0.7   1.7      0.4         .
+       other    0.3     .        .         .
+
+Percent of the same CPU time on s4ql, by the stage of the statement that it was for:
+
+                  birth   buy  rehouse  heaviest
+       new stack    3.7     .        .         .
+       hand-over    1.4   0.5      0.2         .
+           begin    2.3   4.2      1.6      19.4
+   end of a read      .     .        .       1.5
+            text    2.0   2.1        .         .
+   names, access   11.4   1.0      1.4      13.4
+       rows read    5.7     .      8.1         .
+    rows written   17.3  28.3     50.3         .
+   commit object    5.5   2.6      2.5         .
+    cache commit    8.6  39.3     22.0         .
+      checkpoint    2.6   4.2      8.5         .
+  rest of commit    3.4   7.9      2.3         .
+       telemetry    4.2   2.1      0.8       6.0
+          engine   15.3   2.6      1.6      50.7
+          driver    5.4   1.6      0.1       4.5
+    database/sql    9.9   2.1      0.1       3.0
+            rest    1.2   1.6      0.4       1.5
+
+All samples together are 96.0 % of the 15.73 s of CPU time that the system counted.
+Outside the operations, 8.90 s: the copies of the databases, the warm-up, the comparison of the answers, the fake store, and what belongs to no goroutine of an operation. By what ran, in s:
+
+      engine  0.70
+        stmt  0.02
+        core  0.35
+     binding  0.29
+  other s4ql  0.00
+  sql+driver  0.17
+   collector  1.29
+    allocate  1.33
+    schedule  0.21
+    crossing  0.54
+     runtime  0.38
+  SQLite's C  1.16
+     k:files  0.26
+     k:other  0.44
+     harness  0.71
+       store  1.05
+       other  0.00
+
+Where the wall time of an operation goes, in µs, from an execution trace. The trace adds to every call of C and to every hand-over, in go and in C, so all is longer than the wall time above, and the shares are rough.
+go: a goroutine of the operation ran Go. C: none did, and one was in C or the kernel. ready: one could run and none did. idle: all waited.
+files: the time in C that was in calls to the file system, and of it fsync. wakes: how often a goroutine of the operation was woken.
+
+  operation  engine  runs    all  store     go      C  ready  idle  files  fsync  wakes  goroutines  fsync  write   read  lseek  lock  stat  open or close
+      birth    s4ql   636  466.2  121.5  150.4  191.5    2.7   0.1  149.9  135.2   10.2        11.6   1.03  16.09   6.42   0.00  5.50  0.01           0.01
+      birth  SQLite   636  148.5    0.0   27.1  121.4    0.0   0.0   97.4   86.1    1.1         7.3   1.02  12.99   5.37   0.00  5.49  0.00           0.00
+        buy    s4ql   303  335.4  115.0   45.9  174.4    0.2   0.0  145.8  130.8    0.0         0.0   1.04  22.47   2.54   0.00  5.56  0.01           0.01
+        buy  SQLite   303  106.4    0.0    6.0  100.4    0.0   0.0   88.0   77.6    0.0         0.0   1.01  18.27   0.40   0.00  5.47  0.00           0.00
+   heaviest    s4ql   493   22.5    0.0   13.0    9.3    0.2   0.0    4.8    0.0    0.0         0.0   0.00   0.00   6.72   0.00  3.45  0.00           0.00
+   heaviest  SQLite   493    9.9    0.0    2.5    7.4    0.0   0.0    1.6    0.0    0.0         0.0   0.00   0.00   0.81   0.00  3.46  0.00           0.00
+    rehouse    s4ql   368  735.1  119.0  206.5  408.0    1.2   0.4  279.8  230.0    0.0         0.0   1.08  81.59  14.77   0.00  5.71  0.04           0.04
+    rehouse  SQLite   368  271.1    0.0    1.9  269.3    0.0   0.0  230.5  185.5    0.0         0.0   1.10  81.72  17.23   0.00  5.76  0.04           0.04
+
+Allocations in Go for one operation, each counted, over the runs of the operation alone. The suite's own and those of the store and its client are left out of the totals. What SQLite allocates in C is not in here. Go puts objects without pointers of less than 16 bytes together, and a block of them counts once.
+
+  operation  runs  s4ql objects   bytes  SQLite objects  bytes  engine  stmt    core  binding  other s4ql  sql+driver  other  harness   store  (objects on s4ql by who asked)
+      birth   200        1497.7  166136           209.4  12523   569.8  17.1   447.0     26.2        33.2       404.2    0.2     43.5  1085.8
+        buy   200         409.4   26839             5.0   2384    49.0   1.0   154.3      3.0        16.0       186.0    0.0      3.0  1084.3
+    rehouse   200        2112.3  120954             5.0    208   121.1   0.0  1891.2     71.1        16.0        13.0    0.0      3.0  1087.2
+   heaviest   200          97.1   12212            17.0    776    44.0   1.0    26.1      3.0         0.0        23.0    0.0      6.0     0.0
+
+rabbits/birth on s4ql, CPU time by own time:
+
+  8.78 µs  4.9 %  [kernel] fsync
+  7.11 µs  4.0 %  [kernel] pwrite64
+  5.22 µs  2.9 %  [kernel] runtime.futex
+  4.60 µs  2.6 %  [kernel] pread64
+  3.76 µs  2.1 %  sqlite3VdbeExec
+  3.76 µs  2.1 %  vdbeRecordCompareInt
+  3.13 µs  1.8 %  runtime.memclrNoHeapPointers
+  2.51 µs  1.4 %  runtime.nanotime
+  2.30 µs  1.3 %  engine.build.ordered
+  2.30 µs  1.3 %  engine.buildSinkOf
+  2.30 µs  1.3 %  runtime.memmove
+  2.09 µs  1.2 %  [kernel] fcntl64
+  2.09 µs  1.2 %  runtime.cgocall
+  2.09 µs  1.2 %  runtime.mallocgc
+  2.09 µs  1.2 %  runtime.pcvalue
+  1.67 µs  0.9 %  engine.build.compute
+  1.67 µs  0.9 %  runtime.mallocgcSmallScanNoHeaderSC2
+  1.67 µs  0.9 %  runtime.releasem
+  1.46 µs  0.8 %  sqlite3VdbeRecordCompareWithSkip
+  1.46 µs  0.8 %  time.now
+
+rabbits/birth on s4ql, CPU time with what was called:
+
+  99.06 µs  55.4 %  sql.(*DB).retry
+  60.19 µs  33.6 %  sql.(*Stmt).ExecContext
+  59.98 µs  33.5 %  sql.(*Stmt).ExecContext.func1
+  59.35 µs  33.2 %  sql.resultFromStatement
+  58.73 µs  32.8 %  sql.ctxDriverStmtExec
+  58.52 µs  32.7 %  s4ql.(*prepared).ExecContext
+  58.31 µs  32.6 %  s4ql.(*conn).exec
+  55.17 µs  30.8 %  runtime.cgocall
+  53.71 µs  30.0 %  engine.(*Conn).ExecNamed
+  50.78 µs  28.4 %  engine.(*Conn).exec
+  48.69 µs  27.2 %  engine.(*Conn).execPlan
+  48.69 µs  27.2 %  engine.(*Conn).write
+  48.69 µs  27.2 %  engine.(*Conn).writeIn
+  44.31 µs  24.8 %  sqlite.(*Stmt).Step
+  44.31 µs  24.8 %  sqlite.(*Stmt).Step.func1
+  44.10 µs  24.6 %  sqlite._Cfunc_sqlite3_step
+  43.47 µs  24.3 %  _cgo_166be8c60cc2_Cfunc_sqlite3_step
+  43.47 µs  24.3 %  sqlite3_step
+  41.80 µs  23.4 %  sqlite3VdbeExec
+  40.13 µs  22.4 %  sql.withLock
+  38.66 µs  21.6 %  sql.(*Tx).Commit
+  35.53 µs  19.9 %  core.(*conn).countRows
+  34.48 µs  19.3 %  s4ql.(*tx).Commit
+  34.48 µs  19.3 %  sql.(*Tx).Commit.func1
+  34.06 µs  19.0 %  core.(*Tx).Commit
+  34.06 µs  19.0 %  engine.(*Conn).Commit
+  34.06 µs  19.0 %  engine.(*Conn).commit
+  34.06 µs  19.0 %  engine.coreTx.commit
+  31.35 µs  17.5 %  engine.runSink
+  30.51 µs  17.1 %  sql.(*Stmt).QueryContext
+  30.30 µs  16.9 %  sql.(*Stmt).QueryContext.func1
+  28.21 µs  15.8 %  [kernel]
+  27.59 µs  15.4 %  sql.rowsiFromStatement
+  27.38 µs  15.3 %  s4ql.(*conn).QueryContext
+  27.38 µs  15.3 %  s4ql.(*prepared).QueryContext
+  27.38 µs  15.3 %  sql.ctxDriverStmtQuery
+  25.71 µs  14.4 %  engine.(*Conn).QueryNamed
+  24.03 µs  13.4 %  engine.(*Conn).queryText
+  23.62 µs  13.2 %  s4ql_profile_call
+  23.41 µs  13.1 %  syscall
+  22.78 µs  12.7 %  engine.(*insert).run
+  22.36 µs  12.5 %  engine.(*scanCursor).next
+  21.94 µs  12.3 %  engine.(*values).rows.func1
+  21.32 µs  11.9 %  engine.(*insert).run-range1
+  20.90 µs  11.7 %  core.(*Tx).Insert
+  20.90 µs  11.7 %  engine.coreTx.insertNew
+  20.69 µs  11.6 %  host.(*production).Go.func1
+  20.69 µs  11.6 %  s4ql.(*rows).start.func1
+  20.06 µs  11.2 %  engine.(*Conn).query
+  20.06 µs  11.2 %  engine.(*Conn).queryIn
+  20.06 µs  11.2 %  engine.passRows.func1
+  19.64 µs  11.0 %  engine.(*Rows).All.1
+  19.23 µs  10.7 %  engine.(*Rows).read
+  19.02 µs  10.6 %  core.(*conn).count
+  19.02 µs  10.6 %  core.(*conn).exec
+  18.39 µs  10.3 %  engine.(*nestedLoop).rows.func1
+  17.76 µs   9.9 %  sqlite3VdbeHalt
+  17.35 µs   9.7 %  engine.(*scan).rows.func1
+  17.14 µs   9.6 %  core.(*conn).countText
+  17.14 µs   9.6 %  core.(*conn).queryRows
+
+rabbits/birth on SQLite, CPU time by own time:
+
+  8.57 µs  13.6 %  [kernel] fsync
+  7.73 µs  12.3 %  [kernel] pwrite64
+  3.55 µs   5.6 %  [kernel] pread64
+  2.72 µs   4.3 %  vdbeRecordCompareInt
+  2.30 µs   3.7 %  [kernel] fcntl64
+  2.30 µs   3.7 %  [kernel] runtime.futex
+  1.88 µs   3.0 %  sqlite3VdbeExec
+  1.67 µs   2.7 %  sqlite3VdbeRecordCompareWithSkip
+
+rabbits/birth on s4ql, allocations by site:
+
+  95.3 objects  5927 B  core.readRow
+  79.6 objects  3824 B  s4qlpb.Value_builder.Build < s4ql.argument
+  53.1 objects   850 B  fmt.Sprint < s4ql.argument
+  34.0 objects   545 B  s4qlpb.(*Value).SetInteger < core.readRow
+  31.2 objects   500 B  s4ql.argument
+  30.8 objects  3156 B  sql.(*Tx).StmtContext
+  28.0 objects  1384 B  engine.buildValues
+  27.8 objects  1556 B  engine.(*Engine).startSpan
+  25.8 objects   516 B  engine.(*moment).env
+  25.8 objects   413 B  engine.(*report).end
+  25.8 objects   413 B  sql.(*Tx).grabConn
+  19.5 objects   670 B  engine.(*insert).run
+  18.9 objects   302 B  sql.(*Rows).close
+  18.6 objects  1817 B  engine.build.ordered
+  16.8 objects  2668 B  core.(*Tx).Savepoint
+
+rabbits/buy on s4ql, CPU time by own time:
+
+  15.00 µs  17.3 %  [kernel] pwrite64
+  13.18 µs  15.2 %  [kernel] fsync
+   5.00 µs   5.8 %  walChecksumBytes
+   1.82 µs   2.1 %  libc < memjrnlWrite
+   1.82 µs   2.1 %  sqlite3VdbeExec
+   1.82 µs   2.1 %  sqlite3VdbeRecordCompareWithSkip
+   1.82 µs   2.1 %  stmt.(*Insert).Parameters
+   1.36 µs   1.6 %  [kernel] fcntl64
+   1.36 µs   1.6 %  cfree
+   1.36 µs   1.6 %  runtime.cgocall
+   1.36 µs   1.6 %  time.now
+   0.91 µs   1.0 %  libc < pagerOpenSavepoint
+   0.91 µs   1.0 %  maps.(*Map).getWithKeySmall
+   0.91 µs   1.0 %  maps.(*table).Delete
+   0.91 µs   1.0 %  pcache1FetchStage2
+   0.91 µs   1.0 %  runtime.(*mspan).writeHeapBitsSmall
+   0.91 µs   1.0 %  runtime.getMCache
+   0.91 µs   1.0 %  runtime.mallocgcSmallScanNoHeader
+   0.91 µs   1.0 %  runtime.memmove
+   0.91 µs   1.0 %  sql.driverArgsConnLocked
+
+rabbits/buy on s4ql, CPU time with what was called:
+
+  85.00 µs  97.9 %  sql.(*DB).retry
+  85.00 µs  97.9 %  sql.(*Stmt).ExecContext
+  85.00 µs  97.9 %  sql.(*Stmt).ExecContext.func1
+  85.00 µs  97.9 %  sql.resultFromStatement
+  83.18 µs  95.8 %  s4ql.(*conn).exec
+  83.18 µs  95.8 %  s4ql.(*prepared).ExecContext
+  83.18 µs  95.8 %  sql.ctxDriverStmtExec
+  81.82 µs  94.2 %  engine.(*Conn).ExecNamed
+  81.36 µs  93.7 %  engine.(*Conn).exec
+  79.55 µs  91.6 %  engine.(*Conn).execPlan
+  79.09 µs  91.1 %  engine.(*Conn).write
+  60.00 µs  69.1 %  runtime.cgocall
+  55.91 µs  64.4 %  core.(*conn).countRows
+  53.18 µs  61.3 %  sqlite.(*Stmt).Step
+  53.18 µs  61.3 %  sqlite.(*Stmt).Step.func1
+  53.18 µs  61.3 %  sqlite._Cfunc_sqlite3_step
+  52.73 µs  60.7 %  _cgo_166be8c60cc2_Cfunc_sqlite3_step
+  52.73 µs  60.7 %  sqlite3_step
+  52.27 µs  60.2 %  sqlite3VdbeExec
+  47.73 µs  55.0 %  core.(*Tx).Commit
+  47.73 µs  55.0 %  engine.coreTx.commit
+  35.91 µs  41.4 %  sqlite3VdbeHalt
+  35.45 µs  40.8 %  core.(*conn).count
+  35.45 µs  40.8 %  core.(*conn).exec
+  34.09 µs  39.3 %  core.(*Tx).commitCache
+  32.27 µs  37.2 %  sqlite3PagerCommitPhaseOne.part.0
+  31.36 µs  36.1 %  pagerWalFrames
+  30.45 µs  35.1 %  s4ql_profile_call
+  30.45 µs  35.1 %  syscall
+  30.00 µs  34.6 %  [kernel]
+  25.00 µs  28.8 %  engine.(*insert).run
+  25.00 µs  28.8 %  engine.runSavepointed
+  24.55 µs  28.3 %  core.(*Tx).Insert
+  24.55 µs  28.3 %  engine.(*insert).run-range1
+  24.55 µs  28.3 %  engine.(*values).rows.func1
+  24.55 µs  28.3 %  engine.coreTx.insertNew
+  21.36 µs  24.6 %  core.(*conn).countText
+  20.00 µs  23.0 %  core.(*conn).insert
+  20.00 µs  23.0 %  walWriteOneFrame.isra.0
+  15.45 µs  17.8 %  pwrite64
+  15.45 µs  17.8 %  s4ql_file_xWrite
+  15.45 µs  17.8 %  seekAndWriteFd
+  15.45 µs  17.8 %  unixWrite
+  13.18 µs  15.2 %  fsync
+  13.18 µs  15.2 %  s4ql_file_xSync
+  13.18 µs  15.2 %  unixSync
+   7.73 µs   8.9 %  sqlite3BtreeInsert
+   5.45 µs   6.3 %  [/usr/lib/aarch64-linux-gnu/libc.so.6]
+   5.00 µs   5.8 %  walChecksumBytes
+   5.00 µs   5.8 %  walEncodeFrame
+   4.09 µs   4.7 %  core.(*Tx).hold
+   4.09 µs   4.7 %  core.(*Tx).touch
+   4.09 µs   4.7 %  sqlite3BtreeIndexMoveto
+   3.64 µs   4.2 %  core.(*DB).Begin
+   3.64 µs   4.2 %  core.(*DB).checkpoint
+   3.64 µs   4.2 %  core.(*conn).setPosition
+   3.64 µs   4.2 %  engine.(*Conn).begin
+   3.64 µs   4.2 %  engine.coreDB.begin
+   3.64 µs   4.2 %  proto.MarshalOptions.MarshalAppend
+   3.64 µs   4.2 %  proto.MarshalOptions.marshal
+
+rabbits/buy on SQLite, CPU time by own time:
+
+  10.00 µs  37.9 %  [kernel] pwrite64
+   5.91 µs  22.4 %  [kernel] fsync
+   1.82 µs   6.9 %  walChecksumBytes
+   0.91 µs   3.4 %  sqlite3VdbeExec
+   0.91 µs   3.4 %  sqlite3VdbeRecordCompareWithSkip
+   0.45 µs   1.7 %  [kernel] fcntl64
+   0.45 µs   1.7 %  [kernel] pread64
+   0.45 µs   1.7 %  __pthread_mutex_lock
+
+rabbits/buy on s4ql, allocations by site:
+
+  111.8 objects  4420 B  s4qlpb.Value_builder.Build < s4ql.argument
+   56.0 objects   896 B  fmt.Sprint < s4ql.argument
+   22.0 objects  2064 B  engine.buildValues
+   14.2 objects   452 B  s4ql.argument
+    9.0 objects   480 B  context.WithDeadlineCause < host.(*production).WithTimeout
+    7.0 objects    56 B  core.(*conn).uniqueError
+    7.0 objects    56 B  core.(*table).keyOf
+    7.0 objects   896 B  core.values
+    7.0 objects   112 B  format.(*CommitWriter).upsertRow
+    7.0 objects   168 B  format.AppendRow
+    7.0 objects   336 B  s4qlpb.Row_builder.Build < format.AppendRow
+    7.0 objects    56 B  slices.Clone[...] < core.keyOfZero
+    7.0 objects   111 B  binary.bigEndian.AppendUint64 < core.appendOrdered
+    6.0 objects   304 B  format.Manifest.Marshal
+    6.0 objects   384 B  hex.EncodeToString < format.Name.String
+
+rabbits/rehouse on s4ql, CPU time by own time:
+
+  38.83 µs  12.7 %  [kernel] pwrite64
+  31.14 µs  10.2 %  [kernel] fsync
+   9.16 µs   3.0 %  sqlite3VdbeExec
+   8.79 µs   2.9 %  walChecksumBytes
+   8.06 µs   2.6 %  vdbeRecordCompareInt
+   7.69 µs   2.5 %  [kernel] pread64
+   7.69 µs   2.5 %  sqlite3VdbeRecordCompareWithSkip
+   7.33 µs   2.4 %  runtime.cgocall
+   5.13 µs   1.7 %  runtime.mallocgcSmallScanNoHeaderSC6
+   4.03 µs   1.3 %  runtime.memmove
+   4.03 µs   1.3 %  sqlite3BtreeIndexMoveto
+   3.66 µs   1.2 %  __pthread_mutex_lock
+   3.30 µs   1.1 %  pcache1Fetch
+   2.93 µs   1.0 %  runtime.mallocgcTinySC2
+   2.56 µs   0.8 %  libc < _cgo_166be8c60cc2_Cfunc_s4ql_row
+   2.56 µs   0.8 %  runtime.releasem
+   2.20 µs   0.7 %  core.(*conn).update
+   2.20 µs   0.7 %  runtime.resolveTypeOff
+   2.20 µs   0.7 %  s4qlpb.(*Value).SetInteger
+   2.20 µs   0.7 %  sqlite.(*Stmt).Row
+
+rabbits/rehouse on s4ql, CPU time with what was called:
+
+  304.03 µs  99.4 %  sql.(*DB).retry
+  304.03 µs  99.4 %  sql.(*Stmt).ExecContext
+  304.03 µs  99.4 %  sql.(*Stmt).ExecContext.func1
+  303.66 µs  99.3 %  s4ql.(*conn).exec
+  303.66 µs  99.3 %  s4ql.(*prepared).ExecContext
+  303.66 µs  99.3 %  sql.ctxDriverStmtExec
+  303.66 µs  99.3 %  sql.resultFromStatement
+  303.30 µs  99.2 %  engine.(*Conn).ExecNamed
+  302.56 µs  98.9 %  engine.(*Conn).exec
+  302.20 µs  98.8 %  engine.(*Conn).execPlan
+  301.83 µs  98.7 %  engine.(*Conn).write
+  182.78 µs  59.8 %  core.(*Tx).Keys
+  182.78 µs  59.8 %  core.(*Tx).keys
+  182.78 µs  59.8 %  engine.(*update).run
+  182.78 µs  59.8 %  engine.(*update).runIn
+  182.78 µs  59.8 %  engine.changeRows
+  182.78 µs  59.8 %  engine.coreTx.keys
+  182.78 µs  59.8 %  engine.runSavepointed
+  182.42 µs  59.6 %  engine.changeRows.func2
+  182.42 µs  59.6 %  engine.coreTx.keys.func1
+  179.49 µs  58.7 %  runtime.cgocall
+  158.24 µs  51.7 %  core.(*KeySet).All.func1
+  158.24 µs  51.7 %  engine.fromCoreSeq.func1
+  154.21 µs  50.4 %  engine.fromCoreSeq.func1-range1
+  153.48 µs  50.2 %  engine.changeRows.func2-range2
+  152.38 µs  49.8 %  engine.(*update).runIn.func1
+  130.40 µs  42.6 %  sqlite.(*Stmt).Step
+  130.04 µs  42.5 %  sqlite.(*Stmt).Step.func1
+  129.30 µs  42.3 %  sqlite._Cfunc_sqlite3_step
+  125.64 µs  41.1 %  core.(*Tx).Upsert
+  125.64 µs  41.1 %  engine.coreTx.upsert
+  123.08 µs  40.2 %  _cgo_166be8c60cc2_Cfunc_sqlite3_step
+  122.71 µs  40.1 %  sqlite3_step
+  119.41 µs  39.0 %  sqlite3VdbeExec
+  119.05 µs  38.9 %  core.(*conn).countRows
+  109.16 µs  35.7 %  core.(*Tx).Commit
+  109.16 µs  35.7 %  engine.coreTx.commit
+   80.95 µs  26.5 %  s4ql_profile_call
+   80.59 µs  26.3 %  syscall
+   79.12 µs  25.9 %  [kernel]
+   69.23 µs  22.6 %  core.(*conn).count
+   69.23 µs  22.6 %  core.(*conn).exec
+   68.50 µs  22.4 %  sqlite3VdbeHalt
+   67.40 µs  22.0 %  core.(*Tx).commitCache
+   64.10 µs  21.0 %  core.(*conn).queryText
+   64.10 µs  21.0 %  sqlite3PagerCommitPhaseOne.part.0
+   63.74 µs  20.8 %  core.(*conn).queryRows
+   62.64 µs  20.5 %  pagerWalFrames
+   56.78 µs  18.6 %  core.(*conn).update
+   56.78 µs  18.6 %  core.(*conn).upsert
+   52.38 µs  17.1 %  core.(*conn).countText
+   50.55 µs  16.5 %  core.(*conn).execText
+   42.86 µs  14.0 %  core.(*conn).compare
+   42.86 µs  14.0 %  walWriteOneFrame.isra.0
+   39.93 µs  13.1 %  pwrite64
+   39.93 µs  13.1 %  s4ql_file_xWrite
+   39.93 µs  13.1 %  seekAndWriteFd
+   39.93 µs  13.1 %  unixWrite
+   31.50 µs  10.3 %  fsync
+   31.50 µs  10.3 %  s4ql_file_xSync
+
+rabbits/rehouse on SQLite, CPU time by own time:
+
+  30.04 µs  29.2 %  [kernel] fsync
+  26.74 µs  26.0 %  [kernel] pwrite64
+   7.69 µs   7.5 %  walChecksumBytes
+   7.33 µs   7.1 %  sqlite3VdbeRecordCompareWithSkip
+   6.59 µs   6.4 %  [kernel] pread64
+   3.66 µs   3.6 %  vdbeRecordCompareInt
+   2.56 µs   2.5 %  sqlite3VdbeExec
+   2.20 µs   2.1 %  [kernel] fcntl64
+
+rabbits/rehouse on s4ql, allocations by site:
+
+  812.2 objects  50422 B  core.readRow
+  279.7 objects   4475 B  s4qlpb.(*Value).SetInteger < core.readRow
+  136.1 objects   4900 B  core.copyKey
+   85.0 objects   1904 B  core.(*conn).compare.func1
+   69.1 objects   1153 B  sqlite._Cfunc_GoStringN
+   68.1 objects   1089 B  s4qlpb.(*Value).SetText < core.readRow
+   67.9 objects   6515 B  core.(*conn).update
+   45.8 objects    732 B  s4qlpb.(*Value).SetInteger < core.copyKey
+   34.0 objects    272 B  core.(*conn).uniqueError
+   34.0 objects    272 B  core.(*table).keyOf
+   34.0 objects    272 B  engine.valuesAt
+   34.0 objects    544 B  format.(*CommitWriter).upsertRow
+   34.0 objects    817 B  format.AppendRow
+   34.0 objects   1633 B  s4qlpb.Row_builder.Build < format.AppendRow
+   34.0 objects    272 B  slices.Clone[...] < core.keyOfZero
+
+rabbits/heaviest on s4ql, CPU time by own time:
+
+  3.17 µs  17.9 %  [kernel] pread64
+  0.53 µs   3.0 %  [kernel] fcntl64
+  0.53 µs   3.0 %  engine.(*Conn).query
+  0.53 µs   3.0 %  engine.build.values
+  0.53 µs   3.0 %  pcache1TruncateUnsafe
+  0.26 µs   1.5 %  [kernel] runtime.futex
+  0.26 µs   1.5 %  __pthread_mutex_lock
+  0.26 µs   1.5 %  _cgo_166be8c60cc2_Cfunc_sqlite3_clear_bindings
+  0.26 µs   1.5 %  abi.(*Type).Pointers
+  0.26 µs   1.5 %  bench.(*session).query
+  0.26 µs   1.5 %  columnMallocFailure.part.0
+  0.26 µs   1.5 %  core.(*ReadTx).conn
+  0.26 µs   1.5 %  core.(*Reader).Read
+  0.26 µs   1.5 %  core.(*table).scanKey
+  0.26 µs   1.5 %  core.appendQuoted
+  0.26 µs   1.5 %  core.bind
+  0.26 µs   1.5 %  core.fold.func1
+  0.26 µs   1.5 %  engine.(*Conn).QueryNamed
+  0.26 µs   1.5 %  engine.(*Engine).keptRunOf
+  0.26 µs   1.5 %  engine.(*Rows).stopped
+
+rabbits/heaviest on s4ql, CPU time with what was called:
+
+  8.72 µs  49.3 %  sql.(*DB).retry
+  8.72 µs  49.3 %  sql.(*Stmt).QueryContext
+  8.72 µs  49.3 %  sql.(*Stmt).QueryContext.func1
+  8.45 µs  47.8 %  s4ql.(*conn).QueryContext
+  8.45 µs  47.8 %  s4ql.(*prepared).QueryContext
+  8.45 µs  47.8 %  sql.(*Rows).Next
+  8.45 µs  47.8 %  sql.ctxDriverStmtQuery
+  8.45 µs  47.8 %  sql.rowsiFromStatement
+  8.19 µs  46.3 %  engine.(*Conn).QueryNamed
+  8.19 µs  46.3 %  s4ql.(*rows).Next
+  8.19 µs  46.3 %  sql.(*Rows).Next.func1
+  8.19 µs  46.3 %  sql.(*Rows).nextLocked
+  7.66 µs  43.3 %  engine.(*Conn).queryText
+  7.66 µs  43.3 %  engine.(*Rows).Next
+  7.66 µs  43.3 %  engine.(*Rows).next
+  7.66 µs  43.3 %  engine.(*Rows).step
+  7.66 µs  43.3 %  runtime.cgocall
+  7.66 µs  43.3 %  s4ql.(*rows).next
+  7.13 µs  40.3 %  engine.(*Conn).query
+  6.87 µs  38.8 %  engine.(*passCursor).next
+  6.87 µs  38.8 %  engine.(*scanCursor).next
+  6.34 µs  35.8 %  _cgo_166be8c60cc2_Cfunc_sqlite3_step
+  6.34 µs  35.8 %  core.(*Cursor).Next
+  6.34 µs  35.8 %  core.(*Cursor).next
+  6.34 µs  35.8 %  engine.coreCursor.next
+  6.34 µs  35.8 %  sqlite.(*Stmt).Step
+  6.34 µs  35.8 %  sqlite.(*Stmt).Step.func1
+  6.34 µs  35.8 %  sqlite._Cfunc_sqlite3_step
+  6.34 µs  35.8 %  sqlite3_step
+  5.81 µs  32.8 %  core.(*indexSteps).next
+  5.81 µs  32.8 %  sqlite3VdbeExec
+  5.55 µs  31.3 %  core.(*indexSteps).first
+  3.96 µs  22.4 %  [kernel]
+  3.96 µs  22.4 %  core.(*conn).step
+  3.96 µs  22.4 %  getPageNormal
+  3.96 µs  22.4 %  s4ql_profile_call
+  3.96 µs  22.4 %  sqlite.(*Stmt).StepContext
+  3.96 µs  22.4 %  syscall
+  3.70 µs  20.9 %  readDbPage
+  3.70 µs  20.9 %  s4ql_file_xRead
+  3.70 µs  20.9 %  unixRead
+  3.43 µs  19.4 %  core.(*Reader).Read
+  3.43 µs  19.4 %  engine.(*Conn).read
+  3.43 µs  19.4 %  engine.coreReader.read
+  3.43 µs  19.4 %  getAndInitPage
+  3.43 µs  19.4 %  pread64
+  3.43 µs  19.4 %  sqlite3BtreeIndexMoveto
+  2.64 µs  14.9 %  core.(*conn).head
+  2.64 µs  14.9 %  core.(*conn).position
+  2.64 µs  14.9 %  core.(*conn).query
+  2.64 µs  14.9 %  core.(*conn).queryRows
+  2.38 µs  13.4 %  engine.buildQuery
+  1.85 µs  10.4 %  btreeBeginTrans
+  1.85 µs  10.4 %  runtime.mallocgc
+  1.59 µs   9.0 %  engine.build.selected
+  1.32 µs   7.5 %  engine.build.ordered
+  1.32 µs   7.5 %  sqlite3PagerSharedLock
+  1.06 µs   6.0 %  moveToRoot
+  1.06 µs   6.0 %  runtime.newobject
+  0.79 µs   4.5 %  engine.(*Engine).keptRunOf
+
+rabbits/heaviest on SQLite, CPU time by own time:
+
+  2.11 µs  25.8 %  [kernel] fcntl64
+  0.79 µs   9.7 %  [kernel] pread64
+  0.53 µs   6.5 %  go-sqlite3.(*SQLiteRows).bindAndFirstStepLocked
+  0.53 µs   6.5 %  sql.withLock
+  0.26 µs   3.2 %  __pthread_mutex_lock
+  0.26 µs   3.2 %  libc < __libc_realloc
+  0.26 µs   3.2 %  libc < _sqlite3_column_values
+  0.26 µs   3.2 %  libc < sqlite3Malloc
+
+rabbits/heaviest on s4ql, allocations by site:
+
+  9.4 objects  596 B  core.readRow
+  5.0 objects  840 B  engine.build.ordered
+  4.6 objects  217 B  s4qlpb.Value_builder.Build < s4ql.argument
+  3.3 objects   53 B  s4qlpb.(*Value).SetInteger < core.readRow
+  3.0 objects  592 B  engine.access.parts
+  3.0 objects  240 B  engine.passCursorOf
+  3.0 objects   48 B  fmt.Sprint < s4ql.argument
+  2.0 objects  480 B  core.(*ReadTx).IndexCursor
+  2.0 objects  192 B  core.indexKey
+  2.0 objects  224 B  engine.(*Conn).query
+  2.0 objects  112 B  engine.(*Engine).startSpan
+  2.0 objects   40 B  engine.(*moment).env
+  2.0 objects   32 B  engine.(*report).end
+  2.0 objects   24 B  engine.fit
+  2.0 objects   96 B  s4ql.(*rows).Columns
+

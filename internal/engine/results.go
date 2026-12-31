@@ -372,6 +372,8 @@ type resultItem struct {
 	// carried is whether key is the position of a value that the item has before the window functions, as
 	// [resultList.carry] says, and ordered then whether an ORDER BY sorts by it.
 	carried, ordered bool
+	// tied is the position of the value in a row to which an [openTies] has added it, or 0.
+	tied int
 }
 
 // sorts reports whether a sort compares the values of the item, which it computes.
@@ -878,12 +880,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				terms[of[e.Column.Fold()]] = i
 			}
 		}
-		// A min or max selects the row whose keys a result, a sort term, and a HAVING read: see
-		// [aggregate.keyed].
 		first := len(agg.Aggregates)
-		if r.extremum != 0 && r.inputs != nil && !r.bugs.groupColumnFirst {
-			first += len(r.group)
-		}
 		// A column has a name with its table and one without, and the statement can write either in each place.
 		columns = make(map[string]expr.Column, len(of))
 		for name, pos := range of {
@@ -892,25 +889,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			}
 		}
 	}
-	// SQLite copies the first key into the last matching result, or into the
-	// one at the position that is the term. Other occurrences use the row selected by the last min/max.
-	last := make(map[int]int)
 	if r.inputs != nil {
-		for i, it := range r.items {
-			if it.arithmetic != nil {
-				last[it.arithmetic.Expression.Group] = i
-			}
-			if it.position >= 0 {
-				if key, ok := terms[of[r.results[i].Column.Fold()]]; ok && r.inputs.written[key] {
-					last[key+1] = i
-				}
-			}
-		}
-		for i, n := range agg.GroupResults {
-			if n > 0 {
-				last[i+1] = n - 1
-			}
-		}
 		if err := r.inputs.bind(b, t, agg, of, r); err != nil {
 			return err
 		}
@@ -935,20 +914,9 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		}
 		return slots[idx], nil
 	}
-	// listed is whether lookup binds the select list, which a select with a window function computes over the
-	// groups. SQLite computes a term there from the columns that it reads: one of a body that is a term has the value
-	// of the first row, and every other that of the row of the last min or max.
-	listed := true
 	lookup := func(e stmt.Expression) (expr.Slot, error) {
 		if e.Group != 0 {
-			pos := len(agg.Aggregates) + e.Group - 1
-			if r.extremum == 0 {
-				return r.inputs.bound[e.Group-1].Slot(pos), nil
-			}
-			if !listed || !r.windowed() || agg.GroupReads == nil || agg.GroupReads[e.Group-1] != stmt.GroupReadsTerms {
-				pos += len(r.group)
-			}
-			return r.inputs.bound[e.Group-1].Slot(pos), nil
+			return r.inputs.bound[e.Group-1].Slot(len(agg.Aggregates) + e.Group - 1), nil
 		}
 		idx := aggregateTermIndex(agg.Aggregates, aggregateTermOf(e))
 		if idx < 0 {
@@ -977,9 +945,6 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 				return internalError("a result column outside the group")
 			}
 			it.position = col.Position
-			if key, ok := terms[of[r.results[i].Column.Fold()]]; ok && r.inputs != nil && r.inputs.written[key] && last[key+1] == i && !r.inputs.sortedResults[i+1] && !r.windowed() {
-				it.position = len(agg.Aggregates) + key
-			}
 			it.resultClass = columnClass(col.Type)
 			continue
 		}
@@ -991,9 +956,7 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 			continue
 		}
 		e := it.arithmetic.Expression
-		// Beside a window function SQLite computes the terms of GROUP BY again from the columns of the
-		// row that stands for the group.
-		if e.Group != 0 && last[e.Group] == i && !r.inputs.sortedResults[i+1] && !r.windowed() {
+		if e.Group != 0 && !r.windowed() {
 			it.position = len(agg.Aggregates) + e.Group - 1
 			it.resultClass = expressionClass(e, r.inputs.bound[e.Group-1])
 			continue
@@ -1018,7 +981,6 @@ func (r *resultList) bindAggregate(b build, t *s4qlpb.CreateTable, agg *Aggregat
 		it.bound = bound
 		it.resultClass = expressionClass(e, bound)
 	}
-	listed = false
 	for _, e := range agg.Having {
 		// SQLite moves each deterministic condition on grouping columns
 		// and constants into WHERE, but none with a subquery. Bind it
@@ -1237,6 +1199,8 @@ func (r *resultList) valueOf(it resultItem, row []*s4qlpb.Value) (*s4qlpb.Value,
 	switch {
 	case it.key >= 0:
 		return row[it.key], nil
+	case it.tied > 0 && it.tied < len(row):
+		return row[it.tied], nil
 	case it.position >= 0:
 		return row[it.position], asked(row[it.position], it.position)
 	case it.bound != nil:

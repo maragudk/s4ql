@@ -797,3 +797,9 @@
 2423	order: open: SELECT of more than one row without ORDER BY
 808	order: open: SELECT with an ORDER BY that can tie
 616	order: random: ok
+
+# The two zeros, in all profiles with reals: a third of what they reach.
+253	zeros: -0.0 written by an insert
+32	zeros: -0.0 written by an update
+167	zeros: -0.0 written by an upsert
+790	zeros: decided by the order of the rows

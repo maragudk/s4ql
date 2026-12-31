@@ -27,7 +27,7 @@ type AddingCall struct {
 	// Real is whether its argument can be a real, by the types of its columns and of the arguments of the statement.
 	Real bool
 	// Settled is whether its argument is one of the terms of the ORDER BY or the GROUP BY, or a column that a condition
-	// pins, or has no column but such ones and those in a part of it that is such a term, none of them a real, so that rows that tie add the same. So is a call over one table
+	// pins, or has no column but such ones and those in a part of it that is such a term, so that rows that tie add the same. So is a call over one table
 	// whose primary key is in the terms.
 	Settled bool
 	// Keyed is whether its argument has columns alone of tables whose primary keys are in the terms, so that rows that tie add the
@@ -35,8 +35,6 @@ type AddingCall struct {
 	Keyed bool
 	// Open is whether it can add a real over a whole table without a term, so that nothing settles the order of its rows.
 	Open bool
-	// Signed is whether its argument has a column of a term that can be a real, whose two zeros tie.
-	Signed bool
 	// Limit is a select of the argument over the same rows, under a LIMIT, with an ORDER BY of the columns that the ORDER BY of the
 	// call and the GROUP BY have. s4ql refuses it for its order if that of the call can tie. Its parameters are numbered as those
 	// of the statement.
@@ -230,18 +228,6 @@ func (f *addedFrom) find(n stmt.Name) (key string, column addedColumn) {
 	return "", addedColumn{}
 }
 
-// real reports whether the column with the name of [addedFrom.find] can be one.
-func (f *addedFrom) real(key string) bool {
-	var depth, i, j int
-	if _, err := fmt.Sscanf(key, "%d.%d.%d", &depth, &i, &j); err != nil {
-		return true
-	}
-	for range depth {
-		f = f.outer
-	}
-	return f.items[i].columns[j].real
-}
-
 // ownColumn begins the names of the columns of a FROM itself in [addedFrom.find].
 const ownColumn = "0."
 
@@ -378,14 +364,11 @@ func (a *adding) read(q *stmt.Select, outer *addedFrom) []addedColumn {
 				continue
 			}
 			ordered = append(ordered, keyed.Column.Value)
-			c.Signed = c.Signed || real(term) && holdsColumn(argument, keyed.Column.Value)
 			c.by = append(c.by, quotedName(term.Column))
 		}
 		c.Keyed = !holdsOther(argument, from.keyedColumns(ordered))
 		c.parts = from.partsOf(e.Operands[0], parts)
-		// A pinned real can still be either zero.
-		same := slices.DeleteFunc(slices.Concat(ordered, pinned), func(key string) bool { return from.real(key) })
-		c.Settled = c.Settled || !argument.Random() && !holdsOther(withoutParts(argument, parts), same)
+		c.Settled = c.Settled || !argument.Random() && !holdsOther(withoutParts(argument, parts), slices.Concat(ordered, pinned))
 		if len(from.items) == 1 && q.Body == nil {
 			c.Settled = c.Settled || from.keyIn(0, ordered)
 			c.Open = c.Real && !c.Settled && len(q.Where) == 0 && !c.Ordered && len(groups) == 0
@@ -455,15 +438,6 @@ func (f *addedFrom) keyed(e stmt.Expression) stmt.Expression {
 		e.Operands[i] = f.keyed(o)
 	}
 	return e
-}
-
-// holdsColumn reports whether e has the column of the name.
-func holdsColumn(e stmt.Expression, column string) bool {
-	found := false
-	eachExpression(e, func(e stmt.Expression) {
-		found = found || e.Kind == stmt.ExprColumn && e.Column.Value == column
-	})
-	return found
 }
 
 // withoutParts gives e with NULL for each part of it that is one of parts.
@@ -601,6 +575,8 @@ type edits struct {
 	src  string
 	root *ast.Statement
 	done []edit
+	// columns gives the columns of a table, for a * of [edits.shown].
+	columns func(table string) []TableColumn
 }
 
 type edit struct {

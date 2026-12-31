@@ -149,6 +149,7 @@ Since 2026-12-30 most queries give their rows at `Next`, without a goroutine: [C
 4. **A body whose rows run through** (`scan.streams`, and the rows that `held` finds for a join). The cursor of the body's operators does it, once 1 to 3 have theirs. The names and errors of a body are those of its own level.
 5. **`union all`** (`arms`). It is the cursors of the arms, one after the other.
 6. **Windows** (`windowInput`, `windowNumbers`, `windowTotals`, `windowGroups`). The rows are held for a partition, or in a spool, and the numbers are computed between two of them.
+7. **An `order by` whose rows can tie on both zeros** (`openTies`), as `order by price * n` can. It holds the rows that tie until the last of them, where the first has a zero, so the state is one tie and its spool.
 
 After the last, `rows.go` loses its task, `Rows.All` stays as the loop over `Rows.Next`, and `Options.loops` and `checkForms` go with the loops.
 

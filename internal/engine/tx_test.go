@@ -286,17 +286,18 @@ func TestConn_Begin(t *testing.T) {
 				{src: "insert into tt (v) values (?)", args: []any{"a"}, want: `19/1555: UNIQUE constraint failed: tt.v`},
 				{src: "insert into tt (v) values (1)", want: "not supported"},
 				{src: "insert into tt (v) values (?)", args: []any{[]byte("c")}, want: "not supported"},
-				{src: "insert into rt (v) values (?)", args: []any{math.Copysign(0, -1)}},
+				{src: "insert into rt (v) values (?)", args: []any{math.Copysign(0, -1)}, want: "s4ql: negative zero for the REAL column rt.v"},
+				{src: "insert into rt (v) values (?)", args: []any{0.0}},
 				{src: "insert into rt (v) values (0.0)", want: `19/1555: UNIQUE constraint failed: rt.v`},
 				{src: "insert into rt (v) values (-1.5e-310)"},
 				{src: "insert into bt (v) values (x'')"},
 				{src: "insert into bt (v) values (?)", args: []any{[]byte{0}}},
 				{src: "insert into bt (v) values ('')", want: "not supported"},
 				{src: "select * from tt order by v", want: `rows "a" "b"`},
-				{src: "select * from rt order by v", want: `rows real -1.5e-310 real -0`},
+				{src: "select * from rt order by v", want: `rows real -1.5e-310 real 0`},
 				{src: "select * from bt order by v", want: `rows x'' x'00'`},
 			},
-			want: "bt (v BLOB): x'' x'00'\nrt (v REAL): real -1.5e-310 real -0\ntt (v TEXT): \"a\" \"b\"\n"},
+			want: "bt (v BLOB): x'' x'00'\nrt (v REAL): real -1.5e-310 real 0\ntt (v TEXT): \"a\" \"b\"\n"},
 		{name: "should undo values of every type at a roll back", setup: []string{textT, realT, blobT, "insert into tt (v) values ('a')"},
 			steps: []txStep{
 				{src: "insert into tt (v) values (?)", args: []any{"b"}}, {src: "insert into rt (v) values (1.5)"}, {src: "insert into bt (v) values (?)", args: []any{[]byte("b")}},
@@ -588,11 +589,8 @@ func TestConn_differential(t *testing.T) {
 		case stmttest.AddColumns, stmttest.DropColumns:
 			// Include each refusal of a column for a table that the transaction emptied.
 			times = 6
-		case stmttest.Union:
-			// Include a refusal of a group by a zero that can have both signs.
-			times = 10
-		case stmttest.Forward:
-			// Include an order that decides a LIMIT over the groups of a UNION.
+		case stmttest.Union, stmttest.Forward:
+			// Include each error of a compound, and an order that decides a LIMIT over the groups of a UNION.
 			times = 10
 		case stmttest.CTE, stmttest.InsertSelect, stmttest.BodyJoins, stmttest.BodyAnswers:
 			// Include each form of a body or of the select of an insert, and each error over one.
@@ -691,7 +689,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	// A sequence of the profile of snapshots writes one after each transaction, and one of a replay at its end.
 	var snaps *snapshots
 	if q.Profile() == stmttest.Snapshots {
-		snaps = newSnapshots(r.Uint64())
+		snaps = p.startSnapshots(r.Uint64(), engine.Options{})
 	}
 	end := func() {
 		t.Helper()

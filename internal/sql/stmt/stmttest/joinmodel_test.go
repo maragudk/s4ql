@@ -296,6 +296,34 @@ func TestJoinModel_Judge(t *testing.T) {
 		})
 	}
 
+	t.Run("should let the event count rows that tie more than once only where a value can be -0.0", func(t *testing.T) {
+		for _, test := range []struct{ value, limit, held, want string }{
+			{"a.k + 1", "", "4", ""}, {"a.k + 1", "", "8", "the event of the join has statement.spool_rows "}, {"a.k + 1", " limit 1", "4", "the event of the join has statement.spool_rows "},
+			{"a.k * 1.0", "", "8", ""}, {"a.k * 1.0", "", "9", "the event of the join has statement.spool_rows "}, {"a.k * 1.0", "", "3", "the event of the join has statement.spool_rows "},
+			{"a.k * 1.0", " limit 1", "1", ""}, {"a.k * 1.0", " limit 1", "6", ""}, {"a.k * 1.0", " limit 1", "7", "the event of the join has statement.spool_rows "}, {"a.k * 1.0", " limit 1", "2", "the event of the join has statement.spool_rows "},
+		} {
+			s, err := stmt.Check("select " + test.value + ", b.k from a join b on b.g = a.g order by b.k, a.k" + test.limit)
+			is.NotError(t, err)
+			table := func(index string) stmttest.JoinTable {
+				return stmttest.JoinTable{
+					Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}},
+					Indexes: []stmttest.TableIndex{{Name: index, Columns: []stmttest.IndexKeyColumn{{Position: 1}}}}, Reals: true,
+				}
+			}
+			m, err := stmttest.PlanJoin(s.(*stmt.Select), nil, []stmttest.JoinTable{table("a_g"), table("b_g")}, nil, joinQuery(t))
+			is.NotError(t, err)
+			e := event("")
+			e["statement.order"], e["statement.spool_rows"] = "sorted", test.held
+			of := map[bool][]string{true: rows("2,1 5,1 2,2 5,2"), false: rows("1,1 4,1 1,2 4,2")}[test.value == "a.k + 1"]
+			if test.limit != "" {
+				of = of[:1]
+			}
+			got, err := m.Judge(stmttest.JoinOutcome{Rows: of, Event: e}, func(string) {})
+			is.NotError(t, err)
+			is.True(t, strings.HasPrefix(got, test.want) && (test.want == "") == (got == ""), fmt.Sprint(test, got))
+		}
+	})
+
 	t.Run("should report rows where SQLite fails", func(t *testing.T) {
 		m := planJoin(t, inner, nil, func(string, []any) ([]string, error) { return nil, errors.New("1/1: broken") })
 		got, err := m.Judge(stmttest.JoinOutcome{Rows: rows("1,1 1,2 4,1 4,2")}, nil)

@@ -63,6 +63,13 @@ type bugs struct {
 	valueSetForgotten bool
 	// snapshot are the bugs of writing and loading a snapshot.
 	snapshot snapshotBugs
+	// loadThenAll applies the whole log after a snapshot is loaded, whose load leaves the position at the start
+	// of the log.
+	loadThenAll bool
+	// loadPartTwice does not roll back what is loaded of a part when its download fails.
+	loadPartTwice bool
+	// fallbackFromCommit applies the commits after a snapshot that cannot be used, and not those before it.
+	fallbackFromCommit bool
 	// namedEarly names a snapshot in the manifest before its last part is stored.
 	namedEarly bool
 	// namedOverOther names a snapshot also when the manifest names another one than when it was begun.

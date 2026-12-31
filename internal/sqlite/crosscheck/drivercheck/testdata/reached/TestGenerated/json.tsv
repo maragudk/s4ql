@@ -12,8 +12,8 @@
 64	21	call prepare, exec with arguments
 582	194	call prepare, query
 81	27	call prepare, query with arguments
-1103	367	call query
-541	180	call query row
+1108	369	call query
+536	178	call query row
 75	25	call query row with arguments
 165	55	call query with arguments
 3944	1314	compared with SQLite
@@ -30,26 +30,26 @@
 404	134	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 45	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 30	10	insert no such table
-241	80	insert ok
+239	79	insert ok
 22	7	insert with a parameter no such table
 191	63	insert with a parameter ok
 385	128	other not supported
-1218	406	reached: json: ->
-723	241	reached: json: ->> in a cast as INTEGER
-360	120	reached: json: ->> in a cast as REAL
+1219	406	reached: json: ->
+725	241	reached: json: ->> in a cast as INTEGER
+359	119	reached: json: ->> in a cast as REAL
 832	277	reached: json: ->> in a cast as TEXT
-219	73	reached: json: ->> tested for NULL
+220	73	reached: json: ->> tested for NULL
 231	77	reached: json: a document within a string of another
-71	23	reached: json: an operator in DO UPDATE
+69	23	reached: json: an operator in DO UPDATE
 35	11	reached: json: an operator in GROUP BY
 6	2	reached: json: an operator in HAVING
 114	38	reached: json: an operator in ON
 271	90	reached: json: an operator in ORDER BY
 190	63	reached: json: an operator in SET
 88	29	reached: json: an operator in VALUES
-802	267	reached: json: an operator in WHERE
+803	267	reached: json: an operator in WHERE
 173	57	reached: json: an operator in an aggregate
-1602	534	reached: json: an operator in the select list
+1606	535	reached: json: an operator in the select list
 10	3	reached: json: follows a refusal: -> after ->
 7	2	reached: json: follows a refusal: -> after ->>
 12	4	reached: json: follows a refusal: -> as a condition
@@ -130,6 +130,7 @@
 68	22	reached: values: computed: a parameter in an expression
 42	14	reached: values: do nothing of one row: evaluation error
 68	22	reached: values: do nothing of one row: ok
+2	-	reached: zeros: -0.0 written
 101	33	read-only transaction begin ok
 24	8	read-only transaction commit ok on a pinned connection
 42	14	read-only transaction commit ok through the pool
@@ -145,10 +146,10 @@
 14	4	read-only transaction: reached: several statements: failed
 52	17	read-only transaction: rows left open
 68	22	read-only transaction: select ok with rows
-79	26	select no rows
+78	26	select no rows
 225	75	select no such table
-1240	413	select ok
-679	226	select ok with rows
+1241	413	select ok
+681	227	select ok with rows
 199	66	write transaction begin ok
 12	4	write transaction commit ok after a create table
 88	29	write transaction commit ok after a failed call

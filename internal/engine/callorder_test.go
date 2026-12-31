@@ -27,7 +27,7 @@ func addingDuo(t *testing.T) *duo {
 		"create table w (id int primary key, t int not null, f real not null) strict, without rowid",
 		"create index w_t on w (t, f)",
 	)
-	reals := []any{3.0, 1e60, -1e60, -1e60, 0.1, -1e100, 1e60, 1e100, math.Copysign(0, -1), 0.0, nil, 1.0}
+	reals := []any{3.0, 1e60, -1e60, -1e60, 0.1, -1e100, 1e60, 1e100, 0.0, 0.0, nil, 1.0}
 	for k, r := range reals {
 		var u, g any = int64((k*7)%12) + 1, int64(k % 2)
 		if k%5 == 4 {
@@ -388,9 +388,6 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 	o.asked = true
 	defer func() { o.asked = false }()
 	unknown := false
-	// A sum adds the two zeros alike, where a LIMIT may give either of them.
-	signs, err := stmttest.TiedBySigns(sel, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }, args)
-	signs = signs && err == nil
 	// The refusals of a LIMIT for its order on a select without DISTINCT and GROUP BY.
 	for _, what := range []string{
 		"LIMIT without ORDER BY", "LIMIT under an ORDER BY that can tie", "LIMIT on a join without ORDER BY on all primary keys",
@@ -399,7 +396,7 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 	} {
 		message := fmt.Sprintf("s4ql: not supported: %v (at offset %v)", what, sel.Limit.Span.Start)
 		if slices.Contains(ruledRefusals(t, o, s, args, false), message) {
-			return true, !signs
+			return true, true
 		}
 		if sel.Body == nil && sel.Joins == nil && sel.Subqueries == nil && !stmttest.HasFilter(s) {
 			continue
@@ -408,14 +405,13 @@ func (o *oracle) ties(t testing.TB, c stmttest.AddingCall, args []any) (open, su
 		case !held:
 			unknown = true
 		case model == "":
-			return true, !signs
+			return true, true
 		case strings.Contains(model, "hold") || strings.Contains(model, ": the model of ") || strings.Contains(model, "without a lookup"):
 			// A join that is refused hides whether its rows can tie.
 			unknown = true
 		}
 	}
-	// The models have integers for the reals, whose zeros tie and are two.
-	return unknown || c.Signed, false
+	return unknown, false
 }
 
 // checkSums runs the call c on the engine if the rules refuse one of its sums, or no model says that they do not. It
@@ -489,14 +485,14 @@ func (o *oracle) bySums(t testing.TB, src string, args []any, rules sumRules, go
 }
 
 // sumsMove gives what is wrong with the answer got of the engine to the select of the text src: another sum for the values of rows
-// that no ORDER BY tells apart from the smallest to the largest than the other way round. Of two zeros, a select can show either.
+// that no ORDER BY tells apart from the smallest to the largest than the other way round.
 func (o *oracle) sumsMove(t testing.TB, src string, args []any, got answer) string {
 	t.Helper()
 	if got.err != "" || !stmttest.Adds(src) {
 		return ""
 	}
 	up, down := o.trial(t, stmttest.Reordered(src, false), args, false), o.trial(t, stmttest.Reordered(src, true), args, false)
-	if up.err != "" || down.err != "" || sameButZeros(nil, false, up.rows, down.rows) {
+	if up.err != "" || down.err != "" || slices.Equal(slices.Sorted(slices.Values(up.rows)), slices.Sorted(slices.Values(down.rows))) {
 		return ""
 	}
 	return fmt.Sprintf("%q with %#v: the engine gives %v, and SQLite %v or %v by the order in which it adds rows that tie", src, args, got, up, down)
@@ -567,7 +563,7 @@ func TestOracle_strays_totals(t *testing.T) {
 		is.EqualSlice(t, []string{"1,real 9.007199254740996e+15"}, got.before)
 		r, err := stmttest.Raise(src, 0)
 		is.NotError(t, err)
-		is.Equal(t, "", d.o.strays(t, r, nil, got.before, false))
+		is.Equal(t, "", d.o.strays(t, r, nil, got.before))
 	})
 
 	t.Run("should find the row of a sum over no row, whose name is quoted and whose argument would fail", func(t *testing.T) {
@@ -577,7 +573,7 @@ func TestOracle_strays_totals(t *testing.T) {
 		is.EqualSlice(t, []string{"real 0,null"}, got.rows)
 		r, err := stmttest.Raise(src, 0)
 		is.NotError(t, err)
-		is.Equal(t, "", d.o.strays(t, r, nil, got.rows, false))
+		is.Equal(t, "", d.o.strays(t, r, nil, got.rows))
 	})
 }
 
