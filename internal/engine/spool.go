@@ -410,20 +410,15 @@ func (g *spooledGroups) dirs() []bool {
 	return dirs
 }
 
-// readSpool fills the entire spool before yielding its first row. All
+// readSpool is the cursor of a spool in a temporary database, which it fills before its first row. All
 // spools share the statement budget and close on an early stop.
-func readSpool(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
-	return cursorRows(&spoolCursor{ctx: ctx, src: src, open: func() (*core.ReadSpool, error) {
+func readSpool(ctx context.Context, src rowSource, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) *spoolCursor {
+	return &spoolCursor{ctx: ctx, src: src, open: func() (*core.ReadSpool, error) {
 		if engine == nil || engine.newSpool == nil {
 			return nil, internalError("missing read spool")
 		}
 		return engine.newSpool(ctx, dirs, usage)
-	}, put: put})
-}
-
-// readBuffered is [readSpool] of [bufferedSpool].
-func readBuffered(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) iter.Seq2[[]*s4qlpb.Value, error] {
-	return cursorRows(bufferedSpool(ctx, src, engine, usage, dirs, put))
+	}, put: put}
 }
 
 // bufferedSpool is the cursor of a spool with the rows in Go up to the limit of [Engine.sortBuffer], for a put that does
@@ -902,26 +897,35 @@ func (g *groupInputs) columns() []Column {
 }
 
 func (g *groupInputs) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		for body, err := range readBuffered(ctx, g.source, g.engine, g.usage, g.dirs, g.put) {
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			// Restore only the positions read by bound aggregate arguments.
-			row := make([]*s4qlpb.Value, g.width+len(g.keys))
-			for pos, i := range g.restore {
-				row[pos] = body[i]
-			}
-			copy(row[g.width:], body[:len(g.keys)])
-			if g.carried != nil {
-				row = append(row, body[len(body)-1])
-			}
-			if !yield(row, nil) {
-				return
-			}
-		}
+	return cursorRows(g.cursor(ctx))
+}
+
+func (g *groupInputs) cursor(ctx context.Context) *inputCursor {
+	return &inputCursor{spoolCursor: bufferedSpool(ctx, g.source, g.engine, g.usage, g.dirs, g.put), g: g}
+}
+
+// inputCursor is the cursor of a [groupInputs], over its spool.
+type inputCursor struct {
+	*spoolCursor
+	g *groupInputs
+}
+
+func (c *inputCursor) next() ([]*s4qlpb.Value, error) {
+	body, err := c.spoolCursor.next()
+	if err != nil || body == nil {
+		return nil, err
 	}
+	g := c.g
+	// Restore only the positions read by bound aggregate arguments.
+	row := make([]*s4qlpb.Value, g.width+len(g.keys))
+	for pos, i := range g.restore {
+		row[pos] = body[i]
+	}
+	copy(row[g.width:], body[:len(g.keys)])
+	if g.carried != nil {
+		row = append(row, body[len(body)-1])
+	}
+	return row, nil
 }
 
 // lateKeyError marks only errors from evaluating input keys.

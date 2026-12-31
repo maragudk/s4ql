@@ -1,0 +1,26 @@
+s4ql e1e4bf7a, 2026-12-31 15:37 UTC, scale small, seed 1, 10 repetitions
+Apple M6, 12 cores, Darwin 27.2.0 arm64, go1.27.5, SQLite 3.55.0, load average 1.36 at the start and 1.38 at the end
+
+trails: 5118 rows, 5000 operations, 3.3 times SQLite
+
+            time  x SQLite  s4ql p50      p95      p99  SQLite p50     p95     p99  store p50      p95  samples
+            post       4.5     7.7µs   12.8µs   23.3µs       1.7µs   2.9µs   4.4µs          -        -     7380
+  trails-at-post       5.3    13.9µs   21.9µs   46.0µs       2.6µs   4.4µs   6.0µs          -        -     9370
+         stretch       5.8    28.5µs   40.0µs   83.7µs       5.0µs   7.0µs   8.5µs          -        -     6950
+     open-faults       6.9    95.2µs  149.4µs  297.8µs      14.2µs  21.5µs  24.4µs          -        -     5060
+    report-fault       1.9    44.6µs   69.6µs  105.8µs      25.8µs  37.2µs  58.2µs    153.2µs  179.2µs     6270
+       mend-post       2.2    47.9µs   73.6µs  106.1µs      22.1µs  34.6µs  43.6µs    153.2µs  179.7µs     4130
+         inspect       2.0    43.8µs   67.9µs   92.1µs      25.2µs  33.5µs  40.0µs    152.8µs  182.0µs     3380
+         repaint       3.0    76.8µs  104.1µs  164.7µs      26.0µs  36.4µs  45.6µs    154.1µs  178.8µs     2460
+           total       3.3    32.5µs  104.8µs  141.9µs       5.7µs  30.9µs  39.5µs    153.3µs  179.8µs    45000
+
+  for each operation  statements  rows read  by key  by index  full scans  join lookups  spooled B  commits  prepared  C calls  operations  | for each commit  commit B  requests  store B
+                post           1          1       1         0           0             0          0        0  0.004848       27         825                  |         -         -        -
+      trails-at-post           1      3.794       0         1           0         1.897      124.5        0  0.001905    40.25        1050                  |         -         -        -
+             stretch           1      17.87       1         0           0         8.936      391.2        0   0.02185    98.97         778                  |         -         -        -
+         open-faults           1      109.1       1         0           0         28.05       1994        0  0.003515    355.7         569                  |         -         -        -
+        report-fault           1          0       0         0           0             0          0        1  0.001458    48.57         686                  |     314.1         2    623.1
+           mend-post           1      4.429       1         0           0             0          0   0.7901   0.03612    70.89         443                  |     231.5         2    540.5
+             inspect           1          2       1         0           0             0          0        1   0.01877    56.78         373                  |     192.6         2    501.6
+             repaint           1      17.55       1         0           0             0          0        1   0.01812    229.3         276                  |     473.2         2    782.2
+               total           1      17.67  0.6528      0.21           0         4.981      313.9    0.337    0.0108    98.63        5000                  |     296.1         2    605.1

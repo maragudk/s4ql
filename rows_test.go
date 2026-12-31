@@ -44,7 +44,7 @@ func held(t *testing.T, db *sql.DB, ctx func() context.Context) []*sql.Rows {
 }
 
 // looped is [select1] as a query whose rows the engine gives only to a loop, which a task runs.
-const looped = "select v1 from t1 group by v1 order by v1"
+const looped = "select a.v1 from t1 as a join t1 as b on b.v1 = a.v1 order by a.v1"
 
 // heldBy is [held] with the query src.
 func heldBy(t *testing.T, db *sql.DB, src string, ctx func() context.Context) []*sql.Rows {
@@ -443,7 +443,8 @@ func testRows(t *testing.T, src string) {
 	t.Run("should give an error of a row at the call after the row before it, and nothing after that", func(t *testing.T) {
 		_, db := three(t)
 		// The third row fails.
-		rows, err := db.QueryContext(t.Context(), strings.Replace(src, "t1 ", "t1 where 10 / (v1 - 3) < 99 ", 1))
+		from, by, _ := strings.Cut(src, " order by ")
+		rows, err := db.QueryContext(t.Context(), from+" where 10 / ("+by+" - 3) < 99 order by "+by)
 		is.NotError(t, err)
 		for range 2 {
 			is.True(t, rows.Next())
