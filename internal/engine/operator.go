@@ -3190,9 +3190,9 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 	if err != nil {
 		return nil, err
 	}
-	// kept is how many rows the sorts keep, or 0 for all, which hold those that tie with the last.
+	// kept is how many rows the sorts keep, or 0 for all.
 	kept := n
-	if ties != nil || drawn != nil {
+	if drawn != nil {
 		kept = 0
 	}
 	var places []place
@@ -3254,7 +3254,7 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 		if err != nil {
 			return nil, err
 		}
-		src = b.windowRows(src, s, by, ok || b.list.numbersRows(s.table, o, total), l != nil, n, kept)
+		src = b.windowRows(src, s, by, ok || b.list.numbersRows(s.table, o, total), l != nil, n, kept, ties)
 	}
 	if b.agg != nil {
 		if b.how.bugs.countBeforeFilter {
@@ -3305,11 +3305,11 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 			// The planted bug keeps every row, so that it computes the select list of each.
 			keep = 0
 		}
-		src = b.spoolRows(src, s, keys, keep)
+		src = b.spoolRows(src, s, keys, keep, ties)
 	}
 	if ties != nil {
 		if sorted, ok := src.(resultSorter); ok {
-			sorted.sorter().tied = true
+			sorted.sorter().ties = ties
 			ties.tieResults(b, s, sorted.sorter().explicit)
 		}
 		ties.source, src = src, ties

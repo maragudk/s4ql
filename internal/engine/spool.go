@@ -24,6 +24,8 @@ type spooledRows struct {
 	keys []sortKey
 	dirs []bool
 	n    int64
+	// ties, or nil, is told of the rows that a sort of n leaves out.
+	ties *openTies
 	how  reading
 	// check refuses a row with its keys, or is nil.
 	check func(key, row []*s4qlpb.Value) error
@@ -31,7 +33,7 @@ type spooledRows struct {
 	compare func(a, b *s4qlpb.Value) (int, error)
 }
 
-func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64) source {
+func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64, ties *openTies) source {
 	dirs := make([]bool, len(keys))
 	for i, k := range keys {
 		// The planted bug descAscends takes descending keys ascending.
@@ -50,7 +52,7 @@ func (b build) spoolRows(src source, s *scan, keys []sortKey, n int64) source {
 	if b.how.bugs.unsortedAlias {
 		dirs = nil
 	}
-	return &spooledRows{source: src, keys: keys, dirs: dirs, n: n, how: b.how}
+	return &spooledRows{source: src, keys: keys, dirs: dirs, n: n, ties: ties, how: b.how}
 }
 
 // defaultSortBuffer is the number of bytes that the rows of a sort take in Go before the sort moves
@@ -124,6 +126,13 @@ func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 			return err
 		}
 	}
+	tied := false
+	if r.n > 0 && r.ties != nil {
+		var err error
+		if tied, err = r.ties.bound(ctx, s, r.n, key); err != nil {
+			return err
+		}
+	}
 	switch {
 	case r.how.bugs.unsortedAlias:
 		key = nil
@@ -135,8 +144,17 @@ func (r *spooledRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	}
 	if r.n > 0 {
 		keep, err := s.Candidate(ctx, key, r.n)
-		if err != nil || !keep {
+		switch {
+		case err != nil:
 			return err
+		case !keep && tied:
+			return r.ties.leave(body)
+		case !keep:
+			return nil
+		case r.ties != nil:
+			if err := r.ties.evicted(); err != nil {
+				return err
+			}
 		}
 	}
 	return s.Put(ctx, key, body)
@@ -364,10 +382,8 @@ type spooledGroups struct {
 	engine  *Engine
 	limited bool
 	n       int64
-	// tied makes it keep the rows that a LIMIT leaves out, and give the values of the keys after those of the results. best has
-	// the keys of the rows that the LIMIT takes.
-	tied bool
-	best *core.ReadSpool
+	// ties, or nil, is told of the rows that a LIMIT leaves out, and makes it give the values of the keys after those of the results.
+	ties *openTies
 }
 
 // resultSorter is a source of rows that a [spooledGroups] sorts.
@@ -378,18 +394,7 @@ func (g *spooledGroups) sorter() *spooledGroups { return g }
 func (g *spooledGroups) columns() []Column { return g.list.columns }
 
 func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	if !g.tied || !g.limited {
-		return cursorRows(g.cursor(ctx))
-	}
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var err error
-		if g.best, err = g.engine.newBufferedSpool(ctx, g.dirs(), g.usage, g.engine.sortBuffer, compareStored); err != nil {
-			yield(nil, err)
-			return
-		}
-		defer func() { _ = g.best.Close(ctx) }()
-		cursorRows(g.cursor(ctx))(yield)
-	}
+	return cursorRows(g.cursor(ctx))
 }
 
 func (g *spooledGroups) cursor(ctx context.Context) *spoolCursor {
@@ -476,7 +481,7 @@ func compareIntegerReal(i int64, r float64) int {
 
 // put evaluates ordinary results before the sort keys. With LIMIT,
 // SQLite evaluates the keys first and computes the other results only
-// for a group entering the best n seen so far. A row that does not enter them and is kept
+// for a group entering the best n seen so far. A row that does not enter them and counts
 // for its zeros has no error of its own: one that ties with it has the same.
 func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	r := g.list
@@ -532,19 +537,20 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 	}
 	enters := true
 	if g.limited {
-		best := s
-		if g.tied {
-			best = g.best
+		tied, err := false, error(nil)
+		if g.ties != nil {
+			if tied, err = g.ties.bound(ctx, s, g.n, key); err != nil {
+				return err
+			}
 		}
-		var err error
-		if enters, err = best.Candidate(ctx, key, g.n); err != nil {
+		if enters, err = s.Candidate(ctx, key, g.n); err != nil {
 			return err
 		}
-		if !enters && !g.tied {
+		if !enters && !tied {
 			return nil
 		}
-		if enters && g.tied {
-			if err := best.Put(ctx, cloneValues(key), nil); err != nil {
+		if enters && g.ties != nil {
+			if err := g.ties.evicted(); err != nil {
 				return err
 			}
 		}
@@ -555,16 +561,19 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			return err
 		}
 	}
+	if !enters {
+		return g.ties.leave(cloneValues(append(out, key...)))
+	}
 	fields := key[:g.explicit:g.explicit]
 	for i, k := range r.keys[:g.explicit] {
 		if !k.several(r.repeatedTerms) {
 			fields = append(fields, slices.Repeat(key[i:i+1], k.repeated)...)
 		}
 	}
-	if enters && g.recordLength(fields, out, sequence) > int64(g.limit) {
+	if g.recordLength(fields, out, sequence) > int64(g.limit) {
 		return &stepError{err: tooBig()}
 	}
-	if enters && r.repeatedTerms != nil {
+	if r.repeatedTerms != nil {
 		fields := slices.Clone(out)
 		for i, k := range r.keys[:g.explicit] {
 			fields = append(fields, slices.Repeat(key[i:i+1], k.copies(r.repeatedTerms))...)
@@ -573,7 +582,7 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			return &stepError{err: tooBig()}
 		}
 	}
-	if g.tied {
+	if g.ties != nil {
 		out = append(out, key...)
 	}
 	return s.Put(ctx, cloneValues(key), cloneValues(out))

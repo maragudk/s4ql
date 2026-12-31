@@ -141,13 +141,18 @@ func (b *spoolBuffer) seal() {
 	}
 }
 
-// candidateBuffered is [ReadSpool.Candidate] for a buffer that is full.
-func (s *ReadSpool) candidateBuffered(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
-	b := s.buffer
+// init makes the rows a heap, whose root is the last of them.
+func (b *spoolBuffer) init() {
 	if !b.heaped {
 		heap.Init(b)
 		b.heaped = true
 	}
+}
+
+// candidateBuffered is [ReadSpool.Candidate] for a buffer that is full.
+func (s *ReadSpool) candidateBuffered(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
+	b := s.buffer
+	b.init()
 	// A tie keeps the earlier row, since the candidate would come after it.
 	candidate, terms := bufferedRow{key: key, sequence: s.sequence}, len(b.descending)
 	if b.bugs.spoolFirstTerm {

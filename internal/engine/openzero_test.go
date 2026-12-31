@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"reflect"
 	"slices"
@@ -139,6 +140,59 @@ func TestEngine_openZero(t *testing.T) {
 			}
 		}
 		d.same()
+	})
+
+	t.Run("should hold no more rows than the LIMIT takes, and fail for a zero that one that it leaves out turns", func(t *testing.T) {
+		h := &events{}
+		i := newInstance(t, engine.Options{})
+		i.close()
+		i.spoolLimit = 2000
+		i.open(true, engine.Options{Logger: slog.New(h)})
+		is.Equal(t, "", i.exec("create table t (k int primary key, r real not null, s int not null) strict, without rowid").err)
+		// The zeros are 0.0 but for one, which neither the first rows nor the last ones have.
+		var rows []string
+		for k := range 400 {
+			r, s := "0.0", 1
+			switch {
+			case k == 30:
+				s = -1
+			case k > 40 && k%40 == 0:
+				r = "1.5"
+			case k > 40 && k%40 == 1:
+				r, s = "1.5", -1
+			}
+			rows = append(rows, fmt.Sprintf("(%v, %v, %v)", k, r, s))
+		}
+		is.Equal(t, "", i.exec("insert into t values "+strings.Join(rows, ", ")).err)
+		for _, buffer := range sortBuffers {
+			i.e.SetSortBuffer(buffer)
+			for _, test := range []struct{ src, answer string }{
+				{"select r * s as z from t where s = 1 order by z limit 3", "real 0,real 0,real 0"},
+				{"select r * s as z from t where r = 0.0 order by z limit 3", openZero},
+				{"select r * s as z from t where r = 0.0 order by z desc limit 3", openZero},
+				// The boundary passes the zeros on its way, and ends at another value or at them.
+				{"select r * s as z from t order by z desc limit 3", "real 1.5,real 1.5,real 1.5"},
+				{"select r * s as z from t order by z limit 3", "real -1.5,real -1.5,real -1.5"},
+				{"select r * s as z from t order by z desc limit 12", openZero},
+				{"select r * s as z from t order by z limit 12", openZero},
+				// The sort holds the other zero at first, and gives its place to a later row.
+				{"select r * s as z from t where k > 22 order by z desc limit 12", openZero},
+				{"select min(r * s) as z from t where k > 22 group by k order by z desc limit 12", openZero},
+				{"select r * s as z, count(*) over () as n from t where r = 0.0 order by z limit 3", openZero},
+				{"select min(r * s) as z from t where r = 0.0 group by k order by z limit 3", openZero},
+				{"select min(r * s) as z from t where s = 1 group by k order by z limit 3", "real 0,real 0,real 0"},
+				{"select x.r * x.s as z from t as x join t as y on y.k = x.k where x.r = 0.0 order by z limit 3", openZero},
+				{"select z from (select r * s as z from t where r = 0.0) order by z limit 3", openZero},
+				{"select count(z) from (select r * s as z from t order by z limit 3)", "3"},
+			} {
+				got := i.query(test.src)
+				if test.answer == openZero {
+					is.True(t, strings.HasPrefix(got.message, openZero), test.src, got.String()+got.message)
+					continue
+				}
+				is.Equal(t, test.answer, strings.Join(got.rows, ","), test.src, got.message)
+			}
+		}
 	})
 
 	t.Run("should fail where two rows of a tie meet, which have different signs", func(t *testing.T) {
