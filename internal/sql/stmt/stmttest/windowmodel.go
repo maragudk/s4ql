@@ -58,15 +58,6 @@ type windowTerm struct {
 	position bool
 }
 
-// ZerosError is the error of [PlanWindow] for a select whose GROUP BY computes a real that no min or max
-// decides. The sign of a zero is then that of the first row that the access reads, in SQLite too.
-type ZerosError struct {
-	// Results are the places in the select list, from 0, of the columns that hold such a term.
-	Results []int
-}
-
-func (ZerosError) Error() string { return "a term of GROUP BY whose zeros can have two signs" }
-
 // HasWindow reports whether the select q has a window function.
 func HasWindow(q *stmt.Select) bool {
 	return slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Value.Expression.Kind == stmt.ExprWindow })
@@ -182,26 +173,6 @@ func planWindowOver(q *stmt.Select, args []any, tables []JoinTable, from string,
 
 // planGroups models the statement over groups.
 func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQuery) error {
-	computes := func(g stmt.Expression) bool { return g.Kind != stmt.ExprColumn && computesReal(g, tables) }
-	undecided := func(g stmt.Expression) bool {
-		return computes(g) && !extremumDecides(w.q, g, newJoinModel(w.q, tables))
-	}
-	if slices.ContainsFunc(w.q.GroupBy, undecided) {
-		var zeros ZerosError
-		var holds func(e stmt.Expression) bool
-		holds = func(e stmt.Expression) bool {
-			return slices.ContainsFunc(w.q.GroupBy, func(g stmt.Expression) bool { return e.Equal(g) && undecided(g) }) || slices.ContainsFunc(e.Operands, holds)
-		}
-		for i, r := range w.q.Results {
-			if holds(r.Value.Expression) {
-				zeros.Results = append(zeros.Results, i)
-			}
-		}
-		return zeros
-	}
-	if slices.ContainsFunc(w.q.GroupBy, computes) {
-		return errors.New("a term of GROUP BY that computes a real")
-	}
 	after, before := *w.q, *w.q
 	after.Results, before.Results, before.OrderBy, before.Limit = nil, nil, nil, stmt.Term{}
 	for _, r := range w.q.Results {
@@ -240,30 +211,6 @@ func (w *WindowModel) planGroups(tables []JoinTable, forced *Access, query JoinQ
 		w.before.by[i].descending = w.compute.by[i].descending
 	}
 	return nil
-}
-
-// extremumDecides reports whether the last min or max of the select q decides the term g of its GROUP BY in a
-// group, whatever the access: every column of g is of the table whose only key column the extremum is of,
-// so that one row has it, or is the column of the extremum, whose equal values are the same value unless
-// they are reals.
-func extremumDecides(q *stmt.Select, g stmt.Expression, m *JoinModel) bool {
-	if !q.GroupExtremum.Present() || q.GroupExtremum.Operands[0].Kind != stmt.ExprColumn {
-		return false
-	}
-	of, position, err := m.resolve(q.GroupExtremum.Operands[0].Column)
-	if err != nil {
-		return false
-	}
-	alone, exact := slices.Equal(KeyOf(m.tables[of].Columns), []int{position}), m.tables[of].Columns[position].Type != "REAL"
-	var same func(e stmt.Expression) bool
-	same = func(e stmt.Expression) bool {
-		if e.Kind == stmt.ExprColumn {
-			side, at, err := m.resolve(e.Column)
-			return err == nil && side == of && (alone || exact && at == position)
-		}
-		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return !same(o) })
-	}
-	return same(g)
 }
 
 // computesReal reports whether e can compute a real: it has a literal, a parameter, or a column of the

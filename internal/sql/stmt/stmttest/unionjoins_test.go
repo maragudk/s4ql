@@ -12,17 +12,7 @@ import (
 )
 
 func TestUnionJoinRefusals(t *testing.T) {
-	columnsOf := func(name string) (string, []stmttest.TableColumn) {
-		if name != "t" {
-			return "", nil
-		}
-		return "k", []stmttest.TableColumn{{Name: "k", Type: "INT"}, {Name: "a", Type: "INT"}, {Name: "z", Type: "REAL"}}
-	}
-	const (
-		u     = "(select a, z from t union all select a, z from t)"
-		sound = "(select a, z + 0.0 as z from t union all select a, z + 0.0 from t)"
-		whole = "(select a, k as z from t union all select a, k from t)"
-	)
+	const u = "(select a, z from t union all select a, z from t)"
 	two := func(first, second string) string {
 		return " from " + first + " as p join " + second + " as x on x.a = p.a"
 	}
@@ -31,38 +21,53 @@ func TestUnionJoinRefusals(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name, src string
-		// refusals has each form and the text at which the refusal points, which stands once in src from its last place.
-		refusals [][2]string
+		// at is the text at which the refusal points, which stands last in src, or "".
+		at string
 	}{
-		{"should refuse neither a row_number nor a LIMIT of a join of two", "select p.z, row_number() over (order by p.a) as n" + two(u, u) + " order by n limit 7", nil},
-		{"should refuse nothing of a join of one", "select p.k, row_number() over (order by p.a) as n" + two("t", u) + " order by n limit 7", nil},
-		{"should refuse nothing where a sum with 0.0 is never -0.0", "select p.z" + two(sound, sound) + " order by p.a limit 7", nil},
-		{"should refuse nothing without a real", "select p.a" + two(whole, whole) + " order by p.a limit 7", nil},
-		{"should refuse nothing of a join that is distinct itself", "select distinct p.z, x.z" + two(u, u), nil},
-		{"should refuse a DISTINCT over a body with a join of one", "select distinct z" + body(u), [][2]string{{"DISTINCT", "distinct"}}},
-		{"should refuse a GROUP BY and an aggregate over it", "select z, min(z)" + body(u) + " group by z", [][2]string{{"GROUP BY", "z"}, {"aggregate", "min"}}},
-		{"should refuse nothing of a count over it", "select count(*), count(z), count(distinct z)" + body(u), nil},
-		{"should refuse nothing over it without -0.0", "select distinct z" + body(sound), nil},
-		{"should refuse nothing over a body where the join is grouped", "select distinct z from (select x.z, count(*) as n" + two("t", u) + " group by x.z) as q", nil},
-		{"should refuse a UNION of it", "select p.a, x.z" + two("t", u) + " union select a, z from t", [][2]string{{"UNION", "union select"}}},
-		{"should refuse nothing of a DISTINCT that leaves the real out", "select distinct a" + body(u), nil},
-		{"should refuse nothing of a GROUP BY that leaves the real out", "select a, count(*)" + body(u) + " group by a", nil},
-		{"should refuse nothing of a sum", "select sum(z order by z), avg(z order by z), total(z order by z)" + body(u), nil},
-		{"should refuse an expression that can be -0.0 over an integer", "select min(a * 0.0)" + body(whole), [][2]string{{"aggregate", "min"}}},
-		{"should refuse nothing of a UNION ALL with a join of one", "select x.z" + two("t", u) + " union all select 1.0 order by 1 limit 7", nil},
-		{"should refuse what is over a DISTINCT of it", "select min(z) from (select distinct a, z + 0 as z" + body(sound) + ")", nil},
-		{"should refuse both a DISTINCT of it and what is over that", "select min(z) from (select distinct a, z" + body(u) + ")", [][2]string{{"DISTINCT", "distinct"}, {"aggregate", "min"}}},
-		{"should refuse those of an insert of a select", "insert into t select 1, 1, min(z)" + body(u), [][2]string{{"aggregate", "min"}}},
-		{"should refuse nothing of a write", "delete from t", nil},
+		{"should refuse a computed term beside a window function over a body with a join of one", "select a + 1, count(*) over () as c" + body(u) + " group by a + 1", "a + 1"},
+		{"should refuse an alias of one", "select z * 2.0 as w, count(*) over () as c" + body(u) + " group by w", "w"},
+		{"should take a column", "select a, count(*) over () as c" + body(u) + " group by a", ""},
+		{"should take one without a window function", "select a + 1, count(*)" + body(u) + " group by a + 1", ""},
+		{"should take what is over a join without a body around it", "select p.a + 1, count(*) over () as c" + two("t", u) + " group by p.a + 1", ""},
+		{"should take what is over groups of the join", "select z + 1, count(*) over () as c from (select x.z, count(*) as n" + two("t", u) + " group by x.z) as q group by z + 1", ""},
+		{"should take what is over a UNION", "select z + 1, count(*) over () as c from (select x.z" + two("t", u) + " union select 1.0) as q group by z + 1", ""},
+		{"should take a DISTINCT, a min, and a UNION", "select z, min(z)" + body(u) + " group by z union select distinct z, a" + body(u), ""},
+		{"should refuse that of an insert of a select", "insert into t select a + 1, 1, count(*) over ()" + body(u) + " group by a + 1", "a + 1"},
+		{"should take a write", "delete from t", ""},
+		{"should take one over a DISTINCT without a window function", "select a + 1 from (select distinct a, z from t) as q group by a + 1", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err, test.src)
 			var want []string
-			for _, r := range test.refusals {
-				want = append(want, fmt.Sprintf("s4ql: not supported: %v over a join of a UNION ALL whose order shows (at offset %v)", r[0], strings.LastIndex(test.src, r[1])))
+			if test.at != "" {
+				want = []string{fmt.Sprintf("s4ql: not supported: GROUP BY over a join of a UNION ALL whose order shows (at offset %v)", strings.LastIndex(test.src, test.at))}
 			}
-			is.EqualSlice(t, want, stmttest.UnionJoinRefusals(s, columnsOf), test.src)
+			is.EqualSlice(t, want, stmttest.UnionJoinRefusals(s), test.src)
+		})
+	}
+
+	const over = "select -a, count(*) over () as c from (select a, abs(z) as a2 from "
+	for _, test := range []struct {
+		name, body string
+		refused    bool
+	}{
+		{"should take a computed term over a DISTINCT", "(select distinct a, z from t) as i", false},
+		{"should refuse one over the groups of rows with an order", "(select a, max(z) as z from (select a, z from t order by a desc limit 9) as j group by a) as i", true},
+		{"should take one over the groups of a table", "(select a, max(z) as z from t group by a) as i", false},
+		{"should refuse one over the groups of several terms", "(select a, max(z) as z from t group by z, a) as i", true},
+		{"should refuse one over a join of such groups with rows", "(select z, a from t group by z, a) as i join t on t.k = i.a", true},
+		{"should take one over rows with an order", "(select a, z from t order by a desc limit 9) as i", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			src := over + test.body + ") as q group by -a"
+			s, err := stmt.Check(src)
+			is.NotError(t, err, src)
+			var want []string
+			if test.refused {
+				want = []string{fmt.Sprintf("s4ql: not supported: GROUP BY over a GROUP BY whose order shows (at offset %v)", strings.LastIndex(src, "-a"))}
+			}
+			is.EqualSlice(t, want, stmttest.UnionJoinRefusals(s), src)
 		})
 	}
 }
@@ -82,24 +87,6 @@ func TestReadsBody(t *testing.T) {
 			s, err := stmt.Check(src)
 			is.NotError(t, err)
 			is.Equal(t, reads, stmttest.ReadsBody(s))
-		})
-	}
-}
-
-func TestZeroKeyRefusals(t *testing.T) {
-	columnsOf := func(name string) (string, []stmttest.TableColumn) {
-		return "k", []stmttest.TableColumn{{Name: "k", Type: "INT"}, {Name: "z", Type: "REAL"}}
-	}
-	for by, refused := range map[string]bool{"z": true, "z - 0": true, "z - 0.0": true, "z - k": true, "z - 1": false, "z - 1.5": false, "z + 0.0": false, "k": false} {
-		t.Run("should know whether "+by+" can be -0.0", func(t *testing.T) {
-			src := "select max(k) from t group by " + by
-			s, err := stmt.Check(src)
-			is.NotError(t, err)
-			var want []string
-			if refused {
-				want = []string{fmt.Sprintf("s4ql: not supported: %v (at offset %v)", stmttest.MixedZeros, strings.LastIndex(src, by))}
-			}
-			is.EqualSlice(t, want, stmttest.ZeroKeyRefusals(s, columnsOf), src)
 		})
 	}
 }

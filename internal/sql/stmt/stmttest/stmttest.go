@@ -636,7 +636,10 @@ func (g *Generator) withDefault(c *stmt.Column, given stmt.Value, constraints []
 		case g.Nulls > 0 && g.r.IntN(g.Nulls) == 0, g.Nulls == 0 && g.r.IntN(8) == 0:
 			v = stmt.Null{}
 		default:
-			v = ValueOf(g.r, c.Type)
+			if v = ValueOf(g.r, c.Type); v == stmt.Real(0) {
+				// A DEFAULT is not negative zero.
+				v = stmt.Real(0)
+			}
 		}
 	}
 	if v == nil {

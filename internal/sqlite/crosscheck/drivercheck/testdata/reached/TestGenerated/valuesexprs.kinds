@@ -37,7 +37,6 @@
 3	reached: values: insert of one row: refused
 8	reached: values: insert of several rows: evaluation error of a default
 28	reached: values: insert of several rows: refused
-1	reached: values: insert of several rows: string or blob too big
 5	reached: values: insert with RETURNING of one row: evaluation error
 2	reached: values: insert with RETURNING of one row: evaluation error of a default
 3	reached: values: insert with RETURNING of one row: refused
@@ -53,4 +52,3 @@
 9	reached: values: refused: run the subquery of a value on its own
 7	reached: values: refused: write 1 for true
 7	reached: values: refused: write a hex literal as a decimal
-1	reached: values: the first row fails: string or blob too big

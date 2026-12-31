@@ -1,11 +1,11 @@
 # What default/textfunctions of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-21	7	NULL values in the log
-287	95	SQLite's error
+19	6	NULL values in the log
+288	96	SQLite's error
 11	3	close and open
-91	30	commits
-23	7	commits of more than one statement
-43	14	commits with a parameter
-164	54	committed writes
+89	29	commits
+24	8	commits of more than one statement
+42	14	commits with a parameter
+160	53	committed writes
 4	1	crash, then a copy of the cache
 4	1	crash, then an empty cache
 11	3	create index: 1/1: index … already exists
@@ -26,20 +26,20 @@
 10	3	drop index: 1/1: no such index: …
 1	-	drop index: 8/8: attempt to write a readonly database
 4	1	drop index: ok
-1	-	evaluation errors that SQLite's result of their operator justifies
+2	-	evaluation errors that SQLite's result of their operator justifies
 25	8	failed: no lease
-7	2	failed: timeout
+9	3	failed: timeout
 9	3	fault: broken read
-3	1	fault: conflict
+2	-	fault: conflict
 5	1	fault: cut-off
-11	3	fault: lost request
+8	2	fault: lost request
 9	3	fault: lost response
 10	3	fault: no answer
 1	-	fault: outage
-29	9	fault: slow way
+28	9	fault: slow way
 2	-	fault: write applied after a crash
 4	1	fault: write applied after its caller gave up
-4	1	fault: write stuck in the network
+3	1	fault: write stuck in the network
 2	-	indexes dropped while the rows of a query that read by them were open
 8	=	integrity checks after a crash
 8	=	integrity checks after the replay
@@ -48,10 +48,10 @@
 2	-	order: open: SELECT with an ORDER BY that can tie
 2	-	order: random: ok
 8	2	pending
-32	10	query not read to its end
-38	12	read-only transactions
-103	34	refused for the type
-5	1	replays of a log with an index
+31	10	query not read to its end
+36	12	read-only transactions
+101	33	refused for the type
+6	2	replays of a log with an index
 6	2	returning: call of lower
 14	4	returning: delete that returns no row
 6	2	returning: delete that returns several rows
@@ -62,21 +62,21 @@
 73	24	rows of several columns
 8	2	selects read by an index
 2	-	selects refused for a LIMIT whose ORDER BY can tie
-31	10	selects with LIMIT that succeeded
+29	9	selects with LIMIT that succeeded
 8	2	selects with ORDER BY that gave rows
 33	11	selects with ORDER BY with SQLite's error
-71	23	selects with WHERE in a transaction compared with SQLite
+69	23	selects with WHERE in a transaction compared with SQLite
 12	4	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 18	6	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 4	1	selects with WHERE in a transaction compared with SQLite, read by an index
-10	3	selects with WHERE in a transaction that give rows, compared with SQLite
-47	15	selects with WHERE of their own compared with SQLite
+8	2	selects with WHERE in a transaction that give rows, compared with SQLite
+48	16	selects with WHERE of their own compared with SQLite
 7	2	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 7	2	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 1	-	selects with WHERE of their own compared with SQLite, read by an index
-4	1	selects with WHERE of their own that give rows, compared with SQLite
-58	19	selects with arithmetic that succeeded in a transaction
-23	7	selects with arithmetic that succeeded of their own
+5	1	selects with WHERE of their own that give rows, compared with SQLite
+55	18	selects with arithmetic that succeeded in a transaction
+25	8	selects with arithmetic that succeeded of their own
 1	-	selects with subqueries that gave rows
 10	3	selects with subqueries that succeeded
 7	2	selects with subqueries that succeeded in a transaction
@@ -84,32 +84,33 @@
 6	2	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
 3	1	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 5	1	selects with subqueries with SQLite's error
-175	58	skipped
-510	170	statements in a transaction
+174	58	skipped
+502	167	statements in a transaction
 166	55	statements on an engine that forces an index path
 19	6	statements read by the index that their engine forces
 103	34	statements with RETURNING
-16	5	statements with RETURNING in a transaction whose rows are compared with SQLite
-9	3	statements with RETURNING of their own that gave rows
-9	3	statements with RETURNING of their own whose rows are compared with the log
-10	3	statements with RETURNING that gave rows in a transaction
+17	5	statements with RETURNING in a transaction whose rows are compared with SQLite
+8	2	statements with RETURNING of their own that gave rows
+8	2	statements with RETURNING of their own whose rows are compared with the log
+11	3	statements with RETURNING that gave rows in a transaction
 2	-	statements with RETURNING that gave rows in a transaction that was rolled back
-37	12	statements with RETURNING with SQLite's error
-28	9	statements with a value on the left
+36	12	statements with RETURNING with SQLite's error
+27	9	statements with a value on the left
 2	-	statements with a value on the left read by a key or an index
 1	-	statements with a value on the left that found rows
-6	2	statements with a value on the left with SQLite's error
-334	111	statements with arithmetic
-72	24	statements with arithmetic refused by the rules of its types
-42	14	statements with arithmetic refused for its types in a transaction
-35	11	statements with arithmetic refused for its types of their own
-41	13	statements with arithmetic refused or failed in a transaction, checked by the rules
+7	2	statements with a value on the left with SQLite's error
+330	110	statements with arithmetic
+70	23	statements with arithmetic refused by the rules of its types
+41	13	statements with arithmetic refused for its types in a transaction
+34	11	statements with arithmetic refused for its types of their own
+40	13	statements with arithmetic refused or failed in a transaction, checked by the rules
 1	-	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-104	34	statements with arithmetic with SQLite's error
-70	23	statements with subqueries
+1	-	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+105	35	statements with arithmetic with SQLite's error
+69	23	statements with subqueries
 17	5	statements with subqueries in a transaction whose values are checked against SQLite's
 4	1	statements with subqueries of the log whose values are checked against SQLite's
-5	1	statements with subqueries of their own whose values are checked against SQLite's
+4	1	statements with subqueries of their own whose values are checked against SQLite's
 2	-	statements with subqueries that failed: no lease
 1	-	statements with subqueries that succeeded, whose subqueries the engine did not compute
 3	1	statements with two subqueries or more that succeeded
@@ -117,29 +118,30 @@
 8	2	subqueries in a transaction: subquery whose value was that of its one row
 4	1	subqueries of the log: subquery whose value was NULL
 2	-	subqueries of the log: subquery whose value was that of its one row
-4	1	subqueries of their own: subquery whose value was NULL
+3	1	subqueries of their own: subquery whose value was NULL
 1	-	subqueries of their own: subquery whose value was that of its one row
-309	103	succeeded
-92	30	transactions committed
+302	100	succeeded
+90	30	transactions committed
 3	1	transactions not committed
-30	10	transactions rolled back
+29	9	transactions rolled back
 2	-	transactions unknown
 5	1	unknown
-263	87	updates and deletes
+259	86	updates and deletes
 43	14	updates and deletes in a transaction whose count of changes is compared with SQLite
 11	3	updates and deletes of their own whose count of changes is compared with SQLite
-34	11	updates and deletes that change no row, compared with SQLite
+29	9	updates and deletes that change no row, compared with SQLite
 24	8	updates and deletes that succeeded and changed rows
-93	31	updates and deletes with SQLite's error
+96	32	updates and deletes with SQLite's error
 11	3	updates read by an index
 5	1	updates with arithmetic that changed rows in a transaction
 3	1	updates with arithmetic that changed rows of their own
 24	8	updates with arithmetic that succeeded in a transaction
-20	6	updates with arithmetic that succeeded of their own
-9	3	updates with subqueries that succeeded
+17	5	updates with arithmetic that succeeded of their own
+8	2	updates with subqueries that succeeded
 6	2	updates with subqueries that succeeded in a transaction
-3	1	updates with subqueries that succeeded of their own
+2	-	updates with subqueries that succeeded of their own
 6	2	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-3	1	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-11	3	updates with subqueries with SQLite's error
+2	-	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+13	4	updates with subqueries with SQLite's error
 17	5	writes with arithmetic in the log
+3	1	zeros: -0.0 written by an insert

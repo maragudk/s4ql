@@ -1,51 +1,45 @@
 # What bodychains of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-9891	3297	compared with SQLite
+8485	2828	compared with SQLite
 296	98	delete attempt to write a readonly database
-1497	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-128	42	reached: ORDER BY that gives rows in a write transaction after a change of rows
-33	11	reached: adding: overflows in another order than SQLite's
-91	30	reached: adding: refused
-33	11	reached: adding: refused, where no model says whether the order can tie
+1	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+229	76	reached: ORDER BY that gives rows in a write transaction after a change of rows
+61	20	reached: adding: overflows in another order than SQLite's
+115	38	reached: adding: refused
+58	19	reached: adding: refused, where no model says whether the order can tie
 84	28	reached: arithmetic: update that sets a column from itself that changed rows
 20	6	reached: bodychains: read: 1/1: no such table: children
 103	34	reached: bodychains: read: 1/1: no such table: d
 20	6	reached: bodychains: read: 1/1: no such table: parents
-444	148	reached: bodychains: read: ran
-635	211	reached: bodychains: read: rows
-103	34	reached: bodychains: select over 2 bodies: 1/1: integer overflow
+271	90	reached: bodychains: read: ran
+808	269	reached: bodychains: read: rows
+109	36	reached: bodychains: select over 2 bodies: 1/1: integer overflow
 63	21	reached: bodychains: select over 2 bodies: 1/1: no such table: m
 9	3	reached: bodychains: select over 2 bodies: 1/1: no such table: p
-223	74	reached: bodychains: select over 2 bodies: refused
-254	84	reached: bodychains: select over 2 bodies: rows
-67	22	reached: bodychains: select over 3 bodies: 1/1: integer overflow
-112	37	reached: bodychains: select over 3 bodies: 1/1: no such table: m
-778	259	reached: bodychains: select over 3 bodies: refused
-240	80	reached: bodychains: select over 3 bodies: rows
-51	17	reached: bodychains: select over 4 bodies: 1/1: integer overflow
+234	78	reached: bodychains: select over 2 bodies: rows
+112	37	reached: bodychains: select over 3 bodies: 1/1: integer overflow
+114	38	reached: bodychains: select over 3 bodies: 1/1: no such table: m
+251	83	reached: bodychains: select over 3 bodies: rows
+95	31	reached: bodychains: select over 4 bodies: 1/1: integer overflow
 65	21	reached: bodychains: select over 4 bodies: 1/1: no such table: m
-222	74	reached: bodychains: select over 4 bodies: refused
-279	93	reached: bodychains: select over 4 bodies: rows
-18	6	reached: bodychains: select over 5 bodies: 1/1: integer overflow
+203	67	reached: bodychains: select over 4 bodies: rows
+49	16	reached: bodychains: select over 5 bodies: 1/1: integer overflow
 22	7	reached: bodychains: select over 5 bodies: 1/1: no such table: m
-154	51	reached: bodychains: select over 5 bodies: refused
-58	19	reached: bodychains: select over 5 bodies: rows
-13	4	reached: bodychains: select over more bodies: 1/1: no such table: m
-120	40	reached: bodychains: select over more bodies: refused
-13	4	reached: bodychains: select over more bodies: rows
+91	30	reached: bodychains: select over 5 bodies: rows
+11	3	reached: bodychains: select over more bodies: 1/1: no such table: m
+47	15	reached: bodychains: select over more bodies: rows
 484	161	reached: changed both ways
 139	46	reached: changed both ways in a read-only transaction
-111	37	reached: commit of a transaction whose update or delete changed rows
+136	45	reached: commit of a transaction whose update or delete changed rows
 17	5	reached: create table if not exists attempt to write a readonly database in a read-only transaction
 135	45	reached: create table if not exists did its work in a write transaction
 220	73	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 260	86	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 100	33	reached: exact write errors: an update or a delete judged by the rules of order
-40	13	reached: order: open: SELECT of more than one row without ORDER BY
-32	10	reached: order: open: SELECT with an ORDER BY that can tie
-8	2	reached: order: random: ok
+64	21	reached: order: open: SELECT of more than one row without ORDER BY
+5	1	reached: order: random: ok
 1510	503	reached: path that delivers the order
 3009	1003	reached: path that sorts
-57	19	reached: roll back of a transaction whose update or delete changed rows
+69	23	reached: roll back of a transaction whose update or delete changed rows
 89	29	reached: rows: do nothing that writes some of its rows
 432	144	reached: rows: do nothing: ok
 44	14	reached: rows: fails before its rows: attempt to write a readonly database
@@ -66,6 +60,9 @@
 44	14	reached: several statements: stopped after a statement ran, in a read-only transaction
 44	14	reached: several statements: stopped at a middle statement: SQLite's error
 79	26	reached: several statements: stopped at the first statement: SQLite's error
-28	9	reached: upsert on a conflict ok
-188	62	reached: upsert without a conflict ok
+29	9	reached: upsert on a conflict ok
+187	62	reached: upsert without a conflict ok
+13	4	reached: zeros: -0.0 written by an insert of a select
+74	24	reached: zeros: -0.0 written by an upsert
+1377	459	reached: zeros: decided by the order of the rows
 82	27	update attempt to write a readonly database

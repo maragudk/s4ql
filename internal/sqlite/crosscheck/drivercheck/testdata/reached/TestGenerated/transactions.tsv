@@ -39,15 +39,15 @@
 32	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
 28	=	excused: a value of another type than its column, checked against s4ql's rule
 20	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-58	19	insert UNIQUE constraint failed
+56	18	insert UNIQUE constraint failed
 3	1	insert has no column named
 3	1	insert no rows
 44	14	insert no such table
-106	35	insert ok
+99	33	insert ok
 43	14	insert with a parameter UNIQUE constraint failed
 3	1	insert with a parameter argument of a type not supported
 70	23	insert with a parameter no such table
-104	34	insert with a parameter ok
+99	33	insert with a parameter ok
 17	5	reached: != on the key ok
 2	-	reached: < on another column ok
 18	6	reached: < on the key ok
@@ -74,13 +74,13 @@
 6	2	reached: SET of NULL for a column that does not take it ok, no row found
 3	1	reached: SET of a column in double quotes that the table does not have no such column
 4	1	reached: SET of a column that the table does not have no such column
-13	4	reached: SET of the key UNIQUE constraint failed
-19	6	reached: SET of the key ok, rows changed
+12	4	reached: SET of the key UNIQUE constraint failed
+18	6	reached: SET of the key ok, rows changed
 4	1	reached: SET with a value of another type a value of another type
-2	-	reached: SET with argument nil ok, no row found
+3	1	reached: SET with argument nil ok, no row found
 2	-	reached: SET with literal null ok, rows changed
-3	1	reached: WHERE that gives every row of a table with rows
-17	5	reached: WHERE that gives no row of a table with rows
+2	-	reached: WHERE that gives every row of a table with rows
+16	5	reached: WHERE that gives no row of a table with rows
 5	1	reached: WHERE that gives some rows of a table
 22	7	reached: WHERE that reads a get of one key ok
 8	2	reached: WHERE that reads a scan between two bounds ok
@@ -125,23 +125,23 @@
 16	5	reached: comparison with literal real ok
 28	9	reached: comparison with literal text ok
 3	1	reached: delete WHERE that reads a get of one key ok, rows changed
-3	1	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+2	-	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
 6	2	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
 7	2	reached: delete WHERE with a column in double quotes that the table does not have no such column
 4	1	reached: delete WHERE with a value of another type a value of another type
 30	10	reached: delete with WHERE attempt to write a readonly database
-35	11	reached: delete with WHERE ok, no row found
-14	4	reached: delete with WHERE ok, rows changed
+36	12	reached: delete with WHERE ok, no row found
+13	4	reached: delete with WHERE ok, rows changed
 14	4	reached: delete without WHERE ok, no row found
 18	6	reached: delete without WHERE ok, rows changed
 22	7	reached: insert into BLOB UNIQUE constraint failed
 1	-	reached: insert into BLOB a value of another type
 14	4	reached: insert into BLOB attempt to write a readonly database
-39	13	reached: insert into BLOB ok
-24	8	reached: insert into INT UNIQUE constraint failed
+37	12	reached: insert into BLOB ok
+22	7	reached: insert into INT UNIQUE constraint failed
 4	1	reached: insert into INT a value of another type
 15	5	reached: insert into INT attempt to write a readonly database
-48	16	reached: insert into INT ok
+45	15	reached: insert into INT ok
 4	1	reached: insert into INTEGER UNIQUE constraint failed
 2	-	reached: insert into INTEGER a value of another type
 3	1	reached: insert into INTEGER attempt to write a readonly database
@@ -149,7 +149,7 @@
 18	6	reached: insert into REAL UNIQUE constraint failed
 6	2	reached: insert into REAL a value of another type
 26	8	reached: insert into REAL attempt to write a readonly database
-40	13	reached: insert into REAL ok
+33	11	reached: insert into REAL ok
 33	11	reached: insert into TEXT UNIQUE constraint failed
 1	-	reached: insert into TEXT a value of another type
 19	6	reached: insert into TEXT attempt to write a readonly database
@@ -161,15 +161,15 @@
 2	-	reached: insert with a column without a value: attempt to write a readonly database
 36	12	reached: insert with a list UNIQUE constraint failed
 35	11	reached: insert with a list attempt to write a readonly database
-72	24	reached: insert with a list ok
+67	22	reached: insert with a list ok
 1	-	reached: insert with a value of another type in another column: a value of another type
 4	1	reached: insert with a value of another type in the key: a value of another type
 5	1	reached: insert with the wrong number of values:  values for 
 5	1	reached: insert with the wrong number of values: values were supplied
 3	1	reached: insert with two faults: has no column named
-11	3	reached: insert without a list UNIQUE constraint failed
+9	3	reached: insert without a list UNIQUE constraint failed
 18	6	reached: insert without a list attempt to write a readonly database
-44	14	reached: insert without a list ok
+39	13	reached: insert without a list ok
 71	23	reached: literal blob
 18	6	reached: literal empty blob
 18	6	reached: literal empty text
@@ -189,16 +189,17 @@
 87	29	reached: select of names ok
 6	2	reached: select of names with NULL ok
 294	98	reached: table read back after an update or a delete
-12	4	reached: update WHERE that reads a get of one key ok, rows changed
+11	3	reached: update WHERE that reads a get of one key ok, rows changed
 3	1	reached: update WHERE that reads a scan of every row ok, rows changed
 8	2	reached: update WHERE that reads no row ok, no row found
 1	-	reached: update WHERE with a column in double quotes that the table does not have no such column
 6	2	reached: update WHERE with a value of another type a value of another type
 19	6	reached: update with WHERE attempt to write a readonly database
-56	18	reached: update with WHERE ok, no row found
-18	6	reached: update with WHERE ok, rows changed
+57	19	reached: update with WHERE ok, no row found
+17	5	reached: update with WHERE ok, rows changed
 1	-	reached: update without WHERE ok, no row found
 17	5	reached: update without WHERE ok, rows changed
+13	4	reached: zeros: -0.0 written
 61	20	read-only transaction begin ok
 20	6	read-only transaction commit ok on a pinned connection
 21	7	read-only transaction commit ok through the pool
@@ -248,12 +249,12 @@
 18	6	write transaction: createtable ok
 6	2	write transaction: droptable no such table
 14	4	write transaction: droptable ok
-30	10	write transaction: insert UNIQUE constraint failed
+28	9	write transaction: insert UNIQUE constraint failed
 11	3	write transaction: insert no such table
-46	15	write transaction: insert ok
+42	14	write transaction: insert ok
 3	1	write transaction: insert while rows are open
 2	-	write transaction: insert with a parameter argument of a type not supported
-38	12	write transaction: insert with a parameter ok
+37	12	write transaction: insert with a parameter ok
 22	7	write transaction: rows left open
 22	7	write transaction: select ok with rows after a write of the transaction
 1	-	write transaction: select while rows are open

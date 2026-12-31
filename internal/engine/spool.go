@@ -364,20 +364,45 @@ type spooledGroups struct {
 	engine  *Engine
 	limited bool
 	n       int64
+	// tied makes it keep the rows that a LIMIT leaves out, and give the values of the keys after those of the results. best has
+	// the keys of the rows that the LIMIT takes.
+	tied bool
+	best *core.ReadSpool
 }
+
+// resultSorter is a source of rows that a [spooledGroups] sorts.
+type resultSorter interface{ sorter() *spooledGroups }
+
+func (g *spooledGroups) sorter() *spooledGroups { return g }
 
 func (g *spooledGroups) columns() []Column { return g.list.columns }
 
 func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return cursorRows(g.cursor(ctx))
+	if !g.tied || !g.limited {
+		return cursorRows(g.cursor(ctx))
+	}
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		var err error
+		if g.best, err = g.engine.newBufferedSpool(ctx, g.dirs(), g.usage, g.engine.sortBuffer, compareStored); err != nil {
+			yield(nil, err)
+			return
+		}
+		defer func() { _ = g.best.Close(ctx) }()
+		cursorRows(g.cursor(ctx))(yield)
+	}
 }
 
 func (g *spooledGroups) cursor(ctx context.Context) *spoolCursor {
+	return bufferedSpool(ctx, g.source, g.engine, g.usage, g.dirs(), g.put)
+}
+
+// dirs tells which keys are descending.
+func (g *spooledGroups) dirs() []bool {
 	dirs := make([]bool, len(g.list.keys))
 	for i, k := range g.list.keys {
 		dirs[i] = k.descending
 	}
-	return bufferedSpool(ctx, g.source, g.engine, g.usage, dirs, g.put)
+	return dirs
 }
 
 // readSpool fills the entire spool before yielding its first row. All
@@ -451,7 +476,8 @@ func compareIntegerReal(i int64, r float64) int {
 
 // put evaluates ordinary results before the sort keys. With LIMIT,
 // SQLite evaluates the keys first and computes the other results only
-// for a group entering the best n seen so far.
+// for a group entering the best n seen so far. A row that does not enter them and is kept
+// for its zeros has no error of its own: one that ties with it has the same.
 func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	r := g.list
 	out := make([]*s4qlpb.Value, len(r.items))
@@ -504,15 +530,28 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			key[i] = s4qlpb.Value_builder{Real: new(math.MaxFloat64)}.Build()
 		}
 	}
+	enters := true
 	if g.limited {
-		keep, err := s.Candidate(ctx, key, g.n)
-		if err != nil {
+		best := s
+		if g.tied {
+			best = g.best
+		}
+		var err error
+		if enters, err = best.Candidate(ctx, key, g.n); err != nil {
 			return err
 		}
-		if !keep {
+		if !enters && !g.tied {
 			return nil
 		}
+		if enters && g.tied {
+			if err := best.Put(ctx, cloneValues(key), nil); err != nil {
+				return err
+			}
+		}
 		if err := project(); err != nil {
+			if !enters {
+				return nil
+			}
 			return err
 		}
 	}
@@ -522,10 +561,10 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			fields = append(fields, slices.Repeat(key[i:i+1], k.repeated)...)
 		}
 	}
-	if g.recordLength(fields, out, sequence) > int64(g.limit) {
+	if enters && g.recordLength(fields, out, sequence) > int64(g.limit) {
 		return &stepError{err: tooBig()}
 	}
-	if r.repeatedTerms != nil {
+	if enters && r.repeatedTerms != nil {
 		fields := slices.Clone(out)
 		for i, k := range r.keys[:g.explicit] {
 			fields = append(fields, slices.Repeat(key[i:i+1], k.copies(r.repeatedTerms))...)
@@ -533,6 +572,9 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 		if sorterLength(fields, nil, nil, g.limited, math.MaxInt64) > int64(g.limit) {
 			return &stepError{err: tooBig()}
 		}
+	}
+	if g.tied {
+		out = append(out, key...)
 	}
 	return s.Put(ctx, cloneValues(key), cloneValues(out))
 }
@@ -683,12 +725,11 @@ func (k groupKey) several(repeated []int) bool {
 // Only columns used by aggregate arguments need to follow the keys.
 type groupInputs struct {
 	source
-	keys          []stmt.Expression
-	bound         []*expr.Bound
-	width         int
-	sortedResults map[int]bool
-	sortKeys      []groupKey
-	recordOnly    []int
+	keys       []stmt.Expression
+	bound      []*expr.Bound
+	width      int
+	sortKeys   []groupKey
+	recordOnly []int
 	// repeated is the [stmt.Select.GroupRepeated] of the keys.
 	repeated []int
 	// positions are those of the keys that are a column.
@@ -697,9 +738,6 @@ type groupInputs struct {
 	// bytes of their values in a row, which a window function can have beside each group.
 	computed []int
 	longest  int64
-	// written are the grouping terms that are a column here and a computed value where SQLite writes a body
-	// into the query, as [level.computedKeys] gives them.
-	written map[int]bool
 	// carried are the values that the row that stands for a group computes before a window function. failures are
 	// their errors, each once, and the value after the keys of a row says which of them it has, from 1, or 0.
 	carried  []carried
@@ -708,7 +746,6 @@ type groupInputs struct {
 	restore  map[int]int
 	order    []core.KeyColumn
 	dirs     []bool
-	groups   groupOrder
 	engine   *Engine
 	usage    *core.SpoolUsage
 	limit    int
@@ -827,14 +864,10 @@ func (b build) groupedRows(src source) *aggregate {
 		g.usage = &core.SpoolUsage{}
 	}
 	g.order = b.order.columns
-	turned := b.order.explicit == 0
-	if turned {
-		g.order = g.groups.of(g.order)
-	}
 	g.dirs = make([]bool, len(g.order))
 	for i, c := range g.order {
 		desc := c.Descending
-		if i >= b.order.explicit && !r.spooling() && !turned {
+		if i >= b.order.explicit && !r.spooling() {
 			desc = false
 		}
 		g.dirs[i] = desc

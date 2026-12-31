@@ -305,7 +305,7 @@ Syntax errors of the clause, which the pass gives as SQLite gives them:
 DEFAULT, which is slice 11, comes after the type of a column, with a literal after it, and `Column.Default` holds the literal:
 
 - The keyword is in any case of its letters, with any spaces and comments between it and the literal.
-- The literal is a literal as [INSERT](#insert) defines it, of each of the five kinds, NULL too, with the same sign. The pass reads it with the code that reads the value of an insert, and gives it the value that SQLite gives its text: `default - /* c */ 1` is -1, `default -0.0` is negative zero, `default 00012` is 12, and `default 1e-400` is `0.0`.
+- The literal is a literal as [INSERT](#insert) defines it, of each of the five kinds, NULL too, with the same sign. The pass reads it with the code that reads the value of an insert, and gives it the value that SQLite gives its text: `default - /* c */ 1` is -1, `default 00012` is 12, and `default 1e-400` is `0.0`. A literal that is negative zero, `-0.0` or `-1e-400`, is refused, since no REAL column stores it.
 - The literal has the type of its column: an integer for INT and INTEGER, a real for REAL, a string for TEXT, and a blob for BLOB. NULL goes with every type.
 - DEFAULT NULL is supported also on a column that says NOT NULL and on the primary key, as SQLite takes both: `v int not null default null` and `k int primary key default null`.
 - The primary key can have a DEFAULT, as every other column can.
@@ -325,7 +325,7 @@ A default that can fail only when it is computed is supported: `default (1 / (1 
 
 The pass does not know the table of an insert, so these facts of SQLite are for the engine. `checkDefaults` and a subtest of `TestCheck` check them against SQLite; see [How it is tested](#how-it-is-tested).
 
-- An insert with a list of columns that leaves out a column with a DEFAULT stores the value of the DEFAULT, of each of the five kinds. `default -0.0` keeps its sign, as an insert of `-0.0` does.
+- An insert with a list of columns that leaves out a column with a DEFAULT stores the value of the DEFAULT, of each of the five kinds.
 - A NULL that the insert gives is not replaced by the default. For `a int not null default 0`, `insert into t (k, a, c) values (1, null, 2.5)` gives `NOT NULL constraint failed: t.a`. For `b text default 'x'`, a NULL as the value of `b` is stored.
 - DEFAULT NULL on a column that says NOT NULL, or on the primary key, changes nothing. An insert that leaves the column out gives `NOT NULL constraint failed: t.c`, as for the column without the DEFAULT.
 - An insert that leaves out a primary key with a DEFAULT stores the default as the key. When a row has that key, it gives `UNIQUE constraint failed: u.k`.
@@ -1917,15 +1917,15 @@ Under `-short`, the race detector, or the address sanitizer, the tests on the co
 
 ## Results
 
-With the default flags on 2026-12-30, the column "Syntax or declaration error" counts the errors compared with SQLite. A supported CREATE TABLE that defers a column error to the engine counts as supported.
+With the default flags on 2026-12-31, the column "Syntax or declaration error" counts the errors compared with SQLite. A supported CREATE TABLE that defers a column error to the engine counts as supported.
 
 | Layer | Texts | Rejected before parsing | Syntax or declaration error | Syntax error where SQLite does not say | Not supported | Not supported where SQLite does not say | No statement | Supported |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Corpus, and the parts before a byte rejected before parsing | 185,798 | 44,460 | 53,429 | 36 | 49,819 | 143 | 6,439 | 31,472 |
 | One mutant of each corpus entry, and the parts before such a byte | 170,509 | 29,650 | 122,961 | 53 | 9,482 | 150 | 6,001 | 2,212 |
 | 20,000 sentences of the grammar and a mutant of each | 40,000 | 0 | 16,463 | 2,208 | 16,949 | 1,330 | 2,895 | 155 |
-| Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 81,935 | 2 | 6,739 | 2 | 0 | 11,322 |
-| Near misses of 2,000 statements of the generator | 151,238 | 0 | 27,016 | 0 | 123,362 | 860 | 0 | 0 |
+| Five mutants of each of 20,000 statements of the generator | 100,000 | 0 | 81,696 | 0 | 6,810 | 3 | 0 | 11,491 |
+| Near misses of 2,000 statements of the generator | 150,937 | 0 | 26,993 | 0 | 123,084 | 860 | 0 | 0 |
 
 Fewer texts need an excuse because the tests now compare the six declaration errors even when SQLite stops too early to judge the grammar. Among near misses, for example, the number excused fell from 1,970 to 860.
 
@@ -2058,6 +2058,8 @@ The piece of work arithmetic moved the pinned numbers of the generated tests aga
 - In the corpus, 205 texts went from not supported to supported: 13 SELECT, 191 UPDATE, and 1 DELETE with an expression. So did 31 of its mutants and 14 of the sentences of the grammar and their mutants. The excused numbers of all three did not move. The numbers of `TestCheck_reals` did not move.
 
 ALTER TABLE ADD COLUMN moved the pinned numbers again, on 2026-12-24. The generator writes one in twelve statements as an ADD COLUMN, with `Generator.Adds`, so its statements, their mutants, and their near misses are others, and fewer of them are CREATE TABLE, whose texts are most of the excused ones. `oracle.Judge` settles more ALTER TABLE texts: it creates a table whose quoted name holds a dot, and gives its table another column where the statement adds one named `c`. So the excused texts of the corpus went from 62 to 42 and from 232 to 189, and those of its mutants from 78 to 57 and from 178 to 170. The supported texts of the corpus include 21 ADD COLUMN; the other supported texts that the table has more than before are of the pieces of work since its last count.
+
+The refusal of `DEFAULT of negative zero` moved two pinned numbers, on 2026-12-29. The generator writes 0.0 where it had drawn -0.0 for a DEFAULT, which has one token less, so the mutants after it are others. The syntax errors of the mutants where SQLite does not say went from 41 to 34, and the mutants not supported where it does not say from 158 to 150.
 
 `TestCheck_reals` checks 100,000 texts of real literals: SQLite reads 81,351 as reals and 18,649 as infinities, and the pass answers every one as SQLite gives it. For 6,998 of the texts Go's `strconv.ParseFloat` gives another float than SQLite.
 

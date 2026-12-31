@@ -18,13 +18,13 @@ type orderSequence struct {
 	queue []Call
 }
 
-// newOrderSequence draws the rows of the tables. m has integers of which two overflow, zeros of both signs, and now and
+// newOrderSequence draws the rows of the tables. m has integers of which two overflow, zeros, a [signColumn], and now and
 // then a text of which two are longer than [LengthLimit]. p has several rows for a value of m. The groups of texts can
 // come out of the index of the table texts, in an order that a sort is to change.
 func newOrderSequence(r Rand) *orderSequence {
 	d := &orderDraw{r: r}
 	s := &orderSequence{setup: []string{
-		"create table if not exists m (k int primary key, a int not null, z real not null, v int not null, s text not null) strict, without rowid",
+		"create table if not exists m (k int primary key, a int not null, z real not null, v int not null, s text not null, sg int not null) strict, without rowid",
 		"create table if not exists p (k int primary key, a int not null) strict, without rowid",
 		"create table if not exists texts (k int primary key, n int not null, s text not null) strict, without rowid",
 		"create index if not exists texts_s on texts (s, n)",
@@ -32,7 +32,7 @@ func newOrderSequence(r Rand) *orderSequence {
 	long := "'" + strings.Repeat("l", LengthLimit*6/10) + "'"
 	var rows, others []string
 	for k := range 5 + r.IntN(3) {
-		// The first two rows have a zero of each sign, and the next two an integer of each sign.
+		// The first two rows have a zero with each sign, and the next two an integer of each sign.
 		z := []string{"0.0", "-0.0"}[min(k, 1)]
 		if k > 1 {
 			z = d.pick("0.0", "-0.0", "1.0", "-1.0")
@@ -41,7 +41,8 @@ func newOrderSequence(r Rand) *orderSequence {
 		if k == 2 || k == 3 {
 			v = map[int]string{2: "9223372036854775807", 3: "-9223372036854775807"}[k]
 		}
-		rows = append(rows, fmt.Sprintf("(%v, %v, %v, %v, %v)", k+1, d.pick("1", "1", "2"), z, v, d.pick("'a'", "'b'", long)))
+		z, sign := storedSign(z)
+		rows = append(rows, fmt.Sprintf("(%v, %v, %v, %v, %v, %v)", k+1, d.pick("1", "1", "2"), z, v, d.pick("'a'", "'b'", long), sign))
 	}
 	for k := range 3 {
 		others = append(others, fmt.Sprintf("(%v, %v)", k+1, d.pick("1", "1", "2")))
@@ -70,6 +71,11 @@ func (s *orderSequence) next(r Rand) Call {
 		s.queue = s.queue[1:]
 		return c
 	}
+	return signedCall(r, s.draw(r), map[string]string{"m": "z"})
+}
+
+// draw a call that is not one of the queue.
+func (s *orderSequence) draw(r Rand) Call {
 	d := &orderDraw{r: r}
 	switch n := r.IntN(24); {
 	case n == 0:

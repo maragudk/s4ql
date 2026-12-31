@@ -52,7 +52,7 @@ func TestSequence_limitTexts(t *testing.T) {
 		is.True(t, decided["correlated subquery: a column of the statement around it"] > 0)
 		is.Equal(t, len(refused), len(followed))
 		for _, why := range []string{"pin outside of an OR", "compare with = in place of IN", "compare with = in place of IS NULL", "compare with = in place of a range", "compare with a value in place of a column",
-			"add the rest of a key or a unique set to the order", "list what the order or a condition decides", "list no REAL"} {
+			"add the rest of a key or a unique set to the order", "list what the order or a condition decides"} {
 			is.True(t, refused["select: "+why] > 0, why)
 		}
 		is.True(t, refused["join: pin in WHERE in place of the ON of a left join"] > 0)

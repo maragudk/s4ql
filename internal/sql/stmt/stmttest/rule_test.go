@@ -1003,8 +1003,8 @@ func TestOrderRule(t *testing.T) {
 		{"select a, (select max(v) from u) from t order by a limit 1", ""},
 		{"select a, (select max(v) from u where w = a) from t order by a limit 1", fmt.Sprintf(ties, 69)},
 		{"select a, (select max(v) from u where w = k) from t order by a limit 1", fmt.Sprintf(ties, 69)},
-		{"select r from r order by r limit 1", fmt.Sprintf(ties, 33)},
-		{"select r from r where r = 0.0 limit 1", fmt.Sprintf(unordered, 36)},
+		{"select r from r order by r limit 1", ""},
+		{"select r from r where r = 0.0 limit 1", ""},
 		{"select r, a from r where r = 0.0 order by a limit 1", ""},
 		{"select T.* from T limit 1", fmt.Sprintf(unordered, 24)},
 		{"select a from t as x limit 1", fmt.Sprintf(unordered, 27)},
@@ -1087,14 +1087,6 @@ func TestOrderRule(t *testing.T) {
 		is.Equal(t, c.want, stmttest.OrderRule(s, make([]any, s.Parameters()), columnsOf, uniqueOf), c.src)
 		is.Equal(t, c.want != "", stmttest.OrderRefusal(c.want), c.src)
 	}
-
-	t.Run("should take the type of an argument for whether an expression of the ORDER BY can be a zero of either sign", func(t *testing.T) {
-		const src = "select 1 / (r - ?) as x from r order by x limit 2"
-		s, err := stmt.Check(src)
-		is.NotError(t, err)
-		is.Equal(t, fmt.Sprintf(ties, 48), stmttest.OrderRule(s, []any{int64(3)}, columnsOf, uniqueOf))
-		is.Equal(t, "", stmttest.OrderRule(s, []any{nil}, columnsOf, uniqueOf))
-	})
 }
 
 func TestComputedTypeRule(t *testing.T) {

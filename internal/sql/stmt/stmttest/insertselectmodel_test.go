@@ -118,19 +118,16 @@ func TestSelectedPlan_Judge(t *testing.T) {
 		is.True(t, strings.HasSuffix(plan.Refusals[0], " (at offset 54)") && stmttest.Meets(plan.Refusals[0]), plan.Refusals[0])
 	})
 
-	t.Run("should ask for the refusal where the rows of a compound that meet can have either zero, and for none where they cannot", func(t *testing.T) {
-		for src, want := range map[string]int{
-			"insert into b (k, h) select g, h * -1.0 from a where g > 0 union all select 1, 0.0 order by 1, 2 on conflict (k) do nothing": 1,
-			"insert into b (k, h) select g, h * -1.0 from a where g > 0 union select 1, 0.0 order by 1, 2 on conflict (k) do nothing":     0,
-			"insert into b (k, h) select g, h from a where g > 0 union all select 1, 0 order by 1, 2 on conflict (k) do nothing":          0,
+	t.Run("should ask for no refusal where the rows of a compound that meet tie in every column, also where these can have either zero", func(t *testing.T) {
+		for _, src := range []string{
+			// The row of a is 1 and -0.0.
+			"insert into b (k, h) select g - 6, h * -1.0 from a where g = 7 union all select 1, 0.0 order by 1, 2 on conflict (k) do nothing",
+			"insert into b (k, h) select g - 6, h * -1.0 from a where g = 7 union select 1, 0.0 order by 1, 2 on conflict (k) do nothing",
+			"insert into b (k, h) select g, h from a where g > 0 union all select 1, 1.0 order by 1, 2 on conflict (k) do nothing",
 		} {
 			plan, err := planSelected(t, src)
-			if want == 0 && err != nil {
-				is.True(t, strings.Contains(err.Error(), "a value of another type than its column"), src+": "+err.Error())
-				continue
-			}
 			is.NotError(t, err, src)
-			is.Equal(t, want, len(plan.Refusals), src)
+			is.Equal(t, 0, len(plan.Refusals), src)
 			is.Equal(t, 0, len(plan.Unsure), src)
 		}
 	})

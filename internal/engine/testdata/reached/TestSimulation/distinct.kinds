@@ -17,7 +17,7 @@
 17	distinct: follows a refusal: add the rest to the order
 13	distinct: follows a refusal: add the term to the list
 14	distinct: follows a refusal: order by the whole list
-63	distinct: duplicate with a zero of the other sign
+1	distinct: duplicate with a zero of the other sign
 46	distinct: error before any row: s4ql: subquery used as a value gave more than one row
 47	distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
 19	distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY
@@ -35,4 +35,3 @@
 17	distinct: row of a left join without a match equal to one with a match
 63	distinct: scalar subquery with one row by its DISTINCT alone
 
-8	distinct: a zero of the sign that SQLite gives on another path

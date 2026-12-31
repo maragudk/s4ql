@@ -247,7 +247,7 @@ func (p *pair) checkArithmetic(c stmttest.Call, s stmt.Statement, args []any, go
 			// A row that fails, and whose place in the order is before that of a row that the engine gave, fails first.
 			r, err := stmttest.Raise(c.Src, o.limit)
 			is.NotError(t, err, c.Src)
-			if stray := o.strays(t, r, args, got.rows, stmttest.ShowsOne(sel)); stray != "" {
+			if stray := o.strays(t, r, args, got.rows); stray != "" {
 				return "", fmt.Sprintf("%q with the arguments %#v: the engine gives %v, and %v", c.Src, args, got, stray)
 			}
 		}
@@ -811,7 +811,8 @@ func (p *pair) writeOrder(c stmttest.Call, s stmt.Statement, args []any, got ans
 		}
 		p.count(writeOrderCame)
 	case f == nil:
-	case f.Kind == nil && strings.HasPrefix(got.err, "19/1299: ") && strings.HasSuffix(got.err, "."+f.NotNull):
+	case f.NotNull != "" && strings.HasPrefix(got.err, "19/1299: ") && strings.HasSuffix(got.err, "."+f.NotNull),
+		f.NegativeZero != "" && strings.HasPrefix(got.err, negativeZeroOf) && strings.HasSuffix(got.err, "."+f.NegativeZero):
 		p.count(writeOrderCame)
 	case isUpdate && f.Changed > 0 && strings.Contains(got.err, "UNIQUE constraint failed"):
 		p.count(writeOrderUnique)
@@ -1047,7 +1048,7 @@ var arithmeticRows = []stmttest.Call{
 	{Src: "insert into n values (3, -1, null, 1e308, 'c', null, 3)", Supported: true},
 	{Src: "insert into n values (4, 9223372036854775807, 30, null, null, x'04', 4)", Supported: true},
 	{Src: "insert into n values (5, -9223372036854775808, 40, 2.0, 'e', x'05', 5)", Supported: true},
-	{Src: "insert into n values (6, null, 50, -0.0, 'f', x'06', 6)", Supported: true},
+	{Src: "insert into n values (6, null, 50, 0.0, 'f', x'06', 6)", Supported: true},
 }
 
 // arithmeticSetUp is the table n of the differential tests of arithmetic: a column of each type, an

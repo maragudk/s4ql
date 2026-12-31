@@ -459,7 +459,7 @@ func (s *ReadSpool) lookup() string {
 }
 
 // Replace the first row that the spool holds for the key, as [ReadSpool.Held] finds it, by the one that by gives for
-// it, unless that is nil. Both take the same bytes, so the counts stay. The row keeps its key and its place.
+// it, unless that is nil. It takes no fewer bytes, and the counts get those that it has more. The row keeps its key and its place.
 func (s *ReadSpool) Replace(ctx context.Context, key []*s4qlpb.Value, by func(held []*s4qlpb.Value) []*s4qlpb.Value) error {
 	if err := s.d.Err(); err != nil {
 		return err
@@ -488,10 +488,8 @@ func (s *ReadSpool) Replace(ctx context.Context, key []*s4qlpb.Value, by func(he
 		return s.fail(ctx, err)
 	}
 	var held []*s4qlpb.Value
-	var size int
 	if found {
 		args[sequence] = s.body.ColumnInt64(0)
-		size = len(s.body.ColumnBlob(1))
 		if held, err = s.decode(ctx, s.body.ColumnBlob(1)); err != nil {
 			return err
 		}
@@ -502,16 +500,24 @@ func (s *ReadSpool) Replace(ctx context.Context, key []*s4qlpb.Value, by func(he
 	if !found {
 		return invalidf("no row of the read spool to replace")
 	}
+	size := rowSize(nil, s4qlpb.Row_builder{Values: held}.Build())
 	row := by(held)
 	if row == nil {
 		return nil
 	}
-	data, err := proto.Marshal(s4qlpb.Row_builder{Values: row}.Build())
+	body := s4qlpb.Row_builder{Values: row}.Build()
+	more := rowSize(nil, body) - size
+	if more < 0 {
+		return invalidf("a row of %v bytes for one of %v in the read spool", size+more, size)
+	}
+	if err := s.checkSize(ctx, more); err != nil {
+		return err
+	}
+	s.bytes += more
+	s.usage.Bytes += more
+	data, err := proto.Marshal(body)
 	if err != nil {
 		return s.fail(ctx, err)
-	}
-	if len(data) != size {
-		return invalidf("a row of %v bytes for one of %v in the read spool", len(data), size)
 	}
 	if err = bind(s.replace, args...); err == nil {
 		err = s.replace.BindBlob(len(args)+1, data)

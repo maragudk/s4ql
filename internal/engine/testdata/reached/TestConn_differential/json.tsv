@@ -63,7 +63,7 @@
 74	24	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 89	29	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 385	128	reached: exact write errors: an update or a delete judged by the rules of order
-33	11	reached: exact write errors: the first failure by the rules of order, due and given
+34	11	reached: exact write errors: the first failure by the rules of order, due and given
 3	1	reached: groups: NULL aggregate HAVING rejects a group
 24	8	reached: groups: NULL expression key
 2	-	reached: groups: NULL key
@@ -86,7 +86,7 @@
 5	1	reached: groups: several results
 2327	775	reached: json: ->
 1367	455	reached: json: ->> in a cast as INTEGER
-727	242	reached: json: ->> in a cast as REAL
+726	242	reached: json: ->> in a cast as REAL
 1596	532	reached: json: ->> in a cast as TEXT
 407	135	reached: json: ->> tested for NULL
 424	141	reached: json: a document within a string of another
@@ -95,7 +95,7 @@
 18	6	reached: json: an operator in HAVING
 223	74	reached: json: an operator in ON
 497	165	reached: json: an operator in ORDER BY
-328	109	reached: json: an operator in SET
+327	109	reached: json: an operator in SET
 105	35	reached: json: an operator in VALUES
 1722	574	reached: json: an operator in WHERE
 344	114	reached: json: an operator in an aggregate
@@ -209,5 +209,6 @@
 17	5	reached: values: insert in a write transaction: fails
 35	11	reached: values: insert in a write transaction: ok
 25	8	reached: values: names: no such table
+1	-	reached: zeros: -0.0 written by an update
 99	33	update attempt to write a readonly database
 10	3	update with a parameter attempt to write a readonly database

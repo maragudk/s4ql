@@ -1196,7 +1196,8 @@ type WriteAccess struct {
 // of [EvaluationKinds], at the operator Op whose node starts at Offset; [expr.ErrTooLong], a text
 // longer than the length limit, at the concatenation or the call of the Function there, or, where
 // Leaf holds, of the literal or the argument whose node or term starts there; or, where Kind is nil,
-// the NOT NULL constraint of the column NotNull, which an update fails on a row that it changes.
+// the NOT NULL constraint of the column NotNull, or the -0.0 for the REAL column NegativeZero, each of which an update
+// fails on a row that it changes.
 type Failure struct {
 	Aggregate stmt.Aggregate
 	End       int
@@ -1205,6 +1206,8 @@ type Failure struct {
 	Function  stmt.Function
 	Offset    int
 	NotNull   string
+	// NegativeZero is the name of a column.
+	NegativeZero string
 	// Constant reports whether the failure comes once, before any row: of an expression without a
 	// column, of a part without a column that DO UPDATE computes before the insert, or of a leaf; Row
 	// is "" then.
@@ -1239,6 +1242,9 @@ func (f Failure) Own() string {
 // String of the failure, for a message of a test.
 func (f Failure) String() string {
 	what := fmt.Sprintf("NOT NULL constraint of the column %v", f.NotNull)
+	if f.NegativeZero != "" {
+		what = fmt.Sprintf("negative zero for the REAL column %v", f.NegativeZero)
+	}
 	if f.Op == stmt.ExprAggregate {
 		if f.Kind == expr.ErrOverflow {
 			return "1/1: integer overflow"
@@ -1293,7 +1299,7 @@ type WriteWalk struct {
 // a row, it computes the values of SET in the order of the text, and then checks NOT NULL of the
 // columns that it sets, in the order of the table, where a value of SET has a column; where none has,
 // a value of SET that is NULL for a column that does not take NULL fails on the first row that the
-// WHERE holds for. Within an expression, each operator computes its left operand, then its right
+// WHERE holds for. Then it checks each column of type REAL that it sets for -0.0, in the order of the table. Within an expression, each operator computes its left operand, then its right
 // operand, then itself.
 //
 // An operator fails on a row where SQLite's result of it alone, on its operands, shows the quirk that
@@ -1617,16 +1623,16 @@ func codeKind(code int) error {
 var ErrNoAccess = errors.New("no access to walk the rows by")
 
 // walk of [FirstFailure], under the length limit of limit bytes, or none where it is 0: the steps of
-// its queries, each an operator, or a check of NOT NULL of a column, which a query gives as [stepCodes]
-// times its number from 1, plus the [kindCode] of the kind of its quirk, as [walk.quirkCode] gives it, 0 for a text that is too long or for NOT NULL, and [absoluteCode].
+// its queries, each an operator, or a check of NOT NULL or of -0.0 of a column, which a query gives as [stepCodes]
+// times its number from 1, plus the [kindCode] of the kind of its quirk, as [walk.quirkCode] gives it, 0 for a text that is too long or for such a check, and [absoluteCode].
 type walk struct {
 	limit int
 	steps []walkStep
 }
 
 type walkStep struct {
-	op      stmt.Expression
-	notNull string
+	op                    stmt.Expression
+	notNull, negativeZero string
 }
 
 // failure of the code of a step that a query of the walk gave.
@@ -1635,6 +1641,8 @@ func (w *walk) failure(code int) Failure {
 	switch {
 	case s.notNull != "":
 		return Failure{NotNull: s.notNull}
+	case s.negativeZero != "":
+		return Failure{NegativeZero: s.negativeZero}
 	case code%stepCodes == 0:
 		return Failure{Kind: expr.ErrTooLong, Op: s.op.Kind, Function: s.op.Function, Offset: s.op.Span.Start}
 	}
@@ -1865,6 +1873,16 @@ func (w *walk) set(columns []TableColumn, set []stmt.Assignment, positions []int
 		w.steps = append(w.steps, walkStep{notNull: c.Name})
 		fmt.Fprintf(&text, " when (%v) is null then %v", value, stepCodes*len(w.steps))
 		bound = append(bound, valueArgs...)
+	}
+	for p, c := range columns {
+		i := slices.Index(positions, p)
+		if i < 0 || !strings.EqualFold(c.Type, "REAL") {
+			continue
+		}
+		value, valueArgs := TermText(set[i].Value, nil, args)
+		w.steps = append(w.steps, walkStep{negativeZero: c.Name})
+		fmt.Fprintf(&text, " when typeof(%[1]v) = 'real' and (%[1]v) = 0.0 and atan2(0.0, %[1]v) > 0.0 then %[2]v", value, stepCodes*len(w.steps))
+		bound = slices.Concat(bound, valueArgs, valueArgs, valueArgs)
 	}
 	if text.Len() == 0 {
 		return "null", nil

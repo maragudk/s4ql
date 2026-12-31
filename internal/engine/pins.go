@@ -21,17 +21,16 @@ import (
 // join, which leaves out no row, pin nothing.
 //
 // Rule 2: every result column depends only on columns that are the same in all rows that tie. A column of the ORDER BY
-// or a pinned one is, unless it is a REAL, and so is every column of a table whose rows are told apart as by rule 1.
+// or a pinned one is, and so is every column of a table whose rows are told apart as by rule 1.
 // So is a column of the statement around a correlated subquery, which is one value for the run of the subquery, as a
-// parameter is. Equal values of the other types are the same bytes, as a text compares by its bytes; a REAL can hold
-// 0.0 and -0.0, which are equal and show. The rule is for rows of tables: not for those of a common table expression or
+// parameter is. Equal values of one type are the same bytes, as a text compares by its bytes, and no REAL column of a table
+// has -0.0. The rule is for rows of tables: not for those of a common table expression or
 // a subquery in FROM, nor for a select with a window function. A result column with a call of randomblob, a correlated
 // subquery, or IN of a subquery is not decided.
 //
-// A DISTINCT, a GROUP BY, and a UNION give one row for rows that are equal, and a UNION ALL can give equal rows twice. With a
-// REAL among their columns, 0.0 or -0.0 shows by the order in which the rows are read. So neither rule serves a DISTINCT
-// that lists a REAL, unless the rows of the table that has it are told apart, nor the rows of a body that are told apart
-// by a REAL among the values that it gives.
+// A DISTINCT, a GROUP BY, and a UNION give one row for rows that are equal, and a UNION ALL can give equal rows twice. A computed
+// REAL among their columns can be 0.0 and -0.0, which no order tells apart. That is not decided here: a row or a group for which both
+// meet has an open zero, and the statement fails where it shows one.
 //
 // The two rules are all that [build.tells] has, for a scalar subquery, a window, a sum of reals, and the rows of an INSERT that meet. For
 // all rows of a select, [build.sequence] takes more: the rows of bodies, those with a window function, and what [tying] adds.
@@ -54,11 +53,8 @@ type pins struct {
 // has reports whether the column at the position is pinned.
 func (p pins) has(position int) bool { return p.columns[position] }
 
-// hold reports whether every column of the set is pinned, or one that holds has. No pin counts for a set with zeros.
+// hold reports whether every column of the set is pinned, or one that holds has.
 func (p pins) hold(s uniqueSet, holds func(position int) bool) bool {
-	if s.zeros {
-		return s.held(holds)
-	}
 	if p.bugs.pinPart && slices.ContainsFunc(s.columns, p.has) {
 		// The planted bug: the rest of the set is not looked at.
 		return true
@@ -138,16 +134,18 @@ func (b build) alike(ctx context.Context, s *scan, reads []int, holds func(posit
 	return indexes, true, nil
 }
 
-// fixed reports whether the column of t at the position has the same value, bit for bit, in all rows that tie, since holds
-// has it or a condition pins it.
+// fixed reports whether the column of t at the position has the same value in all rows that tie, since holds
+// has it or a condition pins it. Two zeros that a body gives there are left to [openTies].
 func (b build) fixed(t *s4qlpb.CreateTable, position int, holds func(position int) bool) bool {
-	return !b.pins.off && (holds(position) || b.pins.has(position)) && (b.how.bugs.tiedReal || oneSpelling(t.GetColumns()[position].GetType()))
+	return !b.pins.off && (holds(position) || b.pins.has(position)) && b.how.bugs.oneSpelling(t.GetColumns()[position].GetType())
 }
 
-// oneSpelling reports whether equal values of a column of the type are the same bytes. Those of a REAL are not, and neither
-// need those be of a column of a body with values of several types.
-func oneSpelling(t s4qlpb.Type) bool {
+// oneSpelling reports whether equal values of a column of the type are the same but for the two zeros, which only the column
+// of a body can both have. Those of a column of a body with values of several types need not be.
+func (z zeroBugs) oneSpelling(t s4qlpb.Type) bool {
 	switch t {
+	case s4qlpb.Type_TYPE_REAL:
+		return !z.storedSigned
 	case s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB:
 		return true
 	}

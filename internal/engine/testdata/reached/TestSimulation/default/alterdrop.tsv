@@ -167,7 +167,7 @@
 179	59	not run
 60	20	order: open: SELECT of more than one row without ORDER BY
 4	1	order: open: SELECT with an ORDER BY that can tie
-10	3	order: random: ok
+9	3	order: random: ok
 42	14	pending
 158	52	query not read to its end
 284	94	read-only transactions
@@ -178,7 +178,7 @@
 39	13	selects with LIMIT that succeeded
 54	18	selects with ORDER BY that gave rows
 289	96	selects with ORDER BY with SQLite's error
-161	53	selects with WHERE in a transaction compared with SQLite
+162	54	selects with WHERE in a transaction compared with SQLite
 25	8	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
 29	9	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 7	2	selects with WHERE in a transaction compared with SQLite, read by an index

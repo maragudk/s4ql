@@ -33,7 +33,7 @@ func TestEngine_countStar(t *testing.T) {
 		"create index t_s on t (s)",
 		"create index t_na on t (n, a)",
 		"insert into t values (1, 10, 'x', 1.5, x'01', 1)",
-		"insert into t values (2, 20, null, -0.0, x'02', 1)",
+		"insert into t values (2, 20, null, 0.0, x'02', 1)",
 		"insert into t values (3, null, null, null, null, 2)",
 		"insert into t values (4, 10, 'y', 4.5, x'', 2)",
 		"insert into t values (5, null, 'z', null, x'05', 3)",
@@ -658,7 +658,7 @@ func (o *oracle) rawRows(t testing.TB, src string, args ...any) [][]any {
 			case sqlite.TypeFloat:
 				vals[i] = s.ColumnDouble(i)
 			case sqlite.TypeText:
-				vals[i] = s.ColumnText(i)
+				vals[i] = stmttest.WithoutNegativeZeroChecks(s.ColumnText(i))
 			case sqlite.TypeBlob:
 				vals[i] = slices.Clone(s.ColumnBlob(i))
 			case sqlite.TypeNull:
@@ -795,7 +795,7 @@ func TestEngine_countMinMax(t *testing.T) {
 		"create index t_s on t (s)",
 		"create index t_ni on t (n, i)",
 		"insert into t values (1, 10, 9007199254740993, 1.5, 'b', x'0100', 1)",
-		"insert into t values (2, -5, 9007199254740992, -0.0, 'B', x'01', 1)",
+		"insert into t values (2, -5, 9007199254740992, 0.0, 'B', x'01', 1)",
 		"insert into t values (3, null, null, null, null, null, 2)",
 		"insert into t values (4, 9223372036854775807, 9007199254740994, 1e-308, '', x'', 2)",
 		"insert into t values (5, -9223372036854775808, -9007199254740993, 1e308, 'ba', x'ff', 3)",
@@ -888,20 +888,19 @@ func TestEngine_countMinMax(t *testing.T) {
 		i := newInstance(t, engine.Options{})
 		o := newOracle(t)
 		for _, src := range []string{
-			"create table z (k int primary key, r real default (-0.0), d real default (0.0 * -1), v int, w int) strict, without rowid",
+			"create table z (k int primary key, r real default 0.0, d real default (0.0 * 1), v int, w int) strict, without rowid",
 			"create index z_rv on z (r, v)",
 			"insert into z values (1, 0.0, 0.0, 1, 2)",
-			"insert into z values (2, -0.0, -0.0, -1, 1)",
+			"insert into z values (2, 0.0, 0.0, -1, 1)",
 			"insert into z values (3, 5.0, 5.0, 2, 3)",
 			"insert into z (k, v, w) values (4, 0, 0)",
 		} {
 			is.Equal(t, "", i.exec(src).err, src)
 			is.Equal(t, "", o.run(t, src).err, src)
 		}
-		// Insert -0.0 via parameter too.
 		negZero := math.Copysign(0, -1)
-		is.Equal(t, "", i.execValues("insert into z values (5, ?, ?, 1, 1)", values([]any{negZero, negZero})).err)
-		is.Equal(t, "", o.run(t, "insert into z values (5, ?, ?, 1, 1)", negZero, negZero).err)
+		is.Equal(t, "", i.execValues("insert into z values (5, ?, ?, 1, 1)", values([]any{0.0, 0.0})).err)
+		is.Equal(t, "", o.run(t, "insert into z values (5, ?, ?, 1, 1)", 0.0, 0.0).err)
 
 		for _, c := range []struct {
 			src  string
@@ -1584,7 +1583,7 @@ func TestEngine_countMinMax(t *testing.T) {
 			"insert into u values (2, 2)",
 			"insert into u values (3, -1)",
 			"insert into m values (1, 0, 1, 1, 0.0, 'a', x'00')",
-			"insert into m values (2, 0, -1, 2, -0.0, 'A', x'0000')",
+			"insert into m values (2, 0, -1, 2, 0.0, 'A', x'0000')",
 			"insert into m values (3, -5, 2, 1, -5e-324, '', x'')",
 			"insert into m values (4, 5, -2, 2, 5e-324, 'a ', x'01')",
 			"insert into m values (5, null, null, 3, null, null, null)",
@@ -1654,10 +1653,6 @@ func TestEngine_countMinMax(t *testing.T) {
 		// forward and reverse_unordered_selects=on across len(selects)*len(wheres) = 420 queries.
 		// Only `i + j` on row 6 (MaxInt64 + 1 -> ErrOverflow) and `r * v` on row 7 (-1e308 * 2 ->
 		// ErrNotFinite) may fail with an evaluation error in s4ql.
-		// The rows 1 and 2 hold 0.0 and -0.0, which are equal, and min and max give the one that the scan
-		// reads first. An aggregate reads forward, as SQLite does without reverse_unordered_selects, so only the
-		// connection that has it differs, which signs counts.
-		signs := map[string]bool{}
 		compareExact := func(o *oracle, label, src string) (evalRefused bool) {
 			t.Helper()
 			st, err := o.c.Prepare(src)
@@ -1698,10 +1693,6 @@ func TestEngine_countMinMax(t *testing.T) {
 					is.Equal(t, st.ColumnInt64(col), v.GetInteger(), fmt.Sprintf("%s %s col %d", label, src, col))
 				case sqlite.TypeFloat:
 					is.Equal(t, s4qlpb.Value_Real_case, v.WhichKind(), fmt.Sprintf("%s %s col %d", label, src, col))
-					if v.GetReal() == 0 && st.ColumnDouble(col) == 0 && math.Signbit(v.GetReal()) != math.Signbit(st.ColumnDouble(col)) {
-						signs[label+" "+src] = true
-						continue
-					}
 					is.Equal(t, math.Float64bits(st.ColumnDouble(col)), math.Float64bits(v.GetReal()),
 						fmt.Sprintf("%s %s col %d: sqlite=%#016x s4ql=%#016x", label, src, col, math.Float64bits(st.ColumnDouble(col)), math.Float64bits(v.GetReal())))
 				case sqlite.TypeText:
@@ -1734,10 +1725,6 @@ func TestEngine_countMinMax(t *testing.T) {
 		}
 		is.Equal(t, 407, compared)
 		is.Equal(t, 13, evalRefused)
-		is.Equal(t, 4, len(signs))
-		for src := range signs {
-			is.True(t, strings.HasPrefix(src, "rev") && strings.HasSuffix(src, " where s in ('a', 'A', 'b')"), src)
-		}
 	})
 }
 
@@ -2156,7 +2143,7 @@ func TestEngine_sumOrder(t *testing.T) {
 		"create index by_i on t (i)",
 	)
 	// These reals differ by one bit when summed in reverse. The integers overflow in some orders, among them
-	// that of the primary key, and v changes the sign of zero.
+	// that of the primary key, and v is above and below 0.
 	ints := []any{int64(math.MaxInt64), int64(1), int64(-1), nil, nil, nil}
 	for n, r := range []float64{-1e100, -2e10, 1, .3, .1, 1e100} {
 		i := ints[n]
@@ -2169,11 +2156,11 @@ func TestEngine_sumOrder(t *testing.T) {
 			d.i.e.SetPath(path)
 			for _, list := range []string{
 				"sum(i)", "avg(i)", "sum(r order by k), avg(r order by j, k), total(r order by i, k), avg(i order by k), sum(i * 0)",
-				"min(v * 0.0), max(v * 0.0)", "min(v * ?), max(v * ?)",
+				"min(v * 0.5), max(v * 0.5)", "min(v * ?), max(v * ?)",
 			} {
 				var args []any
 				if strings.Contains(list, "?") {
-					args = []any{0.0, 0.0}
+					args = []any{0.5, 0.5}
 				}
 				if strings.HasSuffix(list, "(i)") {
 					is.Equal(t, "1/1: integer overflow", d.i.query("select "+list+" from t where k >= 0").err)
@@ -2439,7 +2426,7 @@ func TestEngine_groupByOrder(t *testing.T) {
 		{"", "k", "k desc", "k", false},
 	} {
 		d.i.e.SetPath(engine.Path{Index: tc.index, Full: tc.index == ""})
-		for _, fn := range []string{"sum(r order by k),avg(r order by j,k),min(v * 0.0),max(v * 0.0)", "sum(i order by k)"} {
+		for _, fn := range []string{"sum(r order by k),avg(r order by j,k),min(v * 0.5),max(v * 0.5)", "sum(i order by k)"} {
 			list := "select " + tc.group + "," + fn + " from "
 			group := " group by " + tc.group + " having count(*) > 0 order by " + tc.order
 			src := list + "t where k >= 0" + group
@@ -2964,14 +2951,14 @@ func TestEngine_groupExpressionOrder(t *testing.T) {
 				inputs = "g desc,k desc"
 			}
 			for _, tc := range []struct{ list, order string }{
-				{"sum(r order by k),avg(r order by k desc),min(v*0.0),max(v*0.0)", "g+1 desc,v*0.0"},
-				{"sum(i order by k)", "g+1,v*0.0"},
-				{"count(*)", "count(*),g+1,v*0.0"},
+				{"sum(r order by k),avg(r order by k desc),min(v*0.5),max(v*0.5)", "g+1 desc,v*0.5"},
+				{"sum(i order by k)", "g+1,v*0.5"},
+				{"count(*)", "count(*),g+1,v*0.5"},
 				{"max(k)", "max(k),z,g+1"},
-				{"max(k),v*0.0,(v*0.0)*2.0", "g+1,v*0.0"},
+				{"max(k),v*0.5,(v*0.5)*2.0", "g+1,v*0.5"},
 			} {
-				head := "select g+1,v*0.0 as z," + tc.list + " from "
-				group := " group by g+1,v*0.0"
+				head := "select g+1,v*0.5 as z," + tc.list + " from "
+				group := " group by g+1,v*0.5"
 				src := head + "t" + group + " order by " + tc.order
 				got := d.i.query(src)
 				want := d.o.runAsWritten(t, head+"(select * from t order by "+inputs+" limit -1)"+group+" order by "+tc.order)
@@ -3077,7 +3064,9 @@ func TestEngine_groupExpressionExtremum(t *testing.T) {
 		"select (v*0.0)*2,(v*0.0)*2,max(k) from t group by (v*0.0)*2,v*0.0 order by (v*0.0)*2,v*0.0",
 		"select x.v*0.0,x.v*0.0,min(y.v),max(x.k),min(y.v),count(*) from t x join t y on y.k=x.k group by x.v*0.0 order by x.v*0.0",
 	} {
-		d.run(q).ok()
+		// Both zeros are in the group with v*0.0.
+		d.run(q)
+		d.run(strings.ReplaceAll(q, "v*0.0", "v*0.5")).ok()
 	}
 }
 

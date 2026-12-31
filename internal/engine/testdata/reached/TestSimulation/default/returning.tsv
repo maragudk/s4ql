@@ -1,23 +1,23 @@
 # What default/returning of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 6	2	NULL values in the log
-399	133	SQLite's error
+376	125	SQLite's error
 5	1	close and open
-96	32	commits
-42	14	commits of more than one statement
-52	17	commits with a parameter
-231	77	committed writes
+94	31	commits
+40	13	commits of more than one statement
+48	16	commits with a parameter
+232	77	committed writes
 3	1	crash, then a copy of the cache
 3	1	crash, then an empty cache
 2	-	crash, then an empty cache, of a log with an index
-4	1	create index: 1/1: index … already exists
+5	1	create index: 1/1: index … already exists
 8	2	create index: 1/1: no such table: …
-5	1	create index: 1/1: there is already a table named …
-4	1	create index: 8/8: attempt to write a readonly database
-17	5	create index: ok
+6	2	create index: 1/1: there is already a table named …
+3	1	create index: 8/8: attempt to write a readonly database
+16	5	create index: ok
 13	4	create tables with a default in the log
 1	-	deletes read by an index
-14	4	drop index: 1/1: no such index: …
-2	-	drop index: 8/8: attempt to write a readonly database
+11	3	drop index: 1/1: no such index: …
+3	1	drop index: 8/8: attempt to write a readonly database
 5	1	drop index: ok
 13	4	failed: no lease
 1	-	failed: stopped
@@ -25,55 +25,56 @@
 8	2	fault: broken read
 1	-	fault: conflict
 2	-	fault: cut-off
-6	2	fault: lost request
-5	1	fault: lost response
+8	2	fault: lost request
+4	1	fault: lost response
 6	2	fault: no answer
 1	-	fault: outage
-20	6	fault: slow way
-2	-	fault: write applied after a crash
-1	-	fault: write applied after its caller gave up
-5	1	fault: write stuck in the network
+18	6	fault: slow way
+1	-	fault: write applied after a crash
+6	2	fault: write stuck in the network
 1	-	indexes dropped while the rows of a query that read by them were open
 6	=	integrity checks after a crash
 6	=	integrity checks after the replay
 12	=	integrity checks at the end
-6	2	order: open: SELECT of more than one row without ORDER BY
+5	1	order: open: SELECT of more than one row without ORDER BY
 2	-	order: random: ok
 5	1	pending
-53	17	query not read to its end
-53	17	read-only transactions
-20	6	refused for the type
+50	16	query not read to its end
+43	14	read-only transactions
+19	6	refused for the type
 2	-	replays of a log with an index
-94	31	rows of several columns
+89	29	rows of several columns
 2	-	selects read by an index
-11	3	selects with ORDER BY that gave rows
+9	3	selects with ORDER BY that gave rows
 8	2	selects with ORDER BY with SQLite's error
-21	7	selects with WHERE in a transaction compared with SQLite
+22	7	selects with WHERE in a transaction compared with SQLite
 4	1	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 1	-	selects with WHERE in a transaction compared with SQLite, read by an index
-8	2	selects with WHERE in a transaction that give rows, compared with SQLite
-4	1	selects with WHERE of their own compared with SQLite
+6	2	selects with WHERE in a transaction that give rows, compared with SQLite
+3	1	selects with WHERE of their own compared with SQLite
 2	-	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-20	6	skipped
-661	220	statements in a transaction
+19	6	skipped
+626	208	statements in a transaction
 134	44	statements on an engine that forces an index path
-291	97	statements with RETURNING
-47	15	statements with RETURNING in a transaction whose rows are compared with SQLite
+283	94	statements with RETURNING
+49	16	statements with RETURNING in a transaction whose rows are compared with SQLite
 9	3	statements with RETURNING of their own that gave rows
 1	-	statements with RETURNING of their own through Query that failed in their write transaction
 9	3	statements with RETURNING of their own whose rows are compared with the log
-21	7	statements with RETURNING that gave rows in a transaction
+20	6	statements with RETURNING that gave rows in a transaction
 8	2	statements with RETURNING that gave rows in a transaction that was rolled back
-162	54	statements with RETURNING with SQLite's error
-387	129	succeeded
-107	35	transactions committed
+151	50	statements with RETURNING with SQLite's error
+384	128	succeeded
+101	33	transactions committed
 41	13	transactions rolled back
-8	2	transactions unknown
-1	-	unknown
-342	114	updates and deletes
-106	35	updates and deletes in a transaction whose count of changes is compared with SQLite
-16	5	updates and deletes of their own whose count of changes is compared with SQLite
+6	2	transactions unknown
+2	-	unknown
+330	110	updates and deletes
+112	37	updates and deletes in a transaction whose count of changes is compared with SQLite
+13	4	updates and deletes of their own whose count of changes is compared with SQLite
 37	12	updates and deletes that change no row, compared with SQLite
-48	16	updates and deletes that succeeded and changed rows
-154	51	updates and deletes with SQLite's error
-28	9	values of a default in the log
+44	14	updates and deletes that succeeded and changed rows
+138	46	updates and deletes with SQLite's error
+26	8	values of a default in the log
+7	2	zeros: -0.0 written by an insert
+2	-	zeros: -0.0 written by an update

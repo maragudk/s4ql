@@ -1,6 +1,6 @@
 # What hammer/exists of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 15	5	NULL values in the log
-474	158	SQLite's error
+475	158	SQLite's error
 133	44	commits
 20	6	commits of more than one statement
 27	9	commits with a parameter
@@ -46,7 +46,7 @@
 89	29	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
 101	33	statements that do nothing in a transaction, compared with SQLite
 97	32	statements that do nothing, compared with SQLite
-475	158	succeeded
+474	158	succeeded
 91	30	transactions committed
 6	2	transactions not committed
 46	15	transactions rolled back
@@ -58,3 +58,4 @@
 11	3	updates and deletes that change no row, compared with SQLite
 3	1	updates and deletes that succeeded and changed rows
 24	8	updates and deletes with SQLite's error
+1	-	zeros: -0.0 written by an insert

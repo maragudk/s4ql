@@ -334,12 +334,10 @@ type Aggregate struct {
 	GroupOffsets []int
 	// GroupResults are the result columns of the terms of GroupBy, as [stmt.Select.GroupResults] says.
 	GroupResults []int
-	// GroupReads are what the terms of GroupBy read of a body, as [stmt.Select.GroupReads] says.
-	GroupReads []stmt.GroupRead
-	// GroupRepeated and GroupPlaces are the [stmt.Select.GroupRepeated] and the [stmt.Select.GroupPlaces] of the terms.
-	GroupRepeated, GroupPlaces []int
-	Extremum                   int // one-based aggregate selecting the representative row
-	Having                     []stmt.Expression
+	// GroupRepeated is the [stmt.Select.GroupRepeated] of the terms.
+	GroupRepeated []int
+	Extremum      int // one-based aggregate selecting the representative row
+	Having        []stmt.Expression
 	// InvalidHaving records HAVING on a non-aggregate query for name resolution.
 	InvalidHaving bool
 	// Refused is what is not supported in the grouping terms, of which one is an alias, or nil. It comes
@@ -751,7 +749,7 @@ func rootOf(s *stmt.Select) Node {
 		if i := slices.IndexFunc(s.Results, isWindow); i >= 0 {
 			terms = append(terms, AggregateTerm{Aggregate: stmt.AggCountStar, Span: s.Results[i].Value.Span, Windowed: true})
 		}
-		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, GroupReads: s.GroupReads, GroupRepeated: s.GroupRepeated, GroupPlaces: s.GroupPlaces, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
+		source = &Aggregate{Source: source, Aggregates: terms, Extremum: extremum, GroupBy: s.GroupBy, GroupOffsets: s.GroupOffsets, GroupResults: s.GroupResults, GroupRepeated: s.GroupRepeated, Having: s.Having, InvalidHaving: s.GroupBy == nil && !s.HasAggregate()}
 	}
 	if s.OrderBy != nil {
 		o := &Order{Source: source}

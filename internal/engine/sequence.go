@@ -21,7 +21,7 @@ import (
 //     before it, or a value for x. The rows of the right table that match are the same for both, since the ON reads nothing else.
 //     Either there are none, and both have NULL in y, or each is one of them, and has x there.
 //
-// Equal is what = says, so 0.0 and -0.0 are equal, and only the first step makes two values the same bytes.
+// Equal is what = says, so 0.0 and -0.0 are equal. The rows that tie can differ in them alone, and [openTies] has those.
 type tying struct {
 	b      build
 	table  *s4qlpb.CreateTable
@@ -225,31 +225,15 @@ func (t *tying) item(position int) tyingItem {
 	return t.items[slices.IndexFunc(t.items, func(it tyingItem) bool { return position < it.to })]
 }
 
-// same reports whether two rows that tie have the same bytes in the column at the position.
+// same reports whether two rows that tie have the same value in the column at the position, but for the two zeros.
 func (t *tying) same(position int) bool {
-	if t.equal[position] && (t.b.how.bugs.tiedReal || oneSpelling(t.table.GetColumns()[position].GetType())) {
+	if t.equal[position] && t.b.how.bugs.oneSpelling(t.table.GetColumns()[position].GetType()) {
 		return true
 	}
-	it := t.item(position)
-	return it.told && (it.body == nil || !it.body.alike || t.b.how.bugs.sequenceZeros || !t.b.level.signedAt(position))
+	return t.item(position).told
 }
 
-// signed reports whether a UNION ALL among the items gives rows that are equal and can have zeros of two signs.
-func (t *tying) signed() bool {
-	return slices.ContainsFunc(t.items, func(it tyingItem) bool {
-		if it.body == nil || !it.body.alike || t.b.how.bugs.sequenceZeros {
-			return false
-		}
-		for position := it.from; position < it.to; position++ {
-			if t.b.level.signedAt(position) {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-// sequence reports whether the ORDER BY o, or none, leaves no two rows of the select over the scan s tied that differ in a byte,
+// sequence reports whether the ORDER BY o, or none, leaves no two rows of the select over the scan s tied that differ in more than the sign of a zero,
 // and gives the unique indexes that say so, of which it can need fewer. d is its DISTINCT, or nil, and total holds the columns of the ORDER BY, as
 // [build.ordered] has them. The rows are in one sequence if one of these holds:
 //
@@ -260,13 +244,12 @@ func (t *tying) signed() bool {
 //   - They are those of a DISTINCT, and two that tie are equal in every result column, by the same step from a row of each.
 //   - The ORDER BY has a row_number and every term of its PARTITION BY.
 //
-// Two rows that a UNION ALL gives twice are equal, but have two numbers of a row_number, and two random values, and one can have 0.0 where
-// the other has -0.0.
+// Two rows that a UNION ALL gives twice are equal, but have two numbers of a row_number, and two random values. Where one has 0.0 and
+// the other -0.0, the statement fails by the data: see [openTies].
 func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d *distinct, o *Order, total []core.KeyColumn) (indexes []string, ok bool, err error) {
 	if b.level.compound() {
 		for position := range s.table.GetColumns() {
-			// Two rows of a UNION ALL can be 0.0 and -0.0, which are equal.
-			if !positionsIn(total)(position) || b.level.alike && b.level.signedAt(position) && !b.how.bugs.sequenceZeros {
+			if !positionsIn(total)(position) {
 				return nil, false, nil
 			}
 		}
@@ -333,7 +316,7 @@ func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d 
 		}
 		ok = ok || b.how.bugs.sequenceGroupPart && slices.Contains(grouped, true)
 	default:
-		ok = b.list.numbersRows(s.table, o, total) || t.apart() && !b.twice(t) && !t.signed()
+		ok = b.list.numbersRows(s.table, o, total) || t.apart() && !b.twice(t)
 	}
 	return indexes, ok || b.shows(s, o, t.same, computed), nil
 }
@@ -439,7 +422,7 @@ func (b build) twice(t *tying) bool {
 		(t.random || b.list.windowed() && slices.ContainsFunc(b.list.windows, func(w *window) bool { return w.expression.Window.Function == stmt.WindowRowNumber }))
 }
 
-// spelled reports whether equal values of the item of the select list, over the rows of the table t, are the same bytes.
+// spelled reports whether equal values of the item of the select list, over the rows of the table t, are the same but for the two zeros.
 func (b build) spelled(t *s4qlpb.CreateTable, it resultItem) bool {
 	class := classInteger
 	switch {
@@ -456,10 +439,10 @@ func (b build) spelled(t *s4qlpb.CreateTable, it resultItem) bool {
 	default:
 		return false
 	}
-	return class == classInteger || class == classText || class == classBlob || class == classReal && b.how.bugs.tiedReal
+	return class == classInteger || class == classText || class == classBlob || class == classReal && !b.how.bugs.storedSigned
 }
 
-// shows reports whether every result column of the select is a term of the ORDER BY o of which equal values are the same bytes, or has
+// shows reports whether every result column of the select is a term of the ORDER BY o of which equal values are the same, or has
 // one value in all rows that tie, as same says of a column and computed of an expression.
 func (b build) shows(s *scan, o *Order, same func(position int) bool, computed func(e stmt.Expression) bool) bool {
 	if b.list == nil {

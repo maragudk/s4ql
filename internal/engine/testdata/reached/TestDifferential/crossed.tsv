@@ -1,6 +1,6 @@
 # What crossed of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-4908	1636	compared with SQLite
-929	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+4907	1635	compared with SQLite
+802	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 383	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 17	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 264	88	reached: ORDER BY run by every path
@@ -26,7 +26,6 @@
 117	39	reached: create index ok
 360	120	reached: create table if not exists did its work
 310	103	reached: create table if not exists did nothing: a table of the name exists
-120	40	reached: create table of 3 columns ok
 360	120	reached: create table of mixed types ok
 360	120	reached: create table of which some columns outside the key take NULL ok
 360	120	reached: create table with the key at 0 ok
@@ -38,8 +37,8 @@
 10	3	reached: crossed: aggregate: s4ql: integer overflow
 8	2	reached: crossed: aggregate: too big
 22	7	reached: crossed: body: ran
-29	9	reached: crossed: body: refused
-62	20	reached: crossed: body: rows
+27	9	reached: crossed: body: refused
+150	50	reached: crossed: body: rows
 12	4	reached: crossed: body: s4ql: division by zero
 14	4	reached: crossed: body: s4ql: integer overflow
 22	7	reached: crossed: body: too big
@@ -53,13 +52,12 @@
 4	1	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
 20	6	reached: crossed: groups: ran
 9	3	reached: crossed: groups: refused
-28	9	reached: crossed: groups: rows
+32	10	reached: crossed: groups: rows
 26	8	reached: crossed: groups: s4ql: division by zero
 11	3	reached: crossed: groups: s4ql: integer overflow
 4	1	reached: crossed: groups: s4ql: real result that is not finite
 6	2	reached: crossed: groups: too big
-161	53	reached: crossed: join of a union all: refused
-58	19	reached: crossed: join of a union all: rows
+70	23	reached: crossed: join of a union all: rows
 37	12	reached: crossed: join of bodies: 1/1: integer overflow
 10	3	reached: crossed: join of bodies: ran
 59	19	reached: crossed: join of bodies: refused
@@ -109,6 +107,10 @@
 17	5	reached: exact write errors: a text with a column too long, due and given
 52	17	reached: exact write errors: an update or a delete judged by the rules of order
 17	5	reached: exact write errors: the first failure by the rules of order, due and given
+3	1	reached: groups: aggregate LIMIT cuts groups
+3	1	reached: groups: aggregate ascending
+1	-	reached: groups: aggregate order without LIMIT
+3	1	reached: groups: order by aggregate alias
 8	2	reached: in: IN in WHERE
 1	-	reached: in: IN in an OR of WHERE
 16	5	reached: in: NOT IN in WHERE
@@ -185,10 +187,9 @@
 5	1	reached: or: side with IS NOT NULL
 8	2	reached: or: side with IS NULL
 2	-	reached: or: side with a scalar subquery
-68	22	reached: order: numbered: refused
-121	40	reached: order: open: SELECT of more than one row without ORDER BY
+157	52	reached: order: open: SELECT of more than one row without ORDER BY
 14	4	reached: order: open: SELECT with an ORDER BY that can tie
-39	13	reached: order: random: ok
+15	5	reached: order: random: ok
 310	103	reached: path backward
 746	248	reached: path forward
 44	14	reached: path of an index of a descending column
@@ -213,3 +214,4 @@
 103	34	reached: update with WHERE ok, rows changed
 590	196	reached: upsert do nothing on a conflict ok
 1340	446	reached: upsert do nothing without a conflict ok
+67	22	reached: zeros: decided by the order of the rows

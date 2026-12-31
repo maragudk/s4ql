@@ -15,21 +15,13 @@ func (o outcome) opens() bool {
 }
 
 // rowOrder judges the outcome got of a call c of the select src that s4ql refuses for the order of its rows, or gives in a random one, by
-// the rule of [stmttest.OpenRefusal] and by SQLite's rows as a multiset, and that of a call with a row_number that [stmttest.NumberedZeros]
-// refuses, also in the select of an insert. It gives what is wrong, and whether nothing else judges it.
+// the rule of [stmttest.OpenRefusal] and by SQLite's rows as a multiset. It gives what is wrong, and whether nothing else judges it.
 func (p *pair) rowOrder(src string, c call, runs [][]any, got outcome, o runner) (failure string, decided bool) {
 	p.tb.Helper()
 	s, err := stmt.Check(src)
 	sel, ok := s.(*stmt.Select)
-	reads := sel
-	if insert, ok := s.(*stmt.Insert); ok {
-		reads = insert.Select
-	}
-	if err != nil || reads == nil || slices.ContainsFunc(runs, func(args []any) bool { return len(args) != s.Parameters() || !reaches(src, args) }) {
+	if err != nil || !ok || slices.ContainsFunc(runs, func(args []any) bool { return len(args) != s.Parameters() || !reaches(src, args) }) {
 		return "", false
-	}
-	if failure, decided := p.numbered(src, reads, runs, got, o); decided || !ok {
-		return failure, decided
 	}
 	if sel.Random {
 		return p.randomOrder(src, c, sel, runs, got, o)
@@ -65,34 +57,6 @@ func (p *pair) rowOrder(src string, c call, runs [][]any, got outcome, o runner)
 	return "", true
 }
 
-// numbered is [pair.rowOrder] of a statement that reads by the select s, with a row_number that [stmttest.NumberedZeros] can refuse.
-func (p *pair) numbered(src string, s *stmt.Select, runs [][]any, got outcome, o runner) (failure string, decided bool) {
-	p.tb.Helper()
-	refused := false
-	for i, r := range got.runs() {
-		if i >= len(runs) {
-			break
-		}
-		refusals, err := stmttest.NumberedZeros(s, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }, boundArgs(runs[i]))
-		switch {
-		case err != nil || len(refusals) == 0:
-			return "", false
-		case r.failed == "":
-			return fmt.Sprintf("%q with the arguments %#v: s4ql gives %v, and the rules number two zeros with %q", src, runs[i], r, refusals), true
-		case !r.notSupported() || !slices.Contains(refusals, r.err):
-			// Another error comes first.
-			return "", false
-		}
-		refused = true
-	}
-	if !refused {
-		return "", false
-	}
-	p.y.reached("order: numbered: refused")
-	p.y.excused(excusedOpen)
-	return "", true
-}
-
 // randomOrder is [pair.rowOrder] of the select s in a random order.
 func (p *pair) randomOrder(src string, c call, s *stmt.Select, runs [][]any, got outcome, o runner) (string, bool) {
 	p.tb.Helper()
@@ -108,17 +72,7 @@ func (p *pair) randomOrder(src string, c call, s *stmt.Select, runs [][]any, got
 		want := run(p.tb, o, plan, firstStatement(src), [][]any{all}, mattnText)
 		rows := r.rows
 		has := want.rows
-		if other := func(row string) bool { return strings.Contains(row, "float64:-0\"") }; slices.ContainsFunc(slices.Concat(rows, has), other) && (s.Distinct || stmttest.ReadsBody(s) || s.GroupBy != nil) {
-			// Of rows that a DISTINCT, a UNION, or a group takes for one, the one that stands for them can hold the other zero.
-			whole := func(all []string) []string {
-				var out []string
-				for _, row := range all {
-					out = append(out, strings.ReplaceAll(row, "float64:-0\"", "float64:0\""))
-				}
-				return out
-			}
-			rows, has = whole(rows), whole(has)
-		} else if len(r.scans) > 0 {
+		if len(r.scans) > 0 {
 			rows, has = r.pairs(), want.pairs()
 		}
 		left := slices.Clone(has)

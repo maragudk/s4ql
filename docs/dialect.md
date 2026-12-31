@@ -175,6 +175,7 @@ drop table if exists follows;
 - reserved index name: `create index sqlite_i on posts (views)`
 - index on an expression: `create index i on users (lower(email))`
 - partial index: `create index i on posts (views) where views > 0`
+- DEFAULT of negative zero: `create table notes (id int primary key, price real not null default -0.0) strict, without rowid`
 - DEFAULT of another type than its column: `create table notes (id int primary key, price real not null default 0) strict, without rowid`
 - name after DEFAULT: `create table notes (id int primary key, s text default active) strict, without rowid`
 - second DEFAULT: `create table notes (id int primary key, b int default 1 default 2) strict, without rowid`
@@ -663,7 +664,6 @@ select u.id, u.name, count(p.id) as posts from users as u left join posts as p o
 - min or max of two values that differ only in the join that they come from, with an expression in GROUP BY and a window function
 - min or max of a column written with its table and of one without, in a subquery with GROUP BY
 - min or max of a value with more than 1,000 parts beside another, with an expression in GROUP BY and a window function
-- GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX
 
 <!-- end -->
 
@@ -685,11 +685,11 @@ Three things can stand in for a part of the order, or for all of it:
 
 - **A pinned column** counts as named, in a unique set also where it takes `NULL`. `WHERE`, or the `ON` of an inner join, pins a column by `=` with a value that has no column of the query: a literal, a parameter, or a subquery. `IN`, `IS NULL`, and a condition under `OR` pin nothing, and neither does the inside of a subquery in `FROM`.
 - **A column that follows from the named ones** counts as named: every column of a table whose key is named, and a column that `WHERE` or `ON` sets by `=` to one that is named. So `ORDER BY p.id` is enough for posts and their authors. A unique set that takes `NULL` counts where a condition leaves the `NULL`s out, such as `code IS NOT NULL` or `code > 3`.
-- **A list in which tied rows cannot differ**, one that reads only columns that are named or count as named, and, in a subquery, columns of the query around it, needs no more. A `REAL` that is named or pinned does not count here, as `0.0` and `-0.0` tie.
+- **A list in which tied rows cannot differ**, one that reads only columns that are named or count as named, and, in a subquery, columns of the query around it, needs no more.
 
 A subquery used as a value has stricter rules for its `LIMIT`: nothing follows from the named columns, so a join needs a key of each table, and the last rule holds for tables alone.
 
-`UNION ALL` can give both `0.0` and `-0.0`, which no `ORDER BY` tells apart, so a query that returns its rows with a `REAL` column among them is refused.
+`0.0` and `-0.0` are equal, so no `ORDER BY` tells them apart. No `REAL` column of a table holds `-0.0`: a statement that would store one fails. A computed value can be `-0.0`, and a query fails where its result would show one of the two zeros by the order of the rows. `x + 0.0` is never `-0.0`.
 
 `ORDER BY random()` gives the rows in another random order each time, also under a `LIMIT`. It must be the only term, and of the query itself: not of a subquery, a `UNION`, or the `SELECT` of an `INSERT`.
 
@@ -734,7 +734,6 @@ select id, title, views from posts where views <= :views and (views < :views or 
 - LIMIT without ORDER BY: `select id from users limit 2`
 - LIMIT under an ORDER BY that can tie: `select id from posts order by views desc limit 2`
 - LIMIT on a join without ORDER BY on all primary keys: `select p.id, q.title from posts as p join posts as q on q.user_id = p.user_id order by p.id limit 2`
-- GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain: `select min(v) from (select parent, max(rating) as v from (select * from posts order by id desc limit 9) group by parent, id) where parent = 1`
 - LIMIT on SELECT DISTINCT without ORDER BY: `select distinct name from users limit 1`
 - LIMIT on SELECT DISTINCT under an ORDER BY that can tie: `select distinct name, age from users order by name limit 1`
 - LIMIT on a compound SELECT without ORDER BY: `select id from users union all select user_id from posts limit 1`
@@ -749,7 +748,8 @@ select id, title, views from posts where views <= :views and (views < :views or 
 - ORDER BY an expression after \* in the list of SELECT DISTINCT
 - ordering term
 - LIMIT on a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY
-- … over a join of a UNION ALL whose order shows
+- GROUP BY over a GROUP BY whose order shows
+- GROUP BY over a join of a UNION ALL whose order shows
 - LIMIT clause
 
 <!-- end -->
@@ -799,7 +799,7 @@ select id from (select id from posts order by views desc, id limit 1) as top uni
 
 ## Window functions
 
-There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table, where a [pinned column](#order-by-and-limit) counts as named. Two rows of a `UNION ALL` can differ in the sign of a zero alone, which no order tells apart, so a `row_number()` over one is refused beside a `real` column that can be `-0.0`; `x + 0.0` is never `-0.0`. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
+There are two window functions, each a whole result column. `count(*) OVER ()` gives the number of rows before the `LIMIT`, and with `GROUP BY` the number of groups. `row_number() OVER (PARTITION BY ... ORDER BY ...)` numbers the rows from 1 in each partition, or all of them without `PARTITION BY`. The terms of `PARTITION BY` and `ORDER BY` together must include the primary key, or one unique set of `NOT NULL` columns, of each table, where a [pinned column](#order-by-and-limit) counts as named. A `row_number()` fails where it numbers two rows that tie and show `0.0` and `-0.0`; `x + 0.0` is never `-0.0`. The `ORDER BY` of the statement can name the number by its alias, and a `SELECT` around the statement can filter by it.
 
 ```sql
 select id, title, count(*) over () as total from posts where user_id = 'u1' order by id limit 1;

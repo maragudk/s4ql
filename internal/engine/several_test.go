@@ -647,7 +647,7 @@ var atOffset = regexp.MustCompile(`\(at offset (\d+)\)$`)
 // start: with the offset of SQLite's error, and the offset that the message of s4ql's own error says,
 // in the whole text.
 func shifted(a answer, start int) answer {
-	if strings.Contains(a.err, "/") && a.offset >= 0 {
+	if strings.Contains(a.err, "/") && !strings.HasPrefix(a.err, "s4ql: ") && a.offset >= 0 {
 		// SQLite's error, at an offset, or at -1 for none.
 		a.offset += start
 	}

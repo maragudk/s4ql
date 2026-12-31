@@ -90,5 +90,3 @@
 90	union: select over a compound with an aggregate
 313	union: select over a compound with no clause
 
-5	union: zeros of both signs that a UNION merges: across arms
-3	union: zeros of both signs that a UNION merges: within an arm

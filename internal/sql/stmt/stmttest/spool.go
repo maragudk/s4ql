@@ -37,7 +37,10 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 	if q.Alias.Raw != "" {
 		head = src[q.Span.Start:q.Table.Offset] + ordered
 	}
-	sql := head + src[q.Table.Offset+len(q.Table.Raw):q.Span.End]
+	sql, limit := head+src[q.Table.Offset+len(q.Table.Raw):q.Span.End], ""
+	if ordered, _ := withoutLimit(sql, len(head)); len(ordered) < len(sql) {
+		sql, limit = ordered, " "+sql[len(ordered):]
+	}
 	for i, b := range p.By[p.Explicit:] {
 		var term string
 		if p.Computed {
@@ -56,6 +59,7 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 			sql += " desc"
 		}
 	}
+	sql += limit
 	if err := r.spoolOrder(src, q, sql, len(head), maxRows, query); err != nil || r.Rows == 0 {
 		return r, err
 	}
@@ -79,8 +83,6 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 			return r, err
 		}
 		r.Zeros = slices.Contains(signs, "real -0") && slices.Contains(signs, "real 0")
-		// In the duplicate projection the first key follows the winner
-		// of max(k), the second retains the first input's representation.
 		forward, err := query(sql, nil)
 		if err != nil {
 			return r, err
@@ -92,7 +94,6 @@ func (p GroupPlan) spool(src string, q *stmt.Select, args []any, cols []TableCol
 			return r, err
 		}
 		first, last := strings.Split(forward[0], ","), strings.Split(reverse[0], ",")
-		r.Winner = r.Zeros && first[0] != first[1]
 		r.Sensitive = first[3] != last[3]
 	}
 	if p.Computed && len(q.Having) > 0 && strings.Contains(sql, "sum(i)") {
@@ -559,9 +560,11 @@ func spoolSequence(r Rand, last int) []Call {
 		}
 	}
 	// The six rows of g have both signs of zero, an order-sensitive
-	// sum and a maximum on a different row from the first input.
+	// sum and a maximum on a different row from the first input. Which zero stands for them is the choice of an order, so
+	// one that shows it fails.
 	zero := choose("v", "r") + " * 0.0"
-	add("select " + zero + ", " + zero + ", max(k), sum(r order by k) from batches where k <= 6 group by " + zero)
+	add("select " + zero + " + 0.0, " + zero + " = 0.0, max(k), sum(r order by k) from batches where k <= 6 group by " + zero)
+	add("select " + zero + ", max(k) from batches where k <= 6 group by " + zero)
 	add("select " + arithmetic + ", sum(i) from batches group by " + arithmetic + " having " + arithmetic + " is null" + choose("", " and count(*) > 0"))
 	for _, ref := range groupRefusals {
 		calls = append(calls, Call{Src: ref.sql, Query: true, Supported: strings.HasPrefix(ref.kind, "alias")})
@@ -670,9 +673,6 @@ func (p GroupPlan) spoolKinds(q *stmt.Select, r GroupResult, add func(string)) {
 	}
 	if r.Zeros {
 		add("both signs of zero")
-	}
-	if r.Winner {
-		add("extremum chooses representative")
 	}
 	if r.Sensitive {
 		add("order-sensitive sum")

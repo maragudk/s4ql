@@ -1,24 +1,23 @@
 # What default/changes of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 30	10	NULL values in the log
-344	114	SQLite's error
-8	2	close and open
-125	41	commits
-24	8	commits of more than one statement
-60	20	commits with a parameter
-197	65	committed writes
+356	118	SQLite's error
+7	2	close and open
+124	41	commits
+23	7	commits of more than one statement
+61	20	commits with a parameter
+211	70	committed writes
 5	1	crash, then a copy of the cache
 3	1	crash, then an empty cache
-33	11	failed: no lease
+31	10	failed: no lease
 8	2	failed: timeout
-8	2	fault: broken read
+9	3	fault: broken read
 2	-	fault: conflict
 2	-	fault: cut-off
-13	4	fault: lost request
+12	4	fault: lost request
 19	6	fault: lost response
-8	2	fault: no answer
-1	-	fault: outage
-32	10	fault: slow way
-2	-	fault: write applied after a crash
+6	2	fault: no answer
+34	11	fault: slow way
+1	-	fault: write applied after a crash
 2	-	fault: write applied after its caller gave up
 8	2	fault: write stuck in the network
 8	=	integrity checks after a crash
@@ -28,27 +27,29 @@
 1	-	order: random: ok
 6	2	pending
 26	8	query not read to its end
-24	8	read-only transactions
+25	8	read-only transactions
 33	11	refused for the type
-67	22	rows of several columns
+60	20	rows of several columns
 9	3	selects with ORDER BY that gave rows
 7	2	selects with ORDER BY with SQLite's error
-17	5	selects with WHERE in a transaction compared with SQLite
+18	6	selects with WHERE in a transaction compared with SQLite
 6	2	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 1	-	selects with WHERE in a transaction that give rows, compared with SQLite
 11	3	selects with WHERE of their own compared with SQLite
 4	1	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 33	11	skipped
 403	134	statements in a transaction
-302	100	succeeded
+306	102	succeeded
 65	21	transactions committed
 1	-	transactions not committed
-30	10	transactions rolled back
-4	1	transactions unknown
-5	1	unknown
-259	86	updates and deletes
-55	18	updates and deletes in a transaction whose count of changes is compared with SQLite
-17	5	updates and deletes of their own whose count of changes is compared with SQLite
-30	10	updates and deletes that change no row, compared with SQLite
-44	14	updates and deletes that succeeded and changed rows
+29	9	transactions rolled back
+3	1	transactions unknown
+3	1	unknown
+262	87	updates and deletes
+54	18	updates and deletes in a transaction whose count of changes is compared with SQLite
+15	5	updates and deletes of their own whose count of changes is compared with SQLite
+36	12	updates and deletes that change no row, compared with SQLite
+41	13	updates and deletes that succeeded and changed rows
 121	40	updates and deletes with SQLite's error
+10	3	zeros: -0.0 written by an insert
+1	-	zeros: -0.0 written by an update

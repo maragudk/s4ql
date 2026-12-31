@@ -2,28 +2,28 @@ package stmttest
 
 import (
 	"fmt"
-	"math"
 	"slices"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// UnionJoined ends the name of a refusal of [UnionJoinRefusals].
-const UnionJoined = " over a join of a UNION ALL whose order shows"
+// UnionJoined is the name of a refusal of [UnionJoinRefusals].
+const UnionJoined = "GROUP BY over a join of a UNION ALL whose order shows"
 
-// UnionJoinRefusals gives each message with which s4ql may refuse the statement s since it takes a row by the order of a
-// join with a UNION ALL, which SQLite writes once for each arm: at a DISTINCT, a GROUP BY, an aggregate, or a UNION
-// over a body in which one stands after the first item. What it shows can be -0.0, or is a sum. columnsOf is as for [MergedRefusals].
+// Resorted is the name of the other.
+const Resorted = "GROUP BY over a GROUP BY whose order shows"
+
+// UnionJoinRefusals gives each message with which s4ql may refuse the statement s since the order of the rows of a body tells for which row
+// SQLite computes a column: at a computed term of a GROUP BY beside a window function, over a body with a join in which a UNION ALL stands
+// after the first item, which SQLite writes once for each arm, or over a join or a body with the groups of rows with an ORDER BY or of several terms.
 //
 // These are all that a refusal can be, and not all of them are due: a statement that s4ql answers is judged by its rows.
-func UnionJoinRefusals(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) []string {
-	return unionJoinsOf(s, columnsOf).refusals
-}
-
-// ZeroKeyRefusals gives each message with which s4ql may refuse the statement s for the zero that a group shows, with
-// [MixedZeros]: at a term of a GROUP BY that can be -0.0 by its text. As for [UnionJoinRefusals], not all of them are due.
-func ZeroKeyRefusals(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) []string {
-	return unionJoinsOf(s, columnsOf).keys
+func UnionJoinRefusals(s stmt.Statement) []string {
+	var u unionJoins
+	for _, q := range selectsOf(s) {
+		u.read(q)
+	}
+	return u.refusals
 }
 
 // selectsOf gives the select of the statement s and its subqueries: s itself, or that of an insert.
@@ -50,171 +50,54 @@ func ReadsBody(s stmt.Statement) bool {
 	return slices.ContainsFunc(selectsOf(s), func(q *stmt.Select) bool { return q.Body != nil })
 }
 
-// unionJoinsOf reads the selects of the statement s.
-func unionJoinsOf(s stmt.Statement, columnsOf func(name string) (string, []TableColumn)) *unionJoins {
-	u := &unionJoins{columnsOf: columnsOf}
-	for _, q := range selectsOf(s) {
-		u.read(q)
-	}
-	return u
-}
-
 type unionJoins struct {
-	columnsOf func(name string) (string, []TableColumn)
-	refusals  []string
-	// keys are the messages of [ZeroKeyRefusals].
-	keys []string
+	refusals []string
 }
 
-// unionRows are the rows that a select or a body gives.
-type unionRows struct {
-	// alike is whether two can be equal as those of a UNION ALL, and armed whether they come out of a join with one after
-	// its first item.
-	alike, armed bool
-	// signed says of each name of a column whether it can be -0.0. In a FROM it has the name with its table too, as
-	// [stmt.Name.Fold] writes it.
-	signed map[string]bool
-}
-
-func (u *unionJoins) refuse(offset int, what string) {
-	u.refusals = append(u.refusals, fmt.Sprintf("s4ql: not supported: %v%v (at offset %v)", what, UnionJoined, offset))
-}
-
-// body gives the rows of b, whose first arm names the columns.
-func (u *unionJoins) body(b *stmt.Body) unionRows {
-	rows := u.read(b.Select)
-	for i, a := range b.Arms {
-		arm := u.read(a.Select)
-		rows.armed = rows.armed || arm.armed
-		if arm.any() {
-			// A column of the arm has the place of another name.
-			for name := range rows.signed {
-				rows.signed[name] = true
-			}
-		}
-		rows.alike = !a.Union
-		if a.Union && rows.armed && rows.any() {
-			u.refuse(b.Arms[i].Offset, "UNION")
-		}
-	}
-	if b.Columns != nil && rows.any() {
-		for _, n := range b.Columns {
-			rows.signed[asciiFold(n.Value)] = true
-		}
-	}
-	return rows
-}
-
-// any reports whether a column can be -0.0.
-func (r unionRows) any() bool {
-	for _, signed := range r.signed {
-		if signed {
-			return true
-		}
-	}
-	return false
-}
-
-// add puts the columns of an item of a FROM into r, the FROM.
-func (r *unionRows) add(item string, signed map[string]bool) {
-	for name, is := range signed {
-		r.signed[name] = r.signed[name] || is
-		r.signed[stmt.Name{Qualifier: item, Value: name}.Fold()] = is
-	}
-}
-
-// can reports whether the column n of the FROM r can be -0.0.
-func (r unionRows) can(n stmt.Name) bool {
-	if is, ok := r.signed[n.Fold()]; ok {
-		return is
-	}
-	return r.signed[asciiFold(n.Value)]
-}
+// unionRows are the rows that a select or a body gives: alike is whether two can be equal as those of a UNION ALL, and armed whether
+// they come out of a join with one after its first item.
+//
+// sorted is whether they are in the order of an ORDER BY, and resorted whether a GROUP BY gives them another.
+type unionRows struct{ alike, armed, sorted, resorted bool }
 
 // read gives the rows of the select q, once its own refusals are known.
 func (u *unionJoins) read(q *stmt.Select) unionRows {
 	var from unionRows
-	from.signed = map[string]bool{}
 	// within is whether a body has the order of such a join.
 	within := false
 	for i, b := range q.Bodies() {
-		table, item := q.Table, q.Alias.Value
-		if i > 0 {
-			table, item = q.Joins[i-1].Table, q.Joins[i-1].Alias.Value
-		}
-		if item == "" {
-			item = table.Value
-		}
 		if b == nil {
-			signed := map[string]bool{}
-			_, columns := u.columnsOf(table.Value)
-			for _, c := range columns {
-				signed[asciiFold(c.Name)] = ColumnClass(c.Type) == "real"
-			}
-			from.add(item, signed)
 			continue
 		}
-		rows := u.body(b)
+		rows := u.read(b.Select)
+		for _, a := range b.Arms {
+			arm := u.read(a.Select)
+			rows.armed, rows.resorted, rows.sorted = arm.armed || rows.armed, arm.resorted || rows.resorted, arm.sorted || rows.sorted
+			rows.alike = !a.Union
+		}
 		within = within || rows.armed
 		from.armed = from.armed || rows.armed || i > 0 && rows.alike
 		from.alike = from.alike || rows.alike
-		from.add(item, rows.signed)
-	}
-	if within {
-		for i, e := range q.GroupBy {
-			if e = aliased(q, e); q.HasWindow() && e.Kind != stmt.ExprColumn || signs(e, from) {
-				u.refuse(q.GroupOffsets[i], "GROUP BY")
-			}
-		}
-		for _, e := range aggregatesOf(q, func(a stmt.Aggregate) bool {
-			return a == stmt.AggMin || a == stmt.AggMax
-		}) {
-			if signs(e.Operands[0], from) {
-				u.refuse(e.Span.Start, "aggregate")
-			}
-		}
+		from.sorted, from.resorted = from.sorted || rows.sorted, from.resorted || rows.resorted
 	}
 	for i, e := range q.GroupBy {
-		if signs(aliased(q, e), from) || signs(e, from) {
-			u.keys = append(u.keys, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", MixedZeros, q.GroupOffsets[i]))
+		if !q.HasWindow() || aliased(q, e).Kind == stmt.ExprColumn {
+			continue
+		}
+		if from.resorted {
+			u.refusals = append(u.refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", Resorted, q.GroupOffsets[i]))
+		}
+		if within {
+			u.refusals = append(u.refusals, fmt.Sprintf("s4ql: not supported: %v (at offset %v)", UnionJoined, q.GroupOffsets[i]))
 		}
 	}
 	grouped := q.HasAggregate() || q.GroupBy != nil
-	out := unionRows{alike: from.alike && !q.Distinct && !grouped, signed: map[string]bool{}}
 	// SQLite merges the arms of a UNION in an order of its own.
 	merged := q.Compound && slices.ContainsFunc(q.Body.Arms, func(a stmt.Arm) bool { return a.Union })
-	out.armed = from.armed && !grouped && !merged
-	for _, c := range q.Columns {
-		out.signed[asciiFold(c.Value)] = from.can(c)
+	return unionRows{
+		alike: from.alike && !q.Distinct && !grouped, armed: from.armed && !grouped && !merged,
+		sorted: q.OrderBy != nil || from.sorted, resorted: grouped && from.sorted || len(q.GroupBy) > 1 || from.resorted,
 	}
-	if q.Results == nil && q.Columns == nil || slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return r.Star }) {
-		for name, signed := range from.signed {
-			out.signed[name] = signed
-		}
-	}
-	for _, r := range q.Results {
-		if r.Star {
-			continue
-		}
-		e, name := r.Value.Expression, r.Alias.Value
-		switch {
-		case r.Column.Raw != "":
-			e = stmt.Expression{Kind: stmt.ExprColumn, Column: r.Column}
-			if name == "" {
-				name = r.Column.Value
-			}
-		case !e.Present():
-			e = stmt.Expression{Kind: stmt.ExprValue, Value: r.Value.Value}
-		}
-		if name == "" {
-			name = r.Text
-		}
-		out.signed[asciiFold(name)] = signs(e, from)
-	}
-	if within && q.Distinct && !q.Compound && out.any() {
-		u.refuse(q.DistinctAt, "DISTINCT")
-	}
-	return out
 }
 
 // eachExpression calls visit with e and each expression in it.
@@ -223,43 +106,4 @@ func eachExpression(e stmt.Expression, visit func(stmt.Expression)) {
 	for _, o := range e.Operands {
 		eachExpression(o, visit)
 	}
-}
-
-// signs reports whether e may be -0.0, over the columns of from. The sum of a value and 0.0 never is.
-func signs(e stmt.Expression, from unionRows) bool {
-	switch e.Kind {
-	case stmt.ExprColumn:
-		return from.can(e.Column)
-	case stmt.ExprValue:
-		_, real := e.Value.(stmt.Real)
-		return real
-	case stmt.ExprAdd:
-		return !slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool {
-			v, real := o.Value.(stmt.Real)
-			return !signs(o, from) || real && !math.Signbit(float64(v))
-		})
-	case stmt.ExprSubtract:
-		// The difference is -0.0 for -0.0 and a zero alone.
-		if v, ok := e.Operands[1].Value.(stmt.Integer); ok && v != 0 {
-			return false
-		}
-		if v, ok := e.Operands[1].Value.(stmt.Real); ok && v != 0 {
-			return false
-		}
-		return signs(e.Operands[0], from)
-	case stmt.ExprNegate:
-		return false
-	case stmt.ExprAggregate:
-		if e.Aggregate == stmt.AggAvg || e.Aggregate == stmt.AggTotal {
-			return true
-		}
-	case stmt.ExprCall:
-		switch e.Function {
-		case stmt.FuncAbs, stmt.FuncRound:
-			return false
-		case stmt.FuncCastReal:
-			return true
-		}
-	}
-	return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return signs(o, from) })
 }

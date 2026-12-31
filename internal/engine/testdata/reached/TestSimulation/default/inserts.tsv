@@ -1,174 +1,176 @@
 # What default/inserts of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-104	34	NULL values in the log
-1041	347	SQLite's error
-16	5	close and open
-223	74	commits
-27	9	commits of an insert that computed a default expression
-54	18	commits of more than one statement
-135	45	commits with a parameter
-333	111	committed writes
-9	3	crash, then a copy of the cache
-11	3	crash, then an empty cache
+81	27	NULL values in the log
+1056	352	SQLite's error
+17	5	close and open
+218	72	commits
+21	7	commits of an insert that computed a default expression
+51	17	commits of more than one statement
+123	41	commits with a parameter
+331	110	committed writes
+8	2	crash, then a copy of the cache
+12	4	crash, then an empty cache
 2	-	crash, then an empty cache, of a log with an index
 13	4	create index: 1/1: index … already exists
 21	7	create index: 1/1: no such table: …
-29	9	create index: 1/1: there is already a table named …
+31	10	create index: 1/1: there is already a table named …
 3	1	create index: 8/8: attempt to write a readonly database
-27	9	create index: ok
-24	8	create tables with a default expression in the log
-38	12	create tables with a default in the log
+26	8	create index: ok
+26	8	create tables with a default expression in the log
+41	13	create tables with a default in the log
 1	-	deletes read by an index
 51	17	drop index: 1/1: no such index: …
 2	-	drop index: 8/8: attempt to write a readonly database
 13	4	drop index: ok
-59	19	failed: no lease
-28	9	failed: timeout
-14	4	fault: broken read
-6	2	fault: conflict
-10	3	fault: cut-off
-41	13	fault: lost request
-25	8	fault: lost response
-28	9	fault: no answer
-5	1	fault: outage
-75	25	fault: slow way
+56	18	failed: no lease
+30	10	failed: timeout
+15	5	fault: broken read
+7	2	fault: conflict
+7	2	fault: cut-off
+34	11	fault: lost request
+23	7	fault: lost response
+22	7	fault: no answer
+4	1	fault: outage
+79	26	fault: slow way
 1	-	fault: write applied after a crash
-11	3	fault: write applied after its caller gave up
-25	8	fault: write stuck in the network
+8	2	fault: write applied after its caller gave up
+19	6	fault: write stuck in the network
 1	-	indexes dropped while the rows of a query that read by them were open
-14	4	inserts that compute a default judged by the rules
-4	1	inserts with an evaluation error of a default: s4ql: integer overflow
+18	6	inserts that compute a default judged by the rules
+6	2	inserts with an evaluation error of a default: s4ql: integer overflow
 20	=	integrity checks after a crash
 20	=	integrity checks after the replay
 40	=	integrity checks at the end
-16	5	order: open: SELECT of more than one row without ORDER BY
+18	6	order: open: SELECT of more than one row without ORDER BY
 1	-	order: open: SELECT with an ORDER BY that can tie
-2	-	order: random: ok
-15	5	pending
-55	18	query not read to its end
-94	31	read-only transactions
-151	50	refused for the type
+3	1	order: random: ok
+16	5	pending
+58	19	query not read to its end
+90	30	read-only transactions
+164	54	refused for the type
 5	1	replays of a log with an index
-533	177	rows of several columns
-33	11	rows: RETURNING in the order of the text
+463	154	rows of several columns
+34	11	rows: RETURNING in the order of the text
 10	3	rows: a default with randomblob for each row
-26	8	rows: do nothing that writes some of its rows
-24	8	rows: do nothing whose row meets an earlier one
-15	5	rows: do nothing with RETURNING that writes some of its rows
-10	3	rows: do nothing with RETURNING whose row meets an earlier one
-19	6	rows: do nothing with RETURNING with parameters
-21	7	rows: do nothing with RETURNING: ok
-35	11	rows: do nothing with parameters
-5	1	rows: do nothing: fails on a later row
+23	7	rows: do nothing that writes some of its rows
+21	7	rows: do nothing whose row meets an earlier one
+13	4	rows: do nothing with RETURNING that writes some of its rows
+8	2	rows: do nothing with RETURNING whose row meets an earlier one
+18	6	rows: do nothing with RETURNING with parameters
+19	6	rows: do nothing with RETURNING: ok
+33	11	rows: do nothing with parameters
+6	2	rows: do nothing: fails on a later row
 11	3	rows: do nothing: fails on a later row: NOT NULL constraint failed
-3	1	rows: do nothing: fails on the first row: NOT NULL constraint failed
-39	13	rows: do nothing: ok
-31	10	rows: do update that changes a row
-15	5	rows: do update that writes some of its rows
-29	9	rows: do update whose row meets an earlier one
-10	3	rows: do update with RETURNING that changes a row
-9	3	rows: do update with RETURNING that writes some of its rows
-12	4	rows: do update with RETURNING whose row meets an earlier one
+2	-	rows: do nothing: fails on the first row: NOT NULL constraint failed
+37	12	rows: do nothing: ok
+24	8	rows: do update that changes a row
+13	4	rows: do update that writes some of its rows
+26	8	rows: do update whose row meets an earlier one
+7	2	rows: do update with RETURNING that changes a row
+11	3	rows: do update with RETURNING that writes some of its rows
+11	3	rows: do update with RETURNING whose row meets an earlier one
 21	7	rows: do update with RETURNING with parameters
-6	2	rows: do update with RETURNING: fails on a later row
+7	2	rows: do update with RETURNING: fails on a later row
 24	8	rows: do update with RETURNING: ok
-59	19	rows: do update with parameters
-8	2	rows: do update: fails on a later row
-12	4	rows: do update: fails on a later row: NOT NULL constraint failed
-5	1	rows: do update: fails on the first row
-7	2	rows: do update: fails on the first row: NOT NULL constraint failed
-69	23	rows: do update: ok
-8	2	rows: fails before its rows:  values for 
+52	17	rows: do update with parameters
+14	4	rows: do update: fails on a later row
+11	3	rows: do update: fails on a later row: NOT NULL constraint failed
+10	3	rows: do update: fails on the first row
+6	2	rows: do update: fails on the first row: NOT NULL constraint failed
+61	20	rows: do update: ok
+9	3	rows: fails before its rows:  values for 
 80	26	rows: fails before its rows: 1/1: all VALUES must have the same number of terms
-112	37	rows: fails before its rows: attempt to write a readonly database
-14	4	rows: fails before its rows: evaluation error
+99	33	rows: fails before its rows: attempt to write a readonly database
+16	5	rows: fails before its rows: evaluation error
 4	1	rows: fails before its rows: has no column named
 8	2	rows: fails before its rows: no such column
-240	80	rows: fails before its rows: no such table
-124	41	rows: fails before its rows: not supported
-9	3	rows: fails before its rows: values were supplied
-15	5	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
-112	37	rows: insert in a read-only transaction: attempt to write a readonly database
-38	12	rows: insert in a read-only transaction: no such table
+239	79	rows: fails before its rows: no such table
+134	44	rows: fails before its rows: not supported
+8	2	rows: fails before its rows: values were supplied
+11	3	rows: insert in a read-only transaction: 1/1: all VALUES must have the same number of terms
+99	33	rows: insert in a read-only transaction: attempt to write a readonly database
+42	14	rows: insert in a read-only transaction: no such table
 6	2	rows: insert in a write transaction:  values for 
-41	13	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
-45	15	rows: insert in a write transaction: NOT NULL constraint failed
-64	21	rows: insert in a write transaction: UNIQUE constraint failed
-10	3	rows: insert in a write transaction: evaluation error
+42	14	rows: insert in a write transaction: 1/1: all VALUES must have the same number of terms
+42	14	rows: insert in a write transaction: NOT NULL constraint failed
+63	21	rows: insert in a write transaction: UNIQUE constraint failed
+9	3	rows: insert in a write transaction: evaluation error
 2	-	rows: insert in a write transaction: has no column named
-6	2	rows: insert in a write transaction: no such column
-119	39	rows: insert in a write transaction: no such table
-69	23	rows: insert in a write transaction: not supported
-148	49	rows: insert in a write transaction: ok
-6	2	rows: insert in a write transaction: values were supplied
-18	6	rows: insert with RETURNING with parameters
-38	12	rows: insert with RETURNING: fails on a later row
-6	2	rows: insert with RETURNING: fails on the first row
-23	7	rows: insert with RETURNING: ok
-38	12	rows: insert with parameters
-87	29	rows: insert: fails on a later row
-23	7	rows: insert: fails on a later row: NOT NULL constraint failed
-102	34	rows: insert: fails on a later row: UNIQUE constraint failed
-15	5	rows: insert: fails on the first row
-16	5	rows: insert: fails on the first row: NOT NULL constraint failed
-43	14	rows: insert: ok
+4	1	rows: insert in a write transaction: no such column
+112	37	rows: insert in a write transaction: no such table
+77	25	rows: insert in a write transaction: not supported
+146	48	rows: insert in a write transaction: ok
+5	1	rows: insert in a write transaction: values were supplied
+19	6	rows: insert with RETURNING with parameters
+39	13	rows: insert with RETURNING: fails on a later row
+8	2	rows: insert with RETURNING: fails on the first row
+24	8	rows: insert with RETURNING: ok
+37	12	rows: insert with parameters
+85	28	rows: insert: fails on a later row
+22	7	rows: insert: fails on a later row: NOT NULL constraint failed
+95	31	rows: insert: fails on a later row: UNIQUE constraint failed
+24	8	rows: insert: fails on the first row
+14	4	rows: insert: fails on the first row: NOT NULL constraint failed
+42	14	rows: insert: ok
 12	4	rows: refused: DEFAULT VALUES
 11	3	rows: refused: INSERT OR ABORT
-11	3	rows: refused: INSERT OR FAIL
-11	3	rows: refused: INSERT OR IGNORE
+10	3	rows: refused: INSERT OR FAIL
+12	4	rows: refused: INSERT OR IGNORE
 9	3	rows: refused: INSERT OR REPLACE
-9	3	rows: refused: INSERT OR ROLLBACK
+8	2	rows: refused: INSERT OR ROLLBACK
 19	6	rows: refused: REPLACE
 18	6	rows: refused: VALUES as a statement
-18	6	rows: refused: VALUES in a compound SELECT
+19	6	rows: refused: VALUES in a compound SELECT
 7	2	rows: refused: WITH clause
 5	1	selects read by an index
-63	21	selects with ORDER BY that gave rows
-32	10	selects with ORDER BY with SQLite's error
-26	8	selects with WHERE in a transaction compared with SQLite
+61	20	selects with ORDER BY that gave rows
+33	11	selects with ORDER BY with SQLite's error
+25	8	selects with WHERE in a transaction compared with SQLite
 3	1	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-1	-	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+2	-	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 1	-	selects with WHERE in a transaction compared with SQLite, read by an index
 4	1	selects with WHERE in a transaction that give rows, compared with SQLite
 9	3	selects with WHERE of their own compared with SQLite
 1	-	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-2	-	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-2	-	selects with WHERE of their own that give rows, compared with SQLite
-292	97	skipped
-1301	433	statements in a transaction
+1	-	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+1	-	selects with WHERE of their own that give rows, compared with SQLite
+306	102	skipped
+1321	440	statements in a transaction
 156	52	statements on an engine that forces an index path
 2	-	statements read by the index that their engine forces
-413	137	statements with RETURNING
-38	12	statements with RETURNING in a transaction whose rows are compared with SQLite
-19	6	statements with RETURNING of their own that gave rows
-2	-	statements with RETURNING of their own through Query that failed in their write transaction
-1	-	statements with RETURNING of their own through Query whose outcome is unknown
-19	6	statements with RETURNING of their own whose rows are compared with the log
-24	8	statements with RETURNING that gave rows in a transaction
-7	2	statements with RETURNING that gave rows in a transaction that was rolled back
+417	139	statements with RETURNING
+44	14	statements with RETURNING in a transaction whose rows are compared with SQLite
+17	5	statements with RETURNING of their own that gave rows
+3	1	statements with RETURNING of their own through Query that failed in their write transaction
+17	5	statements with RETURNING of their own whose rows are compared with the log
+27	9	statements with RETURNING that gave rows in a transaction
+9	3	statements with RETURNING that gave rows in a transaction that was rolled back
 243	81	statements with RETURNING with SQLite's error
-550	183	succeeded
-229	76	transactions committed
-11	3	transactions not committed
-81	27	transactions rolled back
-5	1	transactions unknown
-10	3	unknown
-189	63	updates and deletes
-57	19	updates and deletes in a transaction whose count of changes is compared with SQLite
-9	3	updates and deletes of their own whose count of changes is compared with SQLite
-16	5	updates and deletes that change no row, compared with SQLite
-37	12	updates and deletes that succeeded and changed rows
-90	30	updates and deletes with SQLite's error
-532	177	upserts
-94	31	upserts in a transaction whose count of changes is compared with SQLite
-62	20	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
+549	183	succeeded
+235	78	transactions committed
+10	3	transactions not committed
+74	24	transactions rolled back
+7	2	transactions unknown
+8	2	unknown
+196	65	updates and deletes
+62	20	updates and deletes in a transaction whose count of changes is compared with SQLite
+8	2	updates and deletes of their own whose count of changes is compared with SQLite
+19	6	updates and deletes that change no row, compared with SQLite
+32	10	updates and deletes that succeeded and changed rows
+87	29	updates and deletes with SQLite's error
+539	179	upserts
+92	30	upserts in a transaction whose count of changes is compared with SQLite
+68	22	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
 10	3	upserts judged by the rules: part without a column of DO UPDATE that fails before the insert, checked against s4ql's rule
-50	16	upserts of their own in the log, checked by the rules
-50	16	upserts of their own whose count of changes is compared with SQLite
-63	21	upserts refused by s4ql's rules
-57	19	upserts with DO NOTHING that succeeded and changed a row
+40	13	upserts of their own in the log, checked by the rules
+40	13	upserts of their own whose count of changes is compared with SQLite
+71	23	upserts refused by s4ql's rules
+1	-	upserts that change no row, compared with SQLite
+53	17	upserts with DO NOTHING that succeeded and changed a row
 3	1	upserts with DO NOTHING that succeeded and changed no row
-91	30	upserts with DO UPDATE that succeeded and changed a row
+83	27	upserts with DO UPDATE that succeeded and changed a row
 2	-	upserts with DO UPDATE that succeeded and changed no row
-271	90	upserts with SQLite's error
-14	4	upserts with an evaluation error
-106	35	values of a default in the log
+282	94	upserts with SQLite's error
+15	5	upserts with an evaluation error
+110	36	values of a default in the log
+21	7	zeros: -0.0 written by an insert
+20	6	zeros: -0.0 written by an upsert

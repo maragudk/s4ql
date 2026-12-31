@@ -26,7 +26,7 @@
 31	crossed: distinct: ran
 6	crossed: distinct: refused
 20	crossed: distinct: rows
-10	crossed: distinct: s4ql: division by zero
+3	crossed: distinct: s4ql: division by zero
 2	crossed: distinct: s4ql: integer overflow
 7	crossed: distinct: too big
 49	crossed: groups: 1/1: no such table: goods
@@ -44,7 +44,6 @@
 61	crossed: join of a union all: 1/1: no such table: zeros
 # 24 before 2026-12-29, when the numbers of two zeros were refused and the joins whose first row meets the second arm alone came.
 7	crossed: join of a union all: ran
-102	crossed: join of a union all: refused
 56	crossed: join of a union all: rows
 1	crossed: join of bodies: 1/1: ESCAPE expression must be a single character
 14	crossed: join of bodies: 1/1: integer overflow

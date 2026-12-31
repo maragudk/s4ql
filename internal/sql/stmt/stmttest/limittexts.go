@@ -68,10 +68,10 @@ func newLimitTextSequence(r Rand) *limitTextSequence {
 		s.setup = append(s.setup, "create index if not exists stock_i on stock ("+pick("w", "d, g", "w desc, d", "r")+")")
 	}
 	for i := range 14 + r.IntN(8) {
-		s.setup = append(s.setup, s.line(r, i))
+		s.setup = append(s.setup, unsignedZeros(s.line(r, i)))
 	}
 	for i := range 6 + r.IntN(4) {
-		s.setup = append(s.setup, s.item(r, 1+i*5%11))
+		s.setup = append(s.setup, unsignedZeros(s.item(r, 1+i*5%11)))
 	}
 	for _, src := range s.setup {
 		s.queue = append(s.queue, Call{Src: src, Supported: true})
@@ -79,7 +79,7 @@ func newLimitTextSequence(r Rand) *limitTextSequence {
 	return s
 }
 
-// line writes the insert of a row into lines, whose text t no other row has that i is not of.
+// line writes the insert of a row into lines, whose text t no other row has that i is not of. One with -0.0 fails.
 func (s *limitTextSequence) line(r Rand, i int) string {
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
 	e := "'" + pick("a", "b", "c", "d", "e", "f", "g", "h", "A", "aa", "ab", "ba", "bb", "") + "'"
@@ -87,7 +87,7 @@ func (s *limitTextSequence) line(r Rand, i int) string {
 		e = "null"
 	}
 	return fmt.Sprintf("insert into lines values (%v, '%v', %v, %v, %v, %v, %v, %v, 't%v') on conflict do nothing", pick("1", "1", "1", "2", "2", "3"), pick("a", "a", "b"), 1+r.IntN(4),
-		e, 1+r.IntN(6), 1+r.IntN(3), pick("1", "2", "2", "3", "null", "null"), pick("0.0", "-0.0", "0.0", "-0.0", "0.5", "1.5"), i)
+		e, 1+r.IntN(6), 1+r.IntN(3), pick("1", "2", "2", "3", "null", "null"), pick("0.0", "0.0", "0.0", "0.0", "0.5", "0.5", "1.5", "0.0", "0.0", "-0.0"), i)
 }
 
 // item writes the insert of a row with the key k into stock.
@@ -97,7 +97,7 @@ func (s *limitTextSequence) item(r Rand, k int) string {
 	if slices.Contains(s.stock.nulls, "c") && r.IntN(3) == 0 {
 		c = "null"
 	}
-	return fmt.Sprintf("insert into stock values (%v, %v, '%v', %v, %v, %v) on conflict do nothing", k, 1+r.IntN(3), pick("a", "b"), pick("1", "2", "2", "null"), c, pick("0.0", "-0.0", "0.5", "null"))
+	return fmt.Sprintf("insert into stock values (%v, %v, '%v', %v, %v, %v) on conflict do nothing", k, 1+r.IntN(3), pick("a", "b"), pick("1", "2", "2", "null"), c, pick("0.0", "0.0", "0.0", "0.5", "0.5", "null", "null", "-0.0"))
 }
 
 // next call: one of the queue, the setup again, a write, or a statement with a LIMIT.
@@ -373,7 +373,7 @@ func (d *limitDraw) decide() {
 		if byList || sets == nil && !d.distinct {
 			// Some columns are pinned or ordered, and the list has no other.
 			for _, column := range d.columns(i) {
-				// A REAL comes more often, which decides nothing that shows it.
+				// A REAL comes more often.
 				least := 0
 				if holdsReal(column) {
 					least = 3
@@ -440,7 +440,7 @@ func (d *limitDraw) lists(fixed bool) {
 	for i := range d.refs {
 		var columns []string
 		for _, column := range d.columns(i) {
-			if !fixed && (!d.one || !holdsText(column) && !holdsReal(column)) || fixed && d.decides(i, column) && (!d.one || !holdsText(column)) {
+			if (!fixed || d.decides(i, column)) && (!d.one || !holdsText(column) && !holdsReal(column)) {
 				columns = append(columns, column)
 			}
 		}
@@ -486,7 +486,7 @@ func (d *limitDraw) item(i int, column string) limitItem {
 			it.text = d.pick("upper("+name+")", it.text)
 		}
 	case "r":
-		it.text = d.pick(name+" + 0.0", name+" * 2.0")
+		it.text = d.pick(name+" + 0.0", name+" * -1.0", name+" * 2.0")
 	default:
 		it.text = d.pick(name+" * 2", name+" is null", "-"+name)
 		if d.form == "select" || d.form == "join" {
@@ -509,7 +509,7 @@ func (d *limitDraw) ordered(i int, column string) bool {
 // decides reports whether rows that tie show the same in the column of the ref i, since the order has it or a condition
 // pins it.
 func (d *limitDraw) decides(i int, column string) bool {
-	return !holdsReal(column) && (d.pinned(i, column) || d.ordered(i, column))
+	return d.pinned(i, column) || d.ordered(i, column)
 }
 
 // apart reports whether the order and the pins tell the rows of the ref i apart, and names what does.
@@ -572,9 +572,6 @@ func (d *limitDraw) decided() string {
 				how = "a column of the statement around it"
 			}
 		}
-		if d.distinct && d.shown == nil && d.zeros() {
-			return ""
-		}
 		if why == "" || why == "an order" || how == "a list" {
 			why = how
 		}
@@ -582,30 +579,8 @@ func (d *limitDraw) decided() string {
 	return why
 }
 
-// zeros reports whether the DISTINCT lists a REAL of rows that tie, so that 0.0 or -0.0 shows by which of the equal rows
-// comes first, and needs the pins or what they fix, so that it is no order that names every column of the list or holds
-// what tells the rows of the others apart.
-func (d *limitDraw) zeros() bool {
-	real, pins := false, false
-	for _, it := range d.list {
-		if len(it.columns) == 0 {
-			continue
-		}
-		how := d.apart(it.ref)
-		real = real || how == "" && slices.ContainsFunc(it.columns, holdsReal)
-		pins = pins || how != "an order" && (!it.bare || !d.ordered(it.ref, it.columns[0]))
-	}
-	return real && pins
-}
-
 // loosened changes the statement at one place, so that its rows may tie, and says what the one before has.
 func (d *limitDraw) loosened() string {
-	for i := range d.refs {
-		if !d.one && slices.Contains(d.columns(i), "r") && (d.pinned(i, "r") || d.ordered(i, "r")) && d.r.IntN(2) == 0 {
-			d.list = append(slices.Clone(d.list), d.item(i, "r"))
-			return "list no REAL"
-		}
-	}
 	switch n := d.r.IntN(6); {
 	case n < 3 && len(d.tests) > 0:
 		i := d.r.IntN(len(d.tests))

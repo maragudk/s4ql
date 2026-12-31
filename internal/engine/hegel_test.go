@@ -347,7 +347,10 @@ func (s *series) createTable() {
 			}
 		}
 		if hegel.Draw(s.tc, hegel.WeightedBooleans(0.3)) {
-			c.dflt = s.literal(c.typ)
+			if c.dflt = s.literal(c.typ); c.dflt == "-0.0" {
+				// The table is refused for it.
+				c.dflt = "0.0"
+			}
 			text += " default " + c.dflt
 		}
 		columns = append(columns, c)

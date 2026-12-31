@@ -10,8 +10,8 @@
 132	44	call prepare, exec with arguments
 156	52	call prepare, query
 75	25	call prepare, query with arguments
-331	110	call query
-152	50	call query row
+332	110	call query
+151	50	call query row
 54	18	call query row with arguments
 129	43	call query with arguments
 1924	641	compared with SQLite
@@ -43,18 +43,18 @@
 7	2	insert has no column named
 4	1	insert no rows
 36	12	insert no such table
-146	48	insert ok
-43	14	insert with a parameter UNIQUE constraint failed
+144	48	insert ok
+41	13	insert with a parameter UNIQUE constraint failed
 11	3	insert with a parameter argument of a type not supported
 73	24	insert with a parameter no such table
-364	121	insert with a parameter ok
+350	116	insert with a parameter ok
 12	4	reached: != on another column ok
 14	4	reached: != on the key ok
-22	7	reached: < on another column ok
+21	7	reached: < on another column ok
 36	12	reached: < on the key ok
-23	7	reached: <= on another column ok
+22	7	reached: <= on another column ok
 28	9	reached: <= on the key ok
-146	48	reached: = on another column ok
+145	48	reached: = on another column ok
 36	12	reached: = on the key ok
 16	5	reached: > on another column ok
 28	9	reached: > on the key ok
@@ -80,9 +80,9 @@
 8	2	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
 10	3	reached: NULL literal into a column that takes NULL a value of another type
 10	3	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-68	22	reached: NULL literal into a column that takes NULL ok
+67	22	reached: NULL literal into a column that takes NULL ok
 4	1	reached: NULL literal into the key NOT NULL constraint failed
-73	24	reached: ORDER BY that gives two rows or more
+71	23	reached: ORDER BY that gives two rows or more
 3	1	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
 2	-	reached: SET of NULL for a column that does not take it ok, no row found
 2	-	reached: SET of a column in double quotes that the table does not have no such column
@@ -98,10 +98,10 @@
 10	3	reached: WHERE that reads a scan between two bounds ok
 13	4	reached: WHERE that reads a scan between two bounds that hold no key ok
 19	6	reached: WHERE that reads a scan from a lower bound ok
-135	45	reached: WHERE that reads a scan of every row ok
+134	44	reached: WHERE that reads a scan of every row ok
 27	9	reached: WHERE that reads a scan to an upper bound ok
 12	4	reached: WHERE that reads no row ok
-80	26	reached: WHERE that tests a column more than once ok
+79	26	reached: WHERE that tests a column more than once ok
 5	1	reached: WHERE with a column in double quotes that the table does not have no such column
 6	2	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
 5	1	reached: WHERE with a column that the table does not have in a comparison, before other conditions no such column
@@ -135,39 +135,39 @@
 34	11	reached: comparison with literal blob ok
 5	1	reached: comparison with literal empty blob ok
 14	4	reached: comparison with literal empty text ok
-130	43	reached: comparison with literal integer ok
+128	42	reached: comparison with literal integer ok
 4	1	reached: comparison with literal null ok
-9	3	reached: comparison with literal real -0.0 ok
+8	2	reached: comparison with literal real -0.0 ok
 44	14	reached: comparison with literal real ok
 49	16	reached: comparison with literal text ok
-5	1	reached: delete WHERE that reads a get of one key ok, rows changed
+4	1	reached: delete WHERE that reads a get of one key ok, rows changed
 1	-	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
 1	-	reached: delete WHERE with a column in double quotes that the table does not have no such column
 6	2	reached: delete WHERE with a value of another type a value of another type
 3	1	reached: delete with WHERE attempt to write a readonly database
-16	5	reached: delete with WHERE ok, no row found
-8	2	reached: delete with WHERE ok, rows changed
+17	5	reached: delete with WHERE ok, no row found
+7	2	reached: delete with WHERE ok, rows changed
 2	-	reached: delete without WHERE ok, no row found
 4	1	reached: delete without WHERE ok, rows changed
 10	3	reached: insert into BLOB UNIQUE constraint failed
 14	4	reached: insert into BLOB a value of another type
-83	27	reached: insert into BLOB ok
+79	26	reached: insert into BLOB ok
 12	4	reached: insert into INT UNIQUE constraint failed
 6	2	reached: insert into INT a value of another type
 1	-	reached: insert into INT attempt to write a readonly database
-117	39	reached: insert into INT ok
+113	37	reached: insert into INT ok
 15	5	reached: insert into INTEGER UNIQUE constraint failed
 8	2	reached: insert into INTEGER a value of another type
 37	12	reached: insert into INTEGER attempt to write a readonly database
 88	29	reached: insert into INTEGER ok
-17	5	reached: insert into REAL UNIQUE constraint failed
+15	5	reached: insert into REAL UNIQUE constraint failed
 18	6	reached: insert into REAL a value of another type
 6	2	reached: insert into REAL attempt to write a readonly database
-101	33	reached: insert into REAL ok
+94	31	reached: insert into REAL ok
 28	9	reached: insert into TEXT UNIQUE constraint failed
 4	1	reached: insert into TEXT a value of another type
 2	-	reached: insert into TEXT attempt to write a readonly database
-121	40	reached: insert into TEXT ok
+120	40	reached: insert into TEXT ok
 10	3	reached: insert of NULL beside a value of another type a value of another type
 3	1	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
 25	8	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
@@ -178,9 +178,9 @@
 20	6	reached: insert with a column that the table does not have: has no column named
 7	2	reached: insert with a column without a value: NOT NULL constraint failed
 1	-	reached: insert with a column without a value: attempt to write a readonly database
-61	20	reached: insert with a list UNIQUE constraint failed
+59	19	reached: insert with a list UNIQUE constraint failed
 31	10	reached: insert with a list attempt to write a readonly database
-340	113	reached: insert with a list ok
+333	111	reached: insert with a list ok
 19	6	reached: insert with a value of another type in another column: a value of another type
 29	9	reached: insert with a value of another type in the key: a value of another type
 19	6	reached: insert with the wrong number of values:  values for 
@@ -188,7 +188,7 @@
 1	-	reached: insert with two faults: NOT NULL constraint failed
 21	7	reached: insert without a list UNIQUE constraint failed
 15	5	reached: insert without a list attempt to write a readonly database
-170	56	reached: insert without a list ok
+161	53	reached: insert without a list ok
 205	68	reached: literal blob
 15	5	reached: literal empty blob
 11	3	reached: literal empty text
@@ -201,19 +201,20 @@
 9	3	reached: order: open: SELECT with an ORDER BY that can tie
 2	-	reached: order: random: ok
 2	-	reached: select * of 2 columns ok
-220	73	reached: select * of 3 columns ok
+219	73	reached: select * of 3 columns ok
 57	19	reached: select * with NULL ok
 13	4	reached: select of a name that the table does not have no such column
 229	76	reached: select of names ok
 32	10	reached: select of names with NULL ok
 98	32	reached: table read back after an update or a delete
 6	2	reached: update WHERE that reads a get of one key ok, rows changed
-3	1	reached: update WHERE that reads a scan of every row ok, rows changed
+2	-	reached: update WHERE that reads a scan of every row ok, rows changed
 5	1	reached: update WHERE that reads no row ok, no row found
 3	1	reached: update with WHERE attempt to write a readonly database
 17	5	reached: update with WHERE ok, no row found
-10	3	reached: update with WHERE ok, rows changed
+9	3	reached: update with WHERE ok, rows changed
 4	1	reached: update without WHERE ok, rows changed
+17	5	reached: zeros: -0.0 written
 34	11	read-only transaction begin ok
 13	4	read-only transaction commit ok on a pinned connection
 12	4	read-only transaction commit ok through the pool
@@ -230,9 +231,9 @@
 1	-	read-only transaction: insert with a parameter while rows are open
 3	1	read-only transaction: rows left open
 10	3	read-only transaction: select ok with rows
-24	8	select no rows
+25	8	select no rows
 74	24	select no such table
-326	108	select ok
+325	108	select ok
 139	46	select ok with rows
 98	32	write transaction begin ok
 5	1	write transaction commit ok after a create table
@@ -265,10 +266,10 @@
 6	2	write transaction: droptable ok
 9	3	write transaction: insert UNIQUE constraint failed
 7	2	write transaction: insert no such table
-38	12	write transaction: insert ok
+37	12	write transaction: insert ok
 3	1	write transaction: insert while rows are open
 7	2	write transaction: insert with a parameter argument of a type not supported
-89	29	write transaction: insert with a parameter ok
+85	28	write transaction: insert with a parameter ok
 26	8	write transaction: rows left open
 35	11	write transaction: select ok with rows after a write of the transaction
 3	1	write transaction: select while rows are open

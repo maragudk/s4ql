@@ -1,19 +1,355 @@
 package engine_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"math"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/sql/stmt"
+	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
 )
 
-// TestEngine_groupsTogether pins which selects SQLite takes to find the rows of each group together, so that no sort
-// orders the groups, by the zero that a min gives of several.
-func TestEngine_groupsTogether(t *testing.T) {
+// openZero is the start of the message of [engine.ErrOpenZero], and the err of its [answer].
+const openZero = "s4ql: 0.0 or -0.0 by the order of the rows"
+
+// negativeZeroOf is the message of a negative zero up to the names of the table and the column.
+const negativeZeroOf = "s4ql: negative zero for the REAL column "
+
+// someOrders and everyOrder are the orders of the rows of a statement in which SQLite computes its zeros: a few, which rarely miss that the
+// order decides one, and so many that none is missed.
+const (
+	someOrders = 4
+	everyOrder = 20_000
+)
+
+// openZeroTables are a table whose expression r * s is 0.0 in the rows 1 and 4, -0.0 in 2 and 5, and 3.0 in 3, and one that a
+// left join finds rows in.
+var openZeroTables = []string{
+	"create table t (k int primary key, r real not null, s int not null, g text not null) strict, without rowid",
+	"create table u (k int primary key, v real, w real) strict, without rowid",
+	"create index t_g on t (g, k)",
+	"insert into t values (1, 0.0, 1, 'a'), (2, 0.0, -1, 'a'), (3, 1.5, 2, 'a'), (4, 0.0, 1, 'b'), (5, 0.0, -1, 'c')",
+	"insert into u values (1, 0.5, 0.0), (2, 1.5, 0.0)",
+}
+
+func TestEngine_openZero(t *testing.T) {
+	t.Run("should fail a statement that returns or stores a zero that the order of the rows would decide", func(t *testing.T) {
+		tests := []struct{ src, where string }{
+			{"select distinct r * s from t order by 1", "in the result column 1"},
+			{"select distinct g, r * s as z from t where k < 3 order by g, z", "in the result column 2"},
+			{"select r * s, count(*) from t group by r * s order by 1", "in the result column 1"},
+			{"select max(k), z from (select k, r * s as z from t) group by z order by z", "in the result column 2"},
+			{"select r * s + 1.5, r * s from t group by r * s order by 2", "in the result column 2"},
+			{"select min(r * s) from t", "in the result column 1"},
+			{"select g, max(r * s) from t where r = 0.0 group by g order by g", "in the result column 2"},
+			{"select min(r * s) * 2 from t", "in the result column 1"},
+			{"select r * s from t union select 7.5 order by 1", "in the result column 1"},
+			{"select 0.0 union select -0.0 order by 1", "in the result column 1"},
+			{"select 0.0 union all select -0.0 order by 1", "in the result column 1"},
+			{"select r * s as z from t order by z", "in the result column 1"},
+			{"select r * s as z, r * s from t order by z", "in the result column 1"},
+			{"select r * s as z from t order by z limit 2", "in the result column 1"},
+			{"select r * s as z from t order by z desc limit 2", "in the result column 1"},
+			{"select z from (select r * s as z from t union all select 1.0 from t) order by z", "in the result column 1"},
+			{"select z from (select r * s as z from t order by z limit 1)", "in the result column 1"},
+			{"select z, n from (select z, row_number() over (order by z) as n from (select r * s as z from t where k = 1 union all select r * s from t where k = 2)) order by n", "in the result column 1"},
+			{"select (select min(r * s) from t)", "in the result column 1"},
+			// Groups that tie, and the values of a correlated subquery.
+			{"select min(r * s) as z from t where r = 0.0 group by k order by z limit 1", "in the result column 1"},
+			{"select min(r * s) as z from t group by k order by z desc", "in the result column 1"},
+			{"select z from (select min(r * s) as z from t where r = 0.0 group by k order by z limit 1)", "in the result column 1"},
+			// Groups that tie in the terms of the ORDER BY, and not in the others.
+			{"select r * s as z from t where r = 0.0 group by r * s, k order by z", "in the result column 1"},
+			{"select r * s as z from t where r = 0.0 group by k, r * s order by z desc limit 1", "in the result column 1"},
+			{"select z from (select r * s as z from t where r = 0.0 group by r * s, k order by z limit 1)", "in the result column 1"},
+			// A real of integers.
+			{"select avg(s) * 0 as z from t where r = 0.0 group by k order by z limit 1", "in the result column 1"},
+			{"select total(s) * 0 as z from t where r = 0.0 group by k order by z", "in the result column 1"},
+			{"insert into u select 7, z, 1.0 from (select min(r * s) as z from t where r = 0.0 group by k order by z limit 1)", "in the REAL column u.v"},
+			{"select (select min(i.r * i.s) from t as i where i.k = o.k) as z from t as o order by z limit 1", "in the result column 1"},
+			// A value that is computed from the one that ties.
+			{"select z * 2.0 from (select r * s as z from t) order by z limit 1", "in the result column 1"},
+			{"select z * 2.0 as w, row_number() over (order by z) as n from (select r * s as z from t union all select 1.0) order by w, n", "in the result column 1"},
+			{"select z * 2.0 as w, row_number() over (order by z) as n from (select r * s as z from t union all select 1.0) order by n", "in the result column 1"},
+			{"insert into u select 7, min(r * s), 1.0 from t", "in the REAL column u.v"},
+			{"insert into u select k + 10, 1.0, z from (select max(k) as k, r * s as z from t group by r * s)", "in the REAL column u.w"},
+			{"update u set v = (select min(r * s) from t) where k = 1", "in the REAL column u.v"},
+		}
+		d := newDuo(t, 0, openZeroTables...)
+		for _, index := range []string{"", "create index t_s on t (s, r)"} {
+			if index != "" {
+				d.run(index).ok()
+			}
+			for _, test := range tests {
+				_, err := d.i.c.Exec(t.Context(), test.src)
+				if err == nil || err.Error() != openZero+" "+test.where {
+					t.Errorf("%v: %v", test.src, err)
+				}
+				if !d.o.openZeros(t, test.src, nil, everyOrder).Due {
+					t.Errorf("%v: SQLite gives one zero in every order", test.src)
+				}
+			}
+			d.same()
+		}
+	})
+
+	t.Run("should run a statement in which nothing shows which zero a group has", func(t *testing.T) {
+		d := newDuo(t, 0, openZeroTables...)
+		for _, src := range []string{
+			"select count(*) from (select distinct r * s as z from t)",
+			"select count(distinct r * s) from t",
+			"select count(*) from t group by r * s order by 1",
+			"select r * s + 0.0 from t group by r * s order by r * s",
+			"select abs(min(r * s)), cast(min(r * s) as text), min(r * s) = 0.0 from t",
+			"select distinct r * s + 0.0 from t order by 1",
+			"select r * s, count(*) from t group by r * s having r * s > 1.0 order by 1",
+			"select distinct r * s from t where r > 0.0 order by 1",
+			"select distinct r * s from t where s = 1 order by 1",
+			"select min(r * s) from t where s = -1",
+			"select r * s as z, k from t order by z, k",
+			"select r * s as z from t order by z desc limit 1",
+			"select r * s as z from t where s = -1 order by z",
+			"select count(*) from (select r * s as z from t union select 0.0)",
+			"select g from t where r * s in (0.0, -0.0) order by k",
+			"select k from t where r * s in (select r * s from t) order by k",
+			"select sum(z order by z), total(z order by z) from (select distinct r * s as z from t)",
+			"select n from (select z, row_number() over (order by z) as n from (select r * s as z from t where k = 1 union all select r * s from t where k = 2)) order by n",
+			"select count(z) from (select r * s as z from t order by z limit 1)",
+			"select z + 0.0 from (select min(r * s) as z from t where r = 0.0 group by k order by z limit 1)",
+			"select z * 2.0 + 0.0 from (select r * s as z from t) order by z limit 1",
+			// Two values of a row that have one sign, whichever row it is.
+			"select x * y from (select r * s as x, r * s * 2.0 as y from t order by x, y limit 1)",
+			"select s * 1.0 as x, row_number() over (order by s) as n from (select s from t union all select s from t) order by x, n",
+			// A row that the LIMIT leaves out computes no result.
+			"select x, 6 / x, z from (select 1 as x, 1.0 * 1 as z union all select 2, 2.0 union all select 0, 3.0) order by x desc, z limit 1",
+			"insert into u select 7, min(r * s) + 0.0, 1.0 from t",
+			"update u set v = 2.5 where v > (select min(r * s) from t)",
+		} {
+			if got := d.run(src).got; got.err != "" {
+				t.Errorf("%v: %v", src, got.message)
+			}
+		}
+		d.same()
+	})
+
+	t.Run("should fail where two rows of a tie meet, which have different signs", func(t *testing.T) {
+		d := newDuo(t, 0, openZeroTables...)
+		_, err := d.i.c.Exec(t.Context(), "with c as (select z from (select r * s as z from t where r = 0.0 union all select 1.0) order by z limit 2) "+
+			"select x.z * y.z from c as x join c as y on y.z = x.z order by 1")
+		is.Equal(t, openZero+" in the result column 1", fmt.Sprint(err))
+	})
+
+	t.Run("should run what a stored REAL alone orders, groups, or limits", func(t *testing.T) {
+		d := newDuo(t, 0, openZeroTables...)
+		for _, src := range []string{
+			"select r from t order by r",
+			"select r from t order by r limit 2",
+			"select r, r * 2.0 from t order by r desc limit 3",
+			"select distinct r from t order by r limit 1",
+			"select r, min(k) from t group by r order by r",
+			"select r, max(r) from t group by r order by r limit 1",
+			"select r from t union all select v from u order by 1",
+			"select r from t union select w from u order by 1",
+			"select r from (select r from t union all select v from u) order by r limit 3",
+			"select r, row_number() over (order by r) from (select r from t where k = 1 union all select r from t where k = 2) order by 2",
+		} {
+			if got := d.run(src).got; got.err != "" {
+				t.Errorf("%v: %v", src, got.message)
+			}
+		}
+	})
+
+	t.Run("should read an index from 0.0 where a condition compares its column with such a zero", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		i.exec("create table t (k int primary key, r real not null, sg int not null) strict, without rowid")
+		i.exec("create index r on t (r)")
+		i.exec("insert into t values (1, 0.0, 1), (2, 0.0, -1), (3, 1.0, 1)")
+		for _, src := range []string{
+			"select k from t where r >= (select min(r * sg) from t) order by k", "select k from t where r <= (select min(r * sg) from t) order by k",
+		} {
+			call := i.typed(src, nil)
+			first, second := i.queryCall(src, call), i.queryCall(src, call)
+			is.Equal(t, "", first.err, src)
+			is.True(t, reflect.DeepEqual(first, second), src)
+		}
+	})
+	t.Run("should give any row first in a random order beside a window", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		i.exec("create table t (k int primary key) strict, without rowid")
+		i.exec("insert into t values (-1), (1)")
+		given := map[string]bool{}
+		for range 100 {
+			given[i.query("select k * 0.0, row_number() over (order by k) from t order by random() limit 1").rows[0]] = true
+		}
+		is.Equal(t, 2, len(given))
+	})
+	t.Run("should give back what it held of a tie at the end of it", func(t *testing.T) {
+		i := newInstance(t, engine.Options{})
+		i.close()
+		i.spoolLimit = 250_000
+		i.open(true, engine.Options{})
+		i.exec("create table t (k int primary key, s text) strict, without rowid")
+		for k := range 100 {
+			i.exec(fmt.Sprintf("insert into t values (%v, '%v')", k, strings.Repeat("x", 1000)))
+		}
+		// The rows and their keys fit once, and not the rows of every tie beside them.
+		is.Equal(t, 100, len(i.query("select s, k / 2 as g, k * 0.0 as z from t order by s, g, z").rows))
+	})
+	t.Run("should give an error that is ErrOpenZero and an evaluation error, and no ErrNegativeZero", func(t *testing.T) {
+		d := newDuo(t, 0, openZeroTables...)
+		_, err := d.i.c.Exec(t.Context(), "insert into u select 7, min(r * s), 1.0 from t")
+		is.Error(t, engine.ErrOpenZero, err)
+		is.Error(t, expr.ErrEvaluation, err)
+		is.True(t, !errors.Is(err, engine.ErrNegativeZero))
+	})
+}
+
+// zeroFailure names what the statement src failed for if got is the error of a zero: a -0.0 that it writes, or one that the order
+// of the rows decides. It gives "" for any other answer.
+func zeroFailure(src string, got answer) string {
+	if got.err == openZero {
+		return "decided by the order of the rows"
+	}
+	if !strings.HasPrefix(got.err, negativeZeroOf) {
+		return ""
+	}
+	s, _ := stmt.Check(src)
+	switch s := s.(type) {
+	case *stmt.Insert:
+		switch {
+		case s.Conflict.Present():
+			return "-0.0 written by an upsert"
+		case insertsSelect(s):
+			return "-0.0 written by an insert of a select"
+		}
+		return "-0.0 written by an insert"
+	case *stmt.Update:
+		return "-0.0 written by an update"
+	}
+	return "-0.0 written by another statement"
+}
+
+// openZeros judges the zeros of the statement src with args, by the database of o, over as many orders of the rows: see
+// [stmttest.OpenZeros.Judge]. The database and the count of changes are as they were.
+func (o *oracle) openZeros(t testing.TB, src string, args []any, orders int) stmttest.ZeroOrder {
+	t.Helper()
+	args = oracleArgs(args)
+	if slices.ContainsFunc(args, func(a any) bool {
+		switch a.(type) {
+		case nil, int64, float64, string, []byte:
+			return false
+		}
+		return true
+	}) {
+		// s4ql refuses the call for the argument.
+		return stmttest.ZeroOrder{}
+	}
+	z, ok := stmttest.OpenZerosOf(src, args, func(table string) []stmttest.TableColumn {
+		_, columns := o.columns(t, table)
+		return columns
+	})
+	if !ok || o.prepare(t, z.Text(0)) != nil {
+		return stmttest.ZeroOrder{}
+	}
+	limit := o.limit
+	is.NotError(t, o.c.SetLengthLimit(math.MaxInt32))
+	o.limit = 0
+	for _, src := range stmttest.OpenZeroPragmas(false) {
+		is.Equal(t, "", o.step(t, src, nil).err)
+	}
+	defer func() {
+		for _, src := range stmttest.OpenZeroPragmas(true) {
+			is.Equal(t, "", o.step(t, src, nil).err)
+		}
+		o.limit = limit
+		is.NotError(t, o.c.SetLengthLimit(cmp.Or(limit, math.MaxInt32)))
+	}()
+	return z.Judge(orders, "real 0", "real -0", func(text string, optional bool) ([][]string, bool) {
+		a := o.step(t, text, args)
+		if a.err != "" {
+			if err := o.prepare(t, text); err != nil && !optional {
+				t.Fatalf("%q: SQLite does not prepare it for other orders of the rows, as %q: %v", src, text, err)
+			}
+			return nil, false
+		}
+		rows := make([][]string, len(a.rows))
+		for i, row := range a.rows {
+			rows[i] = rowValue.FindAllString(row, -1)
+		}
+		return rows, true
+	})
+}
+
+// opensZero reports whether s4ql fails for the zeros of the statement src with args. Of the statement that [pair.step] judges,
+// the order of the rows decides none, unless the engine says so and more orders show it, or do not tell.
+func (o *oracle) opensZero(t testing.TB, src string, args []any) bool {
+	t.Helper()
+	if o.zeroed == "" {
+		return o.openZeros(t, src, args, 100).Due
+	}
+	if src != o.zeroed || o.engine.err != openZero {
+		return false
+	}
+	z := o.openZeros(t, src, args, everyOrder)
+	return z.Due || z.Unsure
+}
+
+// judgeZeros judges the call c alone where the order of the rows decides the sign of a zero that it returns or stores: both
+// instances must fail with [engine.ErrOpenZero]. done is false for another call, and for one that the engine has another error for,
+// which is judged as any other.
+func (p *pair) judgeZeros(c stmttest.Call) (failure string, done bool) {
+	p.t.Helper()
+	run := func(i *instance) answer {
+		if c.Query {
+			return i.queryValues(c.Src, values(c.Args))
+		}
+		return i.execValues(c.Src, values(c.Args))
+	}
+	s, _ := stmt.Check(c.Src)
+	orders := someOrders
+	_, reads := s.(*stmt.Select)
+	if !reads {
+		// A write runs once, so its orders are judged before it fails for them.
+		orders = 24
+	}
+	if reads && run(p.i).err == openZero {
+		if z := p.o.openZeros(p.t, c.Src, c.Args, everyOrder); !z.Due && !z.Unsure {
+			return fmt.Sprintf("%q with %#v: the engine gives %v, and no order of the rows shows two signs", c.Src, c.Args, p.i.last), true
+		}
+	} else if !p.o.openZeros(p.t, c.Src, c.Args, orders).Due {
+		return "", false
+	}
+	for _, i := range []*instance{p.i, p.other} {
+		if i == nil {
+			continue
+		}
+		got := run(i)
+		if i == p.i {
+			p.last = got
+		}
+		if got.err == "" {
+			return fmt.Sprintf("%q with %#v: the engine gives %v, and the order of the rows decides the sign of a zero", c.Src, c.Args, got), true
+		}
+		if got.err != openZero {
+			return "", false
+		}
+	}
+	p.y.add(c.Src, p.last)
+	return "", true
+}
+
+// TestEngine_openZero_groups reads the groups of a body or an arm, whose order SQLite takes from a sort, from the loops over the
+// tables, or from an ORDER BY in it or around it, with a min or a max that keeps a zero of them.
+func TestEngine_openZero_groups(t *testing.T) {
 	d := newDuo(t, 0,
 		"create table t (k int primary key, v int not null, n int) strict, without rowid",
 		"insert into t values (1, 9223372036854775807, null), (2, 1, 1), (3, -1, null)",
@@ -66,17 +402,13 @@ func TestEngine_groupsTogether(t *testing.T) {
 		kept + "max(g) as g, x from r group by x, k" + many.String() + best,
 		kept + "max(g) as g, x from r group by x, k" + many.String() + ", k + 62" + best,
 	} {
-		t.Run("should give the answer of SQLite to "+src, func(t *testing.T) {
-			src := d.o.inOrder(t, src)
-			want, got := d.o.runAsWritten(t, src), d.i.query(src)
-			is.Equal(t, want.String(), got.String(), src+": "+got.message)
-		})
+		t.Run("should give the answer of SQLite to "+src+", or fail where that hangs on the order", func(t *testing.T) { d.run(d.o.inOrder(t, src)) })
 	}
 }
 
-// TestEngine_groupsUnsure pins that a select over an ordered body is refused where only the way in which SQLite rewrites the statement
-// decides whether it sorts the groups, and that it gives SQLite's answer where nothing hangs on that.
-func TestEngine_groupsUnsure(t *testing.T) {
+// TestEngine_openZero_orderedBody does so over an ordered body, whose order SQLite keeps for the groups where it can tell that a term
+// has one value.
+func TestEngine_openZero_orderedBody(t *testing.T) {
 	d := newDuo(t, 0,
 		"create table t (k int primary key, v int not null, n int) strict, without rowid",
 		"insert into t values (1, 9223372036854775807, null), (2, 1, 1), (3, -1, null)",
@@ -171,15 +503,6 @@ func TestEngine_groupsUnsure(t *testing.T) {
 		"select min(n * 0.0) from (select max(v) as n from (select a, b + 0 as c, v, 1 as d from (select a, b, v from q where a < 4 order by a desc, b desc limit 3)) where c = 1 group by c, a)",
 		"select min(n * 0.0) from (select max(v) as n from (select a, b, b as c, v, 1 as d from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) where b = 1) group by b, a)",
 		"select min(n * 0.0) from (select max(v) as n from (select a, v, 1 as c from (select a, b, v from q where a < 4 order by a desc, b desc limit 3)) group by c, a)",
-	} {
-		t.Run("should refuse "+src, func(t *testing.T) {
-			is.True(t, d.o.prepare(t, src) == nil)
-			got := d.i.query(d.o.inOrder(t, src))
-			is.Equal(t, "not supported", got.err)
-			is.True(t, strings.Contains(got.message, ": GROUP BY over a CTE or a subquery in FROM with ORDER BY whose order shows and is not certain"), got.message)
-		})
-	}
-	for _, src := range []string{
 		// A constant, a parameter's place, and a term that the ORDER BY has first.
 		"select min(n * 0.0) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) where b = 1 group by b, a)",
 		"select min(n * 0.0) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) where b = 1 and a > 0 group by b, a)",
@@ -237,35 +560,15 @@ func TestEngine_groupsUnsure(t *testing.T) {
 		"select min(n * 0.0) from (select max(v) as n from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) where v = 1 group by b, a)",
 		"select min(y.n * 0.0) from (select max(v) as n, a from (select a, b, v from q where a < 4 order by a desc, b desc limit 3) group by a) as y join t as x on x.k = y.a",
 	} {
-		t.Run("should give the answer of SQLite to "+src, func(t *testing.T) {
-			src := d.o.inOrder(t, src)
-			want, got := d.o.runAsWritten(t, src), d.i.query(src)
-			is.Equal(t, want.String(), got.String(), src+": "+got.message)
-		})
+		t.Run("should give the answer of SQLite to "+src+", or fail where that hangs on the order", func(t *testing.T) { d.run(d.o.inOrder(t, src)) })
 	}
 }
 
-// TestEngine_groupsUnsureEarly pins that the refusal comes before any row of an arm before it.
-func TestEngine_groupsUnsureEarly(t *testing.T) {
-	d := newDuo(t, 0, "create table q (a int, b int, v int not null, primary key (a, b)) strict, without rowid", "insert into q values (1, 1, -1), (2, 1, 1)")
-
-	for _, src := range []string{
-		"select min(n * 0.0) from (select max(v) as n from (select a, b, v from q order by a desc, b limit 3) group by b, a having b = 1)",
-	} {
-		t.Run("should refuse, before the row of the first arm, "+src, func(t *testing.T) {
-			_, err := d.i.c.QueryNamed(t.Context(), "select 0 union all "+src, nil)
-			var refused *stmt.NotSupportedError
-			is.True(t, errors.As(err, &refused), fmt.Sprint(err))
-		})
-	}
-}
-
-// TestEngine_bodyArrival pins the order of the rows of a body where the select around it shows it: by which of the two zeros it
-// gives.
-func TestEngine_bodyArrival(t *testing.T) {
+// TestEngine_openZero_bodies reads a body with a DISTINCT, groups, or an ORDER BY beside a min or a max, which keeps a zero of it.
+func TestEngine_openZero_bodies(t *testing.T) {
 	setup := []string{
 		"create table t (k int primary key, a int not null, z real not null, v int not null) strict, without rowid",
-		"insert into t values (1, 3, 0.0, 9223372036854775807), (2, 1, -0.0, 2), (3, 2, 0.1, -9223372036854775807), (4, 2, -0.0, 3), (5, 1, 0.0, -3), (6, 3, 0.7, 5), (7, 2, -1e16, 8), (8, 1, 1e16, 1)",
+		"insert into t values (1, 3, 0.0, 9223372036854775807), (2, 1, 0.0, 2), (3, 2, 0.1, -9223372036854775807), (4, 2, 0.0, 3), (5, 1, 0.0, -3), (6, 3, 0.7, 5), (7, 2, -1e16, 8), (8, 1, 1e16, 1)",
 		"create table u (k int primary key, r int not null) strict, without rowid",
 		"insert into u values (1, 2), (2, 1), (3, 3)",
 	}
@@ -273,15 +576,12 @@ func TestEngine_bodyArrival(t *testing.T) {
 		t.Helper()
 		d := newDuo(t, 0, setup...)
 		for _, src := range srcs {
-			src := d.o.inOrder(t, src)
-			got, want := d.i.query(src), d.o.runAsWritten(t, src)
-			is.Equal(t, "", want.err+got.err, src+" "+got.message)
-			is.Equal(t, want.String(), got.String(), src)
+			d.run(d.o.inOrder(t, src))
 		}
 	}
 	const both = "(select k, a, z from t where k > 3 union all select k, a, z from t where k < 4)"
 
-	t.Run("should read a distinct over a body or a join in the order in which its rows first came", func(t *testing.T) {
+	t.Run("should do so for a distinct over a body or a join", func(t *testing.T) {
 		same(t,
 			"select min(z), max(z) from (select distinct a, z from "+both+") where a < 3",
 			"select min(z) from (select distinct z, a from "+both+")",
@@ -298,7 +598,7 @@ func TestEngine_bodyArrival(t *testing.T) {
 		)
 	})
 
-	t.Run("should read the groups of a body whose order by keeps them together in that order", func(t *testing.T) {
+	t.Run("should do so for the groups of a body whose order by keeps them together", func(t *testing.T) {
 		const body = "(select k, a, z from t order by a desc, k desc limit 7)"
 		same(t,
 			"select min(m) from (select a, min(z) as m from "+body+" group by a)",
@@ -314,7 +614,7 @@ func TestEngine_bodyArrival(t *testing.T) {
 		)
 	})
 
-	t.Run("should sort the groups of an arm by the directions of the order by of the compound with as many terms", func(t *testing.T) {
+	t.Run("should do so for the groups of an arm of a compound with an order by", func(t *testing.T) {
 		same(t,
 			"select max(z) as z from "+both+" where z <= 0.0 group by a, k - a union select 5.0 order by 1 desc",
 			"select max(z) as z from "+both+" where z <= 0.0 group by a union select 5.0 order by 1 desc",
@@ -329,7 +629,7 @@ func TestEngine_bodyArrival(t *testing.T) {
 			"select z from (select max(z) as z from "+both+" where z <= 0.0 group by a union select 5.0 order by 1 desc limit 3) order by z limit 9",
 		)
 	})
-	t.Run("should give the groups of a table by the columns that it stores first, where the terms are those", func(t *testing.T) {
+	t.Run("should do so for the groups of a table by the columns that it stores first", func(t *testing.T) {
 		for _, by := range []string{"a, k", "k, a", "z, a, k", "v, k", "z, k", "a + 0, k", "a - k, k", "k + 0, k", "k + 0", "a", "a, z", "v, z, a, k"} {
 			const from = "select max(z) as m from t where z <= 0.0 group by "
 			same(t,
@@ -344,8 +644,8 @@ func TestEngine_bodyArrival(t *testing.T) {
 	})
 }
 
-// TestEngine_groupsOfArms pins that SQLite sorts the groups over the rows of a UNION ALL, whatever order its arms have.
-func TestEngine_groupsOfArms(t *testing.T) {
+// TestEngine_openZero_arms reads groups over the rows of a UNION ALL, of which one arm has an order.
+func TestEngine_openZero_arms(t *testing.T) {
 	const (
 		first  = "(select k, v, z from (select k, v, z from t order by k desc limit 9) union all select 5, 0, 2.0)"
 		second = "(select 5 as k, 0 as v, 2.0 as z union all select k, v, z from (select k, v, z from t order by k desc limit 9))"
@@ -368,7 +668,7 @@ func TestEngine_groupsOfArms(t *testing.T) {
 			src := strings.ReplaceAll(src, "FROM", from)
 			t.Run("should give the answer of SQLite to "+src, func(t *testing.T) {
 				d := newDuo(t, 0, "create table t (k int primary key, v int not null, z real not null) strict, without rowid",
-					"insert into t values (1, 9223372036854775807, 0.0), (2, 1, 1.0), (3, -1, -0.0)",
+					"insert into t values (1, 9223372036854775807, 0.0), (2, 1, 1.0), (3, -1, 0.0)",
 					"create table d (k int primary key, v int, z real) strict, without rowid")
 				d.paths(src)
 			})
@@ -377,15 +677,15 @@ func TestEngine_groupsOfArms(t *testing.T) {
 
 	t.Run("should store no row where the sum of such groups overflows in SQLite", func(t *testing.T) {
 		d := newDuo(t, 0, "create table t (k int primary key, v int not null, z real not null) strict, without rowid",
-			"insert into t values (1, 9223372036854775807, 0.0), (2, 1, 1.0), (3, -1, -0.0)",
+			"insert into t values (1, 9223372036854775807, 0.0), (2, 1, 1.0), (3, -1, 0.0)",
 			"create table d (k int primary key, v int) strict, without rowid")
 		d.run("insert into d select 1, sum(n) from (select k, max(v) as n from " + first + " group by k)").is("1/1: integer overflow")
 		d.same()
 	})
 }
 
-// TestEngine_groupsBesideWindow pins that the groups beside a window function come ascending, whatever ORDER BY the compound around them has.
-func TestEngine_groupsBesideWindow(t *testing.T) {
+// TestEngine_openZero_window reads groups beside a window function in an arm of a compound with an ORDER BY.
+func TestEngine_openZero_window(t *testing.T) {
 	d := newDuo(t, 0,
 		"create table w (k int primary key, v int not null) strict, without rowid",
 		"insert into w values (1, -1), (2, 1)")
@@ -407,7 +707,7 @@ func TestEngine_groupsBesideWindow(t *testing.T) {
 		}
 	}
 
-	t.Run("should give the zero of the first group in a UNION itself", func(t *testing.T) {
+	t.Run("should do so in a UNION itself", func(t *testing.T) {
 		d.paths("select v * 0.0 as z, count(*) over () as n from w group by v, k union select 2.0, 1 order by 1 desc, 2")
 	})
 }

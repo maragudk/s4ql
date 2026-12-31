@@ -39,7 +39,6 @@
 33	reached: groups: both signs of zero
 61	reached: groups: error after earlier rows
 25	reached: groups: expression HAVING prevents overflow
-33	reached: groups: extremum chooses representative
 20	reached: groups: key and aggregate expression
 42	reached: groups: key concatenation
 41	reached: groups: key strftime

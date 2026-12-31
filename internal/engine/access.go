@@ -687,7 +687,9 @@ type reading struct {
 	// returns is whether it is that of a query whose rows are those of the statement, or decide the order of those of its RETURNING.
 	// Its ORDER BY has to put them in one sequence: see [build.stated].
 	returns bool
-	usage   *core.SpoolUsage
+	// stores is whether the rows of that query are those that an INSERT stores, which fails for a -0.0 whatever their order.
+	stores bool
+	usage  *core.SpoolUsage
 	// sets are the open sets of the statement, which its report closes, or nil where nothing does.
 	sets *[]closer
 	// ordered are the names of the unique indexes that make an order of the statement total, for its event,

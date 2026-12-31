@@ -664,6 +664,7 @@ func (r *recognizer) defaultValue(d *ast.DefaultConstraint, typ Type) Default {
 	if !takes(typ, v) {
 		panic(stop{&NotSupportedError{What: "DEFAULT of another type than its column", Offset: start}})
 	}
+	refuseNegativeZero(v, start)
 	return Default{Value: v, Span: span}
 }
 
@@ -763,8 +764,16 @@ func (r *recognizer) defaultExpression(d *ast.DefaultConstraint, typ Type) Defau
 	case def.Expression.Present() && def.Expression.nodes() > MaxDefaultNodes:
 		panic(stop{&NotSupportedError{What: "DEFAULT of more than 10,000 literals, operators, and calls", Offset: start}})
 	}
+	refuseNegativeZero(def.Value, start)
 	r.take(d.RParen)
 	return def
+}
+
+// refuseNegativeZero refuses the literal v of a DEFAULT at the offset at that is -0.0, which no REAL column stores.
+func refuseNegativeZero(v Value, at int) {
+	if f, ok := v.(Real); ok && f == 0 && math.Signbit(float64(f)) {
+		panic(stop{&NotSupportedError{What: "DEFAULT of negative zero", Offset: at}})
+	}
 }
 
 // defaultTypes refuses the first node of e, in the order of the text, whose operands are of types that it

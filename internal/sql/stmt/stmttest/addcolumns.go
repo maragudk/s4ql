@@ -144,7 +144,7 @@ func (d addDraw) constant(class string) string {
 	case "n":
 		return d.pick("0", "7", "-3", "9223372036854775807", "(5)")
 	case "r":
-		return d.pick("0.5", "-0.0", "1e300", "(2.5)")
+		return d.pick("0.5", "0.0", "1e300", "(2.5)")
 	case "b":
 		return d.pick("x'00ff'", "x''", "X'aB'")
 	}
