@@ -1043,8 +1043,6 @@ internal/core/cache.go conn.unlimited remove statement: return f() =>
 	It sets the largest length limit, which the connection has already, for f, and puts back the same.
 internal/core/index.go table.scanSQL boolean: false => true
 	Every caller of scanSQL returns its error first, and reads nothing else that it gives with an error.
-internal/core/index.go table.scanSQL operator: len(key)-len(scan.Equal) > maxOrderedTerms => len(key)-len(scan.Equal) >= maxOrderedTerms
-	The first step of a scan that leaves 63 columns of its key unpinned then runs under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
 internal/core/cache.go conn.querySorted condition: terms <= maxOrderedTerms => false
 	The reads of the keys of a set and of the rows of a commit then run under SQLite's largest length limit, also where SQLite does not sort. SQLite builds no record of a sort then, and reads values that the cache took under the limit of its connection, so it differs only for a value longer than the limit, which a cache made under a higher limit and opened under a lower one could hold; only tests set the limit, and none does so.
 internal/core/cache.go conn.querySorted operator: terms <= maxOrderedTerms => terms < maxOrderedTerms

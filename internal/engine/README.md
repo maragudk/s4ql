@@ -3565,12 +3565,12 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `negativeInserted` | 349 of 1,000, 348 of them by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `negativeDefault` | 115 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-30) | none, a bug of the zeros | 0 |
 | `negativeSelected` | 208 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `negativeUpdated` | 159 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `tiesZeroFirst` | 574 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `negativeUpdated` | 164 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `tiesZeroFirst` | 567 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `limitZeroFirst` | 94 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `limitZeroHeld` | 41 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `numbersZeroFirst` | 197 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `groupTiesZeroFirst` | 503 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `groupTiesZeroFirst` | 495 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `keepTooBig` | 41 of 1,000, 40 of them by its own violation, "the replay of the log holds" (on 2026-12-31) | none, a bug of two features in one statement | 0 |
 | `keysForgotten` | 981 of 1,000, 978 of them by its own violation, "the replay of the log holds" | none, a bug of foreign keys | 0 |
 | `dropKept` | 126 of 1,000, 87 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
@@ -3670,21 +3670,21 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `openGroup` | 290 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openDistinct` | 607 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openCompound` | 790 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceCompared` | 227 of 1,000, 116 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceCompared` | 226 of 1,000, 110 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceLeftFree` | 60 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceGroupPart` | 214 of 1,000, 201 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceRedrawn` | 103 of 1,000, 76 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceSideNull` | 68 of 1,000, 43 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceTwice` | 201 of 1,000, 160 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `numberAlone` | 365 of 1,000, 298 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceRedrawn` | 108 of 1,000, 82 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceSideNull` | 66 of 1,000, 42 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceTwice` | 198 of 1,000, 159 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `numberAlone` | 366 of 1,000, 300 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceTurned` | 819 of 1,000, each by its own violation, ", and in SQLite columns" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `randomSettled` | 496 of 1,000, each by its own violation, "runs give one order in place of a random one" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `randomRepeats` | 349 of 1,000, each by its own violation, "in a random order, and SQLite" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `randomSettled` | 493 of 1,000, each by its own violation, "runs give one order in place of a random one" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `randomRepeats` | 343 of 1,000, each by its own violation, "in a random order, and SQLite" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
 | `cursorDropsLast` | 777 of 1,000, 777 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorErrorEarly` | 365 of 1,000, 345 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorKeepsRead` | 401 of 1,000, 368 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorLimitMore` | 466 of 1,000, 466 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
-| `cursorSortStops` | 843 of 1,000, 840 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
+| `cursorSortStops` | 841 of 1,000, 838 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorGroupEarly` | 287 of 1,000, 287 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorGroupSkips` | 289 of 1,000, 289 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorKeepsGroup` | 236 of 1,000, 235 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
