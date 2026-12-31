@@ -1254,9 +1254,12 @@ func (b orderedBugs) placing(p Plan, t *s4qlpb.CreateTable, indexes []*s4qlpb.Cr
 }
 
 // add the result columns out of the row.
-func (p *placing) add(row, out []*s4qlpb.Value) {
+func (p *placing) add(row, out []*s4qlpb.Value) error {
 	r := placedRow{out: out}
 	for _, c := range p.by {
+		if err := asked(row[c.Position], c.Position); err != nil {
+			return err
+		}
 		r.by = append(r.by, row[c.Position])
 	}
 	at := len(p.rows)
@@ -1269,6 +1272,7 @@ func (p *placing) add(row, out []*s4qlpb.Value) {
 		}
 	}
 	p.rows = slices.Insert(p.rows, at, r)
+	return nil
 }
 
 func (p *placing) compare(x, y placedRow) int {

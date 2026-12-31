@@ -313,10 +313,8 @@ func (r *returning) computes() bool {
 	return r.list != nil && slices.ContainsFunc(r.list.items, func(it resultItem) bool { return it.bound != nil })
 }
 
-// add the row, which the statement has written into its table or deleted from it, with a value for
-// each column of the table, to the rows that it gives, and compute what the list has of it, in the
-// order of the text. It does
-// nothing on a nil returning, of a statement without RETURNING.
+// add computes the result columns of a written or deleted row in the order of the text.
+// A deleted row can lack values outside the statement's projection. A nil returning does nothing.
 func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 	if r == nil {
 		return nil
@@ -354,8 +352,7 @@ func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 		return nil
 	}
 	if r.placing != nil {
-		r.placing.add(row, out)
-		return nil
+		return r.placing.add(row, out)
 	}
 	if r.swaps && !r.second {
 		if r.held == nil {
