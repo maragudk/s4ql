@@ -656,3 +656,4 @@
 2026-12-31	471	52936894854	TestSimulation_plantedBugs	joins3	185	default	chainProbeShifted	once-no-crash	d66a214c99e5a44c80308f67	active	Without a crash, the shifted join probe reads an unasked column of the preceding table.
 2026-12-31	471	52936894854	TestSimulation_plantedBugs	joins3	249	default	chainProbeShifted	once-no-crash	bcacdf5be3e1914bb3b0de19	active	Without a crash, the shifted join probe reads an unasked column of the preceding table.
 2026-12-31	471	52936894854	TestSimulation_plantedBugs	returning	363	default	returnedByIndex	once-no-crash	-	active	Without a crash, the planted ordering of DELETE RETURNING compared missing values of the last index.
+2026-12-30	477	local	TestSimulation	crossed	4611686018436993138	hammer	-	both	7316d713012051cbef207728	active	The judge of a text took no error of a LIKE in a merged body under a LIMIT of 0, which the select checks before it reads a row.

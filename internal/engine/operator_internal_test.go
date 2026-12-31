@@ -342,7 +342,7 @@ type pulledCursor struct {
 
 func (c *pulledCursor) next() ([]*s4qlpb.Value, error) {
 	if c.pull == nil {
-		c.pull, c.stop = iter.Pull2(c.seq)
+		c.pull, c.stop = pull(c.seq)
 	}
 	row, err, _ := c.pull()
 	return row, err
@@ -352,6 +352,58 @@ func (c *pulledCursor) close(bool) {
 	if c.stop != nil {
 		c.stop()
 	}
+}
+
+// pull gives what [iter.Pull2] does, but for a [runtime.Goexit] in seq, which ends the rows. It uses a goroutine and not a coroutine,
+// whose state the race detector of Go 1.27 never frees: 17 KB for each.
+func pull(seq iter.Seq2[[]*s4qlpb.Value, error]) (next func() ([]*s4qlpb.Value, error, bool), stop func()) {
+	turn, given := make(chan struct{}), make(chan struct{})
+	var row []*s4qlpb.Value
+	var err error
+	var panicked any
+	started, stopping, done := false, false, false
+	resume := func() {
+		if started {
+			turn <- struct{}{}
+		} else {
+			started = true
+			go func() {
+				defer func() {
+					panicked, done = recover(), true
+					given <- struct{}{}
+				}()
+				seq(func(r []*s4qlpb.Value, e error) bool {
+					row, err = r, e
+					given <- struct{}{}
+					<-turn
+					return !stopping
+				})
+			}()
+		}
+		<-given
+		if v := panicked; v != nil {
+			panicked = nil
+			panic(v)
+		}
+	}
+	next = func() ([]*s4qlpb.Value, error, bool) {
+		if !done {
+			resume()
+		}
+		if done {
+			return nil, nil, false
+		}
+		return row, err, true
+	}
+	stop = func() {
+		if done || !started {
+			done = true
+			return
+		}
+		stopping = true
+		resume()
+	}
+	return next, stop
 }
 
 // get records its call, as "get", the name, and the integers of the key, with a comma between two,

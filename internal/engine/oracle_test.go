@@ -213,6 +213,8 @@ func TestPair_sqliteAnswer(t *testing.T) {
 		{name: "the order by the position of a column", src: "select x.k, x.r from (select k, r from r) as x order by 2, 1", other: turned},
 		{name: "the order of a body", src: "select x.k, x.r from (select k, r from r) as x order by x.r desc, x.k", other: turned},
 		{name: "the order of a REAL column", src: "select k from r where r + 1.0 > 0.0 order by r, k", other: turned},
+		{name: "the error of a LIKE in a merged body under a LIMIT of 0", src: "select x.k from (select k, s from t where s like 'a' escape ?) as x order by x.k limit 0", args: []any{"ab"}},
+		{name: "the error of a LIKE in a body of a merged body under a LIMIT of 0", src: "with x as (select k, s from t where s like 'a' escape ?), y as (select k from x where k > 0) select k from y order by k limit 0", args: []any{"ab"}},
 		{name: "a row before the error of a LIMIT of 0", src: "select x.k from (select k, r from r) as x where 'a' = lower(? || ?) order by x.k limit 0", args: big,
 			other: func(answer) answer {
 				return answer{err: tooBig, message: "string or blob too big", before: []string{"1"}}
@@ -256,6 +258,11 @@ func TestPair_ownAnswer(t *testing.T) {
 		{"a delete whose EXISTS has a result column without a column that fails, which nothing computes", "delete from r where exists (select 1 / (1 - 1) from r where k <> 9) and r = 9.5", nil},
 		{"an update whose CASE has a branch without a column that fails, which nothing computes", "update r set r = case when 1 = 2 then 1.0 / (1 - 1) else r end where k = 99", nil},
 		{"a delete whose CASE has a branch without a column that fails, which nothing computes", "delete from r where case when 1 = 2 then 1 / (1 - 1) else 0 end = 1", nil},
+		{"the error of a LIKE in a merged body of a join under a LIMIT of 0", "select t.k from t join (select k, s from t where s like 'a' escape ?) as x on x.k = t.k order by t.k limit 0", []any{"ab"}},
+		{"the error of a LIKE in a merged body that computes a value under a LIMIT of 0", "select x.k, x.b from (select k, a + 1 as b from t where s like 'a' escape ?) as x order by x.k limit 0", []any{"ab"}},
+		{"no row for a LIMIT of 0 around a LIKE that fails in a streamed body", "select x.k from (select distinct k, s from t where s like 'a' escape ?) as x order by x.k limit 0", []any{"ab"}},
+		{"no row for a LIMIT of 0 around a LIKE that fails in a streamed body of a merged one", "select y.k from (select x.k from (select distinct k, s from t where s like 'a' escape ?) as x where x.k > 0) as y order by y.k limit 0", []any{"ab"}},
+		{"no row for a LIMIT of 0 around a LIKE that fails in a body that a subquery names", "select x.k from (select k, s from t where s like 'a' escape ?) as x where x.k in (select k from u where k = x.k) order by x.k limit 0", []any{"ab"}},
 		{"no row for a LIMIT of 0, whose result column without a column fails", "select x.k, x.r, 1 / ? from (select k, r from r) as x order by x.k limit 0", []any{int64(0)}},
 		{"no row for a LIMIT of 0, whose result column of a document fails", "select x.k, x.r, cast(? as text) -> '$.a' from (select k, r from r) as x order by x.k limit 0", []any{"{"}},
 		{"the error of an operator in a document that is no JSON", "select t.k from t join u on u.k = t.k where t.s || t.s <> 'z' and ('{' || cast(9223372036854775807 + t.k as text)) -> '$.a' = '1' order by t.k", nil},
@@ -604,7 +611,7 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		return fail("the engine gives %v at the offset %v, and an error of a value has none", got, got.offset)
 	}
 	if computesNone(s, args) {
-		if message == tooBig && (o.tooLong(args) || r.LongLiteral()) || o.dueAlone(t, r, args, message) || likeFailed(message) && failsAlways(t, o, s, args, false) == message {
+		if message == tooBig && (o.tooLong(args) || r.LongLiteral()) || o.dueAlone(t, r, args, message) || likeFailed(message) && (failsAlways(t, o, s, args, false) == message || failsMerged(t, o, s, args) == message) {
 			return given()
 		}
 		return fail("the engine gives %v (%v) for a LIMIT of 0, which computes expressions without a column alone", got, got.message)

@@ -147,6 +147,14 @@ func (d *orderDraw) met(table string) string {
 			"select row_number() over (order by z, k), v, "+last+" from m"+where(), "select max(g), 7, "+one+" from m"+where(), "select g, v, "+last+" from m"+where()+" order by 1, 2, 3")
 	case 9:
 		return "select g, v, " + map[string]string{"d": "z", "w": "n / 3"}[table] + " from (select g, v, z, k as n from m) order by n" + d.pick("", " desc")
+	case 10:
+		if d.r.IntN(2) == 0 {
+			break
+		}
+		// Rows that come twice, with a call of randomblob in a condition, which leaves them the same, or in what they show.
+		shown := d.pick("v / 2", "v / 2", "v / 2", "length(randomblob(g))")
+		return "select g, " + shown + " as n, " + last + " from (select k, g, v, z from m union all select k, g, v, z from m) as x where " + d.pick("length(randomblob(k)) > 1", "k > length(randomblob(1))", "instr(hex(randomblob(k)), 'A') > 0") +
+			d.pick(" order by g, v, z, k", " order by k desc, z, v, g", " order by g, v", "")
 	}
 	return d.pick("select g, v, "+last+" from m"+where(), "select g, v, "+last+" from m"+where()+" order by "+d.pick("g", "v", "z"), "select distinct g, v, "+last+" from m"+where(),
 		"select g, max(v), "+one+" from m"+where()+" group by g, v", arm()+" union all "+arm()+d.merged(), "select g, k, "+one+" from m"+where())

@@ -1809,6 +1809,20 @@ func TestScanIndex(t *testing.T) {
 			// then sorts what it read.
 			is.EqualSlice(t, []string{wantPlan(wide, ci, scan), "USE TEMP B-TREE FOR ORDER BY"}, plan)
 		}
+		// The sorter holds only the columns that the scan asks for, however many sets came before.
+		sql := func(position int, equal []*s4qlpb.Value) string {
+			sql, _, err := r.ScanPlan(t.Context(), "wide", core.IndexScan{Index: "wide_i", Columns: []int{position}, Equal: equal})
+			is.NotError(t, err)
+			return sql
+		}
+		first := sql(69, nil)
+		for position := range 40 {
+			is.Equal(t, strings.Replace(first, "c69", fmt.Sprint("c", position), 1), sql(position, nil))
+		}
+		// SQLite does not sort by 63 columns, so the scan reads the whole row after 16 sets.
+		for position := range 17 {
+			is.Equal(t, position == 16, strings.HasPrefix(sql(position, rows[0][6:13]), "select * "))
+		}
 		is.NotError(t, r.Close(t.Context()))
 	})
 }

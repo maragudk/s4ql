@@ -274,8 +274,8 @@ func (r *resultList) numbersRows(t *s4qlpb.CreateTable, o *Order, total []core.K
 // each window function: in the order of keys, those of the ORDER BY of the statement, and, limited, at
 // most the first n. Without a total order, those of a table that tie come in the order of its key, and those of a body in its
 // order. The rows of a select that is itself a body or an arm come in the order of the window of its first
-// row_number, as in SQLite. keep is n, or 0 where the rows after them are needed too.
-func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, keep int64) source {
+// row_number, as in SQLite. keep is n, or 0 where the rows after them are needed too, and ties, or nil, is told of the rows left out.
+func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bool, n int64, keep int64, ties *openTies) source {
 	r := b.list
 	width := len(s.table.GetColumns())
 	at := src.scanned()
@@ -388,7 +388,7 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 		// The planted bug descAscends takes descending keys ascending.
 		dirs[i] = k.descending && !how.bugs.descAscends
 	}
-	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: keep, how: charge(), check: func(key, row []*s4qlpb.Value) error {
+	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: keep, ties: ties, how: charge(), check: func(key, row []*s4qlpb.Value) error {
 		var repeated []*s4qlpb.Value
 		if within {
 			// SQLite has no sort of its own for it.

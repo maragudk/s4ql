@@ -1,6 +1,6 @@
 # What limittext of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 305	101	begin ok
-4	1	beside a write transaction: select ok with rows
+5	1	beside a write transaction: select ok with rows
 257	85	call begin
 22	7	call begin in a transaction
 7	2	call begin read-only in a transaction
@@ -27,7 +27,7 @@
 4	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 8	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
 63	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-277	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+269	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 48	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 2	=	excused: arithmetic refused by the rules of its types, checked against s4ql's rules
 424	141	insert no such table
@@ -59,24 +59,24 @@
 35	11	reached: limittext: IN in WHERE
 15	5	reached: limittext: LIMIT 0
 3	1	reached: limittext: NULL in the ORDER BY of a window
-13	4	reached: limittext: a merged body under DISTINCT and LIMIT
-10	3	reached: limittext: a merged body under LIMIT alone
-21	7	reached: limittext: a merged body under ORDER BY and LIMIT
-5	1	reached: limittext: a streamed body under DISTINCT and LIMIT
-7	2	reached: limittext: a streamed body under LIMIT alone
+15	5	reached: limittext: a merged body under DISTINCT and LIMIT
+11	3	reached: limittext: a merged body under LIMIT alone
+22	7	reached: limittext: a merged body under ORDER BY and LIMIT
+6	2	reached: limittext: a streamed body under DISTINCT and LIMIT
+10	3	reached: limittext: a streamed body under LIMIT alone
 8	2	reached: limittext: a streamed body under ORDER BY and LIMIT
 60	20	reached: limittext: a subquery with ORDER BY and LIMIT
-44	14	reached: limittext: body merged
-20	6	reached: limittext: body streamed
+48	16	reached: limittext: body merged
+24	8	reached: limittext: body streamed
 7	2	reached: limittext: body: a pin of a key
 17	5	reached: limittext: body: a pin of a part of a key
 7	2	reached: limittext: body: a pin of a part of a unique set
 16	5	reached: limittext: body: a pin of a unique set
 18	6	reached: limittext: body: an order
 14	4	reached: limittext: condition over a merged body: full scan
-11	3	reached: limittext: condition over a merged body: index
+15	5	reached: limittext: condition over a merged body: index
 7	2	reached: limittext: condition over a merged body: primary key
-10	3	reached: limittext: condition that drops rows of a streamed body with a window function
+12	4	reached: limittext: condition that drops rows of a streamed body with a window function
 14	4	reached: limittext: correlated subquery: a column of the statement around it
 22	7	reached: limittext: correlated subquery: a list
 5	1	reached: limittext: correlated subquery: a pin of a key
@@ -213,10 +213,10 @@
 20	6	reached: limittext: select: a pin of a part of a unique set
 26	8	reached: limittext: select: a pin of a unique set
 56	18	reached: limittext: select: an order
-64	21	reached: limittext: selects in a chain: 2
+72	24	reached: limittext: selects in a chain: 2
 6	2	reached: limittext: sorted order with LIMIT
 3	1	reached: limittext: streamed body that is not run
-20	6	reached: limittext: streamed body with a window function
+24	8	reached: limittext: streamed body with a window function
 17	5	reached: limittext: subquery of IN: a list
 8	2	reached: limittext: subquery of IN: a pin of a part of a key
 3	1	reached: limittext: subquery of IN: a pin of a part of a unique set
@@ -234,7 +234,7 @@
 4	1	reached: limittext: subquery: a pin of a part of a unique set
 4	1	reached: limittext: subquery: a pin of a unique set
 10	3	reached: limittext: subquery: an order
-12	4	reached: limittext: total of a body whose rows a LIMIT leaves out
+13	4	reached: limittext: total of a body whose rows a LIMIT leaves out
 4	1	reached: limittext: update with in
 9	3	reached: limittext: update with in that changes no row
 3	1	reached: limittext: update with in that the rules refuse
@@ -306,8 +306,8 @@
 23	7	read-only transaction: select ok with rows
 20	6	select no rows
 114	38	select no such table
-336	112	select ok
-197	65	select ok with rows
+339	113	select ok
+199	66	select ok with rows
 223	74	write transaction begin ok
 11	3	write transaction commit ok after a create table
 62	20	write transaction commit ok after a failed call

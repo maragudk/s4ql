@@ -11,8 +11,8 @@
 43	14	call prepare, exec several times with arguments
 72	24	call prepare, exec with arguments
 526	175	call prepare, query
-964	321	call query
-504	168	call query row
+969	323	call query
+499	166	call query row
 10996	3665	compared with SQLite
 17	5	createindex attempt to write a readonly database
 114	38	createindex no such table

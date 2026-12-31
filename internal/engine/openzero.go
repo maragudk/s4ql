@@ -92,7 +92,8 @@ func (z zeroBugs) meetRow(row, by []*s4qlpb.Value, planted bool) bool {
 // have 0.0 and -0.0. Rows that tie differ in nothing else that shows, by the rules of [build.sequence].
 //
 // It holds the rows that tie until the last of them, where the first has a zero there. With a limit it reads on to that
-// row, so it gives no more than n rows.
+// row, so it gives no more than n rows. A sort that keeps the first n rows gives no others, and tells it of those that it
+// leaves out ([openTies.bound], [openTies.leave]), whose zeros count where they tie with the last that it keeps.
 type openTies struct {
 	source
 	// keys are the positions of the terms of the sort in the rows.
@@ -104,6 +105,66 @@ type openTies struct {
 	how     reading
 	// given are the columns of the rows that it gives, or 0 for all of them.
 	given int
+	// last is the last row that the sort holds, once it holds as many as it keeps, or nil until it is asked for. beyond are the
+	// rows that it left out and that tie with the last of them.
+	last   []*s4qlpb.Value
+	beyond *tie
+}
+
+// bound tells the ties of the spool s of the sort, which keeps n rows, before [core.ReadSpool.Candidate] for a row with the values
+// key of the terms, and reports whether the row ties with the last one of a full spool. evicted takes that one where the
+// candidate gets its place.
+func (o *openTies) bound(ctx context.Context, s *core.ReadSpool, n int64, key []*s4qlpb.Value) (bool, error) {
+	if s.Rows() < n {
+		return false, nil
+	}
+	if o.last == nil {
+		var err error
+		if o.last, err = s.Last(ctx); err != nil {
+			return false, err
+		}
+	}
+	for i, position := range o.keys {
+		if c, err := compareKey(o.last[position], key[i]); err != nil || c != 0 {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// evicted tells the ties that the last row of [openTies.bound], if there is one, left the spool.
+func (o *openTies) evicted() error {
+	last := o.last
+	if last == nil {
+		return nil
+	}
+	o.last = nil
+	return o.leave(last)
+}
+
+// leave out the row, which ties with the last row of the spool or is it. The last rows go down in the order, so the rows
+// that were left out before and do not tie with this one tie with none that the spool gives.
+func (o *openTies) leave(row []*s4qlpb.Value) error {
+	if o.beyond == nil {
+		o.beyond = &tie{o: o}
+	}
+	same, err := o.beyond.has(row)
+	if err != nil {
+		return err
+	}
+	if !same {
+		// Most of these rows tie with none that the spool gives in the end.
+		o.beyond.first, o.beyond.alone = nil, row
+		return nil
+	}
+	o.beyond.compute()
+	if o.beyond.first != nil {
+		// An error of a row that is left out is none of the statement.
+		if values, _, err := o.shown(row); err == nil {
+			o.beyond.meet(values)
+		}
+	}
+	return nil
 }
 
 // tieValue is a value that the rows show: the one at the position or, below 0, that of the item, which the rows do not have.
@@ -125,6 +186,7 @@ func (o *openTies) pass(ctx context.Context) (passing, error) {
 	if usage == nil {
 		usage = &core.SpoolUsage{}
 	}
+	o.last, o.beyond = nil, nil
 	return &tie{o: o, ctx: ctx, usage: usage.Repeated()}, nil
 }
 
@@ -159,6 +221,8 @@ type tie struct {
 	alike []int
 	// first and held are the rows that the limit takes, and rows is their number. first is nil where no row is held.
 	first []*s4qlpb.Value
+	// alone is the first row of a tie that [openTies.leave] left out, until [tie.compute] starts the tie with it.
+	alone []*s4qlpb.Value
 	held  *core.ReadSpool
 	rows  int64
 	// over is whether the last row has begun the next tie, and the rows that are held are being given.
@@ -277,6 +341,50 @@ func (t *tie) tell(values []*s4qlpb.Value) {
 	}
 }
 
+// meet the values of another row of the tie.
+func (t *tie) meet(values []*s4qlpb.Value) {
+	for i := range values {
+		if isZero(t.values[i]) && isZero(values[i]) && !oneZero(t.values[i], values[i]) {
+			t.open[i] = true
+		}
+	}
+	t.tell(values)
+}
+
+// compute the values of the row that is alone, if there is one.
+func (t *tie) compute() {
+	if t.alone != nil {
+		t.start(t.alone)
+		t.alone = nil
+	}
+}
+
+// join the rows of the tie by, if they tie with those of t.
+func (t *tie) join(by *tie) error {
+	if by == nil {
+		return nil
+	}
+	for _, position := range t.o.keys {
+		if c, err := compareKey(t.first[position], by.last[position]); err != nil || c != 0 {
+			return err
+		}
+	}
+	if by.compute(); by.first == nil {
+		return nil
+	}
+	t.meet(by.values)
+	seen := map[[2]int]int{}
+	for i := range t.alike {
+		t.open[i] = t.open[i] || by.open[i]
+		both := [2]int{t.alike[i], by.alike[i]}
+		if _, ok := seen[both]; !ok {
+			seen[both] = len(seen)
+		}
+		t.alike[i] = seen[both]
+	}
+	return nil
+}
+
 // add the row to the tie, and hold it where the limit takes it.
 func (t *tie) add(ctx context.Context, row []*s4qlpb.Value) error {
 	left := t.o.limited && t.given+t.rows == t.o.n
@@ -287,12 +395,7 @@ func (t *tie) add(ctx context.Context, row []*s4qlpb.Value) error {
 		}
 		return err
 	}
-	for i := range values {
-		if isZero(t.values[i]) && isZero(values[i]) && !oneZero(t.values[i], values[i]) {
-			t.open[i] = true
-		}
-	}
-	t.tell(values)
+	t.meet(values)
 	if left {
 		return nil
 	}
@@ -309,6 +412,11 @@ func (t *tie) add(ctx context.Context, row []*s4qlpb.Value) error {
 // flush gives the next row of the tie that is held, or nil after the last.
 func (t *tie) flush(ctx context.Context) ([]*s4qlpb.Value, error) {
 	row := t.first
+	if row != nil && !t.o.how.bugs.limitZeroHeld {
+		if err := t.join(t.o.beyond); err != nil {
+			return nil, err
+		}
+	}
 	t.first = nil
 	if row == nil && t.held != nil {
 		var err error

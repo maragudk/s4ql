@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"maragu.dev/s4ql/internal/core"
@@ -30,7 +31,7 @@ type tying struct {
 	// present are the columns that hold no NULL in a row that comes from their table.
 	present map[int]bool
 	items   []tyingItem
-	// random is whether an expression of the select over bodies, or of a subquery that runs for each of its rows, calls randomblob.
+	// random is whether two equal rows of the bodies can give the select other random values, as [build.draws] says.
 	random bool
 }
 
@@ -39,8 +40,8 @@ type tyingItem struct {
 	from, to int
 	keys     rowKeys
 	body     *bodyRead
-	// left is whether it is the right of a left join.
-	left bool
+	// left is whether it is the right of a left join, and random whether the ON of that join gives equal rows other random values.
+	left, random bool
 	// told is whether two rows that tie have one row of it, and needs the unique indexes that say so.
 	told  bool
 	needs []string
@@ -81,30 +82,53 @@ func (b build) tying(ctx context.Context, s *scan, conditions []condition, order
 		}
 	}
 	for i, l := range s.join.loops() {
-		t.items[i+1].left = l.leftJoin
+		t.items[i+1].left, t.items[i+1].random = l.leftJoin, l.leftJoin && b.drawsOn(i+1)
 	}
 	t.random = b.draws()
 	for position := range s.table.GetColumns() {
 		t.equal[position] = orders(position) || b.pins.has(position)
 		t.present[position] = b.pins.has(position)
 	}
-	for _, c := range conditions {
-		if c.position < 0 || c.match || !leavesOutNull(c.op) {
-			continue
-		}
-		t.present[c.position] = true
-		if c.paired {
-			t.present[c.pair] = true
-		}
-	}
+	maps.Copy(t.present, b.withoutNull(conditions))
 	for t.grow(conditions) {
 	}
 	return t, nil
 }
 
-// leavesOutNull reports whether a condition with the operator on a column passes no row that has NULL there. NOT IN of an empty set does.
-func leavesOutNull(op stmt.Operator) bool {
-	switch op {
+// withoutNull gives the columns that have no NULL in a row that passes the conditions. A row passes an OR by one side, so the column
+// has none on every side.
+func (b build) withoutNull(conditions []condition) map[int]bool {
+	present := map[int]bool{}
+	for _, c := range conditions {
+		switch {
+		case c.match:
+		case c.sides != nil:
+			of := b.withoutNull(c.sides[0])
+			for _, side := range c.sides[1:] {
+				other := b.withoutNull(side)
+				if b.how.bugs.sequenceSideNull {
+					// The planted bug takes a column of any side.
+					maps.Copy(of, other)
+				} else {
+					maps.DeleteFunc(of, func(position int, _ bool) bool { return !other[position] })
+				}
+			}
+			maps.Copy(present, of)
+		case c.position >= 0 && c.leavesOutNull():
+			present[c.position] = true
+			if c.paired {
+				present[c.pair] = true
+			}
+		}
+	}
+	return present
+}
+
+// leavesOutNull reports whether the condition on a column passes no row that has NULL there. NOT IN of a subquery without a row does.
+func (c condition) leavesOutNull() bool {
+	switch c.op {
+	case stmt.OpNotIn:
+		return len(c.list) > 0
 	case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual, stmt.OpIsNotNull, stmt.OpIn, stmt.OpLike, stmt.OpNotLike:
 		return true
 	}
@@ -116,7 +140,7 @@ func (t *tying) grow(conditions []condition) bool {
 	grown := false
 	for i := range t.items {
 		it := &t.items[i]
-		if it.told || it.left && it.body != nil && !t.before(i) {
+		if it.told || it.left && it.body != nil && !t.matchesAlike(i) {
 			// What tells the rows of a body apart can be NULL, as in a row without a match.
 			continue
 		}
@@ -142,8 +166,7 @@ func (t *tying) grow(conditions []condition) bool {
 			}
 			continue
 		}
-		if (!t.before(c.on) || t.random && t.alike()) && !t.b.how.bugs.sequenceLeftFree {
-			// A row that comes twice can have a match once, where the ON is random.
+		if !t.matchesAlike(c.on) && !t.b.how.bugs.sequenceLeftFree {
 			continue
 		}
 		right := t.items[c.on]
@@ -158,9 +181,15 @@ func (t *tying) grow(conditions []condition) bool {
 	return grown
 }
 
-// alike reports whether an item gives a row more than once.
-func (t *tying) alike() bool {
-	return slices.ContainsFunc(t.items, func(it tyingItem) bool { return it.body != nil && it.body.alike })
+// alike reports whether one of the items gives a row more than once.
+func alike(items []tyingItem) bool {
+	return slices.ContainsFunc(items, func(it tyingItem) bool { return it.body != nil && it.body.alike })
+}
+
+// matchesAlike reports whether two rows that tie both have a match in the right of the left join at i, or neither: they come from one
+// row of each item before it. One that comes twice can have a match once, where the ON is random.
+func (t *tying) matchesAlike(i int) bool {
+	return t.before(i) && (!t.items[i].random || !alike(t.items[:i]))
 }
 
 // before reports whether two rows that tie come from one row of each item before the one at i.
@@ -197,11 +226,29 @@ func (t *tying) tells(it tyingItem) (indexes []string, ok bool) {
 	if slices.ContainsFunc(body.ranked, func(s uniqueSet) bool { return in.hold(s, orders) }) {
 		return nil, true
 	}
+	if t.b.without == "" {
+		// Those that the rows lose everything with may be needed too.
+		defer func() {
+			if ok && len(indexes) > 0 {
+				indexes = append(indexes, body.lost...)
+			}
+		}()
+	} else if slices.Contains(body.lost, t.b.without) {
+		return nil, body.distinct != nil && in.hold(uniqueSet{columns: body.distinct}, orders)
+	}
 	if body.keys != nil {
 		body.keys = body.keys.without(t.b.without)
 		if slices.ContainsFunc(body.keys, func(k tableKeys) bool { return len(k.sets) == 0 }) {
-			// The body shows none of the sets that tell its rows apart.
-			return nil, false
+			// Without the index, every column of a DISTINCT tells its rows apart, and a set with a column that takes NULL can.
+			if body.distinct != nil && in.hold(uniqueSet{columns: body.distinct}, orders) {
+				return nil, true
+			}
+			return body.keys.apart(orders, in)
+		}
+	}
+	if body.keys == nil {
+		if indexes, ok := body.nullable.without(t.b.without).apart(orders, in); ok {
+			return indexes, true
 		}
 	}
 	return body.apart(orders, in)
@@ -406,19 +453,92 @@ func (c OrderColumn) offset() int {
 	return c.Column.Offset
 }
 
-// draws reports whether an expression of the select over bodies, or of a subquery that runs for each of its rows, calls randomblob.
+// draws reports whether two equal rows of the bodies can give the select other random values: whether its select list, its ORDER BY, or
+// the ON of a left join calls randomblob, or a subquery there that runs for each row. A call in WHERE or in the ON of an inner join
+// says only which rows pass, and two equal rows that pass are the same.
 func (b build) draws() bool {
-	if b.level == nil || b.level.query == nil {
+	if b.level == nil || b.level.query == nil || b.how.bugs.sequenceRedrawn {
 		return false
 	}
-	random := b.subs.draws()
-	expressionsOf(b.level.query, func(e stmt.Expression, _ clause) { random = random || e.Random() })
+	beside := b.level.query.filtering()
+	random := b.subs.draws(func(number int) bool { return !beside[number] })
+	expressionsOf(b.level.query, func(e stmt.Expression, at clause) { random = random || at != inConditions && e.Random() })
 	return random
+}
+
+// drawsOn reports whether the ON of the join at i, from 1, of the FROM calls randomblob, or a subquery there that runs for each row.
+func (b build) drawsOn(i int) bool {
+	if b.level == nil || b.level.query == nil || b.how.bugs.sequenceRedrawn {
+		return false
+	}
+	at := b.level.query.scan()
+	for ; at != nil && i > 0; i-- {
+		at = at.Inner
+	}
+	if at == nil {
+		return false
+	}
+	numbers, random := map[int]bool{}, false
+	inConditionsOf(at.On, numbers, func(e stmt.Expression) { random = random || e.Random() })
+	return random || b.subs.draws(func(number int) bool { return numbers[number] })
+}
+
+// filtering gives the numbers of the subqueries in the conditions of the filter of the query.
+func (q *Query) filtering() map[int]bool {
+	numbers := map[int]bool{}
+	for n := q.Root; n != nil; {
+		switch at := n.(type) {
+		case *Project:
+			n = at.Source
+		case *Limit:
+			n = at.Source
+		case *Order:
+			n = at.Source
+		case *Aggregate:
+			n = at.Source
+		case *Filter:
+			inConditionsOf(at.Conditions, numbers, func(stmt.Expression) {})
+			return numbers
+		default:
+			return numbers
+		}
+	}
+	return numbers
+}
+
+// inConditionsOf adds the numbers of the subqueries in the conditions, and gives found each of their expressions.
+func inConditionsOf(conditions []Condition, numbers map[int]bool, found func(e stmt.Expression)) {
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		if e.Subquery > 0 {
+			numbers[e.Subquery] = true
+		}
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	add := func(e stmt.Expression) {
+		found(e)
+		walk(e)
+	}
+	for _, c := range leaves(conditions) {
+		add(c.Expression)
+		for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
+			switch e := e.(type) {
+			case *Subquery:
+				numbers[e.Number] = true
+			case *Exists:
+				numbers[e.Number] = true
+			case *Arithmetic:
+				add(e.Expression)
+			}
+		}
+	}
 }
 
 // twice reports whether a body gives two rows for one of t that have different numbers of a row_number, or whose random values differ.
 func (b build) twice(t *tying) bool {
-	return !b.how.bugs.sequenceTwice && t.alike() &&
+	return !b.how.bugs.sequenceTwice && alike(t.items) &&
 		(t.random || b.list.windowed() && slices.ContainsFunc(b.list.windows, func(w *window) bool { return w.expression.Window.Function == stmt.WindowRowNumber }))
 }
 

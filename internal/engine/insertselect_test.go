@@ -1156,6 +1156,9 @@ func TestEngine_insertSelectOnConflict(t *testing.T) {
 			"insert into d (k, z) select g, z from s order by g, z on conflict (k) do nothing",
 			"insert into d (k, z) select g, z from s union all select 1, 0.0 order by 1, 2 on conflict (k) do nothing",
 			"insert into d (k, z) select u.g, cast(u.z as real) as x from (select g, z from s where k < 3 union all select g, z from s where k > 2) as u order by x on conflict (k) do nothing",
+			// A row that comes twice has two random values, which only a condition sees.
+			"insert into d (k, v) select u.k, u.k + 1 from (select k from s union all select k from s) as u where length(randomblob(u.k)) > 1 on conflict (k) do nothing",
+			"insert into d (k, v) select u.k, u.v + 1 from (select k, v from s union all select k, v from s) as u where length(randomblob(u.k)) > 1 order by u.v, u.k" + update,
 			// An equality of the select leaves its rows in one order, whichever columns meet.
 			"insert into d (k, v) select v, k from s where g = 1 and k = v order by v" + update,
 			"insert into u (k, w) select k, k + 40 from s order by k on conflict (k) do update set w = excluded.w",

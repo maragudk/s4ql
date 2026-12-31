@@ -227,6 +227,8 @@ type clause int
 
 const (
 	inConditions clause = iota
+	// inOn is the ON of a left join.
+	inOn
 	// inList is the select list, where SQLite takes no alias.
 	inList
 	inOrder
@@ -256,16 +258,16 @@ func expressionsOf(q *Query, expression func(e stmt.Expression, at clause)) {
 			expression(a.Expression, at)
 		}
 	}
-	conditions := func(cs []Condition) {
+	conditions := func(cs []Condition, at clause) {
 		for _, c := range leaves(cs) {
 			if c.Column != (stmt.Name{}) {
-				found(c.Column, inConditions)
+				found(c.Column, at)
 			}
-			expression(c.Expression, inConditions)
-			value(c.Tested, inConditions)
-			value(c.Value, inConditions)
+			expression(c.Expression, at)
+			value(c.Tested, at)
+			value(c.Value, at)
 			for _, e := range c.List {
-				value(e, inConditions)
+				value(e, at)
 			}
 		}
 	}
@@ -300,11 +302,11 @@ func expressionsOf(q *Query, expression func(e stmt.Expression, at clause)) {
 			}
 			node(n.Source)
 		case *Filter:
-			conditions(n.Conditions)
+			conditions(n.Conditions, inConditions)
 			node(n.Source)
 		case *Scan:
 			for j := n.Inner; j != nil; j = j.Inner {
-				conditions(j.On)
+				conditions(j.On, inOn)
 			}
 		}
 	}

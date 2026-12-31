@@ -192,7 +192,7 @@
 26	8	selects read by an index
 109	36	selects with LIMIT that succeeded
 172	57	selects with ORDER BY that gave rows
-599	199	selects with ORDER BY with SQLite's error
+572	190	selects with ORDER BY with SQLite's error
 33	11	selects with arithmetic that succeeded in a transaction
 30	10	selects with arithmetic that succeeded of their own
 66	22	selects with subqueries that gave rows
