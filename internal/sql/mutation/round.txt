@@ -1,10 +1,6 @@
-# The commit of the last completed round of mutation testing that a builder worked through. A round
-# with -since round, which the workflow .github/workflows/mutation.yml runs by default, mutates every
-# declaration that changed since this commit, or since a later run whose whole round left no work.
-# Write the commit of a round here once each of its unexplained survivors is killed by a test,
-# removed with the code that nothing needs, or listed in equivalent.txt, and its stale entries are
-# gone: the summary of the round names the commit. The first line that is not empty and does not
-# start with # is the commit.
+# The last completed round of each package, as package=commit. Advance a package
+# only after a full round of its changes, with all findings worked through.
+# CI also checks for later completed rounds on main.
 #
 # A sample completes no round, so its commit stands in a comment here. Six samples of what changed
 # since 8c53a53f are worked through, and the mutants outside them have not run:
@@ -24,4 +20,13 @@
 #
 # 8c53a53f is #156, the last commit that the rounds of arithmetic in stmt, the evaluator, and the
 # engine mutated, which ran on their own machine before the workflow existed.
-8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+.=8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+internal/core=8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+internal/engine=8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+internal/expr=8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+internal/format=8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+internal/sql/ast=8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+internal/sql/parser=8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+internal/sql/stmt=8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+internal/sql/token=8c53a53f3588fcfcb72bd04ab521c10ed1e03272
+internal/sqlite=8c53a53f3588fcfcb72bd04ab521c10ed1e03272

@@ -38,6 +38,8 @@ type mutant struct {
 	// declFrom and declTo are the first and the last line of the declaration of Func: of the
 	// function, or of the spec of a package-level declaration.
 	declFrom, declTo int
+	// coverLine is the last edited line, or zero when counters cannot rule out a test.
+	coverLine int
 
 	edits []edit
 	// sum of the file's text that the edits are for.
@@ -205,9 +207,11 @@ type generator struct {
 	fset *token.FileSet
 	file *ast.File
 	// fn is the name of the declaration being walked, and fnLines its first and last line.
-	fn      string
-	fnLines [2]int
-	mutants []mutant
+	fn             string
+	fnLines        [2]int
+	inBody         bool
+	uncertainLines map[int]bool
+	mutants        []mutant
 	// seenText records canonical minimal edits so two operators giving the same file text yield one mutant.
 	seenText map[edit]bool
 	// seenKey records emitted mutant keys to number duplicates.
@@ -301,6 +305,15 @@ func (g *generator) addSpan(op string, start, end int, edits ...edit) {
 	}
 	g.seenText[canon] = true
 	m.Line = lineOf(g.src, edits[0].start)
+	if g.inBody && editStart == edits[0].start {
+		m.coverLine = lineOf(g.src, editEnd)
+		for line := m.Line; line <= m.coverLine; line++ {
+			if g.uncertainLines[line] {
+				m.coverLine = 0
+				break
+			}
+		}
+	}
 	m.From = oneLine(string(orig))
 	m.To = oneLine(string(mutated))
 	if m.From == m.To {
@@ -366,7 +379,38 @@ func (g *generator) decl(d ast.Decl) {
 			}
 		}
 		if d.Body != nil {
+			// A case expression can change which body runs even when that
+			// body's counter is zero. The same holds for a select clause.
+			g.inBody = true
+			g.uncertainLines = map[int]bool{}
+			ast.PreorderStack(d.Body, nil, func(n ast.Node, stack []ast.Node) bool {
+				from, to := n.Pos(), n.End()
+				switch c := n.(type) {
+				case *ast.CaseClause:
+					to = c.Colon
+				case *ast.CommClause:
+					to = c.Colon
+				case *ast.FuncLit:
+					// The outer counter stops at a callback's opening brace.
+					// A later argument or condition may share only the
+					// counters of the callback and the following body.
+					from = c.End()
+					for _, parent := range slices.Backward(stack) {
+						if stmt, ok := parent.(ast.Stmt); ok {
+							to = stmt.End()
+							break
+						}
+					}
+				default:
+					return true
+				}
+				for i := g.fset.Position(from).Line; i <= g.fset.Position(to).Line; i++ {
+					g.uncertainLines[i] = true
+				}
+				return true
+			})
 			g.walk(d.Body)
+			g.inBody = false
 		}
 		if d.Name.Name == "infixPrec" && g.pkg == "internal/sql/parser" {
 			g.precedenceTable(d)
