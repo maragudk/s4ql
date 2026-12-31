@@ -4,10 +4,14 @@ import (
 	"cmp"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
+	"maragu.dev/is"
+
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
 func TestEngine_covering(t *testing.T) {
@@ -119,4 +123,127 @@ func TestEngine_covering(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestEngine_scanColumns(t *testing.T) {
+	ct, indexes := planTable(t, readsSetUp[:3])
+	for _, c := range []struct {
+		src      string
+		columns  []int
+		covering bool
+	}{
+		{"select r from t order by k", []int{0, 4}, false},
+		{"select r from t where g = 1 order by v, k", []int{0, 1, 2, 4}, false},
+		{"select r from t where g = 1 order by k", []int{0, 1, 4}, false},
+		{"select v from t where g = 1 order by k", []int{0, 1, 2}, true},
+		{"select count(*) from t", []int{0}, false},
+		{"select count(*) from t where s is null", []int{0, 3}, false},
+		{"select r, count(*) from t group by r order by r", []int{0, 4}, false},
+		{"select row_number() over (order by r, k) as n from t order by k", []int{0, 4}, false},
+		{"delete from t where g = 1 returning s", []int{0, 1, 3}, false},
+		{"update t set r = r + 1.0 where g = 1", []int{0, 1, 2, 4}, false},
+	} {
+		t.Run(c.src, func(t *testing.T) {
+			a, ok := engine.AccessOf(c.src, ct, indexes, nil)
+			is.True(t, ok)
+			is.Equal(t, c.covering, a.Covering)
+			is.Equal(t, 1, len(a.Scans))
+			is.EqualSlice(t, c.columns, a.Scans[0].Columns)
+		})
+	}
+}
+
+// TestEngine_scanColumns_plantedBugs omits one column at the boundary with the cache, before SQLite
+// prepares the scan or get. Each use has a statement of its own. The aliasing bug overwrites the
+// blob of the preceding row, so the test reads the values again after the scan ends.
+func TestEngine_scanColumns_plantedBugs(t *testing.T) {
+	n := simSeeds(t, 50)
+	d := newDuo(t, 0, readsSetUp...)
+	d.run("create table w (k int primary key, a int, b int, c int references u (g), payload blob, unique (a, b)) strict, without rowid").ok()
+	d.run("insert into w values (1, 2, 1, 1, x'0011'), (2, 2, 2, 2, x'22ff'), (3, 5, 1, 3, x'aa00')").ok()
+	for _, c := range []struct {
+		name, table string
+		position    int
+		sql         string
+	}{
+		{"select", "t", 4, "select r from t where k >= ? order by k"},
+		{"point", "t", 4, "select r from t where k = ?"},
+		{"condition", "t", 4, "select k from t where k >= ? and r is null order by k"},
+		{"order", "t", 4, "select v + 1 as x from t where k >= ? order by r, x, k"},
+		{"group", "t", 4, "select r, count(*) from t where k >= ? group by r order by r"},
+		{"window", "t", 4, "select row_number() over (order by r, k) as n from t where k >= ? order by k"},
+		{"join probe", "t", 1, "select t.k, u.a from t join u on t.g = u.g where t.k >= ? order by t.k"},
+		{"join result", "u", 1, "select t.k, u.a from t join u on t.g = u.g where t.k >= ? order by t.k"},
+		{"outer reference", "t", 4, "select k, (select count(*) from u where cast(a as real) > r) as n from t where k >= ? order by k"},
+		{"returning", "t", 3, "delete from t where k = ? returning s"},
+		{"set", "t", 1, "update t set v = g where k = ? returning v"},
+		{"index order", "t", 2, "update t set r = 2.0 where g = ?"},
+		{"unique", "w", 2, "update w set a = a + 1 where k = ?"},
+		{"foreign key", "w", 3, "update w set a = a + 1 where k = ?"},
+		{"unchanged", "w", 4, "update w set a = a + 1 where k = ?"},
+		{"alias", "w", 4, "select payload from w where k >= ? order by k"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var found uint64
+			for seed := range n {
+				rnd := rand.New(rand.NewPCG(seed, 1))
+				k := 1 + rnd.IntN(11)
+				if c.table == "w" || c.name == "index order" {
+					k = 1 + rnd.IntN(5)
+				}
+				// Give each seed its own row values on both sides, and roll the statement back between runs.
+				x := rnd.Int64N(1 << 32)
+				begin := func() {
+					d.begin()
+					if c.table == "w" {
+						d.run("update w set payload = ? where k = 1", []byte{byte(x), byte(x >> 8), byte(x >> 16), byte(x >> 24)}).ok()
+					} else {
+						d.run("update t set v = ?, r = ? where k = ?", x, float64(x)+0.5, int64(k)).ok()
+					}
+				}
+				begin()
+				want, err := runText(t, d.i.c, c.sql, k)
+				is.NotError(t, err)
+				control := d.o.run(t, c.sql, int64(k))
+				is.Equal(t, "", control.err, c.sql)
+				is.EqualSlice(t, control.rows, want, c.sql)
+				d.end(false)
+				begin()
+				d.i.c.BreakColumn(c.table, c.position, c.name == "alias")
+				rows, err := d.i.c.Query(t.Context(), c.sql, values([]any{int64(k)})...)
+				var held []*s4qlpb.Value
+				if err == nil {
+					for row, e := range rows.All() {
+						if e != nil {
+							err = e
+							break
+						}
+						if c.name == "alias" {
+							held = append(held, row[0])
+						}
+					}
+				}
+				d.end(false)
+				if c.name == "alias" {
+					is.NotError(t, err)
+					for i, v := range held {
+						if valueText(t, v) != want[i] {
+							found++
+							break
+						}
+					}
+				} else if err != nil {
+					is.Error(t, engine.ErrInternal, err)
+					if !strings.Contains(err.Error(), "which the scan did not ask for") {
+						t.Fatalf("seed %d: %v", seed, err)
+					}
+					found++
+				}
+			}
+			t.Logf("%d of %d seeds found the bug", found, n)
+			if n >= 50 && found*20 <= n {
+				t.Fatal("at most one in twenty seeds found the bug")
+			}
+		})
+	}
 }

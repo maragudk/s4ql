@@ -379,7 +379,7 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 	name := u.table.GetTable()
 	if u.bugs.countNoInsert {
 		// The planted bug: a row that meets no row of its key is counted and given, and not inserted.
-		old, err := u.w.get(ctx, name, valuesAt(row, u.key))
+		old, err := u.w.get(ctx, name, valuesAt(row, u.key), nil)
 		if err != nil {
 			return 0, err
 		}

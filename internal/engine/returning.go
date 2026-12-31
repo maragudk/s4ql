@@ -325,6 +325,9 @@ func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 	if r.list == nil {
 		out = make([]*s4qlpb.Value, len(r.positions))
 		for i, position := range r.positions {
+			if err := asked(row[position], position); err != nil {
+				return err
+			}
 			out[i] = row[position]
 		}
 	} else {

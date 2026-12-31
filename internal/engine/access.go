@@ -59,9 +59,10 @@ type access struct {
 	equals bool
 	// end is how the scan reads for the one value of a min or a max, or nil.
 	end *keyEnd
-	// columns are the positions of those that the scan asks for, which are all that the statement uses of the table, for
-	// an index whose key holds every one of them, so that no row is looked up. It is nil for a scan of whole rows.
+	// columns are the positions that the scan asks for, or nil for whole rows.
 	columns []int
+	// covering is whether a secondary index holds every column the statement needs from the table.
+	covering bool
 	// backward makes the scan give its rows in the reverse of the order of the key, and, for an access
 	// whose rows are sorted, the rows that tie in the reverse of the order of the primary key. The
 	// rules set it for an access that delivers the order of an ORDER BY, to the direction that
@@ -663,7 +664,7 @@ func forcedAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditio
 	if a, err = a.directed(ordered); err != nil {
 		return access{}, false, err
 	}
-	a.columns = o.covered(name, ordered, a.planted.accessBugs)
+	a.project(o.used, ordered)
 	return p.place(o, t, ordered, conditions, a), true, nil
 }
 
@@ -701,8 +702,8 @@ type reading struct {
 	// e is the engine that gives the reading of a subquery, or nil, for a reading of a test, whose
 	// subqueries read by the path of the zero value.
 	e *Engine
-	// names are those of the text of the statement, or nil, and wholeRows is whether its own scan needs every column of
-	// its rows, as an update and a delete do, whatever the names are.
+	// names are those of the text of the statement, or nil. wholeRows ranks the accesses of a write by the
+	// whole rows that it changes, even when the scan that collects their keys asks for fewer columns.
 	names     *textNames
 	wholeRows bool
 	// observe is the hook of the tests of this package that is given the context of the statement and

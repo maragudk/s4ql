@@ -695,6 +695,10 @@ func (w *windowInput) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 			wide := make([]*s4qlpb.Value, w.total)
 			for i := range wide {
 				if i < w.width && w.used[i] {
+					if err := asked(row[i], i); err != nil {
+						yield(nil, err)
+						return
+					}
 					wide[i] = row[i]
 				} else {
 					wide[i] = null()

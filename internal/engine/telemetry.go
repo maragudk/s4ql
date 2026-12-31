@@ -910,7 +910,7 @@ func (s *scan) reading(held map[*heldBody]bool) []string {
 	default:
 		words = append(words, s.access.index)
 	}
-	if s.access.columns != nil {
+	if s.access.covering {
 		words = append(words, "covering")
 	}
 	return []string{strings.Join(words, " ")}

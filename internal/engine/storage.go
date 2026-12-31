@@ -26,7 +26,8 @@ type reader interface {
 	// reverse.
 	scan(ctx context.Context, name string, s core.IndexScan) cursor
 	// get the row of the table with the name that has the primary key, or nil if there is none.
-	get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error)
+	// columns are as in [core.IndexScan.Columns].
+	get(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error)
 	// rowsRead is the number of rows that the transaction has read from the storage so far, by its
 	// scans and its gets, as [core.ReadTx.RowsRead] counts them.
 	rowsRead() int64
@@ -308,11 +309,11 @@ func (c coreReadTx) scan(ctx context.Context, name string, s core.IndexScan) cur
 	return coreCursor{c.r.IndexCursor(ctx, name, s)}
 }
 
-func (c coreReadTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+func (c coreReadTx) get(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	if isSchema(name) {
-		return getSchema(ctx, c.r, key)
+		return getSchema(ctx, c.r, key, columns)
 	}
-	row, err := c.r.Get(ctx, name, key)
+	row, err := c.r.GetColumns(ctx, name, key, columns)
 	return row, fromCore(err)
 }
 
@@ -363,11 +364,11 @@ func (c coreTx) scan(ctx context.Context, name string, s core.IndexScan) cursor 
 	return coreCursor{c.tx.IndexCursor(ctx, name, s)}
 }
 
-func (c coreTx) get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+func (c coreTx) get(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	if isSchema(name) {
-		return getSchema(ctx, c.tx, key)
+		return getSchema(ctx, c.tx, key, columns)
 	}
-	row, err := c.tx.Get(ctx, name, key)
+	row, err := c.tx.GetColumns(ctx, name, key, columns)
 	return row, fromCore(err)
 }
 

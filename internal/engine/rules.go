@@ -49,7 +49,7 @@ var accessRules = []accessRule{
 	// stop early.
 	{"the order", func(_ orderBy, a access) int { return truthOf(a.order == delivered || a.end != nil) }},
 	// An index that holds every column that the statement uses saves the search for each row. The primary key is the row.
-	{"every column in the key", func(_ orderBy, a access) int { return truthOf(a.index == "" || a.columns != nil) }},
+	{"every column in the key", func(_ orderBy, a access) int { return truthOf(a.index == "" || a.covering) }},
 }
 
 // truthOf is the rank of an access that has a property or not.
@@ -91,7 +91,7 @@ func chooseAccess(t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, conditio
 		return o.sort(t, access{none: true}), nil
 	}
 	if point := pointOf(t, conditions); point != nil {
-		return o.sort(t, access{point: point}), nil
+		return o.sort(t, access{point: point, columns: o.used}), nil
 	}
 	best, err := o.candidate(t, "", b.keyOf(t), core.IndexKey(t, nil), conditions, b)
 	if err != nil || best.whole {
@@ -121,25 +121,21 @@ func (o orderBy) candidate(t *s4qlpb.CreateTable, index string, positions []int,
 		return access{}, err
 	}
 	a.whole = a.wholeKeys(t)
-	a.columns = o.covered(index, key, a.planted.accessBugs)
+	a.project(o.used, key)
 	return o.place(t, key, conditions, a), nil
 }
 
-// covered gives the columns that a scan by the index of the name asks for, if its key has every one that the statement
-// uses, or nil for whole rows, as also where o doesn't know them.
-//
-// The rows are the same as with the lookup of each, by the contract of [core.IndexScan.Columns]. What the statement does with a
-// row looks at no other column, since its name is not in the text, as [textNames] says. A row has no value in a column
-// that the scan does not ask for, so that a mistake here fails and gives no wrong value.
-func (o orderBy) covered(index string, key []core.KeyColumn, b accessBugs) []int {
-	if index == "" || o.used == nil {
-		return nil
+// project the columns the statement uses, whether the index holds them all or the cache looks up the row.
+// An unknown set asks for whole rows and makes no claim of coverage.
+func (a *access) project(used []int, key []core.KeyColumn) {
+	a.columns = a.planted.without(used, a.index, key)
+	if a.index == "" || used == nil {
+		return
 	}
-	used := b.without(o.used, index, key)
-	for _, position := range used {
+	for _, position := range a.columns {
 		if !slices.ContainsFunc(key, func(c core.KeyColumn) bool { return c.Position == position }) {
-			return nil
+			return
 		}
 	}
-	return used
+	a.covering = true
 }

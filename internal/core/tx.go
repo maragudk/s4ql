@@ -1517,7 +1517,7 @@ func (k *KeySet) numberedAfter(ctx context.Context, n *int64) ([]*s4qlpb.Value, 
 	err := tx.c.queryText(q, func(s *sqlite.Stmt) error {
 		*n = s.ColumnInt64(0)
 		var err error
-		key, err = readRow(s, 1, len(k.t.key))
+		key, err = readValues(s, 1, len(k.t.key))
 		return err
 	}, *n)
 	return key, tx.fail(ctx, operation, err)
@@ -1558,7 +1558,7 @@ func (k *KeySet) after(ctx context.Context, last []*s4qlpb.Value) ([]*s4qlpb.Val
 	var key []*s4qlpb.Value
 	err := tx.c.querySorted(n, q, func(s *sqlite.Stmt) error {
 		var err error
-		key, err = readRow(s, 0, n)
+		key, err = readValues(s, 0, n)
 		return err
 	}, values(last)...)
 	return key, tx.fail(ctx, operation, err)
@@ -1619,7 +1619,12 @@ func (tx *Tx) Objects(ctx context.Context) ([]Object, error) {
 // Get the row with the given primary key from the table with the given name, as the transaction
 // sees it, or nil if there is none. It fails as [Tx.Delete] does.
 func (tx *Tx) Get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	return readGet(ctx, tx, name, key)
+	return readGet(ctx, tx, name, key, nil)
+}
+
+// GetColumns is [Tx.Get] with the columns of [IndexScan.Columns], as [ReadTx.GetColumns] does.
+func (tx *Tx) GetColumns(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
+	return readGet(ctx, tx, name, key, columns)
 }
 
 // Scan the rows of the table with the given name, as the transaction sees them, in the order of
@@ -1971,7 +1976,7 @@ func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 		q := tx.c.text().add("select ").numbered("k.k", len(t.key)).add(" from temp.").name(e.existed).add(" as k where not exists (select 1 from main.").name(t.name).add(" as t where ")
 		match(q).add(") order by ").numbered("k.k", len(t.key))
 		return tx.c.querySorted(len(t.key), q, func(s *sqlite.Stmt) error {
-			key, err := readRow(s, 0, len(t.key))
+			key, err := readValues(s, 0, len(t.key))
 			if err != nil {
 				return err
 			}
@@ -1987,7 +1992,7 @@ func (tx *Tx) spoolTouched(w *format.CommitWriter, e *txTable) (int, error) {
 	q := tx.c.text().add("select t.* from temp.").name(e.touched).add(" as k cross join main.").name(t.name).add(" as t where ")
 	match(q).add(" order by ").numbered("k.k", len(t.key))
 	if err := tx.c.querySorted(len(t.key), q, func(s *sqlite.Stmt) error {
-		row, err := readRow(s, 0, len(t.columns))
+		row, err := readValues(s, 0, len(t.columns))
 		if err != nil {
 			return err
 		}
