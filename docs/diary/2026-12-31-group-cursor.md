@@ -104,3 +104,27 @@ Two reviewers read the diff: Claude on Opus 5.6, and codex on `gpt-6.3-astra`, w
 ### What I learned
 
 The storage's `get` gives its row beside an error. The old `passCursor` looked at the error first, and I lost that when I rewrote it. No generated check stops a lookup between its row and its end.
+
+## Step 3: What CI found outside the engine
+
+**Author:** fabrik:builder
+
+### Prompt Context
+
+**Verbatim prompt (excerpt):** "Pull request #472 on your head b7830528. The full premerge passed, 199 of 199 jobs. CI failed three jobs, two causes by my first look"
+
+### What I did
+
+`looped` in `/rows_test.go` is the query that needs a task, and it was a `group by`. It is a join of `t1` with itself now. `TestRows_task` failed, and `TestRows` did not, though it had stopped testing the rows that a task reads.
+
+`/internal/sql/mutation/equivalent.txt` named eight mutants of `aggregate.rows`, whose code is in `grouping.row` and `grouping.finish` now. Six are the same under their new names. I planted each, and `TestSimulation_plantedBugs` still finds its bug. Two entries are gone: the `return` after a `yield`, which is one statement now, and `sums[i].count > 0 => sums[i].count >= 0` in `avgCountsNull`. That one is not equivalent, on `main` either: seed 19 finds the bug by another violation, so the test fails.
+
+### What didn't work
+
+I had run the tests of the engine, the driver check, and the bench, and neither the package at the root nor `/internal/sql/mutation`.
+
+`TestOpen_realBucket` fails here for want of credentials, and I left it out.
+
+### Future work
+
+`grouping`, `firstRows`, and `tie` give an error beside a verdict that nothing reads. The generator makes a mutant of each, `goOn` to `again`, which the next round of mutation testing will find equivalent.
