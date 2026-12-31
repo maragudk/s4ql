@@ -136,7 +136,7 @@ func replaySequence(t *testing.T, test string, seed uint64, digest string, see f
 		txDifferential(t, seed, n, y)
 	case "TestDifferential":
 		restarts, limit := variantOf(seed)
-		i := newInstanceDirected(t, generatedOptions(), limit, seed)
+		i := newInstanceLimited(t, generatedOptions(), nil, limit)
 		defer i.end()
 		if f := differentialFind(t, seed, n, restarts, y, i, generatedOptions()); f != "" {
 			t.Fatal(f)

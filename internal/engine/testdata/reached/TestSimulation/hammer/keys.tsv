@@ -160,8 +160,7 @@
 263	87	refused for the type
 60	20	replays of a log with an index
 2595	865	rows of several columns
-27	9	rows: RETURNING in the order of the text
-22	7	rows: RETURNING in the reverse of the order of the text
+48	16	rows: RETURNING in the order of the text
 25	8	rows: do nothing that writes some of its rows
 2	-	rows: do nothing whose row meets an earlier one
 12	4	rows: do nothing with RETURNING that writes some of its rows

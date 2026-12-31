@@ -146,14 +146,11 @@ func (p *pair) returningOutcome(src string, c call, s stmt.Statement, args, raw 
 	}
 	want := execByQuery(tb, o, single, first, [][]any{raw})
 	want.call, r.call = "", ""
-	if c == callQueryRow && r.failed == "" && want.failed == "" && p.gaveFirst(s, r, want.rows, o) {
+	if c == callQueryRow && r.failed == "" && want.failed == "" && gaveFirst(s, r, want.rows) {
 		want.rows = r.rows
 	}
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())
-	}
-	if failure := p.returnedAs(s, r, want, o); failure != "" {
-		return failure
 	}
 	return ""
 }

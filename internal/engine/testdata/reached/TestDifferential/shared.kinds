@@ -482,13 +482,9 @@
 16	reached: delete with RETURNING that gives one row
 12	reached: delete with RETURNING that gives several rows
 
-# The order of the rows by the kind of statement, since the review of the generated checks of slice
-# 14 on 2026-11-23 split "RETURNING whose rows came in the order of the key" and its reverse, so
-# that the rows of an update and those of a delete must each vary: a third of the total then.
-4	reached: update with RETURNING whose rows came in the order of the key
-3	reached: update with RETURNING whose rows came in the reverse of the order of the key
-5	reached: delete with RETURNING whose rows came in the order of the key
-7	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+# The order of several rows by the kind of statement: a third of the total of 2026-11-23.
+7	reached: update with RETURNING whose rows came in the order of the key
+12	reached: delete with RETURNING whose rows came in the order of the key
 39	reached: insert with RETURNING that gives a column of INT
 32	reached: insert with RETURNING that gives a column of INTEGER
 28	reached: insert with RETURNING that gives a column of REAL
@@ -1325,8 +1321,7 @@
 
 # Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
 # third of what it reaches.
-29	reached: rows: RETURNING in the order of the text
-24	reached: rows: RETURNING in the reverse of the order of the text
+53	reached: rows: RETURNING in the order of the text
 5	reached: rows: a default with randomblob for each row
 19	reached: rows: do nothing that writes some of its rows
 15	reached: rows: do nothing whose row meets an earlier one

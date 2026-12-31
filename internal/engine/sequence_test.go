@@ -72,7 +72,7 @@ func (o *oracle) inOrder(t testing.TB, src string, args ...any) string {
 func withOrder(src, terms string) string {
 	first, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(src)), " ")
 	last := outermost(src)
-	if first != "select" && first != "with" || strings.Contains(last, " order by ") || strings.Contains(last, " limit ") {
+	if first != "select" && first != "with" || strings.Contains(last, " insert into ") || strings.Contains(last, " order by ") || strings.Contains(last, " limit ") {
 		return src
 	}
 	return src + " order by " + terms

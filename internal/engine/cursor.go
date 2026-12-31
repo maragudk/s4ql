@@ -415,8 +415,7 @@ func (c *returnedCursor) next() ([]*s4qlpb.Value, error) {
 		} else {
 			row = r.data[i]
 		}
-		// The planted bug omits the last row in change order.
-		if r.dropLast && c.n > 1 && (r.backward && i == 0 || !r.backward && i == c.n-1) {
+		if r.dropLast && c.n > 1 && i == c.n-1 {
 			continue
 		}
 		return row, nil

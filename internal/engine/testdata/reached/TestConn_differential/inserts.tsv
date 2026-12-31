@@ -23,8 +23,7 @@
 30	10	reached: create table with a default on the key ok in a write transaction
 14	4	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 22	7	reached: delete with RETURNING through Query ok in a write transaction
-1	-	reached: delete with RETURNING whose rows came in the order of the key
-4	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+5	1	reached: delete with RETURNING whose rows came in the order of the key
 4	1	reached: drop index attempt to write a readonly database
 43	14	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
 15	5	reached: insert that computes a default expression in a write transaction: ok
@@ -40,8 +39,7 @@
 9	3	reached: roll back of a transaction whose update or delete changed rows
 12	4	reached: roll back of a transaction with a create index or a drop index
 8	2	reached: roll back of a transaction with an evaluation error
-64	21	reached: rows: RETURNING in the order of the text
-52	17	reached: rows: RETURNING in the reverse of the order of the text
+109	36	reached: rows: RETURNING in the order of the text
 54	18	reached: rows: do nothing that writes some of its rows
 36	12	reached: rows: do nothing whose row meets an earlier one
 33	11	reached: rows: do nothing with RETURNING that writes some of its rows
@@ -118,7 +116,6 @@
 291	97	reached: select read by the access that the model chooses
 11	3	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 17	5	reached: update with RETURNING through Query ok in a write transaction
-1	-	reached: update with RETURNING whose rows came in the order of the key
-4	1	reached: update with RETURNING whose rows came in the reverse of the order of the key
+5	1	reached: update with RETURNING whose rows came in the order of the key
 17	5	update attempt to write a readonly database
 20	6	update with a parameter attempt to write a readonly database

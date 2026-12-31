@@ -164,8 +164,7 @@
 85	28	refused for the type
 42	14	replays of a log with an index
 2638	879	rows of several columns
-4	1	rows: RETURNING in the order of the text
-6	2	rows: RETURNING in the reverse of the order of the text
+10	3	rows: RETURNING in the order of the text
 2	-	rows: do nothing that writes some of its rows
 1	-	rows: do nothing with RETURNING with parameters
 1	-	rows: do nothing with RETURNING: ok

@@ -31,8 +31,7 @@
 68	22	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 9	3	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 16	5	reached: delete with RETURNING through Query ok in a write transaction
-5	1	reached: delete with RETURNING whose rows came in the order of the key
-3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+8	2	reached: delete with RETURNING whose rows came in the order of the key
 25	8	reached: distinct: DISTINCT in a read-only transaction
 25	8	reached: distinct: DISTINCT in a write transaction
 35	11	reached: distinct: DISTINCT in a write transaction after a change of rows
@@ -63,8 +62,7 @@
 22	7	reached: roll back of a transaction whose statement with RETURNING gave rows
 35	11	reached: roll back of a transaction whose update or delete changed rows
 50	16	reached: roll back of a transaction with a create index or a drop index
-10	3	reached: rows: RETURNING in the order of the text
-7	2	reached: rows: RETURNING in the reverse of the order of the text
+16	5	reached: rows: RETURNING in the order of the text
 48	16	reached: rows: do nothing that writes some of its rows
 29	9	reached: rows: do nothing whose row meets an earlier one
 11	3	reached: rows: do nothing with RETURNING that writes some of its rows
@@ -258,8 +256,7 @@
 3	1	reached: update with RETURNING of the key that moves a row to another key
 23	7	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 23	7	reached: update with RETURNING through Query ok in a write transaction
-14	4	reached: update with RETURNING whose rows came in the order of the key
-18	6	reached: update with RETURNING whose rows came in the reverse of the order of the key
+32	10	reached: update with RETURNING whose rows came in the order of the key
 21	7	reached: upsert do update on a conflict in a write transaction ok
 379	126	reached: upsert in a read-only transaction attempt to write a readonly database
 873	291	reached: upsert on a conflict ok

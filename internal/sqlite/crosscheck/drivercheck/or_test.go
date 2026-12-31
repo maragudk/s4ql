@@ -120,14 +120,11 @@ func (p *pair) writeOutcome(src string, c call, s stmt.Statement, raw []any, r o
 		want = runOne(w.Keyed, raw[:len(w.Args)])
 	}
 	want.call, r.call = "", ""
-	if c == callQueryRow && r.failed == "" && want.failed == "" && p.gaveFirst(s, r, want.rows, o) {
+	if c == callQueryRow && r.failed == "" && want.failed == "" && gaveFirst(s, r, want.rows) {
 		want.rows = r.rows
 	}
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())
-	}
-	if failure := p.returnedAs(s, r, want, o); failure != "" {
-		return failure
 	}
 	return ""
 }
@@ -240,7 +237,7 @@ func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any,
 		p.y.compared()
 		want := p.poolAffected(s, p.runSQLite(o, c, s, first, runs))
 		got = p.poolAffected(s, got)
-		if failure := p.matchQueryRow(src, c, s, runs, got, &want, o); failure != "" {
+		if failure := p.matchQueryRow(src, c, s, runs, got, &want); failure != "" {
 			return failure
 		}
 		if got.full() != want.full() && !atPrepare(c, got, want) && !p.malformedArgument(src, runs, got, want, o) {

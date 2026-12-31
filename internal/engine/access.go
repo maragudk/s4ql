@@ -590,7 +590,7 @@ type path struct {
 	// statement can be forced.
 	limited bool
 	pins    int
-	// direction of the scan, and of the rows of RETURNING: see [Engine.draw]. It turns the scan of a
+	// direction of the scan. It turns that of a
 	// statement whose answer does not depend on it alone, as [build.turned] says: an access that delivers
 	// the order of an ORDER BY reads in the direction that delivers it, whatever the path says, and
 	// for one whose rows are sorted, the direction is that of the rows that tie, of which a query has none.
@@ -623,8 +623,8 @@ const (
 type direction int
 
 const (
-	// directionDrawn leaves the direction to the engine, which reads forward and draws the order of the rows of RETURNING.
-	directionDrawn direction = iota
+	// directionUnforced leaves the direction to the engine.
+	directionUnforced direction = iota
 	// directionForward reads in the order of the key.
 	directionForward
 	// directionBackward reads in the reverse of the order of the key.
@@ -684,8 +684,8 @@ func (p path) place(o orderBy, t *s4qlpb.CreateTable, key []core.KeyColumn, cond
 // A subquery of the statement, scalar or of EXISTS, and a body read by a reading of their own, which
 // [reading.inner] and [reading.ofBody] give.
 type reading struct {
-	// returns is whether it is that of a query whose rows are those of the statement, which its ORDER BY has to put in one sequence: see
-	// [build.stated].
+	// returns is whether it is that of a query whose rows are those of the statement, or decide the order of those of its RETURNING.
+	// Its ORDER BY has to put them in one sequence: see [build.stated].
 	returns bool
 	usage   *core.SpoolUsage
 	// sets are the open sets of the statement, which its report closes, or nil where nothing does.
@@ -726,7 +726,7 @@ func (r reading) inner() reading {
 		return reading{}
 	}
 	in := r.e.reading()
-	in.path.direction, in.names = directionDrawn, r.names
+	in.path.direction, in.names = directionUnforced, r.names
 	in.usage, in.sets, in.ordered = r.usage, r.sets, r.ordered
 	return in
 }

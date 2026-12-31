@@ -53,24 +53,14 @@ func manyColumns(n int) string {
 	return strings.Join(cs, ", ")
 }
 
-// forward is the options of an engine whose reads and rows of RETURNING are all forward, which is the order of the key
-// for a statement that reads by the primary key: for a test that writes its rows out by hand in that
-// order, since the engine otherwise draws the order of the rows of each RETURNING.
-func forward() engine.Options {
-	var options engine.Options
-	options.Path(engine.Path{Forward: true})
-	return options
-}
-
 // pin runs the statements of setup and then src, with args for its parameters, on a new instance of
-// the engine and on SQLite, and requires the same answer of both, with the rows of RETURNING as a multiset, and
+// the engine and on SQLite, and requires the same answer of both, with the rows in the same order, and
 // the answer want: an error as "code/extended: message", or "columns ...; rows ..." for a query, with
 // the rows in the order of the key, or "" for a statement that changes the database. After a
 // statement that is no query, the state of both must be the same.
 func pin(t *testing.T, setup []string, src, want string, args ...any) {
 	t.Helper()
-	// The rows of RETURNING in want are written out in the order of the key, which is forward.
-	i := newInstance(t, forward())
+	i := newInstance(t, engine.Options{})
 	o := newOracle(t)
 	for _, s := range setup {
 		is.Equal(t, "", i.exec(s).err, s)
@@ -585,7 +575,7 @@ func TestEngine_types(t *testing.T) {
 
 	t.Run("should give a []byte of the rows of its own, and a blob that is empty and not nil", func(t *testing.T) {
 		// Forward, so that the rows come in primary-key order: x'', "ab", "cd".
-		i := newInstance(t, forward())
+		i := newInstance(t, engine.Options{})
 		is.Equal(t, "", i.exec("create table t (v blob primary key, w blob) strict, without rowid").err)
 		arg := []byte("ab")
 		is.Equal(t, "", i.execValues("insert into t (v, w) values (?, ?)", values([]any{arg, []byte("ef")})).err)

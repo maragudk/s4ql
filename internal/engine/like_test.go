@@ -240,9 +240,9 @@ func TestEngine_like(t *testing.T) {
 		}
 		d = newDuo(t, 0, likeSetUp...)
 		got := d.i.query("update t set a = 1 where s like 'a%' returning k")
-		is.EqualSlice(t, []string{"1", "2", "8"}, slices.Sorted(slices.Values(got.rows)))
+		is.EqualSlice(t, []string{"1", "2", "8"}, got.rows)
 		got = d.i.query("delete from t where s not like '%b%' returning k")
-		is.EqualSlice(t, []string{"10", "3", "7", "8", "9"}, slices.Sorted(slices.Values(got.rows)))
+		is.EqualSlice(t, []string{"3", "7", "8", "9", "10"}, got.rows)
 	})
 
 	t.Run("should filter in ON and in WHERE of a join", func(t *testing.T) {

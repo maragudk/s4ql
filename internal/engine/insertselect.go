@@ -23,8 +23,8 @@ import (
 // comes before every error of a row. The rows are then inserted, or upserted, in the order in which the select gave
 // them: that of its ORDER BY, and otherwise the one in which its scan reads them.
 //
-// With ON CONFLICT that order can decide which rows the table holds in the end, so it is that of SQLite, or the insert is
-// refused: see [meeting].
+// Where that order shows, the select has to state it, or the insert is refused: in the rows of RETURNING, as [build.stated]
+// says, and with ON CONFLICT in the rows that the table holds in the end, as [meeting] says.
 //
 // SQLite does the same where the select reads the table of the insert, and where the statement has a RETURNING. In
 // every other statement it inserts each row before it computes the next, so a row that violates a constraint
@@ -83,7 +83,9 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		reads.usage, reads.sets, reads.ordered, reads.names = how.usage, how.sets, how.ordered, how.names
 		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}
-	from := build{r: r, args: args, limit: limit, env: env, how: reads, merged: p.Conflict != nil && !how.bugs.mergedDrawn}
+	// The rows of RETURNING come in the order of the select, which then has to be stated as for a statement.
+	reads.returns = p.Returning != nil && !how.bugs.selectedReturningOpen
+	from := build{r: r, args: args, limit: limit, env: env, how: reads, at: q.At}
 	root, err := from.prepareLevels(ctx, q)
 	if err != nil {
 		return nil, err
@@ -112,9 +114,6 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	if err != nil {
 		return nil, err
 	}
-	if ret != nil {
-		ret.turned = b.selectedReturningTurned
-	}
 	for _, a := range args {
 		if err := checkLength(a, limit); err != nil {
 			return nil, err
@@ -136,7 +135,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 			return nil, err
 		}
 		meets.ordered = p.Query.Select.OrderBy != nil
-		root.meet(meets)
+		root.meets = meets
 	}
 	if err := from.checkLevels(ctx, root); err != nil {
 		return nil, err
@@ -199,16 +198,12 @@ func readsCascaded(ctx context.Context, w writer, t *s4qlpb.CreateTable, set []i
 
 // meeting says which rows of the select of an insert with ON CONFLICT can meet: have the same values in the columns of a
 // unique set of the table. The order in which two such rows are written decides which of them the table holds, so
-// it has to be the one of SQLite, which writes the rows in the order in which its select gives them:
+// it has to be stated: by an ORDER BY that leaves no two rows that meet tied, or only rows that are the same. Every other order
+// is that of how the rows were read, also that of the arms of a compound. So where two rows can meet that the ORDER BY does not
+// decide on, [build.decides] refuses the insert. That is decided from the text and the schema, as the order under a LIMIT is.
 //
-//   - that of an ORDER BY, where it leaves no two rows that meet tied, or only rows that are the same;
-//   - for a compound with a UNION, ascending by every column that its ORDER BY does not have, since SQLite merges its arms:
-//     see [level.orderCompound];
-//   - for a UNION ALL without ORDER BY, the arms in the order of the text, where the rows of no arm meet.
-//
-// Every other order is that of the access that SQLite's planner chose, of a scan, a join, a DISTINCT, or groups. So where two
-// rows can meet that no such order decides on, [build.decides] refuses the insert. That is decided from the text and
-// the schema, as the order under a LIMIT is.
+// Without ON CONFLICT, two rows that meet fail the insert in every order, and every row is stored as it is. The order then shows
+// in the rows of RETURNING, and in which constraint and which row fail first where rows break several.
 type meeting struct {
 	// sets has the result columns, from 0, that give the columns of each unique set in which rows can meet, but for those
 	// whose value is one for every row. It is one set of none where DO UPDATE sets a column of a unique set, since a row can then
@@ -302,46 +297,55 @@ func showsRandom(e stmt.Expression) (random, present bool) {
 	return false, false
 }
 
-// meet has [build.decides] check the level by m, or each arm of a UNION ALL without ORDER BY.
-func (l *level) meet(m *meeting) {
-	if s := l.query.Select; l.compound() && s.OrderBy == nil && !s.Limited() && !s.Distinct && !mixed(s) {
-		for _, arm := range l.in {
-			arm.meet(m)
-		}
-		return
-	}
-	l.meets = m
-}
-
-// decides refuses the level that is the select of an insert with ON CONFLICT unless its ORDER BY o, or the order of
-// a compound, decides between every two rows that meet, as [meeting] says. The scan s, the DISTINCT d, and the columns total of the ORDER BY are
-// those of [build.ordered].
-func (b build) decides(ctx context.Context, s *scan, d *distinct, o *Order, total []core.KeyColumn) error {
-	m := b.level.meets
-	if m == nil || b.how.bugs.meetsTaken || b.how.bugs.mergedDrawn && b.level.compound() || b.level.one || b.agg != nil && len(b.agg.GroupBy) == 0 {
+// decides refuses the level that is the select of an insert with ON CONFLICT unless its ORDER BY o decides between every two
+// rows that meet, as [meeting] says. The scan s, its conditions, the DISTINCT d, and the columns total of the ORDER BY are those of [build.ordered].
+func (b build) decides(ctx context.Context, s *scan, conditions []condition, d *distinct, o *Order, total []core.KeyColumn) error {
+	m, ordered := b.level.meets, b.how.ordered
+	if m == nil || b.how.bugs.meetsTaken || b.level.one || b.agg != nil && len(b.agg.GroupBy) == 0 {
 		return nil
 	}
+	if b.level.compound() && (b.level.alike && b.how.bugs.meetsArms || !b.level.alike && b.how.bugs.meetsUnion) {
+		// The planted bugs.
+		return nil
+	}
+	// An ORDER BY that puts all rows in one sequence decides, whichever meet. Each of the two ways keeps the indexes that it needs.
+	var inSequence, forMeeting []string
+	b.how.ordered = &inSequence
+	sequenced, err := b.sequenced(ctx, s, conditions, d, o, total)
+	if err != nil {
+		return err
+	}
+	b.how.ordered = &forMeeting
+	decided, err := b.meetsNone(ctx, s, d, o, total)
+	if err != nil {
+		return err
+	}
+	b.how.ordered = ordered
+	if indexes, ok := eitherNeeds(inSequence, sequenced, forMeeting, decided); ok {
+		b.how.needs(indexes)
+		return nil
+	}
+	what := "ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet"
+	if m.ordered {
+		what = "ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY"
+	}
+	return &stmt.NotSupportedError{Offset: m.offset, What: what}
+}
+
+// meetsNone reports whether no two rows of the level meet and tie in the ORDER BY o, unless they are the same.
+func (b build) meetsNone(ctx context.Context, s *scan, d *distinct, o *Order, total []core.KeyColumn) (bool, error) {
 	// The columns of a target of ON CONFLICT and of the ORDER BY decide this alone.
 	b.pins = pins{off: true}
 	var terms []OrderColumn
 	if o != nil {
 		terms = o.Columns
 	}
-	for _, set := range m.sets {
-		ok, err := b.apart(ctx, s, d, set, terms, total)
-		if err != nil {
-			return err
+	for _, set := range b.level.meets.sets {
+		if ok, err := b.apart(ctx, s, d, set, terms, total); !ok || err != nil {
+			return false, err
 		}
-		if ok {
-			continue
-		}
-		what := "ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet"
-		if m.ordered {
-			what = "ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY"
-		}
-		return &stmt.NotSupportedError{Offset: m.offset, What: what}
 	}
-	return nil
+	return true, nil
 }
 
 // apart reports whether no two rows of the level have the same values in the result columns set and tie in the terms, whose
@@ -367,13 +371,16 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 		}
 	}
 	holds := positionsIn(total)
+	// The level has the types of the columns once its checks are through, and the scan has them now.
+	typed := *b.level
+	typed.table = s.table
 	same := true
 	for k, it := range r.items {
 		if it.plain != nil || it.arithmetic != nil && ofConstants(it.arithmetic.Expression) {
 			continue
 		}
 		held := slices.Contains(shown, k) || b.agg == nil && it.window == nil && it.position >= 0 && holds(it.position)
-		same = same && held && (d != nil || b.how.bugs.meetsZeroSame || !b.level.meets.reals[k] || !b.level.gives(k))
+		same = same && held && (d != nil || b.how.bugs.meetsZeroSame || !typed.meets.reals[k] || !typed.gives(k))
 	}
 	if same {
 		return true, nil
@@ -388,12 +395,15 @@ func (b build) apart(ctx context.Context, s *scan, d *distinct, set []int, terms
 		return true, nil
 	}
 	if b.level.alike {
-		// The columns tell the rows of a UNION ALL apart but for those that are the same, and the numbers of these differ, or the signs of
-		// their zeros. A DISTINCT leaves one of the latter.
+		// The columns tell the rows of a UNION ALL apart but for those that are the same, and the numbers of these differ, their random
+		// values, or the signs of their zeros. A DISTINCT leaves one of the latter.
+		if b.draws() {
+			return false, nil
+		}
 		zeros := d == nil && !b.how.bugs.meetsZeroSame
 		for k, it := range r.items {
 			numbered := it.window != nil && it.window.expression.Window.Function == stmt.WindowRowNumber
-			signed := it.plain == nil && b.level.meets.reals[k] && b.level.gives(k)
+			signed := it.plain == nil && typed.meets.reals[k] && typed.gives(k)
 			if numbered || zeros && signed {
 				return false, nil
 			}
@@ -560,7 +570,7 @@ func (i *insert) selectRows(ctx context.Context) (err error) {
 		}
 	}
 	if q.spool != nil {
-		if err := q.spool.SealReturning(ctx, false); err != nil {
+		if err := q.spool.SealReturning(ctx); err != nil {
 			return err
 		}
 	}

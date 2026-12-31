@@ -617,7 +617,7 @@ func (b build) prepare(ctx context.Context, root *level) error {
 	}
 	levels := root.each()
 	for _, l := range levels {
-		if err := l.orderCompound(b.merged && l.last); err != nil {
+		if err := l.orderCompound(); err != nil {
 			return err
 		}
 		if err := b.check(ctx, l, stageNames); err != nil {

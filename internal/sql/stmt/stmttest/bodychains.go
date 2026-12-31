@@ -355,10 +355,10 @@ func (d *bodyChainDraw) insert() string {
 	case 2:
 		return "insert into d select g, max(v), min(z)" + from + " where true group by g on conflict (k) do update set z = excluded.z, v = excluded.v"
 	}
-	return "insert into d select k, v, z" + from + " union select 9, 1, 0.0" + d.pick("", " on conflict (k) do nothing", " on conflict (k) do update set z = excluded.z")
+	return "insert into d select k, v, z" + from + " union select 9, 1, 0.0" + d.pick(" order by 1, 2, 3", " order by 1, 2, 3", " order by 2 desc, 3, 1", "") + d.pick("", " on conflict (k) do nothing", " on conflict (k) do update set z = excluded.z")
 }
 
-// cascading is an upsert of the parents, whose DO UPDATE changes the children at times, of the rows of a select that can read them.
+// cascading is an upsert of the parents, most of them in an order that decides which of two rows that meet comes last, whose DO UPDATE changes the children at times, of the rows of a select that can read them.
 func (d *bodyChainDraw) cascading() string {
 	table := d.pick("children", "children", "children", "parents", "m")
 	u := map[string]string{"m": "g"}[table]
@@ -377,8 +377,8 @@ func (d *bodyChainDraw) cascading() string {
 		as := d.alias()
 		last = "select max(m.k), max(m.g) + 20, max(m.z) from m join " + table + " as " + as + " on " + as + ".k = m.k"
 	}
-	return "insert into parents select 1, " + d.pick("11", "12") + ", 0.0 union all " + last + map[bool]string{true: "", false: " where true"}[strings.Contains(last, " where ")] +
-		" on conflict (k) do update set " + d.pick("u = excluded.u", "u = excluded.u", "u = excluded.u, z = excluded.z", "z = excluded.z")
+	return "insert into parents select 1, " + d.pick("11", "12") + ", 0.0" + d.pick(" union ", " union ", " union all ") + last + map[bool]string{true: "", false: " where true"}[strings.Contains(last, " where ")] +
+		d.pick(" order by 1, 2, 3", " order by 1, 2, 3", " order by 1, 2, 3", "") + " on conflict (k) do update set " + d.pick("u = excluded.u", "u = excluded.u", "u = excluded.u, z = excluded.z", "z = excluded.z")
 }
 
 // BodyChainForm names what the statement s of [Profile.BodyChains] is, with the number of the bodies in one another, or is "" for another write.

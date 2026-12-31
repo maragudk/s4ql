@@ -35,14 +35,19 @@ func OpenRefusal(s *stmt.Select, tables func(n stmt.Name) JoinTable, args []any)
 	if err != nil || !tied {
 		return "", err
 	}
+	return openText(s), nil
+}
+
+// openText is the refusal of the select s for the order of its rows, with its offset.
+func openText(s *stmt.Select) string {
 	if s.OrderBy == nil {
-		return fmt.Sprintf("%v (at offset %v)", OpenUnordered, s.Span.Start), nil
+		return fmt.Sprintf("%v (at offset %v)", OpenUnordered, s.Span.Start)
 	}
 	at := s.OrderBy[0].Name.Offset
 	if e := s.OrderBy[0].Expression; e.Present() {
 		at = e.Span.Start
 	}
-	return fmt.Sprintf("%v (at offset %v)", OpenTied, at), nil
+	return fmt.Sprintf("%v (at offset %v)", OpenTied, at)
 }
 
 // ReadsNested reports whether the select s reads a common table expression or a subquery in FROM that reads another.

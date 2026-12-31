@@ -58,12 +58,12 @@ func runSeries(t *testing.T, tc hegel.TestCase, options engine.Options) (failure
 			failure = ct.failure()
 		}
 	}()
-	// The orders in which both instances give the rows of RETURNING, which the flag -directions sets for
+	// The sizes of the buffers of both instances, which the flag -buffers sets for
 	// every instance, are drawn too, unless the flag gives them, so that a series is the same each time
 	// that Hegel runs it.
-	if *directions == 0 {
-		defer func() { *directions = 0 }()
-		*directions = hegel.Draw(tc, hegel.Integers[uint64](1, math.MaxUint64))
+	if *buffers == 0 {
+		defer func() { *buffers = 0 }()
+		*buffers = hegel.Draw(tc, hegel.Integers[uint64](1, math.MaxUint64))
 	}
 	// The length limit of the cache and of SQLite, SQLite's default or [stmttest.LengthLimit], as
 	// [variantOf] gives it to the sequences of TestDifferential.

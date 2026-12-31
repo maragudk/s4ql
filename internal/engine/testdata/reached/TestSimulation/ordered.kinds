@@ -1,4 +1,5 @@
 # What the profile ordered must reach, in its environments together: see stmttest.Reached.
+# "like that changes no row" is lower since 2026-12-30: an update draws one of ten SETs, not of eight, which draws every sequence anew, and 7 of them reach it, not 15.
 
 19	ordered: EXISTS in WHERE
 15	ordered: NOT EXISTS in WHERE
@@ -35,8 +36,6 @@
 12	ordered: inner join: lookup by an index
 16	ordered: inner join: lookup by the primary key
 10	ordered: insert: several rows
-4	ordered: insert: several rows backward
-6	ordered: insert: several rows forward
 12	ordered: join: no row
 7	ordered: join: one row
 7	ordered: join: refused without its index
@@ -97,7 +96,6 @@
 6	ordered: update with OR: no row
 4	ordered: update with OR: one row
 5	ordered: update with OR: several rows
-3	ordered: update with OR: several rows backward
 73	ordered: update with a correlated subquery
 73	ordered: update with a correlated subquery and RETURNING
 53	ordered: update with a correlated subquery in SET
@@ -111,7 +109,7 @@
 10	ordered: update with in that computes a value
 30	ordered: update with like
 30	ordered: update with like and RETURNING
-13	ordered: update with like that changes no row
+5	ordered: update with like that changes no row
 17	ordered: update with like that computes a value
 79	ordered: update with or
 79	ordered: update with or and RETURNING
@@ -119,10 +117,7 @@
 30	ordered: update with or that computes a value
 5	ordered: update: no row
 5	ordered: update: several rows
-3	ordered: update: several rows backward
 11	ordered: upsert: several rows
-6	ordered: upsert: several rows backward
-5	ordered: upsert: several rows forward
 32	ordered: write in a write transaction
 16	ordered: write of its own that changes nothing
 38	ordered: write of the log

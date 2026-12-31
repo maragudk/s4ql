@@ -475,7 +475,7 @@ func TestEngine_compoundAccess(t *testing.T) {
 		{"should say how each arm reads its table", "select k from t where a = 2 union all select k from u where k = 3 union all select k from u order by 1",
 			map[string]string{"statement.kind": "select", "statement.table": "t", "statement.arms": "3", "statement.arms.table": "t,u,u", "statement.arms.access": "index,primary_key,full_scan",
 				"statement.arms.rows": "2,1,3", "statement.access": "full_scan", "statement.index": "", "statement.rows_read": "6", "statement.rows": "6",
-				"statement.bodies": "", "statement.direction": "", "statement.distinct.rows": ""}},
+				"statement.bodies": "", "statement.distinct.rows": ""}},
 		{"should count the rows that a UNION compares", "select k from t union select k from u order by 1",
 			map[string]string{"statement.arms": "2", "statement.arms.rows": "4,3", "statement.distinct.rows": "7", "statement.rows_read": "7", "statement.rows": "4", "statement.spool_rows": "4", "statement.spool_bytes": "84"}},
 		{"should have the arms before the last UNION and after it", "select k from t where k = 1 union select k from u where k = 1 union all select 7 order by 1",

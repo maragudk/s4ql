@@ -22,8 +22,6 @@ const (
 	OtherRows DifferenceClass = "other rows"
 	// OtherState is another content of the tables after a statement that fails in both.
 	OtherState DifferenceClass = "other state after an error"
-	// OtherOrder is another order of the same rows, which neither promises.
-	OtherOrder DifferenceClass = "order"
 	// OtherMessage is another error.
 	OtherMessage DifferenceClass = "message"
 	// OtherDriver is a difference of mattn's driver, or of its SQLite, from the pinned SQLite, whose answer s4ql has.
@@ -128,12 +126,6 @@ func (g Given) String() string {
 	return strings.TrimSuffix(rows, " []")
 }
 
-// Unordered is the text of the answer with its rows in the order of their texts.
-func (g Given) Unordered() string {
-	g.Rows = slices.Sorted(slices.Values(g.Rows))
-	return g.String()
-}
-
 // refusedFor reports whether s4ql refuses the statement for what, where SQLite does not have a syntax error.
 func refusedFor(what ...string) func(o Observed) bool {
 	return func(o Observed) bool {
@@ -181,11 +173,6 @@ func rowsForTooBig(o Observed) bool {
 
 // tooBigForRows reports whether s4ql has `string or blob too big`, and SQLite rows.
 func tooBigForRows(o Observed) bool { return o.Ours.Err == GivenTooBig && o.Theirs.Err == "" }
-
-// otherOrder reports whether both give the same rows in another order.
-func otherOrder(o Observed) bool {
-	return o.Ours.Err == "" && o.Theirs.Err == "" && !slices.Equal(o.Ours.Rows, o.Theirs.Rows) && sameRows(o.Ours.Rows, o.Theirs.Rows)
-}
 
 // otherZero reports whether both give the same rows but for the sign of a zero.
 func otherZero(o Observed) bool {
@@ -633,7 +620,7 @@ func Differences() []Difference {
 				Setup:  shownTables,
 				Src:    "select 6 / a from t order by k",
 				Ours:   "s4ql: division by zero in / (at offset 7)",
-				Theirs: "[3; 6; null]",
+				Theirs: "[6; 3; null]",
 				Near:   "select 6 / k from t order by k",
 			},
 			Planted: "divisionOverflows failureEnds",
@@ -734,7 +721,7 @@ func Differences() []Difference {
 				Setup:  shownTables,
 				Src:    "select k from (select k, 6 / a as w from t order by k limit 3) as x order by k desc",
 				Ours:   "s4ql: division by zero in / (at offset 25)",
-				Theirs: "[1; 2; 3]",
+				Theirs: "[3; 2; 1]",
 				Near:   "select k from (select k, 6 / k as w from t order by k limit 3) as x order by k desc",
 			},
 		},
@@ -1102,7 +1089,7 @@ func Differences() []Difference {
 				Limit:  1000,
 				Setup:  []string{"create table l (k int primary key, s text, v int) strict, without rowid", "insert into l values (1, '" + longText(600) + "', 1)", "insert into l values (2, 'a', 1)", "alter table l add c text default '" + longText(410) + "'"},
 				Src:    "select k from l order by c, s, k",
-				Ours:   "[1; 2]",
+				Ours:   "[2; 1]",
 				Theirs: "18/18: string or blob too big",
 				Near:   "select k from l order by s, k",
 			},
@@ -1412,7 +1399,7 @@ func Differences() []Difference {
 		},
 		{
 			ID: "order-left-open", Class: ErrorForAnswer,
-			When:   "a SELECT can give more than one row, and its ORDER BY can leave two of them tied, or it has none",
+			When:   "a SELECT, also that of an INSERT with RETURNING, can give more than one row, and its ORDER BY can leave two of them tied, or it has none",
 			Record: "todo/row-order.md", Words: "refused unless its rows have one order",
 			Driver: []string{
 				"a select whose rows can come in more than one order, checked against s4ql's rule",
@@ -1422,21 +1409,21 @@ func Differences() []Difference {
 				Setup:  []string{"create table z (k int primary key, x real) strict, without rowid", "create index zx on z (x)", "insert into z values (1, 2.0), (2, 1.0)"},
 				Src:    "select k, x from z where x > -9.0",
 				Ours:   "s4ql: not supported: SELECT of more than one row without ORDER BY (at offset 0)",
-				Theirs: "[1,real 2; 2,real 1]",
+				Theirs: "[2,real 1; 1,real 2]",
 				Near:   "select k, x from z where x > -9.0 order by k",
 			},
 		},
 		{
-			ID: "order-of-returning", Class: OtherOrder,
-			When:   "RETURNING gives several rows",
-			Record: "roadmap.md", Words: "come in the order of the primary key of the rows that the statement changed, or in its reverse",
-			Holds: otherOrder,
+			ID: "insert-order-left-open", Class: ErrorForAnswer,
+			When:   "two rows of the SELECT of an INSERT with ON CONFLICT can have the same values in a unique set of the table, and no ORDER BY decides which comes first",
+			Record: "todo/insert-select.md", Words: "is refused, if two rows can meet",
+			Holds: refusedFor("ON CONFLICT in an INSERT of a SELECT"),
 			Shown: Shown{
-				Setup:  []string{"create table z (k int primary key, x real) strict, without rowid", "insert into z values (1, 2.0), (2, 1.0)"},
-				Src:    "delete from z returning k",
-				Ours:   "[2; 1]",
-				Theirs: "[1; 2]",
-				Near:   "delete from z where k = 1 returning k",
+				Setup:  []string{"create table z (k int primary key, x int) strict, without rowid"},
+				Src:    "insert into z select 1, 2 union all select 1, 3 on conflict (k) do update set x = excluded.x",
+				Ours:   "s4ql: not supported: ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet (at offset 48)",
+				Theirs: "[]",
+				Near:   "insert into z select 1, 2 union all select 1, 3 order by 2 on conflict (k) do update set x = excluded.x",
 			},
 		},
 		{

@@ -433,7 +433,7 @@ func TestExec(t *testing.T) {
 }
 
 func TestQuery(t *testing.T) {
-	t.Run("should give the rows in the order of the key or in its reverse, with the names and the declared types of the columns", func(t *testing.T) {
+	t.Run("should give the rows in the order that the query states, with the names and the declared types of the columns", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		exec(t, db, `create table "Foo" ("Bar x" int primary key) strict, without rowid`,
@@ -1368,16 +1368,16 @@ func TestTypes(t *testing.T) {
 const t3 = "create table t3 (v1 int primary key, v2 text not null, v3 real not null) strict, without rowid"
 
 // rowsText of the rows of the query src on db, which must succeed: its column names, its declared
-// types, and each row as its values. Those of RETURNING, whose order the engine draws, are in the order of their texts.
+// types, and each row as its values.
 func rowsText(t *testing.T, db querier, src string, args ...any) string {
 	t.Helper()
 	rows, err := db.QueryContext(t.Context(), src, args...)
 	is.NotError(t, err, src)
-	return textOf(t, rows, strings.Contains(src, " returning "))
+	return textOf(t, rows)
 }
 
-// textOf rows, which are sorted if returned is true, is their text as [rowsText] gives it. It closes them.
-func textOf(t *testing.T, rows *sql.Rows, returned bool) string {
+// textOf rows is their text as [rowsText] gives it. It closes them.
+func textOf(t *testing.T, rows *sql.Rows) string {
 	t.Helper()
 	columns, err := rows.Columns()
 	is.NotError(t, err)
@@ -1400,9 +1400,6 @@ func textOf(t *testing.T, rows *sql.Rows, returned bool) string {
 	}
 	is.NotError(t, rows.Err())
 	is.NotError(t, rows.Close())
-	if returned {
-		slices.Sort(rs)
-	}
 	return strings.Join(names, ", ") + ": " + strings.Join(rs, "; ")
 }
 
@@ -2047,7 +2044,7 @@ func TestAddColumn(t *testing.T) {
 			t.Helper()
 			rows, err := p.QueryContext(t.Context(), args...)
 			is.NotError(t, err)
-			return textOf(t, rows, false)
+			return textOf(t, rows)
 		}
 		all, named, every := prepare("select * from x order by k"), prepare("insert into x (s, k) values (?, ?)"), prepare("insert into x values (?, ?)")
 		add, back := prepare("alter table x add column n int not null default 7"), prepare("insert into x (k) values (?) returning *")
@@ -2061,7 +2058,7 @@ func TestAddColumn(t *testing.T) {
 		is.NotError(t, err)
 		rows, err := tx.StmtContext(t.Context(), all).QueryContext(t.Context())
 		is.NotError(t, err)
-		is.Equal(t, "k INT, s TEXT, n INT: 1 a 7; 2 b 7", textOf(t, rows, false))
+		is.Equal(t, "k INT, s TEXT, n INT: 1 a 7; 2 b 7", textOf(t, rows))
 		is.Equal(t, "k INT, s TEXT: 1 a; 2 b", read(all))
 		is.NotError(t, tx.Rollback())
 		is.Equal(t, "k INT, s TEXT: 1 a; 2 b", read(all))
@@ -2128,7 +2125,7 @@ func TestDropColumn(t *testing.T) {
 			t.Helper()
 			rows, err := p.QueryContext(t.Context(), args...)
 			is.NotError(t, err)
-			return textOf(t, rows, false)
+			return textOf(t, rows)
 		}
 		all, named, every := prepare("select * from x order by k"), prepare("select n, s from x where n > ? order by n, k"), prepare("insert into x values (?, ?)")
 		drop, set, back := prepare("alter table x drop column s"), prepare("update x set s = ? where k = ?"), prepare("insert into x (n, k) values (?, ?) returning *")
@@ -2142,7 +2139,7 @@ func TestDropColumn(t *testing.T) {
 		is.NotError(t, err)
 		rows, err := tx.StmtContext(t.Context(), all).QueryContext(t.Context())
 		is.NotError(t, err)
-		is.Equal(t, "k INT, n INT: 1 1; 2 2", textOf(t, rows, false))
+		is.Equal(t, "k INT, n INT: 1 1; 2 2", textOf(t, rows))
 		is.Equal(t, "k INT, s TEXT, n INT: 1 a 1; 2 b 2", read(all))
 		is.NotError(t, tx.Rollback())
 		is.Equal(t, "k INT, s TEXT, n INT: 1 a 1; 2 b 2", read(all))
@@ -2208,7 +2205,7 @@ func TestRename(t *testing.T) {
 			t.Helper()
 			rows, err := p.QueryContext(t.Context())
 			is.NotError(t, err)
-			return textOf(t, rows, false)
+			return textOf(t, rows)
 		}
 		fails := func(message string, p *sql.Stmt, args ...any) {
 			t.Helper()
@@ -2228,7 +2225,7 @@ func TestRename(t *testing.T) {
 		is.NotError(t, err)
 		rows, err := tx.StmtContext(t.Context(), later).QueryContext(t.Context())
 		is.NotError(t, err)
-		is.Equal(t, "k INT, n TEXT: 1 a", textOf(t, rows, false))
+		is.Equal(t, "k INT, n TEXT: 1 a", textOf(t, rows))
 		is.Equal(t, "k INT, s TEXT: 1 a", read(all))
 		is.NotError(t, tx.Rollback())
 		is.Equal(t, "s TEXT: a", read(named))
@@ -5207,7 +5204,7 @@ func commits(t *testing.T, w *world) []string {
 }
 
 func TestConcurrent(t *testing.T) {
-	t.Run("should run writes and queries from many goroutines, each write once and each query with its rows in the order of the key or in its reverse", func(t *testing.T) {
+	t.Run("should run writes and queries from many goroutines, each write once and each query with its rows in the order of the key", func(t *testing.T) {
 		w := newWorld(t)
 		db := w.serve(t, "a")
 		exec(t, db, t1)
@@ -5239,7 +5236,7 @@ func TestConcurrent(t *testing.T) {
 						return
 					}
 					if !inKeyOrder(got) {
-						errs <- fmt.Errorf("the rows of a query are not in the order of the key or in its reverse: %v", got)
+						errs <- fmt.Errorf("the rows of a query are not in the order of the key: %v", got)
 						return
 					}
 				}

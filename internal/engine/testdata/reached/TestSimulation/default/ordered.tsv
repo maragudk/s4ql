@@ -1,314 +1,304 @@
 # What default/ordered of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-995	331	NULL values in the log
-1548	516	SQLite's error
-59	19	close and open
-641	213	commits
-117	39	commits of more than one statement
-24	8	commits with a parameter
-1127	375	committed writes
-40	13	count(*) selects that failed with an evaluation error
+1097	365	NULL values in the log
+1544	514	SQLite's error
+58	19	close and open
+629	209	commits
+113	37	commits of more than one statement
+23	7	commits with a parameter
+1103	367	committed writes
+45	15	count(*) selects that failed with an evaluation error
 22	7	crash, then a copy of the cache
 18	6	crash, then an empty cache
 8	2	crash, then an empty cache, of a log with an index
-39	13	create index: 1/1: no such table: …
-6	2	create index: 8/8: attempt to write a readonly database
-127	42	create index: ok
-1	-	deletes read by an index
+38	12	create index: 1/1: no such table: …
+9	3	create index: 8/8: attempt to write a readonly database
+124	41	create index: ok
+2	-	deletes read by an index
 4	1	deletes with arithmetic that changed rows in a transaction
-5	1	deletes with arithmetic that changed rows of their own
-6	2	deletes with arithmetic that succeeded in a transaction
+3	1	deletes with arithmetic that changed rows of their own
+5	1	deletes with arithmetic that succeeded in a transaction
 6	2	deletes with arithmetic that succeeded of their own
-2	-	deletes with subqueries and RETURNING that gave rows
+1	-	deletes with subqueries and RETURNING that gave rows
 1	-	deletes with subqueries that changed rows in a transaction
-1	-	deletes with subqueries that changed rows of their own
-5	1	deletes with subqueries that succeeded
+4	1	deletes with subqueries that succeeded
 3	1	deletes with subqueries that succeeded in a transaction
-2	-	deletes with subqueries that succeeded of their own
-9	3	deletes with subqueries with SQLite's error
+1	-	deletes with subqueries that succeeded of their own
+10	3	deletes with subqueries with SQLite's error
 7	2	drop index: ok
-139	46	failed: no lease
+143	47	failed: no lease
 3	1	failed: stopped
-64	21	failed: timeout
-50	16	fault: broken read
+56	18	failed: timeout
+53	17	fault: broken read
 14	4	fault: conflict
-14	4	fault: cut-off
-87	29	fault: lost request
-88	29	fault: lost response
-58	19	fault: no answer
-8	2	fault: outage
-182	60	fault: slow way
+11	3	fault: cut-off
+84	28	fault: lost request
+91	30	fault: lost response
+64	21	fault: no answer
+9	3	fault: outage
+179	59	fault: slow way
 12	4	fault: write applied after a crash
-18	6	fault: write applied after its caller gave up
-59	19	fault: write stuck in the network
-3	1	groups: HAVING keeps all
+16	5	fault: write applied after its caller gave up
+44	14	fault: write stuck in the network
+2	-	groups: HAVING keeps all
 1	-	groups: HAVING keeps none
-6	2	groups: HAVING keeps some
+5	1	groups: HAVING keeps some
 4	1	groups: LIMIT cuts groups
-2	-	groups: NULL expression key
+4	1	groups: NULL expression key
 16	5	groups: NULL key
-4	1	groups: ORDER BY key alias
-15	5	groups: WHERE rejects an input
-7	2	groups: after own writes
+2	-	groups: ORDER BY key alias
+14	4	groups: WHERE rejects an input
+9	3	groups: after own writes
 2	-	groups: aggregate HAVING on expression groups
-2	-	groups: aggregate HAVING on ranked column groups
-4	1	groups: aggregate HAVING rejects a group
-2	-	groups: aggregate LIMIT cuts groups
-3	1	groups: aggregate and key order
-10	3	groups: aggregate ascending
-4	1	groups: aggregate descending
-12	4	groups: aggregate order without LIMIT
-1	-	groups: expression ordered by aggregate
-6	2	groups: expression total order
-19	6	groups: key arithmetic
-11	3	groups: no result
-19	6	groups: one expression
+1	-	groups: aggregate HAVING on ranked column groups
+3	1	groups: aggregate HAVING rejects a group
+3	1	groups: aggregate LIMIT cuts groups
+4	1	groups: aggregate and key order
+9	3	groups: aggregate ascending
+5	1	groups: aggregate descending
+11	3	groups: aggregate order without LIMIT
+2	-	groups: expression ordered by aggregate
+9	3	groups: expression total order
+20	6	groups: key arithmetic
+1	-	groups: later group enters top N
+12	4	groups: no result
+20	6	groups: one expression
 21	7	groups: one result
-13	4	groups: order by aggregate
-1	-	groups: order by aggregate alias
-2	-	groups: order by expression alias
-3	1	groups: order by expression key
+14	4	groups: order by aggregate
+3	1	groups: order by expression alias
+5	1	groups: order by expression key
 24	8	groups: result alias
-25	8	groups: several results
-5	1	groups: shared NULL key
-7	2	indexes dropped while the rows of a query that read by them were open
+20	6	groups: several results
+6	2	groups: shared NULL key
+6	2	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
-23	7	order: open: SELECT of more than one row without ORDER BY
-2	-	order: random: ok
-27	9	ordered: EXISTS in WHERE
-23	7	ordered: NOT EXISTS in WHERE
-56	18	ordered: a plain subquery
+25	8	order: open: SELECT of more than one row without ORDER BY
+3	1	order: random: ok
+26	8	ordered: EXISTS in WHERE
+20	6	ordered: NOT EXISTS in WHERE
+53	17	ordered: a plain subquery
 2	-	ordered: delete with OR: no row
-3	1	ordered: delete with a correlated subquery
-3	1	ordered: delete with a correlated subquery and RETURNING
-2	-	ordered: delete with a correlated subquery that changes no row
-2	-	ordered: delete with a correlated subquery: several rows
-14	4	ordered: delete with in
-14	4	ordered: delete with in and RETURNING
-29	9	ordered: delete with like
-29	9	ordered: delete with like and RETURNING
-38	12	ordered: delete with or
-38	12	ordered: delete with or and RETURNING
+1	-	ordered: delete with a correlated subquery
+1	-	ordered: delete with a correlated subquery and RETURNING
+3	1	ordered: delete with a correlated subquery that changes no row
+1	-	ordered: delete with a correlated subquery: several rows
+5	1	ordered: delete with in
+5	1	ordered: delete with in and RETURNING
+42	14	ordered: delete with like
+42	14	ordered: delete with like and RETURNING
+31	10	ordered: delete with or
+31	10	ordered: delete with or and RETURNING
 3	1	ordered: delete with or that changes no row
-2	-	ordered: delete: no row
-7	2	ordered: delete: several rows
-8	2	ordered: delivered order
-6	2	ordered: delivered order with LIMIT
+3	1	ordered: delete: no row
+6	2	ordered: delete: several rows
+7	2	ordered: delivered order
+4	1	ordered: delivered order with LIMIT
 6	2	ordered: follows a refusal: order by an order
 12	4	ordered: follows a refusal: order by both primary keys
-12	4	ordered: follows a refusal: order by the primary key
-8	2	ordered: follows a refusal: pin the first column of a key
-20	6	ordered: follows a refusal: write the tables in the other order
-20	6	ordered: groups: no row
+10	3	ordered: follows a refusal: order by the primary key
+6	2	ordered: follows a refusal: pin the first column of a key
+22	7	ordered: follows a refusal: write the tables in the other order
+22	7	ordered: groups: no row
 36	12	ordered: groups: one row
-15	5	ordered: groups: s4ql: division by zero after no row
+19	6	ordered: groups: s4ql: division by zero after no row
 6	2	ordered: groups: s4ql: division by zero after one row
 15	5	ordered: groups: s4ql: integer overflow after no row
-44	14	ordered: groups: several rows
-37	12	ordered: inner join
-1	-	ordered: inner join: a NULL that supplies the lookup
-18	6	ordered: inner join: lookup by an index
-19	6	ordered: inner join: lookup by the primary key
-14	4	ordered: insert: several rows
-3	1	ordered: insert: several rows backward
-11	3	ordered: insert: several rows forward
+41	13	ordered: groups: several rows
+40	13	ordered: inner join
+2	-	ordered: inner join: a NULL that supplies the lookup
+19	6	ordered: inner join: lookup by an index
+21	7	ordered: inner join: lookup by the primary key
+15	5	ordered: insert: several rows
 16	5	ordered: join: no row
-4	1	ordered: join: one row
+9	3	ordered: join: one row
 3	1	ordered: join: refused without its index
-22	7	ordered: join: rows with a real
+25	8	ordered: join: rows with a real
 26	8	ordered: join: several rows
-9	3	ordered: left join
-5	1	ordered: left join: lookup by an index
-4	1	ordered: left join: lookup by the primary key
-7	2	ordered: left row with a match
-8	2	ordered: left row without a match
+11	3	ordered: left join
+6	2	ordered: left join: lookup by an index
+5	1	ordered: left join: lookup by the primary key
+5	1	ordered: left row with a match
+9	3	ordered: left row without a match
 3	1	ordered: like in WHERE
 3	1	ordered: like in a select of one table
-4	1	ordered: lookup with a bound from the outer row
+3	1	ordered: lookup with a bound from the outer row
 2	-	ordered: or in WHERE
 2	-	ordered: or in a select of one table
 3	1	ordered: pattern as a literal: text
 11	3	ordered: refused by the rules: LIMIT
 6	2	ordered: refused by the rules: LIMIT under an ORDER BY that can tie
-25	8	ordered: refused by the rules: join without a lookup
-1	-	ordered: refused by the rules: left join without a lookup
+27	9	ordered: refused by the rules: join without a lookup
 8	2	ordered: refused: order by an order
 14	4	ordered: refused: order by both primary keys
 12	4	ordered: refused: order by the primary key
 18	6	ordered: refused: pin the first column of a key
-28	9	ordered: refused: write the tables in the other order
-27	9	ordered: row that a correlated subquery leaves out
-22	7	ordered: scalar subquery in the select list
-46	15	ordered: select by a key of one column
-6	2	ordered: select in delivered order backward with LIMIT
+30	10	ordered: refused: write the tables in the other order
+23	7	ordered: row that a correlated subquery leaves out
+21	7	ordered: scalar subquery in the select list
+50	16	ordered: select by a key of one column
+4	1	ordered: select in delivered order backward with LIMIT
 4	1	ordered: select in delivered order with LIMIT
-75	25	ordered: select of one table
-34	11	ordered: select that fails: s4ql: division by zero
+69	23	ordered: select of one table
+31	10	ordered: select that fails: s4ql: division by zero
 17	5	ordered: select that fails: s4ql: integer overflow
-19	6	ordered: select with a subquery: no row
-15	5	ordered: select with a subquery: one row
-42	14	ordered: select with a subquery: rows with a real
-40	13	ordered: select with a subquery: several rows
-15	5	ordered: select with rows
-26	8	ordered: select with rows before its error
-15	5	ordered: select without a row
-16	5	ordered: select: no row
-16	5	ordered: select: one row
-11	3	ordered: select: rows with a real
+18	6	ordered: select with a subquery: no row
+13	4	ordered: select with a subquery: one row
+36	12	ordered: select with a subquery: rows with a real
+36	12	ordered: select with a subquery: several rows
+12	4	ordered: select with rows
+25	8	ordered: select with rows before its error
+16	5	ordered: select without a row
+17	5	ordered: select: no row
+13	4	ordered: select: one row
+14	4	ordered: select: rows with a real
 15	5	ordered: select: s4ql: division by zero after no row
-11	3	ordered: select: s4ql: division by zero after one row
-11	3	ordered: select: s4ql: division by zero after several rows
-12	4	ordered: select: s4ql: integer overflow after no row
-19	6	ordered: select: several rows
-12	4	ordered: sorted order
-101	33	ordered: subquery plain
-151	50	ordered: subquery that differs from row to row
-80	26	ordered: subquery that gives a NULL
-51	17	ordered: subquery with a value twice
-143	47	ordered: subquery with an aggregate
-91	30	ordered: subquery without a row for a row
+7	2	ordered: select: s4ql: division by zero after one row
+12	4	ordered: select: s4ql: division by zero after several rows
+11	3	ordered: select: s4ql: integer overflow after no row
+27	9	ordered: select: several rows
+15	5	ordered: sorted order
+83	27	ordered: subquery plain
+99	33	ordered: subquery that differs from row to row
+48	16	ordered: subquery that gives a NULL
+44	14	ordered: subquery with a value twice
+76	25	ordered: subquery with an aggregate
+73	24	ordered: subquery without a row for a row
 3	1	ordered: tested value of a column of text
 2	-	ordered: update with IN of a subquery: several rows
-7	2	ordered: update with OR: no row
-7	2	ordered: update with OR: one row
-7	2	ordered: update with OR: several rows
-5	1	ordered: update with OR: several rows backward
-86	28	ordered: update with a correlated subquery
-86	28	ordered: update with a correlated subquery and RETURNING
-49	16	ordered: update with a correlated subquery in SET
-28	9	ordered: update with a correlated subquery that changes no row
-56	18	ordered: update with a correlated subquery that computes a value
+10	3	ordered: update with OR: no row
+1	-	ordered: update with OR: one row
+10	3	ordered: update with OR: several rows
+61	20	ordered: update with a correlated subquery
+61	20	ordered: update with a correlated subquery and RETURNING
+14	4	ordered: update with a correlated subquery in SET
+25	8	ordered: update with a correlated subquery that changes no row
+28	9	ordered: update with a correlated subquery that computes a value
 8	2	ordered: update with a correlated subquery: no row
-5	1	ordered: update with a correlated subquery: several rows
-35	11	ordered: update with in
-35	11	ordered: update with in and RETURNING
-3	1	ordered: update with in that changes no row
-23	7	ordered: update with in that computes a value
-34	11	ordered: update with like
-34	11	ordered: update with like and RETURNING
-9	3	ordered: update with like that changes no row
+6	2	ordered: update with a correlated subquery: several rows
+42	14	ordered: update with in
+42	14	ordered: update with in and RETURNING
+2	-	ordered: update with in that changes no row
+30	10	ordered: update with in that computes a value
+25	8	ordered: update with like
+25	8	ordered: update with like and RETURNING
+1	-	ordered: update with like that changes no row
 22	7	ordered: update with like that computes a value
-60	20	ordered: update with or
-60	20	ordered: update with or and RETURNING
-33	11	ordered: update with or that changes no row
-20	6	ordered: update with or that computes a value
+46	15	ordered: update with or
+46	15	ordered: update with or and RETURNING
+36	12	ordered: update with or that changes no row
+39	13	ordered: update with or that computes a value
 3	1	ordered: update: no row
-9	3	ordered: update: several rows
-2	-	ordered: update: several rows backward
-19	6	ordered: upsert: several rows
-9	3	ordered: upsert: several rows backward
-10	3	ordered: upsert: several rows forward
-51	17	ordered: write in a write transaction
-12	4	ordered: write of its own that changes nothing
-65	21	ordered: write of the log
-254	84	ordered: write of the log before a transaction
-35	11	pending
-170	56	query not read to its end
-162	54	read-only transactions
-66	22	refused for the type
-36	12	replays of a log with an index
-806	268	rows of several columns
-21	7	rows: RETURNING in the order of the text
-12	4	rows: RETURNING in the reverse of the order of the text
+12	4	ordered: update: several rows
+17	5	ordered: upsert: several rows
+48	16	ordered: write in a write transaction
+14	4	ordered: write of its own that changes nothing
+55	18	ordered: write of the log
+211	70	ordered: write of the log before a transaction
+34	11	pending
+185	61	query not read to its end
+161	53	read-only transactions
+69	23	refused for the type
+37	12	replays of a log with an index
+818	272	rows of several columns
+32	10	rows: RETURNING in the order of the text
 2	-	rows: do nothing with RETURNING that writes some of its rows
-9	3	rows: do nothing with RETURNING: ok
+8	2	rows: do nothing with RETURNING: ok
 4	1	rows: do update with RETURNING that changes a row
 20	6	rows: do update with RETURNING: ok
-11	3	rows: fails before its rows: attempt to write a readonly database
+14	4	rows: fails before its rows: attempt to write a readonly database
 45	15	rows: fails before its rows: no such table
-11	3	rows: insert in a read-only transaction: attempt to write a readonly database
+14	4	rows: insert in a read-only transaction: attempt to write a readonly database
 5	1	rows: insert in a read-only transaction: no such table
-2	-	rows: insert in a write transaction: UNIQUE constraint failed
 20	6	rows: insert in a write transaction: no such table
-22	7	rows: insert in a write transaction: ok
-4	1	rows: insert with RETURNING: fails on a later row
-1	-	rows: insert with RETURNING: fails on the first row
-17	5	rows: insert with RETURNING: ok
-4	1	rows: insert: fails on a later row: UNIQUE constraint failed
-20	6	selects read by an index
+19	6	rows: insert in a write transaction: ok
+1	-	rows: insert with RETURNING: fails on a later row
+19	6	rows: insert with RETURNING: ok
+1	-	rows: insert: fails on a later row: UNIQUE constraint failed
+23	7	selects read by an index
 6	2	selects refused for a LIMIT whose ORDER BY can tie
 9	3	selects with LIMIT and without ORDER BY with SQLite's error
-108	36	selects with LIMIT that succeeded
-128	42	selects with ORDER BY that gave rows
+111	37	selects with LIMIT that succeeded
+129	43	selects with ORDER BY that gave rows
 476	158	selects with ORDER BY with SQLite's error
-88	29	selects with WHERE in a transaction compared with SQLite
-20	6	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-21	7	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+91	30	selects with WHERE in a transaction compared with SQLite
+23	7	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+20	6	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
 1	-	selects with WHERE in a transaction compared with SQLite, read by an index
-22	7	selects with WHERE in a transaction that give rows, compared with SQLite
-79	26	selects with WHERE of their own compared with SQLite
+26	8	selects with WHERE in a transaction that give rows, compared with SQLite
+74	24	selects with WHERE of their own compared with SQLite
 17	5	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
-14	4	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-2	-	selects with WHERE of their own compared with SQLite, read by an index
-26	8	selects with WHERE of their own that give rows, compared with SQLite
-96	32	selects with arithmetic that succeeded in a transaction
-92	30	selects with arithmetic that succeeded of their own
-1	-	selects with subqueries that succeeded
+12	4	selects with WHERE of their own compared with SQLite, on an engine that reads every row
+1	-	selects with WHERE of their own compared with SQLite, read by an index
+19	6	selects with WHERE of their own that give rows, compared with SQLite
+95	31	selects with arithmetic that succeeded in a transaction
+97	32	selects with arithmetic that succeeded of their own
+2	-	selects with subqueries that succeeded
+1	-	selects with subqueries that succeeded in a transaction
 1	-	selects with subqueries that succeeded of their own
 3	1	selects with subqueries with SQLite's error
-164	54	skipped
-2127	709	statements in a transaction
+167	55	skipped
+2131	710	statements in a transaction
 179	59	statements of IF NOT EXISTS or IF EXISTS that did nothing
-146	48	statements of IF NOT EXISTS or IF EXISTS that did their work
-63	21	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-16	5	statements of the select list of their own refused or failed, checked by the rules
-24	8	statements of the select list refused or failed in a transaction, checked by the rules
-860	286	statements on an engine that forces an index path
-18	6	statements read by the index that their engine forces
-107	35	statements that do nothing in a transaction, compared with SQLite
-72	24	statements that do nothing, compared with SQLite
-466	155	statements with RETURNING
-33	11	statements with RETURNING in a transaction whose rows are compared with SQLite
-55	18	statements with RETURNING of their own that gave rows
+147	49	statements of IF NOT EXISTS or IF EXISTS that did their work
+64	21	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+17	5	statements of the select list of their own refused or failed, checked by the rules
+27	9	statements of the select list refused or failed in a transaction, checked by the rules
+890	296	statements on an engine that forces an index path
+21	7	statements read by the index that their engine forces
+105	35	statements that do nothing in a transaction, compared with SQLite
+74	24	statements that do nothing, compared with SQLite
+471	157	statements with RETURNING
+38	12	statements with RETURNING in a transaction whose rows are compared with SQLite
+51	17	statements with RETURNING of their own that gave rows
 7	2	statements with RETURNING of their own through Query that failed in their write transaction
-7	2	statements with RETURNING of their own through Query whose outcome is unknown
-33	11	statements with RETURNING of their own whose rows are compared with the log
-48	16	statements with RETURNING that gave rows in a transaction
-7	2	statements with RETURNING that gave rows in a transaction that was rolled back
-248	82	statements with RETURNING with SQLite's error
-704	234	statements with arithmetic
-12	4	statements with arithmetic refused for its types in a transaction
-7	2	statements with arithmetic refused for its types of their own
-24	8	statements with arithmetic that failed: s4ql: division by zero in a transaction
-15	5	statements with arithmetic that failed: s4ql: division by zero of their own
-11	3	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-8	2	statements with arithmetic that failed: s4ql: integer overflow of their own
-325	108	statements with arithmetic with SQLite's error
-44	14	statements with subqueries
+6	2	statements with RETURNING of their own through Query whose outcome is unknown
+34	11	statements with RETURNING of their own whose rows are compared with the log
+46	15	statements with RETURNING that gave rows in a transaction
+11	3	statements with RETURNING that gave rows in a transaction that was rolled back
+245	81	statements with RETURNING with SQLite's error
+729	243	statements with arithmetic
+14	4	statements with arithmetic refused for its types in a transaction
+6	2	statements with arithmetic refused for its types of their own
+29	9	statements with arithmetic that failed: s4ql: division by zero in a transaction
+6	2	statements with arithmetic that failed: s4ql: division by zero of their own
+7	2	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+11	3	statements with arithmetic that failed: s4ql: integer overflow of their own
+336	112	statements with arithmetic with SQLite's error
+39	13	statements with subqueries
 2	-	statements with subqueries that failed: no lease
-16	5	statements with subqueries that succeeded, whose subqueries the engine did not compute
-1930	643	succeeded
-378	126	transactions committed
-8	2	transactions not committed
-133	44	transactions rolled back
+15	5	statements with subqueries that succeeded, whose subqueries the engine did not compute
+1922	640	succeeded
+376	125	transactions committed
+11	3	transactions not committed
+129	43	transactions rolled back
 14	4	transactions unknown
-30	10	unknown
-493	164	updates and deletes
+33	11	unknown
+500	166	updates and deletes
 52	17	updates and deletes in a transaction whose count of changes is compared with SQLite
-46	15	updates and deletes of their own whose count of changes is compared with SQLite
+47	15	updates and deletes of their own whose count of changes is compared with SQLite
 14	4	updates and deletes that change no row, compared with SQLite
-155	51	updates and deletes that succeeded and changed rows
-256	85	updates and deletes with SQLite's error
-5	1	updates read by an index
-21	7	updates with arithmetic that changed rows in a transaction
-21	7	updates with arithmetic that changed rows of their own
-33	11	updates with arithmetic that succeeded in a transaction
-31	10	updates with arithmetic that succeeded of their own
+154	51	updates and deletes that succeeded and changed rows
+258	86	updates and deletes with SQLite's error
+4	1	updates read by an index
+30	10	updates with arithmetic that changed rows in a transaction
+24	8	updates with arithmetic that changed rows of their own
+45	15	updates with arithmetic that succeeded in a transaction
+35	11	updates with arithmetic that succeeded of their own
 4	1	updates with subqueries and RETURNING that gave rows
-2	-	updates with subqueries that changed rows in a transaction
-5	1	updates with subqueries that changed rows of their own
-10	3	updates with subqueries that succeeded
+1	-	updates with subqueries that changed rows in a transaction
+6	2	updates with subqueries that changed rows of their own
+9	3	updates with subqueries that succeeded
 2	-	updates with subqueries that succeeded in a transaction
-8	2	updates with subqueries that succeeded of their own
-11	3	updates with subqueries with SQLite's error
-1790	596	upserts
-522	174	upserts in a transaction whose count of changes is compared with SQLite
-313	104	upserts of their own in the log, checked by the rules
-307	102	upserts of their own whose count of changes is compared with SQLite
-138	46	upserts that change no row, compared with SQLite
-663	221	upserts with DO NOTHING that succeeded and changed a row
-291	97	upserts with DO NOTHING that succeeded and changed no row
+7	2	updates with subqueries that succeeded of their own
+8	2	updates with subqueries with SQLite's error
+1761	587	upserts
+511	170	upserts in a transaction whose count of changes is compared with SQLite
+303	101	upserts of their own in the log, checked by the rules
+294	98	upserts of their own whose count of changes is compared with SQLite
+140	46	upserts that change no row, compared with SQLite
+648	216	upserts with DO NOTHING that succeeded and changed a row
+281	93	upserts with DO NOTHING that succeeded and changed no row
 20	6	upserts with DO UPDATE that succeeded and changed a row
-700	233	upserts with SQLite's error
-19	6	writes with arithmetic in the log
+696	232	upserts with SQLite's error
+24	8	writes with arithmetic in the log

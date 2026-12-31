@@ -66,6 +66,9 @@ var pulledQueries = []string{
 	"select max(v) from i where g = 1",
 	"select min(v) from i where g = 1 and w > 100",
 	"insert into t (k, v) values (7, 70), (8, 80), (9, 90) returning k, v",
+	"insert into t (k, v) values (9, 90), (7, 70), (8, 80), (7, 71) on conflict (k) do update set v = excluded.v returning k, v",
+	"insert into t (k, v) select k + 10, v from t order by k desc returning k",
+	"update t set k = 100 - k where k > 2 returning k",
 	"update t set v = v + 1 where k > 2 returning v",
 	"delete from t where k > 2 returning k",
 }
@@ -111,7 +114,7 @@ func newStepped(t *testing.T, d *core.DB, b bugs, loop bool) *stepped {
 		index("i_gv", "i", 1, 2)}
 	forms := &Forms{}
 	forms.Force(&loop)
-	o := Options{bugs: b, Logger: slog.New(&p.events), Directions: new(uint64(1))}
+	o := Options{bugs: b, Logger: slog.New(&p.events)}
 	o.Forms(forms)
 	e := newEngine(p.f, &countingHost{Host: host.New()}, o)
 	// Every row of a spool is in its database, which counts its bytes until it is closed.

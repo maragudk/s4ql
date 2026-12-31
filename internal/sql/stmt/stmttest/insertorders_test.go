@@ -34,7 +34,9 @@ func TestMeetRefusal(t *testing.T) {
 		{"should refuse rows that tie in the column that meets", "insert into d select g, v, 0.0 from m order by g on conflict do nothing", tied},
 		{"should refuse rows that tie but for the sign of a zero", "insert into d select g, v, z from m order by 1, 2, 3 on conflict do nothing", tied},
 		{"should take rows that tie and are the same", "insert into w select g, v, v from m order by 1, 2 on conflict do nothing", ""},
-		{"should take the rows of a UNION", "insert into d select g, v, z from m union select g, v, z from m where true on conflict do nothing", ""},
+		{"should refuse the rows of a UNION, whose order nothing states", "insert into d select g, v, z from m union select g, v, z from m where true on conflict do nothing", unordered},
+		{"should refuse those of a UNION that tie", "insert into d select g, v, z from m union select g, v, z from m order by 1, 2 on conflict do nothing", tied},
+		{"should take those of a UNION in an order of every column", "insert into d select g, v, z from m union select g, v, z from m order by 2 desc, 1, 3 on conflict do nothing", ""},
 		{"should take groups of the key", "insert into d select g, max(v), 0.0 from m where true group by g on conflict do nothing", ""},
 		{"should refuse groups that share a key", "insert into d select g, v, 0.0 from m where true group by g, v on conflict do nothing", unordered},
 		{"should refuse any two rows where a unique column is set", "insert into w select k, v, v from m where true on conflict (k) do update set u = 1", unordered},
@@ -43,7 +45,10 @@ func TestMeetRefusal(t *testing.T) {
 		{"should refuse groups that meet in a unique column of one value", "insert into w select g, max(v), 1 from m where true group by g on conflict (k) do nothing", unordered},
 		{"should take the rows of a DISTINCT in the order of all of them", "insert into d select distinct g, v, z from m order by 1, 2, 3 on conflict do nothing", ""},
 		{"should take one row", "insert into w select max(g), 7, 1 from m where true on conflict do nothing", ""},
-		{"should take a UNION ALL of one row for each arm, over a compound of another width", "insert into d select max(k), count(*), 0.0 from (select k from m union all select k from m) union all select 9, 3, 0.5 on conflict (k) do nothing", ""},
+		{"should refuse a UNION ALL of one row for each arm, whose order nothing states", "insert into w select 1, 2, 3 union all select 1, 3, 3 on conflict (k) do nothing", unordered},
+		{"should take a UNION ALL in an order of every column", "insert into w select max(k), count(*), 0 from m union all select 9, 3, 5 order by 1, 2, 3 on conflict (k) do nothing", ""},
+		{"should take rows that an equality of the select leaves in one order", "insert into d select v, k, z from m where g = 7 and k = g order by v on conflict do nothing", ""},
+		{"should take the groups of an ORDER BY of every term", "insert into d select g, v, 0.0 from m where true group by g, v order by v, g on conflict do nothing", ""},
 		{"should refuse rows with a random default that is the same in each", "insert into r (v) select k from m where true on conflict (id) do nothing", unordered},
 		{"should take rows with a random default that differs", "insert into b (v) select g from m where true on conflict (id) do nothing", ""},
 		{"should refuse rows of a pinned column, which decides nothing here", "insert into d select g, v, 0.0 from m where v = 7 on conflict do nothing", unordered},
@@ -84,40 +89,15 @@ func TestSequence_insertOrders(t *testing.T) {
 			}
 		}
 		for form, n := range map[string]int{
-			"read": 500, "insert of a table": 200, "insert of a table, ordered": 200, "insert of a UNION": 60, "insert of a UNION, ordered": 60, "insert of a UNION ALL": 40,
-			"insert of a UNION and a UNION ALL": 15, "body with a row_number": 100, "body with DISTINCT": 50, "body with GROUP BY": 200, "body of a compound": 50,
+			"read": 500, "insert of a table": 200, "insert of a table, ordered": 200, "insert of a UNION": 15, "insert of a UNION, ordered": 100, "insert of a UNION ALL": 5,
+			"insert of a UNION ALL, ordered": 40, "insert of a UNION and a UNION ALL, ordered": 15,
+			"insert of a UNION and a UNION ALL": 2, "body with a row_number": 100, "body with DISTINCT": 50, "body with GROUP BY": 200, "body of a compound": 50,
 		} {
 			is.True(t, forms[form] >= n, fmt.Sprint(form, ": ", forms[form]))
 			delete(forms, form)
 		}
 		is.Equal(t, 0, len(forms))
 	})
-}
-
-func TestDecidesOrder(t *testing.T) {
-	for _, test := range []struct {
-		name, src string
-		decides   bool
-	}{
-		{"should say so of VALUES", "insert into d values (1), (2)", true},
-		{"should say so of an ORDER BY of the key", "insert into d select k, v from m order by v, k", true},
-		{"should say so of an ORDER BY of every result column", "insert into d select g, v from m order by v desc, 1", true},
-		{"should not say so of an ORDER BY that can tie", "insert into d select k, v from m order by v on conflict (k) do nothing", false},
-		{"should not say so of a table", "insert into d select k from m where true on conflict do nothing", false},
-		{"should say so of a UNION under ON CONFLICT", "insert into d select k from m union select 1 on conflict do nothing", true},
-		{"should not say so of a UNION without ON CONFLICT", "insert into d select k from m union select 1", false},
-		{"should say so of a UNION before a UNION ALL under ON CONFLICT", "insert into d select k from m union select 1 union all select 2 on conflict do nothing", true},
-		{"should say so of a UNION ALL of single rows", "insert into d select 1 union all select max(k) from m union all select 1 on conflict do nothing", true},
-		{"should not say so of a UNION ALL", "insert into d select k from m union all select 1 on conflict do nothing", false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			s, err := stmt.Check(test.src)
-			is.NotError(t, err)
-			is.Equal(t, test.decides, stmttest.DecidesOrder(s.(*stmt.Insert), func(stmt.Name) stmttest.JoinTable {
-				return stmttest.JoinTable{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT"}, {Name: "v", Type: "INT"}}}
-			}))
-		})
-	}
 }
 
 func TestGroupsUnsureRefusals(t *testing.T) {

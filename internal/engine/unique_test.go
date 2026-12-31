@@ -377,7 +377,7 @@ func TestEngine_uniqueRefusals(t *testing.T) {
 func TestEngine_uniqueEvents(t *testing.T) {
 	t.Run("should say whether a create index is of a unique index, which columns an upsert takes for a conflict, and which code a broken constraint has", func(t *testing.T) {
 		h := &events{}
-		options := forward()
+		options := engine.Options{}
 		options.Logger = slog.New(h)
 		i := newInstance(t, options)
 		is.Equal(t, "", i.exec("create table t (k int primary key, a int, b int, unique (a, b)) strict, without rowid").err)

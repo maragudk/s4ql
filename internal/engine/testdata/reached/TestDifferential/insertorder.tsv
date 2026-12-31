@@ -4,21 +4,21 @@
 1095	365	reached: ORDER BY ascending ok
 1095	365	reached: ORDER BY of 1 columns ok
 1095	365	reached: ORDER BY of a column of type INT ok
-1580	526	reached: ORDER BY run by every path
+1583	527	reached: ORDER BY run by every path
 1095	365	reached: ORDER BY without WHERE ok
 32	10	reached: SET with literal integer ok, rows changed
 21	7	reached: SET with literal real ok, rows changed
-438	146	reached: WHERE run by a sample of its paths
-485	161	reached: WHERE run by every path
-189	63	reached: WHERE run by every path on a table with an index
+441	147	reached: WHERE run by a sample of its paths
+488	162	reached: WHERE run by every path
+190	63	reached: WHERE run by every path on a table with an index
 19	6	reached: adding: overflows in another order than SQLite's
 14	4	reached: adding: refused
 116	38	reached: arithmetic with a column in SET of a update, ok
 104	34	reached: arithmetic: update that sets a column from itself that changed rows
-601	200	reached: changed both ways
+604	201	reached: changed both ways
 62	20	reached: chosen a get
 1095	365	reached: chosen every row, delivered forward
-423	141	reached: chosen the primary key with 0 pinned and a range
+426	142	reached: chosen the primary key with 0 pinned and a range
 35	11	reached: create index if not exists did its work
 15	5	reached: create index if not exists did nothing: an index of the name exists
 9	3	reached: create index of 1 columns ok
@@ -36,14 +36,14 @@
 240	80	reached: create table of which no column takes NULL ok
 480	160	reached: create table with the key at 0 ok
 480	160	reached: create table with two columns of a type ok
-300	100	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-596	198	reached: delete that changes every row of a table with rows
-45	15	reached: delete that changes no row of a table with rows
-255	85	reached: delete that changes some rows of a table
-123	41	reached: delete with WHERE ok, no row found
-300	100	reached: delete with WHERE ok, rows changed
-170	56	reached: delete without WHERE ok, no row found
-551	183	reached: delete without WHERE ok, rows changed
+277	92	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+535	178	reached: delete that changes every row of a table with rows
+44	14	reached: delete that changes no row of a table with rows
+218	72	reached: delete that changes some rows of a table
+149	49	reached: delete with WHERE ok, no row found
+277	92	reached: delete with WHERE ok, rows changed
+242	80	reached: delete without WHERE ok, no row found
+476	158	reached: delete without WHERE ok, rows changed
 116	38	reached: exact write errors: an update or a delete judged by the rules of order
 51	17	reached: insertorder: body of a compound: rows
 83	27	reached: insertorder: body with DISTINCT: rows
@@ -51,20 +51,20 @@
 170	56	reached: insertorder: body with GROUP BY: rows
 10	3	reached: insertorder: body with a row_number: 1/1: integer overflow
 121	40	reached: insertorder: body with a row_number: rows
-259	86	reached: insertorder: read: ran
-836	278	reached: insertorder: read: rows
+363	121	reached: insertorder: read: ran
+732	244	reached: insertorder: read: rows
 18	6	reached: order: open: SELECT of more than one row without ORDER BY
 4	1	reached: order: random: ok
-2014	671	reached: path backward
+2026	675	reached: path backward
 3676	1225	reached: path forward
-18	6	reached: path of an index of a descending column
-932	310	reached: path of an index with 0 pinned
-3955	1318	reached: path of every row
-748	249	reached: path of the primary key with 0 pinned and a range
-55	18	reached: path of the primary key with 1 pinned
-1628	542	reached: path that delivers the order
-4062	1354	reached: path that sorts
-1922	640	reached: plan of the cache checked
+21	7	reached: path of an index of a descending column
+934	311	reached: path of an index with 0 pinned
+3954	1318	reached: path of every row
+756	252	reached: path of the primary key with 0 pinned and a range
+58	19	reached: path of the primary key with 1 pinned
+1633	544	reached: path that delivers the order
+4069	1356	reached: path that sorts
+1914	638	reached: plan of the cache checked
 148	49	reached: replay of indexes into an empty cache
 108	36	reached: restart with indexes in the cache
 64	21	reached: rows: do nothing that writes some of its rows
@@ -76,5 +76,5 @@
 53	17	reached: update that changes some rows of a table
 9	3	reached: update with WHERE ok, no row found
 53	17	reached: update with WHERE ok, rows changed
-34	11	reached: upsert do nothing on a conflict ok
-326	108	reached: upsert do nothing without a conflict ok
+35	11	reached: upsert do nothing on a conflict ok
+325	108	reached: upsert do nothing without a conflict ok

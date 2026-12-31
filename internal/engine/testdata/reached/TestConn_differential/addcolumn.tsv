@@ -219,8 +219,7 @@
 231	77	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 30	10	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
 59	19	reached: delete with RETURNING through Query ok in a write transaction
-5	1	reached: delete with RETURNING whose rows came in the order of the key
-5	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+10	3	reached: delete with RETURNING whose rows came in the order of the key
 5	1	reached: drop index if exists did its work in a write transaction
 23	7	reached: drop index if exists did nothing: no index of the name exists in a read-only transaction
 31	10	reached: drop index if exists did nothing: no index of the name exists in a write transaction
@@ -249,8 +248,7 @@
 30	10	reached: roll back of a transaction whose statement with RETURNING gave rows
 24	8	reached: roll back of a transaction whose update or delete changed rows
 39	13	reached: roll back of a transaction with a create index or a drop index
-26	8	reached: rows: RETURNING in the order of the text
-31	10	reached: rows: RETURNING in the reverse of the order of the text
+60	20	reached: rows: RETURNING in the order of the text
 6	2	reached: rows: do nothing that writes some of its rows
 3	1	reached: rows: do nothing whose row meets an earlier one
 4	1	reached: rows: do nothing with RETURNING that writes some of its rows
@@ -307,8 +305,7 @@
 3	1	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
 31	10	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
 48	16	reached: update with RETURNING through Query ok in a write transaction
-4	1	reached: update with RETURNING whose rows came in the order of the key
-10	3	reached: update with RETURNING whose rows came in the reverse of the order of the key
+14	4	reached: update with RETURNING whose rows came in the order of the key
 3	1	reached: upsert do update on a conflict in a write transaction ok
 35	11	reached: upsert in a read-only transaction attempt to write a readonly database
 7	2	reached: upsert on a conflict ok
