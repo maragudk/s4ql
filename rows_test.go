@@ -717,12 +717,12 @@ var errPanic = errors.New("a panic of the test")
 type rowHost struct {
 	*sim.Free
 	between atomic.Pointer[func()]
-	// tasks counts those that read the rows of a query.
+	// tasks counts those that are not of the lease, a snapshot, or a catch-up, which the instance starts by its own clock.
 	tasks atomic.Int64
 }
 
 func (h *rowHost) Go(ctx context.Context, name string, f func(ctx context.Context)) host.Task {
-	if strings.HasPrefix(name, "rows of query ") {
+	if !slices.ContainsFunc([]string{"lease of ", "snapshot of ", "renewals during a catch-up of "}, func(own string) bool { return strings.HasPrefix(name, own) }) {
 		h.tasks.Add(1)
 	}
 	return h.Free.Go(ctx, name, f)

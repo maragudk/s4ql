@@ -601,10 +601,10 @@ func TestPassCursor(t *testing.T) {
 				panicsAtRow, panicsAtEnd bool
 				want                     string
 			}{
-				{"after the last row", true, false, false, "leave false, source closed, end, work closed"},
-				{"after the first row", false, false, false, "leave false, source closed, work closed"},
-				{"at a panic of the work on a row", true, true, false, "leave true, source closed, work closed"},
-				{"at a panic of the end of that work", false, false, true, "leave false, source closed, work closed"},
+				{"after the last row", true, false, false, "leave false, source closed false, end, work closed"},
+				{"after the first row", false, false, false, "leave false, source closed false, work closed"},
+				{"at a panic of the work on a row", true, true, false, "leave true, source closed true, work closed"},
+				{"at a panic of the end of that work", false, false, true, "leave false, source closed true, work closed"},
 			} {
 				t.Run(c.name, func(t *testing.T) {
 					o := &openedOperator{panicsAtRow: c.panicsAtRow, panicsAtEnd: c.panicsAtEnd}
@@ -643,17 +643,19 @@ type openedSource struct {
 	o *openedOperator
 }
 
-func (s openedSource) close(bool) {
+func (s openedSource) close(panicked bool) {
 	if !s.o.closed {
 		s.o.closed = true
-		s.o.record("source closed")
+		s.o.record(fmt.Sprint("source closed ", panicked))
 	}
 }
 
 func (s openedSource) rows(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		defer s.close(false)
+		panicked := true
+		defer func() { s.close(panicked) }()
 		yield([]*s4qlpb.Value{integer(1)}, nil)
+		panicked = false
 	}
 }
 
@@ -714,11 +716,24 @@ func TestCursorOf(t *testing.T) {
 // one that cursorOf knows.
 func forks(files []*ast.File) []string {
 	rows := map[string]*ast.FuncDecl{}
-	// sources are the types with a push form and columns, and known those of cursorOf.
+	// sources are the types that have the columns of a [source], of their own or of the source that they embed, and known those
+	// of cursorOf.
 	sources, known := map[string]bool{}, map[string]bool{}
 	var rule *ast.FuncDecl
 	var broken []string
 	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if !ok {
+				return true
+			}
+			if st, ok := spec.Type.(*ast.StructType); ok {
+				for _, field := range st.Fields.List {
+					sources[spec.Name.Name] = sources[spec.Name.Name] || len(field.Names) == 0 && namedType(field.Type) == "source"
+				}
+			}
+			return true
+		})
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok {
@@ -875,6 +890,7 @@ func TestCursorOf_oneImplementation(t *testing.T) {
 		}
 		is.EqualSlice(t, []string{"there is no cursorOf"}, forks(parse(t, b)))
 		is.EqualSlice(t, []string{"d has no cursor"}, forks(parse(t, rule, "func (a *a) rows() { return cursorRows(a.cursor()) }\nfunc (a *a) columns() {}\n", b, c, "func (d *d) rows() {}\nfunc (d *d) columns() {}\n")))
+		is.EqualSlice(t, []string{"d has no cursor"}, forks(parse(t, rule, "func (a *a) rows() { return cursorRows(a.cursor()) }\n", b, c, "type d struct { source }\nfunc (d *d) rows() {}\n")))
 		// A cursor of its own for some rows of the operator does not free the push form of the others.
 		const both = "func cursorOf(src source) cursor { switch s := src.(type) { case *a: if s.one { return &wholeCursor{src: s} }; return passCursorOf(s) }; return nil }\n"
 		is.EqualSlice(t, []string{"a has a push form beside its cursor"}, forks(parse(t, both, "func (a *a) rows() { for { yield() } }\n")))

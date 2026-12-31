@@ -428,8 +428,8 @@ type Forms struct {
 	// streams is the number of the queries whose rows come from each operator of [Forms.streamsOf] as they are read, by a cursor and by
 	// a loop.
 	streams map[string][2]int
-	// Crossed is the number of the scans of a join that ended while a scan which started after them had not. The storage core
-	// keeps what the calls on a connection have set as a stack, so they end in the reverse order.
+	// Crossed is the number of the scans of a join that ended while a scan which started after them had not, where the cursors of a
+	// transaction are to be closed in the reverse order of their first calls of Next, as [core.Cursor] says.
 	Crossed atomic.Int64
 }
 

@@ -14,7 +14,7 @@ var stages = []struct {
 	functions []string
 }{
 	{"new stack", "Go gives the goroutine a larger stack, and copies the old one", []string{"runtime.newstack"}},
-	{stageHandOver, "a goroutine that runs a part of the statement is made, and is woken and waited for", []string{
+	{stageHandOver, "a goroutine is made, woken, or waited for by s4ql's own package, which starts none for a statement, or by the scheduler of Go", []string{
 		"runtime.newproc", "runtime.goready", "runtime.ready", "runtime.mcall", "runtime.gopark", "runtime.goexit0", "runtime.wakep",
 		"host.(*production).Go$", "host.(*production).NewSemaphore", "host.productionSemaphore.Acquire", "host.productionSemaphore.Release",
 	}},
@@ -88,9 +88,9 @@ func stageOf(frames []frame) string {
 	return stageRest
 }
 
-// handsOver is whether the goroutine or the wake that the frames are of is of the driver, which hands
-// the rows over, or of no known caller: the scheduler has a stack of its own. database/sql starts
-// goroutines too, and the core has locks.
+// handsOver is whether the goroutine or the wake that the frames are of is of s4ql's own package, or of
+// no known caller: the scheduler has a stack of its own, which can also serve another package. database/sql
+// starts goroutines too, and the core has locks.
 func handsOver(frames []frame) bool {
 	for _, f := range frames {
 		switch pkg := packageOf(f.function); {

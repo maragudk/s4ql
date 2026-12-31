@@ -36,7 +36,8 @@ func (e *Engine) cursor(ctx context.Context, src source) cursor {
 	return e.bugs.in(cursorOf(ctx, src))
 }
 
-// cursorOf gives the cursor over the rows of the source of a query. From the top, a query is made of
+// cursorOf gives the cursor over the rows of the source of a query, by what its operators are when it is called: nothing
+// changes their plan afterwards. From the top, a query is made of
 // operators that give their rows as they read, each a [passer], down to one of these:
 //
 //   - a scan of a table, or the lookup of the rows that a body holds;
@@ -322,11 +323,15 @@ func (c *passCursor) close(panicked bool) {
 	if work != nil {
 		defer work.close()
 	}
+	o, opens := work.(opener)
 	if c.src != nil {
-		defer c.src.close(panicked)
-	}
-	if o, ok := work.(opener); ok {
-		o.leave(panicked)
+		// A panic of leave reaches the source as one of the reading.
+		left := !opens
+		defer func() { c.src.close(panicked || !left) }()
+		if opens {
+			o.leave(panicked)
+			left = true
+		}
 	}
 }
 

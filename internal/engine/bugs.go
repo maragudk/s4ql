@@ -2797,6 +2797,30 @@ type renameBugs struct {
 	renamed            *renamedNames
 }
 
+// windowUncharged gives usage only the numbers of the spools apart, whose budgets are their own: the
+// planted bug windowUncharged.
+type windowUncharged struct {
+	source
+	apart []*core.SpoolUsage
+	usage *core.SpoolUsage
+}
+
+func (w *windowUncharged) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return func(yield func([]*s4qlpb.Value, error) bool) {
+		name := func() {
+			w.usage.Used, w.usage.Rows, w.usage.Bytes = false, 0, 0
+			for _, u := range w.apart {
+				w.usage.Used, w.usage.Rows, w.usage.Bytes = w.usage.Used || u.Used, w.usage.Rows+u.Rows, w.usage.Bytes+u.Bytes
+			}
+		}
+		w.source.rows(ctx)(func(row []*s4qlpb.Value, err error) bool {
+			name()
+			return yield(row, err)
+		})
+		name()
+	}
+}
+
 // countedAgain counts the rows of [windowInput.unfiltered] after those of the input, for the planted bug windowCountUnfiltered.
 type countedAgain struct {
 	rowWork
