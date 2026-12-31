@@ -91,6 +91,8 @@ The items that stay open are in /docs/todo: `ci.md` (the tests that read documen
 
 > Lead here. A finding that belongs to your item 4 and comes first now. A mutation sample in CI (run 52999602783, on main at b5f7061c, job plan 164102211063) failed before it began: 'the tests of internal/sqlite/crosscheck/drivercheck fail on the code as it is: timeout over the memory limit of 3072 MiB'. The same planner passed this morning before #471 (a scan asks for only the columns its statement names) landed. On this machine a drivercheck.test process held 4.9 GB this morning and an engine.test 5.9 GB this evening. My guess, to be confirmed or corrected: memory that grows with the number of different SQL texts or column sets (the core's statement cache, or since #475 the kept forms of statements with parts: up to four type combinations per text, per connection), in tests that run tens of thousands of different statements on one connection. Do: measure which test holds the memory and what holds it (a heap profile of the drivercheck package's generated check at CI's size, at the commit before #471, at b5f7061c, and at main with #475); fix the cause in the engine or core if it is growth without bound (a cap with eviction, as you would for item 4; a caller with many different statements on one connection must not grow without bound either), or in the test if the test holds what it need not; show the peak memory before and after, and add a test that fails when the growth returns (by counting what is held, not by timing or by the process's memory). Say in the report what a long-lived connection of a caller held before and holds now.
 
+> Lead here, one more observation for the memory question: the join-cursor builder reports that TestRows_Next under -race, ten runs in one process (-count=10), reaches 20 GB, and -count=50 did not finish in two hours. That is memory that grows across runs in one process, so something outlives a test's database or connection (a package-level cache, kept forms, a statement cache not released at Close). Include it in what you measure.
+
 **Interpretation:** Merge twice, fix what the two reviewers find, and find out what holds the memory.
 
 **Inferred intent:** A check that costs gigabytes stops other checks, and a caller must be able to run as many different statements as it likes.
@@ -108,6 +110,8 @@ An Opus reviewer read the whole branch, and three runs of codex read a topic eac
 Then the memory. At the three commits the driver's check peaked at 7,405, 7,397, and 7,350 MiB with `GOMAXPROCS=4` on this machine, so neither #471 nor #475 made it. A heap profile in the middle of `TestGenerated` had 41 % under `Engine.checked`: the statements that an engine keeps, 4 MB at most for each. The engines were of databases that had been closed. `testing` truncates its list of cleanups as it runs them and leaves the functions in the array, and a parallel subtest stays in its parent's list until the parent ends. So each function that closed a database held it. `testshard.Cleanup` in /internal/testshard/cleanup.go lets go of the function first.
 
 The guess about the texts was right in another place. One transaction of 20,000 different sorted selects held 74 MB in SQLite since #471, and 8 MB before it. `conn.trim` in /internal/core/cache.go now runs inside a transaction too.
+
+`TestRows_Next` was a third thing. Under `-race` one run peaked at 2,269 MiB and three at 6,305, and without it six runs stayed at 92. The Go heap had 2 MB at the end, so nothing of s4ql outlived its test. In a program of its own, `iter.Pull` leaks 17 KB for each call under `-race` in Go 1.27.5 and a goroutine does not: a coroutine ends by `coroexit`, which does not call `racegoend`. The harness of the cursors made one or two coroutines for each trial. `pull` in /internal/engine/operator_internal_test.go does the same by a goroutine, and one, three, and ten runs peak at 367, 448, and 561 MiB. The driver reads the rows of a caller in a task and not by `iter.Pull`, so no caller has this leak.
 
 ### Why
 
@@ -145,4 +149,4 @@ A `sql.DB` that is closed is still held by its goroutine for a moment. The test 
 
 ### Future work
 
-`TestGenerated` still has 1.1 GB at its peak, most of it from the sequences that run at once.
+`TestGenerated` still has 1.1 GB at its peak, most of it from the sequences that run at once. The leak of `iter.Pull` under `-race` is a fault of Go. I reported it nowhere.

@@ -8,7 +8,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"iter"
 	"log/slog"
 	"math"
 	"os"
@@ -275,9 +274,9 @@ func (p *stepped) read(src string, calls int, between map[int]func(*stepped)) []
 	next, stop := rows.Next, rows.Stop
 	if !rows.Pulls() {
 		// One row at a time from the loop, which stands still between two calls.
-		pull, end := iter.Pull2(rows.All())
+		one, end := pull(rows.All())
 		next = func() ([]*s4qlpb.Value, error) {
-			row, err, _ := pull()
+			row, err, _ := one()
 			return row, err
 		}
 		stop = end
