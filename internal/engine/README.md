@@ -3188,7 +3188,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `rowsTypeOfFirst` | 942 of 1,000, 870 of them by its own violation, "the storage core refused a call that the engine had checked: invalid: a value of kind" | none, a bug of inserts of several rows | 0 |
 | `rowsAllCounted` | 871 of 1,000, 870 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
 | `rowsNothingStops` | 701 of 1,000, 637 of them by its own violation, "changes, and its rows" | none, a bug of inserts of several rows | 0 |
-| `orServes` | 765 of 1,000, 594 of them by its own violation, "the event of the join has statement.access" | none, a bug of `or` | 0 |
+| `orServes` | 772 of 1,000, 580 of them by its own violation, "the event of the join has statement.access" | none, a bug of `or` | 0 |
 | `orFlat` | 748 of 1,000, 303 of them by its own violation, "select of one table in the order of its loops without some rows" | none, a bug of `or` | 0 |
 | `orBothSides` | 765 of 1,000, 328 of them by its own violation, "select of one table in the order of its loops with another error" | none, a bug of `or` | 0 |
 | `orErrorLost` | 323 of 1,000, 78 of them by its own violation, "select of one table in the order of its loops with another error" | none, a bug of `or` | 0 |
@@ -3228,7 +3228,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `namePendingLost` | 384 of 1,000, 218 of them by its own violation, ", and SQLite 1/1: ambiguous column name:" | none, a bug of names | 0 |
 | `nameAmbiguous` | 434 of 1,000, 434 of them by its own violation, ", and SQLite 1/1: ambiguous column name: " | none, a bug of names | 0 |
 | `nameFromZero` | 870 of 1,000, 204 of them by its own violation, "left join in sorted order with another error: the engine gives" (on 2026-12-29) | none, a bug of names | 0 |
-| `nameTableColumns` | 638 of 1,000, 171 of them by its own violation, "join in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
+| `nameTableColumns` | 745 of 1,000, 161 of them by its own violation, "join in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
 | `nameStarOne` | 495 of 1,000, 317 of them by its own violation, "join in sorted order with another error: the engine gives" | none, a bug of names | 0 |
 | `nameStarLast` | 239 of 1,000, 151 of them by its own violation, "in sorted order with its rows in another order: the engine gives" | none, a bug of names | 0 |
 | `nameGroupAlias` | 277 of 1,000, each by its own violation, "aggregate functions are not allowed in the GROUP BY clause" | none, a bug of names | 0 |

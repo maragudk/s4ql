@@ -273,3 +273,54 @@ The new cases of `TestEngine_returningOrder`.
 ### Future work
 
 None from this step.
+
+## Step 7: The second merge with the rules of access, and the replay suite
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Merge origin/access-rules again, run the replay suite (retire or mark by its rules the records of the planted bugs you removed, with the cause beside each), recount what the merge moves (make recount PROFILES=<name>, each moved count explained), follow TestJobs and TestReachedFiles, rerun what the merge touches (one process, GOMAXPROCS=3), push, update the report, and wait with STATUS: question, ready for premerge."
+**Interpretation:** Merge f2aa397b9, which has `main` at 7aa38316, and account for every record and count that this branch changes.
+**Inferred intent:** A failure that was fixed once stays fixed, and a count does not move without a reason.
+
+### What I did
+
+Two conflicts: the violations of the planted bug `orServes`, where the attribute `statement.direction` is gone, and the digests of the generated sequences. `replaySequence` in `/internal/engine/replays_test.go` made its instance with a seed of the directions, which no instance has now.
+
+The suite passed before I touched a record. None of its records names a planted bug that this branch removed. Two marks changed:
+
+- Seed 30643 with `spoolReverseTies` was a `miss` and is active again. A reversed answer of `returning` could pass for a drawn direction before.
+- Seed 4611686018430589978 of the profile `ordered` draws other statements since the generator changed, so its digest has the mark for that.
+
+I added 21 records of this pull request's own failures: five seeds each of `sequenceTurned`, `turnMixed`, `ascendLast`, and `selectedUnordered`, and the one of `selectedReadsOwn`.
+
+### Why
+
+The logs hold 81 such seeds, twenty for each of the four bugs. They have two causes between them, so five of each bug say as much.
+
+### What worked
+
+A recount of every profile changed no file. The counts that moved with the rules of access were recounted on that branch.
+
+### What didn't work
+
+In step 6 I kept the old counts of `aggregates`, `order`, `keys`, and `fkupdate` after a recount had moved them, because the checks at CI's sizes passed. The premerge run compares the counts themselves, so it would have failed. The recount of the other branch has them now.
+
+The command that adds records refused the logs of the race detector: "replay: instrumented simulation in a plain replay". The logs of the premerge have the same bugs.
+
+### What I learned
+
+The checks at CI's sizes hold a count to a third of its number. Only a recount shows that a number moved.
+
+### What was tricky
+
+The digest of `insertselect` changed on this branch in a line that also conflicted, and the side of the other branch would have dropped it.
+
+### What warrants review
+
+The two changed records in `/internal/engine/testdata/replays.tsv`.
+
+### Future work
+
+None from this step.
