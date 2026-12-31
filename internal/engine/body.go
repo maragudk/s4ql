@@ -558,7 +558,7 @@ func (b build) check(ctx context.Context, l *level, at stage) error {
 		b.how.kept = nil
 	}
 	b.level, b.subs = l, newSubqueries(l.query.Subqueries).plant(b.how.bugs)
-	b.env.Set = b.boundSet
+	b.bindSets()
 	_, err := b.node(ctx, l.query.Root)
 	l.stage = stageAll
 	switch err {
@@ -1047,7 +1047,7 @@ func (b build) stream(ctx context.Context, l *level) (source, error) {
 	}
 	b.level, b.subs = l, newSubqueries(l.query.Subqueries).plant(b.how.bugs)
 	b.how.kept = b.how.kept.part(part{stage: stageAll, level: l.number})
-	b.env.Set = b.boundSet
+	b.bindSets()
 	src, err := b.node(ctx, l.query.Root)
 	if err != nil || l.hidden == 0 {
 		return src, err

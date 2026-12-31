@@ -2669,8 +2669,7 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 			return nil, err
 		}
 	}
-	b := build{r: r, args: args, limit: limit, env: env, how: how, subs: newSubqueries(q.Subqueries).plant(how.bugs), unread: q.Unread, at: q.At}
-	b.env.Set = b.boundSet
+	b := build{r: r, args: args, limit: limit, env: env, how: how, unread: q.Unread, at: q.At}
 	if q.Random {
 		b.shuffle = &shuffle{how: how, random: how.e.host.Uint64}
 	}
@@ -2680,6 +2679,8 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	} else if q.bodies() != nil {
 		src, err = b.buildBodies(ctx, q)
 	} else {
+		b.subs = newSubqueries(q.Subqueries).plant(how.bugs)
+		b.bindSets()
 		src, err = b.node(ctx, q.Root)
 	}
 	if err == nil {
@@ -4906,7 +4907,7 @@ func (b build) change(ctx context.Context, w writer, from Node, set []Assignment
 	c := res.change.clone(b.r)
 	if c != nil {
 		b.subs = res.subs.clone(b.r, nil, c.conditions)
-		b.env.Set = b.boundSet
+		b.bindSets()
 		if err := b.subs.rebuild(ctx, b); err != nil {
 			return nil, err
 		}

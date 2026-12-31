@@ -359,9 +359,18 @@ func (s *subqueries) setMisuse(list *resultList) error {
 	return misuse
 }
 
+// bindSets gives the evaluator just this select's subqueries. Capturing
+// the entire build here would keep its reader, arguments and plans too.
+func (b *build) bindSets() {
+	b.env.Set = nil
+	if b.subs != nil {
+		b.env.Set = b.subs.boundSet
+	}
+}
+
 // boundSet gives the subquery of IN of the number to the evaluator, or refuses it.
-func (b build) boundSet(number int) (expr.Set, error) {
-	in, err := b.subs.at(&Subquery{Number: number}, nil)
+func (s *subqueries) boundSet(number int) (expr.Set, error) {
+	in, err := s.at(&Subquery{Number: number}, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -85,7 +85,7 @@ func (b build) selectAgain(ctx context.Context, saved *namedSelect, subs *subque
 		sel.list.items = saved.list.items
 	}
 	b.subs = subs.clone(b.r, sel.list, sel.conditions)
-	b.env.Set = b.boundSet
+	b.bindSets()
 	if err := b.subs.rebuild(ctx, b); err != nil {
 		return nil, err
 	}
