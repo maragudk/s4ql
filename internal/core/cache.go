@@ -66,6 +66,9 @@ type conn struct {
 	definitions *definitions
 	// limit is SQLite's limit on the connection for the length of a text, a blob, and a row.
 	limit int
+	// readSets is the most sets of columns of a table that the reads of a transaction ask for as they are, [maxReadSets] but
+	// in tests, and settled counts the transactions that ended: see [conn.readColumns].
+	readSets, settled int
 	// bugs planted in the instance of the connection: a copy of those of its [Options], which no
 	// instance changes after its start.
 	bugs bugs
@@ -104,7 +107,10 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 	if err != nil {
 		return nil, err
 	}
-	cn := &conn{c: c, stmts: map[string]*cacheStmt{}, tables: map[string]*table{}, schema: unknownSchema, definitions: options.definitions, limit: options.LengthLimit, bugs: options.bugs}
+	cn := &conn{c: c, stmts: map[string]*cacheStmt{}, tables: map[string]*table{}, schema: unknownSchema, definitions: options.definitions, limit: options.LengthLimit, readSets: maxReadSets, bugs: options.bugs}
+	if n := options.local.readSets; n != nil {
+		cn.readSets = *n
+	}
 	cn.spoolLimit = options.SpoolLimit
 	cn.fallback = sqlite.NewTempBudget(options.SpoolLimit)
 	if options.progressPeriod != 0 {
@@ -245,6 +251,7 @@ const (
 // longer than maxRestingLength, and all tables beyond maxTables. The memory in which texts are built stays up
 // to maxRestingLength.
 func (c *conn) settle() {
+	c.settled++
 	drop := func(sql string) {
 		_ = c.stmts[sql].Finalize()
 		delete(c.stmts, sql)
@@ -907,6 +914,10 @@ type table struct {
 	heldKnown   bool
 	// keptSets are the sets of columns that [conn.update] has left out, of which there are [maxKeptSets] at most.
 	keptSets [][]int
+	// readSets are the sets of columns that [conn.readColumns] has given as they are in the transaction, when readAt
+	// transactions had ended.
+	readSets [][]int
+	readAt   int
 	// indexed is whether [conn.loadIndexes] has read indexes and primary from the cache, and found
 	// no index there that this package does not make. Until then both are empty and say nothing of
 	// the table, and [table.checkIndexed] guards what reads them.
@@ -1614,15 +1625,67 @@ func (c *conn) get(t *table, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 // getColumns is [conn.get] with the projection of [IndexScan.Columns].
 func (c *conn) getColumns(t *table, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	var row []*s4qlpb.Value
+	read := c.readColumns(t, nil, columns)
 	q := c.text().add("select ")
-	t.sortColumns(q, IndexScan{Columns: columns}, nil)
+	t.sortColumns(q, IndexScan{Columns: read}, nil)
 	q.add(" from main.").name(t.name).add(" as t where ").keyIs(t)
 	err := c.queryText(q, func(s *sqlite.Stmt) error {
 		var err error
-		row, err = readRow(s, 0, len(t.columns), columns)
+		row, err = readRow(s, 0, len(t.columns), read)
 		return err
 	}, values(key)...)
-	return row, err
+	return askedOnly(row, read, columns), err
+}
+
+// maxReadSets is the most sets of columns of a table that the reads of one transaction ask for as they are. Each makes
+// statements of its own, which a transaction keeps until it ends.
+const maxReadSets = 16
+
+// readColumns gives the columns that the statement of a read asks for, by the index ix or by the primary key for nil, where
+// the read asks for columns, as [IndexScan.Columns] says. They are the same for the first sets of columns of the table in a transaction.
+// A read with a set after those reads every column of the key of the index, if columns are among them, so that the index
+// alone still answers it, or else the whole row, and [askedOnly] leaves out the others.
+func (c *conn) readColumns(t *table, ix *index, columns []int) []int {
+	if columns == nil || len(columns) == len(t.columns) {
+		return columns
+	}
+	if t.readAt != c.settled {
+		t.readSets, t.readAt = t.readSets[:0], c.settled
+	}
+	if slices.ContainsFunc(t.readSets, func(set []int) bool { return slices.Equal(set, columns) }) {
+		return columns
+	}
+	if len(t.readSets) < c.readSets {
+		t.readSets = append(t.readSets, columns)
+		return columns
+	}
+	if ix == nil {
+		return nil
+	}
+	key := t.scanKey(ix, bugs{})
+	var of []int
+	for position := range t.columns {
+		if slices.ContainsFunc(key, func(k KeyColumn) bool { return k.Position == position }) {
+			of = append(of, position)
+		}
+	}
+	if slices.ContainsFunc(columns, func(position int) bool { return !slices.Contains(of, position) }) {
+		return nil
+	}
+	return of
+}
+
+// askedOnly takes the values that a read did not ask for from the row, whose statement gave the columns read.
+func askedOnly(row []*s4qlpb.Value, read, columns []int) []*s4qlpb.Value {
+	if columns == nil || read != nil && len(read) == len(columns) {
+		return row
+	}
+	for position := range row {
+		if _, ok := slices.BinarySearch(columns, position); !ok {
+			row[position] = nil
+		}
+	}
+	return row
 }
 
 // exists reports whether the table has a row with the given primary key, which [table.checkKey]

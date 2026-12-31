@@ -1158,6 +1158,8 @@ func (i *instance) coreOptions() core.Options {
 	options := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
 	if _, ok := i.t.(*testing.B); !ok {
 		options = coretest.SpoolMemoryOf(options, i.seed/9+i.opens)
+		// A few sets, so that most transactions pass them.
+		options = coretest.ReadSets(options, int((i.seed/27+i.opens)%4))
 	}
 	if i.partSize > 0 {
 		options = coretest.SnapshotPart(options, i.partSize)

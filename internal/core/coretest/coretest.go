@@ -55,6 +55,11 @@ func PlantRecompute(o *core.Options, recompute func(annotations []string, rows *
 	core.PlantRecompute(o, recompute, testonly.Key{})
 }
 
+// ReadSets is o with n in place of the most sets of columns of a table that the reads of a transaction ask for as they are.
+func ReadSets(o core.Options, n int) core.Options {
+	return core.WithReadSets(o, n, testonly.Key{})
+}
+
 // PlantSnapshot sets a named fault of a snapshot and reports whether it recognized the name. move gives, for
 // a fault of a position, the commit that is recorded for the right one.
 func PlantSnapshot(o *core.Options, name string, move func(format.Name) format.Name) bool {

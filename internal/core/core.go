@@ -147,6 +147,13 @@ func WithSpoolMemory(o Options, n int, _ testonly.Key) Options {
 	return o
 }
 
+// WithReadSets is o with n in place of the most sets of columns of a table that the reads of a transaction ask for as they
+// are, for tests with the package key.
+func WithReadSets(o Options, n int, _ testonly.Key) Options {
+	o.local.readSets = &n
+	return o
+}
+
 // WithSnapshotPart is o with n in place of [format.SnapshotPartSize], for tests with the package key.
 func WithSnapshotPart(o Options, n int, _ testonly.Key) Options {
 	o.snapshotPart = n
@@ -161,6 +168,8 @@ type local struct {
 	spool *func(kind string, f *os.File) spoolFile
 	// memory replaces [spoolMemory] and [touchedMemory], if it is not nil. It is a pointer, since 0 is a size too.
 	memory *int
+	// readSets replaces [maxReadSets] in the same way.
+	readSets *int
 }
 
 // hooks through which tests watch an instance from inside. The zero value sets none. A value is a
