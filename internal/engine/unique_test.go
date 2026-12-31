@@ -869,7 +869,15 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			// The body shows no set without NULL but v_code, and the conditions pin v_w, which does without it.
 			{"select code from (select code, u, w from v) as x where u = 2 and w = 1 limit 1", "v_w"},
 			{"select code from (select code, u, w from v) as x where u = 2 and w = 1 order by code limit 1", ""},
-			// A join with a body has no key once the body shows none without NULL.
+			// A join with a body has no key once the body shows none without NULL, also where the join does not show that key.
+			{"select j.b from (select x.u, x.w, x.b, p.k from (select code, u, w, u + 1 as b from v) as x join u as p on p.k = x.u) as j where j.w is not null order by j.u, j.w, j.k", "v_code,v_w"},
+			{"select b from (select b, u, w, k from (select x.u, x.w, x.b, p.k from (select code, u, w, u + 1 as b from v) as x join u as p on p.k = x.u) as j) as i where w is not null order by u, w, k", "v_code,v_w"},
+			{"select j.b from (select x.u, x.w, x.b, p.k from (select code, u, w, u + 1 as b from v) as x join u as p on p.k = x.u) as j where j.w is not null order by j.u, j.w, j.k limit 2", "v_code,v_w"},
+			{"select j.b from (select distinct x.u, x.w, x.b, p.k from (select code, u, w, u + 1 as b from v) as x join u as p on p.k = x.u) as j where j.w is not null order by j.u, j.w, j.k, j.b", ""},
+			// A table of the join, and a body that shows the primary key, keep one.
+			{"select j.code from (select v.code, v.u, v.w, p.k from v join (select k from u) as p on p.k = v.u) as j where j.w is not null order by j.u, j.w, j.k", "v_w"},
+			{"select j.code from (select x.code, x.u, x.w, p.k from (select k, code, u, w from v) as x join u as p on p.k = x.u) as j where j.w is not null order by j.u, j.w, j.k", "v_w"},
+			{"select j.code from (select x.code, x.u, x.w, p.k from (select k, code, u, w from v) as x join u as p on p.k = x.u) as j where j.w is not null order by j.u, j.w, j.k limit 2", "v_w"},
 			{"select j.code from (select x.code, x.u, x.w, p.k from (select code, u, w from v) as x join u as p on p.k = x.u) as j where j.w is not null order by j.u, j.w, j.k", "v_code,v_w"},
 			{"select x.code from (select distinct code, u from v) as x join u as p on p.k = x.u order by x.code, p.k", ""},
 			{"select k from u where k in (select u from v order by code limit 2) order by email limit 2", "sqlite_autoindex_u_2,v_code"},

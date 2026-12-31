@@ -303,7 +303,10 @@ func TestEngine_rowOrder(t *testing.T) {
 				"select u.k, u.x + 1 as y, t.s from (select k, a as x from t union all select k, a from t) as u join t on t.k = u.k and t.b + 1 > length(randomblob(1)) order by u.k, u.x",
 				"select u.k, t.b from (select k from t union all select k from t) as u left join t on t.k = u.k where length(randomblob(1)) = 1 order by u.k",
 				"select u.k, exists (select 1 from j where j.x = u.k) as e from (select k from t union all select k from t) as u where length(randomblob(1)) = 1 order by u.k limit 5",
-				"select u.k, t.b from (select k from t union all select k from t) as u left join t on t.k = u.k where exists (select 1 from j where j.x = u.k and j.y + 1 > length(randomblob(1))) order by u.k"},
+				"select u.k, t.b from (select k from t union all select k from t) as u left join t on t.k = u.k where exists (select 1 from j where j.x = u.k and j.y + 1 > length(randomblob(1))) order by u.k",
+				// The ON gives both rows of one of u the same match, whatever the list draws, and no row of t comes twice.
+				"select u.k, d.v, length(randomblob(1)) as r from (select k from t union all select k from t) as u left join (select count(*) as c, 1 as v from t) as d on d.c > u.k order by u.k, r",
+				"select x.k, d.v, u.k from t as x left join (select count(*) as c, 1 as v from t) as d on d.c > x.k and length(randomblob(1)) = 1 left join (select k from t union all select k from t) as u on u.k = x.k order by x.k, u.k"},
 			refused: [][3]string{{"with q as (select k, a from t) select a, k from q", unordered, "with"}, {"with q as (select k, a from t) select a, k from q order by a", tied, "a"}, {"select k from (select k, a from t order by k limit 4)", unordered, "select"},
 				{"with q as (select k, a, row_number() over (partition by a order by k) as n from t) select k, n from q order by n", tied, "n"}, {"select a, n from (select a, b, count(*) as n from t group by a, b) order by a", tied, "a"},
 				{"select k, hex(randomblob(1)) as r from (select k from t union all select k from t) order by k", tied, "k"}, {"select k, hex(randomblob(1)) as r from (select k from (select k from t union all select k from t) as v where k > 0) as u order by k", tied, "k"},

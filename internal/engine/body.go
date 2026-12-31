@@ -509,8 +509,9 @@ type bodyRead struct {
 	// nullable are the unique sets that the rows of a body show where keys is nil, some of which have a column that takes NULL, and
 	// tell the rows apart that have none there.
 	nullable rowKeys
-	// joined is whether the rows come from a join with a body, whose keys are nil if one of its bodies has none.
-	joined bool
+	// relies are the unique indexes without any one of which the rows of a body do not show what tells them apart, and lost those
+	// without which they show no unique set at all, since a join inside has none once a body of it shows none.
+	relies, lost []string
 	// distinct are the columns that the DISTINCT of a body lists, which together tell the rows apart too, or nil
 	// where there is none or the rows lack one of them.
 	distinct []int
@@ -1644,7 +1645,7 @@ func (l *level) describe() {
 		return
 	}
 	around.within, around.keys, around.nullable, around.distinct, around.ranked = l.types, nil, nil, nil, nil
-	around.armed, around.joined = l.passes(), l.joined || l.items != nil
+	around.armed, around.relies, around.lost = l.passes(), nil, nil
 	for i, c := range t.GetColumns() {
 		c.SetType(l.types[i].column())
 	}
@@ -1677,10 +1678,17 @@ func (l *level) describe() {
 		at := func(k int) int {
 			return slices.IndexFunc(r.items, func(it resultItem) bool { return it.position == k })
 		}
+		around.relies, around.lost = slices.Clone(l.relies), l.lost
+		for _, it := range l.items {
+			around.relies, around.lost = append(around.relies, it.relies...), append(around.lost, it.relies...)
+		}
 		var keys rowKeys
 		for _, of := range l.keys {
 			keys = append(keys, of.shownBy(at, len(r.items), l.around.bugs))
 			if sets := keys[len(keys)-1].sets; len(sets) > 0 {
+				if len(sets) == 1 && sets[0].index != "" {
+					around.relies = append(around.relies, sets[0].index)
+				}
 				for _, k := range sets[0].columns {
 					key = append(key, uint32(k))
 				}
@@ -1739,6 +1747,10 @@ func (l *level) describe() {
 	}
 	if hidden {
 		key = nil
+	}
+	if hidden || l.query.Root.(*Project).Distinct {
+		// The columns of a DISTINCT tell its rows apart without an index.
+		around.relies = nil
 	}
 	t.SetPrimaryKey(key)
 	around.unkeyed = hidden

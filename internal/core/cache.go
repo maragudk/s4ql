@@ -263,6 +263,9 @@ func (c *conn) finalize(sql string) {
 
 // trim the statements at rest whose text is longer than so many bytes to the count, those that came to rest last.
 func (c *conn) trim(count, longer int) {
+	if len(c.stmts) <= count {
+		return
+	}
 	var texts []string
 	for sql := range c.stmts {
 		if len(sql) > longer {

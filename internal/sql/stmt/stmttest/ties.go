@@ -243,6 +243,8 @@ type tieItem struct {
 	name string
 	from int
 	left bool
+	// redrawn is whether two equal rows of the items before it can have other random values in the ON of the left join.
+	redrawn bool
 	// on are the conditions of the ON of a left join.
 	on []stmt.Condition
 	// around is whether it is an item of the select around, which gives one row.
@@ -301,13 +303,30 @@ func (m tieModel) redraws(s *stmt.Select, items []*tieItem) bool {
 			shows.Joins[i].On = nil
 		}
 	}
-	for i, q := range s.Subqueries {
-		if namesSubquery(reflect.ValueOf(shows), i+1) && outside(&q, m.tables) && callsRandom(reflect.ValueOf(q)) {
-			return true
-		}
+	if m.subqueriesRandom(s, reflect.ValueOf(shows)) {
+		return true
 	}
 	shows.GroupBy, shows.Having = nil, nil
 	return callsRandom(reflect.ValueOf(shows))
+}
+
+// redrawsOn reports the same for the ON of the left join of the item at i alone, and the items before it.
+func (m tieModel) redrawsOn(s *stmt.Select, items []*tieItem, i int) bool {
+	if !slices.ContainsFunc(items[:i], func(it *tieItem) bool { return it.twice }) {
+		return false
+	}
+	on := reflect.ValueOf(s.Joins[i-1].On)
+	return callsRandom(on) || m.subqueriesRandom(s, on)
+}
+
+// subqueriesRandom reports whether a subquery of s that the part of s names runs for each row and calls randomblob.
+func (m tieModel) subqueriesRandom(s *stmt.Select, part reflect.Value) bool {
+	for i, q := range s.Subqueries {
+		if namesSubquery(part, i+1) && outside(&q, m.tables) && callsRandom(reflect.ValueOf(q)) {
+			return true
+		}
+	}
+	return false
 }
 
 // namesSubquery reports whether v, a part of a select, has the subquery of the number, beside its bodies and its subqueries.
@@ -941,7 +960,7 @@ func (m tieModel) facts(l *tieLevel, places []int) (*tieFacts, error) {
 					return nil, err
 				}
 			}
-			if f.told[i] || it.left && l.s.Joins[i-1].Body != nil && (!f.toldBefore(i) || l.redrawn) {
+			if f.told[i] || it.left && l.s.Joins[i-1].Body != nil && !f.matched(i) {
 				continue
 			}
 			if f.tells(it) {
@@ -959,6 +978,9 @@ func (m tieModel) facts(l *tieLevel, places []int) (*tieFacts, error) {
 
 func (f *tieFacts) toldBefore(i int) bool { return !slices.Contains(f.told[:i], false) }
 
+// matched reports whether both rows have a match in the item at i, the right of a left join, or neither has.
+func (f *tieFacts) matched(i int) bool { return f.toldBefore(i) && !f.l.items[i].redrawn }
+
 // tells reports whether the known columns tell which row of the item it is.
 func (f *tieFacts) tells(it *tieItem) bool {
 	held := func(k tieKey) bool {
@@ -971,7 +993,7 @@ func (f *tieFacts) tells(it *tieItem) bool {
 // conditions adds what those of WHERE and of the inner joins say with a side of -1, or those of the ON of the left join of the item at
 // side. There a row without a match has NULL in the columns of the item, so they say nothing but for one row of what is before it.
 func (f *tieFacts) conditions(cs []stmt.Condition, side int) error {
-	if side >= 0 && (!f.toldBefore(side) || f.l.redrawn) {
+	if side >= 0 && !f.matched(side) {
 		return nil
 	}
 	inside := func(at int) bool {
@@ -1148,6 +1170,9 @@ func (m tieModel) tied(l *tieLevel) (bool, error) {
 		}
 	}
 	l.redrawn = m.redraws(s, l.items)
+	for i, it := range l.items {
+		it.redrawn = it.left && m.redrawsOn(s, l.items, i)
+	}
 	f, err := m.facts(l, places)
 	if err != nil {
 		return false, err

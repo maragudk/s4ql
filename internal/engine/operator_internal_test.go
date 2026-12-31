@@ -354,8 +354,8 @@ func (c *pulledCursor) close(bool) {
 	}
 }
 
-// pull gives what [iter.Pull2] does, by a goroutine and not by a coroutine, whose state the race detector of Go 1.27 never frees:
-// 17 KB for each, and the tests of the cursors make a hundred thousand.
+// pull gives what [iter.Pull2] does, but for a [runtime.Goexit] in seq, which ends the rows. It uses a goroutine and not a coroutine,
+// whose state the race detector of Go 1.27 never frees: 17 KB for each.
 func pull(seq iter.Seq2[[]*s4qlpb.Value, error]) (next func() ([]*s4qlpb.Value, error, bool), stop func()) {
 	turn, given := make(chan struct{}), make(chan struct{})
 	var row []*s4qlpb.Value

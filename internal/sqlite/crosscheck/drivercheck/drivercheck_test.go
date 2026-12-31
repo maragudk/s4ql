@@ -6521,7 +6521,7 @@ func TestPair_released(t *testing.T) {
 	t.Run("should hold no pair and no database of a parallel subtest that has ended, while the test around it runs", func(t *testing.T) {
 		w := newWorld(t)
 		pairs, databases := make([]weak.Pointer[pair], 6), make([]weak.Pointer[sql.DB], 6)
-		var held int
+		held := -1
 		t.Run("subtests", func(t *testing.T) {
 			t.Cleanup(func() {
 				// The goroutine of a closed sql.DB ends on its own time, and holds it until then.

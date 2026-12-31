@@ -1063,4 +1063,37 @@ func TestReadTx_columnSets(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("should sort the columns that a scan by a key of more than 63 columns asked for alone, after many sets", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: 4096})
+		wide := tableOf("wide", 6, manyColumns(72)...)
+		wide.GetColumns()[70].SetType(s4qlpb.Type_TYPE_BLOB)
+		positions := make([]any, 64)
+		for i := range positions {
+			positions[i] = 6 + i
+		}
+		write(t, d, func(tx *core.Tx) {
+			is.NotError(t, tx.CreateTable(t.Context(), wide))
+			is.NotError(t, tx.CreateIndex(t.Context(), indexOf("wide_i", "wide", positions...)))
+			for i := range 40 {
+				values := make([]any, 72)
+				for at := range values {
+					values[at] = i
+				}
+				values[70] = make([]byte, 64000)
+				is.NotError(t, tx.Upsert(t.Context(), "wide", row(values...)))
+			}
+		})
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		for position := range 40 {
+			rows := 0
+			for _, err := range r.ScanIndex(t.Context(), "wide", core.IndexScan{Index: "wide_i", Columns: []int{position, 71}}) {
+				is.NotError(t, err)
+				rows++
+			}
+			is.Equal(t, 40, rows)
+		}
+	})
 }
