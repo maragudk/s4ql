@@ -284,17 +284,17 @@ func (d *DB) lose(ctx context.Context, m format.Manifest) {
 // instance serves. When the instance has stopped, it tries once to release the lease, unless
 // [DB.Close] has begun, which releases it itself.
 func (d *DB) leaseLoop(ctx context.Context) {
-	ctx, cancelTask := context.WithCancel(ctx)
-	defer cancelTask()
-	work, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancelTask := context.WithCancelCause(ctx)
+	defer cancelTask(nil)
+	work, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	d.mu.Lock()
 	d.cancelWork, d.cancelTask = cancel, cancelTask
 	if d.stopped != nil {
-		cancel()
+		cancel(endCause(d.stopped))
 	}
 	if d.closing {
-		cancelTask()
+		cancelTask(endCause(ErrClosed))
 	}
 	d.mu.Unlock()
 
@@ -365,7 +365,7 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 	wctx := watching.trace(ctx, spanWatch, true)
 	m, version, found, err := d.readManifest(wctx)
 	if err != nil {
-		watching.endSpan(watching.failedLevel(), err, slog.String(attrOutcome, "failed"))
+		watching.endSpan(failedLevel(wctx, err), err, slog.String(attrOutcome, "failed"))
 		return backOff
 	}
 	previous := ""
@@ -450,7 +450,7 @@ func (d *DB) acquire(ctx context.Context) time.Duration {
 		// If the request is applied after all, the manifest names this instance, and the next try
 		// takes the lease at once.
 		d.unsure = true
-		clock.endSpan(clock.failedLevel(), err, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "unknown"),
+		clock.endSpan(failedLevel(sctx, err), err, slog.String(attrTransition, "taken"), slog.String(attrOutcome, "unknown"),
 			slog.String(attrLeasePrevious, previous))
 		return backOff
 	}
@@ -571,7 +571,7 @@ func (d *DB) resumeLocked(ctx context.Context) time.Duration {
 		o, landed, _, err := d.observe(sctx)
 		switch o {
 		case observedNothing:
-			clock.endSpan(clock.failedLevel(), err, slog.String(attrOutcome, "failed"))
+			clock.endSpan(failedLevel(sctx, err), err, slog.String(attrOutcome, "failed"))
 			return backOff
 		case observedLost:
 			d.settledEvent(sctx, settled, nil, true)
@@ -810,7 +810,7 @@ func (d *DB) renewLocked(ctx context.Context, outside *locks) time.Duration {
 			return 0
 		}
 	}
-	level := slog.LevelWarn
+	level := failedLevel(ctx, err)
 	if outcome == "renewed" {
 		// A routine renewal is logged only when the level of debugging is on.
 		err, level = nil, slog.LevelDebug
@@ -851,7 +851,8 @@ func (d *DB) releaseOnce(ctx context.Context) {
 	outcome, level := "released", slog.LevelInfo
 	if err != nil {
 		// The manifest may have no lease entry all the same, and may still name this instance.
-		outcome, level, d.unsure = "failed", slog.LevelWarn, true
+		// A close that cut the try off releases the lease itself.
+		outcome, level, d.unsure = "failed", failedLevel(sctx, err), true
 	}
 	d.finish(sctx, &clock, level, eventLease, err, slog.String(attrTransition, "released"), slog.String(attrOutcome, outcome), slog.Int(attrAttempts, 1), clock.total(), errAttr(err))
 }

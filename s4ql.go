@@ -35,8 +35,8 @@
 // instance waits for that. That is correct, only slower. An instance that is not closed keeps the
 // lease for as long as its process runs.
 //
-// An instance stops for good when its cache fails or when it meets something in the object store
-// that it cannot read. Every statement that reaches the instance, every ping, and the commit and the
+// An instance stops for good when its cache fails or when it meets a manifest or a log in the object
+// store that it cannot read. Every statement that reaches the instance, every ping, and the commit and the
 // roll back of every transaction, also of one that was open at the stop, then fail with an error
 // that matches [ErrStopped] and carries the cause. So do rows whose read ends after the stop, also
 // when every row was read, and the close of rows and of a statement: [database/sql.Rows.Err],
@@ -118,8 +118,10 @@
 // the primary key and is not declared NOT NULL takes NULL, in a column of any type, and gets NULL when
 // an insert leaves it out and it has no default. NULL in any other column fails with SQLite's error. A
 // query gives an int64, a float64, a string, or a []byte, which is the application's own, or nil for
-// NULL, which scans into a value of [database/sql.Null], a pointer, or an any. A real that is -0.0 is
-// stored, and given back, with its sign, as SQLite stores it.
+// NULL, which scans into a value of [database/sql.Null], a pointer, or an any. A REAL column holds no
+// -0.0: a write of it, which SQLite stores, fails with an error that matches [ErrNegativeZero]. A
+// computed value can be -0.0, and is given with its sign, except where the order of the rows would
+// decide between 0.0 and -0.0, which fails with an error that matches [ErrOpenZero].
 //
 // [database/sql.Result.RowsAffected] is SQLite's count of changes on the connection: an insert, an
 // update, and a delete set it, an update and a delete to every row that they find, also one whose
@@ -238,8 +240,9 @@
 //     gives or stores and s4ql refuses: an integer overflow, a division by zero, a real result that is not
 //     finite, a scalar subquery that finds more than one row, -0.0 in a REAL column, a zero whose sign the
 //     order of the rows decides, a function of date and time, such as strftime, date,
-//     or current_timestamp, at a time outside the range of SQLite's date and time functions, or
-//     randomblob of a length that is NULL or below 1 (the last two match no kind). It carries no
+//     or current_timestamp, at a time outside the range of SQLite's date and time functions,
+//     randomblob of a length that is NULL or below 1, a cast to text or a char that gives no valid
+//     text, or JSON that -> or ->> does not take (the last four match no kind). It carries no
 //     result code either.
 //   - An error that matches [ErrNotServing], [ErrOutcomeUnknown], or [ErrStopped], for the state of
 //     the instance.

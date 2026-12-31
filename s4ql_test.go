@@ -1,6 +1,7 @@
 package s4ql_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -35,6 +36,7 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store"
+	"maragu.dev/s4ql/internal/store/s3store"
 	"maragu.dev/s4ql/internal/store/s3test"
 	"maragu.dev/s4ql/internal/store/simstore"
 )
@@ -781,6 +783,90 @@ func TestOptions_Logger(t *testing.T) {
 
 		is.NotError(t, db.Close())
 		is.EqualSlice(t, []string{"level=INFO msg=close db.prefix=db"}, log.of("close"))
+	})
+
+	t.Run("should log nothing above Info when a close cuts off a request in the background", func(t *testing.T) {
+		names := func(body []byte) bool { return bytes.Contains(body, []byte(`"snapshot"`)) }
+		for _, test := range []struct {
+			name string
+			// holds reports whether the store keeps the request without an answer.
+			holds func(method, key string, body []byte) bool
+			// event of the request that is cut off.
+			event string
+		}{
+			{"an object of a snapshot", func(method, key string, _ []byte) bool {
+				return method == http.MethodPut && strings.HasPrefix(key, "db/snapshots/")
+			}, "operation=create store.key=db/snapshots/"},
+			{"the renewal of the lease that names a snapshot", func(method, key string, body []byte) bool {
+				return method == http.MethodPut && key == "db/manifest.json" && names(body)
+			}, "operation=swap store.key=db/manifest.json "},
+			{"the read of the manifest", func(method, key string, _ []byte) bool {
+				return method == http.MethodGet && key == "db/manifest.json"
+			}, "operation=get store.key=db/manifest.json "},
+			{"the download of a commit", func(method, key string, _ []byte) bool {
+				return method == http.MethodGet && strings.HasPrefix(key, "db/commits/")
+			}, "operation=get store.key=db/commits/"},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				w := newWorld(t)
+				server := s3test.NewServer(t)
+				// open an instance with the cache of the name on the server, with timeouts that no machine reaches.
+				open := func(cache string, log io.Writer) *sql.DB {
+					o := w.options(cache)
+					o.SnapshotCommits = 2
+					o.Logger = slog.New(slog.NewTextHandler(log, nil))
+					client, err := s3store.New(t.Context(), s3store.Options{
+						Bucket: "bucket", Endpoint: server.URL, Region: "us-east-1", PathStyle: true, AccessKeyID: "test", SecretAccessKey: "test", Logger: o.Logger,
+					})
+					is.NotError(t, err)
+					co := coreOptions()
+					co.StoreTimeout, co.ObjectTimeout = time.Hour/2, time.Hour
+					db, err := s4ql.OpenOwnedStore(t.Context(), w.host, client, o, co)
+					is.NotError(t, err)
+					t.Cleanup(func() { _ = db.Close() })
+					return db
+				}
+				db := open("a", io.Discard)
+				is.NotError(t, db.PingContext(t.Context()))
+				exec(t, db, t1)
+				is.NotError(t, db.Close())
+
+				held := make(chan struct{})
+				var once sync.Once
+				server.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+					body, err := io.ReadAll(r.Body)
+					r.Body = io.NopCloser(bytes.NewReader(body))
+					if err != nil || !test.holds(r.Method, server.Key(r), body) {
+						return false
+					}
+					first := false
+					once.Do(func() { first = true })
+					if !first {
+						return false
+					}
+					close(held)
+					<-r.Context().Done()
+					return true
+				})
+				var log lines
+				db = open("b", &log)
+				if strings.Contains(test.name, "snapshot") {
+					is.NotError(t, db.PingContext(t.Context()))
+					exec(t, db, insert1)
+				}
+				<-held
+				is.NotError(t, db.Close())
+
+				requests := log.of("store_request")
+				is.Equal(t, 1, len(requests), strings.Join(requests, "\n"))
+				is.True(t, strings.HasPrefix(requests[0], "level=INFO msg=store_request "+test.event), requests[0])
+				log.mu.Lock()
+				defer log.mu.Unlock()
+				for line := range strings.Lines(log.b.String()) {
+					is.True(t, strings.Contains(line, " level=INFO "), line)
+				}
+			})
+		}
 	})
 
 	t.Run("should log a close that fails as a warning", func(t *testing.T) {

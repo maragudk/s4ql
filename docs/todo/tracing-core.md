@@ -57,14 +57,14 @@ A refusal, "busy", a stop, and the end of a transaction for the lease add nothin
 
 ### Which outcomes are errors
 
-A span has the status Error, with the text "<unit> failed" (`commit failed`, `lease failed`, `catch_up failed`, `checkpoint failed`, `watch failed`, `settle failed`) and the error recorded, exactly when its event is at Warn or Error. For the spans without an event, by the same reading, with one rule from the catch-up: a request that a close of the instance cut off is no failure, so a watch, a take, or a settling that a close ended has `failed` or `unknown` as its outcome, its error as the attribute `error`, and no status.
+A span has the status Error, with the text "<unit> failed" (`commit failed`, `lease failed`, `catch_up failed`, `checkpoint failed`, `watch failed`, `settle failed`) and the error recorded, exactly when its event is at Warn or Error. For the spans without an event, by the same reading, with one rule from the catch-up: a request that a close of the instance cut off is no failure, so a watch, a take, or a settling that a close ended has `failed` or `unknown` as its outcome, its error as the attribute `error`, and no status. Since 2027-01-01 this holds for the units with an event too: a renewal, and the one try of a stopped instance to release the lease, whose request a close cut off are at Info. The unit asks whether its error is that of the end of its context by the close (`cutOff` in `core.go`), and not whether the instance is closing, so a watch, a take, or a settling whose request fails for another reason during a close has the status Error.
 
 | Unit | Error | Not an error |
 | --- | --- | --- |
 | commit | `not_committed` (also a commit refused for lack of the lease), `unknown`, `committed_and_stopped` | `committed`, `empty` |
 | take | `failed`, `unknown` | `taken`, `refused` |
-| renewal | `failed`, `unknown`, `conflict` | `renewed`, `lost` |
-| release | `failed` | `released`, `not_holder` |
+| renewal | `failed`, `unknown`, `conflict` | `renewed`, `lost`, `unknown` when a close cut its request off |
+| release | `failed` | `released`, `not_holder`, `failed` when a close cut it off, which then releases the lease itself |
 | catch-up | `failed`, but not when a close ended it or the cache moved | `caught_up` |
 | checkpoint | `failed` | `checkpointed`, `held_back`, `busy`, `locked` |
 | watch | `failed` | `waiting`, `taking` |

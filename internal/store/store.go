@@ -30,6 +30,9 @@
 // of the call's context, as [context.Cause] gives it, other than [context.Canceled] or
 // [context.DeadlineExceeded]. A context can be ended with any error, such as one that wraps one of
 // the five errors above, and an error of the store must not match it, nor say what it says.
+//
+// A caller that ends its requests because it closes gives the end of their context the cause
+// [ErrCallerClosed], so that a store does not report a request that this cut off as one that failed.
 package store
 
 import (
@@ -62,6 +65,10 @@ var (
 	// in one write. The write was not applied, and a write of the same content will never be.
 	ErrTooLarge = errors.New("the content is larger than one write can take")
 )
+
+// ErrCallerClosed is the cause with which a caller ends the context of its requests when it closes, as
+// [context.Cause] gives it. No error of a [Store] wraps it.
+var ErrCallerClosed = errors.New("the caller closed")
 
 // Version of an object, as a read or a write returns it, which a swap is checked against. It is
 // opaque, and never empty.

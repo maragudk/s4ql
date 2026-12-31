@@ -20,10 +20,10 @@ import (
 // mutex of the instance guards it.
 type snapshots struct {
 	// task writes a snapshot, and is the last one that did once running is false. At most one runs, and
-	// cancel ends it.
+	// cancel ends it, with the cause that [endCause] gives.
 	task    host.Task
 	running bool
-	cancel  context.CancelFunc
+	cancel  context.CancelCauseFunc
 	// named is the snapshot that the manifest names, as far as the instance knows, or zero for none: that
 	// of [DB.man], which the manifest lock guards.
 	named format.Name
@@ -140,12 +140,12 @@ type logSize struct {
 // startSnapshotLocked runs f in the task that writes a snapshot. It requires mu, that no such task runs, and
 // that the instance has not stopped. The task is started under mu, so that [DB.Close] always finds it.
 func (d *DB) startSnapshotLocked(f func(ctx context.Context)) {
-	ctx, cancel := context.WithCancel(d.background)
+	ctx, cancel := context.WithCancelCause(d.background)
 	s := &d.snapshots
 	s.running, s.cancel = true, cancel
 	s.task = d.host.Go(ctx, "snapshot of "+d.id, func(ctx context.Context) {
 		defer func() {
-			cancel()
+			cancel(nil)
 			d.mu.Lock()
 			s.running, s.waiting = false, nil
 			d.mu.Unlock()
@@ -186,7 +186,7 @@ func (d *DB) Snapshot(ctx context.Context) (name, commit format.Name, _ error) {
 		d.mu.Unlock()
 		if waitErr := task.Wait(ctx); waitErr != nil {
 			// The task ends soon, and must not go on after this has returned.
-			cancel()
+			cancel(nil)
 			_ = task.Wait(context.WithoutCancel(ctx))
 			return format.Name{}, format.Name{}, waitErr
 		}
@@ -245,7 +245,7 @@ func (d *DB) snapshot(ctx context.Context, size *logSize) (lastSnapshot, error) 
 	if reader == nil {
 		level := slog.LevelDebug
 		if err != nil {
-			level = clock.failedLevel()
+			level = failedLevel(ctx, err)
 			outcome = "failed"
 			if errors.Is(err, ErrNoLease) {
 				outcome, level = "lease_lost", slog.LevelInfo

@@ -880,6 +880,29 @@ func TestClient_endedContext(t *testing.T) {
 		is.True(t, !errors.Is(err, store.ErrNotFound) && errors.Is(err, context.Canceled), fmt.Sprint(err))
 	})
 
+	t.Run("should log an error of the store at Warn also when the caller closes as the answer comes in", func(t *testing.T) {
+		for _, op := range []string{opGet, opCreate} {
+			ctx, cancel := context.WithCancelCause(t.Context())
+			d := &canned{
+				answer: func(r *http.Request) *http.Response {
+					return answer(http.StatusInternalServerError, "", s3Error("InternalError"))
+				},
+				cancel: func() { cancel(store.ErrCallerClosed) },
+			}
+			c := d.client()
+			var log strings.Builder
+			c.log = slog.New(slog.NewTextHandler(&log, nil))
+			var err error
+			if op == opGet {
+				_, _, err = c.Get(ctx, "k")
+			} else {
+				_, err = c.Create(ctx, "k", strings.NewReader("data"), nil)
+			}
+			is.True(t, errors.Is(err, context.Canceled), fmt.Sprint(err))
+			is.True(t, strings.Contains(log.String(), "level=WARN msg=store_request operation="+op+" "), log.String())
+		}
+	})
+
 	t.Run("should report the end of a context as a timeout if it was canceled with the cause of one", func(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		errTest := errors.New("the read broke off")
