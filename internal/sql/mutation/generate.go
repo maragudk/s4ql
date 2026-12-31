@@ -207,11 +207,11 @@ type generator struct {
 	fset *token.FileSet
 	file *ast.File
 	// fn is the name of the declaration being walked, and fnLines its first and last line.
-	fn        string
-	fnLines   [2]int
-	inBody    bool
-	caseLines map[int]bool
-	mutants   []mutant
+	fn             string
+	fnLines        [2]int
+	inBody         bool
+	uncertainLines map[int]bool
+	mutants        []mutant
 	// seenText records canonical minimal edits so two operators giving the same file text yield one mutant.
 	seenText map[edit]bool
 	// seenKey records emitted mutant keys to number duplicates.
@@ -308,7 +308,7 @@ func (g *generator) addSpan(op string, start, end int, edits ...edit) {
 	if g.inBody && editStart == edits[0].start {
 		m.coverLine = lineOf(g.src, editEnd)
 		for line := m.Line; line <= m.coverLine; line++ {
-			if g.caseLines[line] {
+			if g.uncertainLines[line] {
 				m.coverLine = 0
 				break
 			}
@@ -382,19 +382,30 @@ func (g *generator) decl(d ast.Decl) {
 			// A case expression can change which body runs even when that
 			// body's counter is zero. The same holds for a select clause.
 			g.inBody = true
-			g.caseLines = map[int]bool{}
-			ast.Inspect(d.Body, func(n ast.Node) bool {
-				var colon token.Pos
+			g.uncertainLines = map[int]bool{}
+			ast.PreorderStack(d.Body, nil, func(n ast.Node, stack []ast.Node) bool {
+				from, to := n.Pos(), n.End()
 				switch c := n.(type) {
 				case *ast.CaseClause:
-					colon = c.Colon
+					to = c.Colon
 				case *ast.CommClause:
-					colon = c.Colon
+					to = c.Colon
+				case *ast.FuncLit:
+					// The outer counter stops at a callback's opening brace.
+					// A later argument or condition may share only the
+					// counters of the callback and the following body.
+					from = c.End()
+					for _, parent := range slices.Backward(stack) {
+						if stmt, ok := parent.(ast.Stmt); ok {
+							to = stmt.End()
+							break
+						}
+					}
 				default:
 					return true
 				}
-				for i := g.fset.Position(n.Pos()).Line; i <= g.fset.Position(colon).Line; i++ {
-					g.caseLines[i] = true
+				for i := g.fset.Position(from).Line; i <= g.fset.Position(to).Line; i++ {
+					g.uncertainLines[i] = true
 				}
 				return true
 			})

@@ -57,3 +57,17 @@ func choose(x int) int {
 	is.Equal(t, 6, got[6])
 	is.Equal(t, 8, got[8])
 }
+
+func TestChildCoverage(t *testing.T) {
+	for _, tc := range []struct{ pkg, name string }{
+		{shapePkg, "TestCheck_corpus"},
+		{shapePkg, "TestCheck_pairs"},
+		{"internal/sqlite", "TestOpenTempVFS"},
+	} {
+		c := coverage{"a.go": {0, missed}}
+		r := runner{baselines: &baselines{Packages: map[string]testTimes{tc.pkg: {Coverage: map[string]coverage{tc.name: c, "TestLocal": c}}}}}
+		s := stage{pkg: tc.pkg, tests: []string{tc.name, "TestLocal"}, rank: rankQuick}
+		got := r.coveredTests(s, mutant{File: "a.go", Line: 1, coverLine: 1})
+		is.EqualSlice(t, []string{tc.name}, got.tests)
+	}
+}

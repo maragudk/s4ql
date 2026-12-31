@@ -14,8 +14,8 @@ name: Mutation
 # keys, so that every shard agrees on it without talking to the others. A shard that has not ended after
 # its budget stops, succeeds, and leaves the rest of its mutants without a result, so that a round always
 # ends with a report. The job report merges the results and writes the report into the summary of the
-# run: how many mutants were drawn, ran, were killed, survived, and timed out, each survivor by its file
-# and line, and what the round cost. When the round leaves work, an unexplained survivor, a stale entry
+# run: a count of each outcome, each survivor by file and line, and what the round cost.
+# When the round leaves work, an uncovered mutant, an unexplained survivor, a stale entry
 # of the list of equivalent mutants, a mutant without a result, or a failed shard with a usable merge, it
 # opens an issue with the label mutation, or updates the one that is open.
 #
@@ -324,7 +324,7 @@ jobs:
           sh .github/scripts/mutation-report.sh "$RUNNER_TEMP/report.md" >>"$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/report.md" >>"$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/round"
-          printf '%s\n' "$PKGS" >"$RUNNER_TEMP/round/round"
+          go run ./internal/sql/mutation -list-pkgs -pkgs "$PKGS" >"$RUNNER_TEMP/round/round"
 
       # A round of everything that changed, on main, that left no work is complete: the commit of this
       # run is then the last recorded round, which the job plan of the next round finds.

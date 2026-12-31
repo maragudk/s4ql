@@ -62,6 +62,7 @@ func start() error {
 	out := flag.String("out", "", "directory of the results (required, unless -list or -plan)")
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
 	match := flag.String("run", "", "run only the mutants whose key or file:line matches this regular expression")
+	listPkgs := flag.Bool("list-pkgs", false, "print the selected package directories and exit")
 	list := flag.Bool("list", false, "list the mutants and exit")
 	planOnly := flag.Bool("plan", false, "measure the tests on the code as it is and estimate runner-minutes without running mutants")
 	baselinesPath := flag.String("baselines", "", "file of the times of the tests on the code as it is: -plan writes it, and a run reads it instead of measuring")
@@ -108,6 +109,10 @@ func start() error {
 	dirs, err := parsePkgs(*pkgs)
 	if err != nil {
 		return err
+	}
+	if *listPkgs {
+		fmt.Println(strings.Join(dirs, ","))
+		return nil
 	}
 	u, err := newUniverse(root, append(slices.Clone(listedPkgs), dirs...))
 	if err != nil {

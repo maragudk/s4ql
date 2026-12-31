@@ -30,8 +30,7 @@ func readRound(path string) (map[string]string, error) {
 	return parseRounds(strings.Join(lines, ","))
 }
 
-// parseRounds accepts the same package=commit pairs as round.txt, joined
-// with commas so CI can pass a single resolved selection to every job.
+// parseRounds reads comma-separated package=commit pairs and refuses duplicates.
 func parseRounds(pairs string) (map[string]string, error) {
 	revs := map[string]string{}
 	for pair := range strings.SplitSeq(pairs, ",") {

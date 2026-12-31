@@ -94,13 +94,20 @@ func (r *runner) coveredTests(s stage, m mutant) stage {
 	s.baseline = 0
 	for _, t := range s.tests {
 		key := s.testKey(t)
-		if times.Coverage[key].reaches(m) {
+		if usesChildren(s.pkg, t) || times.Coverage[key].reaches(m) {
 			keep = append(keep, t)
 			s.baseline += durationOf(times.Tests[key])
 		}
 	}
 	s.tests = keep
 	return s
+}
+
+// usesChildren identifies tests that run the binary again without the
+// coverage flags. The parent counters cannot rule out a hit in a child.
+func usesChildren(pkg, test string) bool {
+	return pkg == shapePkg && (test == "TestCheck_corpus" || test == "TestCheck_pairs") ||
+		pkg == "internal/sqlite" && test == "TestOpenTempVFS"
 }
 
 // testKey distinguishes the shares of the planted bugs in the measurements.

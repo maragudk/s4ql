@@ -243,7 +243,6 @@ func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs,
 				continue
 			}
 			_, _ = fmt.Fprintf(w, "  %v, tests=%v, baseline %v, limit %v\n", s.name(), len(s.tests), s.baseline.Round(time.Millisecond), s.timeout.Round(time.Millisecond))
-
 		}
 	}
 	// Deal the sorted mutants as shardOf does.

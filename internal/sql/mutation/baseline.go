@@ -377,6 +377,21 @@ func (r *runner) stagesOf(pkg string, tps []string) ([]stage, error) {
 	if len(stages) == 0 {
 		return nil, fmt.Errorf("no test stages found for %v", pkg)
 	}
+	// First kills per worker-second in the six samples in round.txt.
+	// Their results group stages by test package and layer. Charge an
+	// ownership failure to the stage it ran in. Missing stages tie at zero.
+	killRates := map[string]map[string]float64{
+		".":                {layerHand: 60 / 658.59},
+		"internal/core":    {layerHand: 126 / 16507.33},
+		enginePkg:          {layerHand: 791 / 174955.99, layerFuzzSeeds: 1 / 28944.88, layerSim: 93 / 303319.11, layerOther: 23 / 227084.94},
+		exprPkg:            {layerHand: 191 / 218.64, layerFuzzSeeds: 1 / 2.04, layerGenerator: 4 / 132.12},
+		"internal/format":  {layerHand: 10 / 5.15},
+		"internal/sql/ast": {layerHand: 8 / 0.052},
+		parserPkg:          {layerHand: 1 / 0.516},
+		stmtPkg:            {layerHand: 173 / 1559.97, layerFuzzSeeds: 3 / 90.15},
+		"internal/sqlite":  {layerHand: 1 / 36.16},
+	}
+
 	slices.SortStableFunc(stages, func(a, b *stage) int {
 		// Respect -first, the cheap probes and the targeted bugs. Within the
 		// quick tests and within the remaining tests prefer first kills per
@@ -384,7 +399,7 @@ func (r *runner) stagesOf(pkg string, tps []string) ([]stage, error) {
 		if a.priority() != b.priority() {
 			return a.priority() - b.priority()
 		}
-		if order := cmp.Compare(b.killRate(), a.killRate()); order != 0 {
+		if order := cmp.Compare(killRates[b.pkg][b.layer], killRates[a.pkg][a.layer]); order != 0 {
 			return order
 		}
 		if a.rank != b.rank {
@@ -483,23 +498,4 @@ func (s stage) priority() int {
 		return rankOwnSlow
 	}
 	return s.rank
-}
-
-// killRate uses the six samples in round.txt. The old reports identify
-// stages only by test package and layer. Charge the ownership check to the
-// stage it ran in. Unobserved stages tie with those with no first kill.
-func (s stage) killRate() float64 {
-	return killRates[s.pkg][s.layer]
-}
-
-var killRates = map[string]map[string]float64{
-	".":                {layerHand: 60 / 658.59},
-	"internal/core":    {layerHand: 126 / 16507.33},
-	enginePkg:          {layerHand: 791 / 174955.99, layerFuzzSeeds: 1 / 28944.88, layerSim: 93 / 303319.11, layerOther: 23 / 227084.94},
-	exprPkg:            {layerHand: 191 / 218.64, layerFuzzSeeds: 1 / 2.04, layerGenerator: 4 / 132.12},
-	"internal/format":  {layerHand: 10 / 5.15},
-	"internal/sql/ast": {layerHand: 8 / 0.052},
-	parserPkg:          {layerHand: 1 / 0.516},
-	stmtPkg:            {layerHand: 173 / 1559.97, layerFuzzSeeds: 3 / 90.15},
-	"internal/sqlite":  {layerHand: 1 / 36.16},
 }

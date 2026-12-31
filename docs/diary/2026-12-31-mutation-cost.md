@@ -119,3 +119,47 @@ Check the coverage of the sharded planted bugs, the distinction between an uncov
 ### Future work
 
 Compare [the second draw](https://github.com/maragudk/s4ql/actions/runs/52904571808) with the first. A change to a dependent package's tests can still weaken the tests of unchanged code.
+
+## Step 3: Check missed counters and the packages saved by the workflow
+
+**Author:** mutation-cost
+
+### Prompt Context
+
+**Verbatim prompt:** See the brief in step 1.
+
+**Interpretation:** Ask two reviewers to check the decisions to skip work, reproduce their findings, and check the fixes.
+
+**Inferred intent:** A stage that could have killed a mutant must keep its chance.
+
+### What I did
+
+OpenAI gpt-6.3-astra and Claude Opus 5.6 reviewed `fa60bb2c..c16adec2`. Both found the child processes of the shape and SQLite tests and the raw spelling of the package list in an artifact. I kept those tests and made the runner print the expanded, cleaned package list. Both reviewers also spotted the single use of the table of rates. I moved it into the function that orders the stages and fixed the comment on the round parser.
+
+### Why
+
+A parent profile cannot rule out a hit in a child. A package list should refer to the packages of the run that produced it even when a later version adds another package.
+
+### What worked
+
+The test module now checks the two shares of the planted bugs and both dependencies in the saved coverage. The race run passed, as did `GOMAXPROCS=4 golangci-lint run ./internal/sql/mutation`.
+
+### What didn't work
+
+`GOMAXPROCS=4 go test -p 1 -shuffle on ./internal/sql/mutation -run 'TestRunner_run/should_keep_an_evaluated' -v` reproduced Opus's other finding with `Expected "killed", but got "not covered" (type string)`. The first fixture used a panic in the callback and passed. With a normal call instead, the closing line had only a missed counter.
+
+### What I learned
+
+A condition after a function literal can run without entering the callback or the body of the condition. I kept tests for edits from the closing brace through the rest of the statement.
+
+### What was tricky
+
+A listed equivalent on a missed line still raises a coverage finding. I kept that behaviour. An explanation of equivalence alone does not establish that the tests cover the line. A builder can record a package manually after reviewing a genuine unreachable path.
+
+### What warrants review
+
+Verify that the current sample compares the same keys and that no earlier kill disappeared.
+
+### Future work
+
+A new test that re-executes its own binary needs the same treatment as the shape tests unless its children contribute profiles.
