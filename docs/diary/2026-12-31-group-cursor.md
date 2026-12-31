@@ -141,7 +141,7 @@ I had run the tests of the engine, the driver check, and the bench, and neither 
 
 The conflict was in `/internal/engine/operator.go`: `main` had added a check to the loop of `aggregate.rows`, which is `grouping.row` here. The check, that the scan read the columns of a group's key, is there now.
 
-`TestEngine_scanColumns_cursors` runs 21 forms over a table of ten columns, by a cursor and by a loop. Each gives SQLite's rows, fails without each column that it uses, and is the same without each other one. Without the check in `grouping.row`, nine forms of groups failed by a comparison of values without a kind, and not by the column.
+`TestEngine_scanColumns_cursors` runs 22 forms over a table of ten columns, by a cursor and by a loop. Each gives SQLite's rows, fails without each column that it uses, and is the same without each other one. Without the check in `grouping.row`, nine forms of groups failed by a comparison of values without a kind, and not by the column.
 
 `openTies` needed no check. It compares its keys with `compareKey`, which fails for a value that was not read, and the select list checks what it shows.
 
