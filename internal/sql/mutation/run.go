@@ -132,7 +132,9 @@ type stage struct {
 	// rank is the place of the stage among the others.
 	rank int
 	// verbose gets the output of the tests with -test.v, if it is not nil.
-	verbose io.Writer
+	verbose  io.Writer
+	coverDir string
+	shard    string
 }
 
 func (s stage) name() string {
@@ -146,6 +148,9 @@ func (s stage) name() string {
 		name += " (the planted bugs that the declaration names)"
 	case rankOwnLong, rankLong, rankPlanted:
 		name += " (" + strings.Join(s.tests, ", ") + ")"
+	}
+	if s.shard != "" {
+		name += " " + s.shard
 	}
 	return name
 }
@@ -167,7 +172,7 @@ type result struct {
 	Op   string
 	From string
 	To   string
-	// Status is killed, survived, timeout, or uncompiled.
+	// Status is killed, survived, timeout, uncompiled, or not covered.
 	Status string
 	// Layer that killed the mutant, or in which it timed out.
 	Layer string `json:",omitempty"`
@@ -184,6 +189,7 @@ type result struct {
 
 // stageSeconds of one stage of a mutant.
 type stageSeconds struct {
+	Name    string `json:",omitempty"`
 	Layer   string
 	Pkg     string
 	Seconds float64
@@ -194,6 +200,7 @@ const (
 	statusSurvived   = "survived"
 	statusTimeout    = "timeout"
 	statusUncompiled = "uncompiled"
+	statusUncovered  = "not covered"
 	// statusError is a failure of the run itself, such as a test binary that does not start, or a
 	// file that changed since its mutants were made. It is not a result: the run stops.
 	statusError = "error"
@@ -203,6 +210,7 @@ const (
 
 // runner of the mutants.
 type runner struct {
+	bugShards    int
 	root         string
 	out          string
 	factor       float64
@@ -312,8 +320,11 @@ func (r *runner) goCmdIn(ctx context.Context, dir string, args ...string) ([]byt
 
 // build the test binary of the package in pkg into bin, with the overlay file, if not empty, and
 // give the output of the compiler.
-func (r *runner) build(ctx context.Context, pkg, overlay, bin string) (string, error) {
+func (r *runner) build(ctx context.Context, pkg, overlay, bin string, cover ...string) (string, error) {
 	args := []string{"test", "-c", "-vet=off", "-o", bin}
+	if len(cover) > 0 {
+		args = append(args, "-covermode=set", "-coverpkg="+coverPackages(cover))
+	}
 	if overlay != "" {
 		args = append(args, "-overlay", overlay)
 	}
@@ -362,6 +373,10 @@ func (r *runner) runIn(ctx context.Context, m mutant, dir string) result {
 		}
 	}()
 	for _, s := range r.stages[m.Pkg] {
+		s = r.coveredTests(s, m)
+		if len(s.tests) == 0 {
+			continue
+		}
 		if s.rank == rankDeclared {
 			var any bool
 			if s, any, err = r.declared(s, m, src); err != nil {
@@ -386,11 +401,14 @@ func (r *runner) runIn(ctx context.Context, m mutant, dir string) result {
 		}
 		start := time.Now()
 		res := r.runStage(ctx, bin, s, s.timeout)
-		cost.Stages = append(cost.Stages, stageSeconds{Layer: s.layer, Pkg: s.pkg, Seconds: time.Since(start).Seconds()})
+		cost.Stages = append(cost.Stages, stageSeconds{Name: s.name(), Layer: s.layer, Pkg: s.pkg, Seconds: time.Since(start).Seconds()})
 		if res.Status != statusSurvived {
 			res.Build, res.Stages = cost.Build, cost.Stages
 			return res
 		}
+	}
+	if len(cost.Stages) == 0 {
+		return result{Status: statusUncovered}
 	}
 	return result{Status: statusSurvived, Build: cost.Build, Stages: cost.Stages}
 }
@@ -408,13 +426,26 @@ func (r *runner) runStage(ctx context.Context, bin string, s stage, timeout time
 	ctx, cancel := context.WithTimeout(ctx, timeout+grace)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "-test.run", s.pattern(), "-test.failfast", "-test.timeout", timeout.String())
+	// Only one subtest needs a real bucket. Run the rest against the local store.
+	if s.pkg == "internal/snapshotcheck" {
+		cmd.Args = append(cmd.Args, "-test.skip", "^TestRun$/^should_check_a_database_in_a_real_bucket$")
+	}
+	if s.coverDir != "" {
+		cmd.Args = append(cmd.Args, "-test.gocoverdir", s.coverDir, "-test.coverprofile", filepath.Join(s.coverDir, "profile"))
+	}
 	if s.verbose != nil {
 		cmd.Args = append(cmd.Args, "-test.v")
 	}
 	cmd.Dir = filepath.Join(r.root, s.pkg)
 	cmd.WaitDelay = 5 * time.Second
+	if s.shard != "" || r.procs > 0 {
+		cmd.Env = os.Environ()
+	}
+	if s.shard != "" {
+		cmd.Env = append(cmd.Env, "S4QL_TEST_SHARD="+s.shard)
+	}
 	if r.procs > 0 {
-		cmd.Env = append(os.Environ(), fmt.Sprint("GOMAXPROCS=", r.procs))
+		cmd.Env = append(cmd.Env, fmt.Sprint("GOMAXPROCS=", r.procs))
 	}
 	var out head
 	var w io.Writer = &out

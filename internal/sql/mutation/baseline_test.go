@@ -92,17 +92,20 @@ func TestRunner_stagesOf(t *testing.T) {
 		}, names(stages))
 	})
 
-	t.Run("should run the longer tests of the changed package, up to two minutes, before those of the others", func(t *testing.T) {
+	t.Run("should prefer stages with first kills, then those with none, retaining the whole set of bugs last", func(t *testing.T) {
 		stages, err := r.stagesOf("internal/hostopen", []string{enginePkg, "internal/hostopen"})
 		is.NotError(t, err)
 		is.EqualSlice(t, []string{
 			"hand-written internal/hostopen TestOpen 1m0s",
 			"other packages internal/engine " + plantedTest + " 0s",
 			"other packages internal/engine FuzzWhere,TestAlso,TestQuick 1m0s",
-			"hand-written internal/hostopen TestOpen_long 20m0s",
 			"other packages internal/engine TestSlow,TestSlower 3m50s",
 			"other packages internal/engine TestLong 3m40s",
-		}, names(stages)[:6])
+			"other packages internal/engine TestSimulation 33m20s",
+			"other packages internal/engine TestDifferential 1h6m40s",
+			"hand-written internal/hostopen TestOpen_long 20m0s",
+			"other packages internal/engine " + plantedTest + " 2h0m0s",
+		}, names(stages))
 	})
 
 	t.Run("should run the engine's tests as those of another package for a mutant of one that it depends on, and the ones that -first names before them all", func(t *testing.T) {
@@ -138,4 +141,40 @@ func TestRunner_stagesOf(t *testing.T) {
 		is.NotError(t, err)
 		is.True(t, !ok)
 	})
+}
+
+func TestPlantedShards(t *testing.T) {
+	times := testTimes{BugShard: map[string]string{"one": "1/2", "two": "2/2"}, Tests: map[string]float64{plantedTest + "/1/2": 100, plantedTest + "/2/2": 50}, Bugs: map[string]float64{"one": 1, "two": 2}, Coverage: map[string]coverage{
+		plantedTest + "/1/2": {"a.go": {0, missed}},
+		plantedTest + "/2/2": {"a.go": {0, hit}},
+	}}
+	r := runner{baselines: &baselines{Packages: map[string]testTimes{enginePkg: times}}, factor: 20, maxTime: time.Hour}
+	stages, err := r.stagesOf(enginePkg, []string{enginePkg})
+	is.NotError(t, err)
+	is.Equal(t, 3, len(stages))
+	is.Equal(t, rankDeclared, stages[0].rank)
+	m := mutant{File: "a.go", Line: 1, coverLine: 1}
+	is.EqualSlice(t, []string{"two"}, r.coveredTests(stages[0], m).bugs)
+	var got []string
+	for _, s := range stages[1:] {
+		is.Equal(t, rankPlanted, s.rank)
+		is.Equal(t, "^("+plantedTest+")$", s.pattern())
+		if len(r.coveredTests(s, m).tests) != 0 {
+			got = append(got, s.shard)
+		}
+	}
+	is.EqualSlice(t, []string{"2/2"}, got)
+}
+
+func TestStageOrder(t *testing.T) {
+	r := runner{factor: 20, quick: quickTest, maxTime: time.Hour, baselines: &baselines{Packages: map[string]testTimes{
+		stmtPkg: {Tests: map[string]float64{"TestCheck_corpus": 0.1, "FuzzCheck": 0.3, "TestCheck": 0.5}},
+	}}}
+	stages, err := r.stagesOf(stmtPkg, []string{stmtPkg})
+	is.NotError(t, err)
+	var got []string
+	for _, s := range stages {
+		got = append(got, s.layer)
+	}
+	is.EqualSlice(t, []string{layerHand, layerFuzzSeeds, layerCorpus}, got)
 }

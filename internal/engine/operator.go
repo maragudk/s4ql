@@ -642,6 +642,9 @@ func (g *grouping) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
 	}
 	if g.key == nil {
 		for _, pos := range a.group {
+			if err := asked(keyRow[pos], pos); err != nil {
+				return nil, goOn, err
+			}
 			g.key = append(g.key, cloneValue(keyRow[pos]))
 		}
 		if a.inputs != nil {
@@ -1027,6 +1030,9 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 			return false, internalError("a condition of the column at %v of a row of %v values", c.pair, len(row))
 		}
 		c.value = row[c.pair]
+		if err := asked(c.value, c.pair); err != nil {
+			return false, err
+		}
 		if c.nullCompares && (v.HasNull() || c.value.HasNull()) && c.op != stmt.OpIsNull && c.op != stmt.OpIsNotNull {
 			// The planted bug.
 			return true, nil
@@ -1593,7 +1599,7 @@ func (i *insert) check(ctx context.Context) error {
 		return i.exprs[0][k] == nil || i.src.data[0][k] == nil || i.src.data[0][k].HasNull()
 	}) {
 		// The planted bug: the key is looked for before the defaults are computed.
-		old, err := i.w.get(ctx, i.table.GetTable(), valuesAt(i.src.data[0], i.key))
+		old, err := i.w.get(ctx, i.table.GetTable(), valuesAt(i.src.data[0], i.key), nil)
 		if err != nil {
 			return err
 		}
@@ -2176,6 +2182,12 @@ func (u *update) perRow() bool {
 // computed for each row, SQLite's error for the first column, in the order of the table, that gets
 // NULL and does not take it.
 func (u *update) newRow(old []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	// Even an unassigned column goes into the new row and its constraint checks.
+	for position, v := range old {
+		if err := asked(v, position); err != nil {
+			return nil, err
+		}
+	}
 	row := slices.Clone(old)
 	perRow := u.draws
 	if u.bugs.setFromNew {
@@ -2296,7 +2308,7 @@ func (u *update) runIn(ctx context.Context, o changeOrder) (int64, error) {
 		if u.cascades != nil {
 			u.cascades.found, u.cascades.at = found, key
 		}
-		old, err := u.w.get(ctx, name, key)
+		old, err := u.w.get(ctx, name, key, nil)
 		if err != nil {
 			return err
 		}
@@ -2411,7 +2423,12 @@ func (r *remove) run(ctx context.Context) (int64, error) {
 			// The statement gives the values that the row had, and the actions look for them, so it reads them
 			// before it deletes the row.
 			var err error
-			if old, err = r.w.get(ctx, name, key); err != nil {
+			// Foreign-key actions may follow references through columns absent from the SQL.
+			var columns []int
+			if r.acts == nil {
+				columns = r.src.scanned().access.columns
+			}
+			if old, err = r.w.get(ctx, name, key, columns); err != nil {
 				return err
 			}
 			if old == nil && r.acts != nil && r.acts.deleted > 0 && !r.bugs.foreignTakenFails {
@@ -2514,7 +2531,11 @@ func changeRows(ctx context.Context, w writer, name string, key []int, src sourc
 				found = err
 				break
 			}
-			if err := k.add(ctx, o.keyOf(row, key)); err != nil {
+			values, err := o.keyOf(row, key)
+			if err != nil {
+				return err
+			}
+			if err := k.add(ctx, values); err != nil {
 				return err
 			}
 		}
@@ -2555,15 +2576,25 @@ type changeOrder struct {
 
 // keyOf the row, whose primary key is the columns at the positions key, as the [keySet] of the order
 // o takes it: the primary key, or the values of the columns of by.
-func (o changeOrder) keyOf(row []*s4qlpb.Value, key []int) []*s4qlpb.Value {
-	if o.by == nil {
-		return valuesAt(row, key)
+func (o changeOrder) keyOf(row []*s4qlpb.Value, key []int) ([]*s4qlpb.Value, error) {
+	n := len(key)
+	if o.by != nil {
+		n = len(o.by)
 	}
-	values := make([]*s4qlpb.Value, len(o.by))
-	for i, c := range o.by {
-		values[i] = row[c.Position]
+	values := make([]*s4qlpb.Value, n)
+	for i := range values {
+		var position int
+		if o.by == nil {
+			position = key[i]
+		} else {
+			position = o.by[i].Position
+		}
+		if err := asked(row[position], position); err != nil {
+			return nil, err
+		}
+		values[i] = row[position]
 	}
-	return values
+	return values, nil
 }
 
 // ofRow reports whether err is an error of the conditions of one row: an evaluation error, or
@@ -3221,6 +3252,8 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 		if err := b.reach(ctx, s, conditions); err != nil {
 			return nil, err
 		}
+	} else {
+		s.access.columns = b.how.names.of(s.table)
 	}
 	if f != nil && s.join == nil && !s.streams {
 		src = &filter{src: s, conditions: b.how.bugs.eagerly(b.how.bugs.unserved(s, b.how.bugs.unread(s, conditions))), limit: b.limit, bugs: b.how.bugs.ofRepeated(), crossed: b.how.bugs.crossedBugs}
@@ -4349,7 +4382,7 @@ func (b build) access(ctx context.Context, t *s4qlpb.CreateTable, conditions []c
 	case pathFull:
 		// Every row is read, also for a min or a max.
 		o.end = nil
-		return p.place(o, t, core.IndexKey(t, nil), conditions, access{}), nil
+		return p.place(o, t, core.IndexKey(t, nil), conditions, access{columns: o.used}), nil
 	case pathPrimary:
 		a, _, err := forcedAccess(t, nil, conditions, o, p, b.how.bugs)
 		return a, err
@@ -4957,6 +4990,7 @@ func (b build) change(ctx context.Context, w writer, from Node, set []Assignment
 		return nil, err
 	}
 	if !isUpdate {
+		s.access.columns = b.how.names.of(t)
 		if ret != nil {
 			ret.gone = b.bugs.returningGone
 		}
@@ -4978,6 +5012,8 @@ func (b build) change(ctx context.Context, w writer, from Node, set []Assignment
 	if u.changes, err = b.changeOrder(ctx, t, s, conditions, positions, returning != nil || keyed); err != nil {
 		return nil, err
 	}
+	// A replay, or a write that follows an index, collects the entire index key, even its unnamed suffix.
+	s.access.columns = b.how.names.withKey(t, u.changes.by)
 	return u, nil
 }
 

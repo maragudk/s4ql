@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
+
 	"regexp"
 	"slices"
 	"strconv"
@@ -68,12 +68,13 @@ func shardOf(ms []mutant, eq map[string]string, i, n int, seed uint64) []mutant 
 
 // choice of the mutants of a run among those of its packages.
 type choice struct {
-	since  string
-	skip   *regexp.Regexp
-	listed bool
-	sample float64
-	seed   uint64
-	shard  string
+	since        string
+	changedTests bool
+	skip         *regexp.Regexp
+	listed       bool
+	sample       float64
+	seed         uint64
+	shard        string
 }
 
 // selection of a run, for the report: the sample, as a fraction up to 1 or a number of mutants above
@@ -90,7 +91,7 @@ type selection struct {
 
 // narrow the selection ms to the mutants of the files that the build of the tests compiles, then,
 // if c.since is not empty, to those of the declarations that changed since that commit, or since the
-// commit of [roundFile] if it is round, then to those that c.skip does not match, and, without
+// package’s commit in [roundFile] if it is round, then to those that c.skip does not match, and, without
 // c.listed, that eq does not list, then to the sample c.sample drawn by c.seed, and then, if c.shard is
 // not empty, to the share of that shard.
 func narrow(root string, ms []mutant, eq map[string]string, c choice) ([]mutant, selection, error) {
@@ -103,16 +104,10 @@ func narrow(root string, ms []mutant, eq map[string]string, c choice) ([]mutant,
 		return nil, sel, err
 	}
 	if c.since != "" {
-		rev := c.since
-		if rev == "round" {
-			if rev, err = readRound(filepath.Join(root, roundFile)); err != nil {
-				return nil, sel, err
-			}
-		}
-		if ms, err = changedSince(root, rev, ms); err != nil {
+		if ms, err = changedSince(root, c.since, ms, c.changedTests); err != nil {
 			return nil, sel, err
 		}
-		fmt.Fprintf(os.Stderr, "%v mutants in the declarations that changed since %v\n", len(ms), rev)
+		fmt.Fprintf(os.Stderr, "%v mutants in the declarations that changed since %v\n", len(ms), c.since)
 	}
 	var kept []mutant
 	for _, m := range ms {

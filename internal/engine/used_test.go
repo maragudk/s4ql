@@ -4,10 +4,15 @@ import (
 	"cmp"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
+	"maragu.dev/is"
+
 	"maragu.dev/s4ql/internal/engine"
+	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
 func TestEngine_covering(t *testing.T) {
@@ -119,4 +124,240 @@ func TestEngine_covering(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestEngine_scanColumns(t *testing.T) {
+	ct, indexes := planTable(t, readsSetUp[:3])
+	for _, c := range []struct {
+		src      string
+		columns  []int
+		covering bool
+	}{
+		{"select r from t order by k", []int{0, 4}, false},
+		{"select r from t where g = 1 order by v, k", []int{0, 1, 2, 4}, false},
+		{"select r from t where g = 1 order by k", []int{0, 1, 4}, false},
+		{"select v from t where g = 1 order by k", []int{0, 1, 2}, true},
+		{"select count(*) from t", []int{0}, false},
+		{"select count(*) from t where s is null", []int{0, 3}, false},
+		{"select r, count(*) from t group by r order by r", []int{0, 4}, false},
+		{"select row_number() over (order by r, k) as n from t order by k", []int{0, 4}, false},
+		{"delete from t where g = 1 returning s", []int{0, 1, 3}, false},
+		{"update t set r = r + 1.0 where g = 1", []int{0, 1, 2, 4}, false},
+	} {
+		t.Run(c.src, func(t *testing.T) {
+			a, ok := engine.AccessOf(c.src, ct, indexes, nil)
+			is.True(t, ok)
+			is.Equal(t, c.covering, a.Covering)
+			is.Equal(t, 1, len(a.Scans))
+			is.EqualSlice(t, c.columns, a.Scans[0].Columns)
+		})
+	}
+}
+
+// TestEngine_scanColumns_plantedBugs omits one column at the boundary with the cache, before SQLite
+// prepares the scan or get. Each use has a statement of its own. The aliasing bug overwrites the
+// blob of the preceding row, so the test reads the values again after the scan ends.
+func TestEngine_scanColumns_plantedBugs(t *testing.T) {
+	n := simSeeds(t, 50)
+	d := newDuo(t, 0, readsSetUp...)
+	d.run("create table w (k int primary key, a int, b int, c int references u (g), payload blob, unique (a, b)) strict, without rowid").ok()
+	d.run("insert into w values (1, 2, 1, 1, x'0011'), (2, 2, 2, 2, x'22ff'), (3, 5, 1, 3, x'aa00')").ok()
+	for _, c := range []struct {
+		name, table string
+		position    int
+		sql         string
+	}{
+		{"select", "t", 4, "select r from t where k >= ? order by k"},
+		{"point", "t", 4, "select r from t where k = ?"},
+		{"condition", "t", 4, "select k from t where k >= ? and r is null order by k"},
+		{"order", "t", 4, "select v + 1 as x from t where k >= ? order by r, x, k"},
+		{"aggregate order", "t", 4, "select sum(v order by r) from t where k >= ?"},
+		{"group", "t", 4, "select r, count(*) from t where k >= ? group by r order by r"},
+		{"window", "t", 4, "select row_number() over (order by r, k) as n from t where k >= ? order by k"},
+		{"join probe", "t", 1, "select t.k, u.a from t join u on t.g = u.g where t.k >= ? order by t.k"},
+		{"join result", "u", 1, "select t.k, u.a from t join u on t.g = u.g where t.k >= ? order by t.k"},
+		{"outer reference", "t", 4, "select k, (select count(*) from u where cast(a as real) > r) as n from t where k >= ? order by k"},
+		{"returning", "t", 3, "delete from t where k = ? returning s"},
+		{"set", "t", 1, "update t set v = g where k = ? returning v"},
+		{"index order", "t", 2, "update t set r = 2.0 where g = ?"},
+		{"unique", "w", 2, "update w set a = a + 1 where k = ?"},
+		{"foreign key", "w", 3, "update w set a = a + 1 where k = ?"},
+		{"unchanged", "w", 4, "update w set a = a + 1 where k = ?"},
+		{"alias", "w", 4, "select payload from w where k >= ? order by k"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var found uint64
+			for seed := range n {
+				rnd := rand.New(rand.NewPCG(seed, 1))
+				k := 1 + rnd.IntN(11)
+				if c.table == "w" || c.name == "index order" {
+					k = 1 + rnd.IntN(5)
+				}
+				// Give each seed its own row values on both sides, and roll the statement back between runs.
+				x := rnd.Int64N(1 << 32)
+				begin := func() {
+					d.begin()
+					if c.table == "w" {
+						d.run("update w set payload = ? where k = 1", []byte{byte(x), byte(x >> 8), byte(x >> 16), byte(x >> 24)}).ok()
+					} else {
+						d.run("update t set v = ?, r = ? where k = ?", x, float64(x)+0.5, int64(k)).ok()
+					}
+				}
+				run := func() ([]string, error) {
+					rows, err := d.i.c.Query(t.Context(), c.sql, values([]any{int64(k)})...)
+					if err != nil {
+						return nil, err
+					}
+					var held [][]*s4qlpb.Value
+					for row, err := range rows.All() {
+						if err != nil {
+							return nil, err
+						}
+						held = append(held, row)
+					}
+					var result []string
+					for _, row := range held {
+						var texts []string
+						for _, v := range row {
+							texts = append(texts, valueText(t, v))
+						}
+						result = append(result, strings.Join(texts, ","))
+					}
+					return result, nil
+				}
+				begin()
+				want, err := run()
+				is.NotError(t, err)
+				control := d.o.run(t, c.sql, int64(k))
+				is.Equal(t, "", control.err, c.sql)
+				is.EqualSlice(t, control.rows, want, c.sql)
+				d.end(false)
+				begin()
+				d.i.c.BreakColumn(c.table, c.position, c.name == "alias")
+				got, err := run()
+				d.end(false)
+				if c.name == "alias" {
+					is.NotError(t, err)
+					if !slices.Equal(got, want) {
+						found++
+					}
+				} else if err != nil {
+					is.Error(t, engine.ErrInternal, err)
+					if !strings.Contains(err.Error(), "which the scan did not ask for") {
+						t.Fatalf("seed %d: %v", seed, err)
+					}
+					found++
+				} else {
+					is.EqualSlice(t, want, got, c.sql)
+				}
+			}
+			t.Logf("%d of %d seeds found the bug", found, n)
+			if n >= 50 && found*20 <= n {
+				t.Fatal("at most one in twenty seeds found the bug")
+			}
+		})
+	}
+}
+
+// TestEngine_scanColumns_cursors reads each form whose rows a cursor gives over a table with more columns than the form
+// names. It gives SQLite's rows by a cursor and by a loop, and without one of the columns that it uses it fails, so it
+// neither compares nor shows a value that its scan did not read.
+func TestEngine_scanColumns_cursors(t *testing.T) {
+	names := []string{"a", "k", "b", "s", "r", "f", "x", "y", "z", "g"}
+	d := newDuo(t, 0,
+		"create table wide (a int, k int primary key, b int, s text, r real, f real not null, x text, y blob, z int, g int) strict, without rowid",
+		"create index wide_a on wide (a, b)",
+		"create index wide_g on wide (g)",
+		"insert into wide values (1, 1, 5, 'p', 1.5, 0.0, 'x1', x'01', 7, 2), (1, 2, 5, 'q', 2.5, 0.0, 'x2', x'02', 7, 1), (1, 3, 6, 'p', null, 1.0, 'x3', null, 8, 2)",
+		"insert into wide values (2, 4, 1, null, 1.5, 0.0, null, x'', 8, 1), (2, 5, null, 'q', 0.0, 2.0, 'x5', x'05', 9, 3), (null, 6, 2, null, 0.0, 0.0, 'x6', x'06', 9, 3)")
+	for _, c := range []struct {
+		name, src string
+		// used are the columns that the form reads.
+		used string
+	}{
+		{"groups in the order of an index", "select a, count(*) from wide group by a order by a", "a"},
+		{"groups in the order of an index with aggregates of other columns", "select g, sum(b), max(s) from wide group by g order by g", "g b s"},
+		{"groups that a spool puts together", "select s, count(*) from wide group by s order by s", "s"},
+		{"groups by two columns", "select s, r, min(b) from wide group by s, r order by s, r", "s r b"},
+		{"groups by an expression", "select a + b, max(s) from wide group by a + b order by a + b", "a b s"},
+		{"groups in the order of an aggregate", "select s from wide group by s order by sum(z) desc, s", "s z"},
+		{"groups under conditions", "select g, count(*) from wide where f < 2.0 group by g having min(z) < 9 order by g", "g f z"},
+		{"groups with a count of distinct values", "select g, count(distinct s) from wide group by g order by g", "g s"},
+		{"groups with a sum in an order", "select g, sum(z order by r) from wide group by g order by g", "g z r"},
+		{"one group", "select max(y), count(x) from wide", "y x"},
+		{"distinct rows in the order of an index", "select distinct a from wide order by a", "a"},
+		{"distinct rows under a condition", "select distinct g from wide where s = 'q' order by g limit 2", "g s"},
+		{"distinct rows that a spool puts together", "select distinct s, z from wide order by z, s", "s z"},
+		{"distinct expressions", "select distinct a + b as n from wide order by n", "a b"},
+		{"distinct signed zeros", "select distinct r * 0.0 as n from wide order by n", "r"},
+		{"arms of a union", "select a from wide where r > 0.0 union select g from wide where z < 9 order by 1", "a r g z"},
+		{"arms of a union of two columns", "select s, a from wide union select x, b from wide order by 1, 2", "s a x b"},
+		{"rows that tie in a sort", "select f * 0.0 as n from wide order by n", "f"},
+		{"rows that tie under a limit", "select f * r as n from wide order by n limit 4", "f r"},
+		{"rows that tie in a sort of a column", "select z, f * 0.0 as n from wide order by z, n", "z f"},
+		{"groups that tie", "select max(f) * 0.0 as n from wide group by g order by n", "f g"},
+		{"rows of a body that tie", "select f * 0.0 as n from (select f, g, k from wide) order by g, n", "f g"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// read the form by a loop, or by a cursor, without the column at the position, or with all for -1.
+			read := func(loop bool, without int) ([]string, error) {
+				d.i.forms.Force(new(loop))
+				defer d.i.forms.Force(nil)
+				is.NotError(t, d.i.c.Begin(t.Context()))
+				defer func() { is.NotError(t, d.i.c.Rollback(t.Context())) }()
+				if without >= 0 {
+					d.i.c.BreakColumn("wide", without, false)
+				}
+				rows, err := d.i.c.Query(t.Context(), c.src)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = rows.Close() }()
+				is.Equal(t, !loop, rows.Pulls())
+				var texts []string
+				text := func(row []*s4qlpb.Value) {
+					var values []string
+					for _, v := range row {
+						values = append(values, valueText(t, v))
+					}
+					texts = append(texts, strings.Join(values, ","))
+				}
+				if loop {
+					for row, err := range rows.All() {
+						if err != nil {
+							return nil, err
+						}
+						text(row)
+					}
+					return texts, nil
+				}
+				for {
+					row, err := rows.Next()
+					if row == nil || err != nil {
+						return texts, err
+					}
+					text(row)
+				}
+			}
+			want := d.o.run(t, c.src)
+			is.Equal(t, "", want.err)
+			for _, loop := range []bool{true, false} {
+				got, err := read(loop, -1)
+				is.NotError(t, err)
+				is.EqualSlice(t, want.rows, got)
+				for position, name := range names {
+					got, err := read(loop, position)
+					if !slices.Contains(strings.Fields(c.used), name) {
+						is.NotError(t, err, name)
+						is.EqualSlice(t, want.rows, got, name)
+						continue
+					}
+					is.True(t, err != nil, "should fail without the column "+name)
+					is.Error(t, engine.ErrInternal, err)
+					// An expression names the kind of the value and not the column.
+					is.True(t, strings.Contains(err.Error(), fmt.Sprintf("the column at %v, which the scan did not ask for", position)) || strings.HasSuffix(err.Error(), "a value of kind not set"), err.Error())
+				}
+			}
+		})
+	}
 }

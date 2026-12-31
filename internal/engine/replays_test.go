@@ -28,7 +28,10 @@ func TestSeedReplays(t *testing.T) {
 		key := [2]string{r.Workload, r.Mode}
 		if r.Workload != "-" && controls[key] == nil {
 			w := replayWork(t, r.Workload)
-			w.once = r.Mode == "once"
+			w.once = r.Mode == "once" || r.Mode == "once-no-crash"
+			if r.Mode == "once-no-crash" {
+				w.crashes = 0
+			}
 			controls[key] = &w
 		}
 		control := controls[key]

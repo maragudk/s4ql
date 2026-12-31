@@ -311,15 +311,7 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) cursor {
 				return
 			}
 			x.f.rowsGiven++
-			if s.Columns != nil {
-				// A scan of an index alone has no other column.
-				row = slices.Clone(row)
-				for position := range row {
-					if !slices.Contains(s.Columns, position) {
-						row[position] = nil
-					}
-				}
-			}
+			row = projected(row, s.Columns)
 			if !yield(row, nil) {
 				return
 			}
@@ -354,7 +346,7 @@ func (c *pulledCursor) close(bool) {
 
 // get records its call, as "get", the name, and the integers of the key, with a comma between two,
 // and gives the row whose primary key is the key, or nil.
-func (x fakeTx) get(_ context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+func (x fakeTx) get(_ context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	x.f.calls = append(x.f.calls, fmt.Sprint("get ", name, " ", rowText(key)))
 	if x.f.getFails != nil {
 		return nil, x.f.getFails
@@ -363,7 +355,7 @@ func (x fakeTx) get(_ context.Context, name string, key []*s4qlpb.Value) ([]*s4q
 	for _, row := range t.rows {
 		if slices.EqualFunc(t.ct.GetPrimaryKey(), key, func(position uint32, v *s4qlpb.Value) bool { return row[position].GetInteger() == v.GetInteger() }) {
 			x.f.rowsGiven++
-			return row, nil
+			return projected(row, columns), nil
 		}
 	}
 	return nil, nil

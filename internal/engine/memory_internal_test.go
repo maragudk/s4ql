@@ -314,7 +314,7 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) cursor
 				continue
 			}
 			x.read++
-			if !yield(row, nil) {
+			if !yield(projected(row, scan.Columns), nil) {
 				return
 			}
 		}
@@ -337,7 +337,7 @@ func (x *memTx) scan(_ context.Context, name string, scan core.IndexScan) cursor
 		})
 		x.read += int64(len(within))
 		for _, row := range within {
-			if !yield(row, nil) {
+			if !yield(projected(row, scan.Columns), nil) {
 				return
 			}
 		}
@@ -353,12 +353,24 @@ func lookedUp(key []int, scan core.IndexScan) (int, []int) {
 	return key[scan.InAt], slices.Delete(slices.Clone(key), scan.InAt, scan.InAt+1)
 }
 
-func (x *memTx) get(_ context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+func (x *memTx) get(_ context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	row := x.named(name).rows[memKeyOf(key)]
 	if row != nil {
 		x.read++
 	}
-	return row, nil
+	return projected(row, columns), nil
+}
+
+// projected makes a row with the same holes as a read from the cache.
+func projected(row []*s4qlpb.Value, columns []int) []*s4qlpb.Value {
+	if columns == nil || row == nil {
+		return row
+	}
+	out := make([]*s4qlpb.Value, len(row))
+	for _, i := range columns {
+		out[i] = row[i]
+	}
+	return out
 }
 
 func (x *memTx) rowsRead() int64 {

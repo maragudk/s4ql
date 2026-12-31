@@ -188,7 +188,7 @@ func TestWriteSummary(t *testing.T) {
 	got := b.String()
 
 	t.Run("should first say how many were drawn and what became of them", func(t *testing.T) {
-		is.True(t, strings.HasPrefix(got, "6 mutants drawn, 5 with a result: 1 not compiled, 1 killed, 1 timed out, and 2 survived, 1 of which the list of equivalent mutants explains. 1 have no result.\n"), got)
+		is.True(t, strings.HasPrefix(got, "6 mutants drawn, 5 with a result: 1 not compiled, 0 not covered, 1 killed, 1 timed out, and 2 survived, 1 of which the list of equivalent mutants explains. 1 have no result.\n"), got)
 	})
 
 	t.Run("should say what was left out before the draw, if anything", func(t *testing.T) {
@@ -265,4 +265,28 @@ func TestWriteSummary(t *testing.T) {
 		is.True(t, strings.Contains(got, "stmt/b.go h constant: 2 => 3\n"), got)
 		is.True(t, strings.Contains(got, "stmt/b.go gone constant: 1 => 2\n"), got)
 	})
+}
+
+func TestUncovered(t *testing.T) {
+	ms := []mutant{{Pkg: "p", File: "p/a.go", Line: 7, Key: "miss"}, {Pkg: "p", Key: "kill"}}
+	results := map[string]result{"miss": {Key: "miss", Status: statusUncovered}, "kill": {Key: "kill", Status: statusKilled, Layer: layerHand}}
+	all := map[string]bool{"miss": true, "kill": true}
+	eq := map[string]string{"miss": "listed"}
+	var b bytes.Buffer
+	writeReport(&b, ms, all, results, eq)
+	for _, want := range []string{"not covered", "p/a.go:7", "miss", "100.00%"} {
+		is.True(t, strings.Contains(b.String(), want), b.String())
+	}
+	dir := t.TempDir()
+	is.NotError(t, writeSummaryFiles(dir, ms, all, results, eq, selection{sample: 1}))
+	data, err := os.ReadFile(filepath.Join(dir, "counts"))
+	is.NotError(t, err)
+	for _, want := range []string{"uncovered=1", "unexplained=0", "stale=0", "pending=0"} {
+		is.True(t, strings.Contains(string(data), want), string(data))
+	}
+	data, err = os.ReadFile(filepath.Join(dir, "summary.md"))
+	is.NotError(t, err)
+	for _, want := range []string{"1 not covered", "p/a.go:7", "miss", "100.00%"} {
+		is.True(t, strings.Contains(string(data), want), string(data))
+	}
 }

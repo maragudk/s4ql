@@ -225,6 +225,9 @@ func (o callOrder) key(row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	key := make([]*s4qlpb.Value, len(o.keys))
 	for i, k := range o.keys {
 		if k.item == nil {
+			if err := asked(row[k.position], k.position); err != nil {
+				return nil, err
+			}
 			key[i] = row[k.position]
 			continue
 		}

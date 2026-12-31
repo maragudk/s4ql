@@ -339,7 +339,7 @@ func (c *scanCursor) next() ([]*s4qlpb.Value, error) {
 		case a.none:
 			return nil, c.s.begin(c.ctx)
 		case a.point != nil:
-			return c.s.r.get(c.ctx, name, a.point)
+			return c.s.r.get(c.ctx, name, a.point, a.columns)
 		default:
 			c.n, c.lookup = a.scanCount()
 		}

@@ -62,10 +62,12 @@ func start() error {
 	out := flag.String("out", "", "directory of the results (required, unless -list or -plan)")
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
 	match := flag.String("run", "", "run only the mutants whose key or file:line matches this regular expression")
+	listPkgs := flag.Bool("list-pkgs", false, "print the selected package directories and exit")
 	list := flag.Bool("list", false, "list the mutants and exit")
 	planOnly := flag.Bool("plan", false, "measure the tests on the code as it is and estimate runner-minutes without running mutants")
 	baselinesPath := flag.String("baselines", "", "file of the times of the tests on the code as it is: -plan writes it, and a run reads it instead of measuring")
 	budget := flag.Duration("budget", 0, "stop after this time and report what has a result, or 0 to run every mutant")
+	bugShards := flag.Int("bug-shards", 1, "shares of the engine’s planted bugs to measure as separate stages")
 	planShards := flag.Int("plan-shards", 1, "number of shards to estimate with -plan")
 	baselineTime := flag.Duration("baseline-time", 30*time.Minute, "time limit of each test process that measures the code as it is")
 	maxTime := flag.Duration("max-time", 2*time.Hour, "largest time limit of a mutant stage")
@@ -77,6 +79,7 @@ func start() error {
 	gocache := flag.String("gocache", "", "GOCACHE for the builds of the mutants, or empty for the usual one; each mutant adds about 3 MB to it")
 	equivalent := flag.String("equivalent", "internal/sql/mutation/equivalent.txt", "the list of equivalent mutants")
 	first := flag.String("first", "", "a regular expression of the hand-written tests of the mutated package that run first, in a stage of their own")
+	changedTests := flag.Bool("changed-tests", false, "with -since, include every mutant of packages whose own tests changed")
 	since := flag.String("since", "", "run only the mutants of the declarations that changed since this commit, or since that of "+roundFile+" with round")
 	shard := flag.String("shard", "", "run only the share i/n of the mutants, the i-th of n shards")
 	merge := flag.String("merge", "", "a pattern of the directories of the results of shards to merge into -out, which then gets the report")
@@ -93,6 +96,9 @@ func start() error {
 	if *planOnly && (*list || *reportOnly || *merge != "") {
 		return fmt.Errorf("-plan cannot be combined with -list, -report or -merge")
 	}
+	if *bugShards < 1 || *bugShards > 256 {
+		return fmt.Errorf("-bug-shards must be 1 to 256")
+	}
 	if *planShards < 1 || *planShards > 256 || (*planShards != 1 && (!*planOnly || *shard != "")) {
 		return fmt.Errorf("-plan-shards must be 1 to 256 and requires -plan without -shard")
 	}
@@ -103,6 +109,10 @@ func start() error {
 	dirs, err := parsePkgs(*pkgs)
 	if err != nil {
 		return err
+	}
+	if *listPkgs {
+		fmt.Println(strings.Join(dirs, ","))
+		return nil
 	}
 	u, err := newUniverse(root, append(slices.Clone(listedPkgs), dirs...))
 	if err != nil {
@@ -143,7 +153,7 @@ func start() error {
 		return err
 	}
 	var sel selection
-	c := choice{since: *since, listed: *listed, sample: *sample, seed: *seed, shard: *shard}
+	c := choice{since: *since, changedTests: *changedTests, listed: *listed, sample: *sample, seed: *seed, shard: *shard}
 	if *skip != "" {
 		if c.skip, err = regexp.Compile(*skip); err != nil {
 			return err
@@ -159,7 +169,7 @@ func start() error {
 		fmt.Fprintf(os.Stderr, "%v mutants\n", len(mutants))
 		return nil
 	}
-	r := &runner{root: root, factor: *factor, minTime: *minTime, maxTime: *maxTime, baselineTime: *baselineTime, memory: *memory, procs: *procs, gocache: *gocache, quick: quickTest}
+	r := &runner{root: root, bugShards: *bugShards, factor: *factor, minTime: *minTime, maxTime: *maxTime, baselineTime: *baselineTime, memory: *memory, procs: *procs, gocache: *gocache, quick: quickTest}
 	if *first != "" {
 		if r.first, err = regexp.Compile(*first); err != nil {
 			return err
@@ -270,7 +280,7 @@ func start() error {
 		if _, err := rf.Write(append(line, '\n')); err != nil {
 			return err
 		}
-		if res.Status == statusSurvived || n%50 == 0 {
+		if res.Status == statusSurvived || res.Status == statusUncovered || n%50 == 0 {
 			fmt.Fprintf(os.Stderr, "%v/%v %v: %v %v:%v %v\n", n, len(todo), time.Since(began).Round(time.Second),
 				res.Status, res.File, res.Line, res.Key)
 		}

@@ -338,7 +338,7 @@ func (d *displaced) displace(t *table, row []*s4qlpb.Value) error {
 		var keys [][]*s4qlpb.Value
 		if err := d.c.query(fmt.Sprint("select ", t.columnList(t.key), " from main.", quote(t.name), " where ", strings.Join(conditions, " and "),
 			" and (", t.columnList(t.key), ") is not (", placeholders(len(t.key)), ")"), func(s *sqlite.Stmt) error {
-			key, err := readRow(s, 0, len(t.key))
+			key, err := readValues(s, 0, len(t.key))
 			keys = append(keys, key)
 			return err
 		}, args...); err != nil {

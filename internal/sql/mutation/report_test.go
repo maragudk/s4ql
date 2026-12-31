@@ -120,13 +120,13 @@ func TestWriteReport(t *testing.T) {
 		is.Equal(t, 7, len(lines), table)
 
 		header := lines[0]
-		for _, col := range append([]string{"generated", "not compiled", "killed"},
+		for _, col := range append([]string{"generated", "not compiled", "not covered", "killed"},
 			append(slices.Clone(layers), "timed out", "survived", "equivalent", "unexplained", "score", "score w/o equivalent")...) {
 			is.True(t, strings.Contains(header, col), header)
 		}
 
 		wantRow := func(name string, gen, uncomp, killed int, byLayer map[string]int, timeout, survived, eqCount, unexpl int, score, scoreNoEq string) []string {
-			row := []string{name, fmt.Sprint(gen), fmt.Sprint(uncomp), fmt.Sprint(killed)}
+			row := []string{name, fmt.Sprint(gen), fmt.Sprint(uncomp), "0", fmt.Sprint(killed)}
 			for _, l := range layers {
 				row = append(row, fmt.Sprint(byLayer[l]))
 			}

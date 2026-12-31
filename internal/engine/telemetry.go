@@ -64,8 +64,9 @@ const (
 	attrIndex = "statement.index"
 	// attrReads is how the statement read each table, in the order of the text and with the tables of its bodies in their
 	// place, and then those of its subqueries, joined by commas: the name of the table, the word of [access.read], the
-	// index or primary_key, and covering where the index alone gave the rows. It follows from the text and the schema, but
-	// for the word none. A statement has it with [attrAccess].
+	// index or primary_key, and covering where the index holds all columns needed by the statement. A write counts
+	// the whole row it changes, even when it collects keys from the index alone. This follows from the text and the
+	// schema, but for the word none. A statement has it with [attrAccess].
 	attrReads = "statement.reads"
 	// attrIndexUnique is whether the index of a create index is unique. One that failed for the rows of its table
 	// has the extended code of a broken constraint, [attrExtendedCode] 2067.
@@ -910,7 +911,7 @@ func (s *scan) reading(held map[*heldBody]bool) []string {
 	default:
 		words = append(words, s.access.index)
 	}
-	if s.access.columns != nil {
+	if s.access.covering {
 		words = append(words, "covering")
 	}
 	return []string{strings.Join(words, " ")}

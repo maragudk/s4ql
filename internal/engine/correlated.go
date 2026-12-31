@@ -742,6 +742,7 @@ func (l *lateral) value(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 	l.endRun()
 	if err == nil && l.result >= 0 && read.found {
 		v = row[l.result]
+		err = asked(v, l.result)
 	}
 	if b.how.bugs.lateralRowKept && err == nil && !in.exists {
 		if !read.found && l.last != nil {
