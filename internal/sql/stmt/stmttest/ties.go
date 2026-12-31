@@ -941,7 +941,7 @@ func (m tieModel) facts(l *tieLevel, places []int) (*tieFacts, error) {
 					return nil, err
 				}
 			}
-			if f.told[i] || it.left && l.s.Joins[i-1].Body != nil && !f.toldBefore(i) {
+			if f.told[i] || it.left && l.s.Joins[i-1].Body != nil && (!f.toldBefore(i) || l.redrawn) {
 				continue
 			}
 			if f.tells(it) {

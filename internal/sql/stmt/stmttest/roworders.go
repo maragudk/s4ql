@@ -312,6 +312,10 @@ func (d *rowOrderDraw) redrawn() string {
 	case 0:
 		return d.ordered("select x.k, x.h, "+d.pick("length(randomblob(x.k)) as p", "hex(randomblob(1)) as p")+both, []string{"1, 2, 3"}, []string{"x.k, x.h"})
 	case 1:
+		if d.r.IntN(2) == 0 {
+			// The row of y whose n is NULL looks like none.
+			return d.ordered("select x.k, y.n, y.v"+both+" left join (select n, 1 as v from (select distinct u as n from cards) as z) as y on y.v = x.k and y.n is null and hex(randomblob(1)) < '80'", []string{"x.k, x.h, y.n"}, []string{"x.k, x.h"})
+		}
 		return d.ordered("select x.k, y.s"+both+" left join cards as y on y.k = x.k and y.h >= length(randomblob(1))", []string{"x.k, y.k", "x.k, x.h, y.k"}, []string{"x.k, x.h"})
 	case 2:
 		return d.ordered("select x.k, x.h * 2 as p, y.s"+both+d.pick(" ", " left ")+"join cards as y on y.k = x.k where "+condition, []string{"x.k, x.h", "x.h, x.k"}, []string{"x.k", "x.h"})

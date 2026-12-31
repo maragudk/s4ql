@@ -140,8 +140,9 @@ func (t *tying) grow(conditions []condition) bool {
 	grown := false
 	for i := range t.items {
 		it := &t.items[i]
-		if it.told || it.left && it.body != nil && !t.before(i) {
-			// What tells the rows of a body apart can be NULL, as in a row without a match.
+		if it.told || it.left && it.body != nil && (!t.before(i) || t.random && t.alike()) {
+			// What tells the rows of a body apart can be NULL, as in a row without a match, which a row that comes twice can have once, where
+			// the ON is random.
 			continue
 		}
 		if it.needs, it.told = t.tells(*it); it.told {
