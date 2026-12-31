@@ -115,6 +115,8 @@ func TestOpenZeros_Judge(t *testing.T) {
 			"select count(*) from t group by r * s",
 			"select r * s = 0.0 from t order by r * s",
 			"select r * s as z from t order by z, s",
+			// Each term of the ORDER BY names a column of its own arm.
+			"select z from (select k, s, r * s as z from t as x where k = 1 union all select 1, k, r * s from t as y where k = 2 order by x.k, y.k, 3 limit 1) order by z",
 			"insert into u select 1, 0.5, min(r * s) = 0.0 from t",
 			"insert into u values (1, -0.0, 1)",
 			"delete from t where r * s = 0.0",

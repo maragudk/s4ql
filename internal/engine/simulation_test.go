@@ -9424,9 +9424,18 @@ func TestSimulation_plantedBugs(t *testing.T) {
 	ofBoth := map[string]*regexp.Regexp{overflowsAlone: bothKinds, overflowsBeside: bothKinds}
 	// laterLong is of a statement that makes a text after an AND of its WHERE.
 	laterLong := regexp.MustCompile(` where [^"]* and [^"]*\|\|`)
+	// Another zero than SQLite's shows a sign, and so does the text of a write that fails for one.
+	otherZero := map[string]*regexp.Regexp{givenZero[1]: regexp.MustCompile(`real -0\b`)}
+	otherRowFails := map[string]*regexp.Regexp{storedZero[1]: regexp.MustCompile(`-0\.0`)}
+	// Comments and escapes stand between the words of these texts.
+	bySort := map[string]*regexp.Regexp{`, and SQLite columns "`: regexp.MustCompile(`(?i)order`)}
 	// causes are the violations of a bug that others give too, by the text that is among its finds, with what the statement
 	// must hold for the bug to cause it.
 	causes := map[string]map[string]*regexp.Regexp{
+		"groupZeroFirst": otherZero, "extremumZeroFirst": otherZero, "distinctZeroFirst": otherZero, "unionZeroFirst": otherZero, "tiesZeroFirst": otherZero,
+		"limitZeroFirst": otherZero, "numbersZeroFirst": otherZero, "groupTiesZeroFirst": otherZero,
+		"negativeInserted": otherRowFails, "negativeDefault": otherRowFails, "negativeSelected": otherRowFails, "negativeUpdated": otherRowFails, "negativeUpserted": otherRowFails,
+		"unsortedAlias": bySort, "descAscends": bySort,
 		"cursorErrorEarly": {" with another error: ": regexp.MustCompile(`(?s)(?i: limit ).* with another error: the engine gives the error "s4ql: .*, and SQLite the error "" and the rows `)},
 		"sumEmptyZero":     {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},

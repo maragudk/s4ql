@@ -360,6 +360,8 @@ Reading the violations of all 150 shards of premerge at once, and comparing the 
 
 My first fix of the count of rows in a sort broke the other user of the model: `the event of the join has statement.spool_rows "9", and the model "13"` in `TestGenerated/sequences/insubquery-68` of drivercheck. The model adds the rows of an `in (select ...)` after the number that I had already taken from the event. It showed only because I ran drivercheck for another reason.
 
+A panel of two, Claude (Opus) and OpenAI (codex, `gpt-6.3-astra`), read the fixes. Both found that the count of rows in a sort was open for every computed column, also an integer, and that an `insert` which fails for an open zero was no longer checked for rows left behind. codex found that a qualified term in the ORDER BY of a compound could take the column of another arm. All three are fixed, the first and the last with tests. I tried its request that such an `insert` has to be shown due, and not only undecided: five seeds of `bodychains` are undecided, each with an ON CONFLICT whose rows have both signs, so that stays. An instance that gives the error of an open zero there in place of the one of a stored `-0.0` is not found by the generated check.
+
 ### What I learned
 
 The counts of drivercheck were not the same in each run: `order: random: ok` was 79 to 82 for `aggregates`. A `QueryRow` of a select with `order by random()` reads one row, and whether that row has the open zero is chance. It reads all rows now, and three runs over every profile gave the same files.

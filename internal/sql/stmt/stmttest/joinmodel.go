@@ -2428,8 +2428,11 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 			want["statement.spool_rows"] = ""
 			if m.Order == "sorted" && m.limit != 0 {
 				want["statement.spool_rows"] = fmt.Sprint(n)
-				if signs(m.q) {
-					least, most = all-n, all+n
+				if m.signs() {
+					least, most = 0, n
+					if m.limit >= 0 {
+						least, most = all-n, all+n
+					}
 				}
 			}
 			if m.Unsure && n == 0 {
@@ -2447,8 +2450,8 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		}
 	}
 	if held, err := strconv.ParseInt(got.Event["statement.spool_rows"], 10, 64); err == nil && most > 0 {
-		// Rows that tie can have both zeros in a value, also a row that a LIMIT leaves out. The sort then holds every row, and those that
-		// the LIMIT takes again, and what looks for the two zeros the rows of a tie.
+		// Rows that tie can have both zeros in a value, also a row that a LIMIT leaves out. The event then counts all rows, and once more
+		// those that tie and those of the LIMIT.
 		if n, err := strconv.ParseInt(want["statement.spool_rows"], 10, 64); err == nil && held >= n+least && held <= n+most {
 			want["statement.spool_rows"] = fmt.Sprint(held)
 		}
@@ -2469,9 +2472,15 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 	return "", nil
 }
 
-// signs reports whether a result column of the select q computes a value, which can be -0.0 where it is a real. No column holds it.
-func signs(q *stmt.Select) bool {
-	return slices.ContainsFunc(q.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column.Raw == "" })
+// signs reports whether a result column computes a value that can be a real, so also -0.0. No column holds that.
+func (m *JoinModel) signs() bool {
+	var real func(e stmt.Expression) bool
+	real = func(e stmt.Expression) bool {
+		return e.Function == stmt.FuncCastReal || computesReal(e, m.tables) || slices.ContainsFunc(e.Operands, real)
+	}
+	return slices.ContainsFunc(m.q.Results, func(r stmt.ResultColumn) bool {
+		return !r.Star && r.Column.Raw == "" && (r.Value.Subquery > 0 || real(r.Value.Expression))
+	})
 }
 
 // words of the joins for an attribute of the event, which is not there if no join has one.

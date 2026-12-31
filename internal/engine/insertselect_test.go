@@ -684,10 +684,17 @@ func (p *pair) checkInsertSelect(c stmttest.Call, s *stmt.Insert) string {
 		}
 		answers = append(answers, got)
 		if n == 1 && unheld == "" && (got.err == openZero || answers[0].err == openZero) {
-			// The insert fails before SQLite runs it. [pair.judgeZeros] tried too few orders of the rows to see the two signs.
-			if got.err != answers[0].err {
+			// The insert fails before SQLite runs it, which is right only if some order of the rows shows both signs. Another failure
+			// of the other instance can come first in its order of the groups.
+			if got.err == "" || answers[0].err == "" {
 				return fail("the engine gives %v, and the other instance %v", answers[0], got)
 			}
+			for n, i := range []*instance{p.i, p.other} {
+				if left := i.queryValues(table, nil); !slices.Equal(left.rows, o.unlimited(t, table).rows) {
+					return fail("the engine %v fails with %v and leaves the rows %v in the table", n, answers[n], left)
+				}
+			}
+			// Where the rows of an ON CONFLICT have both signs, the orders do not tell whether one of them is open.
 			if z := o.openZeros(t, c.Src, c.Args, everyOrder); !z.Due && !z.Unsure {
 				return fail("the engine gives %v, and no order of the rows shows two signs", got)
 			}

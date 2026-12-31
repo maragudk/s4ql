@@ -545,12 +545,12 @@ func (d *DistinctModel) end(rows []string, compared int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	signed := false
+	zero, computed := false, false
 	for i, v := range last {
 		f, ok := v.(float64)
-		signed = signed || ok && f == 0 && d.columns[i].side < 0
+		zero, computed = zero || ok && f == 0, computed || d.columns[i].side < 0
 	}
-	if !signed {
+	if !zero || !computed {
 		return 0, nil
 	}
 	for i, text := range rows[compared:] {
@@ -732,7 +732,8 @@ func (d *DistinctModel) judgeEvent(got JoinOutcome, compared, kept int) string {
 	}
 	unsure := d.visits.Unsure
 	want := map[string]string{"statement.order": d.order(), "statement.distinct.rows": fmt.Sprint(compared)}
-	if d.ends > 0 {
+	if d.ends > 0 && got.Event["statement.distinct.rows"] == fmt.Sprint(d.ends) {
+		// The text decides whether the engine takes a value for one that can be -0.0.
 		want["statement.distinct.rows"] = fmt.Sprint(d.ends)
 	}
 	if !d.joined {

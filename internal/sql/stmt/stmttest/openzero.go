@@ -595,6 +595,14 @@ func (e *edits) byPosition(by *ast.OrderBy, cores []ast.SelectCore) (others []as
 // alias of that where it names one, or "".
 type shownColumn struct{ name, of, table string }
 
+// named gives the name that an item of FROM has for its columns.
+func named(i *ast.FromItem) string {
+	if of, ok := i.Source.(*ast.TableSource); ok && !i.Alias.Present() {
+		return strings.ToLower(dequoteAny(of.Name.Name.Text))
+	}
+	return strings.ToLower(dequoteAny(i.Alias.Text))
+}
+
 // shown gives the result columns of the core. A * stands for those of each table and of each subquery in FROM, or of the one that it names.
 func (e *edits) shown(core ast.SelectCore, spelled func(ast.Expr) string) []shownColumn {
 	s, ok := core.(*ast.SimpleSelect)
@@ -607,6 +615,9 @@ func (e *edits) shown(core ast.SelectCore, spelled func(ast.Expr) string) []show
 			c := shownColumn{of: spelled(r.Expr)}
 			if of, ok := r.Expr.(*ast.ColumnRef); ok {
 				c.name, c.table = c.of, strings.ToLower(dequoteAny(of.Table.Text))
+				if c.table == "" && s.From != nil && len(s.From.Items) == 1 {
+					c.table = named(s.From.Items[0])
+				}
 			}
 			if r.Alias.Present() {
 				c.name = strings.ToLower(dequoteAny(r.Alias.Text))
@@ -618,11 +629,7 @@ func (e *edits) shown(core ast.SelectCore, spelled func(ast.Expr) string) []show
 			return nil
 		}
 		for _, i := range s.From.Items {
-			table := i.Alias.Text
-			if of, ok := i.Source.(*ast.TableSource); ok && !i.Alias.Present() {
-				table = of.Name.Name.Text
-			}
-			table = strings.ToLower(dequoteAny(table))
+			table := named(i)
 			if r.Table.Present() && strings.ToLower(dequoteAny(r.Table.Text)) != table {
 				continue
 			}
@@ -632,7 +639,12 @@ func (e *edits) shown(core ast.SelectCore, spelled func(ast.Expr) string) []show
 					all = append(all, shownColumn{name: c.name, of: c.name, table: table})
 				}
 			case *ast.TableSource:
-				for _, c := range e.columns(unquoted(of.Name.Name.Text)) {
+				columns := e.columns(unquoted(of.Name.Name.Text))
+				if columns == nil {
+					// A common table expression, whose columns nothing here tells.
+					return nil
+				}
+				for _, c := range columns {
 					all = append(all, shownColumn{name: strings.ToLower(c.Name), of: strings.ToLower(c.Name), table: table})
 				}
 			}
