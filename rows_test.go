@@ -32,7 +32,7 @@ func three(t *testing.T) (*world, *sql.DB) {
 	t.Helper()
 	w := newWorld(t)
 	db := w.serve(t, "a")
-	exec(t, db, t1, insert1, "insert into t1 (v1) values (2)", "insert into t1 (v1) values (3)")
+	exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)", "insert into t1 (v1) values (3)")...)
 	return w, db
 }
 
@@ -43,8 +43,11 @@ func held(t *testing.T, db *sql.DB, ctx func() context.Context) []*sql.Rows {
 	return heldBy(t, db, select1, ctx)
 }
 
-// joined is [select1] as a query that holds two scans open between two rows.
-const joined = "select a.v1 from t1 as a join t1 as b on b.v1 = a.v1 order by a.v1"
+// joined is [select1] as a join, over [pairs], that holds two scans open between two rows: the row of t1 can have several in t2.
+const joined = "select a.v1 from t1 as a join t2 as b on b.v1 = a.v1 order by a.v1, b.v1, b.n"
+
+// pairs are the statements that give each integer of t1 in the tests a row in t2.
+var pairs = []string{"create table t2 (v1 int, n int, primary key (v1, n)) strict, without rowid", "insert into t2 (v1, n) values (1, 0), (2, 0), (3, 0), (4, 0), (5, 0)"}
 
 // heldBy is [held] with the query src.
 func heldBy(t *testing.T, db *sql.DB, src string, ctx func() context.Context) []*sql.Rows {
@@ -308,7 +311,7 @@ func testRows(t *testing.T, src string) {
 		is.NotError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
 		is.NotError(t, db.PingContext(t.Context()))
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 
 		rows, err := db.QueryContext(t.Context(), src)
 		is.NotError(t, err)
@@ -340,7 +343,7 @@ func testRows(t *testing.T, src string) {
 		w := newWorld(t)
 		log := &panickyLog{}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 
 		// The engine logs the event of the query when the reading of its rows has ended, in the close.
 		rows, err := db.QueryContext(t.Context(), src)
@@ -368,7 +371,7 @@ func testRows(t *testing.T, src string) {
 		panicked := make(chan struct{})
 		log := &panickyLog{panicked: panicked}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 
 		ctx, cancel := context.WithCancel(t.Context())
 		rows, err := db.QueryContext(ctx, src)
@@ -393,7 +396,7 @@ func testRows(t *testing.T, src string) {
 		w := newWorld(t)
 		log := &panickyLog{}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1)
+		exec(t, db, append(pairs, t1, insert1)...)
 		conn, err := db.Conn(t.Context())
 		is.NotError(t, err)
 
@@ -421,7 +424,7 @@ func testRows(t *testing.T, src string) {
 		w := newWorld(t)
 		log := &panickyLog{}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 
 		rows, err := db.QueryContext(t.Context(), src)
 		is.NotError(t, err)
@@ -443,7 +446,8 @@ func testRows(t *testing.T, src string) {
 		_, db := three(t)
 		// The third row fails.
 		from, by, _ := strings.Cut(src, " order by ")
-		rows, err := db.QueryContext(t.Context(), from+" where 10 / ("+by+" - 3) < 99 order by "+by)
+		key, _, _ := strings.Cut(by, ",")
+		rows, err := db.QueryContext(t.Context(), from+" where 10 / ("+key+" - 3) < 99 order by "+by)
 		is.NotError(t, err)
 		for range 2 {
 			is.True(t, rows.Next())
@@ -460,7 +464,7 @@ func testRows(t *testing.T, src string) {
 		w := newWorld(t)
 		log := &panickyLog{}
 		db := openLogged(t, w, w.host, log)
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)")...)
 		events := func() int { return len(log.lines.of("statement")) }
 		for _, read := range []int{0, 1, 2, 3} {
 			before := events()
@@ -486,7 +490,7 @@ func TestRows_task(t *testing.T) {
 		is.NotError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
 		is.NotError(t, db.PingContext(t.Context()))
-		exec(t, db, t1, insert1, "insert into t1 (v1) values (2)", "insert into t1 (v1) values (3)")
+		exec(t, db, append(pairs, t1, insert1, "insert into t1 (v1) values (2)", "insert into t1 (v1) values (3)")...)
 
 		tasks := func(src string, read int) int64 {
 			t.Helper()
