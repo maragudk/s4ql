@@ -1,4 +1,5 @@
 # What the profile insertselect must reach: see stmttest.Reached.
+# "order: none" is lower since 2026-12-30: an insert with RETURNING needs an order, so eleven in twelve have one.
 # Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
 
 # Inserts of the rows of a select, of the profile insertselect: a third of what it reaches.
@@ -48,7 +49,7 @@
 16	reached: insertselect: not held by a model
 69	reached: insertselect: order: ORDER BY
 33	reached: insertselect: order: ORDER BY and LIMIT
-105	reached: insertselect: order: none
+50	reached: insertselect: order: none
 5	reached: insertselect: refused: cast a number for a column of text
 7	reached: insertselect: refused: cast in the list around a window function
 6	reached: insertselect: refused: order the rows of a LIMIT

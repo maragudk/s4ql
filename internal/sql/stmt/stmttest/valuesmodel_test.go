@@ -109,12 +109,8 @@ func TestValuesPlan_Judge(t *testing.T) {
 		event := func(rows, failed, updated string) map[string]string {
 			return map[string]string{"statement.insert.rows": rows, "statement.insert.failed_row": failed, "statement.insert.updated": updated}
 		}
-		backward := true
 		right := stmttest.ValuesAnswer{Rows: []string{"2,5", "1,6"}, Read: true, Changes: new(int64(2)), Event: event("2", "", "1")}
 		is.Equal(t, "", plan.Judge(right))
-		reversed := right
-		reversed.Rows, reversed.Backward = []string{"1,6", "2,5"}, &backward
-		is.Equal(t, "", plan.Judge(reversed))
 		for name, change := range map[string]func(a *stmttest.ValuesAnswer){
 			"the rows in another order": func(a *stmttest.ValuesAnswer) { a.Rows = []string{"1,6", "2,5"} },
 			"another value":             func(a *stmttest.ValuesAnswer) { a.Rows = []string{"2,5", "1,5"} },

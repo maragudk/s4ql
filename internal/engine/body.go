@@ -594,7 +594,7 @@ func (b build) prepare(ctx context.Context, root *level) error {
 	}
 	levels := root.each()
 	for _, l := range levels {
-		if err := l.orderCompound(b.merged && l.last); err != nil {
+		if err := l.orderCompound(); err != nil {
 			return err
 		}
 		if err := b.check(ctx, l, stageNames); err != nil {
@@ -1032,7 +1032,7 @@ func (b build) bodyRows(ctx context.Context, i int, before, l *level) (*lazy, er
 
 // ofBody is the reading of a body of the query, or of an arm of a compound.
 func (r reading) ofBody() reading {
-	in := reading{path: r.path, bugs: r.bugs, e: r.e, observe: r.observe}
+	in := reading{path: r.path, bugs: r.bugs, e: r.e, observe: r.observe, names: r.names}
 	in.usage, in.sets, in.ordered, in.outside, in.aggSubOutside = r.usage, r.sets, r.ordered, r.outside, r.aggSubOutside
 	if r.bugs.bodyUncharged {
 		in.usage = &core.SpoolUsage{}

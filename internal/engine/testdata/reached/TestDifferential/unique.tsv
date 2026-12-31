@@ -86,8 +86,7 @@
 6	2	reached: delete with RETURNING that gives one row
 9	3	reached: delete with RETURNING that gives several rows
 32	10	reached: delete with RETURNING through Query ok
-6	2	reached: delete with RETURNING whose rows came in the order of the key
-3	1	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+9	3	reached: delete with RETURNING whose rows came in the order of the key
 268	89	reached: delete with WHERE ok, no row found
 293	97	reached: delete with WHERE ok, rows changed
 88	29	reached: distinct: DISTINCT over a table
@@ -152,8 +151,7 @@
 469	156	reached: plan of the cache checked
 152	50	reached: replay of indexes into an empty cache
 134	44	reached: restart with indexes in the cache
-5	1	reached: rows: RETURNING in the order of the text
-7	2	reached: rows: RETURNING in the reverse of the order of the text
+12	4	reached: rows: RETURNING in the order of the text
 75	25	reached: rows: do nothing that writes some of its rows
 45	15	reached: rows: do nothing whose row meets an earlier one
 17	5	reached: rows: do nothing with RETURNING that writes some of its rows
@@ -331,8 +329,7 @@
 4	1	reached: update with RETURNING that sets the key ok
 26	8	reached: update with RETURNING through Query UNIQUE constraint failed
 38	12	reached: update with RETURNING through Query ok
-20	6	reached: update with RETURNING whose rows came in the order of the key
-23	7	reached: update with RETURNING whose rows came in the reverse of the order of the key
+43	14	reached: update with RETURNING whose rows came in the order of the key
 54	18	reached: update with WHERE UNIQUE constraint failed
 222	74	reached: update with WHERE ok, no row found
 188	62	reached: update with WHERE ok, rows changed

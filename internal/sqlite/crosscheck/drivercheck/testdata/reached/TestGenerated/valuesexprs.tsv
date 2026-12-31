@@ -62,16 +62,17 @@
 87	29	reached: aggregates: min(x) text
 35	11	reached: aggregates: min(x) with NULL left out
 10	3	reached: aggregates: min/max tie at winner
-29	9	reached: aggregates: min/max winner first
+54	18	reached: aggregates: min/max winner first
 50	16	reached: aggregates: min/max winner in the middle
-62	20	reached: aggregates: min/max winner last
+37	12	reached: aggregates: min/max winner last
 27	9	reached: aggregates: ok in a write transaction after its own writes
 3	1	reached: argument []uint8
 2	-	reached: argument float64
 176	58	reached: argument int64
 8	2	reached: argument string
 199	66	reached: comparison with argument int64 ok
-125	41	reached: count(*): by full table scan
+95	31	reached: count(*): by full table scan
+30	10	reached: count(*): by primary key range
 13	4	reached: count(*): ok in a read-only transaction
 27	9	reached: count(*): ok in a write transaction after its own writes
 12	4	reached: count(*): ok in a write transaction before writes

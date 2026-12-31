@@ -1,146 +1,145 @@
 # What insertorder of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-445	148	begin ok
-10	3	beside a write transaction: select ok with rows
-325	108	call begin
-16	5	call begin in a transaction
-13	4	call begin read-only in a transaction
-2281	760	call exec
-925	308	call prepare, exec
-451	150	call prepare, exec several times
-479	159	call prepare, query
-937	312	call query
-492	164	call query row
-5975	1991	compared with SQLite
+435	145	begin ok
+9	3	beside a write transaction: select ok with rows
+316	105	call begin
+12	4	call begin in a transaction
+11	3	call begin read-only in a transaction
+2254	751	call exec
+935	311	call prepare, exec
+472	157	call prepare, exec several times
+471	157	call prepare, query
+962	320	call query
+520	173	call query row
+6001	2000	compared with SQLite
 7	2	createindex attempt to write a readonly database
 4	1	createindex no such table
-63	21	createindex ok
-1048	349	createtable ok
-103	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-23	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-18	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
+62	20	createindex ok
+1042	347	createtable ok
+107	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+18	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+17	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 6	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-109	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-284	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+111	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+384	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 68	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
-90	30	insert UNIQUE constraint failed
+95	31	insert UNIQUE constraint failed
 5	1	insert no rows
-349	116	insert no such table
-1300	433	insert ok
+341	113	insert no such table
+1221	407	insert ok
 4	1	reached: adding: avg of a REAL under an ORDER BY in the call that can tie
 6	2	reached: adding: avg of a REAL without ORDER BY in the call
 2	-	reached: adding: sum of a REAL under an ORDER BY in the call that can tie
-1	-	reached: adding: sum of a REAL without ORDER BY in the call
+2	-	reached: adding: sum of a REAL without ORDER BY in the call
 5	1	reached: create index if not exists attempt to write a readonly database
 32	10	reached: create index if not exists did its work
-17	5	reached: create index if not exists did nothing: an index of the name exists
+16	5	reached: create index if not exists did nothing: an index of the name exists
 4	1	reached: create index if not exists no such table
 27	9	reached: create table if not exists attempt to write a readonly database
-561	187	reached: create table if not exists did its work
-296	98	reached: create table if not exists did nothing: a table of the name exists
-196	65	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-58	19	reached: delete with WHERE attempt to write a readonly database
-215	71	reached: delete with WHERE ok, no row found
-196	65	reached: delete with WHERE ok, rows changed
-344	114	reached: delete without WHERE ok, no row found
-331	110	reached: delete without WHERE ok, rows changed
+560	186	reached: create table if not exists did its work
+295	98	reached: create table if not exists did nothing: a table of the name exists
+171	57	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+70	23	reached: delete with WHERE attempt to write a readonly database
+242	80	reached: delete with WHERE ok, no row found
+171	57	reached: delete with WHERE ok, rows changed
+405	135	reached: delete without WHERE ok, no row found
+316	105	reached: delete without WHERE ok, rows changed
 44	14	reached: insert into INT attempt to write a readonly database
 375	125	reached: insert into INT ok
 44	14	reached: insert without a list attempt to write a readonly database
 375	125	reached: insert without a list ok
 36	12	reached: insertorder: body of a compound: ran
-57	19	reached: insertorder: body with DISTINCT: ran
+59	19	reached: insertorder: body with DISTINCT: ran
 34	11	reached: insertorder: body with GROUP BY: 1/1: integer overflow
-210	70	reached: insertorder: body with GROUP BY: ran
-8	2	reached: insertorder: body with a row_number: 1/1: integer overflow
-103	34	reached: insertorder: body with a row_number: ran
-33	11	reached: insertorder: insert of a UNION ALL: ran
-39	13	reached: insertorder: insert of a UNION ALL: refused
+214	71	reached: insertorder: body with GROUP BY: ran
+9	3	reached: insertorder: body with a row_number: 1/1: integer overflow
+102	34	reached: insertorder: body with a row_number: ran
+7	2	reached: insertorder: insert of a UNION ALL: refused
+9	3	reached: insertorder: insert of a UNION and a UNION ALL: refused
 11	3	reached: insertorder: insert of a UNION, ordered: 19/1555: UNIQUE constraint failed: w.k
-17	5	reached: insertorder: insert of a UNION, ordered: 19/2067: UNIQUE constraint failed: w.u
-112	37	reached: insertorder: insert of a UNION, ordered: ran
-27	9	reached: insertorder: insert of a UNION, ordered: refused in a read-only transaction
-64	21	reached: insertorder: insert of a UNION: ran
-18	6	reached: insertorder: insert of a UNION: refused in a read-only transaction
-15	5	reached: insertorder: insert of a table, ordered: 19/1555: UNIQUE constraint failed: w.k
-18	6	reached: insertorder: insert of a table, ordered: 19/2067: UNIQUE constraint failed: w.u
-138	46	reached: insertorder: insert of a table, ordered: ran
-23	7	reached: insertorder: insert of a table, ordered: refused
-23	7	reached: insertorder: insert of a table, ordered: refused in a read-only transaction
-87	29	reached: insertorder: insert of a table: ran
-203	67	reached: insertorder: insert of a table: refused
-31	10	reached: insertorder: insert of a table: refused in a read-only transaction
-1017	339	reached: insertorder: read: ran
-490	163	reached: listed: SQLite's error when it prepares the text
-157	52	reached: listed: a prepared statement run again
-364	121	reached: listed: in a read-only transaction
-622	207	reached: listed: in a write transaction
-995	331	reached: literal integer
+23	7	reached: insertorder: insert of a UNION, ordered: 19/2067: UNIQUE constraint failed: w.u
+124	41	reached: insertorder: insert of a UNION, ordered: ran
+46	15	reached: insertorder: insert of a UNION, ordered: refused in a read-only transaction
+6	2	reached: insertorder: insert of a UNION: refused in a read-only transaction
+17	5	reached: insertorder: insert of a table, ordered: 19/1555: UNIQUE constraint failed: w.k
+15	5	reached: insertorder: insert of a table, ordered: 19/2067: UNIQUE constraint failed: w.u
+140	46	reached: insertorder: insert of a table, ordered: ran
+24	8	reached: insertorder: insert of a table, ordered: refused
+26	8	reached: insertorder: insert of a table, ordered: refused in a read-only transaction
+69	23	reached: insertorder: insert of a table: ran
+240	80	reached: insertorder: insert of a table: refused
+28	9	reached: insertorder: insert of a table: refused in a read-only transaction
+1022	340	reached: insertorder: read: ran
+479	159	reached: listed: SQLite's error when it prepares the text
+152	50	reached: listed: a prepared statement run again
+367	122	reached: listed: in a read-only transaction
+625	208	reached: listed: in a write transaction
+992	330	reached: literal integer
 199	66	reached: literal real
-18	6	reached: order: open: SELECT of more than one row without ORDER BY
+17	5	reached: order: open: SELECT of more than one row without ORDER BY
 2	-	reached: order: random: ok
-76	25	reached: rows: do nothing: fails
-443	147	reached: rows: do nothing: ok
+78	26	reached: rows: do nothing: fails
+441	147	reached: rows: do nothing: ok
 36	12	reached: rows: insert: attempt to write a readonly database
-40	13	reached: rows: insert: no such table
-443	147	reached: rows: insert: ok
+42	14	reached: rows: insert: no such table
+441	147	reached: rows: insert: ok
 31	10	reached: rows: through exec: fails
-198	66	reached: rows: through exec: ok
+195	65	reached: rows: through exec: ok
 4	1	reached: rows: through prepare outside, exec in the transaction: fails
-15	5	reached: rows: through prepare, exec several times: fails
+17	5	reached: rows: through prepare, exec several times: fails
 149	49	reached: rows: through prepare, exec several times: ok
 26	8	reached: rows: through prepare, exec: fails
-87	29	reached: rows: through prepare, exec: ok
-1356	452	reached: table read back after an update or a delete
-165	55	reached: update WHERE that reads a get of one key ok, rows changed
-27	9	reached: update with WHERE attempt to write a readonly database
-46	15	reached: update with WHERE ok, no row found
-165	55	reached: update with WHERE ok, rows changed
-44	14	reached: upsert do nothing on a conflict ok
-277	92	reached: upsert do nothing without a conflict ok
+88	29	reached: rows: through prepare, exec: ok
+1364	454	reached: table read back after an update or a delete
+171	57	reached: update WHERE that reads a get of one key ok, rows changed
+23	7	reached: update with WHERE attempt to write a readonly database
+45	15	reached: update with WHERE ok, no row found
+171	57	reached: update with WHERE ok, rows changed
+41	13	reached: upsert do nothing on a conflict ok
+279	93	reached: upsert do nothing without a conflict ok
 32	10	reached: upsert in a read-only transaction attempt to write a readonly database
-54	18	reached: upsert prepared and run again ok
-134	44	reached: zeros: -0.0 written
-190	63	reached: zeros: decided by the order of the rows
-154	51	read-only transaction begin ok
-51	17	read-only transaction commit ok on a pinned connection
-57	19	read-only transaction commit ok through the pool
-26	8	read-only transaction rollback ok on a pinned connection
-20	6	read-only transaction rollback ok through the pool
-60	20	read-only transaction: call prepare outside, exec in the transaction
-31	10	read-only transaction: call prepare outside, query in the transaction
+55	18	reached: upsert prepared and run again ok
+115	38	reached: zeros: -0.0 written
+186	62	reached: zeros: decided by the order of the rows
+153	51	read-only transaction begin ok
+45	15	read-only transaction commit ok on a pinned connection
+62	20	read-only transaction commit ok through the pool
+27	9	read-only transaction rollback ok on a pinned connection
+19	6	read-only transaction rollback ok through the pool
+57	19	read-only transaction: call prepare outside, exec in the transaction
+25	8	read-only transaction: call prepare outside, query in the transaction
 41	13	read-only transaction: createtable attempt to write a readonly database
-194	64	read-only transaction: insert attempt to write a readonly database
-73	24	read-only transaction: insert no such table
-15	5	read-only transaction: insert while rows are open
+206	68	read-only transaction: insert attempt to write a readonly database
+68	22	read-only transaction: insert no such table
+13	4	read-only transaction: insert while rows are open
 44	14	read-only transaction: rows left open
-73	24	read-only transaction: select ok with rows
-78	26	select no rows
-242	80	select no such table
-1303	434	select ok
-737	245	select ok with rows
-291	97	write transaction begin ok
-34	11	write transaction commit ok after a create table
-102	34	write transaction commit ok after a failed call
-22	7	write transaction commit ok after a statement with RETURNING
-76	25	write transaction commit ok after an insert
-85	28	write transaction commit ok on a pinned connection
-109	36	write transaction commit ok through the pool
-14	4	write transaction commit ok while rows are open
+75	25	read-only transaction: select ok with rows
+103	34	select no rows
+241	80	select no such table
+1285	428	select ok
+725	241	select ok with rows
+282	94	write transaction begin ok
+35	11	write transaction commit ok after a create table
+100	33	write transaction commit ok after a failed call
+16	5	write transaction commit ok after a statement with RETURNING
+64	21	write transaction commit ok after an insert
+82	27	write transaction commit ok on a pinned connection
+101	33	write transaction commit ok through the pool
+15	5	write transaction commit ok while rows are open
 12	4	write transaction rollback ok after a create table
-42	14	write transaction rollback ok after a failed call
-13	4	write transaction rollback ok after a statement with RETURNING
-39	13	write transaction rollback ok after an insert
-53	17	write transaction rollback ok on a pinned connection
-44	14	write transaction rollback ok through the pool
+52	17	write transaction rollback ok after a failed call
+10	3	write transaction rollback ok after a statement with RETURNING
+38	12	write transaction rollback ok after an insert
+56	18	write transaction rollback ok on a pinned connection
+43	14	write transaction rollback ok through the pool
 15	5	write transaction rollback ok while rows are open
-30	10	write transaction: call query beside the transaction
-276	92	write transaction: call query, rows left open
-128	42	write transaction: createtable ok
-23	7	write transaction: insert UNIQUE constraint failed
-95	31	write transaction: insert no such table
-269	89	write transaction: insert ok
-24	8	write transaction: insert while rows are open
-95	31	write transaction: rows left open
-18	6	write transaction: rows of RETURNING left open
-88	29	write transaction: select ok with rows after a write of the transaction
-21	7	write transaction: select while rows are open
+22	7	write transaction: call query beside the transaction
+275	91	write transaction: call query, rows left open
+130	43	write transaction: createtable ok
+15	5	write transaction: insert UNIQUE constraint failed
+87	29	write transaction: insert no such table
+252	84	write transaction: insert ok
+25	8	write transaction: insert while rows are open
+100	33	write transaction: rows left open
+16	5	write transaction: rows of RETURNING left open
+95	31	write transaction: select ok with rows after a write of the transaction
+20	6	write transaction: select while rows are open

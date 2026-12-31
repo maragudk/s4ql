@@ -1,5 +1,6 @@
 # What the profile insertselect must reach: see stmttest.Reached.
 # Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
+# "order: none" is lower since 2026-12-30: an insert with RETURNING needs an order, so eleven in twelve have one.
 
 # Inserts of the rows of a select, of the profile insertselect: a third of what it reaches.
 27	reached: insertselect: DO UPDATE of some rows beside inserted ones
@@ -14,7 +15,6 @@
 5	reached: insertselect: follows a refusal: order the rows of a LIMIT
 6	reached: insertselect: follows a refusal: write ON CONFLICT DO NOTHING for OR IGNORE
 4	reached: insertselect: follows a refusal: write VALUES in a compound as SELECT
-4	reached: insertselect: an order of the rows that the engine draws decides
 609	reached: insertselect: as SQLite does the text
 137	reached: insertselect: columns in another order
 5	reached: insertselect: do nothing with RETURNING: a row meets one of the statement
@@ -47,7 +47,7 @@
 11	reached: insertselect: not held by a model
 68	reached: insertselect: order: ORDER BY
 27	reached: insertselect: order: ORDER BY and LIMIT
-99	reached: insertselect: order: none
+40	reached: insertselect: order: none
 4	reached: insertselect: refused: cast a number for a column of text
 6	reached: insertselect: refused: cast in the list around a window function
 6	reached: insertselect: refused: move the order out of the body

@@ -50,7 +50,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [tracing.md](todo/tracing.md): the piece of work OpenTelemetry tracing, what holds for all of its spans, and the spans of the requests to S3.
 - [tracing-core.md](todo/tracing-core.md): the spans of the storage core, their keys, and which outcomes are errors.
 - [tracing-engine.md](todo/tracing-engine.md): the spans of the engine, for a statement and a transaction, and the text of a statement without its literals.
-- [row-order.md](todo/row-order.md): the piece of work the order of the rows of a `select`, which is refused unless its rows have one order, and `order by random()`.
+- [row-order.md](todo/row-order.md): the piece of work the order of the rows of a `select`, which is refused unless its rows have one order, `order by random()`, and the order of the rows of `returning`.
 - [negative-zero.md](todo/negative-zero.md): the piece of work negative zero, which no `real` column holds, and the failure of a statement where the order of the rows decides between `0.0` and `-0.0`.
 - [limit-order.md](todo/limit-order.md): the piece of work the order under a `limit`, which must be total, and a `limit` without `order by`, which is refused.
 - [subquery-rows.md](todo/subquery-rows.md): the piece of work a scalar subquery that finds more than one row, which fails, and reads forward.
@@ -62,7 +62,7 @@ The list is in the directory [todo](todo), one file per area, one per slice of s
 - [date-functions.md](todo/date-functions.md): the piece of work date functions, `strftime`, `current_timestamp`, `date()`, and the others of the current time, read from the host's clock once for each statement.
 - [randomness.md](todo/randomness.md): the piece of work randomness, `randomblob` with the host's random bytes, computed anew for each row and each call.
 - [in-list.md](todo/in-list.md): the piece of work IN of a list, `x in (a, b, ...)` and `x not in (...)` in a `where` and as a value, and then IN of a subquery, `x in (select ...)`, as a condition.
-- [access.md](todo/access.md): how a statement's access is chosen: by fixed rules from the statement and the schema, never from the data, agreed as a trial and not built as one list.
+- [access.md](todo/access.md): how a statement's access is chosen: by fixed rules from the statement and the schema, never from the data, as a trial, in one ordered list.
 - [key-lookups.md](todo/key-lookups.md): lookups by key for `in` of a list, and the rule that a `limit` runs where tied rows cannot be told apart, both built.
 - [subqueries.md](todo/subqueries.md): the piece of work correlated subqueries, subqueries that name columns of the statement around them, in `where`, `on`, the select list, and `set`.
 - [aggregates.md](todo/aggregates.md): the piece of work aggregates, `count`, `min`, `max`, `sum`, and `avg`, then `group by` with `having`, and the window functions `count(*) over ()` and `row_number()`.

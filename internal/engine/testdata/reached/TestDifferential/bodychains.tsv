@@ -16,8 +16,8 @@
 52	17	reached: adding: refused, where no model says whether the order can tie
 143	47	reached: arithmetic with a column in SET of a update, ok
 115	38	reached: arithmetic: update that sets a column from itself that changed rows
-206	68	reached: bodychains: read: ran
-766	255	reached: bodychains: read: rows
+212	70	reached: bodychains: read: ran
+760	253	reached: bodychains: read: rows
 87	29	reached: bodychains: select over 2 bodies: 1/1: integer overflow
 210	70	reached: bodychains: select over 2 bodies: rows
 108	36	reached: bodychains: select over 3 bodies: 1/1: integer overflow
@@ -42,11 +42,11 @@
 600	200	reached: create table with the key at 0 ok
 600	200	reached: create table with two columns of a type ok
 125	41	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-992	330	reached: delete that changes every row of a table with rows
+986	328	reached: delete that changes every row of a table with rows
 125	41	reached: delete that changes some rows of a table
 125	41	reached: delete with WHERE ok, rows changed
-440	146	reached: delete without WHERE ok, no row found
-992	330	reached: delete without WHERE ok, rows changed
+446	148	reached: delete without WHERE ok, no row found
+986	328	reached: delete without WHERE ok, rows changed
 143	47	reached: exact write errors: an update or a delete judged by the rules of order
 53	17	reached: order: open: SELECT of more than one row without ORDER BY
 6	2	reached: order: random: ok
@@ -65,7 +65,7 @@
 480	160	reached: rows: do nothing: ok
 756	252	reached: rows: insert: ok
 972	324	reached: select * of 3 columns ok
-5	1	reached: select * with NULL ok
+3	1	reached: select * with NULL ok
 972	324	reached: select read by the access that the model chooses
 378	126	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 1680	560	reached: several statements: a statement that ran on a table that an earlier statement of the text created
@@ -78,6 +78,6 @@
 112	37	reached: update with WHERE ok, rows changed
 39	13	reached: upsert do nothing on a conflict ok
 201	67	reached: upsert do nothing without a conflict ok
-17	5	reached: zeros: -0.0 written by an insert of a select
-115	38	reached: zeros: -0.0 written by an upsert
+19	6	reached: zeros: -0.0 written by an insert of a select
+107	35	reached: zeros: -0.0 written by an upsert
 1193	397	reached: zeros: decided by the order of the rows

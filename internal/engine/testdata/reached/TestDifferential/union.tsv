@@ -104,7 +104,7 @@
 72	24	reached: union: duplicates that a UNION drops: within an arm and across arms
 59	19	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
 93	31	reached: union: duplicates that a UNION drops: within an arm, with NULL
-227	75	reached: union: error in a compound: s4ql: division by zero
+226	75	reached: union: error in a compound: s4ql: division by zero
 49	16	reached: union: error of the last arm of a UNION
 27	9	reached: union: follows a refusal: group for EXCEPT
 28	9	reached: union: follows a refusal: group for INTERSECT

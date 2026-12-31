@@ -23,6 +23,8 @@ type keySequence struct {
 	queue []Call
 	// lookups is set for a sequence of [Profile.Lookups], as [newLookupSequence] draws it.
 	lookups bool
+	// accesses is set for a sequence of [Profile.Accesses], as [newAccessSequence] draws it, which has lookups too.
+	accesses bool
 }
 
 // keyTable is a table of a [keySequence].
@@ -120,6 +122,9 @@ func (s *keySequence) next(r Rand) Call {
 		c := s.queue[0]
 		s.queue = s.queue[1:]
 		return c
+	}
+	if s.accesses {
+		return s.access(r)
 	}
 	if s.lookups {
 		return s.lookup(r)
@@ -616,9 +621,9 @@ func (d *keyDraw) refused() Call {
 		const why = "name a column of a PRIMARY KEY once"
 		return create(why, "column named twice in a PRIMARY KEY", other.create(key+", "+t.key[0]))
 	case 3:
-		const why = "write one PRIMARY KEY"
-		wrong := strings.Replace(other.create(key), "primary key (", "primary key ("+t.key[0]+"), primary key (", 1)
-		return create(why, "second PRIMARY KEY", wrong)
+		const why = "leave a PRIMARY KEY unnamed"
+		wrong := strings.Replace(other.create(key), "primary key (", "constraint pk primary key (", 1)
+		return create(why, "CONSTRAINT name of a PRIMARY KEY", wrong)
 	case 4:
 		const why = "write ON CONFLICT in the INSERT"
 		return create(why, "ON CONFLICT … in a …", strings.Replace(other.create(key), ")) strict", ") on conflict ignore) strict", 1))

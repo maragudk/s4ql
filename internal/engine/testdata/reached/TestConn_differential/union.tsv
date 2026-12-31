@@ -59,7 +59,7 @@
 84	28	reached: several statements: stopped after a statement ran, in a read-only transaction
 84	28	reached: several statements: stopped at a middle statement: SQLite's error
 4	1	reached: several statements: stopped at the first statement: SQLite's error
-629	209	reached: union: LIMIT that cuts a compound
+630	210	reached: union: LIMIT that cuts a compound
 165	55	reached: union: ORDER BY of a name of a later arm
 203	67	reached: union: ORDER BY of a name with its table
 98	32	reached: union: SQLite's error of a compound: do not have the same number of result columns
@@ -100,7 +100,7 @@
 137	45	reached: union: duplicates that a UNION drops: within an arm and across arms
 92	30	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
 154	51	reached: union: duplicates that a UNION drops: within an arm, with NULL
-402	134	reached: union: error in a compound: s4ql: division by zero
+401	133	reached: union: error in a compound: s4ql: division by zero
 106	35	reached: union: error of the last arm of a UNION
 55	18	reached: union: follows a refusal: group for EXCEPT
 43	14	reached: union: follows a refusal: group for INTERSECT

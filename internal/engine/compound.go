@@ -121,14 +121,9 @@ func (l *level) sameWidth() error {
 
 // orderCompound resolves the terms of the ORDER BY of a compound to its columns, or gives SQLite's error for
 // them. A name is, in the first arm that has it as either, the first result column with it as an alias or from
-// a *, or else the first that is the column of that name in the tables of the arm. merged says that the compound comes in the
-// order in which SQLite merges its arms where it has a UNION: the columns that the ORDER BY does not have follow it, ascending.
-func (l *level) orderCompound(merged bool) error {
-	if !l.compound() {
-		return nil
-	}
-	merged = merged && (l.query.Select.Distinct || mixed(l.query.Select)) && !l.query.Select.Limited()
-	if l.query.Select.OrderBy == nil && !merged {
+// a *, or else the first that is the column of that name in the tables of the arm.
+func (l *level) orderCompound() error {
+	if !l.compound() || l.query.Select.OrderBy == nil {
 		return nil
 	}
 	if len(l.query.Select.OrderBy) > maxResultColumns {
@@ -167,12 +162,6 @@ func (l *level) orderCompound(merged bool) error {
 				Message: ordinal(i+1) + " ORDER BY term does not match any column in the result set"}
 		}
 		to(i, at)
-	}
-	for at := 0; merged && at < len(columns); at++ {
-		if name := columns[at].GetName(); !slices.ContainsFunc(s.OrderBy, func(c stmt.OrderColumn) bool { return c.Name.Value == name }) {
-			s.OrderBy = append(s.OrderBy, stmt.OrderColumn{Descending: l.bugs.mergedDescends})
-			to(len(s.OrderBy)-1, at)
-		}
 	}
 	q := *l.query
 	q.Root, q.Select = rootOf(&s), &s

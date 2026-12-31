@@ -50,8 +50,7 @@
 86	28	refused for the type
 36	12	replays of a log with an index
 2084	694	rows of several columns
-13	4	rows: RETURNING in the order of the text
-14	4	rows: RETURNING in the reverse of the order of the text
+24	8	rows: RETURNING in the order of the text
 61	20	rows: do nothing that writes some of its rows
 38	12	rows: do nothing whose row meets an earlier one
 17	5	rows: do nothing with RETURNING that writes some of its rows

@@ -62,6 +62,11 @@ const (
 	// attrIndex is the name of the index of an access by an index, as the index was created, and the
 	// name of the index that a create index or a drop index names, as its value.
 	attrIndex = "statement.index"
+	// attrReads is how the statement read each table, in the order of the text and with the tables of its bodies in their
+	// place, and then those of its subqueries, joined by commas: the name of the table, the word of [access.read], the
+	// index or primary_key, and covering where the index alone gave the rows. It follows from the text and the schema, but
+	// for the word none. A statement has it with [attrAccess].
+	attrReads = "statement.reads"
 	// attrIndexUnique is whether the index of a create index is unique. One that failed for the rows of its table
 	// has the extended code of a broken constraint, [attrExtendedCode] 2067.
 	attrIndexUnique = "statement.index.unique"
@@ -74,12 +79,6 @@ const (
 	// attrRenamedTo is the new name that a rename of a table or of a column gives, as its value. The later
 	// statements on a renamed table have it as their [attrTable].
 	attrRenamedTo = "statement.renamed_to"
-	// attrDirection is the direction that the engine drew for the rows of an update, a delete, or an insert of several rows
-	// with RETURNING through [Conn.Query], forward or backward, as [Engine.draw] draws it, so that a run whose rows depend
-	// on it can be told from its event. Through [Conn.Exec], which gives no rows, the draw is made and the statement has
-	// none. A statement without RETURNING, one whose path the tests force, and one without the attribute [attrAccess],
-	// such as an insert of one row, have none.
-	attrDirection = "statement.direction"
 	// attrOrder reports whether the key delivered the requested order
 	// of rows or groups, or the storage sorted the whole access first.
 	// A delivered order of groups can still sort within each group.
@@ -167,8 +166,8 @@ const (
 	attrRowsRead = "statement.rows_read"
 	// attrOrs is the number of ORs in the conditions of a select, an update, or a delete, those of its
 	// subqueries too, which a statement without one does not have: `a or b or c` is one, and one inside
-	// another counts too. An OR serves no access, so beside [attrAccess] and [attrRowsRead] it tells a
-	// statement that reads its whole table for want of a condition outside its ORs.
+	// another counts too. An OR serves an access only by the ranges of one key, so beside [attrAccess] and
+	// [attrRowsRead] it tells a statement that reads its whole table for want of a condition outside its ORs.
 	attrOrs = "statement.ors"
 	// attrLikes is the number of LIKEs and NOT LIKEs in the conditions of a select, an update, or a
 	// delete, those of its subqueries too, which a statement without one does not have. A LIKE serves no
@@ -237,7 +236,7 @@ const (
 	attrInsertRows = "statement.insert.rows"
 	// attrInsertSelect is the name of the first table that the select of an insert names, or empty for a select without
 	// FROM. Only an insert of the rows of a select has it. It then has the attributes of a select too, which say how
-	// that read its rows, but for [attrDirection], which is that of its RETURNING as for any insert.
+	// that read its rows.
 	attrInsertSelect = "statement.insert.select"
 	// attrInsertUpdated is the number of times that the DO UPDATE of an insert changed a row. Of an
 	// insert that succeeded, the rest of [attrRows] are rows that it inserted, and the rest of
@@ -416,9 +415,6 @@ type report struct {
 	lookups *int
 	reader  reader
 	before  int64
-	// direction is the direction that the engine drew for the rows of RETURNING, forward or backward, or empty for a
-	// statement that drew none.
-	direction string
 	// order is how the rows or groups came in order, as [attrOrder] says.
 	order string
 	// subqueries is the number of subqueries, scalar or of EXISTS, of the statement, and read what each read, once
@@ -848,6 +844,90 @@ func (a access) describe() (kind, index, order string) {
 	return kind, index, order
 }
 
+// read is the word for how the access reads: none for no row, row for a get of one, end for a min or a max at the end of
+// its key, ranges for those of an OR, range for a bound, with or without pinned columns before it, search for pinned
+// columns alone, those of an IN among them, and scan for every row.
+func (a access) read() string {
+	switch {
+	case a.none:
+		return "none"
+	case a.point != nil:
+		return "row"
+	case a.end != nil:
+		return "end"
+	case a.ranges != nil:
+		return "ranges"
+	case a.ranged():
+		return "range"
+	case a.pins() > 0:
+		return "search"
+	}
+	return "scan"
+}
+
+// readings gives how the scan and all that is under it reads each table, as [attrReads] says. held are the bodies that
+// were given before.
+func (s *scan) readings(held map[*heldBody]bool) []string {
+	if s == nil {
+		return nil
+	}
+	var reads []string
+	if s.join == nil {
+		reads = s.reading(held)
+	} else {
+		reads = s.join.first().outer.reading(held)
+		for _, l := range s.join.loops() {
+			reads = append(reads, l.inner.reading(held)...)
+		}
+	}
+	for _, sub := range s.subqueries {
+		reads = append(reads, sub.of.readings(held)...)
+	}
+	return reads
+}
+
+// reading is [scan.readings] of the table or of the body of the scan alone.
+func (s *scan) reading(held map[*heldBody]bool) []string {
+	if s.streams {
+		body := s.body
+		if s.held != nil {
+			if held[s.held] {
+				return nil
+			}
+			held[s.held] = true
+			body = s.held.lazy
+		}
+		if body == nil {
+			return nil
+		}
+		return body.readings(held)
+	}
+	words := []string{s.table.GetTable(), s.access.read()}
+	switch {
+	case s.access.none || s.access.point != nil:
+	case s.access.index == "":
+		words = append(words, "primary_key")
+	default:
+		words = append(words, s.access.index)
+	}
+	if s.access.columns != nil {
+		words = append(words, "covering")
+	}
+	return []string{strings.Join(words, " ")}
+}
+
+// readings of the body, as [scan.readings] gives them. One that did not run read nothing.
+func (l *lazy) readings(held map[*heldBody]bool) []string {
+	if l.arms == nil {
+		return l.scanned().readings(held)
+	}
+	var reads []string
+	for _, arm := range l.arms {
+		reads = append(reads, arm.readings(held)...)
+	}
+	return reads
+}
+
 // lookups of the access that an IN gives, as [attrInLookups] says, or nil where none serves it.
 func (a access) lookups() *int {
 	if a.points == nil {
@@ -864,17 +944,6 @@ func (r *report) doesNothing(s sink) bool {
 		r.looked, r.nothing = true, ok
 	}
 	return ok
-}
-
-// drew records the order of the rows of a RETURNING, if the engine drew it.
-func (r *report) drew(order returnedOrder) {
-	switch {
-	case !order.drawn:
-	case order.backward:
-		r.direction = "backward"
-	default:
-		r.direction = "forward"
-	}
 }
 
 // wrote records what the sink s counted beside its rows, if it is that of an insert, an update, or a delete, and how the select of
@@ -1088,6 +1157,9 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	if r.index != "" {
 		attrs = append(attrs, slog.String(attrIndex, r.index))
 	}
+	if reads := r.source.readings(map[*heldBody]bool{}); r.access != "" && len(reads) > 0 {
+		attrs = append(attrs, slog.String(attrReads, strings.Join(reads, ",")))
+	}
 	if r.lookups != nil {
 		attrs = append(attrs, slog.Int(attrInLookups, *r.lookups))
 	}
@@ -1096,9 +1168,6 @@ func (r *report) attrs(level slog.Level, outcome string, err error, now time.Dur
 	}
 	if r.kind == "create_index" {
 		attrs = append(attrs, slog.Bool(attrIndexUnique, r.unique))
-	}
-	if (r.access != "" && !r.selects || r.given > 1) && r.direction != "" {
-		attrs = append(attrs, slog.String(attrDirection, r.direction))
 	}
 	if r.access != "" && r.order != "" {
 		attrs = append(attrs, slog.String(attrOrder, r.order))

@@ -284,9 +284,9 @@
 12	4	reached: limittext: window: a pin of a part of a unique set
 17	5	reached: limittext: window: a pin of a unique set
 21	7	reached: limittext: window: an order
-19	6	reached: or: or beside the access full_scan
+17	5	reached: or: or beside the access full_scan
 4	1	reached: or: or beside the access index
-3	1	reached: or: or beside the access primary_key
+5	1	reached: or: or beside the access primary_key
 4	1	reached: or: or in ON of an inner join
 22	7	reached: or: or in WHERE
 4	1	reached: or: or in a select of a left join

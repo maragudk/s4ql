@@ -52,6 +52,13 @@ var singleWorkload = workload{
 	faults:    simstore.AllFaults(),
 }
 
+// insertWorkload mixes inserts and upserts without changing the draws of the fault workloads.
+var insertWorkload = func() workload {
+	w := calm(singleWorkload)
+	w.inserts = true
+	return w
+}()
+
 // fullWorkload has everything: three instances that compete for the lease, with leases of
 // different durations, clocks that move, a crash and a restart, instances that are closed and
 // opened again while their callers run, buggify, every fault of the store, and downloads that are
@@ -797,6 +804,8 @@ type tally struct {
 // markers of the trace that are counted: the faults of the store, what the harness did, and the
 // keys of the other types that matter most.
 var markers = map[string]string{
+	"rows inserted":             "inserted: true <nil>",
+	"inserts skipped":           "inserted: false <nil>",
 	"upserts with the key -0.0": "upsert r-0,",
 	"deletes of the key -0.0":   "delete r-0 from",
 	"upserts with a text key":   `upsert "`,
@@ -1024,7 +1033,7 @@ func (y *tally) log(t *testing.T, w workload) {
 // [TestTx_Savepoint_random], which reads only -replay.
 var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation and TestTx_Savepoint_random, and nothing else, and log its trace or its steps")
-	replayWorkload = flag.String("workload", "single", "workload of the replay: single, full, hammer, late, idle, disk, disk-idle, snapshot, snapshot-disk, or snapshot-stall")
+	replayWorkload = flag.String("workload", "single", "workload of the replay: single, inserts, full, hammer, late, idle, disk, disk-idle, snapshot, snapshot-disk, or snapshot-stall")
 	replayBug      = flag.String("bug", "", "planted bug whose workload the replay runs")
 	replayControl  = flag.Bool("control", false, "replay the control of the bug")
 	replayClean    = flag.Bool("clean", false, "replay the workload of the bug without the bug")
@@ -1050,6 +1059,7 @@ func TestSimulation(t *testing.T) {
 		// reaches is what the seeds of the default run must reach at least.
 		reaches map[string]int64
 	}{
+		{name: "should log exactly the changes of inserts and upserts", workload: insertWorkload, replay: "inserts", seeds: 10, reaches: map[string]int64{"rows inserted": 1, "inserts skipped": 1, "upserts with NULL": 1}},
 		{name: "should give the same trace when a seed is run twice, and no violations, with one instance", workload: singleWorkload, replay: "single", seeds: 40, reaches: singleReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with instances that compete, clocks that move, crashes, and buggify", workload: fullWorkload, replay: "full", seeds: 40, reaches: fullReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with callers that never pause", workload: hammerWorkload, replay: "hammer", seeds: 30, reaches: hammerReaches},
@@ -1170,9 +1180,32 @@ func replaySeed(t *testing.T) {
 	seed, err := strconv.ParseUint(*replay, 10, 64)
 	is.NotError(t, err)
 
+	w := replayWork(t, *replayWorkload)
+	if name := *replayBug; name != "" {
+		i := slices.IndexFunc(plantedBugs, func(b plantedBug) bool { return b.bug == name })
+		is.True(t, i >= 0, "no planted bug is named "+name)
+		w = plantedBugs[i].workload
+		if *replayControl {
+			is.True(t, plantedBugs[i].control != nil, "the bug "+name+" has no control")
+			w = *plantedBugs[i].control
+		}
+		if *replayClean {
+			w.options = w.options.Unplanted()
+		}
+	}
+
+	s := simulate(t, seed, w)
+	t.Logf("seed %v: %v steps, hash %v, trace:\n%v", seed, s.steps, s.hash(), strings.Join(s.lines, "\n"))
+	is.EqualSlice(t, nil, s.violations())
+}
+
+func replayWork(t *testing.T, name string) workload {
+	t.Helper()
 	w := singleWorkload
-	switch *replayWorkload {
+	switch name {
 	case "single":
+	case "inserts":
+		w = insertWorkload
 	case "full":
 		w = fullWorkload
 	case "hammer":
@@ -1192,24 +1225,9 @@ func replaySeed(t *testing.T) {
 	case "snapshot-stall":
 		w = stalledSnapshots(3*time.Minute, handingBack)
 	default:
-		t.Fatalf("no workload is named %v", *replayWorkload)
+		t.Fatalf("no workload is named %v", name)
 	}
-	if name := *replayBug; name != "" {
-		i := slices.IndexFunc(plantedBugs, func(b plantedBug) bool { return b.bug == name })
-		is.True(t, i >= 0, "no planted bug is named "+name)
-		w = plantedBugs[i].workload
-		if *replayControl {
-			is.True(t, plantedBugs[i].control != nil, "the bug "+name+" has no control")
-			w = *plantedBugs[i].control
-		}
-		if *replayClean {
-			w.options = w.options.Unplanted()
-		}
-	}
-
-	s := simulate(t, seed, w)
-	t.Logf("seed %v: %v steps, hash %v, trace:\n%v", seed, s.steps, s.hash(), strings.Join(s.lines, "\n"))
-	is.EqualSlice(t, nil, s.violations())
+	return w
 }
 
 // replayCommand is the command that replays the seed with [replaySeed], with the flags that choose
@@ -1343,6 +1361,22 @@ const (
 // needs one ability of the harness or one fault also holds a control: the same workload without it,
 // with which no seed may find the bug.
 var plantedBugs = []plantedBug{
+	{
+		bug:      "insertForgotten",
+		name:     "a successful insert missing from the commit",
+		workload: plant(insertWorkload, "insertForgotten"),
+		// Seed 11 reads two inserted rows that the log lacks at commit 2.
+		// In seed 46 the delete of the unrecorded insert leaves a delete of an absent key.
+		// In seed 750 adding n2 after the insert fails as if a row had been deleted.
+		symptoms: []string{"add column: the transaction deleted rows of the table", "is no net effect: it deletes the row", "a read saw at commit", "with the changes", "was acknowledged, and the log does not have it"},
+	},
+	{
+		bug:      "insertIgnored",
+		name:     "a skipped insert recorded in the commit",
+		workload: plant(insertWorkload, "insertIgnored"),
+		// Seed 4 commits only the ignored row. The model expects no commit at all.
+		symptoms: []string{"with the changes", "which changed nothing"},
+	},
 	{
 		// Every snapshot with a part is named too early, so the first one of a run is found.
 		bug:      "namedEarly",

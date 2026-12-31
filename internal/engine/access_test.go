@@ -1118,8 +1118,6 @@ func TestEngine_events_order(t *testing.T) {
 			is.Equal(t, test.access, event[engine.AttrAccess], test.src)
 			is.Equal(t, test.index, event[engine.AttrIndex], test.src)
 			is.Equal(t, test.order, event[engine.AttrOrder], test.src)
-			_, has := event[engine.AttrDirection]
-			is.True(t, !has, test.src)
 		}
 
 		// A query that fails before it has an access says nothing of its order.

@@ -83,8 +83,7 @@
 23	7	reached: create table if not exists did its work in a write transaction
 42	14	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 87	29	reached: create table if not exists did nothing: a table of the name exists in a write transaction
-2	-	reached: delete with RETURNING whose rows came in the order of the key
-2	-	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+4	1	reached: delete with RETURNING whose rows came in the order of the key
 502	167	reached: exact write errors: an update or a delete judged by the rules of order
 1	-	reached: exact write errors: the first failure by the rules of order, due and given
 11	3	reached: groups: HAVING keeps all
@@ -192,8 +191,7 @@
 109	36	reached: time: unixepoch in the WHERE of DO UPDATE
 354	118	reached: time: unixepoch in the argument of an aggregate
 275	91	reached: time: unixepoch in the select list
-38	12	reached: update with RETURNING whose rows came in the order of the key
-56	18	reached: update with RETURNING whose rows came in the reverse of the order of the key
+94	31	reached: update with RETURNING whose rows came in the order of the key
 47	15	reached: upsert do update on a conflict in a write transaction ok
 222	74	reached: upsert in a read-only transaction attempt to write a readonly database
 98	32	reached: upsert on a conflict ok

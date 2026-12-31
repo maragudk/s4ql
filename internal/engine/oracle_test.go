@@ -45,6 +45,46 @@ func inventedAnswers() []invented {
 	}
 }
 
+func TestPair_queryDeclaration(t *testing.T) {
+	// mixed-26080, several-17038 and several-15630 query several statements.
+	// SQLite skips the first declaration only on the populated database.
+	const first = "create table if not exists t (a int primary key, A text) strict, without rowid"
+	const want = "1/1: duplicate column name: A"
+	c := stmttest.Call{Src: first + "; select ?", Statements: 2, Query: true, Args: []any{int64(1)}}
+	newPairWithTable := func(t *testing.T) *pair {
+		t.Helper()
+		p := newPair(t, newInstance(t, engine.Options{}), tally{})
+		is.Equal(t, "", p.step(stmttest.Call{Src: "create table t (k int primary key) strict, without rowid", Supported: true}))
+		return p
+	}
+	t.Run("should compare the first declaration with SQLite on the empty database for a query of several statements", func(t *testing.T) {
+		p := newPairWithTable(t)
+		is.True(t, p.o.prepare(t, c.Src) == nil)
+		is.Equal(t, want, sqliteText(t, p.empty.prepare(t, c.Src)))
+		before := p.y[comparedWithSQLite]
+		is.Equal(t, "", p.step(c))
+		is.Equal(t, want, p.last.err)
+		is.Equal(t, before+1, p.y[comparedWithSQLite])
+		// In an Exec the statements run one at a time against the actual schema.
+		is.Equal(t, "", p.step(stmttest.Call{Src: first + "; insert into t values (1)", Statements: 2, Each: true, Supports: []bool{true, true}}))
+	})
+	for _, wrong := range []invented{
+		{"success", answer{}},
+		{"a refusal", answer{err: "not supported"}},
+		{"a different message", answer{err: "1/1: duplicate column name: a", offset: -1}},
+		{"a different extended code", answer{err: "1/257: duplicate column name: A", offset: -1}},
+		{"a different offset", answer{err: want, offset: 0}},
+	} {
+		t.Run("should reject "+wrong.name+" even if SQLite accepts the declaration on the populated database", func(t *testing.T) {
+			p := newPairWithTable(t)
+			for _, i := range []*instance{p.i, p.other} {
+				i.overlay = func(string, answer) answer { return wrong.answer }
+			}
+			is.True(t, p.step(c) != "")
+		})
+	}
+}
+
 func TestPair_invented(t *testing.T) {
 	big := []any{strings.Repeat("a", 600), strings.Repeat("a", 600)}
 	one := []any{int64(1), int64(1)}
@@ -331,6 +371,7 @@ func newInventedPair(t *testing.T) *pair {
 // SQLite's database is as it was before.
 func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
 	t.Helper()
+	o.judged = c.Src
 	fail := func(format string, args ...any) string {
 		return fmt.Sprintf("%q with %#v: %v", c.Src, c.Args, fmt.Sprintf(format, args...))
 	}
@@ -347,9 +388,12 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 	readOnly := slices.Equal(o.unlimited(t, "pragma query_only").rows, []string{"1"})
 	// meets is the refusal of an insert whose rows can meet in an order that nothing in the text decides.
 	meets, sure := "", true
+	// open is the refusal of one with a RETURNING whose rows nothing in the text puts in one order.
+	open, known := "", true
 	insert, inserts := s.(*stmt.Insert)
 	if inserts = inserts && insert.Select != nil; inserts {
 		meets, sure = meetRefusal(t, o, insert, args)
+		open, known = openRefusal(t, o, insert, args)
 	}
 	if got.err == "not supported" {
 		if len(got.before) > 0 {
@@ -369,7 +413,11 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 				due = stmttest.BodiesTiedRefusals(s)
 			}
 		case stmttest.Meets(got.message):
-			if due = nil; meets != "" && strings.HasPrefix(got.message, meets) {
+			if due = nil; !readOnly && meets != "" && strings.HasPrefix(got.message, meets) {
+				due = []string{got.message}
+			}
+		case inserts && opens(got):
+			if due = nil; !readOnly && (got.message == open || !known) {
 				due = []string{got.message}
 			}
 		default:
@@ -405,6 +453,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 		rules := ruledRefusals(t, o, s, args, readOnly || strings.HasPrefix(got.err, "8/"))
 		if meets != "" && sure && !readOnly {
 			rules = append(rules, meets)
+		}
+		if open != "" && !readOnly {
+			rules = append(rules, open)
 		}
 		if len(rules) > 0 {
 			return fail("the engine gives %v, and the rules refuse it with %q", got, rules)
@@ -463,6 +514,9 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			want.columns, want.rows = "", nil
 		}
 		sel, isSelect := s.(*stmt.Select)
+		if failure := returnedAs(got, want); stmttest.ReturningOf(s).Present() && failure != "" {
+			return fail("%v", failure)
+		}
 		if got.String() != want.String() {
 			return fail("the engine gives %v, and SQLite %v", got, want)
 		}
@@ -470,10 +524,6 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 			if failure := o.strays(t, r, args, got.rows); failure != "" {
 				return fail("the engine gives the rows %q in order, and SQLite %q: %v", got.rows, want.rows, failure)
 			}
-		}
-		// Nothing decides the order of the rows that a select without ORDER BY gives to an insert.
-		if failure := returnedAs(got, want); stmttest.ReturningOf(s).Present() && (!inserts || stmttest.DecidesOrder(insert, func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) })) && failure != "" {
-			return fail("%v", failure)
 		}
 		for i, op := range r.Operators {
 			if op.First {
@@ -808,6 +858,7 @@ func modelRefuses(t testing.TB, o *oracle, c stmttest.Call, got answer) string {
 // modelSays is [modelRefuses], and whether a model held the statement: a join of a body that none holds has "".
 func modelSays(t testing.TB, o *oracle, c stmttest.Call, got answer) (said string, held bool) {
 	t.Helper()
+	o.judged = c.Src
 	if strings.Contains(got.message, "LIMIT on a compound SELECT") {
 		// The two zeros of a real tie, which a stand-in does not have.
 		s, err := stmt.Check(c.Src)
@@ -866,6 +917,7 @@ var rowValue = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|[^,]+`)
 // instance i says: a write that the engine made is made there.
 func settleText(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.Statement, got answer) string {
 	t.Helper()
+	o.judged = c.Src
 	if failure := judgeText(t, o, c, s, got); failure != "" {
 		return failure
 	}
@@ -888,6 +940,10 @@ func settleText(t testing.TB, i *instance, o *oracle, c stmttest.Call, s stmt.St
 // TestPair_excuses reaches every excuse of the pair with a statement that has its difference, and shows that the pair
 // takes no invented answer for it but SQLite's own.
 func TestPair_excuses(t *testing.T) {
+	t.Run("should give SQLite's duplicate column error before a later syntax error without an excuse", func(t *testing.T) {
+		pin(t, nil, "create table n (a int, a int) )", "1/1: duplicate column name: a")
+	})
+
 	long := func(n int) string { return strings.Repeat("x", n) }
 	base := []string{
 		"create table t (k int primary key, s text, u text, v text) strict, without rowid", "create index t_s on t (s)", "insert into t values (1, 'a', 'b', 'c')",
@@ -944,7 +1000,7 @@ func TestPair_excuses(t *testing.T) {
 		{kind: excusedEmptied, setup: base, src: "alter table t add c int not null", inTx: true},
 		{kind: acceptedStartedTable, setup: base, src: "create table t (v1 int primary key) x y"},
 		{kind: "error about the database before a syntax error" + knownGapSuffix, setup: base, src: "alter table nosuch add v1 int primary key x y"},
-		{kind: "syntax error where SQLite does not say" + knownGapSuffix, setup: base, src: "create table n (a int, a int) )"},
+		{kind: "syntax error where SQLite does not say" + knownGapSuffix, setup: base, src: "create table n (a int default (b), )"},
 	}
 	kinds := map[string]bool{}
 	for _, test := range tests {

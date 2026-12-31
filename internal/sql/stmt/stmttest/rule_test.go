@@ -789,6 +789,41 @@ func TestChosenAccess(t *testing.T) {
 		}
 	})
 
+	t.Run("should choose the end of a key, the ranges of an OR, and an index that covers, each in its place among the rules", func(t *testing.T) {
+		for _, c := range []struct{ src, want string }{
+			// The end of a key for a min or a max.
+			{"select max(k) from t", "a scan from its end backward"},
+			{"select min(c) from t", "a scan of the index ic that covers the statement from its end backward"},
+			{"select max(b) from t where a = 10", "a scan of the index iab with 1 pinned []interface {}{10} that covers the statement from its end backward"},
+			{"select max(b) from t where a = 10 and c > 1.0", "a scan of the index iab with 1 pinned []interface {}{10} from its end backward"},
+			{"select max(b) from t", "a scan of every row"},
+			{"select max(b), count(*) from t where a = 10", "a scan of the index iab with 1 pinned []interface {}{10} that covers the statement"},
+			{"select max(b) from t where a = 10 group by k", "a scan of the index iab with 1 pinned []interface {}{10} that covers the statement, sorted"},
+			{"select max(c) from t where k > 3", "a scan from a lower bound (3"},
+			{"select max(c) from t where k > 3 and c is not null", "a scan from a lower bound (3"},
+			// The ranges of an OR.
+			{"select * from t where k = 5 or k > 7", "a scan of the ranges of an OR"},
+			{"select * from t where a = 10 and (b = 'x' or b is null)", "a scan of the index iab with 1 pinned []interface {}{10} of the ranges of an OR"},
+			{"select * from t where k < 3 or a = 10", "a scan of every row"},
+			{"select * from t where k > 1 and (a = 2 or a = 3)", "a scan from a lower bound (1"},
+			{"select * from t where a in (1, 2) and (k = 2 or k = 3)", "a scan of the index ia of each of []interface {}{1, 2}"},
+			{"select * from t where (k = 1 or k = 9) order by a limit 1", "a scan of the index ia, delivered forward"},
+			// An index that covers.
+			{"select k, a from t where a = 10 and b > 'x'", `a scan of the index iab with 1 pinned []interface {}{10} from a lower bound ("x" that covers the statement`},
+			{"select k, b from t where a = 10", "a scan of the index iab with 1 pinned []interface {}{10} that covers the statement"},
+			{"select k, b, c from t where a = 10", "a scan of the index ia with 1 pinned []interface {}{10}"},
+			{"select k, c from t order by k", "a scan of every row, delivered forward"},
+			{"select k, b from t where a = 10 order by k limit 1", "a scan of the index ia with 1 pinned []interface {}{10}, delivered forward"},
+		} {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err)
+			q, named := s.(*stmt.Select), stmttest.Unnamed("t", columns, c.src)
+			a, ok := stmttest.ChosenAccess(named, indexes, q, nil, stmttest.Ends(named, q, len(q.Where))...)
+			is.True(t, ok, c.src)
+			is.Equal(t, c.want, a.String(), c.src)
+		}
+	})
+
 	t.Run("should report false for a select that SQLite or s4ql refuses", func(t *testing.T) {
 		for src, args := range map[string][]any{
 			"select * from t order by x":                nil,

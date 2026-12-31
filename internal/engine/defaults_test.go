@@ -3452,12 +3452,17 @@ func (g *defaultGenerator) insert(columns []*dcolumn, keys *int) dinsert {
 // of a default that it computes on a row that exists.
 func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 	t.Helper()
+	return differentialDefaultsSeen(t, seed, y, nil)
+}
+
+func differentialDefaultsSeen(t *testing.T, seed uint64, y tally, see func(string)) string {
+	t.Helper()
 	g := &defaultGenerator{r: rand.New(rand.NewPCG(seed, 0xdef))}
 	limit := 0
 	if seed%2 == 1 {
 		limit, g.long = stmttest.LengthLimit, true
 	}
-	i := newInstanceDirected(t, generatedOptions(), limit, seed)
+	i := newInstanceBuffered(t, generatedOptions(), limit, seed)
 	defer i.close()
 	p := newPair(t, i, y)
 	defer p.other.close()
@@ -3469,6 +3474,9 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 	for range 3 {
 		var create string
 		columns, create = g.table()
+		if see != nil {
+			see(create)
+		}
 		log = append(log, create)
 		if _, err := stmt.Check(create); err != nil {
 			return fail("the statement pass refuses the create table: %v", err)
@@ -3515,6 +3523,9 @@ func differentialDefaults(t *testing.T, seed uint64, y tally) string {
 		}
 		for range inserts {
 			d := g.insert(columns, &keys)
+			if see != nil {
+				see(d.call.Src)
+			}
 			log = append(log, fmt.Sprintf("%v -- with %#v", d.call.Src, d.call.Args))
 			exists := false
 			if d.excluded && d.key != nil {

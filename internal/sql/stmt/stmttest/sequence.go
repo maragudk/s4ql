@@ -616,6 +616,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaLookups) {
 		q.keys = newLookupSequence(q.entity(areaLookups, "tables"))
 	}
+	if p.on(areaAccesses) {
+		q.keys = newAccessSequence(q.entity(areaAccesses, "tables"))
+	}
 	if p.on(areaSets) {
 		q.sets = newSetSequence(q.entity(areaSets, "tables"))
 		q.joins = q.sets.tables
@@ -2774,7 +2777,7 @@ type Call struct {
 	Errors []string
 	// Typed is Src with its parameters as numbers or names, or nil for a call that [Retype] can write anew.
 	Typed *Typed
-	// Ordered reports whether the ORDER BY of a query of [Params] leaves no two rows tied.
+	// Ordered reports whether the rows of a query of [Params] come in one order: its ORDER BY leaves no two tied, or it is a write.
 	Ordered bool
 	// Mistyped are the arguments of a call of [Params], by their number from 1, that their place refuses for
 	// their type, or as a NULL for a LIMIT.
@@ -3177,6 +3180,9 @@ func (q *Sequence) next() Call {
 		return q.conditional.next(q.stream(areaConditional))
 	}
 	if q.keys != nil {
+		if q.keys.accesses {
+			return q.keys.next(q.stream(areaAccesses))
+		}
 		if q.keys.lookups {
 			return q.keys.next(q.stream(areaLookups))
 		}
@@ -3508,7 +3514,7 @@ func (q *Sequence) arithmeticHooks() {
 // `x != 10 / (x - 3)`, which holds for most rows and fails for the row of the value, or for a real
 // one time in two x times 1e308, which fails for the rows above 1.8 in size; or cs where the
 // sequence keeps no such value. A LIMIT, as [Sequence.order] gives one then, makes the rows that the
-// select reads, and the direction that the engine draws, decide whether it fails.
+// select reads decide whether it fails.
 func (q *Sequence) failingWhere(table stmt.Name, cs []stmt.Condition) []stmt.Condition {
 	r := q.rArithmetic
 	shape := q.shapeOf(table)

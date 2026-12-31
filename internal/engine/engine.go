@@ -54,7 +54,6 @@ import (
 	"iter"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -88,11 +87,6 @@ type Options struct {
 	// loops is the hook of the tests that is told of each query whether it has a cursor, and says whether a
 	// loop gives its rows also then, or nil. It is a pointer for the same reason.
 	loops *func(cursor bool) bool
-	// Directions, if not nil, is the seed of the directions in which the engine gives the rows of RETURNING,
-	// forward or backward: see [Engine.draw]. With it the engine draws nothing from its host for them, and
-	// the n-th RETURNING of two engines with one seed has the same direction, so a run that must be had
-	// again from a seed, such as a simulation or a test, sets it. The default draws each from the host.
-	Directions *uint64
 }
 
 // Engine runs statements on one database, each on a [Conn] of the engine. It is safe for concurrent
@@ -124,10 +118,6 @@ type Engine struct {
 	bugs   bugs
 	// path that the tests force, as [Options.path] says.
 	path path
-	// seeded makes the engine draw the directions of the rows of RETURNING from draws, a sequence that its seed
-	// fixes, and not from the host.
-	seeded bool
-	draws  atomic.Uint64
 	// observe is the hook of the tests that is given the values of the scalar subqueries of each
 	// statement, as [reading] says, or nil.
 	observe func(context.Context, []*s4qlpb.Value) []*s4qlpb.Value
@@ -164,10 +154,6 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 		tracer = nil
 	}
 	e := &Engine{db: d, host: h, log: log, tracer: tracer, bugs: options.bugs, path: options.path, started: options.started, loops: options.loops, sortBuffer: defaultSortBuffer, keepsTexts: options.bugs.keepsTexts()}
-	if options.Directions != nil {
-		e.seeded = true
-		e.draws.Store(*options.Directions)
-	}
 	return e
 }
 
@@ -175,31 +161,6 @@ func newEngine(d database, h host.Host, options Options) *Engine {
 // key, but for one whose key delivers the order of the statement backward.
 func (e *Engine) reading() reading {
 	return reading{path: e.path, bugs: e.bugs, e: e, observe: e.observe}
-}
-
-// returnedOrder is the order in which the rows of a RETURNING come: in that in which the statement found or wrote them, or
-// backward.
-type returnedOrder struct {
-	backward bool
-	// drawn is whether the engine drew backward, which it does unless the path of the tests has a direction.
-	drawn bool
-	// dropLast is a planted bug, which leaves out the last row.
-	dropLast bool
-}
-
-// draw the order of the rows of a RETURNING. The draw comes from the host, or, for an engine with a seed of its own,
-// [Options.Directions], from the sequence of that seed, which is splitmix64. A path with a direction draws nothing.
-func (e *Engine) draw() returnedOrder {
-	switch {
-	case e.path.direction != directionDrawn:
-		return returnedOrder{backward: e.path.direction == directionBackward}
-	case e.seeded:
-		z := e.draws.Add(0x9e3779b97f4a7c15)
-		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
-		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
-		return returnedOrder{backward: (z^(z>>31))&1 == 1, drawn: true}
-	}
-	return returnedOrder{backward: e.host.Uint64()&1 == 1, drawn: true}
 }
 
 // Result of a statement, for SQLite's count of changes, which sqlite3_changes gives after the
@@ -598,8 +559,8 @@ func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan,
 	if err != nil {
 		return nil, "", nil, err
 	}
+	r.planned = planned
 	if planned != nil && planned.plan != nil {
-		r.planned = planned
 		return planned.plan, planned.text, args, nil
 	}
 	p, text := planOf(s, src)
@@ -623,7 +584,7 @@ func planOf(s stmt.Statement, src string) (Plan, string) {
 // An insert, an update, or a delete with RETURNING also gives the rows of its RETURNING, which the
 // engine holds, once its commit has succeeded, and none if the statement or its commit fails: a row
 // that it gives belongs to a change that is committed. The rows come in the order in which the
-// statement changed them, or in its reverse, as the engine draws it for the statement; see [returned]. If returns is false, the statement gives no rows and
+// statement names them; see [returning]. If returns is false, the statement gives no rows and
 // holds none, as [dropReturns] says, and fails and counts its changes as with them.
 func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []*s4qlpb.Value, returns bool) (_ Result, _ *returned, err error) {
 	if b := &c.e.bugs; b.tableKept || b.accessKept || b.indexesKept || b.columnsKept || b.schemaStale || b.schemaRolledBack {
@@ -668,14 +629,13 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 	}()
 	b := e.bugs
 	b.skipUnique = b.skipUnique || b.checkOutside
-	order := e.order(p)
 	if b.argsNext {
 		// The planted bug: the statement runs with each integer argument plus one.
 		args = nextArgs(args)
 	}
 	how := e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
-	how.kept = e.keptRunOf(ctx, r.planned, tx, args)
+	how.kept, how.names = e.keptRunOf(ctx, r.planned, tx, args), r.planned.names()
 	ctx = r.spool.Context(ctx)
 	s, err := buildSink(ctx, tx, p, args, b, e.db.lengthLimit(), r.moment.env(), how)
 	if err != nil {
@@ -684,14 +644,14 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 	r.reads(tx, s)
 	defer func() { r.wrote(s) }()
 	if returns {
-		r.drew(order)
 		if ret := returnsOf(s); ret != nil {
 			ret.report = r
-			ret.plant(b.orderedBugs, p)
 			defer ret.discard(ctx)
+			if err := ret.plant(ctx, b.orderedBugs, p, tx); err != nil {
+				return Result{}, nil, err
+			}
 		}
 	} else {
-		// The draw is made all the same, so that the draws do not depend on Exec, but no row shows it.
 		dropReturns(s)
 	}
 	if r.doesNothing(s) {
@@ -719,7 +679,7 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 		ended = c.commitFailed(ctx, tx, sql)
 		return ran(failed, err), nil, err
 	}
-	if err := returnsOf(s).seal(ctx, order.backward); err != nil {
+	if err := returnsOf(s).seal(ctx); err != nil {
 		return failed, nil, err
 	}
 	// The planted bug annotateText annotates with the whole text.
@@ -733,25 +693,25 @@ func (c *Conn) write(ctx context.Context, r *report, p Plan, sql string, args []
 			// The planted bug: the commit when the next statement starts.
 			t.later = func(ctx context.Context) { _ = tx.commit(ctx) }
 			r.rows = n
-			return Result{Changes: n, SetsChanges: setsChanges(p)}, returnedOf(s, order), nil
+			return Result{Changes: n, SetsChanges: setsChanges(p)}, e.returnedOf(s), nil
 		}
 	}
 	if err := commitError(tx.commit(ctx)); err != nil {
 		if e.bugs.rowsOfFailed && returns && returnsOf(s) != nil {
 			// The planted bug: the rows of a commit that failed, without its error.
 			r.rows = n
-			return Result{Changes: n, SetsChanges: setsChanges(p)}, returnedOf(s, order), nil
+			return Result{Changes: n, SetsChanges: setsChanges(p)}, e.returnedOf(s), nil
 		}
 		if e.bugs.ackUnknown && errors.Is(err, core.ErrOutcomeUnknown) {
 			// The planted bug: a commit whose outcome is unknown counts as committed.
 			r.rows = n
-			return Result{Changes: n, SetsChanges: setsChanges(p)}, returnedOf(s, order), nil
+			return Result{Changes: n, SetsChanges: setsChanges(p)}, e.returnedOf(s), nil
 		}
 		return failed, nil, err
 	}
 	r.rows = n
 	e.changed(p)
-	return Result{Changes: n, SetsChanges: setsChanges(p)}, returnedOf(s, order), nil
+	return Result{Changes: n, SetsChanges: setsChanges(p)}, e.returnedOf(s), nil
 }
 
 // runSavepointed runs the sink s of a statement of its own in the write transaction w, as [runSink]
@@ -804,34 +764,13 @@ func runSink(ctx context.Context, r *report, w writeTx, s sink) (int64, error) {
 	return n, err
 }
 
-// order of the rows of the RETURNING of the plan p, as [Engine.draw] draws it: one draw for each insert, update, and delete
-// with RETURNING, and none for any other plan.
-func (e *Engine) order(p Plan) returnedOrder {
-	var r *Returning
-	switch p := p.(type) {
-	case *Insert:
-		r = p.Returning
-	case *Update:
-		r = p.Returning
-	case *Delete:
-		r = p.Returning
-	}
-	if r == nil {
-		return returnedOrder{}
-	}
-	order := e.draw()
-	order.dropLast = e.bugs.dropLast
-	return order
-}
-
-// returnedOf the sink s, which has run, with the order of its rows: the rows of its RETURNING, or nil
-// for a statement without one.
-func returnedOf(s sink, order returnedOrder) *returned {
+// returnedOf the sink s, which has run: the rows of its RETURNING, or nil for a statement without one.
+func (e *Engine) returnedOf(s sink) *returned {
 	ret := returnsOf(s)
 	if ret == nil || ret.dropped {
 		return nil
 	}
-	return newReturned(ret, order)
+	return newReturned(ret, e.bugs.dropLast)
 }
 
 // nothingToWrite reports whether the plan p of a statement of its own, with the arguments args, is
@@ -1019,7 +958,7 @@ func (c *Conn) query(ctx context.Context, r *report, q *Query, args []*s4qlpb.Va
 	}()
 	how := c.e.reading()
 	how.returns = true
-	how.kept = c.e.keptRunOf(ctx, r.planned, tx, args)
+	how.kept, how.names = c.e.keptRunOf(ctx, r.planned, tx, args), r.planned.names()
 	if how.kept.taken().sel == nil {
 		if q, err = q.resolved(ctx, tx, c.e.bugs.nameBugs); err != nil {
 			return nil, err

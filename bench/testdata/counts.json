@@ -548,10 +548,10 @@
       "count": 400,
       "counts": {
         "statements": 400,
-        "rows_read": 41895,
-        "key_reads": 223,
+        "rows_read": 37365,
+        "key_reads": 226,
         "index_reads": 174,
-        "full_scans": 3,
+        "full_scans": 0,
         "join_lookups": 0,
         "spool_bytes": 0,
         "sort_bytes": 0,
@@ -560,8 +560,8 @@
         "commit_bytes": 0,
         "store_requests": 0,
         "store_bytes": 0,
-        "prepared": 24,
-        "c_calls": 46045
+        "prepared": 25,
+        "c_calls": 36983
       }
     },
     "results": [
@@ -659,10 +659,10 @@
         "count": 3,
         "counts": {
           "statements": 3,
-          "rows_read": 2700,
-          "key_reads": 0,
+          "rows_read": 138,
+          "key_reads": 3,
           "index_reads": 0,
-          "full_scans": 3,
+          "full_scans": 0,
           "join_lookups": 0,
           "spool_bytes": 0,
           "sort_bytes": 0,
@@ -671,8 +671,8 @@
           "commit_bytes": 0,
           "store_requests": 0,
           "store_bytes": 0,
-          "prepared": 1,
-          "c_calls": 5473
+          "prepared": 2,
+          "c_calls": 371
         }
       },
       {
@@ -703,7 +703,7 @@
         "count": 24,
         "counts": {
           "statements": 24,
-          "rows_read": 1992,
+          "rows_read": 24,
           "key_reads": 0,
           "index_reads": 24,
           "full_scans": 0,
@@ -716,7 +716,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 4585
+          "c_calls": 625
         }
       },
       {

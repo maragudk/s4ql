@@ -1067,7 +1067,20 @@ func (tx *Tx) Insert(ctx context.Context, name string, row []*s4qlpb.Value, on C
 		return false, tx.fail(ctx, operation, err)
 	}
 	if !inserted {
+		if tx.d.bugs.insertIgnored {
+			// The planted bug records a touch of the unchanged row.
+			key := t.keyOf(row)
+			unchanged, err := tx.c.get(t, key)
+			if err != nil {
+				return false, tx.fail(ctx, operation, err)
+			}
+			return false, tx.fail(ctx, operation, tx.touch(t, key, unchanged, true))
+		}
 		return false, nil
+	}
+	if tx.d.bugs.insertForgotten {
+		// The planted bug.
+		return true, nil
 	}
 	// The table had no row with the key, so none existed before the change.
 	return true, tx.fail(ctx, operation, tx.touch(t, t.keyOf(row), row, false))

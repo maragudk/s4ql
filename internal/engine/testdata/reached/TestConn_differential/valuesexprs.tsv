@@ -17,9 +17,9 @@
 64	21	reached: aggregates: min(x) text
 23	7	reached: aggregates: min(x) with NULL left out
 13	4	reached: aggregates: min/max tie at winner
-11	3	reached: aggregates: min/max winner first
+32	10	reached: aggregates: min/max winner first
 45	15	reached: aggregates: min/max winner in the middle
-44	14	reached: aggregates: min/max winner last
+23	7	reached: aggregates: min/max winner last
 27	9	reached: aggregates: ok in a write transaction after its own writes
 2	-	reached: arithmetic: evaluation error in a write transaction
 1	-	reached: arithmetic: s4ql: division by zero in SET
@@ -34,7 +34,8 @@
 61	20	reached: commit of a transaction whose update or delete changed rows
 67	22	reached: commit of a transaction with a create index or a drop index
 83	27	reached: commit of a transaction with an evaluation error
-100	33	reached: count(*): by full table scan
+71	23	reached: count(*): by full table scan
+29	9	reached: count(*): by primary key range
 22	7	reached: count(*): ok in a read-only transaction
 27	9	reached: count(*): ok in a write transaction after its own writes
 10	3	reached: count(*): ok in a write transaction before writes

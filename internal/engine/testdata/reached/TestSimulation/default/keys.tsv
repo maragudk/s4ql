@@ -119,10 +119,10 @@
 8	2	keys: refused: create an index
 7	2	keys: refused: leave ASC out of a PRIMARY KEY
 17	5	keys: refused: leave DESC out of a PRIMARY KEY
+12	4	keys: refused: leave a PRIMARY KEY unnamed
 14	4	keys: refused: name a column of a PRIMARY KEY once
 6	2	keys: refused: order by the whole key
 9	3	keys: refused: write ON CONFLICT in the INSERT
-12	4	keys: refused: write one PRIMARY KEY
 5	1	keys: refused: write the tables in the other order
 23	7	keys: select by 1 of 2 columns of the key
 14	4	keys: select by 1 of 2 columns of the key and a range
@@ -156,8 +156,7 @@
 40	13	refused for the type
 21	7	replays of a log with an index
 755	251	rows of several columns
-9	3	rows: RETURNING in the order of the text
-7	2	rows: RETURNING in the reverse of the order of the text
+15	5	rows: RETURNING in the order of the text
 4	1	rows: do nothing that writes some of its rows
 1	-	rows: do nothing whose row meets an earlier one
 2	-	rows: do nothing with RETURNING that writes some of its rows

@@ -86,6 +86,8 @@ return tx.Commit()
 
 Every table is `STRICT, WITHOUT ROWID` and has a primary key of one or more columns. The types are `INT`, `INTEGER`, `REAL`, `TEXT`, and `BLOB`. A column can be `NOT NULL` and `UNIQUE`, and can have a `DEFAULT`: a literal, `CURRENT_TIMESTAMP`, `CURRENT_DATE`, `CURRENT_TIME`, or an expression in parentheses. Nothing numbers the rows, not even for `INTEGER PRIMARY KEY`: an `INSERT` without the key, into a table whose key has no `DEFAULT`, fails.
 
+If SQLite reaches a second primary key, s4ql gives its error, as in `table "notes" has more than one primary key`. In the refusal example below, SQLite stops earlier because the first key names a missing column.
+
 A foreign key is `REFERENCES p (id)` on a column, or `FOREIGN KEY (a, b) REFERENCES p (x, y)` after the columns. It takes `ON DELETE CASCADE`, `ON DELETE SET NULL`, and `ON UPDATE CASCADE`; without an action, or with `NO ACTION`, a change that leaves a row without its parent fails. It is always enforced, at the end of each statement. It references the table itself or one that exists, by the columns of its primary key, of a `UNIQUE`, or of a unique index, and each column has the type of the one that it references.
 
 An index, unique or not, is on up to 250 columns, each `ASC` or `DESC`.
@@ -169,7 +171,7 @@ drop table if exists follows;
 - table option: `create table notes (id int primary key) strict, strict, without rowid`
 - empty table option: `create table notes (id int primary key) , strict, without rowid`
 - bare name IF after IF NOT EXISTS: `create table if not exists if (id int primary key) strict, without rowid`
-- reserved table name: `create table sqlite_notes (id int primary key) strict, without rowid`
+- reserved table name: `create table s4ql_notes (id int primary key) strict, without rowid`
 - reserved index name: `create index sqlite_i on posts (views)`
 - index on an expression: `create index i on users (lower(email))`
 - partial index: `create index i on posts (views) where views > 0`
@@ -205,7 +207,7 @@ drop table if exists follows;
 - LIKE in a DEFAULT: `create table notes (id int primary key, b int default ('a' like 'b')) strict, without rowid`
 - parentheses around a column of a PRIMARY KEY: `create table notes (a int, primary key ((a))) strict, without rowid`
 - parentheses around a column of a UNIQUE: `create table notes (a int primary key, b int, unique ((b))) strict, without rowid`
-- second PRIMARY KEY: `create table notes (id int primary key, b int primary key) strict, without rowid`
+- second PRIMARY KEY: `create table notes (id int, primary key (missing), primary key (id)) strict, without rowid`
 - second UNIQUE on the same columns: `create table notes (id int primary key, b int unique, unique (b)) strict, without rowid`
 - COLLATE … in a …: `create table notes (a text, primary key (a collate nocase)) strict, without rowid`
 - COLLATE in a UNIQUE INDEX: `create unique index i on users (name collate nocase)`
@@ -255,7 +257,7 @@ drop table if exists follows;
 
 `UPDATE` and `DELETE` write one table, without an alias or a join. Outside a subquery, `WHERE` and `SET` name its columns without the table. The `WHERE` takes the conditions and subqueries of a `SELECT`. `SET` takes expressions, and a scalar subquery as the whole value of a column. A subquery that names columns of the updated row reads another table than the updated one. `VALUES` takes no subquery. In both, a condition stands only inside `CASE` or `iif`.
 
-All three take `RETURNING`, with columns, `*`, and expressions, but without subqueries.
+All three take `RETURNING`, with columns, `*`, and expressions, but without subqueries. Its rows come in the order in which the statement names them: that of `VALUES`, that of the `SELECT` of an `INSERT`, and that of the primary key as it was before an `UPDATE` or a `DELETE`. So the `SELECT` of an `INSERT` with `RETURNING` needs an `ORDER BY` as one that runs alone does. With `ON CONFLICT`, it needs one where two of its rows can meet the same row of the table.
 
 ```sql
 insert into tags (id, post_id, tag) values (1, 2, 'db') on conflict (id) do update set post_id = excluded.post_id, tag = excluded.tag;
@@ -263,7 +265,7 @@ insert into tags (id, post_id, tag) values (1, 2, 'x'), (4, 2, 'y') on conflict 
 insert into tags values (1, 2, 'sql') on conflict (id) do update set tag = tag || ',' || excluded.tag where tag <> excluded.tag;
 insert into tags (id, post_id, tag) select id + 100, id, 'popular' from posts where views > 5;
 insert into tags (id, post_id, tag) select id, id, lower(title) from posts where true on conflict (id) do nothing;
-with top as (select id from posts order by views desc, id limit 3) insert into tags (id, post_id, tag) select id + 200, id, 'top' from top returning id;
+with top as (select id from posts order by views desc, id limit 3) insert into tags (id, post_id, tag) select id + 200, id, 'top' from top order by id returning id;
 -- with ' Eve '
 insert into users (id, name, active, created) values (lower(hex(randomblob(16))), trim(?), 1, current_timestamp);
 -- with 1
@@ -1058,7 +1060,6 @@ SQLite's limits hold: 32,766 parameters in a statement, 2,000 columns in a table
 - the …, whose statement in the cache is longer than the length limit
 - the column … of the table …, for which the cache or SQLite writes a statement that may be longer than the length limit
 - more than 250 columns in a …
-- text longer than SQLite's limit
 - statement beyond a limit of the parser
 - expression deeper than SQLite's limit
 - more than 1000 aggregates

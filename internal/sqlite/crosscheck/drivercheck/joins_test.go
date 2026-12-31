@@ -632,6 +632,11 @@ func (p *pair) joinOutcome(src string, c call, s *stmt.Select, args, raw []any, 
 			p.y.reached(p.refusalPrefix + kind)
 		}
 	}
+	if p.accesses && p.y != nil && !r.notSupported() {
+		for _, kind := range stmttest.AccessKinds(s, r.event, r.failed != "") {
+			p.y.reached(p.refusalPrefix + kind)
+		}
+	}
 	reached := p.joinReached(src)
 	got := stmttest.JoinOutcome{Event: r.event, First: c == callQueryRow, Needs: stmttest.OrderNeeds(s, side, args)}
 	before, at := stages(c)
@@ -855,6 +860,15 @@ func (p *pair) textOutcome(src string, c call, s stmt.Statement, args, raw []any
 			rules = append(rules, r.err)
 		case meets != "" && sure:
 			rules = append(rules, meets)
+		}
+		if insert.Returning.Present() {
+			open, err := stmttest.OpenRefusal(insert.Select, func(n stmt.Name) stmttest.JoinTable { return p.sideOf(n, o) }, args)
+			switch {
+			case err == nil && open != "":
+				rules = append(rules, "s4ql: not supported: "+open)
+			case r.opens() && (err != nil || stmttest.ReadsNested(insert.Select)):
+				rules = append(rules, r.err)
+			}
 		}
 	}
 	if len(rules) > 0 && !r.notSupported() {

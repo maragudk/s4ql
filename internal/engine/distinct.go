@@ -615,6 +615,9 @@ func (r *distinctRows) key(row []*s4qlpb.Value, sequence int64) ([]*s4qlpb.Value
 	for i, k := range d.keys {
 		if k.position >= 0 {
 			key[i] = row[k.position]
+			if err := asked(key[i], k.position); err != nil {
+				return nil, err
+			}
 		} else {
 			key[i] = out[k.item]
 		}

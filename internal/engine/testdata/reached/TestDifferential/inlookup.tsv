@@ -66,7 +66,7 @@
 1	-	reached: delete with RETURNING that gives one row
 1	-	reached: delete with RETURNING that gives several rows
 9	3	reached: delete with RETURNING through Query ok
-2	-	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+2	-	reached: delete with RETURNING whose rows came in the order of the key
 19	6	reached: delete with WHERE ok, no row found
 9	3	reached: delete with WHERE ok, rows changed
 51	17	reached: distinct: DISTINCT over a table
@@ -237,8 +237,7 @@
 5	1	reached: update with RETURNING that sets the key ok
 1	-	reached: update with RETURNING through Query UNIQUE constraint failed
 5	1	reached: update with RETURNING through Query ok
-4	1	reached: update with RETURNING whose rows came in the order of the key
-6	2	reached: update with RETURNING whose rows came in the reverse of the order of the key
+10	3	reached: update with RETURNING whose rows came in the order of the key
 1	-	reached: update with WHERE UNIQUE constraint failed
 10	3	reached: update with WHERE ok, no row found
 11	3	reached: update with WHERE ok, rows changed

@@ -67,7 +67,7 @@
 55	18	reached: commit of a transaction whose update or delete changed rows
 26	8	reached: commit of a transaction with a create index or a drop index
 20	6	reached: commit of a transaction with an evaluation error
-205	68	reached: count(*): by full table scan
+204	68	reached: count(*): by full table scan
 5	1	reached: count(*): by index equality
 13	4	reached: count(*): by primary key range
 67	22	reached: count(*): ok in a read-only transaction

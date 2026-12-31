@@ -120,14 +120,11 @@ func (p *pair) writeOutcome(src string, c call, s stmt.Statement, raw []any, r o
 		want = runOne(w.Keyed, raw[:len(w.Args)])
 	}
 	want.call, r.call = "", ""
-	if c == callQueryRow && r.failed == "" && want.failed == "" && p.gaveFirst(s, r, want.rows, o) {
+	if c == callQueryRow && r.failed == "" && want.failed == "" && gaveFirst(s, r, want.rows) {
 		want.rows = r.rows
 	}
 	if got, want := p.poolAffected(s, r), p.poolAffected(s, want); got.full() != want.full() {
 		return fmt.Sprintf("SQLite gives %v", want.full())
-	}
-	if failure := p.returnedAs(s, r, want, o); failure != "" {
-		return failure
 	}
 	return ""
 }
@@ -180,8 +177,12 @@ func mattnError(tb testing.TB, o runner, src string) string {
 }
 
 // beyondRules reports whether s is an update or a delete of the profile of JSON with a condition between values,
-// an OR, or a LIKE, which no rule of the tests holds with a -> or ->>.
+// an OR, or a LIKE, which no rule of the tests holds with a -> or ->>, or one of the profile of accesses with an OR,
+// whose table may have a primary key of several columns, which [stmttest.PlanOrWrite] does not hold.
 func (p *pair) beyondRules(s stmt.Statement) bool {
+	if p.accesses {
+		return filterChange(s)
+	}
 	if !p.json {
 		return false
 	}
@@ -235,7 +236,11 @@ func (p *pair) compareBeyond(src string, c call, s stmt.Statement, runs [][]any,
 	if !slices.ContainsFunc(got.runs(), evaluated) {
 		p.y.compared()
 		want := p.poolAffected(s, p.runSQLite(o, c, s, first, runs))
-		if got = p.poolAffected(s, got); got.full() != want.full() && !atPrepare(c, got, want) && !p.malformedArgument(src, runs, got, want, o) {
+		got = p.poolAffected(s, got)
+		if failure := p.matchQueryRow(src, c, s, runs, got, &want); failure != "" {
+			return failure
+		}
+		if got.full() != want.full() && !atPrepare(c, got, want) && !p.malformedArgument(src, runs, got, want, o) {
 			return fmt.Sprintf("%q with the arguments %#v: s4ql gives\n%v\nand SQLite\n%v", src, runs, got.full(), want.full())
 		}
 		return ""

@@ -7,9 +7,9 @@
 40	13	aggregates: min(x) text
 15	5	aggregates: min(x) with NULL left out
 20	6	aggregates: min/max tie at winner
-8	2	aggregates: min/max winner first
+15	5	aggregates: min/max winner first
 32	10	aggregates: min/max winner in the middle
-15	5	aggregates: min/max winner last
+8	2	aggregates: min/max winner last
 11	3	aggregates: ok in a write transaction after its own writes
 39	13	close and open
 690	230	commits
@@ -17,7 +17,8 @@
 132	44	commits of more than one statement
 573	191	commits with a parameter
 1001	333	committed writes
-53	17	count(*) selects by full table scan
+45	15	count(*) selects by full table scan
+8	2	count(*) selects by primary key range
 8	2	count(*) selects in a read-only transaction
 11	3	count(*) selects in a write transaction after its own writes
 44	14	count(*) selects: all rows without WHERE

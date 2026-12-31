@@ -83,10 +83,7 @@ func (b build) tying(ctx context.Context, s *scan, conditions []condition, order
 	for i, l := range s.join.loops() {
 		t.items[i+1].left = l.leftJoin
 	}
-	if b.level != nil && b.level.query != nil {
-		t.random = b.subs.draws()
-		expressionsOf(b.level.query, func(e stmt.Expression, _ clause) { t.random = t.random || e.Random() })
-	}
+	t.random = b.draws()
 	for position := range s.table.GetColumns() {
 		t.equal[position] = orders(position) || b.pins.has(position)
 		t.present[position] = b.pins.has(position)
@@ -324,6 +321,24 @@ func (b build) sequence(ctx context.Context, s *scan, conditions []condition, d 
 	return indexes, ok || b.shows(s, o, t.same, computed), nil
 }
 
+// sequenced is [build.sequence], and records the unique indexes without any one of which it would not hold.
+func (b build) sequenced(ctx context.Context, s *scan, conditions []condition, d *distinct, o *Order, total []core.KeyColumn) (bool, error) {
+	indexes, ok, err := b.sequence(ctx, s, conditions, d, o, total)
+	if err != nil || !ok || b.how.ordered == nil {
+		return ok, err
+	}
+	slices.Sort(indexes)
+	for _, index := range slices.Compact(indexes) {
+		b.without = index
+		if _, ok, err := b.sequence(ctx, s, conditions, d, o, total); err != nil {
+			return false, err
+		} else if !ok {
+			b.how.needs([]string{index})
+		}
+	}
+	return true, nil
+}
+
 // stated refuses the select over the scan s, of a LIMIT l or whose rows are those of the statement, unless its ORDER BY o, or none, puts its rows
 // in one sequence, as [build.sequence] says, which has the other arguments.
 //
@@ -339,24 +354,8 @@ func (b build) stated(ctx context.Context, s *scan, conditions []condition, d *d
 		// It is decided on the columns that the text of the bodies names. A level that is merged into this one has other expressions.
 		return nil
 	}
-	indexes, ok, err := b.sequence(ctx, s, conditions, d, o, total)
-	if err != nil {
+	if ok, err := b.sequenced(ctx, s, conditions, d, o, total); ok || err != nil {
 		return err
-	}
-	if ok {
-		if b.how.ordered != nil {
-			// The statement needs an index if it would be refused without it.
-			slices.Sort(indexes)
-			for _, index := range slices.Compact(indexes) {
-				b.without = index
-				if _, ok, err := b.sequence(ctx, s, conditions, d, o, total); err != nil {
-					return err
-				} else if !ok {
-					b.how.needs([]string{index})
-				}
-			}
-		}
-		return nil
 	}
 	compound, streams, join, grouped := b.level.compound(), s.streams, s.join != nil, b.order.grouped
 	if l == nil && b.how.bugs.open(compound, d != nil, grouped, join, b.level != nil) {
@@ -405,6 +404,16 @@ func (c OrderColumn) offset() int {
 		return c.Expression.Span.Start
 	}
 	return c.Column.Offset
+}
+
+// draws reports whether an expression of the select over bodies, or of a subquery that runs for each of its rows, calls randomblob.
+func (b build) draws() bool {
+	if b.level == nil || b.level.query == nil {
+		return false
+	}
+	random := b.subs.draws()
+	expressionsOf(b.level.query, func(e stmt.Expression, _ clause) { random = random || e.Random() })
+	return random
 }
 
 // twice reports whether a body gives two rows for one of t that have different numbers of a row_number, or whose random values differ.

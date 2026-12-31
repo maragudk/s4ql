@@ -8,6 +8,7 @@
 name	race	asan	plain	browser	night
 FuzzSequence	3.9	4.3	-	-	-
 TestColumns	19.5	22.6	-	-	-
+TestGenerated/access	87.0	107.6	-	-	-
 TestGenerated/addcolumn	77.2	105.0	-	-	-
 TestGenerated/aggregates	889.5	1006.3	-	-	-
 TestGenerated/alterdrop	104.0	107.2	-	-	-

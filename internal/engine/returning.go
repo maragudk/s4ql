@@ -49,17 +49,25 @@ type returning struct {
 	gone    bool
 	drawn   map[int]*s4qlpb.Value
 	late    error
-	// turned is the planted bug selectedReturningTurned.
-	turned bool
 	// swaps is set by the planted bugs that swap the first two rows, of which held is the first until the second is
-	// there and second is set from then on, and forward by the one that gives the rows forward.
-	swaps, second, forward bool
-	held                   []*s4qlpb.Value
+	// there and second is set from then on.
+	swaps, second bool
+	held          []*s4qlpb.Value
+	// placing is set by the planted bugs that give the rows in an order of their own.
+	placing *placing
 }
 
-// plant sets what the bugs b do to the rows of the RETURNING of the plan p.
-func (r *returning) plant(b orderedBugs, p Plan) {
-	r.swaps, r.forward = b.swaps(p), b.returningForward
+// plant sets what the bugs b do to the rows of the RETURNING of the plan p, in the transaction of rd.
+func (r *returning) plant(ctx context.Context, b orderedBugs, p Plan, rd reader) error {
+	if b == (orderedBugs{}) {
+		return nil
+	}
+	indexes, err := rd.indexes(ctx, r.table.GetTable())
+	if err != nil {
+		return err
+	}
+	r.swaps, r.placing = b.swaps(p), b.placing(p, r.table, indexes)
+	return nil
 }
 
 // defaultReturningMemory is the number of bytes that the rows of [Engine.newReturning] take in Go before they
@@ -342,6 +350,10 @@ func (r *returning) add(ctx context.Context, row []*s4qlpb.Value) error {
 	if r.dropped {
 		return nil
 	}
+	if r.placing != nil {
+		r.placing.add(row, out)
+		return nil
+	}
 	if r.swaps && !r.second {
 		if r.held == nil {
 			r.held = out
@@ -381,7 +393,7 @@ func (r *returning) discard(ctx context.Context) {
 	}
 }
 
-func (r *returning) seal(ctx context.Context, backward bool) error {
+func (r *returning) seal(ctx context.Context) error {
 	if r != nil && r.late != nil {
 		return r.late
 	}
@@ -390,10 +402,17 @@ func (r *returning) seal(ctx context.Context, backward bool) error {
 			return err
 		}
 	}
+	if r != nil && r.placing != nil {
+		for _, row := range r.placing.placed() {
+			if err := r.keep(ctx, row.out); err != nil {
+				return err
+			}
+		}
+	}
 	if r == nil || r.spool == nil {
 		return nil
 	}
-	return r.spool.SealReturning(ctx, backward != r.turned && !r.forward)
+	return r.spool.SealReturning(ctx)
 }
 
 // columns of the rows, as a select of the same result columns gives them: for a column of the table
@@ -450,21 +469,18 @@ func dropReturns(s sink) {
 type returned struct {
 	// tx is the explicit transaction, if any, and db its database. Both can
 	// end under the open rows, by the loss of the lease or by a stop.
-	tx       writeTx
-	db       database
-	data     [][]*s4qlpb.Value
-	spool    *core.ReadSpool
-	cols     []Column
-	backward bool
+	tx    writeTx
+	db    database
+	data  [][]*s4qlpb.Value
+	spool *core.ReadSpool
+	cols  []Column
+	// dropLast is a planted bug, which leaves out the last row.
 	dropLast bool
 }
 
-func newReturned(r *returning, order returnedOrder) *returned {
-	out := &returned{spool: r.spool, data: r.rows, cols: r.columns(), backward: order.backward, dropLast: order.dropLast}
+func newReturned(r *returning, dropLast bool) *returned {
+	out := &returned{spool: r.spool, data: r.rows, cols: r.columns(), dropLast: dropLast}
 	r.spool = nil
-	if out.backward && !r.forward {
-		slices.Reverse(out.data)
-	}
 	return out
 }
 

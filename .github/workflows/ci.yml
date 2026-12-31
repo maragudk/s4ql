@@ -393,6 +393,10 @@ jobs:
           S4QL_REACHED_SAVE: ${{ runner.temp }}/reached
         run: make test-shard JOB=sql-engine SHARD=${{ matrix.shard }}/${{ strategy.job-total }}
 
+      - name: Replay failed seeds of the engine and core
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: go test -count=1 -v -run '^TestSeedReplays$' ./internal/engine ./internal/core
+
       - name: Keep what the shard reached, for the job reached
         uses: actions/upload-artifact@v7
         with:

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -202,7 +203,7 @@ func (e *Engine) checkResolution(of *planned) error {
 			}
 		}
 		k := &keptRun{e: &Engine{}, planned: &planned{}, types: typesOf(args)}
-		how := reading{e: e, bugs: e.bugs, kept: k, usage: &core.SpoolUsage{}, sets: &[]closer{}, ordered: &[]string{}}
+		how := reading{e: e, bugs: e.bugs, kept: k, names: of.names(), usage: &core.SpoolUsage{}, sets: &[]closer{}, ordered: &[]string{}}
 		var err error
 		if q, ok := of.plan.(*Query); ok {
 			how.returns = true
@@ -307,9 +308,9 @@ type Path struct {
 	// the conditions pin no more than that.
 	Limited bool
 	Pins    int
-	// Forward and Backward fix the direction of the rows of RETURNING, which is otherwise drawn. Backward also turns the scan of
-	// a statement whose answer does not depend on it, as [build.turned] says, but for an access that delivers the order of
-	// the ORDER BY. For one whose rows are sorted, that is the direction of the rows that tie.
+	// Forward and Backward turn the scan of a statement whose answer does not depend on it, as [build.turned] says,
+	// but for an access that delivers the order of the ORDER BY. For one whose rows are sorted, that is the
+	// direction of the rows that tie.
 	Forward, Backward bool
 	// Sort makes the storage sort the rows of every query with ORDER BY, also where the key of its
 	// access delivers the order. Without it, the access that Full, Primary, or Index forces delivers
@@ -478,21 +479,9 @@ func (e *Engine) Forced() bool {
 }
 
 // Directed reports whether the engine e forces the direction of the scans of its statements, as
-// [Engine.SetPath] forces it with a path that is Forward or Backward, so that an update and a delete
-// may read backward.
+// [Engine.SetPath] forces it with a path that is Forward or Backward.
 func (e *Engine) Directed() bool {
-	return e.path.direction != directionDrawn
-}
-
-// Seed makes an engine of the options o draw the orders of the rows of RETURNING from the
-// sequence of the seed, and not from its host.
-func (o *Options) Seed(seed uint64) {
-	o.Directions = &seed
-}
-
-// Seeded reports whether the options o have a seed, as [Options.Seed] gives them one.
-func (o Options) Seeded() bool {
-	return o.Directions != nil
+	return e.path.direction != directionUnforced
 }
 
 // ScanAll makes every query of an engine of the options o read every row of its table, and not the
@@ -543,6 +532,14 @@ type Access struct {
 	// rows or groups. Sorted means the storage sorts by the columns By.
 	Delivered, Sorted bool
 	By                []core.KeyColumn
+	// Ranges are those that the access reads for an OR, in the order of the key, or nil for no OR.
+	Ranges []core.KeyRange
+	// Covering is whether the access asks the index alone for its rows.
+	Covering bool
+	// End is whether the access gives the one min, if EndMin, or max of the query, of the column at the position EndAt, by the
+	// first row that passes.
+	End, EndMin bool
+	EndAt       int
 	// Scans are those that the access asks the storage for, in their order, and nil for no row and a get.
 	Scans []core.IndexScan
 }
@@ -612,9 +609,18 @@ func exported(a access) Access {
 			scans = append(scans, scan(i))
 		}
 	}
+	var ranges []core.KeyRange
+	if a.ranges != nil {
+		ranges = []core.KeyRange{}
+	}
+	for _, r := range a.ranges {
+		ranges = append(ranges, core.KeyRange{Equal: r.equal, Lower: r.lower.core(), Upper: r.upper.core()})
+	}
+	end := cmp.Or(a.end, &keyEnd{})
 	return Access{Scans: scans, Points: a.points, After: a.after, None: a.none, Point: a.point, Full: a.full(), Index: a.index, Equal: a.equal,
 		Lower: a.lower.value, Upper: a.upper.value, LowerOpen: a.lower.open, UpperOpen: a.upper.open, Backward: a.backward,
-		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by}
+		Delivered: a.order == delivered, Sorted: a.order == sorted, By: a.by, Ranges: ranges, Covering: a.columns != nil,
+		End: a.end != nil, EndMin: end.min, EndAt: end.position}
 }
 
 // ChooseAccess is [chooseAccess] for conditions on the columns at the positions, each with its
@@ -648,19 +654,19 @@ func PathAccessOf(src string, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIn
 	if err != nil || s == nil || len(args) != s.Parameters() {
 		return Access{}, false
 	}
-	return pathAccess(s, ct, indexes, args, p)
+	return pathAccess(s, ct, indexes, args, p, namesInText(src))
 }
 
 // PathAccessOfSelect is [PathAccessOf] for the parsed select s, which may be a part of a statement,
 // such as a subquery: args are the arguments of the whole statement, as the parameters of s number
 // them.
 func PathAccessOfSelect(s *stmt.Select, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, args []*s4qlpb.Value, p Path) (Access, bool) {
-	return pathAccess(s, ct, indexes, args, p)
+	return pathAccess(s, ct, indexes, args, p, nil)
 }
 
-// pathAccess is [PathAccessOf] for the parsed statement s.
-func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, args []*s4qlpb.Value, p Path) (Access, bool) {
-	how := reading{path: p.path()}
+// pathAccess is [PathAccessOf] for the parsed statement s, in whose text the names are.
+func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex, args []*s4qlpb.Value, p Path, names *textNames) (Access, bool) {
+	how := reading{path: p.path(), names: names}
 	// The access does not depend on the time, which strftime alone reads, nor on random bytes.
 	now := expr.Env{Now: func() time.Time { return time.Unix(0, 0) }, Random: func([]byte) {}}
 	var built any
@@ -669,7 +675,7 @@ func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.Crea
 	// that ct does not have does not keep it from one.
 	switch s := s.(type) {
 	case *stmt.Select:
-		if s.Where == nil && s.OrderBy == nil {
+		if s.Where == nil && s.OrderBy == nil && !s.HasAggregate() {
 			return Access{}, false
 		}
 		q := NewPlan(s).(*Query)
@@ -703,10 +709,6 @@ func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.Crea
 	return exported(scan.access), true
 }
 
-// DrawnDirection returns the direction recorded for the statement event,
-// before the scan applies it to the unspecified part of the order.
-func (r *Rows) DrawnDirection() string { return r.report.direction }
-
 // Access of the rows of a query: how its scan reads the rows of its table, with the direction that
 // the engine drew for it, and false for rows of a statement that is no query or of a select without
 // FROM, which reads no table.
@@ -716,17 +718,6 @@ func (r *Rows) Access() (Access, bool) {
 		return Access{}, false
 	}
 	return exported(scan.access), true
-}
-
-// Backward reports whether the rows of an insert, an update, or a delete with RETURNING come in the
-// reverse of the order in which the statement changed them, as the engine drew it, and false for
-// rows of another statement.
-func (r *Rows) Backward() (backward, ok bool) {
-	ret, ok := r.src.(*returned)
-	if !ok {
-		return false, false
-	}
-	return ret.backward, true
 }
 
 // tableOf is a [readTx] of the one table ct, under any name, with the indexes, which reads no rows.
@@ -789,7 +780,10 @@ var plantable = map[string]func(b *bugs){
 	"returningFilterSwaps":  func(b *bugs) { b.returningFilterSwaps = true },
 	"returningNestedSwaps":  func(b *bugs) { b.returningNestedSwaps = true },
 	"returningInsertSwaps":  func(b *bugs) { b.returningInsertSwaps = true },
-	"returningForward":      func(b *bugs) { b.returningForward = true },
+	"returnedByKey":         func(b *bugs) { b.returnedByKey = true },
+	"returnedByNewKey":      func(b *bugs) { b.returnedByNewKey = true },
+	"returnedByIndex":       func(b *bugs) { b.returnedByIndex = true },
+	"returnedBeside":        func(b *bugs) { b.returnedBeside = true },
 	"failureAhead":          func(b *bugs) { b.failureAhead = true },
 	"groupFailureEnds":      func(b *bugs) { b.groupFailureEnds = true },
 	"groupFailureAlone":     func(b *bugs) { b.groupFailureAlone = true },
@@ -814,6 +808,12 @@ var plantable = map[string]func(b *bugs){
 	"pointsWrongColumn":     func(b *bugs) { b.pointsWrongColumn = true },
 	"pointsOneRow":          func(b *bugs) { b.pointsOneRow = true },
 	"pointsTrusted":         func(b *bugs) { b.pointsTrusted = true },
+	"endOther":              func(b *bugs) { b.endOther = true },
+	"endNull":               func(b *bugs) { b.endNull = true },
+	"rangesTwice":           func(b *bugs) { b.rangesTwice = true },
+	"rangesLast":            func(b *bugs) { b.rangesLast = true },
+	"columnsLacking":        func(b *bugs) { b.columnsLacking = true },
+	"ruleMisplaced":         func(b *bugs) { b.ruleMisplaced = true },
 	"keyTableOrder":         func(b *bugs) { b.keyTableOrder = true },
 	"keyFirstFinds":         func(b *bugs) { b.keyFirstFinds = true },
 	"keyRangePast":          func(b *bugs) { b.keyRangePast = true },
@@ -1071,8 +1071,8 @@ var plantable = map[string]func(b *bugs){
 	"meetsTaken":            func(b *bugs) { b.meetsTaken = true },
 	"meetsInKey":            func(b *bugs) { b.meetsInKey = true },
 	"meetsUnmoved":          func(b *bugs) { b.meetsUnmoved = true },
-	"mergedDrawn":           func(b *bugs) { b.mergedDrawn = true },
-	"mergedDescends":        func(b *bugs) { b.mergedDescends = true },
+	"meetsUnion":            func(b *bugs) { b.meetsUnion = true },
+	"meetsArms":             func(b *bugs) { b.meetsArms = true },
 	"windowNullsLast":       func(b *bugs) { b.windowNullsLast = true },
 	"windowSecondShared":    func(b *bugs) { b.windowSecondShared = true },
 	"windowUncharged":       func(b *bugs) { b.windowUncharged = true },
@@ -1276,17 +1276,17 @@ var plantable = map[string]func(b *bugs){
 	"chainOrderCrossed":   func(b *bugs) { b.chainOrderCrossed = true },
 	"chainLaterOnFirst":   func(b *bugs) { b.chainLaterOnFirst = true },
 
-	"selectedReadsOwn":        func(b *bugs) { b.selectedReadsOwn = true },
-	"selectedPartial":         func(b *bugs) { b.selectedPartial = true },
-	"selectedByName":          func(b *bugs) { b.selectedByName = true },
-	"selectedReversed":        func(b *bugs) { b.selectedReversed = true },
-	"selectedUncharged":       func(b *bugs) { b.selectedUncharged = true },
-	"selectedReturningTurned": func(b *bugs) { b.selectedReturningTurned = true },
-	"selectedDefaultNull":     func(b *bugs) { b.selectedDefaultNull = true },
-	"selectedUnchecked":       func(b *bugs) { b.selectedUnchecked = true },
-	"selectedDeduplicated":    func(b *bugs) { b.selectedDeduplicated = true },
-	"selectedCounted":         func(b *bugs) { b.selectedCounted = true },
-	"selectedUnordered":       func(b *bugs) { b.selectedUnordered = true },
+	"selectedReadsOwn":      func(b *bugs) { b.selectedReadsOwn = true },
+	"selectedPartial":       func(b *bugs) { b.selectedPartial = true },
+	"selectedByName":        func(b *bugs) { b.selectedByName = true },
+	"selectedReversed":      func(b *bugs) { b.selectedReversed = true },
+	"selectedUncharged":     func(b *bugs) { b.selectedUncharged = true },
+	"selectedReturningOpen": func(b *bugs) { b.selectedReturningOpen = true },
+	"selectedDefaultNull":   func(b *bugs) { b.selectedDefaultNull = true },
+	"selectedUnchecked":     func(b *bugs) { b.selectedUnchecked = true },
+	"selectedDeduplicated":  func(b *bugs) { b.selectedDeduplicated = true },
+	"selectedCounted":       func(b *bugs) { b.selectedCounted = true },
+	"selectedUnordered":     func(b *bugs) { b.selectedUnordered = true },
 
 	"valuesTimePerRow":       func(b *bugs) { b.valuesTimePerRow = true },
 	"valuesTimeApart":        func(b *bugs) { b.valuesTimeApart = true },
@@ -1399,10 +1399,10 @@ const (
 	AttrAccess       = attrAccess
 	AttrInLookups    = attrInLookups
 	AttrIndex        = attrIndex
-	AttrDirection    = attrDirection
 	AttrOrderUnique  = attrOrderUnique
 	AttrOrder        = attrOrder
 	AttrRowsRead     = attrRowsRead
+	AttrReads        = attrReads
 	AttrPosition     = attrPosition
 	AttrParent       = attrParent
 	AttrOutcome      = attrOutcome

@@ -939,6 +939,8 @@ type subqueryRead struct {
 	// set, and the others are those of the last run that read something.
 	correlated bool
 	runs       int64
+	// of is the scan of the subquery, or nil for one that was not read.
+	of *scan
 }
 
 // compute the value of each subquery of the statement, scalar or of EXISTS, once every check of the
@@ -1221,6 +1223,7 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 		src = &filter{src: src, conditions: in.conditions, limit: b.limit}
 	}
 	read := readOf(in.s.access)
+	read.of = in.s
 	before := b.r.rowsRead()
 	for row, err := range src.rows(ctx) {
 		if err != nil {
@@ -1299,7 +1302,8 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	inside.order.limited = in.limit != nil
 	inside.order.turnMixed, inside.order.ascendLast, inside.order.skipGap = inside.how.bugs.turnMixed, inside.how.bugs.ascendLast, inside.how.bugs.skipGap
-	if in.filter != nil || inside.order.columns != nil || inside.order.distinct != nil {
+	inside.order.end = in.list.endOf(in.s, inside.order)
+	if in.filter != nil || inside.order.columns != nil || inside.order.distinct != nil || inside.order.end != nil {
 		if err := inside.reach(ctx, in.s, in.conditions); err != nil {
 			return nil, subqueryRead{}, err
 		}
@@ -1353,6 +1357,7 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		position = 0
 	}
 	read := readOf(in.s.access)
+	read.of = in.s
 	before := b.r.rowsRead()
 	failed := func(err error) (*s4qlpb.Value, subqueryRead, error) {
 		read.rows = b.r.rowsRead() - before

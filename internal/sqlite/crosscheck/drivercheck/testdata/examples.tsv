@@ -1,0 +1,15 @@
+# Test	Run	Seed	At least	Kind
+TestGenerated	forward	4611686018427392883	1	reached: forward: select over a compound with DISTINCT
+TestGenerated	forward	4611686018427392915	2	reached: forward: UNION ALL and UNION as a body
+TestGenerated	forward	4611686018427392915	1	reached: forward: compound of 3 arms
+TestGenerated	forward	4611686018427393331	1	reached: forward: duplicates that a UNION drops: within an arm, with NULL
+TestGenerated	forward	4611686018427393331	1	reached: forward: select over a compound with DISTINCT
+TestGenerated	forward	4611686018427393715	2	reached: forward: compound of 3 arms
+TestGenerated	forward	4611686018427393843	1	reached: forward: select over a compound with DISTINCT
+TestGenerated	forward	4611686018427393843	1	reached: forward: selects in a chain: 4
+TestGenerated	forward	4611686018427394227	1	reached: forward: UNION ALL and UNION as a body
+TestGenerated	forward	4611686018427394227	1	reached: forward: select over a compound with DISTINCT
+TestGenerated	forward	4611686018427394259	1	reached: forward: select over a compound with DISTINCT
+TestGenerated	forward	4611686018427394451	1	reached: forward: duplicates that a UNION drops: within an arm, with NULL
+TestGenerated	forward	4611686018427394515	1	reached: forward: error over a merged body: s4ql: real result that is not finite
+TestGenerated	forward	4611686018427394547	1	reached: forward: select over a compound with DISTINCT

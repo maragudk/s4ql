@@ -105,7 +105,7 @@
 1	-	reached: SET with literal null ok, rows changed
 170	56	reached: WHERE that gives every row of a table with rows
 454	151	reached: WHERE that gives no row of a table with rows
-2371	790	reached: WHERE that gives some rows of a table
+2372	790	reached: WHERE that gives some rows of a table
 430	143	reached: WHERE that reads a get of one key ok
 11	3	reached: WHERE that reads a scan between two bounds ok
 4	1	reached: WHERE that reads a scan between two bounds that hold no key ok
@@ -164,7 +164,7 @@
 10	3	reached: aggregates: max(x) blob
 14	4	reached: aggregates: max(x) integer
 120	40	reached: aggregates: max(x) no rows
-453	151	reached: aggregates: max(x) real
+454	151	reached: aggregates: max(x) real
 16	5	reached: aggregates: max(x) text
 9	3	reached: aggregates: max(x) with NULL left out
 390	130	reached: aggregates: min tied signed zeros
@@ -176,8 +176,8 @@
 15	5	reached: aggregates: min(x) text
 5	1	reached: aggregates: min(x) with NULL left out
 437	145	reached: aggregates: min/max tie at winner
-4	1	reached: aggregates: min/max winner first
-13	4	reached: aggregates: min/max winner in the middle
+7	2	reached: aggregates: min/max winner first
+11	3	reached: aggregates: min/max winner in the middle
 3	1	reached: aggregates: min/max winner last
 218	72	reached: aggregates: ok in a write transaction after its own writes
 17	5	reached: aggregates: refused for competing subquery errors in WHERE
@@ -258,22 +258,22 @@
 283	94	reached: comparison with literal real ok
 170	56	reached: comparison with literal text ok
 33	11	reached: count(*): SQLite misuse of aggregate in WHERE
-1246	415	reached: count(*): by full table scan
+1226	408	reached: count(*): by full table scan
 148	49	reached: count(*): by index equality
 270	90	reached: count(*): by index range
 255	85	reached: count(*): by no-row access
 195	65	reached: count(*): by primary key get
-711	237	reached: count(*): by primary key range
-134	44	reached: count(*): evaluation error
+722	240	reached: count(*): by primary key range
+133	44	reached: count(*): evaluation error
 539	179	reached: count(*): ok in a read-only transaction
 218	72	reached: count(*): ok in a write transaction after its own writes
 864	288	reached: count(*): ok in a write transaction before writes
 130	43	reached: count(*): ok through Exec
-2398	799	reached: count(*): ok through Query
+2399	799	reached: count(*): ok through Query
 427	142	reached: count(*): ok through QueryRow
 447	149	reached: count(*): ok with alias
 2355	785	reached: count(*): ok with multiple count(*) columns
-2639	879	reached: count(*): ok without alias
+2640	880	reached: count(*): ok without alias
 52	17	reached: count(*): ok, 0 rows on an empty table
 45	15	reached: count(*): ok, 0 rows with WHERE filtering all rows
 8	2	reached: count(*): ok, all rows with WHERE
@@ -435,7 +435,7 @@
 45	15	reached: listed: EXISTS gave 1
 3606	1202	reached: listed: SQLite's error when it prepares the text
 1	-	reached: listed: a failure at a later row
-111	37	reached: listed: a failure at the first row
+110	36	reached: listed: a failure at the first row
 939	313	reached: listed: a prepared statement run again
 926	308	reached: listed: a scalar subquery failed before any row
 562	187	reached: listed: a select of LIMIT 0
@@ -447,7 +447,7 @@
 7513	2504	reached: listed: in a write transaction
 395	131	reached: listed: no row
 744	248	reached: listed: refused by the rules
-4861	1620	reached: listed: rows
+4862	1620	reached: listed: rows
 2106	702	reached: literal blob
 59	19	reached: literal empty blob
 78	26	reached: literal empty text
@@ -482,7 +482,7 @@
 3	1	reached: returning: write in a read-only transaction
 1	-	reached: select * of 1 columns ok
 1	-	reached: select * of 2 columns ok
-725	241	reached: select * of 3 columns ok
+726	242	reached: select * of 3 columns ok
 4248	1416	reached: select * with NULL ok
 4	1	reached: select of a name that the table does not have no such column
 1367	455	reached: select of names ok

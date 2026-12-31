@@ -436,7 +436,9 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	if t.write == nil {
 		// SQLite looks the names up when it prepares the statement, and refuses the write when it
 		// steps it.
-		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), c.e.reading())
+		how := c.e.reading()
+		how.names = r.planned.names()
+		s, err := buildSink(ctx, readOnly{t.read}, p, args, bugs{}, c.e.db.lengthLimit(), r.moment.env(), how)
 		if _, stepped := errors.AsType[*stepError](err); stepped {
 			// SQLite refuses the write before it finds the error.
 			return Result{SetsChanges: setsChanges(p)}, nil, readOnlyDatabase()
@@ -494,10 +496,9 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	planted.foreignKeyBugs, planted.insertBugs = c.e.bugs.foreignKeyBugs, c.e.bugs.insertBugs
 	planted.selectedBugs = c.e.bugs.selectedBugs
 	planted.renameBugs = c.e.bugs.renameBugs
-	order := c.e.order(p)
 	how := c.e.reading()
 	how.usage, how.sets, how.ordered = &r.spool, &r.sets, &r.ordered
-	how.kept = c.e.keptRunOf(ctx, r.planned, w, args)
+	how.kept, how.names = c.e.keptRunOf(ctx, r.planned, w, args), r.planned.names()
 	ctx = r.spool.Context(ctx)
 	if c.e.bugs.outsideTx || c.e.bugs.aggSubqueryOutsideTx || c.e.bugs.groupScalarOutside {
 		// The planted bug: subqueries (or aggregate subqueries) read the newest committed state on a
@@ -528,11 +529,12 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	r.reads(w, s)
 	defer func() { r.wrote(s) }()
 	if returns {
-		r.drew(order)
 		if ret := returnsOf(s); ret != nil {
 			ret.report = r
-			ret.plant(c.e.bugs.orderedBugs, p)
 			defer ret.discard(ctx)
+			if err := ret.plant(ctx, c.e.bugs.orderedBugs, p, w); err != nil {
+				return Result{}, nil, err
+			}
 		}
 	} else {
 		dropReturns(s)
@@ -558,7 +560,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 		}
 		return ran(failed, err), nil, err
 	}
-	if err := returnsOf(s).seal(ctx, order.backward); err != nil {
+	if err := returnsOf(s).seal(ctx); err != nil {
 		return failed, nil, err
 	}
 	// The planted bug annotateText annotates with the whole text.
@@ -574,7 +576,7 @@ func (c *Conn) writeIn(ctx context.Context, r *report, p Plan, sql string, args 
 	t.writes++
 	r.rows = n
 	c.e.changed(p)
-	return Result{Changes: n, SetsChanges: setsChanges(p)}, returnedOf(s, order), nil
+	return Result{Changes: n, SetsChanges: setsChanges(p)}, c.e.returnedOf(s), nil
 }
 
 // queryIn runs the plan q, with args for its parameters, in the transaction of the connection, and
@@ -589,7 +591,7 @@ func (c *Conn) queryIn(ctx context.Context, r *report, q *Query, args []*s4qlpb.
 	rd := t.reader()
 	how := c.e.reading()
 	how.returns = true
-	how.kept = c.e.keptRunOf(ctx, r.planned, rd, args)
+	how.kept, how.names = c.e.keptRunOf(ctx, r.planned, rd, args), r.planned.names()
 	if how.kept.taken().sel == nil {
 		var err error
 		if q, err = q.resolved(ctx, rd, c.e.bugs.nameBugs); err != nil {

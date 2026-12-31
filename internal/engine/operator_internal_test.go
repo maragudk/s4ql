@@ -210,7 +210,8 @@ func (f *fake) index(name, table string, positions ...int) *fake {
 // names an index, records its call: "range" for one by the primary key, or "index" and the name of
 // the index, then the name of the table, "= " and the value for each pinned column, and each bound
 // as an operator and an integer. A scan backward records "backward" last. A scan of every row
-// forward records nothing.
+// forward records nothing. A scan of several ranges records their number. A row has a value only for the
+// columns that the scan asks for.
 func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) cursor {
 	t := x.f.tables[fold(name)]
 	var key []int
@@ -253,8 +254,17 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) cursor {
 	if call != "range "+name {
 		x.f.calls = append(x.f.calls, call)
 	}
+	if len(s.Ranges) > 0 {
+		x.f.calls = append(x.f.calls, fmt.Sprintf("%v ranges", len(s.Ranges)))
+	}
 	in, pins := lookedUp(key, s)
-	within := func(row []*s4qlpb.Value) bool {
+	var within func(row []*s4qlpb.Value, s core.IndexScan) bool
+	within = func(row []*s4qlpb.Value, s core.IndexScan) bool {
+		if len(s.Ranges) > 0 {
+			return slices.ContainsFunc(s.Ranges, func(r core.KeyRange) bool {
+				return within(row, core.IndexScan{Equal: r.Equal, Lower: r.Lower, Upper: r.Upper})
+			})
+		}
 		if in >= 0 && !slices.ContainsFunc(s.In, func(v *s4qlpb.Value) bool { return row[in].GetInteger() == v.GetInteger() }) {
 			return false
 		}
@@ -291,7 +301,7 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) cursor {
 		if s.Backward {
 			slices.Reverse(rows)
 		}
-		rows = slices.DeleteFunc(rows, func(row []*s4qlpb.Value) bool { return !within(row) })
+		rows = slices.DeleteFunc(rows, func(row []*s4qlpb.Value) bool { return !within(row, s) })
 		for i, row := range rows {
 			if i == x.f.scanPanics {
 				panic("the scan panics")
@@ -301,6 +311,15 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) cursor {
 				return
 			}
 			x.f.rowsGiven++
+			if s.Columns != nil {
+				// A scan of an index alone has no other column.
+				row = slices.Clone(row)
+				for position := range row {
+					if !slices.Contains(s.Columns, position) {
+						row[position] = nil
+					}
+				}
+			}
 			if !yield(row, nil) {
 				return
 			}
@@ -924,7 +943,7 @@ func TestFilter(t *testing.T) {
 	})
 
 	t.Run("should read a subquery by the path of the statement, and forward also where that says backward", func(t *testing.T) {
-		for _, d := range []direction{directionDrawn, directionForward, directionBackward} {
+		for _, d := range []direction{directionUnforced, directionForward, directionBackward} {
 			in := reading{e: &Engine{path: path{kind: pathFull, direction: d}}}.inner()
 			is.Equal(t, path{kind: pathFull}, in.path, fmt.Sprint(d))
 		}

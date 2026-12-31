@@ -546,8 +546,7 @@
 
 # Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
 # third of what it reaches.
-21	rows: RETURNING in the order of the text
-16	rows: RETURNING in the reverse of the order of the text
+37	rows: RETURNING in the order of the text
 5	rows: a default with randomblob for each row
 20	rows: do nothing that writes some of its rows
 17	rows: do nothing whose row meets an earlier one

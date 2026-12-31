@@ -47,12 +47,10 @@ func (h *recorder) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 
-// last event, without its duration, its SQL text, and the direction that the engine drew from its
-// host, which [newLoggedConn] does not fix.
+// last event, without its duration and its SQL text.
 func (h *recorder) last() string {
 	e := maps.Clone(h.events[len(h.events)-1])
 	delete(e, attrDuration)
-	delete(e, attrDirection)
 	delete(e, attrSQL)
 	return fmt.Sprint(e)
 }
@@ -197,13 +195,13 @@ func TestEngine_report(t *testing.T) {
 		for _, err := range rows.All() {
 			is.NotError(t, err)
 		}
-		is.Equal(t, fmt.Sprintf("map[msg:statement outcome:ok statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.rows:2 statement.rows_read:2 statement.table:t1]", empty), h.last())
+		is.Equal(t, fmt.Sprintf("map[msg:statement outcome:ok statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.reads:t1 scan primary_key statement.rows:2 statement.rows_read:2 statement.table:t1]", empty), h.last())
 
 		// The scan read one row before it failed.
 		f.scanFails = 1
 		_, err = conn.Exec(t.Context(), "select * from t1 order by v1")
 		is.Equal(t, "the scan fails", err.Error())
-		is.Equal(t, fmt.Sprintf("map[error:the scan fails msg:statement outcome:core_error statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.rows:1 statement.rows_read:1 statement.table:t1]", empty), h.last())
+		is.Equal(t, fmt.Sprintf("map[error:the scan fails msg:statement outcome:core_error statement.access:full_scan statement.kind:select statement.order:delivered statement.position:%v statement.reads:t1 scan primary_key statement.rows:1 statement.rows_read:1 statement.table:t1]", empty), h.last())
 
 		f.scanFails, f.endFails = 1, errors.New("the end fails")
 		_, err = conn.Exec(t.Context(), "select * from t1 order by v1")
@@ -292,7 +290,7 @@ func TestEngine_report(t *testing.T) {
 		for _, c := range []struct{ src, want string }{
 			// An aggregate reads all passing rows and gives one row even for an empty range.
 			{src: "select * from t where w = (select max(w) from t) order by k",
-				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:4 subqueries.access:full_scan access:index rows_read:5 rows:1 outcome:ok"},
+				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:1 subqueries.access:index subqueries.index:i access:index rows_read:2 rows:1 outcome:ok"},
 			{src: "select * from t where k = (select min(k) from t where w = 99)",
 				want: "subqueries:1 subqueries.found:1 subqueries.rows_read:0 subqueries.access:index subqueries.index:i access:none rows_read:0 rows:0 outcome:ok"},
 			// A subquery reads by the access that the rules choose for it, up to its second row, or up
@@ -394,8 +392,7 @@ func TestEngine_report(t *testing.T) {
 			return strings.Join(parts, " ")
 		}
 		// The table t has the primary key k and the index i on w, which two rows have 20 in. Neither
-		// column takes NULL. The numbers do not depend on the direction that the engine draws for a
-		// select, since each statement reads its rows to the end.
+		// column takes NULL. Each statement reads its rows to the end.
 		newTable := func() *fake {
 			return newFake().with("t", []string{"k", "w"}, []int64{1, 10}, []int64{2, 20}, []int64{3, 30}, []int64{4, 20}).index("i", "t", 1)
 		}
@@ -479,30 +476,6 @@ func TestEngine_report(t *testing.T) {
 			break
 		}
 		is.Equal(t, "statement.access:index statement.index:i statement.rows_read:1 statement.rows:1 outcome:ok", reading(h.events[0]))
-	})
-
-	t.Run("should give the direction that the engine drew for the rows of RETURNING in the event, and none for a statement that drew none", func(t *testing.T) {
-		h := &drawHost{Host: host.New(), draws: []uint64{2, 7}}
-		r := &recorder{}
-		c := newEngine(newFake().with("t", []string{"k", "w"}, []int64{1, 10}, []int64{2, 20}).index("i", "t", 1), h, Options{Logger: slog.New(r)}).Conn()
-		for _, tc := range []struct{ src, want string }{
-			{"update t set w = 30 returning k", "forward"},
-			{"update t set w = 40 returning k", "backward"},
-			{"update t set w = 50", ""},
-			{"select * from t order by k", ""},
-			{"select * from t where w = 20 order by k", ""},
-			{"insert into t values (3, 30)", ""},
-			{"delete from t where k = 2", ""},
-			{"delete from t returning k", "forward"},
-		} {
-			rows, err := c.Query(t.Context(), tc.src)
-			is.NotError(t, err, tc.src)
-			for _, err := range rows.All() {
-				is.NotError(t, err, tc.src)
-			}
-			is.Equal(t, tc.want, r.events[len(r.events)-1][attrDirection], tc.src)
-		}
-		is.Equal(t, 3, h.drawn)
 	})
 }
 

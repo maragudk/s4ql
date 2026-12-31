@@ -163,6 +163,7 @@ func TestEngine_values(t *testing.T) {
 			delete(e, "duration.total")
 			delete(e, "statement.sql")
 			delete(e, engine.AttrAccess)
+			delete(e, engine.AttrReads)
 			return e
 		}
 		for _, change := range []string{"update t set a = 1", "delete from t"} {
@@ -762,9 +763,8 @@ func (p *pair) checkValues(c stmttest.Call, s stmt.Statement) string {
 		}
 		return failure
 	}
-	if other.String() != got.String() || other.message != got.message || stmttest.ReturningOf(s).Present() || !slices.Equal(other.rows, got.rows) || !slices.Equal(other.before, got.before) {
-		// Another path can reach another row with an error first, or one that the access leaves out, and each
-		// instance draws a direction for the rows of RETURNING.
+	if other.String() != got.String() || other.message != got.message || !slices.Equal(other.rows, got.rows) || !slices.Equal(other.before, got.before) {
+		// Another path can reach another row with an error first, or one that the access leaves out.
 		if failure := judgeText(t, p.o, c, s, other); failure != "" {
 			return fmt.Sprintf("by the path %+v: %v", path, failure)
 		}

@@ -54,7 +54,7 @@
 141	47	reached: NULL literal into a column that takes NULL ok
 7	2	reached: NULL literal into the key NOT NULL constraint failed
 344	114	reached: ORDER BY ascending ok
-90	30	reached: ORDER BY delivered around a pinned column
+93	31	reached: ORDER BY delivered around a pinned column
 286	95	reached: ORDER BY descending ok
 335	111	reached: ORDER BY of 1 columns ok
 368	122	reached: ORDER BY of 2 columns ok

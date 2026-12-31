@@ -134,7 +134,7 @@
 708	236	selects over a body in a write transaction compared with SQLite
 657	219	selects over a body of their own compared with SQLite
 45	15	selects over a body of their own refused or failed, checked by the rules
-192	64	selects read by an index
+193	64	selects read by an index
 16	5	selects with LIMIT and without ORDER BY with SQLite's error
 598	199	selects with LIMIT that succeeded
 131	43	selects with ORDER BY that gave rows

@@ -1,21 +1,22 @@
 package stmt
 
 import (
-	"fmt"
 	"testing"
 
 	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/sql/parser"
+	"maragu.dev/s4ql/internal/sql/sqlerr"
 )
 
 func TestCheck_lengthLimit(t *testing.T) {
-	t.Run("should not support a text longer than SQLite's limit, whatever it holds", func(t *testing.T) {
-		defer func(n int) { lengthLimit = n }(lengthLimit)
-		lengthLimit = 20
-		_, err := Check("select * from t;    ")
-		is.NotError(t, err)
-		for _, src := range []string{"select * from t;     ", "selec * from t\x00      "} {
-			_, err = Check(src)
-			is.Equal(t, "s4ql: not supported: text longer than SQLite's limit (at offset 20)", fmt.Sprint(err), src)
+	is.Equal(t, 1_000_000_000, parser.MaxLength)
+	for _, src := range []string{"select 1", "select 'ø'", "select 1; select 2", "selec !"} {
+		is.NotError(t, checkWhole(src, len(src)), src)
+		want := &sqlerr.Error{Code: 18, ExtendedCode: 18, Message: "statement too long", Offset: -1}
+		err := checkWhole(src, len(src)-1)
+		if got, ok := err.(*sqlerr.Error); !ok || *got != *want {
+			t.Fatalf("%q gives %v, want %+v", src, err, *want)
 		}
-	})
+	}
 }

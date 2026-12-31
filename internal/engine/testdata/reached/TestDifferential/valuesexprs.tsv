@@ -44,9 +44,9 @@
 48	16	reached: aggregates: min(x) text
 27	9	reached: aggregates: min(x) with NULL left out
 7	2	reached: aggregates: min/max tie at winner
-18	6	reached: aggregates: min/max winner first
+34	11	reached: aggregates: min/max winner first
 32	10	reached: aggregates: min/max winner in the middle
-37	12	reached: aggregates: min/max winner last
+21	7	reached: aggregates: min/max winner last
 2	-	reached: argument []uint8
 1	-	reached: argument float64
 13	4	reached: argument int64
@@ -73,7 +73,8 @@
 84	28	reached: chosen every row, delivered forward
 9	3	reached: chosen every row, sorted
 158	52	reached: comparison with argument int64 ok
-71	23	reached: count(*): by full table scan
+51	17	reached: count(*): by full table scan
+20	6	reached: count(*): by primary key range
 51	17	reached: count(*): ok with multiple count(*) columns
 71	23	reached: count(*): ok without alias
 2	-	reached: count(*): ok, 0 rows on an empty table

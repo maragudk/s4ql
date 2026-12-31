@@ -3,7 +3,6 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"testing"
 
@@ -111,15 +110,15 @@ func TestEngine_or(t *testing.T) {
 		}
 	})
 
-	t.Run("should choose the access by the conditions outside the OR alone, and read the whole table without one", func(t *testing.T) {
+	t.Run("should choose the access by the conditions outside the OR, or by the ranges of one key that its sides make, and read the whole table without either", func(t *testing.T) {
 		h := &events{}
 		i := newInstance(t, engine.Options{Logger: slog.New(h)})
 		for _, src := range orSetUp {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
 		for _, c := range []struct{ where, want string }{
-			{"k = 1 or k = 2", "full_scan reads 6 gives 1 2"},
-			{"n = 1 or n = 1", "full_scan reads 6 gives 1 2"},
+			{"k = 1 or k = 2", "primary_key reads 2 gives 1 2"},
+			{"n = 1 or n = 1", "index t_n reads 2 gives 1 2"},
 			{"(k = 1 or a = 20)", "full_scan reads 6 gives 1 2"},
 			{"n = 1 and (a = 10 or k = 2)", "index t_n reads 2 gives 1 2"},
 			{"(a = 10 or k = 2) and n = 1", "index t_n reads 2 gives 1 2"},
@@ -792,8 +791,6 @@ func TestEngine_orWrites(t *testing.T) {
 			src += " returning k, a"
 			got, want := d.i.queryValues(src, values(c.args)), d.o.run(t, src, oracleArgs(c.args)...)
 			is.Equal(t, "", got.err, src+": "+got.message)
-			slices.Sort(got.rows)
-			slices.Sort(want.rows)
 			is.EqualSlice(t, want.rows, got.rows, src)
 			is.Equal(t, len(found), len(got.rows), src)
 			d.same()
@@ -1025,11 +1022,11 @@ func (p *pair) checkFilterWrite(c stmttest.Call, s stmt.Statement) string {
 		want.columns, want.rows = "", nil
 	}
 	for _, got := range answers {
-		if got.String() != want.String() {
-			return fail("the engine gives %v, and SQLite %v", got, want)
-		}
 		if failure := returnedAs(got, want); failure != "" {
 			return fail("%v", failure)
+		}
+		if got.String() != want.String() {
+			return fail("the engine gives %v, and SQLite %v", got, want)
 		}
 	}
 	changes, _ := o.changes(t)

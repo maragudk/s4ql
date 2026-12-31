@@ -90,6 +90,8 @@ func TestEngine_schema(t *testing.T) {
 			{"select name from sqlite_master where name not like 'sqlite!_%' escape '!' and type = 'index' order by name", nil},
 			{"select name from sqlite_master where name is null or type <> 'table' order by name", nil},
 			{"select min(name), max(name) from sqlite_master where type = 'index'", nil},
+			{"select name from sqlite_master where name = 't' or name > 'u' order by name", nil},
+			{"select name from sqlite_master where 1 / (length(name) - 2) < 0 and (name = 't' or name = 'x') order by type, name", nil},
 			{"select t.name, i.name from sqlite_master t join sqlite_master i on i.tbl_name = t.name where t.type = 'table' and i.type = 'index' order by t.name, i.name", nil},
 			{"select t.name, i.name from sqlite_master t left join sqlite_master i on i.tbl_name = t.name and i.type = 'index' where t.type = 'table' order by t.name, i.name", nil},
 			{"select t.a, m.name from t join sqlite_master m on m.type = 'table' order by t.a, m.name", nil},
@@ -181,7 +183,7 @@ func TestConn_schema(t *testing.T) {
 
 	for _, write := range []bool{true, false} {
 		t.Run(fmt.Sprintf("should end a loop over the schema at its next row with ErrTxDone when the transaction rolls back, for write=%v", write), func(t *testing.T) {
-			i := newInstance(t, forward())
+			i := newInstance(t, engine.Options{})
 			for _, src := range []string{"create table t (a int primary key) strict, without rowid", "create table u (a int primary key) strict, without rowid"} {
 				is.Equal(t, "", i.exec(src).err)
 			}
@@ -312,6 +314,16 @@ func TestEngine_schemaEvent(t *testing.T) {
 }
 
 func TestEngine_schemaRefusals(t *testing.T) {
+	for _, test := range []struct{ src, want string }{
+		{"pragma other.index_list(t)", "1/1: unknown database other"},
+		{"create table sqlite_master (a int primary key) strict, without rowid", "1/1: object name reserved for internal use: sqlite_master"},
+		{"create table SQLITE_x (a int primary key) strict, without rowid", "1/1: object name reserved for internal use: SQLITE_x"},
+	} {
+		t.Run(test.src, func(t *testing.T) {
+			pin(t, nil, test.src, test.want)
+		})
+	}
+
 	for _, test := range []struct {
 		src, want string
 	}{
@@ -373,7 +385,6 @@ func TestEngine_schemaRefusals(t *testing.T) {
 		{src: "select name from pragma_index_list('t', 'temp')", want: "pragma_index_list (at offset 17)"},
 		{src: "select name from pragma_index_list('t', 'main')", want: "pragma_index_list (at offset 17)"},
 		{src: "select name from pragma_index_list('t', ?)", want: "table-valued function (at offset 17)"},
-		{src: "pragma other.index_list(t)", want: "PRAGMA (at offset 0)"},
 		{src: "select m.name, p.name from sqlite_master m join pragma_index_list(m.name) p where m.type = 'table' and p.origin <> 'pk'", want: "pragma_index_list (at offset 48)"},
 		{src: "select name, (select count(*) from pragma_index_list(m.name) where origin <> 'pk') from sqlite_master m", want: "pragma_index_list (at offset 35)"},
 		{src: "select i.name, x.name from sqlite_master i join pragma_index_list(i.name) x where i.type = 'table' and x.origin <> 'pk'", want: "pragma_index_list (at offset 48)"},
@@ -389,8 +400,6 @@ func TestEngine_schemaRefusals(t *testing.T) {
 		{src: "insert into sqlite_schema (name) values ('x')", want: "reserved table name (at offset 12)"},
 		{src: "update sqlite_master set name = 'x'", want: "reserved table name (at offset 7)"},
 		{src: "delete from sqlite_master", want: "reserved table name (at offset 12)"},
-		{src: "create table sqlite_master (a int primary key) strict, without rowid", want: "reserved table name (at offset 13)"},
-		{src: "create table SQLITE_x (a int primary key) strict, without rowid", want: "reserved table name (at offset 13)"},
 		{src: "create index j on sqlite_master (name)", want: "reserved table name (at offset 18)"},
 		{src: "drop table sqlite_master", want: "reserved table name (at offset 11)"},
 		{src: "alter table sqlite_master add x int", want: "reserved table name (at offset 12)"},
@@ -426,7 +435,7 @@ func TestEngine_schemaColumns(t *testing.T) {
 }
 
 // sameSchema gives what differs from SQLite in sqlite_master of either instance of the pair after the
-// statement src, or "". Its query reads forward, so it draws no direction, and moves none of the sequence.
+// statement src, or "".
 func (p *pair) sameSchema(src string) string {
 	p.t.Helper()
 	want := p.o.run(p.t, allObjects)

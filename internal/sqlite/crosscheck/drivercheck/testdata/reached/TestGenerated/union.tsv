@@ -136,7 +136,7 @@
 38	12	reached: union: duplicates that a UNION drops: within an arm and across arms
 38	12	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
 55	18	reached: union: duplicates that a UNION drops: within an arm, with NULL
-121	40	reached: union: error in a compound: s4ql: division by zero
+120	40	reached: union: error in a compound: s4ql: division by zero
 25	8	reached: union: error of the last arm of a UNION
 466	155	reached: union: first row over a compound
 30	10	reached: union: follows a refusal: group for EXCEPT
@@ -197,7 +197,7 @@
 101	33	read-only transaction: select ok with rows
 73	24	select no rows
 284	94	select no such table
-1591	530	select ok
+1592	530	select ok
 1051	350	select ok with rows
 303	101	write transaction begin ok
 19	6	write transaction commit ok after a create table

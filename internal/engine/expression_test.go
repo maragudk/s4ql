@@ -488,7 +488,7 @@ func (p *pair) modelAccess(sel *stmt.Select, args []any) (stmttest.WriteAccess, 
 		return stmttest.WriteAccess{}, false
 	}
 	_, indexes := o.tableIndexes(t, table, columns)
-	a, ok := stmttest.ChosenAccess(columns, indexes, reduced, nil)
+	a, ok := stmttest.ChosenAccess(columns, indexes, reduced, nil, stmttest.Ends(columns, sel, len(reduced.Where))...)
 	if !ok {
 		return stmttest.WriteAccess{}, false
 	}
@@ -550,6 +550,12 @@ func (p *pair) reducedSelectOf(s *stmt.Select, args []any, keep func(stmt.Expres
 		reduced.Limit = literalTerm(n)
 	}
 	for _, c := range s.Where {
+		if c.Operator == stmt.OpOr {
+			if or, ok := stmttest.RangeSides(c, args); ok {
+				reduced.Where = append(reduced.Where, or)
+			}
+			continue
+		}
 		if c.Operator == stmt.OpIn && !c.Expression.Present() && !c.TestsValue() && !slices.ContainsFunc(c.List, func(e stmt.Term) bool {
 			return e.Expression.PerRow() || e.Subquery > 0 || e.Expression.Present() && !keep(e.Expression)
 		}) {
@@ -1365,9 +1371,8 @@ func TestPair_arithmetic(t *testing.T) {
 	})
 
 	t.Run("should accept an evaluation error of the select list of either order of the rows, where a row shows SQLite's quirk, and no other", func(t *testing.T) {
-		// The directions of the scans come from a fixed seed, so that the run is the same every time.
 		y := tally{}
-		p := newPair(t, sameDirections(t, 1), y)
+		p := newPair(t, newMemoryInstance(t), y)
 		for _, src := range []string{
 			"create table t (k int primary key) strict, without rowid",
 			"insert into t values (0)",

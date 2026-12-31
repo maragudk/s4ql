@@ -163,8 +163,7 @@
 23	7	refused for the type
 33	11	replays of a log with an index
 1550	516	rows of several columns
-4	1	rows: RETURNING in the order of the text
-3	1	rows: RETURNING in the reverse of the order of the text
+7	2	rows: RETURNING in the order of the text
 1	-	rows: do nothing that writes some of its rows
 2	-	rows: do nothing with RETURNING that writes some of its rows
 1	-	rows: do nothing with RETURNING whose row meets an earlier one

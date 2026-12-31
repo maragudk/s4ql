@@ -72,7 +72,7 @@
 6	2	reached: correlated: NOT IN in an OR of ON of an inner join
 37	12	reached: correlated: NOT IN in an OR of WHERE
 13	4	reached: correlated: beside an error: s4ql: division by zero
-8	2	reached: correlated: beside an error: s4ql: integer overflow
+7	2	reached: correlated: beside an error: s4ql: integer overflow
 5	1	reached: correlated: beside an error: s4ql: subquery used as a value gave more than one row
 119	39	reached: correlated: delete with a correlated subquery
 31	10	reached: correlated: delete with a correlated subquery and RETURNING
@@ -114,11 +114,11 @@
 8	2	reached: correlated: rows before an error
 29	9	reached: correlated: scalar subquery in ON of a left join
 28	9	reached: correlated: scalar subquery in ON of an inner join
-232	77	reached: correlated: scalar subquery in WHERE
+233	77	reached: correlated: scalar subquery in WHERE
 3	1	reached: correlated: scalar subquery in an OR of ON of a left join
 8	2	reached: correlated: scalar subquery in an OR of ON of an inner join
 63	21	reached: correlated: scalar subquery in an OR of WHERE
-712	237	reached: correlated: scalar subquery in the select list
+713	237	reached: correlated: scalar subquery in the select list
 372	124	reached: correlated: select beyond the model
 70	23	reached: correlated: select of a join of three tables
 185	61	reached: correlated: select of a left join
@@ -126,17 +126,17 @@
 1191	397	reached: correlated: select of one table
 1360	453	reached: correlated: subquery for a NULL of the statement
 75	25	reached: correlated: subquery of a join
-1625	541	reached: correlated: subquery of the table of the statement
+1627	542	reached: correlated: subquery of the table of the statement
 1325	441	reached: correlated: subquery plain
-2183	727	reached: correlated: subquery that differs from row to row
+2185	728	reached: correlated: subquery that differs from row to row
 570	190	reached: correlated: subquery that gives a NULL
 28	9	reached: correlated: subquery that names columns of two tables
 646	215	reached: correlated: subquery that names two columns
 75	25	reached: correlated: subquery with DISTINCT
 121	40	reached: correlated: subquery with GROUP BY
-652	217	reached: correlated: subquery with ORDER BY and LIMIT
-943	314	reached: correlated: subquery with an aggregate
-1870	623	reached: correlated: subquery without a row for a row
+653	217	reached: correlated: subquery with ORDER BY and LIMIT
+944	314	reached: correlated: subquery with an aggregate
+1871	623	reached: correlated: subquery without a row for a row
 44	14	reached: correlated: under LIMIT 0
 234	78	reached: correlated: update with a correlated subquery
 66	22	reached: correlated: update with a correlated subquery and RETURNING
@@ -211,8 +211,8 @@
 99	33	read-only transaction: select ok with rows
 128	42	select no rows
 421	140	select no such table
-1709	569	select ok
-973	324	select ok with rows
+1710	570	select ok
+974	324	select ok with rows
 403	134	write transaction begin ok
 38	12	write transaction commit ok after a create table
 89	29	write transaction commit ok after a failed call
@@ -245,5 +245,5 @@
 42	14	write transaction: reached: several statements: ok
 147	49	write transaction: rows left open
 14	4	write transaction: rows of RETURNING left open
-93	31	write transaction: select ok with rows after a write of the transaction
+94	31	write transaction: select ok with rows after a write of the transaction
 61	20	write transaction: select while rows are open

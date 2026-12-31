@@ -362,7 +362,7 @@ type bugs struct {
 	// minTakesNull makes min(x) treat NULL as smaller than every non-NULL value instead of skipping it.
 	minTakesNull bool
 	// maxByLength makes max(x) compare text and blob values by byte length first, breaking ties
-	// bytewise.
+	// bytewise, and read on from the end of a key to compare every row.
 	maxByLength bool
 	// maxDropLast makes max(x) leave out the last row when at least one row matched.
 	maxDropLast bool
@@ -554,10 +554,10 @@ type bugs struct {
 	meetsInKey bool
 	// meetsUnmoved finds the rows of an insert that meet by the values that they give alone, also where DO UPDATE sets a unique column.
 	meetsUnmoved bool
-	// mergedDrawn inserts the rows of a UNION with ON CONFLICT in the order of their arms, and not ascending.
-	mergedDrawn bool
-	// mergedDescends inserts them descending by the columns that the ORDER BY does not have.
-	mergedDescends bool
+	// meetsUnion takes an insert with ON CONFLICT of the rows of a UNION, in the order in which it reads them.
+	meetsUnion bool
+	// meetsArms takes one of the rows of a UNION ALL, in the order of its arms.
+	meetsArms bool
 	// windowNullsLast puts NULL after every value in the order of a window.
 	windowNullsLast bool
 	// windowSecondShared gives every row_number of a statement the window of the first.
@@ -678,6 +678,7 @@ type bugs struct {
 	cursorBugs
 	keyBugs
 	pointBugs
+	accessBugs
 	bodyBugs
 	compoundBugs
 	parameterBugs
@@ -748,12 +749,12 @@ type selectedBugs struct {
 	selectedPartial bool
 	// selectedByName gives each result column that has the name of a column of the insert to that one.
 	selectedByName bool
+	// selectedReturningOpen takes an insert with RETURNING of a select whose rows have no order that its text states.
+	selectedReturningOpen bool
 	// selectedReversed inserts the rows in the reverse of the order in which the select gives them.
 	selectedReversed bool
 	// selectedUncharged charges the spool of the rows to no budget of the statement.
 	selectedUncharged bool
-	// selectedReturningTurned gives the rows of RETURNING in the reverse of the order that the statement drew.
-	selectedReturningTurned bool
 	// selectedDefaultNull gives NULL to a column that is left out and takes it, in place of its default.
 	selectedDefaultNull bool
 	// selectedUnchecked stores the rows without the check of NOT NULL, as a copy of whole records would.
@@ -1171,8 +1172,14 @@ type orderedBugs struct {
 	returningNestedSwaps bool
 	// returningInsertSwaps does so for an insert, also an upsert.
 	returningInsertSwaps bool
-	// returningForward gives the rows of RETURNING forward also where the statement says backward.
-	returningForward bool
+	// returnedByKey gives the rows of RETURNING of an insert of VALUES in the order of the primary key.
+	returnedByKey bool
+	// returnedByNewKey gives those of an update in the order of the key that the update gives them.
+	returnedByNewKey bool
+	// returnedByIndex gives those of a delete in the order of the key of the last index of the table.
+	returnedByIndex bool
+	// returnedBeside gives a row of an upsert that an earlier row of the statement wrote or changed right after that one.
+	returnedBeside bool
 	// failureAhead loses the row before the one that fails, in a select without groups.
 	failureAhead bool
 	// groupFailureEnds ends the groups at the one that fails, without the error.
@@ -1206,6 +1213,86 @@ func (b orderedBugs) swaps(p Plan) bool {
 		return change(p.Source, p.Subqueries)
 	}
 	return false
+}
+
+// placedRow is a row of RETURNING with the values that a planted bug places it by.
+type placedRow struct {
+	by, out []*s4qlpb.Value
+}
+
+// placing of the rows of a RETURNING by a planted bug of [orderedBugs], which holds them all until the
+// statement has ended.
+type placing struct {
+	// by holds the positions of the columns of the table that place a row, each ascending, or descending.
+	by   []core.KeyColumn
+	rows []placedRow
+	// beside is the bug returnedBeside, and the others sort the rows.
+	beside bool
+}
+
+// placing of the rows of RETURNING of the plan p on the table t with the indexes, or nil without a bug for p.
+func (b orderedBugs) placing(p Plan, t *s4qlpb.CreateTable, indexes []*s4qlpb.CreateIndex) *placing {
+	var key []core.KeyColumn
+	for _, position := range primaryKey(t) {
+		key = append(key, core.KeyColumn{Position: position})
+	}
+	switch p := p.(type) {
+	case *Insert:
+		if b.returnedByKey && p.Query == nil || p.Conflict != nil && b.returnedBeside {
+			return &placing{by: key, beside: b.returnedBeside}
+		}
+	case *Update:
+		if b.returnedByNewKey {
+			return &placing{by: key}
+		}
+	case *Delete:
+		if b.returnedByIndex && len(indexes) > 0 {
+			return &placing{by: core.IndexKey(t, indexes[len(indexes)-1])}
+		}
+	}
+	return nil
+}
+
+// add the result columns out of the row.
+func (p *placing) add(row, out []*s4qlpb.Value) {
+	r := placedRow{out: out}
+	for _, c := range p.by {
+		r.by = append(r.by, row[c.Position])
+	}
+	at := len(p.rows)
+	if p.beside {
+		for i := len(p.rows) - 1; i >= 0; i-- {
+			if p.compare(p.rows[i], r) == 0 {
+				at = i + 1
+				break
+			}
+		}
+	}
+	p.rows = slices.Insert(p.rows, at, r)
+}
+
+func (p *placing) compare(x, y placedRow) int {
+	for i, c := range p.by {
+		n, err := compareKey(x.by[i], y.by[i])
+		if err != nil {
+			panic(err)
+		}
+		if c.Descending {
+			n = -n
+		}
+		if n != 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+// placed are the rows in the order of the planted bug.
+func (p *placing) placed() []placedRow {
+	if !p.beside {
+		slices.SortStableFunc(p.rows, p.compare)
+	}
+	return p.rows
 }
 
 // orderedRows is a query with the planted bugs of its rows.
@@ -1735,10 +1822,62 @@ type pointBugs struct {
 	pointsTrusted bool
 }
 
-// plantedPoints are the planted bugs of the points of an access, the position in the table of the column that
+// accessBugs are the planted bugs of the rules by which a statement gets its access, and of the ends, the ranges, and the
+// columns that an access reads of a key.
+type accessBugs struct {
+	// endOther reads a min or a max from the other end of the key.
+	endOther bool
+	// endNull takes the NULLs that a key has before its values for the end that has a min.
+	endNull bool
+	// rangesTwice leaves the ranges of an OR that overlap apart, and reads what two of them hold twice.
+	rangesTwice bool
+	// rangesLast leaves out the last of several ranges of an OR.
+	rangesLast bool
+	// columnsLacking reads by an index alone that lacks one column of those that the statement uses.
+	columnsLacking bool
+	// ruleMisplaced puts the last rule, of an index that holds every column, before those of an end, of an order under a
+	// LIMIT, and of ranges.
+	ruleMisplaced bool
+}
+
+// rules by which the access is chosen, in their order: [accessRules], or those with the planted bug ruleMisplaced.
+func (b accessBugs) rules() []accessRule {
+	if !b.ruleMisplaced {
+		return accessRules
+	}
+	last := len(accessRules) - 1
+	at := slices.IndexFunc(accessRules, func(r accessRule) bool { return r.name == "the end of the key for a min or a max" })
+	return slices.Insert(slices.Clone(accessRules[:last]), at, accessRules[last])
+}
+
+// without gives the columns that a statement uses, for an index with the key: all of them, or with the planted bug
+// columnsLacking those that the index holds where it lacks one.
+func (b accessBugs) without(used []int, index string, key []core.KeyColumn) []int {
+	if !b.columnsLacking || index == "" {
+		return used
+	}
+	held := slices.DeleteFunc(slices.Clone(used), func(position int) bool {
+		return !slices.ContainsFunc(key, func(c core.KeyColumn) bool { return c.Position == position })
+	})
+	if len(held) != len(used)-1 {
+		return used
+	}
+	return held
+}
+
+// kept gives the ranges of an OR that a scan reads: all of them, or all but the last with the planted bug rangesLast.
+func (b accessBugs) kept(ranges []keyRange) []keyRange {
+	if b.rangesLast && len(ranges) > 1 {
+		return ranges[:len(ranges)-1]
+	}
+	return ranges
+}
+
+// plantedPoints are the planted bugs of an access, among them those of its points, the position in the table of the column that
 // it looks them up in, and what it looks up in their place, or nil.
 type plantedPoints struct {
 	pointBugs
+	accessBugs
 	column int
 	looked []*s4qlpb.Value
 }

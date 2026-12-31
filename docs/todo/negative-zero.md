@@ -46,7 +46,7 @@ A stored `real` column is a value as any other. These run and were refused for t
 - A `real` from a `union all` under an `order by`.
 - A `real` through a `group by`, `distinct`, or `union` over a common table expression or a subquery in `from` whose order shows, and over a join of a `union all`.
 - `group by` a `real` that is computed beside `min` or `max`.
-- A `real` in `insert ... select ... on conflict`, from a `union` or a `union all`.
+- A `real` in `insert ... select ... on conflict`, from a `union` or a `union all` with an `order by` of its columns, which [states the order](row-order.md#the-rows-of-returning-2026-12-30).
 - `sum(x order by y)` of reals where `y` is a `real`.
 
 Two refusals stay for a term of the `group by` that is computed beside a window function, whose failure on one row or another is the error that the statement gives. They are about the error, not a zero:

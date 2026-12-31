@@ -1,12 +1,12 @@
 # What default/crossed of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 236	78	NULL values in the log
-1399	466	SQLite's error
+1398	466	SQLite's error
 56	18	close and open
 403	134	commits
 58	19	commits of more than one statement
 6	2	commits with a parameter
 657	219	committed writes
-13	4	count(*) selects that failed with an evaluation error
+12	4	count(*) selects that failed with an evaluation error
 16	5	crash, then a copy of the cache
 24	8	crash, then an empty cache
 10	3	crash, then an empty cache, of a log with an index
@@ -18,10 +18,10 @@
 5	1	crossed: aggregate: 1/1: no such table: parts
 6	2	crossed: aggregate: ran
 4	1	crossed: aggregate: refused
-25	8	crossed: aggregate: rows
+27	9	crossed: aggregate: rows
 2	-	crossed: aggregate: s4ql: division by zero
 1	-	crossed: aggregate: s4ql: integer overflow
-3	1	crossed: aggregate: too big
+2	-	crossed: aggregate: too big
 66	22	crossed: body: 1/1: no such table: goods
 30	10	crossed: body: 1/1: no such table: parts
 33	11	crossed: body: ran
@@ -35,14 +35,14 @@
 29	9	crossed: delete: ran
 39	13	crossed: distinct: 1/1: no such table: goods
 5	1	crossed: distinct: 1/1: no such table: parts
-22	7	crossed: distinct: ran
+21	7	crossed: distinct: ran
 1	-	crossed: distinct: refused
 7	2	crossed: distinct: rows
 1	-	crossed: distinct: s4ql: division by zero
 2	-	crossed: distinct: s4ql: integer overflow
 8	2	crossed: distinct: too big
 40	13	crossed: groups: 1/1: no such table: goods
-12	4	crossed: groups: ran
+13	4	crossed: groups: ran
 4	1	crossed: groups: refused
 8	2	crossed: groups: rows
 7	2	crossed: groups: s4ql: division by zero
@@ -53,9 +53,9 @@
 12	4	crossed: join of bodies: 1/1: integer overflow
 92	30	crossed: join of bodies: 1/1: no such table: goods
 47	15	crossed: join of bodies: 1/1: no such table: parts
-24	8	crossed: join of bodies: ran
-20	6	crossed: join of bodies: refused
-20	6	crossed: join of bodies: rows
+23	7	crossed: join of bodies: ran
+19	6	crossed: join of bodies: refused
+21	7	crossed: join of bodies: rows
 6	2	crossed: join of bodies: s4ql: division by zero
 1	-	crossed: join of bodies: s4ql: integer overflow
 20	6	crossed: join: 1/1: no such table: goods
@@ -66,9 +66,9 @@
 4	1	crossed: join: too big
 14	4	crossed: left join: 1/1: no such table: goods
 8	2	crossed: left join: 1/1: no such table: parts
-4	1	crossed: left join: ran
+5	1	crossed: left join: ran
 1	-	crossed: left join: refused
-6	2	crossed: left join: rows
+5	1	crossed: left join: rows
 2	-	crossed: left join: s4ql: division by zero
 2	-	crossed: left join: too big
 11	3	crossed: select: 1/1: ESCAPE expression must be a single character
@@ -97,7 +97,7 @@
 12	4	crossed: window: ran
 7	2	crossed: window: refused
 9	3	crossed: window: rows
-6	2	crossed: window: s4ql: division by zero
+7	2	crossed: window: s4ql: division by zero
 4	1	crossed: window: too big
 1	-	drop index: 1/1: no such index: …
 5	1	drop index: ok
@@ -111,21 +111,21 @@
 64	21	fault: lost response
 63	21	fault: no answer
 12	4	fault: outage
-129	43	fault: slow way
+130	43	fault: slow way
 5	1	fault: write applied after a crash
 11	3	fault: write applied after its caller gave up
-44	14	fault: write stuck in the network
+43	14	fault: write stuck in the network
 4	1	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
 78	26	order: open: SELECT of more than one row without ORDER BY
 5	1	order: open: SELECT with an ORDER BY that can tie
-6	2	order: random: ok
+7	2	order: random: ok
 29	9	pending
-147	49	query not read to its end
+144	48	query not read to its end
 135	45	read-only transactions
-152	50	refused for the type
+151	50	refused for the type
 29	9	replays of a log with an index
 438	146	rows of several columns
 64	21	rows: do nothing: ok
@@ -139,15 +139,15 @@
 66	22	selects with LIMIT that succeeded
 60	20	selects with ORDER BY that gave rows
 656	218	selects with ORDER BY with SQLite's error
-86	28	selects with arithmetic that succeeded in a transaction
-67	22	selects with arithmetic that succeeded of their own
+85	28	selects with arithmetic that succeeded in a transaction
+66	22	selects with arithmetic that succeeded of their own
 3	1	selects with subqueries that gave rows
 17	5	selects with subqueries that succeeded
 12	4	selects with subqueries that succeeded in a transaction
 5	1	selects with subqueries that succeeded of their own
 50	16	selects with subqueries with SQLite's error
-674	224	skipped
-1913	637	statements in a transaction
+672	224	skipped
+1907	635	statements in a transaction
 155	51	statements of IF NOT EXISTS or IF EXISTS that did nothing
 159	53	statements of IF NOT EXISTS or IF EXISTS that did their work
 52	17	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
@@ -158,21 +158,21 @@
 53	17	statements with a value on the left
 2	-	statements with a value on the left that found rows
 30	10	statements with a value on the left with SQLite's error
-644	214	statements with arithmetic
-21	7	statements with arithmetic refused for its types in a transaction
-15	5	statements with arithmetic refused for its types of their own
-15	5	statements with arithmetic that failed: s4ql: division by zero in a transaction
+643	214	statements with arithmetic
+20	6	statements with arithmetic refused for its types in a transaction
+16	5	statements with arithmetic refused for its types of their own
+16	5	statements with arithmetic that failed: s4ql: division by zero in a transaction
 7	2	statements with arithmetic that failed: s4ql: division by zero of their own
-4	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-6	2	statements with arithmetic that failed: s4ql: integer overflow of their own
+5	1	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+5	1	statements with arithmetic that failed: s4ql: integer overflow of their own
 4	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
 386	128	statements with arithmetic with SQLite's error
 75	25	statements with subqueries
 17	5	statements with subqueries that succeeded, whose subqueries the engine did not compute
 1	-	statements with two subqueries or more that succeeded
 1348	449	succeeded
-354	118	transactions committed
-10	3	transactions not committed
+352	117	transactions committed
+9	3	transactions not committed
 115	38	transactions rolled back
 4	1	transactions unknown
 16	5	unknown

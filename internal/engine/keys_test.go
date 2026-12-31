@@ -95,6 +95,7 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 			{"create table t (a int, primary key (a, zz, yy)) strict, without rowid", "1/1: no such column: zz"},
 			{`create table t (a int, primary key ("z z", a)) strict, without rowid`, `1/1: no such column: "z z" - should this be a string literal in single-quotes?`},
 			{"create table t (a int, A text, primary key (zz)) strict, without rowid", "1/1: duplicate column name: A"},
+			{"create table i (a int primary key, b int primary key) strict, without rowid", `1/1: table "i" has more than one primary key`},
 			{"create table t (a int default (b), primary key (zz)) strict, without rowid", "1/1: default value of column [a] is not constant"},
 			{"create table u (a int, primary key (zz)) strict, without rowid", "1/1: table u already exists"},
 			{"create table if not exists u (a int, primary key (zz)) strict, without rowid", ""},
@@ -158,8 +159,6 @@ func TestEngine_createTableWithKeyOfSeveralColumns(t *testing.T) {
 			"create table q (a int, b int, primary key (a, 'b')) strict, without rowid")
 		d.refused("COLLATE BINARY in a PRIMARY KEY", "a collate",
 			"create table r (a text, b int, primary key (a collate binary, b)) strict, without rowid")
-		d.refused("second PRIMARY KEY", "primary",
-			"create table i (a int primary key, b int primary key) strict, without rowid")
 	})
 }
 

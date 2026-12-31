@@ -162,3 +162,14 @@ func TestWholes(t *testing.T) {
 		}, 4)))
 	})
 }
+
+func TestReplayJob(t *testing.T) {
+	workflow, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
+	is.NotError(t, err)
+	is.Equal(t, 1, strings.Count(string(workflow), "if: ${{ !cancelled() && matrix.shard == 1 }}\n        run: go test -count=1 -v -run '^TestSeedReplays$' ./internal/engine ./internal/core"))
+	for _, j := range jobs {
+		if j.pkg == core || j.pkg == engine {
+			is.True(t, slices.Contains(j.skip, "TestSeedReplays"), j.name)
+		}
+	}
+}

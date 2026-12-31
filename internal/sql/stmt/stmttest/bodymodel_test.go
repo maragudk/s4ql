@@ -14,6 +14,12 @@ import (
 // planBody of the text src on the tables of [joinQuery].
 func planBody(t *testing.T, src string, args ...any) *stmttest.BodyModel {
 	t.Helper()
+	return planForced(t, nil, src, args...)
+}
+
+// planForced is [planBody] for an engine that is forced to the access, or to none if it is nil.
+func planForced(t *testing.T, forced *stmttest.Access, src string, args ...any) *stmttest.BodyModel {
+	t.Helper()
 	s, err := stmt.Check(src)
 	is.NotError(t, err, src)
 	table := func(n stmt.Name) stmttest.JoinTable {
@@ -22,7 +28,7 @@ func planBody(t *testing.T, src string, args ...any) *stmttest.BodyModel {
 			Indexes: []stmttest.TableIndex{{Name: n.Value + "_g", Columns: []stmttest.IndexKeyColumn{{Position: 1}}}},
 		}
 	}
-	m, err := stmttest.PlanBody(s.(*stmt.Select), args, table, nil, joinQuery(t))
+	m, err := stmttest.PlanBody(s.(*stmt.Select), args, table, forced, joinQuery(t))
 	is.NotError(t, err, src)
 	return m
 }

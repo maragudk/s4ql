@@ -82,10 +82,8 @@
 # of slice 14 on 2026-11-23: a third of the total. "delete with RETURNING * that gives a row of a
 # table with a column without a default after one with a default" is reached twice here, and is
 # required by TestDifferential.
-2	reached: update with RETURNING whose rows came in the order of the key
-2	reached: update with RETURNING whose rows came in the reverse of the order of the key
-2	reached: delete with RETURNING whose rows came in the order of the key
-2	reached: delete with RETURNING whose rows came in the reverse of the order of the key
+4	reached: update with RETURNING whose rows came in the order of the key
+4	reached: delete with RETURNING whose rows came in the order of the key
 2	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
 5	reached: update with RETURNING of the key that moves a row to another key
 10	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
@@ -475,8 +473,7 @@
 
 # Inserts of several rows, of the profile inserts, and the forms beside them that s4ql refuses: a
 # third of what it reaches.
-21	reached: rows: RETURNING in the order of the text
-20	reached: rows: RETURNING in the reverse of the order of the text
+41	reached: rows: RETURNING in the order of the text
 20	reached: rows: do nothing that writes some of its rows
 14	reached: rows: do nothing whose row meets an earlier one
 11	reached: rows: do nothing with RETURNING that writes some of its rows

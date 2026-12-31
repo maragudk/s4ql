@@ -795,7 +795,7 @@ func foreignReplay(t *testing.T, seed uint64, engineBug string, coreBugs ...stri
 	if engineBug != "" {
 		options.Plant(engineBug)
 	}
-	i := newInstanceDirected(t, options, 0, seed)
+	i := newInstanceBuffered(t, options, 0, seed)
 	defer i.close()
 	planted := engineBug != "" || coreBugs != nil
 	if i.planted, i.coreBugs = planted, coreBugs; coreBugs != nil {
@@ -971,7 +971,7 @@ func TestEngine_foreignKeyReplay(t *testing.T) {
 func TestEngine_foreignKeyEvent(t *testing.T) {
 	t.Run("should log the rows that the actions of a delete changed, for a table that a key with an action references", func(t *testing.T) {
 		h := &events{}
-		options := forward()
+		options := engine.Options{}
 		options.Logger = slog.New(h)
 		i := newInstance(t, options)
 		for _, s := range foreignTables {
@@ -1005,7 +1005,7 @@ func TestEngine_foreignKeyEvent(t *testing.T) {
 func TestEngine_foreignKeyCascadeEvent(t *testing.T) {
 	t.Run("should log the rows that the cascades of an update changed, for a statement that sets a column that a key with a cascade references", func(t *testing.T) {
 		h := &events{}
-		options := forward()
+		options := engine.Options{}
 		options.Logger = slog.New(h)
 		i := newInstance(t, options)
 		for _, s := range cascadeTables {
@@ -1618,13 +1618,13 @@ func (p *pair) checkKeyed(c stmttest.Call) string {
 		if !c.Query {
 			want.columns, want.rows = "", nil
 		}
-		if got.String() != want.String() || got.offset != want.offset {
-			return fail("the engine gives\n%v (%q at %v)\nand SQLite\n%v (at %v)", got, got.message, got.offset, want, want.offset)
-		}
 		if stmttest.ReturningOf(s).Present() {
 			if failure := returnedAs(got, want); failure != "" {
 				return fail("%v", failure)
 			}
+		}
+		if got.String() != want.String() || got.offset != want.offset {
+			return fail("the engine gives\n%v (%q at %v)\nand SQLite\n%v (at %v)", got, got.message, got.offset, want, want.offset)
 		}
 		if changes, _ := p.o.changes(t); i.changes != changes {
 			return fail("the engine counts %v changes, and SQLite %v", i.changes, changes)
