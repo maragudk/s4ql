@@ -713,7 +713,7 @@ type reading struct {
 	// outside is the reader of the newest state that is committed, which the subqueries of a statement
 	// in a transaction read with the planted bug outsideTx, or nil.
 	outside reader
-	// kept is what the statement takes from the runs of its text before, or nil. A subquery and a body take nothing.
+	// kept is what the statement takes from the runs of its text before, or nil.
 	kept *keptRun
 	// aggSubOutside is the reader of the newest state that is committed, which aggregate scalar
 	// subqueries in a write transaction read with aggSubqueryOutsideTx, or only grouped ones with
@@ -724,12 +724,13 @@ type reading struct {
 // inner is the reading of a subquery of the statement: by the path that the tests force, and forward. The order of its
 // rows orders nothing, and decides the value of an aggregate in it: a scalar subquery gives its one row, or
 // fails at its second, as [build.value] says, and that of EXISTS gives whether a row passes, as [build.exists] says.
-func (r reading) inner() reading {
+func (r reading) inner(number int) reading {
 	if r.e == nil {
 		return reading{}
 	}
 	in := r.e.reading()
 	in.path.direction, in.names = directionUnforced, r.names
+	in.kept = r.kept.part(part{sub: number})
 	in.usage, in.sets, in.ordered = r.usage, r.sets, r.ordered
 	return in
 }

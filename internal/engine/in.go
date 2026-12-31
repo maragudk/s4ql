@@ -74,7 +74,7 @@ func (b build) atStart(in *inner) error {
 			if !ok || !hasConcat(a.Expression) || !plain(a.Expression) {
 				continue
 			}
-			bound, err := bindExpression(in.s.table, b.positions(in.s.table), a.Expression, b.args, b.limit, b.env)
+			bound, err := b.how.kept.bindExpression(in.s.table, b.positions(in.s.table), a.Expression, b.args, b.limit, b.env)
 			if errors.Is(err, stmt.ErrNotSupported) {
 				// The build of the subquery has given it.
 				continue
@@ -184,12 +184,16 @@ func (s *subqueries) setNames(ctx context.Context, b build, in *inner) error {
 	if names != nil {
 		return missing(s.correlate(ctx, b, in, of, names))
 	}
+	return missing(s.buildSet(ctx, b, in))
+}
+
+func (s *subqueries) buildSet(ctx context.Context, b build, in *inner) error {
 	first := &firstColumn{}
-	inside := build{r: b.r, args: b.args, limit: b.limit, env: b.env, how: b.how.inner(), first: first, columns: b.columns}
+	inside := build{r: b.r, args: b.args, limit: b.limit, env: b.env, how: b.how.inner(in.number), first: first, columns: b.columns}
 	inside.env.Set = nil
 	rows, err := inside.node(ctx, in.query.Root)
 	if err != nil {
-		if err := in.set.keep(missing(err)); err != nil {
+		if err := in.set.keep(err); err != nil {
 			return err
 		}
 	}
@@ -355,9 +359,18 @@ func (s *subqueries) setMisuse(list *resultList) error {
 	return misuse
 }
 
+// bindSets gives the evaluator just this select's subqueries. Capturing
+// the entire build here would keep its reader, arguments and plans too.
+func (b *build) bindSets() {
+	b.env.Set = nil
+	if b.subs != nil {
+		b.env.Set = b.subs.boundSet
+	}
+}
+
 // boundSet gives the subquery of IN of the number to the evaluator, or refuses it.
-func (b build) boundSet(number int) (expr.Set, error) {
-	in, err := b.subs.at(&Subquery{Number: number}, nil)
+func (s *subqueries) boundSet(number int) (expr.Set, error) {
+	in, err := s.at(&Subquery{Number: number}, nil)
 	if err != nil {
 		return nil, err
 	}

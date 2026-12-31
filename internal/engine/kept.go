@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -9,6 +10,7 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
 // What the runs of a text share beside its plan.
@@ -37,13 +39,17 @@ const maxChoices = 4
 type resolution struct {
 	// tables that the statement names, each as often as it does.
 	tables []resolvedTable
-	// Of these, a select has the first, an update or a delete the second, and an insert the third.
+	// sel is the select of a single level. An insert of a select also has query and levels.
 	sel    *namedSelect
 	change *namedChange
 	insert *namedInsert
 	// columns of the tables whose expressions the statement binds.
 	columns []tableColumnsAt
 	choices []*choice
+	// query and levels have the names of the bodies before their types are known.
+	query  *Query
+	levels []preparedLevel
+	subs   *subqueries
 }
 
 // tableColumnsAt has the positions of the columns of a table, as [columnPositions] gives them.
@@ -73,10 +79,18 @@ type choice struct {
 	loops  []lookupPlan
 	// access is that of the first table, or nil.
 	access *accessPlan
+	// parts are the separate builds of this query. The types of an enclosing
+	// query's arguments decide the types of the columns of a body.
+	parts    map[part]*choice
+	sel      *namedSelect
+	subs     *subqueries
+	programs []checkedExpression
 }
 
 // lookupPlan is what [nestedLoop.plan] gives a loop.
 type lookupPlan struct {
+	// by is the lookup key of a materialized body.
+	by            []int
 	probes        []probe
 	constraints   []condition
 	key           []int
@@ -104,6 +118,10 @@ type keptRun struct {
 	types []byte
 	of    *choice
 	made  *choice
+	// parts collect their choices separately until publication.
+	parts map[part]*keptRun
+	// ready is set once the statement has been built successfully.
+	ready bool
 }
 
 // keptRunOf a run of p in the transaction of r, with the arguments args.
@@ -116,6 +134,8 @@ func (e *Engine) keptRunOf(ctx context.Context, p *planned, r reader, args []*s4
 		k.from = from
 		if i := slices.IndexFunc(from.choices, k.same); i >= 0 {
 			k.of = from.choices[i]
+		} else if e.bugs.resolvedTypes && len(from.choices) > 0 {
+			k.of = from.choices[0]
 		}
 	}
 	return k
@@ -243,11 +263,61 @@ func (k *keptRun) add(set func(*choice)) {
 	set(k.made)
 }
 
-// keep what the run made, once the statement is built, which every refusal prevents.
-func (k *keptRun) keep() {
+// part identifies a subquery by its number or a level by its position in
+// the traversal of the original or merged levels. These are separate builds.
+type part struct {
+	stage               stage
+	level, sub, lateral int
+}
+
+func (k *keptRun) part(id part) *keptRun {
 	if k == nil {
+		return nil
+	}
+	if p := k.parts[id]; p != nil {
+		return p
+	}
+	if k.parts == nil {
+		k.parts = make(map[part]*keptRun)
+	}
+	p := &keptRun{e: k.e, types: k.types, of: k.chosen().parts[id]}
+	k.parts[id] = p
+	return p
+}
+
+// finish collects the changes of the parts without changing a published map.
+func (k *keptRun) finish() *choice {
+	var parts map[part]*choice
+	for id, p := range k.parts {
+		if c := p.finish(); c != nil {
+			if parts == nil {
+				parts = maps.Clone(k.chosen().parts)
+				if parts == nil {
+					parts = make(map[part]*choice)
+				}
+			}
+			parts[id] = c
+		}
+	}
+	if parts != nil {
+		k.add(func(c *choice) { c.parts = parts })
+	}
+	return k.made
+}
+
+// keep marks a successful build. A body can first choose its access while
+// reading rows. Publish once, after the last such choice.
+func (k *keptRun) keep() {
+	if k != nil {
+		k.ready = true
+	}
+}
+
+func (k *keptRun) publish() {
+	if k == nil || !k.ready {
 		return
 	}
+	k.finish()
 	res := k.from
 	if k.named != nil {
 		res = k.named
@@ -309,7 +379,7 @@ func (p *accessPlan) access(t *s4qlpb.CreateTable, conditions []condition) (acce
 func planOfLookups(j *nestedLoop) []lookupPlan {
 	var all []lookupPlan
 	for _, l := range j.loops() {
-		all = append(all, lookupPlan{probes: slices.Clone(l.probes), constraints: slices.Clone(l.constraints), key: l.key, primarySuffix: l.primarySuffix, access: l.inner.access})
+		all = append(all, lookupPlan{by: l.inner.by, probes: slices.Clone(l.probes), constraints: slices.Clone(l.constraints), key: l.key, primarySuffix: l.primarySuffix, access: l.inner.access})
 	}
 	return all
 }
@@ -318,6 +388,7 @@ func planOfLookups(j *nestedLoop) []lookupPlan {
 func (j *nestedLoop) lookUpBy(plans []lookupPlan) {
 	for i, l := range j.loops() {
 		p := plans[i]
+		l.inner.by = p.by
 		l.probes, l.constraints = p.probes, slices.Clone(p.constraints)
 		l.key, l.primarySuffix, l.inner.access = p.key, p.primarySuffix, p.access
 	}
@@ -351,4 +422,20 @@ func messageBytes(m protoreflect.Message) int {
 		return true
 	})
 	return n + 2*len(m.GetUnknown())
+}
+
+// readTables adds every real table of the select, including those of a
+// shadowing CTE, a join, and the arms of a compound.
+func readTables(tables []resolvedTable, s *stmt.Select) []resolvedTable {
+	for _, name := range s.Tables() {
+		tables = append(tables, resolvedTable{name: name.Value, indexed: true})
+	}
+	return tables
+}
+
+func (s *subqueries) dependencies(tables []resolvedTable) []resolvedTable {
+	for _, in := range s.all() {
+		tables = readTables(tables, in.query.Select)
+	}
+	return tables
 }

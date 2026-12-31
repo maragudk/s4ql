@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
+
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sql/sqlerr"
@@ -433,7 +435,9 @@ var errStage = errors.New("engine: the build of a level stops at its stage")
 
 // level of a chain of bodies, or of the selects of a segment of it, which are merged into one.
 type level struct {
-	query *Query
+	// number in the traversal of the levels, or of the segments after merging.
+	number int
+	query  *Query
 	// bodyRead is the body that the level reads in place of a table. Of one that joins bodies, it has what tells
 	// the rows of all its items apart, and the types of all their columns, and items has each item, in the order of
 	// the text.
@@ -548,8 +552,13 @@ func (l *level) reached(at stage, t *s4qlpb.CreateTable, list *resultList) bool 
 // check the level up to the stage at.
 func (b build) check(ctx context.Context, l *level, at stage) error {
 	l.stage = at
+	if at == stageChecks || at == stagePlanned {
+		b.how.kept = b.how.kept.part(part{stage: at, level: l.number})
+	} else {
+		b.how.kept = nil
+	}
 	b.level, b.subs = l, newSubqueries(l.query.Subqueries).plant(b.how.bugs)
-	b.env.Set = b.boundSet
+	b.bindSets()
 	_, err := b.node(ctx, l.query.Root)
 	l.stage = stageAll
 	switch err {
@@ -575,11 +584,46 @@ func (b build) buildBodies(ctx context.Context, q *Query) (source, error) {
 	return b.streamLevels(ctx, root)
 }
 
+// preparedLevel is what survives the name checks. Each run writes the types
+// and keys of the synthetic tables in describe and joinArms.
+type preparedLevel struct {
+	query   *Query
+	columns []Column
+	from    *s4qlpb.CreateTable
+	items   []bodyRead
+}
+
 // prepareLevels gives the levels of the query q, up to the stage [stagePrepared].
 func (b build) prepareLevels(ctx context.Context, q *Query) (*level, error) {
 	root := levelsOf(q)
+	k := b.how.kept
+	if levels := k.taken().levels; levels != nil {
+		for i, l := range root.each() {
+			p := levels[i]
+			l.query, l.columns, l.bugs = p.query, p.columns, b.how.bugs
+			l.from = proto.CloneOf(p.from)
+			l.items = slices.Clone(p.items)
+			for j := range l.items {
+				l.items[j].from = proto.CloneOf(p.items[j].from)
+			}
+		}
+		return root, nil
+	}
 	if err := b.prepare(ctx, root); err != nil {
 		return nil, err
+	}
+	if k != nil && k.from == nil {
+		var levels []preparedLevel
+		for _, l := range root.each() {
+			p := preparedLevel{query: l.query, columns: l.columns, from: proto.CloneOf(l.from), items: slices.Clone(l.items)}
+			for j := range p.items {
+				p.items[j].from = proto.CloneOf(l.items[j].from)
+			}
+			levels = append(levels, p)
+		}
+		if err := k.name(ctx, b.r, resolution{query: q, levels: levels}, readTables(nil, q.Select)...); err != nil {
+			return nil, err
+		}
 	}
 	return root, nil
 }
@@ -639,7 +683,8 @@ func (b build) checkLevels(ctx context.Context, root *level) error {
 	}
 	b.unread = nil
 	levels := root.each()
-	for _, l := range levels {
+	for i, l := range levels {
+		l.number = i
 		l.combine()
 		if err := b.check(ctx, l, stageChecks); err != nil {
 			return err
@@ -750,7 +795,9 @@ func (b build) planLevels(ctx context.Context, root *level, whole bool) (*level,
 	segments := mergeLevels(root, b.how.bugs)
 	plantBodies(segments, b.how.bugs)
 	plantCompounds(segments, b.how.bugs)
-	for _, l := range segments.each() {
+	for i, l := range segments.each() {
+		l.number = i
+		l.query = new(*l.query)
 		// A merged segment is planned again from its text.
 		var err error
 		if l.query.Subqueries, err = resolvedSubqueries(ctx, b.r, l.query.Subqueries, b.how.bugs.nameBugs); err != nil {
@@ -999,7 +1046,8 @@ func (b build) stream(ctx context.Context, l *level) (source, error) {
 		}
 	}
 	b.level, b.subs = l, newSubqueries(l.query.Subqueries).plant(b.how.bugs)
-	b.env.Set = b.boundSet
+	b.how.kept = b.how.kept.part(part{stage: stageAll, level: l.number})
+	b.bindSets()
 	src, err := b.node(ctx, l.query.Root)
 	if err != nil || l.hidden == 0 {
 		return src, err
@@ -1032,7 +1080,7 @@ func (b build) bodyRows(ctx context.Context, i int, before, l *level) (*lazy, er
 
 // ofBody is the reading of a body of the query, or of an arm of a compound.
 func (r reading) ofBody() reading {
-	in := reading{path: r.path, bugs: r.bugs, e: r.e, observe: r.observe, names: r.names}
+	in := reading{path: r.path, bugs: r.bugs, e: r.e, observe: r.observe, names: r.names, kept: r.kept}
 	in.usage, in.sets, in.ordered, in.outside, in.aggSubOutside = r.usage, r.sets, r.ordered, r.outside, r.aggSubOutside
 	if r.bugs.bodyUncharged {
 		in.usage = &core.SpoolUsage{}

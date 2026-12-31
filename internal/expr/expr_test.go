@@ -2084,3 +2084,26 @@ func BenchmarkBound_Eval(b *testing.B) {
 		}
 	}
 }
+
+func TestBound_Checked(t *testing.T) {
+	literal := strings.Repeat("a", 31)
+	e, _, err := parse("'" + literal + "' || ?")
+	is.NotError(t, err)
+	x, err := expr.Check(e, resolve)
+	is.NotError(t, err)
+	first, err := x.Bind([]*s4qlpb.Value{text("x")}, maxLength, expr.Env{})
+	is.NotError(t, err)
+	checked := first.Checked()
+	second, err := checked.Bind([]*s4qlpb.Value{text("y")}, maxLength, expr.Env{})
+	is.NotError(t, err)
+	for _, test := range []struct {
+		bound expr.Bound
+		want  string
+	}{{first, literal + "x"}, {second, literal + "y"}} {
+		got, err := test.bound.Eval(nil)
+		is.NotError(t, err)
+		is.Equal(t, expr.TextValue(test.want), got)
+	}
+	_, err = checked.Bind([]*s4qlpb.Value{text("y")}, 2, expr.Env{})
+	is.True(t, errors.Is(err, expr.ErrTooLong))
+}

@@ -949,10 +949,10 @@ func TestFilter(t *testing.T) {
 
 	t.Run("should read a subquery by the path of the statement, and forward also where that says backward", func(t *testing.T) {
 		for _, d := range []direction{directionUnforced, directionForward, directionBackward} {
-			in := reading{e: &Engine{path: path{kind: pathFull, direction: d}}}.inner()
+			in := reading{e: &Engine{path: path{kind: pathFull, direction: d}}}.inner(1)
 			is.Equal(t, path{kind: pathFull}, in.path, fmt.Sprint(d))
 		}
-		is.True(t, reading{}.inner().e == nil)
+		is.True(t, reading{}.inner(1).e == nil)
 	})
 
 	t.Run("should pass on an error of the read of the indexes of the table of a select, an update, and a delete that the indexes decide, and scan nothing", func(t *testing.T) {
@@ -1647,7 +1647,7 @@ func TestUpdate_bind(t *testing.T) {
 	t.Run("should give the internal error of a copy of a column that the table does not have, which the names of SET rule out", func(t *testing.T) {
 		u := &update{table: newFake().with("t", []string{"k", "a"}).tables["t"].ct, computed: []*expr.Bound{nil}, copied: []int{-1}}
 		set := []Assignment{{Column: stmt.Name{Value: "a"}, Value: &Arithmetic{Expression: stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: "z"}}}}}
-		err := u.bind(map[string]int{"k": 0, "a": 1}, set, nil, 1000, expr.Env{})
+		err := u.bind(map[string]int{"k": 0, "a": 1}, set, nil, 1000, expr.Env{}, nil)
 		is.Equal(t, "s4ql: internal error: an assignment of the column z, which the table does not have", fmt.Sprint(err))
 	})
 }
