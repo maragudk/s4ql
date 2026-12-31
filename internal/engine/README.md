@@ -2702,6 +2702,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `unionZeroFirst` | So does a UNION. | Default, `unionorder` |
    | `tiesZeroFirst` | Rows of an ORDER BY that tie with both zeros come in the order in which they are read. | Default, `roworder` |
    | `limitZeroFirst` | A LIMIT takes the first of rows that tie with both zeros. | Default, `crossed` |
+   | `limitZeroHeld` | A sort under a LIMIT looks at the zeros of the rows that it holds in the end, and at none of those that it leaves out. | Default, `crossed` |
    | `numbersZeroFirst` | A `row_number()` numbers rows that tie with both zeros in the order in which they are read. | Default, `crossed` |
    | `groupTiesZeroFirst` | Groups that tie in an ORDER BY of their `min` or `max` with both zeros come in the order of the groups. | Default, `roworder` |
    | `openZeroEager` | A group with both zeros fails also where nothing shows which of them it has. | Default, `unionorder` |
@@ -2742,6 +2743,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `sequenceCompared` | Two columns that a condition compares by any operator count as equal. | Default, `roworder` |
    | `sequenceLeftFree` | The ON of a left join fixes a column of its table, though the rows before it are not told apart. | Default, `joins3` |
    | `sequenceGroupPart` | An order by one term of GROUP BY counts as one by all of them. | Default, `aggregates` |
+   | `sequenceRedrawn` | Two equal rows of a UNION ALL count as the same, though the ON of a left join, the select list, or the ORDER BY draws a `randomblob` for each. | Default, `roworder` |
    | `sequenceTwice` | Two equal rows of a UNION ALL count as the same, though a `row_number()` tells them apart. | Default, `roworder` |
    | `numberAlone` | The number of a `row_number()` tells the rows of a body apart without its partition. | Default, `roworder` |
    | `sequenceTurned` | A select with an ORDER BY gives its first two rows in the other order. | Default, `order` |
@@ -3221,7 +3223,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `returningWholeReal` | 438 of 1,000, 85 of them by its own violation, "the engine gives the rows" | none, a bug of `returning` | 0 |
 | `chainNullsSurvive` | 540 of 1,000, 290 of them by its own violation, "chain of joins in the order of its loops with rows too many" | none, a bug of joins | 0 |
 | `chainEarlierRow` | 635 of 1,000, 324 of them by its own violation, "chain of joins in the order of its loops without some rows" | none, a bug of joins | 0 |
-| `chainProbeShifted` | 623 of 1,000, 211 of them by its own violation, "chain of joins in the order of its loops without some rows" | none, a bug of joins | 0 |
+| `chainProbeShifted` | 611 of 1,000, 234 of them by its own violation, "chain of joins in the order of its loops without some rows" (on 2026-12-31) | none, a bug of joins | 0 |
 | `chainMiddleBackward` | 91 of 1,000, 83 of them by its own violation, "chain of joins in delivered order with its rows in another order: the engine gives" (on 2026-12-30) | none, a bug of joins | 0 |
 | `chainOrderCrossed` | 108 of 1,000, 89 of them by its own violation, "chain of joins in delivered order with its rows in another order" | none, a bug of joins | 0 |
 | `chainUnmatchedTwice` | 468 of 1,000, 246 of them by its own violation, "chain of joins in the order of its loops with rows too many" | none, a bug of joins | 0 |
@@ -3563,6 +3565,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `negativeUpdated` | 151 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-30) | none, a bug of the zeros | 0 |
 | `tiesZeroFirst` | 582 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-30) | none, a bug of the zeros | 0 |
 | `limitZeroFirst` | 94 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `limitZeroHeld` | 41 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `numbersZeroFirst` | 197 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `groupTiesZeroFirst` | 518 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-30) | none, a bug of the zeros | 0 |
 | `keepTooBig` | 41 of 1,000, 40 of them by its own violation, "the replay of the log holds" (on 2026-12-31) | none, a bug of two features in one statement | 0 |
@@ -3608,7 +3611,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `leaseKept` | 991 of 1,000, 984 by a successful read on the spare and seven by a missing table (on 2026-12-29) | none, a bug of lease transfers | 0 |
 | `positionKept` | 1,000 of 1,000, each by a read that reports a different cache file after catch-up | none, a bug of lease transfers | 0 |
 | `tableKept` | 934 of 1,000, 569 by a key column missing from the old definition of `relay` | none, a bug of lease transfers | 0 |
-| `accessKept` | 628 of 1,000, each by a missed equality on `v` | none, a bug of lease transfers | 0 |
+| `accessKept` | 844 of 1,000, 226 of them by a missed equality on `v` (on 2026-12-31) | none, a bug of lease transfers | 0 |
 | `indexesKept` | 905 of 1,000, 379 by a missing `relay_v` and 526 by the wrong path for `relay` | none, a bug of lease transfers | 0 |
 | `columnsKept` | 931 of 1,000, each by column descriptions that differ from SQLite's | none, a bug of lease transfers | 0 |
 | `snapshotNoUnique` | 968 of 1,000, 951 of them by its own violation, "… wrote holds", and 17 by a snapshot that cannot be used, such as one with a foreign key to columns that are no longer unique | none, a bug of snapshots | 0 |
@@ -3651,7 +3654,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `returningInsertSwaps` | 564 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedByKey` | 569 of 1,000, each by its own violation, "], and its rows in the order of the text " (on 2026-12-31) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedByNewKey` | 147 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `returnedByIndex` | 97 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returnedByIndex` | 149 of 1,000, 73 of them by its own violation, "and SQLite, in the order of its writes," (on 2026-12-31) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedBeside` | 135 of 1,000, each by its own violation, "], and its rows in the order of the text " | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `failureAhead` | 414 of 1,000, each by its own violation, "with other rows before its error:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `groupFailureEnds` | 569 of 1,000, 567 of them by its own violation, "by the rules of order the first failure is" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
@@ -3667,6 +3670,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `sequenceCompared` | 242 of 1,000, 145 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceLeftFree` | 60 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceGroupPart` | 235 of 1,000, 227 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceRedrawn` | 105 of 1,000, 74 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceTwice` | 301 of 1,000, 231 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `numberAlone` | 414 of 1,000, 341 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceTurned` | 819 of 1,000, each by its own violation, ", and in SQLite columns" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |

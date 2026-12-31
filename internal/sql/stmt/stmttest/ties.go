@@ -289,14 +289,54 @@ func callsRandom(v reflect.Value) bool {
 }
 
 // redraws reports whether two equal rows of the items of the select s can have other random values: those of its expressions, or of a
-// subquery that runs for each row.
+// subquery that runs for each row. What a row shows and the ON of a left join count; every other condition gives a row or does not.
 func (m tieModel) redraws(s *stmt.Select, items []*tieItem) bool {
 	if !slices.ContainsFunc(items, func(it *tieItem) bool { return it.twice }) {
 		return false
 	}
-	return callsRandom(reflect.ValueOf(*s)) || slices.ContainsFunc(s.Subqueries, func(q stmt.Select) bool {
-		return outside(&q, m.tables) && callsRandom(reflect.ValueOf(q))
-	})
+	shows := *s
+	shows.Where, shows.Joins = nil, slices.Clone(s.Joins)
+	for i, j := range s.Joins {
+		if !j.Left {
+			shows.Joins[i].On = nil
+		}
+	}
+	for i, q := range s.Subqueries {
+		if namesSubquery(reflect.ValueOf(shows), i+1) && outside(&q, m.tables) && callsRandom(reflect.ValueOf(q)) {
+			return true
+		}
+	}
+	shows.GroupBy, shows.Having = nil, nil
+	return callsRandom(reflect.ValueOf(shows))
+}
+
+// namesSubquery reports whether v, a part of a select, has the subquery of the number, beside its bodies and its subqueries.
+func namesSubquery(v reflect.Value, number int) bool {
+	switch v.Kind() {
+	case reflect.Struct:
+		for i := range v.NumField() {
+			f := v.Type().Field(i)
+			switch f.Name {
+			case "Body", "Subqueries", "Arms":
+				continue
+			case "Subquery":
+				if v.Field(i).Int() == int64(number) {
+					return true
+				}
+				continue
+			}
+			if f.IsExported() && namesSubquery(v.Field(i), number) {
+				return true
+			}
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			if namesSubquery(v.Index(i), number) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // tieTerm is a term of the ORDER BY: the result column at a place of the list, the column at one of the FROM, or a term of GROUP BY, from 0, each
@@ -943,22 +983,16 @@ func (f *tieFacts) conditions(cs []stmt.Condition, side int) error {
 		// A match of a left join is not NULL, and what has no match is.
 		f.there[at] = true
 	}
-	for _, c := range cs {
-		// NULL passes neither a comparison nor IN and LIKE.
-		nulls := []stmt.Operator{stmt.OpIsNull, stmt.OpExists, stmt.OpNotIn, stmt.OpOr}
-		if side < 0 && c.Sides == nil && c.Column.Raw != "" && !slices.Contains(nulls, c.Operator) {
-			names := []stmt.Name{c.Column}
-			if c.Value.Expression.Kind == stmt.ExprColumn {
-				names = append(names, c.Value.Expression.Column)
-			}
-			for _, n := range names {
-				at, err := f.l.place(n)
-				if err != nil {
-					return err
-				}
-				f.there[at] = true
-			}
+	if side < 0 {
+		there, err := f.l.there(cs)
+		if err != nil {
+			return err
 		}
+		for _, at := range there {
+			f.there[at] = true
+		}
+	}
+	for _, c := range cs {
 		if c.Operator != stmt.OpEqual || c.Sides != nil || c.Column.Raw == "" {
 			continue
 		}
@@ -994,6 +1028,47 @@ func (f *tieFacts) conditions(cs []stmt.Condition, side int) error {
 		learn(x)
 	}
 	return nil
+}
+
+// there gives the places of the columns that are not NULL where all of the conditions are true. NULL passes neither a comparison nor
+// LIKE nor IN, and NOT IN only of the rows of a subquery, of which there can be none. One of the sides of an OR is true, and each says it then.
+func (l *tieLevel) there(cs []stmt.Condition) (places []int, err error) {
+	for _, c := range cs {
+		if c.Sides != nil {
+			sides := map[int]int{}
+			for _, side := range c.Sides {
+				of, err := l.there(side)
+				if err != nil {
+					return nil, err
+				}
+				slices.Sort(of)
+				for _, at := range slices.Compact(of) {
+					sides[at]++
+				}
+			}
+			for at, n := range sides {
+				if n == len(c.Sides) {
+					places = append(places, at)
+				}
+			}
+			continue
+		}
+		if c.Column.Raw == "" || c.Operator == stmt.OpIsNull || c.Operator == stmt.OpExists || c.Operator == stmt.OpNotIn && c.Value.Subquery > 0 {
+			continue
+		}
+		names := []stmt.Name{c.Column}
+		if c.Value.Expression.Kind == stmt.ExprColumn {
+			names = append(names, c.Value.Expression.Column)
+		}
+		for _, n := range names {
+			at, err := l.place(n)
+			if err != nil {
+				return nil, err
+			}
+			places = append(places, at)
+		}
+	}
+	return places, nil
 }
 
 func comparableKinds(a, b tieKind) bool {

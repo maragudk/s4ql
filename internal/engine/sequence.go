@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"maragu.dev/s4ql/internal/core"
@@ -30,7 +31,7 @@ type tying struct {
 	// present are the columns that hold no NULL in a row that comes from their table.
 	present map[int]bool
 	items   []tyingItem
-	// random is whether an expression of the select over bodies, or of a subquery that runs for each of its rows, calls randomblob.
+	// random is whether two equal rows of the bodies can give the select other random values, as [build.draws] says.
 	random bool
 }
 
@@ -88,23 +89,46 @@ func (b build) tying(ctx context.Context, s *scan, conditions []condition, order
 		t.equal[position] = orders(position) || b.pins.has(position)
 		t.present[position] = b.pins.has(position)
 	}
-	for _, c := range conditions {
-		if c.position < 0 || c.match || !leavesOutNull(c.op) {
-			continue
-		}
-		t.present[c.position] = true
-		if c.paired {
-			t.present[c.pair] = true
-		}
-	}
+	maps.Copy(t.present, b.withoutNull(conditions))
 	for t.grow(conditions) {
 	}
 	return t, nil
 }
 
-// leavesOutNull reports whether a condition with the operator on a column passes no row that has NULL there. NOT IN of an empty set does.
-func leavesOutNull(op stmt.Operator) bool {
-	switch op {
+// withoutNull gives the columns that have no NULL in a row that passes the conditions. A row passes an OR by one side, so the column
+// has none on every side.
+func (b build) withoutNull(conditions []condition) map[int]bool {
+	present := map[int]bool{}
+	for _, c := range conditions {
+		switch {
+		case c.match:
+		case c.sides != nil:
+			of := b.withoutNull(c.sides[0])
+			for _, side := range c.sides[1:] {
+				other := b.withoutNull(side)
+				if b.how.bugs.sequenceSideNull {
+					// The planted bug takes a column of any side.
+					maps.Copy(of, other)
+				} else {
+					maps.DeleteFunc(of, func(position int, _ bool) bool { return !other[position] })
+				}
+			}
+			maps.Copy(present, of)
+		case c.position >= 0 && c.leavesOutNull():
+			present[c.position] = true
+			if c.paired {
+				present[c.pair] = true
+			}
+		}
+	}
+	return present
+}
+
+// leavesOutNull reports whether the condition on a column passes no row that has NULL there. NOT IN of a subquery without a row does.
+func (c condition) leavesOutNull() bool {
+	switch c.op {
+	case stmt.OpNotIn:
+		return len(c.list) > 0
 	case stmt.OpEqual, stmt.OpNotEqual, stmt.OpLess, stmt.OpLessOrEqual, stmt.OpGreater, stmt.OpGreaterOrEqual, stmt.OpIsNotNull, stmt.OpIn, stmt.OpLike, stmt.OpNotLike:
 		return true
 	}
@@ -202,6 +226,11 @@ func (t *tying) tells(it tyingItem) (indexes []string, ok bool) {
 		if slices.ContainsFunc(body.keys, func(k tableKeys) bool { return len(k.sets) == 0 }) {
 			// The body shows none of the sets that tell its rows apart.
 			return nil, false
+		}
+	}
+	if body.keys == nil {
+		if indexes, ok := body.nullable.without(t.b.without).apart(orders, in); ok {
+			return indexes, true
 		}
 	}
 	return body.apart(orders, in)
@@ -406,14 +435,58 @@ func (c OrderColumn) offset() int {
 	return c.Column.Offset
 }
 
-// draws reports whether an expression of the select over bodies, or of a subquery that runs for each of its rows, calls randomblob.
+// draws reports whether two equal rows of the bodies can give the select other random values: whether its select list, its ORDER BY, or
+// the ON of a left join calls randomblob, or a subquery there that runs for each row. A call in WHERE or in the ON of an inner join
+// says only which rows pass, and two equal rows that pass are the same.
 func (b build) draws() bool {
-	if b.level == nil || b.level.query == nil {
+	if b.level == nil || b.level.query == nil || b.how.bugs.sequenceRedrawn {
 		return false
 	}
-	random := b.subs.draws()
-	expressionsOf(b.level.query, func(e stmt.Expression, _ clause) { random = random || e.Random() })
+	random := b.subs.draws(b.level.query.filtering())
+	expressionsOf(b.level.query, func(e stmt.Expression, at clause) { random = random || at != inConditions && e.Random() })
 	return random
+}
+
+// filtering gives the numbers of the subqueries in the conditions of the filter of the query.
+func (q *Query) filtering() map[int]bool {
+	numbers := map[int]bool{}
+	var walk func(e stmt.Expression)
+	walk = func(e stmt.Expression) {
+		numbers[e.Subquery] = e.Subquery > 0
+		for _, o := range e.Operands {
+			walk(o)
+		}
+	}
+	for n := q.Root; n != nil; {
+		switch at := n.(type) {
+		case *Project:
+			n = at.Source
+		case *Limit:
+			n = at.Source
+		case *Order:
+			n = at.Source
+		case *Aggregate:
+			n = at.Source
+		case *Filter:
+			for _, c := range leaves(at.Conditions) {
+				walk(c.Expression)
+				for _, e := range append([]Expr{c.Tested, c.Value}, c.List...) {
+					switch e := e.(type) {
+					case *Subquery:
+						numbers[e.Number] = true
+					case *Exists:
+						numbers[e.Number] = true
+					case *Arithmetic:
+						walk(e.Expression)
+					}
+				}
+			}
+			return numbers
+		default:
+			return numbers
+		}
+	}
+	return numbers
 }
 
 // twice reports whether a body gives two rows for one of t that have different numbers of a row_number, or whose random values differ.

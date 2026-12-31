@@ -79,7 +79,7 @@ The commonest forms that stay refused although they may have one order:
 
 These have no order that s4ql takes, but for a random one: a compound, a `distinct`, or a `group by` over values of several types.
 
-A row that a `union all` gives twice is one row for this rule, but two draws of `randomblob`. So a `select` over such a body that calls `randomblob`, in its list, in a condition, or in a subquery that runs for each row, is refused unless its columns show the same: `select k, hex(randomblob(1)) from (select k from t union all select k from t) order by k`.
+A row that a `union all` gives twice is one row for this rule, but two draws of `randomblob`. So a `select` over such a body that calls `randomblob` in its list, in its `order by`, in the `on` of a `left join`, or in a subquery of one of these that runs for each row, is refused unless its columns show the same: `select k, hex(randomblob(1)) from (select k from t union all select k from t) order by k`. A draw in the `where` or in the `on` of another join decides only whether a row is there, and the rows that pass are the same, so it runs since 2026-12-31.
 
 ## The search against SQLite
 
@@ -163,8 +163,14 @@ The first full run at the night's sizes, on 2026-12-29, failed in 54 planted bug
 - For 15 others, the violation that a run must see twice is now the most common one of the bug's own.
 - The probe of a spare instance reads by `order by random()`. It ordered by the first column, which is not the key in half of the tables, so the statement was refused before the lease was asked.
 
+## A condition that lets no NULL pass
+
+Two rows can have NULL in a `unique` column that takes it, so an `order by` of that column alone is total only where a condition leaves out NULL. Since 2026-12-31 three more forms count: `n not in (3)`, with a list that has a value; an `or` whose sides each leave it out, as `n > 3 or n < 2`; and a condition around the body that gives the column, as `select v.n from (select n, r from t) as v where v.n > 3 order by v.n`. `not in (select ...)` does not count: it passes NULL where the subquery gives no row (`build.withoutNull`).
+
+A search of 6,000 statements over such conditions, not committed, ran 2,602 of them, each with SQLite's rows in SQLite's order, also under `reverse_unordered_selects`.
+
 ## Open, and not built here
 
-- **Three forms are refused though their rows have one order.** `select ... where n not in (3) order by n` and `where (n > 3 or n < 2) order by n`, where `n` is `unique` and takes NULL: both conditions let no NULL pass, and only plain comparisons and `is not null` count so far. And `select v.n, v.r from (select n, r from t) as v where v.n > 3 order by v.n`, where the condition stands around the body.
+- **A condition inside a body does not count for the rows around it.** `select n, r from (select n, r from t where n > 3) order by n`, where `n` is `unique` and takes NULL, is refused though no two rows tie. It runs with the condition around the body.
 - **A number tells the rows of a `union all` apart further out only beside the whole key.** `select r, n from (select p.r, row_number() over (order by w.b, w.s, p.k) as n from (... union all ...) as w join p on p.k = w.b) as j order by n` is refused though its order is total, and runs once the body lists `w.b`, `w.s`, and `p.k` too (`level.describe`).
 - **Which error a statement gives can depend on the access.** `select a from t where 6 / (k - 1) <> 0 order by a desc limit 2` over three rows with one `a` gives two rows with an index on `a`, which ends the read before the row with `k = 1`, and `division by zero` without it. The rows that tie show the same, which is all that `pins.go` asks, and [the oracle's notes](oracle.md) hold it as open.

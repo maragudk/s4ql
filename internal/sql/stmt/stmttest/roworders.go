@@ -159,7 +159,16 @@ func (d *rowOrderDraw) table() string {
 		// Two rows can have NULL in u.
 		return d.ordered(list, []string{"u, k", "k"}, []string{"u", "u desc, h"})
 	case 2:
-		return d.ordered(list+" where u "+d.pick("> 0", "is not null", "<> 12", "in (12, 13, 14, 15, 16)"), []string{"u", "h, u"}, []string{"h", "g, h"})
+		where := " where u " + d.pick("> 0", "is not null", "<> 12", "in (12, 13, 14, 15, 16)", "not in (12)", "not in (13, k)", "> 14 or u < 13", "> 14 or g = 1 and u < 15")
+		if d.one(3) {
+			// The condition is around the body.
+			return d.ordered("select x.u, x."+d.pick("k", "h", "s")+" from (select u, k, h, s, g from cards) as x"+where, []string{"x.u", "x.h, x.u"}, []string{"x.h", "x.g, x.h"})
+		}
+		if d.one(3) {
+			// NULL passes by one of the sides.
+			return d.ordered(list+where+d.pick(" or g = 1", " or u is null", " or h = 1 and k > 2"), []string{"u, k", "k"}, []string{"u", "u, h"})
+		}
+		return d.ordered(list+where, []string{"u", "h, u"}, []string{"h", "g, h"})
 	case 3:
 		return d.ordered(list+" where g = 1", []string{"k", "h desc, k"}, []string{"h", "g, h"})
 	case 4:
@@ -251,7 +260,9 @@ func (d *rowOrderDraw) numbered() string {
 // body draws a select over the rows of one that ties them, or shows what tells them apart.
 func (d *rowOrderDraw) body() string {
 	both := "select k, h, r from cards union all select k, h, " + d.pick("r", "r * -1.0") + " from marks"
-	switch d.r.IntN(9) {
+	switch d.r.IntN(11) {
+	case 9, 10:
+		return d.redrawn()
 	case 0:
 		// The two rows that are equal can have two zeros.
 		return d.over("select k, h, r", both, []string{"k, h, r", "k, r, h"}, []string{"k, h", "r"})
@@ -271,6 +282,24 @@ func (d *rowOrderDraw) body() string {
 	}
 	return d.ordered("select x.k, y.h from marks as x join (select "+d.pick("g, h, max(k) as m from cards group by g, h", "g, h, row_number() over (partition by g order by k) as m from cards")+") as y on y.g = x.g",
 		[]string{"x.k, x.g, y.h, y.m"}, []string{"x.k, x.g", "x.k, y.h", "x.k, x.g, y.m"})
+}
+
+// redrawn draws a select that calls randomblob for the rows of a UNION ALL, of which some are equal: in a condition, which leaves those that pass the
+// same, and in what a row shows or in the ON of a left join, which can tell them apart.
+func (d *rowOrderDraw) redrawn() string {
+	both := " from (select k, h from cards union all select k, h from marks) as x"
+	condition := d.pick("length(randomblob(x.k)) > 2", "x.h >= length(randomblob(1))", "instr(hex(randomblob(x.k)), 'A') > 0", "exists (select 1 from marks as z where z.g = x.k and z.h >= length(randomblob(1)))")
+	switch d.r.IntN(5) {
+	case 0:
+		return d.ordered("select x.k, x.h, "+d.pick("length(randomblob(x.k)) as p", "hex(randomblob(1)) as p")+both, []string{"1, 2, 3"}, []string{"x.k, x.h"})
+	case 1:
+		return d.ordered("select x.k, y.s"+both+" left join cards as y on y.k = x.k and y.h >= length(randomblob(1))", []string{"x.k, y.k", "x.k, x.h, y.k"}, []string{"x.k, x.h"})
+	case 2:
+		return d.ordered("select x.k, x.h * 2 as p, y.s"+both+d.pick(" ", " left ")+"join cards as y on y.k = x.k where "+condition, []string{"x.k, x.h", "x.h, x.k"}, []string{"x.k", "x.h"})
+	case 3:
+		return d.ordered("select x.k, x.h * 2 as p, y.s"+both+" join cards as y on y.k = x.k and "+condition, []string{"x.k, x.h", "x.h, x.k"}, []string{"x.k", "x.h"})
+	}
+	return d.ordered("select x.k, x.h * 2 as p"+both+" where "+condition, []string{"x.k, x.h", "x.h, x.k"}, []string{"x.k", "x.h"})
 }
 
 // numberedZeros draws a select with a row_number() over the rows of a UNION ALL, of which some are equal but for the sign of a zero: with the

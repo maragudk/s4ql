@@ -210,11 +210,12 @@ func (in *inner) outerAggregate(of map[string]int) bool {
 	return scope.outerAgg
 }
 
-// draws reports whether a subquery that runs for each row of the statement around it calls randomblob.
-func (s *subqueries) draws() bool {
+// draws reports whether a subquery that runs for each row of the statement around it, and whose number is not in beside, calls
+// randomblob.
+func (s *subqueries) draws(beside map[int]bool) bool {
 	random := false
 	for _, in := range s.all() {
-		if in.lateral != nil {
+		if in.lateral != nil && !beside[in.number] {
 			expressionsOf(in.query, func(e stmt.Expression, _ clause) { random = random || e.Random() })
 		}
 	}

@@ -4914,7 +4914,7 @@ func (b build) change(ctx context.Context, w writer, from Node, set []Assignment
 		return nil, err
 	}
 	u.cascades = cascades
-	u.draws = draws(set, f) || b.subs.draws()
+	u.draws = draws(set, f) || b.subs.draws(nil)
 	u.unique = c.unique
 	_, lookups := w.(readOnly)
 	if filtered {

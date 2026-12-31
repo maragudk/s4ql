@@ -57,12 +57,12 @@ SQLite writes each row as its `select` gives it, so the order is that of the `se
 - **An order that the text does not decide is refused, if two rows can meet:** `ON CONFLICT in an INSERT of a SELECT without ORDER BY whose rows can meet`, and `ON CONFLICT in an INSERT of a SELECT whose rows can meet and tie in the ORDER BY`. The offset is that of the `on conflict`. This holds for `do nothing` as for `do update`, and for a compound since 2026-12-30: until then a `union` went in ascending and a `union all` in the order of its arms, as SQLite's plans have them. Without an `on conflict`, two rows that meet fail the statement in any order.
 - **An `order by` that leaves no two rows tied decides,** whichever of them meet, by [the test for the rows of a `select`](row-order.md#what-it-takes).
 - **Rows can meet** if nothing says that they do not: a unique set of the table that is filled from a key of the table read, from the terms of a `group by`, or with one row in all. A unique column that is left out holds `null` or its default, and only `null`, or a random value of 8 bytes or more that the default shows whole, keeps two rows apart. A `do update` that sets a column of a unique set can make any two rows meet.
-- **Two rows that are the same in every column may come in any order.** Where they differ in the sign of a zero, the `insert` [fails](negative-zero.md) if it stores it. The rows that a `union all` in a body gives twice are not the same where the `select` calls `randomblob`, or numbers them.
+- **Two rows that are the same in every column may come in any order.** Where they differ in the sign of a zero, the `insert` [fails](negative-zero.md) if it stores it. The rows that a `union all` in a body gives twice are not the same where the `select` calls `randomblob` outside its `where`, or numbers them.
 - **The rule is the one of a `limit`,** and needs the same unique indexes to stay (`needs`).
 
 ### Known differences from SQLite
 
-- **More is refused than has to be,** since s4ql reads the text and the schema, and no rows. `insert into d select g, v from t where true on conflict (k) do nothing` is refused also where no two rows of `t` have the same `g`. `select g, 7 from t` runs, since the rows that meet are the same. Over a `union all` in a body, a `randomblob` anywhere in the `select` is enough, also in its `where`.
+- **More is refused than has to be,** since s4ql reads the text and the schema, and no rows. `insert into d select g, v from t where true on conflict (k) do nothing` is refused also where no two rows of `t` have the same `g`. `select g, 7 from t` runs, since the rows that meet are the same. Over a `union all` in a body, a `randomblob` in the list or in the `order by` is enough. One in the `where` is not, since 2026-12-31.
 - **A `union` of rows with 0.0 and -0.0** gives an error where the zero would be stored in a `real` column: see [the two zeros](negative-zero.md).
 
 ### Checks

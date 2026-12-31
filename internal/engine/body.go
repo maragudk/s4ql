@@ -502,6 +502,9 @@ type bodyRead struct {
 	// keys are what tells the rows of a body apart by the unique sets of its tables, and those of a level by the ones of
 	// its tables or of its body, or nil where the primary key of from alone does, as for the groups of a body.
 	keys rowKeys
+	// nullable are the unique sets that the rows of a body show where keys is nil, some of which have a column that takes NULL, and
+	// tell the rows apart that have none there.
+	nullable rowKeys
 	// distinct are the columns that the DISTINCT of a body lists, which together tell the rows apart too, or nil
 	// where there is none or the rows lack one of them.
 	distinct []int
@@ -1590,7 +1593,7 @@ func (l *level) describe() {
 		// The types and the key are those of all arms.
 		return
 	}
-	around.within, around.keys, around.distinct, around.ranked = l.types, nil, nil, nil
+	around.within, around.keys, around.nullable, around.distinct, around.ranked = l.types, nil, nil, nil, nil
 	around.armed = l.passes()
 	for i, c := range t.GetColumns() {
 		c.SetType(l.types[i].column())
@@ -1646,8 +1649,13 @@ func (l *level) describe() {
 		around.ranked = append((tableKeys{sets: l.ranked}).shownBy(at, len(r.items), l.around.bugs).sets, l.numbers()...)
 		// The arms of a UNION ALL can give a row twice, and DISTINCT and the groups leave one.
 		around.alike = l.alike && !l.query.Root.(*Project).Distinct
+		for _, of := range l.nullable {
+			keys = append(keys, of.shownBy(at, len(r.items), l.around.bugs))
+		}
 		if !hidden {
 			around.keys = keys
+		} else if !slices.ContainsFunc(keys, func(k tableKeys) bool { return len(k.sets)+len(k.nullable) == 0 }) {
+			around.nullable = keys
 		}
 		if shown := (tableKeys{sets: []uniqueSet{{columns: l.distinct}}}).shownBy(at, len(r.items), l.around.bugs).sets; l.distinct != nil && shown != nil {
 			// The columns of a DISTINCT inside tell the rows apart, without what this level computes of them.

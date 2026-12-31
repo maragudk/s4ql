@@ -9448,6 +9448,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"unionZeroFirst", defaultWorkload, "default", stmttest.UnionOrder, givenZero},
 		{"tiesZeroFirst", defaultWorkload, "default", stmttest.RowOrder, givenZero},
 		{"limitZeroFirst", defaultWorkload, "default", stmttest.Crossed, givenZero},
+		{"limitZeroHeld", defaultWorkload, "default", stmttest.Crossed, givenZero},
 		{"numbersZeroFirst", defaultWorkload, "default", stmttest.Crossed, givenZero},
 		{"groupTiesZeroFirst", defaultWorkload, "default", stmttest.RowOrder, givenZero},
 		{"openZeroEager", defaultWorkload, "default", stmttest.UnionOrder, []string{", and no order of the rows shows two signs"}},
@@ -9464,6 +9465,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"sequenceLeftFree", defaultWorkload, "default", stmttest.Joins3, openRuns},
 		{"sequenceGroupPart", defaultWorkload, "default", stmttest.Aggregates, append(slices.Clone(openRuns), `, and the rules ["s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column`)},
 		{"sequenceTwice", defaultWorkload, "default", stmttest.RowOrder, openRuns},
+		{"sequenceRedrawn", defaultWorkload, "default", stmttest.RowOrder, openRuns},
+		{"sequenceSideNull", defaultWorkload, "default", stmttest.RowOrder, openRuns},
 		{"numberAlone", defaultWorkload, "default", stmttest.RowOrder, openRuns},
 		// Rows in another order than that of the ORDER BY, and a random order that is none, or that is no permutation.
 		{"sequenceTurned", defaultWorkload, "default", stmttest.Order, []string{", and in SQLite columns "}},
@@ -9531,7 +9534,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 	// must hold for the bug to cause it.
 	causes := map[string]map[string]*regexp.Regexp{
 		"groupZeroFirst": otherZero, "extremumZeroFirst": otherZero, "distinctZeroFirst": otherZero, "unionZeroFirst": otherZero, "tiesZeroFirst": otherZero,
-		"limitZeroFirst": otherZero, "numbersZeroFirst": otherZero, "groupTiesZeroFirst": otherZero,
+		"limitZeroFirst": otherZero, "limitZeroHeld": otherZero, "numbersZeroFirst": otherZero, "groupTiesZeroFirst": otherZero,
 		"negativeInserted": otherRowFails, "negativeDefault": otherRowFails, "negativeSelected": otherRowFails, "negativeUpdated": otherRowFails, "negativeUpserted": otherRowFails,
 		"unsortedAlias": bySort, "descAscends": bySort,
 		"cursorErrorEarly": {" with another error: ": regexp.MustCompile(`(?s)(?i: limit ).* with another error: the engine gives the error "s4ql: .*, and SQLite the error "" and the rows `)},
@@ -9627,6 +9630,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"unionZeroFirst":            " union ",
 		"tiesZeroFirst":             " order by ",
 		"limitZeroFirst":            " limit ",
+		"limitZeroHeld":             " limit ",
 		"numbersZeroFirst":          "row_number()",
 		"groupTiesZeroFirst":        " group by ",
 		"callOrderMixed":            "(case when ",

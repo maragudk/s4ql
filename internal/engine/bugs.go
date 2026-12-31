@@ -2377,7 +2377,9 @@ func (b bugs) outward(in *inner, n stmt.Name, outer map[string]int) bool {
 		return false
 	}
 	only := !slices.ContainsFunc(primaryKey(in.s.table), func(i int) bool { return fold(displayName(in.s.table.GetColumns()[i].GetName())) == n.Fold() })
-	namesOf(in.query, func(o stmt.Name, at clause) { only = only && (o.Fold() != n.Fold() || at == inConditions) })
+	namesOf(in.query, func(o stmt.Name, at clause) {
+		only = only && (o.Fold() != n.Fold() || at == inConditions || at == inOn)
+	})
 	return only
 }
 
@@ -3254,6 +3256,10 @@ type sequenceBugs struct {
 	sequenceGroupPart bool
 	// sequenceTwice takes two equal rows of a UNION ALL for the same though a row_number tells them apart.
 	sequenceTwice bool
+	// sequenceRedrawn takes them for the same though a randomblob in what they show tells them apart.
+	sequenceRedrawn bool
+	// sequenceSideNull takes a column for one without NULL that one side of an OR alone tests.
+	sequenceSideNull bool
 	// sequenceTurned gives the first two rows of a select with an ORDER BY in the other order.
 	sequenceTurned bool
 }
@@ -5011,6 +5017,8 @@ type zeroBugs struct {
 	// tiesZeroFirst, limitZeroFirst, and numbersZeroFirst give the rows that tie with both zeros in the order in which they
 	// come: those of the statement, those that a LIMIT takes from a tie, and those that a row_number numbers.
 	tiesZeroFirst, limitZeroFirst, numbersZeroFirst bool
+	// limitZeroHeld looks at the zeros of the rows that a sort under a LIMIT holds in the end, and at none of those that it leaves out.
+	limitZeroHeld bool
 	// groupTiesZeroFirst does so for groups that tie in an ORDER BY of a min or a max.
 	groupTiesZeroFirst bool
 	// openZeroEager fails for a group with both zeros also where nothing shows which of them it has.

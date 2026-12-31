@@ -2,15 +2,15 @@
 6936	2312	compared with SQLite
 277	92	delete attempt to write a readonly database
 4	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-194	64	reached: ORDER BY that gives rows in a write transaction after a change of rows
-140	46	reached: WHERE run by every path on a table with an index
+197	65	reached: ORDER BY that gives rows in a write transaction after a change of rows
+139	46	reached: WHERE run by every path on a table with an index
 18	6	reached: adding: overflows in another order than SQLite's
 15	5	reached: adding: refused
 1	-	reached: adding: refused, where no model says whether the order can tie
 53	17	reached: arithmetic: update that sets a column from itself that changed rows
-767	255	reached: changed both ways
-198	66	reached: changed both ways in a read-only transaction
-32	10	reached: commit of a transaction whose statement with RETURNING gave rows
+771	257	reached: changed both ways
+200	66	reached: changed both ways in a read-only transaction
+33	11	reached: commit of a transaction whose statement with RETURNING gave rows
 100	33	reached: commit of a transaction whose update or delete changed rows
 8	2	reached: commit of a transaction with a create index or a drop index
 4	1	reached: create index attempt to write a readonly database
@@ -32,12 +32,12 @@
 8	2	reached: insertorder: body with a row_number: 1/1: integer overflow
 36	12	reached: insertorder: body with a row_number: ran
 78	26	reached: insertorder: body with a row_number: rows
-459	153	reached: insertorder: read: ran
-527	175	reached: insertorder: read: rows
+458	152	reached: insertorder: read: ran
+528	176	reached: insertorder: read: rows
 24	8	reached: order: open: SELECT of more than one row without ORDER BY
-1573	524	reached: path that delivers the order
-3687	1229	reached: path that sorts
-17	5	reached: roll back of a transaction whose statement with RETURNING gave rows
+1582	527	reached: path that delivers the order
+3690	1230	reached: path that sorts
+18	6	reached: roll back of a transaction whose statement with RETURNING gave rows
 51	17	reached: roll back of a transaction whose update or delete changed rows
 8	2	reached: roll back of a transaction with a create index or a drop index
 35	11	reached: rows: do nothing that writes some of its rows
@@ -52,6 +52,6 @@
 66	22	reached: upsert in a read-only transaction attempt to write a readonly database
 31	10	reached: upsert on a conflict ok
 221	73	reached: upsert without a conflict ok
-109	36	reached: zeros: -0.0 written by an upsert
+111	37	reached: zeros: -0.0 written by an upsert
 224	74	reached: zeros: decided by the order of the rows
 51	17	update attempt to write a readonly database
