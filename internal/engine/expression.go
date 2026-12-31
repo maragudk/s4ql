@@ -284,19 +284,65 @@ func argumentLengths(e stmt.Expression, args []*s4qlpb.Value, limit int) error {
 	return nil
 }
 
-// bindAggregateExpression checks the expression e over aggregate results, with slot giving each
-// [stmt.ExprAggregate]'s [expr.Slot], and binds it to the arguments args, with the length limit
-// and env of the statement.
-func bindAggregateExpression(e stmt.Expression, columns map[string]expr.Column, slot func(stmt.Expression) (expr.Slot, error), args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
-	program, err := expr.CheckGrouped(e, columns, slot)
+// checkedExpression is the program for one expression in a particular row
+// layout. An aggregate slot also binds its input when first encountered.
+// Repeat those calls in their original order, including their errors.
+type checkedExpression struct {
+	table      *s4qlpb.CreateTable
+	expression stmt.Expression
+	grouped    bool
+	slots      []stmt.Expression
+	program    *expr.Program
+}
+
+func (k *keptRun) checked(t *s4qlpb.CreateTable, e stmt.Expression, grouped bool) *checkedExpression {
+	if k == nil || k.of == nil {
+		return nil
+	}
+	for i := range k.of.programs {
+		p := &k.of.programs[i]
+		if p.table == t && p.grouped == grouped && p.expression.Span == e.Span && p.expression.Group == e.Group && p.expression.Equal(e) {
+			return p
+		}
+	}
+	return nil
+}
+
+func (k *keptRun) bindProgram(p checkedExpression, args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
+	bound, err := p.program.Bind(args, limit, env)
 	if err != nil {
 		return nil, fromExpr(err)
 	}
-	bound, err := program.Bind(args, limit, env)
-	if err != nil {
-		return nil, fromExpr(err)
+	if k != nil && k.of == nil {
+		p.program = bound.Checked()
+		k.add(func(c *choice) { c.programs = append(c.programs, p) })
 	}
 	return &bound, nil
+}
+
+func (b build) bindAggregateExpression(t *s4qlpb.CreateTable, e stmt.Expression, columns map[string]expr.Column, slot func(stmt.Expression) (expr.Slot, error)) (*expr.Bound, error) {
+	k := b.how.kept
+	if p := k.checked(t, e, true); p != nil {
+		for _, term := range p.slots {
+			if _, err := slot(term); err != nil {
+				return nil, fromExpr(err)
+			}
+		}
+		return k.bindProgram(*p, b.args, b.limit, b.env)
+	}
+	p := checkedExpression{table: t, expression: e, grouped: true}
+	lookup := slot
+	if k != nil && k.of == nil {
+		lookup = func(term stmt.Expression) (expr.Slot, error) {
+			p.slots = append(p.slots, term)
+			return slot(term)
+		}
+	}
+	var err error
+	if p.program, err = expr.CheckGrouped(e, columns, lookup); err != nil {
+		return nil, fromExpr(err)
+	}
+	return k.bindProgram(p, b.args, b.limit, b.env)
 }
 
 // bindExpression checks the expression e, whose every column the table t has, at the positions of, and binds it to the
@@ -308,6 +354,13 @@ func bindAggregateExpression(e stmt.Expression, columns map[string]expr.Column, 
 // too big`, as [fromExpr] says. A fault of the evaluator is an internal error. Every call of strftime
 // of e reads the time of the statement, which now gives, as [expr.Program.Bind] says.
 func bindExpression(t *s4qlpb.CreateTable, of map[string]int, e stmt.Expression, args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
+	return (*keptRun)(nil).bindExpression(t, of, e, args, limit, env)
+}
+
+func (k *keptRun) bindExpression(t *s4qlpb.CreateTable, of map[string]int, e stmt.Expression, args []*s4qlpb.Value, limit int, env expr.Env) (*expr.Bound, error) {
+	if p := k.checked(t, e, false); p != nil {
+		return k.bindProgram(*p, args, limit, env)
+	}
 	columns := t.GetColumns()
 	program, err := expr.Check(e, func(name stmt.Name) (expr.Column, error) {
 		position, ok := of[name.Fold()]
@@ -319,11 +372,7 @@ func bindExpression(t *s4qlpb.CreateTable, of map[string]int, e stmt.Expression,
 	if err != nil {
 		return nil, fromExpr(err)
 	}
-	bound, err := program.Bind(args, limit, env)
-	if err != nil {
-		return nil, fromExpr(err)
-	}
-	return &bound, nil
+	return k.bindProgram(checkedExpression{table: t, expression: e, program: program}, args, limit, env)
 }
 
 // fromExpr gives the error err of the evaluator as the engine gives it: a fault of the evaluator,

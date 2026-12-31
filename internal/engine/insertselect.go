@@ -60,7 +60,14 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	if p.ParseError != nil {
 		return nil, p.ParseError
 	}
-	t, key, positions, _, missing, err := insertTarget(ctx, w, p, b, how, nil)
+	res := how.kept.taken()
+	target := res.insert.clone()
+	var err, missing error
+	if target == nil {
+		target = &namedInsert{}
+		target.table, target.key, target.positions, _, missing, err = insertTarget(ctx, w, p, b, how, nil)
+	}
+	t, key, positions := target.table, target.key, target.positions
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +80,10 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	}
 	_, lookups := w.(readOnly)
 	r := how.bugs.reader(w)
-	q, err := b.plantOrder(p.Query).resolved(ctx, r, how.bugs.nameBugs)
+	q := res.query
+	if q == nil {
+		q, err = b.plantOrder(p.Query).resolved(ctx, r, how.bugs.nameBugs)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +93,7 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		reads.usage, reads.sets, reads.ordered, reads.names = how.usage, how.sets, how.ordered, how.names
 		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
 	}
+	reads.kept = how.kept
 	// The rows of RETURNING come in the order of the select, which then has to be stated as for a statement.
 	reads.returns, reads.stores = p.Returning != nil && !how.bugs.selectedReturningOpen, true
 	from := build{r: r, args: args, limit: limit, env: env, how: reads, at: q.At}
@@ -94,25 +105,36 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 	switch n := len(root.columns); {
 	case p.Columns == nil && n != width:
 		return nil, valuesSupplied(p.Table.Value, width, n)
-	case p.Columns == nil:
+	case p.Columns == nil && !target.done:
 		for i := range width {
 			positions = append(positions, i)
 		}
-	case n != len(p.Columns):
+	case p.Columns != nil && n != len(p.Columns):
 		return nil, valuesForColumns(n, len(p.Columns))
 	}
 	rb := build{r: w, args: args, limit: limit, env: env, how: how, bugs: b}
-	var conflict *namedConflict
-	var set []int
-	if p.Conflict != nil {
-		if conflict, err = rb.namedConflict(ctx, t, p.Conflict); err != nil {
+	if !target.done {
+		if p.Conflict != nil {
+			if target.conflict, err = rb.namedConflict(ctx, t, p.Conflict); err != nil {
+				return nil, err
+			}
+		}
+		if target.ret, err = buildReturning(ctx, rb, t, p.Returning); err != nil {
 			return nil, err
 		}
-		set = conflict.positions
+		target.done, target.positions = true, positions
+		if k := how.kept; k != nil {
+			save := *k.named
+			save.insert = target.clone()
+			if err := k.name(ctx, w, save, resolvedTable{name: p.Table.Value, table: t, indexed: p.Conflict != nil}); err != nil {
+				return nil, err
+			}
+		}
 	}
-	ret, err := buildReturning(ctx, rb, t, p.Returning)
-	if err != nil {
-		return nil, err
+	conflict, ret := target.conflict, target.ret
+	var set []int
+	if conflict != nil {
+		set = conflict.positions
 	}
 	for _, a := range args {
 		if err := checkLength(a, limit); err != nil {

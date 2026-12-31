@@ -40,6 +40,10 @@ type lateral struct {
 	refused *stmt.NotSupportedError
 	// checked is the build of the subquery with the values that stand for any row.
 	checked build
+	// template holds the rewritten names before any row binds them.
+	template *subqueries
+	// kinds of the parameters standing for the outer row during checking.
+	kinds []byte
 	// run of the subquery reads in the context of the statement, records what it reads in the reads of the scan,
 	// at the place at, and gives an error of its rows the offset.
 	ctx    context.Context
@@ -348,6 +352,12 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 		return ""
 	})
 
+	return s.checkLateral(ctx, b, l, refused)
+}
+
+// checkLateral binds the rewritten query to this run's arguments and the
+// types of the outer columns. A row can supply NULL in place of any value.
+func (s *subqueries) checkLateral(ctx context.Context, b build, l *lateral, refused *stmt.NotSupportedError) error {
 	l.tables = &tableCache{reader: b.r}
 	if _, writes := b.r.(writer); writes && b.how.bugs.lateralCommitted {
 		l.tables.reader = committedReader{reader: b.r, db: b.how.e.db}
@@ -362,9 +372,16 @@ func (s *subqueries) correlate(ctx context.Context, b build, in *inner, of map[s
 		}
 	}
 	l.checked = l.build(b, values)
-	in = l.checked.subs.list[0]
+	l.checked.how.kept = b.how.kept.part(part{lateral: l.in.number})
+	if l.checked.how.kept != nil {
+		l.kinds = typesOf(l.checked.args[len(b.args):])
+	}
+	in := l.checked.subs.list[0]
 	in.stands = l.result >= 0
-	err := l.checked.subs.names(ctx, l.checked, in)
+	err := l.resolve(ctx, l.checked, in)
+	if err == nil && l.template == nil && l.checked.how.kept != nil {
+		l.template = l.checked.subs.clone(nil, nil, nil)
+	}
 	if refused != nil {
 		l.refused = refused
 		if _, ok := errors.AsType[*stmt.NotSupportedError](err); ok {
@@ -627,13 +644,19 @@ func (l *lateral) build(b build, row []*s4qlpb.Value) build {
 	if b.how.bugs.lateralNullMatches {
 		query = nullMatched(query, args)
 	}
-	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, subs: newSubqueries([]*Query{query}), columns: len(b.args) + 1}
+	r := build{r: l.tables, args: args, limit: b.limit, env: b.env, how: b.how, columns: len(b.args) + 1}
 	r.env.Set = nil
+	r.how.kept = nil
+	// A correlated set closes with its row. The statement must not retain it.
+	r.how.sets = nil
+	if l.template != nil {
+		r.subs = l.template.clone(l.tables, nil, nil)
+		return r
+	}
 	if b.how.bugs.nestedColumnEnds {
 		r.columns = 0
 	}
-	// The set of a run is closed after it.
-	r.how.sets = nil
+	r.subs = newSubqueries([]*Query{query})
 	r.subs.outer = &s4qlpb.CreateTable{}
 	in := r.subs.list[0]
 	in.number, in.exists = l.in.number, l.in.exists
@@ -641,6 +664,18 @@ func (l *lateral) build(b build, row []*s4qlpb.Value) build {
 		in.set.not = l.in.set.not
 	}
 	return r
+}
+
+// resolve the names once. The rewritten query holds no other
+// subqueries, but the rows of an IN still need a fresh source.
+func (l *lateral) resolve(ctx context.Context, b build, in *inner) error {
+	if l.template == nil {
+		return b.subs.names(ctx, b, in)
+	}
+	if in.set != nil {
+		return b.subs.buildSet(ctx, b, in)
+	}
+	return nil
 }
 
 // lengths of the values of the subquery, as [subqueries.lengths] and [subqueries.existsLengths] check them.
@@ -670,7 +705,9 @@ func (l *lateral) bind(b build, outer *s4qlpb.CreateTable) (class, string, error
 // start of the statement: the subquery reads nothing yet, and has its place in the reads of the scan s.
 func (l *lateral) start(ctx context.Context, b build, s *scan) {
 	l.ctx, l.scan, l.at = ctx, s, len(s.subqueries)
+	kept := l.checked.how.kept
 	l.checked.args, l.checked.how = b.args, b.how
+	l.checked.how.kept = kept
 	s.subqueries = append(s.subqueries, subqueryRead{access: "skipped", correlated: true})
 	switch {
 	case b.how.usage == nil:
@@ -700,7 +737,23 @@ func (l *lateral) prepared(row []*s4qlpb.Value) (build, *inner, error) {
 	b.how.usage = l.usage
 	b.how.bugs.firstOfSeveral = b.how.bugs.firstOfSeveral || b.how.bugs.lateralFirstTaken
 	in := b.subs.list[0]
-	err := b.subs.names(l.ctx, b, in)
+	// A NULL in the outer row can change both types and access. Use
+	// the choice only on rows of the types that stood for the columns.
+	k := l.checked.how.kept
+	if k != nil {
+		for i, kind := range l.kinds {
+			if byte(b.args[len(l.checked.args)+i].WhichKind()) != kind {
+				k = nil
+				break
+			}
+		}
+	}
+	// The check of the statement has already saved its programs.
+	// Never add another copy for every row of the first run.
+	if k != nil && k.of != nil {
+		b.how.kept = k
+	}
+	err := l.resolve(l.ctx, b, in)
 	switch {
 	case err != nil:
 	case in.set != nil:
@@ -714,6 +767,7 @@ func (l *lateral) prepared(row []*s4qlpb.Value) (build, *inner, error) {
 			_, _, err = b.subs.bind(b, &Subquery{Number: 1})
 		}
 	}
+	b.how.kept = k
 	if checked := l.checked.subs.list[0].list; err == nil && in.list != nil && checked != nil {
 		for i := range in.list.aggTerms {
 			in.list.aggTerms[i].order.settled = checked.aggTerms[i].order.settled

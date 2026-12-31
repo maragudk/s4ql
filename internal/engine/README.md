@@ -356,28 +356,29 @@ A plan is a `*CreateTable`, a `*DropTable`, a `*CreateIndex`, a `*DropIndex`, an
 
 ### What the runs of a text share
 
-The engine keeps the plans of the 256 texts that ran last, in at most 4 MiB (`plannedTexts` in `texts.go`). With each it keeps what a run worked out from the text and the schema alone (`resolution` in `kept.go`), so that the next run does not work it out again. The second run of a text leaves it, so a text that runs once costs nothing more.
+The first run of a select, insert, update, or delete can leave a plan. The second can add a resolution, and the third can use both. `plannedTexts` in `texts.go` keys a plan by the exact text and whether `stmt.Check` or `stmt.Split` read it. It keeps up to 256 recently used texts of at most 8 KiB each, in 4 MiB altogether. Each entry has 128 KiB for the text, statement, plan, and resolution together. If the resolution takes it over that limit, the entry keeps its plan alone.
 
-| Kept | What it depends on |
-| --- | --- |
-| The resolved names: the positions of the columns, the select list, the terms of the order, the conditions, the assignments, the unique sets | the text, the tables, and for the unique sets the indexes |
-| That the order of the statement is total, and the unique indexes that it needs for that | these, and the types of the arguments |
-| The index that serves a table, its direction, and whether it delivers the order; the lookups of a join | these, and the types of the arguments |
+- **One resolution per plan.** A `resolution` in `kept.go` holds the resolved names, including the columns of a CTE or a subquery in FROM, the arms of a compound, and the source and target of an `insert ... select`. Each run looks up the underlying tables and the indexes it depends on in its own transaction. The core gives one immutable message for each definition. Comparing pointers catches a change even inside a transaction, and works after a rollback too.
+- **Up to four choices per resolution.** A `choice` holds whether the order is known to be total, the unique indexes it needs, the index and direction of the scan, the lookups of a join, and the checked expressions. The first four combinations of argument types have a choice each, with NULL a type. The engine plans other combinations anew and never keeps a refusal.
+- **Each part has its own choice.** A subquery has its number in the text. A body or an arm has its position and the stage of the build, so checking the original levels, planning the merged levels, and reading their rows stay separate. Argument types can determine the types of a body's columns, so the choice also holds the select resolved for those types. A body can first choose its access as it reads rows. The run publishes its choices together when it ends.
+- **Each run owns what it changes.** It copies the scans, conditions, and result lists, including the items that DISTINCT and windows use. It checks argument lengths, binds the values, computes constants and scan bounds, and builds the sets of IN. For example, `k = nullif(?, 1)` can read no rows for one integer and look up a key for another. A correlated subquery uses its choice only if the outer row supplies the types it checked. A NULL can change them.
+- **A checked expression still binds at each run.** The program matches the expression and its place in the text, the table, and whether it reads a group. Binding uses the run's clock and source of randomness, checks the types of IN against the new sets, and checks literal lengths again under a tighter limit. It binds aggregate inputs in their original order so that the same error comes first.
 
-- **A resolution is taken only where every table is the same.** It holds the messages of its tables and their indexes, each run looks these up in its own transaction, and the core gives one message for one definition. So another definition by this connection, another one, or another instance gives another message, inside a transaction too, and a rollback gives the old message again. Nothing has to be told that the schema changed.
-- **What depends on a value is computed at each run.** Of the arguments, the choices depend on their types alone, with NULL as a type, so a text keeps up to four choices, for the first four combinations of types that it runs with. An expression can give NULL for any type, such as `nullif(?, 1)`. So each run tests its own values first: a comparison with NULL reads no row, and such an access is never kept. The values that a scan looks up are those of the run.
-- **A refusal is not kept.** A select whose order can tie is refused anew at each run, by the schema of that run.
-- **A text whose tables take more than 128 KiB with its plan keeps no resolution.** The bytes of the others count towards the 4 MiB.
-- **These keep their plan alone:** a statement with a subquery, a CTE, a subquery in FROM, or a compound, a `distinct`, a window function, a random order, and `insert ... select`.
+At the end of each differential sequence and simulation, `Engine.CheckTexts` rebuilds the plans and resolutions and compares what both builds reached. Empty tables can leave a body unopened. `TestEngine_kept` counts resolutions. `TestEngine_keptProfiles` samples generated reads and writes by checksum, changes the arguments, and compares each answer with a fresh build of the same text, including after adding a column, creating and dropping an index, and rolling back. Each trial starts from the same rows.
 
-`Engine.CheckTexts` builds every resolution and every choice again and compares, at the end of every differential sequence and simulation. `TestEngine_kept` counts how often a statement is resolved, and `TestEngine_keptState` runs a few texts between changes of the schema, on three connections, and compares each answer with SQLite's and with that of the same text read anew. Its planted bugs, in `TestEngine_keptState_plantedBugs`, are the only ones with which an engine keeps texts. `S4QL_ENGINE_SIM_SEEDS=1000` gives their rates.
+`TestEngine_keptState` compares runs on three connections with SQLite and with the text read anew. Only the bugs of `TestEngine_keptState_plantedBugs` and `TestEngine_keptParts_plantedBugs` leave the cache of plans on. The latter ran the same trials with each bug and found no failures in the control run without one. The counts are seeds that exposed each bug out of 1,000 per test (`S4QL_ENGINE_SIM_SEEDS=1000`).
 
-| Bug | What it does | Symptom | Seeds of 1,000 |
-| --- | --- | --- | --- |
-| `resolvedIndexKept` | takes a resolution though the indexes are others | a scan by a dropped index, or an answer where the text read anew is refused, since its order can tie | 59 |
-| `resolvedTableKept` | takes one though the table has got a column | rows without the column, or an insert of too few values | 117 |
-| `resolvedRolledBack` | takes one made since the last change of the schema, also after its rollback | an answer of the table inside the transaction | 291 |
-| `resolvedRefusal` | gives a refused text its refusal ever after | a refusal of an order that a unique index has made total | 210 |
+| Bug | What the test sees | `keptState` | `keptParts` |
+| --- | --- | ---: | ---: |
+| `resolvedIndexKept` | A scan by a dropped index, or an order accepted after it can tie | 69 | 156 |
+| `resolvedTableKept` | Rows without an added column, or an insert of too few values | 120 | 156 |
+| `resolvedRolledBack` | An answer for the schema before rollback | 328 | |
+| `resolvedRefusal` | A refusal after a unique index made the order total | 210 | |
+| `resolvedDrop` | A query accepted after its table was dropped | | 135 |
+| `resolvedPartIndex` | A subquery misses a new index | | 148 |
+| `resolvedTypes` | Arithmetic accepts text after an integer | | 130 |
+| `resolvedCheck` | A comparison accepts text for an integer column | | 135 |
+| `resolvedItems` | Open rows use the arguments of another connection | | 140 |
 
 ## The storage interface
 

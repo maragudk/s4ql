@@ -205,12 +205,17 @@ func (e *Engine) checkResolution(of *planned) error {
 		k := &keptRun{e: &Engine{}, planned: &planned{}, types: typesOf(args)}
 		how := reading{e: e, bugs: e.bugs, kept: k, names: of.names(), usage: &core.SpoolUsage{}, sets: &[]closer{}, ordered: &[]string{}}
 		var err error
+		env := expr.Env{Now: func() time.Time { return time.Unix(1, 0) }, Random: func(p []byte) { clear(p) }}
 		if q, ok := of.plan.(*Query); ok {
 			how.returns = true
-			_, err = buildQuery(ctx, tables, q, args, e.db.lengthLimit(), expr.Env{}, how)
+			_, err = buildQuery(ctx, tables, q, args, e.db.lengthLimit(), env, how)
 		} else {
-			_, err = buildSinkOf(ctx, tables, of.plan, args, bugs{}, e.db.lengthLimit(), expr.Env{}, how)
+			_, err = buildSinkOf(ctx, tables, of.plan, args, bugs{}, e.db.lengthLimit(), env, how)
 		}
+		for _, set := range *how.sets {
+			_ = set.close(ctx)
+		}
+		k.finish()
 		if k.named == nil {
 			return fmt.Errorf("a resolution that cannot be made again: %w", err)
 		}
@@ -225,22 +230,40 @@ func (e *Engine) checkResolution(of *planned) error {
 			continue
 		}
 		bytesLeft(reflect.ValueOf(k.made), math.MaxInt, map[unsafe.Pointer]struct{}{})
-		// The run that left the choice can have failed or read no row before it had all of it.
-		was, made := *res.choices[i], *k.made
-		if !was.ordered || !made.ordered {
-			was.ordered, was.needs, made.ordered, made.needs = false, nil, false, nil
-		}
-		if was.loops == nil || made.loops == nil {
-			was.places, was.loops, made.places, made.loops = nil, nil, nil, nil
-		}
-		if was.access == nil || made.access == nil {
-			was.access, made.access = nil, nil
-		}
-		if !reflect.DeepEqual(was, made) {
-			return fmt.Errorf("a run changed the choice that is kept: %+v, and not %+v", was, made)
+		if !sameChoice(*res.choices[i], *k.made) {
+			return fmt.Errorf("a run changed the choice that is kept: %+v, and not %+v", res.choices[i], k.made)
 		}
 	}
 	return nil
+}
+
+// sameChoice compares what both builds reached. An empty table or another
+// argument can leave a body unopened, or end a binding at an earlier error.
+func sameChoice(was, made choice) bool {
+	for id, c := range was.parts {
+		if other := made.parts[id]; other != nil && !sameChoice(*c, *other) {
+			return false
+		}
+	}
+	was.parts, made.parts = nil, nil
+	for _, p := range was.programs {
+		for _, q := range made.programs {
+			if p.grouped == q.grouped && p.expression.Span == q.expression.Span && p.expression.Equal(q.expression) && reflect.DeepEqual(p.table, q.table) && !reflect.DeepEqual(p.program, q.program) {
+				return false
+			}
+		}
+	}
+	was.programs, made.programs = nil, nil
+	if !was.ordered || !made.ordered {
+		was.ordered, was.needs, made.ordered, made.needs = false, nil, false, nil
+	}
+	if was.loops == nil || made.loops == nil {
+		was.places, was.loops, made.places, made.loops = nil, nil, nil, nil
+	}
+	if was.access == nil || made.access == nil {
+		was.access, made.access = nil, nil
+	}
+	return reflect.DeepEqual(was, made)
 }
 
 // valueOf the type, as [typesOf] gives it.
@@ -279,6 +302,17 @@ func (t resolvedTables) indexes(_ context.Context, name string) ([]*s4qlpb.Creat
 	}
 	return nil, nil
 }
+
+func (resolvedTables) rowsRead() int64 { return 0 }
+func (resolvedTables) get(context.Context, string, []*s4qlpb.Value, []int) ([]*s4qlpb.Value, error) {
+	return nil, nil
+}
+func (resolvedTables) scan(context.Context, string, core.IndexScan) cursor { return emptyScan{} }
+
+type emptyScan struct{}
+
+func (emptyScan) next() ([]*s4qlpb.Value, error) { return nil, nil }
+func (emptyScan) close(bool)                     {}
 
 func (resolvedTables) references(context.Context, string) ([]core.Reference, error) { return nil, nil }
 
@@ -707,6 +741,12 @@ func pathAccess(s stmt.Statement, ct *s4qlpb.CreateTable, indexes []*s4qlpb.Crea
 		return Access{}, false
 	}
 	return exported(scan.access), true
+}
+
+// Readings of all scans as the statement reports them, including the
+// scans inside subqueries and bodies. Read them after closing the rows.
+func (r *Rows) Readings() []string {
+	return scanOf(r.src).readings(map[*heldBody]bool{})
 }
 
 // Access of the rows of a query: how its scan reads the rows of its table, with the direction that
@@ -1372,6 +1412,11 @@ var plantable = map[string]func(b *bugs){
 	"schemaKeyListed":         func(b *bugs) { b.schemaKeyListed = true },
 	"schemaOutside":           func(b *bugs) { b.schemaOutside = true },
 	"schemaRolledBack":        func(b *bugs) { b.schemaRolledBack = true },
+	"resolvedDrop":            func(b *bugs) { b.resolvedDrop = true },
+	"resolvedPartIndex":       func(b *bugs) { b.resolvedPartIndex = true },
+	"resolvedTypes":           func(b *bugs) { b.resolvedTypes = true },
+	"resolvedCheck":           func(b *bugs) { b.resolvedCheck = true },
+	"resolvedItems":           func(b *bugs) { b.resolvedItems = true },
 	"resolvedIndexKept":       func(b *bugs) { b.resolvedIndexKept = true },
 	"resolvedTableKept":       func(b *bugs) { b.resolvedTableKept = true },
 	"resolvedRolledBack":      func(b *bugs) { b.resolvedRolledBack = true },
@@ -1482,3 +1527,15 @@ func (r *reusedColumn) next() ([]*s4qlpb.Value, error) {
 	}
 	return row, err
 }
+
+// WithoutTexts runs f without looking up or keeping a text. The test
+// must have exclusive use of the engine.
+func (e *Engine) WithoutTexts(f func()) {
+	old := e.keepsTexts
+	e.keepsTexts = false
+	defer func() { e.keepsTexts = old }()
+	f()
+}
+
+// StatementSets counts the sets that wait for the statement to close.
+func (r *Rows) StatementSets() int { return len(r.report.sets) }
