@@ -120,10 +120,23 @@ func TestSimulationFailures(t *testing.T) {
 		is.Equal(t, testshard.Digest("select 2"), rows[0].SQL)
 		is.Equal(t, "-", rows[1].SQL)
 	})
+	t.Run("should reproduce an engine bug run under the address sanitizer without a crash", func(t *testing.T) {
+		rows, err := failures(strings.NewReader("replay it with: go test -asan -run '^TestSimulation$' -v ./internal/engine/ -replay 363 -workload default -bug returnedByIndex -once=true\n"))
+		is.NotError(t, err)
+		is.Equal(t, 1, len(rows))
+		is.Equal(t, "once-no-crash", rows[0].Mode)
+	})
 	t.Run("should refuse a replay that needs a different build", func(t *testing.T) {
-		for _, flag := range []string{"-asan", "-race"} {
-			_, err := failures(strings.NewReader("replay it with: go test " + flag + " -run '^TestSimulation$' -v ./internal/engine/ -replay 10 -workload hammer\n"))
-			is.True(t, err != nil)
+		for _, command := range []string{
+			"-asan ./internal/engine/ -replay 10 -workload hammer",
+			"-race ./internal/engine/ -replay 10 -workload hammer",
+			"-race ./internal/engine/ -replay 363 -workload default -bug returnedByIndex -once=true",
+			"-asan ./internal/core/ -replay 10 -workload single -bug b -once=true",
+			"-asan ./internal/engine/ -replay 10 -workload default -once=true",
+			"-asan ./internal/engine/ -replay 10 -workload default -bug b -once=false",
+		} {
+			_, err := failures(strings.NewReader("replay it with: go test " + command + "\n"))
+			is.True(t, err != nil, command)
 		}
 	})
 }

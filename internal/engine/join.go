@@ -549,6 +549,9 @@ func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
 	for i, p := range j.probes {
 		if p.outer >= 0 {
 			j.constraints[i].value = row[j.bugs.shifted(j, p.outer)]
+			if err := asked(j.constraints[i].value, p.outer); err != nil {
+				return access{}, err
+			}
 			if op := &j.constraints[i].op; j.bugs.joinNullEquals && j.inner.access.point == nil && (*op == stmt.OpEqual || *op == stmt.OpIsNull) {
 				// The planted bug looks NULL up as IS NULL does.
 				*op = map[bool]stmt.Operator{true: stmt.OpIsNull, false: stmt.OpEqual}[row[p.outer].HasNull()]
@@ -573,10 +576,10 @@ func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
 		return a, nil
 	}
 	if a.point != nil {
-		return access{point: pointOf(t, j.constraints)}, nil
+		return access{point: pointOf(t, j.constraints), columns: a.columns}, nil
 	}
 	scan, err := fit(t, a.index, j.key, j.constraints, bugs{})
-	scan.backward, scan.columns = a.backward, a.columns
+	scan.backward, scan.columns, scan.covering = a.backward, a.columns, a.covering
 	return scan, err
 }
 

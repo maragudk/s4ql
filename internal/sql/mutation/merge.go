@@ -114,7 +114,7 @@ func readShardResults(path string) (map[string]result, error) {
 // that the list of equivalent mutants does not explain, the mutants that timed out, and the entries
 // of the list that match no surviving mutant.
 type summaryCounts struct {
-	mutants, pending, unexplained, timeouts, stale int
+	mutants, pending, unexplained, uncovered, timeouts, stale int
 	// seconds that the mutants took, summed over the workers.
 	seconds float64
 }
@@ -127,7 +127,7 @@ func writeSummaryFiles(out string, mutants []mutant, all map[string]bool, result
 	if err := os.WriteFile(filepath.Join(out, "summary.md"), b.Bytes(), 0o644); err != nil {
 		return err
 	}
-	text := fmt.Sprintf("mutants=%v\npending=%v\nunexplained=%v\ntimeouts=%v\nstale=%v\nseconds=%.0f\n", c.mutants, c.pending, c.unexplained, c.timeouts, c.stale, c.seconds)
+	text := fmt.Sprintf("mutants=%v\npending=%v\nunexplained=%v\nuncovered=%v\ntimeouts=%v\nstale=%v\nseconds=%.0f\n", c.mutants, c.pending, c.unexplained, c.uncovered, c.timeouts, c.stale, c.seconds)
 	return os.WriteFile(filepath.Join(out, "counts"), []byte(text), 0o644)
 }
 
@@ -142,6 +142,7 @@ func writeSummary(w io.Writer, mutants []mutant, all map[string]bool, results ma
 		mutants:     len(mutants),
 		pending:     t.pending,
 		unexplained: len(t.unexplained),
+		uncovered:   len(t.uncovered),
 		timeouts:    len(t.timeouts),
 		stale:       len(t.stale),
 	}
@@ -150,13 +151,13 @@ func writeSummary(w io.Writer, mutants []mutant, all map[string]bool, results ma
 		_, _ = fmt.Fprintf(w, format, args...)
 	}
 	n := t.total
-	p("%v mutants drawn, %v with a result: %v not compiled, %v killed, %v timed out, and %v survived, %v of which the list of equivalent mutants explains. %v have no result.\n\n",
-		c.mutants, n.generated, n.uncompiled, n.killed, n.timeout, n.equivalent+n.unexplained, n.equivalent, c.pending)
-	p("| Package | Generated | Not compiled | Killed | Timed out | Equivalent | Unexplained | Score w/o equivalent |\n")
-	p("| --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	p("%v mutants drawn, %v with a result: %v not compiled, %v not covered, %v killed, %v timed out, and %v survived, %v of which the list of equivalent mutants explains. %v have no result.\n\n",
+		c.mutants, n.generated, n.uncompiled, n.uncovered, n.killed, n.timeout, n.equivalent+n.unexplained, n.equivalent, c.pending)
+	p("| Package | Generated | Not compiled | Killed | Timed out | Equivalent | Unexplained | Not covered | Score w/o equivalent |\n")
+	p("| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	row := func(name string, g counts) {
 		_, ne := g.score()
-		p("| %v | %v | %v | %v | %v | %v | %v | %.2f%% |\n", name, g.generated, g.uncompiled, g.killed, g.timeout, g.equivalent, g.unexplained, ne)
+		p("| %v | %v | %v | %v | %v | %v | %v | %v | %.2f%% |\n", name, g.generated, g.uncompiled, g.killed, g.timeout, g.equivalent, g.unexplained, g.uncovered, ne)
 	}
 	for _, pkg := range sortedKeys(t.byPkg) {
 		row("`"+pkg+"`", *t.byPkg[pkg])
@@ -184,6 +185,13 @@ func writeSummary(w io.Writer, mutants []mutant, all map[string]bool, results ma
 		p("\n`%v:%v`, in `%v`, operator `%v`:\n\n```text\n%v\n```\n\n```diff\n- %v\n+ %v\n```\n", res.File, res.Line, m.Func, res.Op, m.Key, res.From, res.To)
 	}
 
+	if len(t.uncovered) > 0 {
+		p("\n### %v not covered\n\nNo test reached these lines during planning.\n\n```text\n", len(t.uncovered))
+		for _, m := range t.uncovered {
+			p("%v:%v\t%v\n", m.File, m.Line, m.Key)
+		}
+		p("```\n")
+	}
 	if len(t.timeouts) > 0 {
 		p("\n### %v timed out\n\nThey count as killed. Each may run again alone with a longer limit, with `-run` and its `file:line`.\n\n", len(t.timeouts))
 		for _, m := range t.timeouts {

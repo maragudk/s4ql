@@ -2,13 +2,13 @@
 
 `internal/sql/mutation` measures the tests of `internal/sql/token`, `internal/sql/ast`, [`internal/sql/parser`](../parser/README.md), [`internal/sql/stmt`](../stmt/README.md), and [`internal/engine`](../../engine/README.md). It changes the code of these packages on purpose, one small change at a time. It runs the tests against each change, and reports every change that no test notices.
 
-A copy of the code with one change is a mutant. The tests kill a mutant when one of them fails on it. A mutant that no test kills is a survivor, and a survivor is one of three things:
+A copy of the code with one change is a mutant. A failing test kills it. If the coverage check rules out every test, the runner reports a coverage gap. A mutant that runs and passes all its selected tests survives. Each survivor falls into one of three groups.
 
 - It is equivalent: the code behaves the same with the change. It is listed in [`equivalent.txt`](equivalent.txt) with the reason.
 - It is in code that nothing needs. That code is removed.
 - It shows a gap in the tests. A new test closes the gap.
 
-Only code that is not a test is changed. The tests are those that `make test` runs: the tests of every package under `internal` that depend on the changed package. They run on the whole corpus. The package at the root, the driver, is not mutated by default; with `-pkgs .` it is, and its tests are its own, without `TestOpen_realBucket`, which needs a real bucket. The tests of `internal/store/s3store` and `internal/store/s3test` that need a real bucket are left out too, which matters for `-pkgs internal/core`: `TestClient_conformance`, `TestClient_realBucket`, `TestClient_core`, and `TestDeleteOld_realBucket`. A mutant of the root also runs the tests of the driver check, `internal/sqlite/crosscheck/drivercheck`, which is in a module of its own that replaces this module with the tree, so the overlay of the mutant reaches it: `TestGenerated` in `generator`, the seeds of `FuzzSequence` in `fuzz seeds`, and its other tests in `other packages`. The list of equivalent mutants may name mutants of the evaluator in [`internal/expr`](../../expr/README.md), of the core, of the storage formats in `internal/format`, of the binding of SQLite in `internal/sqlite`, and of the root, which a run mutates only when `-pkgs` names them or is `all` (`listedPkgs`). A mutant of the binding runs the tests of every package under `internal` that depends on it, which is nearly all of them. The generator reads every file of a package, whatever its build tags. A run leaves out the mutants of the files that the build of the tests does not compile on its machine, such as the binding's `sqlite_browser.go`, for the browser, and `asan.go`, for the address sanitizer, and the root's `filelimit_other.go`: no test runs them, so they would all survive.
+Only code that is not a test is changed. The tests are those that `make test` runs: the tests of every package under `internal` that depend on the changed package. They run on the whole corpus. The package at the root, the driver, is not mutated by default; with `-pkgs .` it is, and its tests are its own, without `TestOpen_realBucket`, which needs a real bucket. The tests of `internal/store/s3store` and `internal/store/s3test` that need a real bucket are left out too, which matters for `-pkgs internal/core`: `TestClient_conformance`, `TestClient_realBucket`, `TestClient_core`, and `TestDeleteOld_realBucket`. In `internal/snapshotcheck`, the runner leaves out only the subtest of `TestRun` that needs a real bucket. A mutant of the root also runs the tests of the driver check, `internal/sqlite/crosscheck/drivercheck`, which is in a module of its own that replaces this module with the tree, so the overlay of the mutant reaches it: `TestGenerated` in `generator`, the seeds of `FuzzSequence` in `fuzz seeds`, and its other tests in `other packages`. The list of equivalent mutants may name mutants of the evaluator in [`internal/expr`](../../expr/README.md), of the core, of the storage formats in `internal/format`, of the binding of SQLite in `internal/sqlite`, and of the root, which a run mutates only when `-pkgs` names them or is `all` (`listedPkgs`). A mutant of the binding runs the tests of every package under `internal` that depends on it, which is nearly all of them. The generator reads every file of a package, whatever its build tags. A run leaves out the mutants of the files that the build of the tests does not compile on its machine, such as the binding's `sqlite_browser.go`, for the browser, and `asan.go`, for the address sanitizer, and the root's `filelimit_other.go`: no test runs them, so they would all survive.
 
 ## How to run
 
@@ -26,10 +26,12 @@ The target runs `go run ./internal/sql/mutation -out DIR` in the root of the mod
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `-out` | | The directory of the results. Required, except with `-list` or `-plan`. |
+| `-out` | | The directory of the results. Required, except with `-list`, `-list-pkgs`, or `-plan`. |
 | `-pkgs` | the five packages | The packages to change, separated by commas. `all` is every package that the runner knows (`listedPkgs`). |
+| `-list-pkgs` | | Print the package directories selected by `-pkgs`, separated by commas, and exit. |
 | `-run` | | A regular expression. Only the mutants whose [key](#keys) or `file:line` matches it are run. |
-| `-since` | | A commit, or `round` for the commit in [`round.txt`](round.txt). Only the mutants of the declarations that changed since it are run. |
+| `-since` | | Select declarations that changed since a commit. Use `round` for each package's commit in [`round.txt`](round.txt), or supply comma-separated `package=commit` pairs. |
+| `-changed-tests` | false | With `-since`, include unchanged declarations in packages whose own test files changed. |
 | `-skip` | | A regular expression. The mutants whose key matches it are left out, before the sample is drawn. |
 | `-listed` | true | Run the mutants in `equivalent.txt` too. With `-listed=false` they are left out, before the sample is drawn. |
 | `-sample` | 1 | Only a sample of the mutants, drawn by `-seed`, is run: a fraction of them up to 1, or a number of them from 2. |
@@ -37,7 +39,8 @@ The target runs `go run ./internal/sql/mutation -out DIR` in the root of the mod
 | `-shard` | | `i/n`. Only the share of the i-th of n shards is run. |
 | `-list` | | Print the mutants and exit. |
 | `-plan` | | Measure the tests on the unchanged code and estimate runner-minutes without running mutants. |
-| `-baselines` | | A file of the times of the tests on the unchanged code. `-plan` writes it. A run reads it and measures nothing. |
+| `-baselines` | | A file of test times and coverage on the unchanged code. `-plan` writes it. A run reads it and measures nothing. |
+| `-bug-shards` | 1 | Split the engine's planted bugs into this many groups for measurement, from 1 to 256. CI uses 32. |
 | `-budget` | 0 | Stop after this time, such as `2h`, and report what has a result. 0 runs every mutant. |
 | `-plan-shards` | 1 | The number of shards to estimate with `-plan`, from 1 to 256. |
 | `-report` | | Write the report of the results in `-out` again and exit. |
@@ -53,7 +56,9 @@ The target runs `go run ./internal/sql/mutation -out DIR` in the root of the mod
 | `-equivalent` | `internal/sql/mutation/equivalent.txt` | The list of equivalent mutants. |
 | `-first` | | A regular expression. The hand-written tests of the mutated package that it names run first, in a stage of their own, before its other hand-written tests. |
 
-`-since` selects by declaration: a function, or a spec of a declaration at package level. A declaration changed if it holds a line that `git diff -U0` of the working tree against the commit adds or changes, or the place of a removal. A `.go` file that git does not track counts as wholly new.
+`-since` selects a function or a spec of a package-level declaration if it contains an addition, change, or site of a deletion in `git diff -U0` against the working tree. An untracked `.go` file counts as new.
+
+Use `-since round -changed-tests` to check for tests that got weaker. An edit, addition, or deletion of a `*_test.go` file brings in its whole package. A move counts in both directories. The other filters and the sample still apply. Changing a test in `internal/engine` does nothing to the selection in `internal/expr`, even if that test was the only one to catch a mutant there. Changes to test data alone also fall outside this rule.
 
 `-sample` keeps the mutants with the lowest hashes of the seed and their key, so a sample is the same on every machine and in every shard, and it is part of every larger one with the same seed.
 
@@ -63,9 +68,9 @@ To size a round, use `-plan` with the selection, the number of shards, and the w
 go run ./internal/sql/mutation -plan -pkgs internal/sql/stmt -sample 100 -plan-shards 3 -j 3
 ```
 
-The plan prints the mutant count, each stage's baseline and time limit, and two estimates in runner-minutes. The first assumes that only the mutants in `equivalent.txt` run every stage and the rest stop after the first. The second assumes that every mutant runs every stage. Both use the measured speed of this machine. They exclude the measuring, job setup, and the builds of the mutants. In CI, set `plan=true` to measure on a runner.
+The plan prints the mutant count, stage times and limits, and two estimates in runner-minutes. Both count only the tests that remain after the [coverage check](#how-a-mutant-runs). The first assumes that listed equivalents run all those stages and the rest stop after the first. The second assumes that every mutant runs all its stages. Both omit planning, job setup, builds, and the early run of planted bugs named in a declaration. In CI, set `plan=true` to measure on a runner.
 
-`-shard` and `-merge` split a run over machines. Each shard runs with an `-out` of its own, and `-merge` gets the same `-pkgs`, `-run`, `-since`, `-skip`, `-listed`, `-sample`, and `-seed` as the shards, without `-shard`:
+`-shard` and `-merge` split a run over machines. Give each shard its own `-out`. Pass the same `-pkgs`, `-run`, `-since`, `-changed-tests`, `-skip`, `-listed`, `-sample`, and `-seed` to every shard and to `-merge`. Omit `-shard` when merging.
 
 ```
 go run ./internal/sql/mutation -out shards/1 -pkgs . -run filelimit_unix.go -shard 1/2
@@ -128,7 +133,11 @@ The key holds the file under `internal/sql`, or its path from the root for a fil
 
 The tool never changes the repository. It writes the changed copy of the file into the directory of its worker, and the go command compiles that copy in place of the original through `-overlay`. Mutants therefore run in parallel.
 
-Before the first mutant, the tool builds and runs the tests on the unchanged code once, `-j` test binaries at a time, so that the times are those of a machine that is as busy as the mutants find it. Every test must pass within `-baseline-time`. `-plan -baselines FILE` keeps the times in a file, and a run with `-baselines FILE` reads them, if they are of the same code.
+The runner first measures each top-level test on the unchanged code, up to `-j` processes at a time. Every test must pass within `-baseline-time`. Each binary measures coverage in the packages it tests, including dependencies selected for mutation, through `-coverpkg`. The engine's planted bugs share one profile per group. `-plan -baselines FILE` saves times and coverage for a run with `-baselines FILE` on the same code.
+
+For an edit inside a function body, the runner skips a test only if every line of the edit has a counter and none fired. It keeps tests for edits outside function bodies and on the labels of `switch` and `select` clauses. A case expression can change which body runs even when that body's counter stayed at zero. After a function literal, the rest of the statement can share only the counters of bodies that never ran. The runner keeps tests for that part too. The runner skips empty stages. It builds a test binary only when the mutant reaches a stage that needs it.
+
+The parent's counters miss calls in child processes. The runner always keeps the shape tests `TestCheck_corpus` and `TestCheck_pairs` and SQLite's `TestOpenTempVFS` for that reason. Coverage also describes just one run. A test whose path depends on timing or map iteration order can miss a line during planning and reach it on another run.
 
 The tests belong to layers, and the report counts a killed mutant for the layer of the test that failed:
 
@@ -148,9 +157,10 @@ They run in stages, the short tests first, and the first stage that fails ends t
 2. The hand-written tests of the changed package that take up to 1 s each.
 3. The planted bugs that the declaration of the mutant names. `TestSimulation_plantedBugs` of the engine has a subtest for each planted bug, and this stage runs those whose names are words of the declaration.
 4. The other tests that take up to 1 s, in one stage for each layer and package.
-5. The other tests of the changed package that take up to 10 s, in one stage for each layer, and then each of its tests that takes up to 2 min, on its own.
-6. The tests of the other packages, and the longest of the changed one: those up to 10 s in one stage for each layer and package, and then each longer one on its own, from the shortest to the longest.
-7. The whole of `TestSimulation_plantedBugs`. When a seed detects a planted bug, the test checks that seed again with the bug switched off. The mutant still applies on that second run, so the test can kill it.
+5. The longer tests of all packages. Tests up to 10 s share a stage per layer and package. Each longer test runs on its own.
+6. The groups of `TestSimulation_plantedBugs` that remain after the coverage check. When a seed detects a planted bug, the test checks that seed again with the bug switched off. The mutant still applies on that second run, so the test can kill it.
+
+The runner orders the stages within step 4 and again within step 5 by first kills per worker-second, highest first. [`killRates` in baseline.go](baseline.go) groups the six samples in [`round.txt`](round.txt) by test package and layer. Their reports could not distinguish stages within a group. A stage with no history ties with one that made no first kills. Both still run if coverage warrants it and the mutant gets that far.
 
 The tests of `internal/sql/stmt`, when it is the changed package, run in the same layers: `TestCheck_corpus` and `TestAllowList` in `corpus`, `TestCheck_grammar`, `TestGenerate`, and `TestSplit_differential` in `generator`, the seeds of `FuzzCheck`, `FuzzGenerate`, `FuzzSplit`, `FuzzLiteral`, and `FuzzStartedTable` in `fuzz seeds`, and `TestCheck_corpusMutants`, `TestGenerate_mutants`, and `TestGenerate_nearMisses` in `mutants`. Its other tests are `hand-written`. When another package is changed, the tests of `internal/sql/stmt` are `other packages`. The tests of `internal/engine`, when it is the changed package, run in these layers: `TestDifferential` in `generator`, the seeds of every fuzz target of the engine in `fuzz seeds`: `FuzzDifferential`, `FuzzDifferential_core`, `FuzzSQL`, `FuzzSQL_core`, `FuzzTypes`, `FuzzTypes_core`, `FuzzColumns`, `FuzzColumns_core`, `FuzzWhere`, `FuzzWhere_core`, `FuzzChanges`, `FuzzChanges_core`, `FuzzCreateIndex_core`, `FuzzIndexes`, `FuzzIndexes_core`, and `FuzzSpanQueryText`, and `TestSimulation` and `TestSimulation_plantedBugs` in `simulation`; its other tests are `hand-written`. When a package under `internal/sql` is changed, the tests of `internal/engine` are `other packages`. The tests of `internal/expr`, when it is the changed package, run in these layers: `TestDifferential` in `generator` and the seeds of `FuzzExpr` in `fuzz seeds`; its other tests are `hand-written`, and those of the engine, `stmt`, and `stmttest`, which depend on it, are `other packages`.
 
@@ -166,10 +176,10 @@ Three more rules decide the result of a mutant:
 
 The directory of the results holds:
 
-- `results.jsonl`, with one line for each mutant: its key, file, line, operator, the code before and after, the status, the layer, the test that failed with the start of its message, and the seconds it took. The status is `killed`, `survived`, `timeout`, or `uncompiled`.
+- `results.jsonl` gives each mutant's key, file, line, operator, code before and after, status, and time. It records build time and each stage's name, layer, test package, and seconds. A failure includes its layer, test, and the start of its message. The status is `killed`, `survived`, `timeout`, `uncompiled`, or `not covered`.
 - `report.txt`, which the tool also prints.
-- `summary.md`, the report in Markdown, for the round in CI and its issue. It holds a table with a row for each package, the layers that killed first, and the number of mutants without a result. It shows each unexplained survivor with its `file:line`, declaration, operator, key, and the code before and after. It lists the mutants that timed out by `file:line`, with their keys, and the stale entries of the list: those that match no survivor.
-- `counts`, with a line `name=value` for each of `mutants`, `pending`, `unexplained`, `timeouts`, and `stale`. `pending` counts the mutants without a result.
+- `summary.md`, the report in Markdown, for the round in CI and its issue. It holds a table with a row for each package, the layers that killed first, and the number of mutants without a result. It shows each unexplained survivor with its `file:line`, declaration, operator, key, and the code before and after. It lists uncovered mutants and timeouts by `file:line` and key, and gives the stale entries of the list of equivalents.
+- `counts`, with a line `name=value` for each of `mutants`, `pending`, `unexplained`, `uncovered`, `timeouts`, `stale`, and `seconds`. `pending` counts the mutants without a result.
 - `fingerprint`, `baseline`, and `work`, which the tool uses itself.
 
 The report has a row for each package, a row for each file, and a total. Its columns are:
@@ -178,24 +188,19 @@ The report has a row for each package, a row for each file, and a total. Its col
 | --- | --- |
 | generated | The mutants that have a result. |
 | not compiled | The mutants that the compiler refused. |
+| not covered | The coverage check ruled out every test. The runner skipped the build. |
 | killed | The mutants on which a stage failed. |
 | hand-written to other packages | The killed mutants, by the layer that killed them. |
 | timed out | The mutants over the limit of time or of memory. |
 | survived | The sum of the next two columns. |
 | equivalent | The survivors that are in `equivalent.txt`. |
 | unexplained | The survivors that are not. |
-| score | (killed + timed out) / (generated - not compiled) |
+| score | (killed + timed out) / (generated - not compiled - not covered) |
 | score w/o equivalent | The same, with the equivalent mutants taken out of the divisor. |
 
-Three things can follow the table:
+After the table, check for missing results, unexplained survivors, coverage gaps, and stale entries in `equivalent.txt`. An entry is stale if the generator no longer makes its mutant or if the selected mutant failed to compile or a test killed it. A timeout or a coverage gap leaves the entry in place.
 
-- the number of mutants that have no result yet
-- each survivor that is not in `equivalent.txt`, with its `file:line` and its key
-- each entry of `equivalent.txt` that matches no survivor: its mutant was run and killed, or the generator makes no mutant with that key
-
-After a full run, the two lists of keys must be empty. A run of only some mutants checks only the entries of the mutants that it selected.
-
-While it runs, the tool prints every survivor and every 50th result.
+While it runs, the tool prints every survivor, every uncovered mutant, and every 50th result.
 
 ## The list of equivalent mutants
 
@@ -225,6 +230,7 @@ The workflow [`.github/workflows/mutation.yml`](../../../.github/workflows/mutat
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `since` | `round` | `round`, a commit, or `all` for every declaration. |
+| `changed_tests` | false | With `since=round` or a commit, include packages whose own test files changed, as for `-changed-tests`. |
 | `pkgs` | `all` | The packages, as `-pkgs` takes them. |
 | `run` | | A regular expression, as `-run` takes it, such as `^internal/engine/several\.go` for a file. |
 | `sample` | 300 | A number of mutants, or a fraction, as `-sample` takes it. 1 runs them all. |
@@ -238,15 +244,23 @@ The workflow [`.github/workflows/mutation.yml`](../../../.github/workflows/mutat
 | `plan` | false | Measure the baselines once, write the estimates to the run summary, and skip the shards and report. |
 | `issue` | true | Open or update the issue when the run leaves work. |
 
-By default, a round draws a sample from every declaration that changed since the last recorded round, in every package that the runner knows. That is the commit in [`round.txt`](round.txt), which a builder writes when it has worked through a round, because only a builder knows when that is done; or a later run on `main` of all that changed, with `sample` 1, an empty `skip`, and `listed`, that left no work, which records its commit as the artifact `mutation-round`, kept for 90 days, and which the next run finds through GitHub's API if it lies between the commit of `round.txt` and its own. Any other run completes no round.
+Start with a sample. The default draw samples changes since each package's last recorded round. This command estimates the cost of a full round of those changes in the parser.
 
-A sample is the cheap first pass, and its size is a number of mutants because a fraction grows with the code: 0.2 of what had changed since 8c53a53f was 14,714 mutants on 2026-12-25, and 299 of them ran. The summary extrapolates its unexplained survivors to the whole selection in proportion. When it finds none among n mutants with a result, it says that the share of unexplained survivors in the selection is below 3/n at 95% confidence, by the rule of three. It cannot say which mutants outside it survive, nor that a declaration without a mutant in the sample has none; a whole round of the declarations where the sample finds survivors does.
+```
+gh workflow run mutation.yml -f pkgs=internal/sql/parser -f sample=1 -f skip= -f listed=true -f plan=true
+```
+
+Omit `-f plan=true` to run it. A full round requires `since=round`, `sample=1`, empty `run` and `skip`, and `listed=true`. You can select one or more whole packages with `pkgs`. A sample or a run of one file never advances a package's base.
+
+For each package, CI starts with the `package=commit` entry in [`round.txt`](round.txt). When a full round on `main` leaves no work, the `mutation-round` artifact records the packages for 90 days. The next plan checks for later completed rounds between each recorded commit and the current one. It resolves the bases once for all jobs and prints them in the report. To reproduce the selection locally, pass those pairs to `-since`. Local `-since round` reads only the file.
+
+If every drawn mutant has a result, the summary extrapolates the share of unexplained survivors to the selection. With none among n results, it gives the rule of three, an approximate 95% upper bound of 3/n. An incomplete sample gives no estimate. Slow mutants are more likely to survive and more likely to lack a result. Follow up where a sample finds survivors by running all the mutants of those declarations.
 
 The workflow has three jobs:
 
-- **`plan` selects the mutants and measures the tests once,** and passes the times to every shard as the artifact `mutation-baselines`. It gives one shard for each 30 mutants or part of them, up to the input `shards`.
+- **`plan` selects the mutants and measures the tests once.** It passes times and coverage to every shard in the artifact `mutation-baselines`. It gives one shard for each 30 mutants or part of them, up to the input `shards`.
 - **Each `shard` runs its share,** with three mutants at once on the four cores and 16 GB of a runner and a limit of 3 GiB on the memory of each test binary, and uploads its results as the artifact `mutation-shard-N`. When its budget ends, it stops and succeeds, and the mutants that it had not finished have no result. Those that survive take the longest, so a budget that ends too soon hides survivors first.
-- **`report` merges the results** with `-merge`. It writes the report into the summary of the run and uploads the merged results as the artifact `mutation-report`. It opens an issue labelled `mutation` for unexplained survivors, stale entries, missing results, or failed shards. If an issue is open, it replaces the report in the body and adds a comment. If no shard returns a result or the merge otherwise fails, the summary reports the failure with diagnostics from the merge and shard logs. The workflow omits the table and rate, leaves the issue alone, and records no round. A run for which no declaration changed runs no shard and opens nothing.
+- **`report` merges the results** with `-merge`. It writes the report into the summary of the run and uploads the merged results as the artifact `mutation-report`. It opens an issue labelled `mutation` for coverage gaps, unexplained survivors, stale entries, missing results, or failed shards. If an issue is open, it replaces the report in the body and adds a comment. If no shard returns a result or the merge otherwise fails, the summary reports the failure with diagnostics from the merge and shard logs. The workflow omits the table and rate, leaves the issue alone, and records no round. A run for which no declaration changed runs no shard and opens nothing.
 - **The summary says what the round cost:** the runner-minutes of the jobs `plan` and `shard`, the mutants with a result a runner-minute, the unexplained survivors found, the minutes of the job `plan` and of each shard's setup, and where the workers' time went: mutants that do not compile, builds, the stages of each layer, and the mutants that survive every stage.
 
 The runner deals the mutants out to the shards like cards, in the order of their keys, those that `equivalent.txt` lists first. The shards are therefore disjoint and together complete, and every shard computes the same split from the same tree and list. Each shard gets its share, within one, of the mutants of every file, and so of every package, and of the listed survivors. That balances the shards by expected cost. A shard runs its mutants in the order of the draw, so that a shard that stops early has run some of every file.
@@ -256,13 +270,10 @@ A mutant that times out counts as killed. To check a timeout, select its `file:l
 A builder works through the issue of a round:
 
 1. Kill each unexplained survivor with a test, remove the code that nothing needs, or list the mutant in `equivalent.txt` with its reason.
-2. Remove or correct each stale entry.
-3. Run again what needs it. A few mutants run locally, with `go run ./internal/sql/mutation -out DIR -pkgs PKG -run 'FILE:LINE'`. A file runs in the workflow, started by hand with the input `run`. A mutant without a result means that a shard failed, so start the workflow again with the same inputs.
-4. In the same pull request, write the commit of the round, which the summary names, into `round.txt`. Then close the issue.
-
-A round that leaves no work opens no issue, and records itself.
-
-The next round mutates what changed since.
+2. For each coverage gap, check why the tests missed the line. Add a test that reliably reaches it or remove needless code. Check the mutant again.
+3. Remove or correct each stale entry.
+4. Recheck a few mutants locally with `go run ./internal/sql/mutation -out DIR -pkgs PKG -run 'FILE:LINE'`. For a file, use the workflow input `run`. For missing results, check the shard logs and budget before rerunning the selection.
+5. After a full round, update only the completed packages in `round.txt` in the same pull request. Use the commit of the round from the summary. Leave the bases alone after a sample, even after resolving every finding. Close the issue when the work is done.
 
 The first round mutates what changed since 8c53a53f (#156), the last commit that the rounds of arithmetic mutated: the several statements in one `Exec` (#157 to #168) in the engine, `stmt`, the parser, and the driver, and `||`, `lower`, and `hex` (#172) in `stmt` and the evaluator. On 2026-11-26, `-list -pkgs all -since 8c53a53f` gave 2,208 mutants.
 

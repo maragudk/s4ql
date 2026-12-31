@@ -532,7 +532,7 @@ func createTables(tables []*table) []*s4qlpb.CreateTable {
 
 // readGet returns the row with the given primary key from the table with the given name, or nil if
 // there is none.
-func readGet(ctx context.Context, tx readTx, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+func readGet(ctx context.Context, tx readTx, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	const operation = "get"
 	if err := tx.check(ctx, operation); err != nil {
 		return nil, err
@@ -546,7 +546,10 @@ func readGet(ctx context.Context, tx readTx, name string, key []*s4qlpb.Value) (
 	if err := t.checkKey(key, c.limit); err != nil {
 		return nil, err
 	}
-	row, err := c.get(t, key)
+	if err := t.checkColumns(columns); err != nil {
+		return nil, err
+	}
+	row, err := c.getColumns(t, key, columns)
 	if row != nil {
 		*tx.rowsRead()++
 	}
@@ -578,7 +581,12 @@ func (r *ReadTx) Objects(ctx context.Context) ([]Object, error) {
 // wraps [ErrNoTable] if there is no such table, with [ErrInvalid] for a key that is not one of the
 // table, and with [ErrTooBig] for a text or a blob that is longer than SQLite takes.
 func (r *ReadTx) Get(ctx context.Context, name string, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	return readGet(ctx, r, name, key)
+	return readGet(ctx, r, name, key, nil)
+}
+
+// GetColumns is [ReadTx.Get] with the columns of [IndexScan.Columns]. Invalid positions fail with [ErrInvalid].
+func (r *ReadTx) GetColumns(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
+	return readGet(ctx, r, name, key, columns)
 }
 
 // Scan the rows of the table with the given name, in the order of the primary key. The sequence

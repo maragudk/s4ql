@@ -106,6 +106,8 @@ func TestChangedSince(t *testing.T) {
 	write("internal/sql/token/kind.go", "package token\n\ntype Kind uint8\n\nconst (\n\tIllegal Kind = iota\n\tSpace\n)\n\n"+
 		"const (\n\tAbort Kind = iota + Space + 1\n\tAction\n\tAdd\n\tkinds\n)\n")
 	write("internal/sql/parser/p.go", "package parser\n\nfunc a(x int) bool {\n\treturn x < 1\n}\n\nfunc b(x int) bool {\n\treturn x > 2\n}\n\nvar (\n\tc = 3\n\td = 4\n)\n")
+	write("internal/core/c.go", "package core\nfunc c() int {return 1}\n")
+	write("internal/core/c_test.go", "package core\n")
 	git("init", "-q")
 	git("add", ".")
 	git("commit", "-q", "-m", "first")
@@ -132,7 +134,7 @@ func TestChangedSince(t *testing.T) {
 	}
 
 	t.Run("should select the mutants of the declarations that changed since the commit, also in a new file that git does not track yet", func(t *testing.T) {
-		got, err := changedSince(root, "HEAD", ms)
+		got, err := changedSince(root, "HEAD", ms, false)
 		is.NotError(t, err)
 		is.EqualSlice(t, want, fileFuncs(got))
 	})
@@ -141,14 +143,41 @@ func TestChangedSince(t *testing.T) {
 		t.Setenv("GIT_CONFIG_COUNT", "1")
 		t.Setenv("GIT_CONFIG_KEY_0", "diff.mnemonicPrefix")
 		t.Setenv("GIT_CONFIG_VALUE_0", "true")
-		got, err := changedSince(root, "HEAD", ms)
+		got, err := changedSince(root, "HEAD", ms, false)
 		is.NotError(t, err)
 		is.EqualSlice(t, want, fileFuncs(got))
 	})
 
 	t.Run("should refuse a commit that the repository does not have", func(t *testing.T) {
-		_, err := changedSince(root, "0123456789abcdef0123456789abcdef01234567", ms)
+		_, err := changedSince(root, "0123456789abcdef0123456789abcdef01234567", ms, false)
 		is.True(t, err != nil, "no error")
+	})
+
+	t.Run("should include whole packages with new or deleted tests only when requested", func(t *testing.T) {
+		is.NotError(t, os.Remove(filepath.Join(root, "internal/core/c_test.go")))
+		both := append(slices.Clone(ms), mutant{File: "internal/core/c.go", Pkg: "internal/core", Func: "c", declFrom: 2, declTo: 2})
+		got, err := changedSince(root, "HEAD", both, true)
+		is.NotError(t, err)
+		is.Equal(t, len(both), len(got))
+		got, err = changedSince(root, "HEAD", both, false)
+		is.NotError(t, err)
+		is.EqualSlice(t, want, fileFuncs(got))
+	})
+
+	t.Run("should use a separate base for each package and preserve draw order", func(t *testing.T) {
+		git("add", ".")
+		git("commit", "-qm", "second")
+		write("internal/core/c.go", "package core\nfunc c() int {return 2}\n")
+		both := append(slices.Clone(ms), mutant{File: "internal/core/c.go", Pkg: "internal/core", Func: "c", declFrom: 2, declTo: 2})
+		got, err := changedSince(root, parserPkg+"=HEAD,internal/core=HEAD^", both, false)
+		is.NotError(t, err)
+		is.EqualSlice(t, []string{"internal/core/c.go c"}, fileFuncs(got))
+		got, err = changedSince(root, parserPkg+"=HEAD^,internal/core=HEAD", both, false)
+		is.NotError(t, err)
+		is.EqualSlice(t, append([]string{"internal/core/c.go c"}, want...), fileFuncs(got))
+		is.Equal(t, "internal/core", got[len(got)-1].Pkg)
+		_, err = changedSince(root, parserPkg+"=HEAD", both, false)
+		is.True(t, err != nil)
 	})
 }
 
@@ -156,9 +185,12 @@ func TestReadRound(t *testing.T) {
 	t.Run("should read the whole commit of the last round from its file", func(t *testing.T) {
 		root, err := moduleRoot()
 		is.NotError(t, err)
-		rev, err := readRound(filepath.Join(root, roundFile))
+		revs, err := readRound(filepath.Join(root, roundFile))
 		is.NotError(t, err)
-		is.True(t, regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(rev), rev)
+		is.Equal(t, len(listedPkgs), len(revs))
+		for _, pkg := range listedPkgs {
+			is.True(t, regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(revs[pkg]), pkg)
+		}
 	})
 
 	t.Run("should refuse a file without a commit", func(t *testing.T) {

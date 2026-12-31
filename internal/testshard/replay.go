@@ -90,7 +90,7 @@ func (r Replay) validRun() bool {
 		if r.Test == "TestSimulation" {
 			return r.Workload != "-" && r.Bug == "-" && (r.Mode == "both" || r.Mode == "trace")
 		}
-		return r.Workload != "-" && (r.Mode == "both" || r.Mode == "once")
+		return r.Workload != "-" && (r.Mode == "both" || r.Mode == "once" || r.Mode == "once-no-crash" && r.Bug != "-")
 	default:
 		return false
 	}

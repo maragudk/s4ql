@@ -38,6 +38,19 @@ func TestRunner_run(t *testing.T) {
 		"internal/sqlite/crosscheck/drivercheck/d_test.go": "package drivercheck\n\nimport (\n\t\"testing\"\n\n\troot \"" + module + "\"\n)\n\n" +
 			"func TestGenerated(t *testing.T) {\n\tif root.Five() != 5 {\n\t\tt.Error(\"not 5\")\n\t}\n}\n\nfunc TestSeveral(t *testing.T) {\n\tif root.Four() != 4 {\n\t\tt.Error(\"not 4\")\n\t}\n}\n",
 	}
+	files["r.go"] += `
+func Six() int { return 6 }
+func never(func()) error { return nil }
+func Called() bool {
+	if err := never(func() {
+		_ = Four()
+	}); err != nil {
+		return false
+	}
+	return true
+}
+`
+	files["r_test.go"] = strings.Replace(files["r_test.go"], "Four() != 4", "Four() != 4 || !Called()", 1)
 	for name, text := range files {
 		path := filepath.Join(root, name)
 		is.NotError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -47,6 +60,39 @@ func TestRunner_run(t *testing.T) {
 	// The time limit of a stage is never reached by a mutant that ends, however slow the machine.
 	r := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1, quick: time.Hour}
 	is.NotError(t, r.plan([]string{"internal/sql/parser", "internal/sql/loop", "internal/sql/loud", "."}, 2))
+
+	t.Run("should keep an evaluated condition after an uncalled function literal", func(t *testing.T) {
+		u := &universe{}
+		ms, err := u.generate(root, ".", "r.go")
+		is.NotError(t, err)
+		for _, m := range ms {
+			if m.From == "err != nil" && m.To == "err == nil" {
+				res := r.run(t.Context(), m, t.TempDir())
+				is.Equal(t, statusKilled, res.Status, res.Detail)
+				return
+			}
+		}
+		t.Fatal("no mutant of the error check")
+	})
+
+	t.Run("should skip the root binary and kill the mutant in the driver test that calls it", func(t *testing.T) {
+		m := mutantOf(t, root, "r.go", "return 5", "return 6")
+		m.Line = lineOf([]byte(files["r.go"]), m.edits[0].start)
+		m.coverLine = m.Line
+		res := r.run(t.Context(), m, t.TempDir())
+		is.Equal(t, statusKilled, res.Status, res.Detail)
+		is.Equal(t, 1, len(res.Stages))
+		is.Equal(t, driverCheckPkg, res.Stages[0].Pkg)
+	})
+	t.Run("should report a function that no test reaches without building a mutant", func(t *testing.T) {
+		m := mutantOf(t, root, "r.go", "return 6", "return 7")
+		m.Line = lineOf([]byte(files["r.go"]), m.edits[0].start)
+		m.coverLine = m.Line
+		res := r.run(t.Context(), m, t.TempDir())
+		is.Equal(t, statusUncovered, res.Status, res.Detail)
+		is.Equal(t, 0.0, res.Build)
+		is.Equal(t, 0, len(res.Stages))
+	})
 
 	t.Run("should fail to plan a package with no test stages", func(t *testing.T) {
 		r2 := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1, quick: time.Hour}
@@ -168,6 +214,32 @@ func TestRunner_run(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestSnapshotCheck(t *testing.T) {
+	root := t.TempDir()
+	pkg := "internal/snapshotcheck"
+	dir := filepath.Join(root, pkg)
+	is.NotError(t, os.MkdirAll(dir, 0o755))
+	is.NotError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module "+module+"\n\ngo 1.24\n"), 0o644))
+	src := `package main
+import ("testing";"os")
+func TestRun(t *testing.T) {
+ t.Run("should check a database in a real bucket",func(t *testing.T){ t.Fatal("no bucket") })
+ t.Run("should check a database in a bucket, and only read it",func(t *testing.T){
+ if err:=os.WriteFile("checked",nil,0600); err!=nil {t.Fatal(err)}
+ })
+}
+`
+	is.NotError(t, os.WriteFile(filepath.Join(dir, "main_test.go"), []byte(src), 0o644))
+	r := runner{root: root}
+	bin := filepath.Join(root, "snapshot.test")
+	msg, err := r.build(t.Context(), pkg, "", bin)
+	is.NotError(t, err, msg)
+	res := r.runStage(t.Context(), bin, stage{pkg: pkg, tests: []string{"TestRun"}, rank: rankQuick}, time.Hour)
+	is.Equal(t, statusSurvived, res.Status, res.Detail)
+	_, err = os.Stat(filepath.Join(dir, "checked"))
+	is.NotError(t, err)
+}
 
 func TestHead(t *testing.T) {
 	t.Run("should detect timeout past 64 KiB even when followed by more than 16 KiB of stack traces", func(t *testing.T) {

@@ -287,7 +287,7 @@ func TestRunMutants_deadline(t *testing.T) {
 }
 
 // TestPlan runs the command in a small module. Both packages have mutants and
-// dependents, but only the two unmodified engine stages should run.
+// dependents, but each test and each share of the planted bugs runs only once.
 func TestPlan(t *testing.T) {
 	root := t.TempDir()
 	for _, pkg := range listedPkgs {
@@ -313,7 +313,13 @@ import (
 func TestEngine(t *testing.T) { record(t) }
 func TestSimulation_plantedBugs(t *testing.T) {
 	record(t)
-	t.Run("valueWrong", func(t *testing.T) {
+	name:="valueWrong"
+	switch os.Getenv("S4QL_TEST_SHARD") {
+	case "1/2":
+	case "2/2": name="otherValueWrong"
+	default: t.Fatal("expected a share of the bugs")
+	}
+	t.Run(name, func(t *testing.T) {
 		if core.Value() > 100 {
 			t.Fatal("the bug is found by another violation")
 		}
@@ -341,27 +347,41 @@ func record(t *testing.T) {
 	output, err := build.CombinedOutput()
 	is.NotError(t, err, string(output))
 
-	cmd := exec.CommandContext(t.Context(), bin, "-plan", "-pkgs", "internal/core,internal/expr", "-equivalent", "equivalent.txt",
+	list := exec.CommandContext(t.Context(), bin, "-list-pkgs", "-pkgs", "internal/core, ./internal/expr,internal/core")
+	list.Dir = root
+	output, err = list.CombinedOutput()
+	is.NotError(t, err, string(output))
+	is.Equal(t, "internal/core,internal/expr\n", string(output))
+
+	cmd := exec.CommandContext(t.Context(), bin, "-plan", "-bug-shards", "2", "-pkgs", "internal/core,internal/expr", "-equivalent", "equivalent.txt",
 		"-baseline-time", "37m", "-min-time", "1h", "-max-time", "1h", "-out", "unused", "-baselines", "times.json")
 	cmd.Dir = root
 	output, err = cmd.CombinedOutput()
 	is.NotError(t, err, string(output))
-	for _, want := range []string{"6 mutants", "other packages in internal/engine (TestSimulation_plantedBugs)", "(the planted bugs that the declaration names), of 1", "limit 1h0m0s", "runner-minutes"} {
+	for _, want := range []string{"6 mutants", "other packages in internal/engine (TestSimulation_plantedBugs)", "(the planted bugs that the declaration names), of 2", "limit 1h0m0s", "runner-minutes"} {
 		is.True(t, strings.Contains(string(output), want), string(output))
 	}
 	runs, err := os.ReadFile(filepath.Join(root, enginePkg, "runs"))
 	is.NotError(t, err)
 	ran := strings.Fields(string(runs))
 	slices.Sort(ran)
-	is.EqualSlice(t, []string{"TestEngine", "TestSimulation_plantedBugs"}, ran)
+	is.EqualSlice(t, []string{"TestEngine", "TestSimulation_plantedBugs", "TestSimulation_plantedBugs"}, ran)
 	_, err = os.Stat(filepath.Join(root, "unused"))
 	is.Error(t, os.ErrNotExist, err)
 
 	// A run takes the times from the file, so the engine's tests run on mutants only.
 	b, err := readBaselines(filepath.Join(root, "times.json"))
 	is.NotError(t, err)
-	is.Equal(t, 2, len(b.Packages[enginePkg].Tests))
-	is.Equal(t, 1, len(b.Packages[enginePkg].Bugs))
+	is.Equal(t, 3, len(b.Packages[enginePkg].Tests))
+	is.Equal(t, 2, len(b.Packages[enginePkg].Bugs))
+	is.Equal(t, "1/2", b.Packages[enginePkg].BugShard["valueWrong"])
+	is.Equal(t, "2/2", b.Packages[enginePkg].BugShard["otherValueWrong"])
+	for _, name := range []string{"TestEngine", plantedTest + "/1/2", plantedTest + "/2/2"} {
+		c := b.Packages[enginePkg].Coverage[name]
+		for _, file := range []string{"internal/expr/a.go", "internal/core/a.go"} {
+			is.True(t, len(c[file]) > 2 && c[file][2] == hit, name+" "+file)
+		}
+	}
 	is.NotError(t, os.Remove(filepath.Join(root, enginePkg, "runs")))
 	run := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(t.Context(), bin, append([]string{"-pkgs", "internal/core", "-equivalent", "equivalent.txt", "-baselines", "times.json", "-min-time", "1h", "-max-time", "1h"}, args...)...)

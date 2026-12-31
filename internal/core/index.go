@@ -744,15 +744,23 @@ func compareValues(a, b *s4qlpb.Value) int {
 	return bytes.Compare(a.GetBlob(), b.GetBlob())
 }
 
+// checkColumns checks that the positions of [IndexScan.Columns] are in table order.
+func (t *table) checkColumns(columns []int) error {
+	for i, position := range columns {
+		if position < 0 || position >= len(t.columns) || i > 0 && position <= columns[i-1] {
+			return invalidf("the column at %v of the table %q is out of range or out of order among its %v columns", position, t.name, len(t.columns))
+		}
+	}
+	return nil
+}
+
 // checkScan of the table by the given key: Equal pins no more columns than the key has, with a
 // valid value for each, as [table.checkValue] checks it, so NULL only for a column that takes it;
 // and a bound is on a column of the key, and its value is valid for it and not NULL, which no value
 // is above or below. It checks each of Ranges in the same way.
 func (t *table) checkScan(key []KeyColumn, scan IndexScan, limit int) error {
-	for i, position := range scan.Columns {
-		if position < 0 || position >= len(t.columns) || i > 0 && position <= scan.Columns[i-1] {
-			return invalidf("a scan of the column at %v of the table %q, which has %v columns, or not in their order", position, t.name, len(t.columns))
-		}
+	if err := t.checkColumns(scan.Columns); err != nil {
+		return err
 	}
 	if len(scan.Ranges) > 0 {
 		if len(scan.Order) == 0 || len(scan.Ranges) > MaxScanRanges || len(scan.Equal)+len(scan.In) > 0 || scan.Lower.Value != nil || scan.Upper.Value != nil {
@@ -1027,6 +1035,9 @@ func (scan IndexScan) orders(position int) bool {
 // selected gives the positions of the columns that the statement of a scan selects: those that the scan asks for, and then
 // those of also that are not among them.
 func (t *table) selected(scan IndexScan, also []int) []int {
+	if scan.Columns != nil && len(also) == 0 {
+		return scan.Columns
+	}
 	columns := slices.Clone(scan.Columns)
 	if scan.Columns == nil {
 		for position := range t.columns {
@@ -1049,7 +1060,7 @@ func (t *table) selected(scan IndexScan, also []int) []int {
 // longer than the row is in the table, but for a real that holds an integer, which the table keeps
 // in fewer bytes.
 func (t *table) sortColumns(q *sqlText, scan IndexScan, also []int) {
-	if len(scan.Order) == 0 && scan.Columns == nil {
+	if len(scan.Order) == 0 && (scan.Columns == nil || len(scan.Columns) == len(t.columns)) {
 		q.add("*")
 		return
 	}
@@ -1066,26 +1077,6 @@ func (t *table) sortColumns(q *sqlText, scan IndexScan, also []int) {
 		}
 		q.name(t.columns[position].name)
 	}
-}
-
-// readScanned reads the row that the statement s of the scan is at: a value for each column that the scan asks for, and nil
-// for every other.
-func (t *table) readScanned(s *sqlite.Stmt, scan IndexScan) ([]*s4qlpb.Value, error) {
-	if scan.Columns == nil {
-		return readRow(s, 0, len(t.columns))
-	}
-	row := make([]*s4qlpb.Value, len(t.columns))
-	if len(scan.Columns) == 0 {
-		return row, nil
-	}
-	values, err := readRow(s, 0, len(scan.Columns))
-	if err != nil {
-		return nil, err
-	}
-	for i, position := range scan.Columns {
-		row[position] = values[i]
-	}
-	return row, nil
 }
 
 // countSQL writes to q the statement that counts the rows of the scan of [table.scanSQL], by the same
@@ -1154,7 +1145,7 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 	if i.read != nil {
 		*i.read++
 	}
-	row, err := i.t.readScanned(i.s.Stmt, i.scan)
+	row, err := readRow(i.s.Stmt, 0, len(i.t.columns), i.scan.Columns)
 	if err != nil {
 		i.close()
 		return nil, err

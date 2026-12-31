@@ -871,3 +871,34 @@ func TestReader_Read_replaced(t *testing.T) {
 		is.Error(t, core.ErrLocal, beginErr(t, d))
 	})
 }
+
+func TestReadTx_GetColumns(t *testing.T) {
+	w := newWorld(t)
+	d := w.serve(t, "a", core.Options{})
+	ct := nullableTable(typedTable("t", s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_INT), 4)
+	transact(t, d, createWith(ct), upsert("t", 1, "one", []byte{1}, 1.5, nil), upsert("t", 2, "two", []byte{2}, 2.5, 9))
+	r, err := startRead(t, d)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, r.Close(t.Context())) }()
+	for _, positions := range [][]int{{-1}, {5}, {2, 1}, {2, 2}} {
+		_, err := r.GetColumns(t.Context(), "t", row(1), positions)
+		is.Error(t, core.ErrInvalid, err)
+	}
+	for _, positions := range [][]int{{}, {0, 1, 2, 4}, {1, 3}} {
+		got, err := r.GetColumns(t.Context(), "t", row(1), positions)
+		is.NotError(t, err)
+		_, err = r.GetColumns(t.Context(), "t", row(2), positions)
+		is.NotError(t, err)
+		is.Equal(t, 5, len(got))
+		for i, v := range got {
+			is.Equal(t, slices.Contains(positions, i), v != nil)
+		}
+		if len(positions) == 4 {
+			is.Equal(t, int64(1), got[0].GetInteger())
+			is.Equal(t, "one", got[1].GetText())
+			is.EqualSlice(t, []byte{1}, got[2].GetBlob())
+			is.True(t, got[4].HasNull())
+		}
+	}
+	is.Equal(t, int64(6), r.RowsRead())
+}

@@ -884,7 +884,7 @@ func (c *Conn) checkOutside(ctx context.Context, r *report, p Plan, args []*s4ql
 		if row, err = i.complete(ctx, n, row); err != nil {
 			return err
 		}
-		existing, err := rt.get(ctx, name, valuesAt(row, i.key))
+		existing, err := rt.get(ctx, name, valuesAt(row, i.key), nil)
 		if err != nil {
 			return err
 		}

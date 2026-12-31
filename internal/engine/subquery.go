@@ -1216,8 +1216,9 @@ func (b build) exists(ctx context.Context, in *inner) (*s4qlpb.Value, subqueryRe
 		if err := inside.reach(ctx, in.s, in.conditions); err != nil {
 			return nil, subqueryRead{}, err
 		}
+	} else {
+		in.s.access.columns = b.how.names.of(in.s.table)
 	}
-	// Else the scan keeps the access that it is found with: every row, forward.
 	var src source = in.s
 	if in.filter != nil {
 		src = &filter{src: src, conditions: in.conditions, limit: b.limit}
@@ -1307,8 +1308,9 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		if err := inside.reach(ctx, in.s, in.conditions); err != nil {
 			return nil, subqueryRead{}, err
 		}
+	} else {
+		in.s.access.columns = b.how.names.of(in.s.table)
 	}
-	// Else the scan keeps the access that it is found with: every row, forward.
 	// stop is the number of rows that the subquery gives at most: one with LIMIT 1, and else two, the
 	// second of which fails it. A LIMIT of 0 reads nothing, but with the planted bug limitZeroRow,
 	// which reads its first row. The planted bug firstOfSeveral stops at the first row always.
@@ -1371,6 +1373,9 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 		}
 		if position < 0 || position >= len(row) {
 			return nil, subqueryRead{}, internalError("a subquery of the column at %v of a row of %v values", position, len(row))
+		}
+		if err := asked(row[position], position); err != nil {
+			return failed(err)
 		}
 		if b.how.bugs.firstNotNull && row[position].HasNull() {
 			// The planted bug: a row whose value is NULL is passed over.

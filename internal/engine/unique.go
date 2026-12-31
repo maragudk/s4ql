@@ -63,7 +63,7 @@ func (s uniqueSet) failure(t *s4qlpb.CreateTable) string {
 func (s uniqueSet) holder(ctx context.Context, r reader, t *s4qlpb.CreateTable, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	values := valuesAt(row, s.columns)
 	if s.index == "" {
-		return r.get(ctx, t.GetTable(), values)
+		return r.get(ctx, t.GetTable(), values, nil)
 	}
 	for _, v := range values {
 		if v.HasNull() {

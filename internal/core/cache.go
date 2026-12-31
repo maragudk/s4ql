@@ -1324,10 +1324,20 @@ func values(vs []*s4qlpb.Value) []any {
 	return args
 }
 
-// readRow of n values from the current row of s, from the column at first on. Each value is an
-// allocation of its own, so that one that stays, such as in a sort of some of the columns, does not hold the
-// others.
-func readRow(s *sqlite.Stmt, first, n int) ([]*s4qlpb.Value, error) {
+// readValues from first on, in the order of the statement.
+func readValues(s *sqlite.Stmt, first, n int) ([]*s4qlpb.Value, error) {
+	return readRow(s, first, n, nil)
+}
+
+// readRow from first on into a row of width columns. The statement gives the columns at positions,
+// or every column for nil. Each row owns its values. Small groups of numbers and NULLs share one
+// allocation, so keeping a number can retain at most seven other small values. Texts and blobs stand
+// alone so that nothing else holds their bytes after the row is gone.
+func readRow(s *sqlite.Stmt, first, width int, positions []int) ([]*s4qlpb.Value, error) {
+	n := width
+	if positions != nil {
+		n = len(positions)
+	}
 	var few [16]sqlite.Value
 	read := few[:]
 	if n > len(few) {
@@ -1335,23 +1345,46 @@ func readRow(s *sqlite.Stmt, first, n int) ([]*s4qlpb.Value, error) {
 	}
 	read = read[:n]
 	s.Row(first, read)
-	row := make([]*s4qlpb.Value, n)
+	row := make([]*s4qlpb.Value, width)
+	var small []s4qlpb.Value
 	for i, v := range read {
-		row[i] = &s4qlpb.Value{}
+		position := i
+		if positions != nil {
+			position = positions[i]
+		}
+		var value *s4qlpb.Value
+		if v.Type == sqlite.TypeText || v.Type == sqlite.TypeBlob {
+			value = &s4qlpb.Value{}
+		} else {
+			if len(small) == 0 {
+				count := 0
+				for _, cell := range read[i:] {
+					if cell.Type != sqlite.TypeText && cell.Type != sqlite.TypeBlob {
+						count++
+						if count == 8 {
+							break
+						}
+					}
+				}
+				small = make([]s4qlpb.Value, count)
+			}
+			value, small = &small[0], small[1:]
+		}
 		switch v.Type {
 		case sqlite.TypeInteger:
-			row[i].SetInteger(v.Integer)
+			value.SetInteger(v.Integer)
 		case sqlite.TypeFloat:
-			row[i].SetReal(v.Real)
+			value.SetReal(v.Real)
 		case sqlite.TypeText:
-			row[i].SetText(v.Text)
+			value.SetText(v.Text)
 		case sqlite.TypeBlob:
-			row[i].SetBlob(v.Blob)
+			value.SetBlob(v.Blob)
 		case sqlite.TypeNull:
-			row[i].SetNull(&s4qlpb.Null{})
+			value.SetNull(&s4qlpb.Null{})
 		default:
 			return nil, fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, v.Type)
 		}
+		row[position] = value
 	}
 	return row, nil
 }
@@ -1575,11 +1608,18 @@ func (c *conn) listBy(order string) ([]*table, error) {
 // get the row of the table with the given primary key, which [table.checkKey] has accepted, or
 // nil if there is none.
 func (c *conn) get(t *table, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	return c.getColumns(t, key, nil)
+}
+
+// getColumns is [conn.get] with the projection of [IndexScan.Columns].
+func (c *conn) getColumns(t *table, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	var row []*s4qlpb.Value
-	q := c.text().add("select * from main.").name(t.name).add(" as t where ").keyIs(t)
+	q := c.text().add("select ")
+	t.sortColumns(q, IndexScan{Columns: columns}, nil)
+	q.add(" from main.").name(t.name).add(" as t where ").keyIs(t)
 	err := c.queryText(q, func(s *sqlite.Stmt) error {
 		var err error
-		row, err = readRow(s, 0, len(t.columns))
+		row, err = readRow(s, 0, len(t.columns), columns)
 		return err
 	}, values(key)...)
 	return row, err
@@ -1755,7 +1795,7 @@ func (c *conn) compare(t *table, row []*s4qlpb.Value) (existed bool, kept []int,
 	q := c.text().add("select ").columns(t, held).add(" from main.").name(t.name).add(" as t where ").keyIs(t)
 	err = c.queryText(q, func(s *sqlite.Stmt) error {
 		existed = true
-		old, err := readRow(s, 0, len(held))
+		old, err := readValues(s, 0, len(held))
 		if err != nil {
 			return err
 		}

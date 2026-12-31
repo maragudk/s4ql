@@ -8662,7 +8662,13 @@ func simulationBugs(t *testing.T) []simulationBug {
 			"and the rule for the type of a value", "different spelling in RETURNING: ", "different spelling in UNIQUE: ", "different spelling in DEFAULT: ",
 			`, and the rules ["s4ql: not supported: an expression of type `, " for its key after the statements of the commit",
 		}},
-		{"accessKept", turnsWorkload, "turns", stmttest.Computed, []string{"missed the peer's default by equality"}},
+		// The old access projects the star of relay at its old width. Seed 18 asks for the fourth
+		// column after the peer dropped it, and seed 210 omits it after the peer added it.
+		{"accessKept", turnsWorkload, "turns", stmttest.Computed, []string{
+			"missed the peer's default by equality",
+			`invalid: the column at 3 of the table "relay" is out of range or out of order among its 3 columns`,
+			"s4ql: internal error: the column at 3, which the scan did not ask for",
+		}},
 		{"indexesKept", turnsWorkload, "turns", stmttest.Computed, []string{"no such index: \"relay_v\"", "wrong access to relay", "s4ql: internal error: the storage core refused a call that the engine had checked: no such index: "}},
 		{"columnsKept", turnsWorkload, "turns", stmttest.Computed, []string{"different result columns: "}},
 		{"spoolSeparate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"two read spools exceeded"}},
@@ -8849,7 +8855,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"chainNullsSurvive", defaultWorkload, "default", stmttest.Joins3, chainFinds("with rows too many")},
 		// The two that take the row of another table lose pairs, and find others in their place.
 		{"chainEarlierRow", defaultWorkload, "default", stmttest.Joins3, append(chainFinds("without some rows", "with rows too many"), otherPairs)},
-		{"chainProbeShifted", defaultWorkload, "default", stmttest.Joins3, append(chainFinds("without some rows", "with rows too many"), otherPairs)},
+		// In seed 377 the probe for x.g instead reads the column at the same position of y,
+		// which the statement does not use and the scan of y did not ask for.
+		{"chainProbeShifted", defaultWorkload, "default", stmttest.Joins3, append(chainFinds("without some rows", "with rows too many"), otherPairs, ", which the scan did not ask for")},
 		// A direction changes no row, but the one that a LIMIT takes, or an error comes after.
 		{"chainMiddleBackward", defaultWorkload, "default", stmttest.Joins3, []string{
 			"chain of joins in delivered order with its rows in another order: the engine gives",
@@ -9468,7 +9476,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// Rows of RETURNING in another order than that in which the statement names them.
 		{"returnedByKey", defaultWorkload, "default", stmttest.Inserts, []string{"], and its rows in the order of the text "}},
 		{"returnedByNewKey", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
-		{"returnedByIndex", defaultWorkload, "default", stmttest.Returning, []string{writesOrder}},
+		// In seed 1067 the last index orders a delete by a column absent from the statement.
+		{"returnedByIndex", defaultWorkload, "default", stmttest.Returning, []string{writesOrder, ", which the scan did not ask for"}},
 		{"returnedBeside", defaultWorkload, "default", stmttest.Inserts, []string{"], and its rows in the order of the text "}},
 		{"failureAhead", defaultWorkload, "default", stmttest.Ordered, []string{" with other rows before its error: "}},
 		{"groupFailureEnds", defaultWorkload, "default", stmttest.Ordered, []string{"by the rules of order the first failure is "}},
