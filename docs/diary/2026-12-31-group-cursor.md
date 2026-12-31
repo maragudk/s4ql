@@ -128,3 +128,29 @@ I had run the tests of the engine, the driver check, and the bench, and neither 
 ### Future work
 
 `grouping`, `firstRows`, and `tie` give an error beside a verdict that nothing reads. The generator makes a mutant of each, `goOn` to `again`, which the next round of mutation testing will find equivalent.
+
+## Step 4: Merge the scans that read only the columns of a statement
+
+**Author:** fabrik:builder
+
+### Prompt Context
+
+**Verbatim prompt (excerpt):** "a scan now reads only the columns its statement names, so check that every column your cursor's forms use (group terms, distinct, the arms of a union, what openTies compares) is in the asked set, by a hand test per form over a table with more columns than the query names"
+
+### What I did
+
+The conflict was in `/internal/engine/operator.go`: `main` had added a check to the loop of `aggregate.rows`, which is `grouping.row` here. The check, that the scan read the columns of a group's key, is there now.
+
+`TestEngine_scanColumns_cursors` runs 21 forms over a table of ten columns, by a cursor and by a loop. Each gives SQLite's rows, fails without each column that it uses, and is the same without each other one. Without the check in `grouping.row`, nine forms of groups failed by a comparison of values without a kind, and not by the column.
+
+`openTies` needed no check. It compares its keys with `compareKey`, which fails for a value that was not read, and the select list checks what it shows.
+
+### What didn't work
+
+The test first failed at random at `rows.Pulls()`: an instance of the tests reads one query in four by a loop. `Forms.Force` chooses the form.
+
+`make test-costs RUNS='52956838325 52956838544'` made six jobs of `TestJobs` pass half their limit, `test-engine` with 19m15s of 20m0s on a slow runner, and the night's shards too. This is not from the cursors: the CI run of `column-reads` (52965491233), without them, has the same times under the race detector, 1.01 by the median. The files are older than the tests' growth. I kept the measured rows of the four new planted bugs, and left the others.
+
+### What warrants review
+
+The time limits of the jobs hold by old numbers. A full `make test-costs` needs more shards, or the smaller sizes that another branch works on.
