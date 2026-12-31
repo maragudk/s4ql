@@ -79,3 +79,58 @@ The planted bugs of the cursors are put around a cursor from the outside (`curso
 ### Future work
 
 None of the four forms is left. The push form is still there, and a sort could read its source by the cursor too. That would leave one form, and the generated checks nothing to compare it with.
+
+## Step 2: Review, profiles, and the merge with the kept plans
+
+**Author:** fabrik:builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Review with fabrik's `code-review` skill, two reviewers: one Claude reviewer **on Opus** (not Fable) and one codex reviewer **on `gpt-6.3-astra`** (plain correctness wording, one narrow topic per prompt). Fix what matters, each with a test that fails first." And from the lead, during the step: "kept-plans (#475) has landed on main: statements with parts keep their resolved names, access, and checked programs between runs, and a run copies the operators that change (operator.go, results.go, subquery.go, expr.go). Merge origin/main at your next clean point."
+
+**Interpretation:** Two families read the first commit, codex in two prompts, one on the work of a join and one on the life of a cursor. Then the profiles, the documents, and the merge.
+
+**Inferred intent:** Find what the checks cannot see, before CI pays for it.
+
+### What I did
+
+I fixed what the reviewers found and what held against the code:
+
+- `passCursor.close` closed the source as after an ordinary end when `leave` panicked, where the loop closes it as after a panic. Both families found it. `TestPassCursor` now compares what the source is told, and failed first.
+- `TestCursorOf_oneImplementation` looked only at operators that declare `columns`, and most embed their source. It now looks at both, and failed at once for `windowUncharged`, a planted bug that stood in `window.go` and is in `bugs.go` now.
+- `TestRows_task` counted the tasks with a name that nothing has any more, so it could not fail. It counts every task but the three kinds that the storage core starts by its own clock.
+- The driver's tests of a join read one that holds one scan, since its inner table was read by its key. They read one with two open scans now.
+
+I left one finding: an aggregate without GROUP BY below a body has ended its scan when it gives an error, so a context that ends between that call and the close changes `statement.rows_read`. The section "Cursors" of the engine's README has recorded that difference since the first cursors.
+
+### Why
+
+The three tests that could not fail were worth more than the fault. The fault needs a panic in the close of a scan.
+
+### What worked
+
+The merge had one conflict, of two sections in `/docs/todo/statement-cost.md`. The profiles in Linux, at the scale medium: `rabbits/birth` went from 10.3 wakes for each run to 1.3 and from 1,401 objects to 1,290. All profiles of the generated checks passed with no count moved, and each form ran by both paths: 72 % of the joins, 72 % of the bodies, 77 % of the `union all`, and 72 % of the windows by the cursor.
+
+On the merged tree the hand tests, `TestJobs`, `TestReachedFiles`, `TestSeedReplays`, `TestPinnedExamples`, `make lint`, all profiles of the three generated tests at CI's size, and the planted bugs of eleven profiles passed.
+
+### What didn't work
+
+My first join for the driver's tests, `order by a.v1, b.n` over a key of `(v1, n)`, was sorted, so it held no scan at all, and `rows_test.go:452: Not true` showed it: the error of the third row came before the first. With `b.v1` in the order the loops give the rows. I had committed before I read that failure, and amended the commit.
+
+`go test -race ./internal/engine -run '^TestRows_Next$' -count=50 -timeout 120m` ended with `panic: test timed out after 2h0m0s`, with no failure before it. One run takes 41 s, and four in a row take the same, but the process of ten had 20 GB resident, and the machine swapped. The engine does not leak: six runs without `-race` kept 2 MB of heap and 138 MB resident at the most. The memory is the race detector's own, and grows with the runs of one process. So I ran it 50 times in processes of their own.
+
+### What I learned
+
+An assertion that a counter is 0 needs its counterpart. The old `TestRows_task` had one, a join that started a task, and this change took it away.
+
+### What was tricky
+
+The machine was loaded, with a load of 8, so the profiles say nothing about times. Wakes, goroutines, and objects are counted and hold.
+
+### What warrants review
+
+`cursorArmTwice` is found by 55 of 1,000 seeds, 30 by the rows and 25 by the event, since a `union all` whose rows come as they are read is rare in the generated statements (52 by a loop and 172 by a cursor in one run of all profiles).
+
+### Future work
+
+None that this step adds.
