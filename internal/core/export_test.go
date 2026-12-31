@@ -515,3 +515,6 @@ func OrderedKey(key []*s4qlpb.Value) []byte {
 
 // Resting is the number of statements at rest on the connection of the read transaction.
 func (r *ReadTx) Resting() int { return len(r.c.stmts) }
+
+// MaxResting is the most statements that a connection keeps at rest between transactions.
+const MaxResting = maxResting

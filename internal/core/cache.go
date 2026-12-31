@@ -67,7 +67,7 @@ type conn struct {
 	// limit is SQLite's limit on the connection for the length of a text, a blob, and a row.
 	limit int
 	// readSets is the most sets of columns of a table that the reads of a transaction ask for as they are, 16 but in tests: each
-	// makes statements of its own, which a transaction keeps until it ends. settled counts the calls of [conn.settle], of
+	// makes statements of its own. settled counts the calls of [conn.settle], of
 	// which the end of a transaction has at least one. See [conn.readColumns].
 	readSets, settled int
 	// bugs planted in the instance of the connection: a copy of those of its [Options], which no
@@ -92,12 +92,11 @@ type conn struct {
 const unknownSchema = -1
 
 // cacheStmt is a statement that [conn.prepare] gives, with its SQL, by which [conn.rest] keeps it, and the
-// value of [conn.rested] when it came to rest last. A statement with once set is not kept.
+// value of [conn.rested] when it came to rest last.
 type cacheStmt struct {
 	*sqlite.Stmt
-	sql  string
-	at   int
-	once bool
+	sql string
+	at  int
 }
 
 // openConn to the cache at path with open, [sqlite.OpenVFS] or [sqlite.OpenExistingVFS], through
@@ -179,20 +178,24 @@ func (c *conn) prepareText(q *sqlText) (*cacheStmt, error) {
 }
 
 // rest the statement s: reset it, let go of the values bound to it, and keep it for the next
-// [conn.prepare] of its SQL, or finalize it if one for the same SQL is at rest already or its once is set. It returns the error
+// [conn.prepare] of its SQL, or finalize it if one for the same SQL is at rest already. It returns the error
 // of the statement's last step, if that failed.
 func (c *conn) rest(s *cacheStmt) error {
 	if err := s.Reset(); err != nil {
 		_ = s.Finalize()
 		return err
 	}
-	if _, ok := c.stmts[s.sql]; ok || s.once {
+	if _, ok := c.stmts[s.sql]; ok {
 		return s.Finalize()
 	}
 	s.ClearBindings()
 	c.rested++
 	s.at = c.rested
 	c.stmts[s.sql] = s
+	if len(c.stmts) >= 2*maxResting {
+		// A transaction that runs many different statements keeps those that it used last.
+		c.trim()
+	}
 	return nil
 }
 
@@ -239,14 +242,32 @@ func (c *conn) refresh() error {
 	return nil
 }
 
-// The most statements that a connection keeps at rest from one transaction to the next, the longest text
-// of one, in bytes, and the most tables. They bound the memory of a connection: a statement takes some
-// kilobytes, and more with its text.
+// The most statements that a connection keeps at rest from one transaction to the next, and fewer than twice as
+// many within one, the longest text of one, in bytes, and the most tables. They bound the memory of a connection: a
+// statement takes some kilobytes, and more with its text.
 const (
 	maxResting       = 128
 	maxRestingLength = 8 << 10
 	maxTables        = 1 << 10
 )
+
+// finalize the statement at rest of the text.
+func (c *conn) finalize(sql string) {
+	_ = c.stmts[sql].Finalize()
+	delete(c.stmts, sql)
+}
+
+// trim the statements at rest to maxResting, those that came to rest last.
+func (c *conn) trim() {
+	over := len(c.stmts) - maxResting
+	if over <= 0 {
+		return
+	}
+	first := slices.SortedFunc(maps.Keys(c.stmts), func(a, b string) int { return cmp.Compare(c.stmts[a].at, c.stmts[b].at) })
+	for _, sql := range first[:over] {
+		c.finalize(sql)
+	}
+}
 
 // settle at the end of a transaction. The statements at rest and the tables that were looked up stay for
 // the next one, but for the statements that came to rest first, beyond maxResting, those with a text
@@ -254,21 +275,12 @@ const (
 // to maxRestingLength.
 func (c *conn) settle() {
 	c.settled++
-	drop := func(sql string) {
-		_ = c.stmts[sql].Finalize()
-		delete(c.stmts, sql)
-	}
 	for sql := range c.stmts {
 		if len(sql) > maxRestingLength {
-			drop(sql)
+			c.finalize(sql)
 		}
 	}
-	if over := len(c.stmts) - maxResting; over > 0 {
-		first := slices.SortedFunc(maps.Keys(c.stmts), func(a, b string) int { return cmp.Compare(c.stmts[a].at, c.stmts[b].at) })
-		for _, sql := range first[:over] {
-			drop(sql)
-		}
-	}
+	c.trim()
 	if len(c.tables) > maxTables {
 		clear(c.tables)
 	}
@@ -1627,7 +1639,7 @@ func (c *conn) get(t *table, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 // getColumns is [conn.get] with the projection of [IndexScan.Columns].
 func (c *conn) getColumns(t *table, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	var row []*s4qlpb.Value
-	read, _ := c.readColumns(t, nil, columns, false)
+	read := c.readColumns(t, nil, columns, false)
 	q := c.text().add("select ")
 	t.sortColumns(q, IndexScan{Columns: read}, nil)
 	q.add(" from main.").name(t.name).add(" as t where ").keyIs(t)
@@ -1642,28 +1654,24 @@ func (c *conn) getColumns(t *table, key []*s4qlpb.Value, columns []int) ([]*s4ql
 // readColumns gives the columns that the statement of a read asks for, by the index ix or by the primary key for nil, where
 // the read asks for columns, as [IndexScan.Columns] says. They are the same for the first sets of columns of the table in a transaction.
 // A read with a set after those reads every column of the key of the index, if columns are among them, so that the index
-// alone still answers it, or else the whole row, and [askedOnly] leaves out the others. A scan that sorts asks for its
-// columns alone also then, since its sorter holds each of them against the limit of a statement: once is set for its
-// statement, which [conn.rest] does not keep.
-func (c *conn) readColumns(t *table, ix *index, columns []int, sorts bool) (read []int, once bool) {
-	if columns == nil || len(columns) == len(t.columns) {
-		return columns, false
+// alone still answers it, or else the whole row, and [askedOnly] leaves out the others. A scan that sorts always asks for
+// its columns alone, since its sorter holds each of them against the limit of a statement.
+func (c *conn) readColumns(t *table, ix *index, columns []int, sorts bool) []int {
+	if sorts || columns == nil || len(columns) == len(t.columns) {
+		return columns
 	}
 	if t.readAt != c.settled {
 		t.readSets, t.readAt = t.readSets[:0], c.settled
 	}
 	if slices.ContainsFunc(t.readSets, func(set []int) bool { return slices.Equal(set, columns) }) {
-		return columns, false
+		return columns
 	}
 	if len(t.readSets) < c.readSets {
 		t.readSets = append(t.readSets, slices.Clone(columns))
-		return columns, false
-	}
-	if sorts {
-		return columns, true
+		return columns
 	}
 	if ix == nil {
-		return nil, false
+		return nil
 	}
 	key := t.scanKey(ix, bugs{})
 	var of []int
@@ -1673,9 +1681,9 @@ func (c *conn) readColumns(t *table, ix *index, columns []int, sorts bool) (read
 		}
 	}
 	if slices.ContainsFunc(columns, func(position int) bool { return !slices.Contains(of, position) }) {
-		return nil, false
+		return nil
 	}
-	return of, false
+	return of
 }
 
 // askedOnly takes the values that a read did not ask for from the row, whose statement gave the columns read.

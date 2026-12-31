@@ -90,8 +90,7 @@
 48	16	reached: limittext: a streamed body under ORDER BY and LIMIT
 78	26	reached: limittext: an order of a join that needs a unique index
 13	4	reached: limittext: an order of a join that needs several unique indexes
-166	55	reached: limittext: an order of a select over a body that needs a unique index
-9	3	reached: limittext: an order of a select over a body that needs several unique indexes
+174	58	reached: limittext: an order of a select over a body that needs a unique index
 140	46	reached: limittext: an order of a select that needs a unique index
 79	26	reached: limittext: an order of a window function that needs a unique index
 172	57	reached: limittext: body merged

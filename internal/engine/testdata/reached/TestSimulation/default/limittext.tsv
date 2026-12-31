@@ -55,8 +55,7 @@
 75	25	limittext: a subquery with ORDER BY and LIMIT
 13	4	limittext: an order of a DISTINCT that needs a unique index
 19	6	limittext: an order of a join that needs a unique index
-39	13	limittext: an order of a select over a body that needs a unique index
-4	1	limittext: an order of a select over a body that needs several unique indexes
+43	14	limittext: an order of a select over a body that needs a unique index
 45	15	limittext: an order of a select that needs a unique index
 15	5	limittext: an order of a window function that needs a unique index
 42	14	limittext: body merged

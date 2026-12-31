@@ -137,6 +137,18 @@ func TestConn_settle(t *testing.T) {
 		return c
 	}
 
+	t.Run("should keep the statements that were used last, and fewer than twice the most, however many one transaction runs", func(t *testing.T) {
+		c := open(t)
+		for i := range 20 * maxResting {
+			for _, sql := range []string{"select 0", fmt.Sprint("select ", i+1)} {
+				is.NotError(t, c.exec(sql))
+			}
+			is.True(t, len(c.stmts) < 2*maxResting)
+			is.True(t, c.stmts["select 0"] != nil)
+			is.True(t, c.stmts[fmt.Sprint("select ", i+1)] != nil)
+		}
+	})
+
 	t.Run("should keep the statements that came to rest last, and none with a long text", func(t *testing.T) {
 		c := open(t)
 		sql := func(i int) string { return fmt.Sprint("select ", i) }

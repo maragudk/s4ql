@@ -1158,8 +1158,7 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 // first prepares the statement of the scan and steps it to its first row. A statement whose step
 // fails stays in s.
 func (i *indexSteps) first() (bool, error) {
-	var once bool
-	i.scan.Columns, once = i.c.readColumns(i.t, i.ix, i.columns, len(i.scan.Order) > 0)
+	i.scan.Columns = i.c.readColumns(i.t, i.ix, i.columns, len(i.scan.Order) > 0)
 	q := i.c.text()
 	args, sorting, err := i.t.scanSQL(q, i.ix, i.scan, i.c.bugs)
 	if err != nil {
@@ -1169,8 +1168,6 @@ func (i *indexSteps) first() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// One that has been at rest is of a set that the transaction before had.
-	s.once = once && s.at == 0
 	i.s = s
 	if err := bind(s.Stmt, args...); err != nil {
 		i.close()
@@ -1308,7 +1305,7 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 	if err != nil {
 		return "", nil, err
 	}
-	scan.Columns, _ = r.c.readColumns(t, ix, scan.Columns, len(scan.Order) > 0)
+	scan.Columns = r.c.readColumns(t, ix, scan.Columns, len(scan.Order) > 0)
 	const explain = "explain query plan "
 	q := r.c.text().add(explain)
 	if _, _, err := t.scanSQL(q, ix, scan, r.c.bugs); err != nil {

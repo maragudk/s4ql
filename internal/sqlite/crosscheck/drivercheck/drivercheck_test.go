@@ -15,6 +15,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"weak"
 
 	"github.com/mattn/go-sqlite3"
 	"maragu.dev/is"
@@ -715,7 +717,7 @@ func open(tb testing.TB, h host.Host, o s4ql.Options) *sql.DB {
 	tb.Helper()
 	db, err := hostopen.Open(tb.Context(), h, o)
 	is.NotError(tb, err)
-	tb.Cleanup(func() { _ = db.Close() })
+	testshard.Cleanup(tb, func() { _ = db.Close() })
 	is.NotError(tb, db.PingContext(tb.Context()))
 	return db
 }
@@ -1934,10 +1936,10 @@ func newPair(tb testing.TB, w *world, pinned bool, y tally) *pair {
 	vfs := "vfs=" + p.clock.vfs.Name()
 	p.sqlite, err = sql.Open(anyOrderDriver, filepath.Join(tb.TempDir(), "oracle.db")+"?_txlock=immediate&_foreign_keys=1&"+vfs)
 	is.NotError(tb, err)
-	tb.Cleanup(func() { is.NotError(tb, p.sqlite.Close()) })
+	testshard.Cleanup(tb, func() { is.NotError(tb, p.sqlite.Close()) })
 	p.empty, err = sql.Open(anyOrderDriver, ":memory:?"+vfs)
 	is.NotError(tb, err)
-	tb.Cleanup(func() { is.NotError(tb, p.empty.Close()) })
+	testshard.Cleanup(tb, func() { is.NotError(tb, p.empty.Close()) })
 	p.s, p.o = p.s4ql, p.sqlite
 	if pinned {
 		p.pin()
@@ -1958,10 +1960,10 @@ func (p *pair) pin() {
 	tb.Helper()
 	s, err := p.s4ql.Conn(tb.Context())
 	is.NotError(tb, err)
-	tb.Cleanup(func() { _ = s.Close() })
+	testshard.Cleanup(tb, func() { _ = s.Close() })
 	o, err := p.sqlite.Conn(tb.Context())
 	is.NotError(tb, err)
-	tb.Cleanup(func() { _ = o.Close() })
+	testshard.Cleanup(tb, func() { _ = o.Close() })
 	p.s, p.o = s, o
 }
 
@@ -2058,7 +2060,7 @@ func newClock(tb testing.TB) *clock {
 	vfs, err := mattnclock.New(start)
 	is.NotError(tb, err)
 	is.NotError(tb, mattnrandom.Register())
-	tb.Cleanup(func() { is.NotError(tb, vfs.Close()) })
+	testshard.Cleanup(tb, func() { is.NotError(tb, vfs.Close()) })
 	c := &clock{Host: host.New(), vfs: vfs}
 	c.set(start)
 	return c
@@ -6517,6 +6519,49 @@ func TestPair_planted(t *testing.T) {
 
 // TestPair_staleCounts has the statements that set no count of changes: RowsAffected gives the count
 // of the statement before on the connection, in s4ql and in mattn's driver.
+func TestPair_released(t *testing.T) {
+	t.Run("should hold no pair and no database of a parallel subtest that has ended, while the test around it runs", func(t *testing.T) {
+		w := newWorld(t)
+		pairs, databases := make([]weak.Pointer[pair], 6), make([]weak.Pointer[sql.DB], 6)
+		var held int
+		t.Run("subtests", func(t *testing.T) {
+			t.Cleanup(func() {
+				// The goroutine of a closed sql.DB ends on its own time, and holds it until then.
+				for range 1000 {
+					runtime.GC()
+					held = 0
+					for i := range pairs {
+						if pairs[i].Value() != nil {
+							held++
+						}
+						if databases[i].Value() != nil {
+							held++
+						}
+					}
+					if held == 0 {
+						return
+					}
+					time.Sleep(time.Millisecond)
+				}
+			})
+			for i := range pairs {
+				t.Run(fmt.Sprint(i), func(t *testing.T) {
+					t.Parallel()
+					p := newPair(t, w, i%2 == 0, nil)
+					pairs[i], databases[i] = weak.Make(p), weak.Make(p.s4ql)
+					_, failure := p.step("select 1", callQuery, true)
+					is.Equal(t, "", failure)
+					if i%3 == 0 {
+						p.restart(i%2 == 0)
+					}
+					p.close()
+				})
+			}
+		})
+		is.Equal(t, 0, held)
+	})
+}
+
 func TestPair_staleCounts(t *testing.T) {
 	t.Run("should give the same RowsAffected as mattn's driver, the count of the statement before, for every statement that sets none", func(t *testing.T) {
 		p := newPair(t, newWorld(t), true, nil)
