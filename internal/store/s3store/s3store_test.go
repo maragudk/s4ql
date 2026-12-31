@@ -383,7 +383,7 @@ func TestClient_connections(t *testing.T) {
 		is.NotError(t, err)
 		_, err = io.ReadAll(body)
 		_ = body.Close()
-		is.True(t, err != nil, "a read of content that does not match its checksum succeeded")
+		is.Error(t, store.ErrChecksum, err)
 	})
 
 	t.Run("should end a write and a read whose answer is slow when the context ends", func(t *testing.T) {

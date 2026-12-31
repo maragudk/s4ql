@@ -33,6 +33,8 @@ type snapshots struct {
 	taken []takenSnapshot
 	// checked is how many of taken a pass over the log has compared with SQLite and counted.
 	checked int
+	// named is set once the manifest names a snapshot.
+	named bool
 }
 
 // takenSnapshot is a snapshot and the cache that it was written from.
@@ -249,9 +251,36 @@ func logBytes(log []logCommit) (bytes uint64) {
 	return bytes
 }
 
-// takeSnapshot of the cache of the instance, and compare it with SQLite's state. It gives the name of its head,
+// startSnapshots opens the instance again so that its snapshots have parts of a size that draw gives.
+func (p *pair) startSnapshots(draw uint64, options engine.Options) *snapshots {
+	p.t.Helper()
+	s := newSnapshots(draw)
+	p.i.partSize = s.partSize
+	p.i.restart(false, options)
+	return s
+}
+
+// restartOnEmpty opens the instance on an empty cache, which starts from the snapshot that the manifest names, if
+// there is one. It gives what is wrong, or "".
+func (p *pair) restartOnEmpty(s *snapshots, options engine.Options) string {
+	p.t.Helper()
+	p.i.restart(true, options)
+	switch start := p.i.start; {
+	case start.unusable != "":
+		return "an instance with an empty cache cannot use the snapshot that the manifest names: " + start.unusable
+	case s.named != (start.source == "snapshot"):
+		return fmt.Sprintf("an instance with an empty cache starts from the %v, and that the manifest names a snapshot is %v", start.source, s.named)
+	case s.named && start.commits > 0:
+		p.count("snapshots: open from the snapshot that the manifest names and the commits after it")
+	case s.named:
+		p.count("snapshots: open from the snapshot that the manifest names, of the last commit")
+	}
+	return ""
+}
+
+// writeSnapshot of the cache of the instance, and compare it with SQLite's state. It gives the name of its head,
 // or no name for an empty log, and what is wrong, or "".
-func (p *pair) takeSnapshot(s *snapshots, by string) (format.Name, string) {
+func (p *pair) writeSnapshot(s *snapshots, by string) (format.Name, string) {
 	p.t.Helper()
 	name, err := s.write(p.t.Context(), p.i.d, by)
 	if errors.Is(err, errNoCommit) {
@@ -262,6 +291,25 @@ func (p *pair) takeSnapshot(s *snapshots, by string) (format.Name, string) {
 	}
 	log, size := p.i.logOf()
 	return name, s.check(s.taken[len(s.taken)-1], log[len(log)-1].name, len(log), size, p.o.state(p.t), p.count)
+}
+
+// takeSnapshot is [pair.writeSnapshot], after which the instance writes the same snapshot to the store, with parts
+// of the same size if [pair.startSnapshots] has opened it, and the manifest names it.
+func (p *pair) takeSnapshot(s *snapshots, by string) (format.Name, string) {
+	p.t.Helper()
+	name, failure := p.writeSnapshot(s, by)
+	if failure != "" || name == (format.Name{}) {
+		return name, failure
+	}
+	named, _, err := p.i.d.Snapshot(p.t.Context())
+	if err != nil {
+		return format.Name{}, fmt.Sprintf("%v cannot name a snapshot: %v", by, err)
+	}
+	if p.i.partSize == s.partSize && named != name {
+		return format.Name{}, fmt.Sprintf("%v names the snapshot %v of a state of which it wrote %v", by, named, name)
+	}
+	s.named = true
+	return name, ""
 }
 
 // restartFromSnapshot closes the instance, and opens it on a new cache that the snapshot of the name was loaded
@@ -277,23 +325,38 @@ func (p *pair) restartFromSnapshot(s *snapshots, name format.Name, options engin
 	return ""
 }
 
-// replaysAlike opens the instance on an empty cache, which replays the log, and compares the snapshot of that
-// cache with one of the cache that the instance had, if the log holds a commit. It gives what is wrong, or "".
+// replaysAlike opens the instance on an empty cache that starts from the snapshot that the manifest names, if it
+// names one, and on one that replays the whole log, and compares the snapshots of both with one of the cache that
+// the instance had, if the log holds a commit. It gives what is wrong, or "".
 func (p *pair) replaysAlike(s *snapshots, options engine.Options) string {
 	p.t.Helper()
-	name, failure := p.takeSnapshot(s, "the instance at the end")
+	name, failure := p.writeSnapshot(s, "the instance at the end")
 	if failure != "" || name == (format.Name{}) {
 		return failure
 	}
-	p.i.restart(true, options)
-	replayed, failure := p.takeSnapshot(s, "a replay of the log")
-	if failure != "" {
+	alike := func(by string) string {
+		other, failure := p.writeSnapshot(s, by)
+		if failure == "" && other != name {
+			failure = fmt.Sprintf("%v gives the snapshot %v, and the instance at the end %v", by, other, name)
+		}
 		return failure
 	}
-	if replayed != name {
-		return fmt.Sprintf("a replay of the log gives the snapshot %v, and the instance at the end %v", replayed, name)
+	if s.named {
+		failure = p.restartOnEmpty(s, options)
+		if failure == "" {
+			failure = alike("an open from a snapshot")
+		}
+		if failure != "" {
+			return failure
+		}
 	}
-	return ""
+	p.i.logAlone = true
+	defer func() { p.i.logAlone = false }()
+	p.i.restart(true, options)
+	if source := p.i.start.source; source != "log" {
+		return fmt.Sprintf("the replay of the whole log starts from the %v", source)
+	}
+	return alike("a replay of the log")
 }
 
 // snapshooter writes a snapshot of the cache of n now and then, while the callers of n run statements.
@@ -391,6 +454,9 @@ func (r *run) checkSnapshots(ctx context.Context, log []logCommit, commits int, 
 // verifySnapshots opens a new cache that a snapshot of the run was loaded into, which catches up with the log,
 // and compares it with want, SQLite's state after the log, and with replayed, the snapshot that a replay of the
 // whole log gave.
+//
+// It then opens an instance on an empty cache, which starts from the snapshot that the manifest names, if it names
+// one, and compares it in the same way.
 func (r *run) verifySnapshots(ctx context.Context, log []logCommit, want string, replayed format.Name) {
 	for _, taken := range r.snaps.taken {
 		if !slices.ContainsFunc(log, func(c logCommit) bool { return c.name == taken.at }) {
@@ -398,13 +464,46 @@ func (r *run) verifySnapshots(ctx context.Context, log []logCommit, want string,
 			return
 		}
 	}
-	n := &node{name: "loaded", inst: r.world.NewInstance("loaded"), path: filepath.Join(r.dir, "loaded.db"), lease: time.Minute}
-	n.client = r.store.Client("loaded", n.inst)
-	if !r.loadSnapshot(ctx, n.path) {
-		return
+	if path := filepath.Join(r.dir, "loaded.db"); r.loadSnapshot(ctx, path) {
+		r.checkCache(ctx, path, "integrity checks after a load of a snapshot")
+		r.verifyLoaded(ctx, "loaded", path, want, replayed)
 	}
-	r.checkCache(ctx, n.path, "integrity checks after a load of a snapshot")
-	n.do(ctx, "loaded", func(ctx context.Context) {
+	if r.namesSnapshot(ctx) {
+		path := filepath.Join(r.dir, "opened.db")
+		r.verifyLoaded(ctx, "opened", path, want, replayed)
+		r.checkCache(ctx, path, "integrity checks after an open from a snapshot")
+	}
+}
+
+// namesSnapshot reports whether the manifest names a snapshot now.
+func (r *run) namesSnapshot(ctx context.Context) bool {
+	data, _, ok := r.store.Object("db/manifest.json")
+	if !ok {
+		return false
+	}
+	man, err := format.ParseManifest(data)
+	if err != nil {
+		r.violate(ctx, "the manifest: %v", err)
+	}
+	return man.Snapshot != (format.Name{})
+}
+
+// checkSource requires that the first catch-up of n started from want, "log" or "snapshot", if n caught up at all, so
+// that a comparison of two caches is not one of two that were made in the same way.
+func (r *run) checkSource(ctx context.Context, n *node, want string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.sources) > 0 && n.sources[0] != want || want == "snapshot" && len(n.sources) == 0 {
+		r.violate(ctx, "the node %v started from %v, and not from the %v", n.name, n.sources, want)
+	}
+}
+
+// verifyLoaded opens a node with the given name on the cache at path, and compares it as [run.verifySnapshots]
+// says.
+func (r *run) verifyLoaded(ctx context.Context, name, path, want string, replayed format.Name) {
+	n := &node{name: name, inst: r.world.NewInstance(name), path: path, lease: time.Minute}
+	n.client = r.store.Client(name, n.inst)
+	n.do(ctx, name, func(ctx context.Context) {
 		if err := r.open(ctx, n); err != nil {
 			r.violate(ctx, "open the cache of a snapshot: %v", err)
 			return
@@ -416,6 +515,9 @@ func (r *run) verifySnapshots(ctx context.Context, log []logCommit, want string,
 		if err := d.Wait(ctx); err != nil {
 			r.violate(ctx, "the cache of a snapshot does not serve: %v", err)
 			return
+		}
+		if name == "opened" {
+			r.checkSource(ctx, n, "snapshot")
 		}
 		got, err := coreState(ctx, d)
 		if err != nil {

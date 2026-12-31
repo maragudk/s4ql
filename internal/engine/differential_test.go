@@ -45,6 +45,7 @@ import (
 	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/clockvfs"
 	"maragu.dev/s4ql/internal/sqlite/fixedrandom"
+	"maragu.dev/s4ql/internal/store"
 	"maragu.dev/s4ql/internal/store/simstore"
 	"maragu.dev/s4ql/internal/testshard"
 )
@@ -973,6 +974,13 @@ type instance struct {
 	limit int
 	// spoolLimit is the limit on the spools of a statement, 0 for the core's default.
 	spoolLimit int64
+	// partSize is the size of a part of the snapshots of the instance from the next open on, or 0 for the
+	// default.
+	partSize int
+	// start is what the last open says of the start of its cache, without a coreLog.
+	start openStart
+	// logAlone hides the snapshot that the manifest names from the next open.
+	logAlone bool
 	// seed of the orders in which the engines of the instance give the rows of RETURNING, for options
 	// that have none of their own: the engine of the n-th open has the seed plus n.
 	seed  uint64
@@ -1114,7 +1122,12 @@ func (i *instance) open(empty bool, options engine.Options) {
 		i.newCache()
 	}
 	ctx := context.WithoutCancel(i.t.Context())
-	d, err := core.Open(ctx, i.host, i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil), i.path, "db", i.coreOptions())
+	var s store.Store = i.store.Client(fmt.Sprint("client-", i.host.Uint64()), nil)
+	if i.logAlone {
+		s = coretest.LogAlone(s, "db")
+	}
+	i.start = openStart{}
+	d, err := core.Open(ctx, i.host, s, i.path, "db", i.coreOptions())
 	is.NotError(i.t, err)
 	is.NotError(i.t, d.Wait(ctx))
 	// The connection of the instance that was closed before, if there was one, is closed after its
@@ -1143,10 +1156,49 @@ func (i *instance) coreOptions() core.Options {
 	if _, ok := i.t.(*testing.B); !ok {
 		options = coretest.SpoolMemoryOf(options, i.seed/9+i.opens)
 	}
+	if i.partSize > 0 {
+		options = coretest.SnapshotPart(options, i.partSize)
+	}
+	if i.coreLog == nil {
+		options.Logger = slog.New(startHandler{&i.start})
+	}
 	for _, bug := range i.coreBugs {
 		is.True(i.t, coretest.PlantHandover(&options, bug), bug)
 	}
 	return options
+}
+
+// openStart is what the events of an open say of the start of its cache: the source, "log" or "snapshot", how
+// many commit objects it applied, and why a snapshot could not be used, if one could not.
+type openStart struct {
+	source, unusable string
+	commits          int64
+}
+
+// startHandler keeps in start what the events of the core say of the start of a cache.
+type startHandler struct {
+	start *openStart
+}
+
+func (h startHandler) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= slog.LevelInfo
+}
+func (h startHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h startHandler) WithGroup(string) slog.Handler      { return h }
+
+func (h startHandler) Handle(_ context.Context, rec slog.Record) error {
+	rec.Attrs(func(a slog.Attr) bool {
+		switch {
+		case rec.Message == "catch_up" && a.Key == "catch_up.source":
+			h.start.source = a.Value.String()
+		case rec.Message == "catch_up" && a.Key == "catch_up.commits":
+			h.start.commits = a.Value.Int64()
+		case rec.Message == "snapshot_unusable" && a.Key == "error":
+			h.start.unusable = a.Value.String()
+		}
+		return true
+	})
+	return nil
 }
 
 // close the instance, which releases the lease. Its connection stays, for the statements that a
@@ -1670,7 +1722,7 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 	// second restart.
 	var snaps *snapshots
 	if q.Profile() == stmttest.Snapshots && i.memory == nil {
-		snaps = newSnapshots(r.Uint64())
+		snaps = p.startSnapshots(r.Uint64(), options)
 	}
 	var log []string
 	fail := func(format string, args ...any) string {
@@ -1705,7 +1757,13 @@ func differentialFind(t testing.TB, seed uint64, n int, restarts bool, y tally, 
 			if p.o.indexes(t) != "" {
 				p.count(map[bool]string{true: "replay of indexes into an empty cache", false: "restart with indexes in the cache"}[empty])
 			}
-			i.restart(empty, options)
+			if snaps != nil && empty {
+				if failure := p.restartOnEmpty(snaps, options); failure != "" {
+					return fail("%v", failure)
+				}
+			} else {
+				i.restart(empty, options)
+			}
 			if got, want := i.state(), p.o.state(t); got != want {
 				return fail("after the restart the engine holds\n%v\nand SQLite\n%v", got, want)
 			}
@@ -8168,8 +8226,13 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 		_, _ = io.WriteString(draw, src)
 		snaps := newSnapshots(draw.Sum64())
 		name, failure := p.takeSnapshot(snaps, "the instance")
-		if failure == "" {
+		switch {
+		case failure != "":
+		case draw.Sum64()>>8%2 == 0:
 			failure = p.restartFromSnapshot(snaps, name, engine.Options{}, draw.Sum64())
+		default:
+			// The instance starts from the snapshot by itself.
+			failure = p.restartOnEmpty(snaps, engine.Options{})
 		}
 		if failure != "" {
 			t.Fatalf("%q: %v", src, failure)

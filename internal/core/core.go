@@ -660,7 +660,7 @@ func (d *DB) cacheError(ctx context.Context, operation string, err error) error 
 	switch {
 	case err == nil:
 		return nil
-	case d.bugs.classify(err) == kindLocal || errors.Is(err, ErrCacheVersion) || errors.Is(err, errTxEnded) || errors.Is(err, errRollbackOpen) || errors.Is(err, errEnforcement):
+	case d.isLocalFailure(err):
 		return d.stop(ctx, fmt.Errorf("%w: %v: %w", ErrLocal, operation, err))
 	case errors.Is(err, sqlite.ErrTempLimit):
 		return fmt.Errorf("%w (%d bytes)", ErrSpoolLimit, d.options.SpoolLimit)
@@ -669,6 +669,11 @@ func (d *DB) cacheError(ctx context.Context, operation string, err error) error 
 		return fmt.Errorf("%w: %v: %w", ErrBusy, operation, err)
 	}
 	return err
+}
+
+// isLocalFailure reports whether the error err of the cache is one for which [DB.cacheError] stops the instance.
+func (d *DB) isLocalFailure(err error) bool {
+	return d.bugs.classify(err) == kindLocal || errors.Is(err, ErrCacheVersion) || errors.Is(err, errTxEnded) || errors.Is(err, errRollbackOpen) || errors.Is(err, errEnforcement)
 }
 
 // spoolError stops the instance for a failure of a spool file, which is a local I/O failure.

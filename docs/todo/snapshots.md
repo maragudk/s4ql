@@ -1,6 +1,6 @@
 # Snapshots
 
-Status: steps 1 to 4 of the [steps](#steps) are built: the format, the load that only tests can call, the holder that writes snapshots and names them in the manifest, and the check of a real log. What they decided is in [Steps 1 and 2](#steps-1-and-2-the-format-the-write-and-the-load-2026-12-25) and [Steps 3 and 4](#steps-3-and-4-the-holder-writes-and-the-check-of-a-real-log-2026-12-30). Writing is off unless `SnapshotCommits` turns it on. Nothing opens from a snapshot: that is agreed and not built. The plan of 2026-12-25, from the code of `main` at ee366010 and of the branches `cold-open` and `foreign-keys`, which both landed before it. The study behind it is [research/snapshots-2026-12-25.md](../research/snapshots-2026-12-25.md); its digest, its listing, and its extra pointers are rejected. Nothing in the plan is measured, except where a number names its source.
+Status: steps 1 to 5 of the [steps](#steps) are built: the format, the load, the holder that writes snapshots and names them in the manifest, the check of a real log, and the open of an empty cache from a snapshot. What they decided is in [Steps 1 and 2](#steps-1-and-2-the-format-the-write-and-the-load-2026-12-25), [Steps 3 and 4](#steps-3-and-4-the-holder-writes-and-the-check-of-a-real-log-2026-12-30), and [Step 5](#step-5-an-empty-cache-opens-from-a-snapshot-2026-12-31). Writing is off unless `SnapshotCommits` turns it on: step 6, on by default, is agreed and not built. The plan of 2026-12-25, from the code of `main` at ee366010 and of the branches `cold-open` and `foreign-keys`, which both landed before it. The study behind it is [research/snapshots-2026-12-25.md](../research/snapshots-2026-12-25.md); its digest, its listing, and its extra pointers are rejected. Nothing in the plan is measured, except where a number names its source.
 
 ## Decided with Markus
 
@@ -160,12 +160,13 @@ Only `DB.catchUp` changes, and only when the position of the cache is `EmptyLog`
 
 Each in `bugs.go`, run by `TestSimulation_plantedBugs` with a control that writes no snapshots, unless the last column says otherwise. The numbers of seeds are the builder's to set and record.
 
-The bugs of what a snapshot says and of the load are built: `snapshotBugs` in `internal/core/snapshot.go` lists them, `TestSnapshot_replay` finds all of them, and `TestSimulation_plantedBugs` of the engine ten of them. `namedEarly`, `namedOverOther`, and `snapshotUnpinned` are built too, and the other two wait for step 5:
+The bugs of what a snapshot says and of the load are built: `snapshotBugs` in `internal/core/snapshot.go` lists them, `TestSnapshot_replay` finds all of them, and `TestSimulation_plantedBugs` of the engine ten of them. The five below are built too, and `fallbackFromCommit`, which step 5 added:
 
 | Bug | What is wrong | Found by |
 | --- | --- | --- |
 | `loadThenAll` | the commits before the snapshot are applied again | no instance serves in time, or the log is called broken |
 | `loadPartTwice` | after a download that broke off, the savepoint is not rolled back | f: a row is there already |
+| `fallbackFromCommit` | after a snapshot that cannot be used, only the commits after it are applied | the catch-up finds the cache at another position than its own |
 | `namedEarly` | the manifest names the snapshot before its last part is there | `run.verifyHistory` |
 | `namedOverOther` | the base is not compared | `run.verifyHistory`: an older snapshot replaces a newer one |
 | `snapshotUnpinned` | each table is read in a transaction of its own | the decoder |
@@ -191,7 +192,7 @@ Each lands alone, with its checks, after `cold-open` and `foreign-keys`. The sto
 2. **Write and load, for tests.** Built.
 3. **The holder writes and names.** Built. `Manifest.Snapshot`, where a manifest without the field gives the bytes that it gave before; the key of an object in the store; the task, the rule of when, `SnapshotCommits` with none as the default, `DB.Snapshot`, the renewal that carries the name, and the event `snapshot`. *Checks:* invariant e, the cells of the simulation with every fault, the first half of `TestSnapshot_faults`, `namedEarly`, `namedOverOther`, `snapshotUnpinned`, a test of the rule at its edges, `TestSpans`, and a benchmark of commits while a snapshot is written. *Uptime:* nothing, until it sets the option. Its manifest then has one field more, and an older build still opens the database.
 4. **The check of a real log.** Built, and not run on a real log yet. `internal/snapshotcheck`. *Checks:* against logs with each planted bug of the content, and one clean one. *Uptime:* turn the option on, and run the check on its log. A difference here stops the rest.
-5. **Opening from a snapshot.** `DB.catchUp`, the fallback, and the events. *Checks:* invariants a and f, the rest of the planted bugs and of `TestSnapshot_faults`, the engine's share, and the nightly's sizes of both simulations and of `TestDifferential`. Measure an open of 2,000 commits at 10 ms, which `cold-open` measured at 20 s, and one of a large database. *Uptime:* an open on an empty cache starts from the snapshot. One with its cache is as before.
+5. **Opening from a snapshot.** Built. `DB.catchUp`, the fallback, and the events. *Checks:* invariants a and f, the rest of the planted bugs and of `TestSnapshot_faults`, the engine's share, and the nightly's sizes of both simulations and of `TestDifferential`. Measure an open of 2,000 commits at 10 ms, which `cold-open` measured at 20 s, and one of a large database. *Uptime:* an open on an empty cache starts from the snapshot. One with its cache is as before.
 6. **On by default.** 1,000 commits, after step 4 has run on a real log and step 5 has passed some nights. *Checks:* the numbers of the simulations that move. *Uptime:* its log grows by a snapshot for each 1,000 commits or more. The status in the README, and the sentence "there are no snapshots" in the README of the core, change here.
 
 Formats still break freely, but no step needs it: every step reads the log and the manifest that were there.
@@ -210,7 +211,7 @@ Formats still break freely, but no step needs it: every step reads the log and t
 - **A part is written to a spool file first,** a file without a name, since its name is the checksum of its bytes. The write holds one batch in memory, and so does the load (`TestSnapshot_memory`, which counts what is allocated and measures no time).
 - **A damaged part is told from a broken snapshot.** When a row of a part is refused, the load reads the part to its end first. If the bytes do not match the name, that is the error. Only a snapshot whose objects are whole and that does not fit together gives `ErrSnapshotBroken`.
 - **The load is one transaction of the cache,** and it refuses a cache that is not at the empty log. So a missing, short, or damaged object, a canceled context, and a crash all leave the cache empty, and a later load into it works. Rows go in by a plain `insert`, so one that is there twice fails. The indexes are built after the rows. SQLite does not enforce the foreign keys meanwhile, and they are resolved at the end.
-- **There is no second download, no savepoint per part, and no renewal of the lease during a load.** They come with opening, in step 5, where an instance waits for the load.
+- **There is no second download, no savepoint per part, and no renewal of the lease during a load.** They came with opening, in [step 5](#step-5-an-empty-cache-opens-from-a-snapshot-2026-12-31), where an instance waits for the load.
 - **Both look at the context themselves:** the write before each table, row, part, and the head, and the load before each batch and index and before its commit. A scan looks at it only at its first row, and a build of an index not at all.
 - **A full disk costs the snapshot,** as the plan says, and any other failure of the spool file stops the instance, also a read that fails while the sink reads the part.
 - **The load does not check that the rows come in the order of their keys.** The cache holds them in that order anyway, so such a snapshot, which no writer makes, loads and is written again under another name.
@@ -275,15 +276,94 @@ So the log grows by about two frames, or 8.4 KiB, for each such commit while a s
 
 - the commits a second and the slowest commits with no snapshot, and beside one of 1 GB
 - how long the writing of that snapshot takes to a real store, and how many commits come meanwhile, which gives the growth of the log
-- the time of an open by the log for 1,000 commits, against a load of the snapshot, which says whether 1,000 is the right default (step 5)
-- parts of 16, 64, and 256 MiB, for the time of the write and of the load
+- parts of 16, 64, and 256 MiB, for the time of the write; [step 5](#what-an-open-takes) has a benchmark of the load and of the commits after it
+
+## Step 5: an empty cache opens from a snapshot, 2026-12-31
+
+**What there is.** `DB.catchUp` in `internal/core/catchup.go`, with the start from a snapshot and the fallback in `internal/core/snapshot_open.go`; a savepoint for each part in `snapshotLoad.part`; the event `snapshot_unusable`; and the attributes of `catch_up` that say where it started.
+
+### Decided while building
+
+- **The head is fetched before the walk, and the parts after it.** So the walk knows where to end, and nothing is loaded for a log that turns out not to hold the commit of the snapshot. After a fallback at the head the walk goes to the start at once, and after one at a part it goes on from the commit of the snapshot. No commit object is downloaded twice for it, as long as the spool holds the walk.
+- **A snapshot is unusable** when the store does not have an object, an object does not match its name after a second download at once, an object is malformed or needs a newer version, or the objects are whole and do not fit together. Any other error is tried again or stops the instance, as for a commit object. The `reason` of the event is `missing`, `damaged`, `newer_version`, or `broken`; malformed is `broken`.
+- **Damage is found by the store first.** `s3store` compares the content of a read with the checksum that S3 holds, so a damaged object ends with a failed read before the format sees that its name does not match. That read now gives `store.ErrChecksum`, which counts as damage as a wrong name does. Without it, an open from a damaged snapshot would have tried forever.
+- **A stop of the instance is never the fault of a snapshot,** although its error can wrap `format.ErrNewerVersion` or `format.ErrMalformed`, of a manifest that a renewal read during the load.
+- **A newer version is a Warn,** with the error `format.ErrNewerVersion` in the event. The instance then serves from the log, as the notes say, and refuses nothing.
+- **The event `catch_up` has two attributes more than planned:** `snapshot.downloads`, the requests for objects of the snapshot, and `snapshot.unusable`, the reason. `catch_up.source` is `log` after a fallback, with the `snapshot.name` that could not be used. `duration.snapshot` has the head and the load, and `duration.walk` both parts of the walk.
+- **The holder reads the head of the last snapshot through the same function** as an open (`DB.fetchObject`), so its second download of a damaged head comes at once too.
+- **A cache that is busy is tried again,** and one that another instance on the same cache has filled meanwhile ends the catch-up as `errCacheMoved`, which the next one sees as a cache with a commit.
+- **The checkpoint after the load leaves the write-ahead log at the size of the database** until the last connection closes, which would be as long as the instance lives. So every connection has `journal_size_limit` at 64 MiB: the first commit after the checkpoint gives back the rest. An instance that is never written to keeps the file. 64 MiB is chosen, not measured. A log above it is rare otherwise: it takes a commit that large, or a reader that stays open meanwhile.
+- **Left as it is: one transaction for the load holds SQLite's write lock.** Where two instances share one cache file, and the one that loads is cut off from the store, the other waits for the lock until a renewal of the first gets an answer. Two instances on one cache that is empty, one of them cut off, is rare, and a load in several transactions would leave a cache between two states.
+- **`coretest.LogAlone`** is the view of a store whose manifest names no snapshot. The tests and the check of the real bucket compare an open from a snapshot with one through it.
+
+### How it is checked
+
+- `TestDB_catchUp_snapshot` has each reason and each object of the fallback, the renewal of the lease, a lease that is lost during the load, and a cache that is busy or moves. `TestDB_catchUp_snapshot_faults` runs one open again with each kind of fault at each request, with a close at each request, and with each write and sync of the cache that fails during the load.
+- **The core's simulation** starts instances again on an empty cache in its three cells with snapshots, and damages downloads of snapshots. `run.verifyReplay` runs twice, from the newest snapshot and with `LogAlone`, for invariant a. For invariant f, an event `snapshot_unusable` is a violation unless its reason is `damaged` and the harness damaged that object twice.
+- **The engine's profile `snapshots`** opens instances from the snapshots that its instances name, at restarts, after crashes, and at the end, in `TestDifferential`, `TestConn_differential`, and `TestSimulation`. There an event `snapshot_unusable` is always a violation. The instances make more requests for it, which moves the draws of the schedule, so the counts of the profile were taken again.
+- `internal/snapshotcheck` and `TestOpen_realBucket` open from a snapshot on the real store in CI, and compare with the log.
+
+| Planted bug | Seeds of 1,000 that find it | Symptom |
+| --- | --- | --- |
+| `loadThenAll` | 989 | the log is called broken, because a commit object creates what is there, or deletes what is not |
+| `loadPartTwice` | 196 | a snapshot that no fault explains cannot be used; or, where the damage gave a row another key, a read or a new snapshot that has that row |
+| `fallbackFromCommit` | 445 | a catch-up finds the cache at another position than its own; or, where no commit is left to apply, commits on an empty cache are refused |
+
+The same seeds find nothing without the bug, and nothing with it where no snapshot is written. The bugs of the holder are found as before: `namedEarly` by 1,000, `namedOverOther` by 212, and `snapshotUnpinned` by 1,000. The rates of the ten bugs that the engine finds are in [its README](../../internal/engine/README.md).
+
+**A search beyond the tests** compared, at every commit where a snapshot was named, an instance that opened from the snapshot at that commit, and one that opened from it and applied the rest of the log, with a replay of the whole log: tables, columns, defaults, keys, indexes in their order, and rows as text, and the name of the snapshot that each writes. 20,000 logs of the generated statements of ten profiles, with 533,103 commits and 102,709 named snapshots, gave 199,350 opens, and none was unlike. Another 2,000 logs after the replay had changed to write only what changed (#468) gave none either. How many of the logs held each kind of change:
+
+| Change | Logs | Before a named snapshot | After one |
+| --- | --- | --- | --- |
+| column added | 8,540 | 8,207 | 7,600 |
+| column dropped | 2,288 | 2,217 | 2,258 |
+| column renamed | 1,979 | 1,942 | 1,944 |
+| table renamed | 1,934 | 1,843 | 1,866 |
+| table dropped | 13,679 | 12,296 | 12,987 |
+| table created again under a dropped name | 11,148 | 9,609 | 10,706 |
+| index created | 18,434 | 18,148 | 13,692 |
+| unique index created | 6,932 | 6,585 | 4,475 |
+| index dropped | 7,022 | 6,217 | 6,762 |
+| unique sets | 13,188 | 13,097 | 6,123 |
+| foreign keys | 9,907 | 9,868 | 5,372 |
+| foreign keys with `on delete cascade` | 7,003 | 6,951 | 2,140 |
+| foreign keys with `on update cascade` | 1,985 | 1,979 | 983 |
+
+The core's own random logs were compared in the same way by the runs of the planted bugs without their bug: 1,000 seeds of its workload with snapshots, and no difference.
+
+### What an open takes
+
+Each number is one run, on a machine with other builders at work (a load of 4 to 6 on twelve cores), with syncs on. `BenchmarkDB_catchUp_snapshot` and `BenchmarkDB_catchUp_large` measure them again on an idle one.
+
+An open of 2,000 commits of one row each, with a store that takes 10 ms for a round trip:
+
+| | Time |
+| --- | --- |
+| By the log | 23.5 s |
+| From a snapshot of the last commit | 0.04 s |
+| From a snapshot and the 500 commits after it | 5.9 s |
+| From a snapshot and the 1,000 commits after it | 11.5 s |
+
+So an open takes a round trip and about 1.5 ms for each commit after the snapshot, and the snapshot itself hardly counts while it is small. With the default of step 6 that is about 1,000 commits, or 10 to 12 s at 10 ms, for a database of up to a GiB. A larger one waits for a MiB of commits for each MiB of its last snapshot, so 10 GiB with small commits can have 10,000 commits after its snapshot, and 100 s of walk.
+
+An open of a database of 1.1 GiB, 5,000,000 rows of about 200 bytes with one index, from files on the same disk behind 10 ms for each request:
+
+| | Time | Time at 100 MB a second | Most of the cache's file | Most of the write-ahead log | Most of both |
+| --- | --- | --- | --- | --- | --- |
+| By the log, 1,000 commits of 5,000 rows | 132 s | 146 s | 1,150 MiB | 23 MiB | 1,173 MiB |
+| From a snapshot in parts of 64 MiB | 42 s | 31 s | 1,145 MiB | 1,152 MiB | 2,296 MiB |
+| From a snapshot in parts of 8 MiB | 36 s | 42 s | 1,145 MiB | 1,152 MiB | 2,294 MiB |
+
+- **The size of a part does not show:** the differences between the rows of the snapshot are noise, since the slower store gave the faster run. SQLite is the slower side at both speeds.
+- **A load takes twice the disk,** once in the write-ahead log and once in the file, until its checkpoint has ended and the next commit gives the log back. It matters for one thing: an instance whose disk holds the database but not two of it opens by the log and cannot open from a snapshot, where it stops for a full disk. That is worth a sentence in the documentation of `SnapshotCommits`, and not a second way to load.
 
 ## Open, for the lead
 
-- **1,000 commits and 64 MiB are chosen, not measured.** Step 5 measures both. A MiB for a commit stands for a round trip of 10 ms at 100 MB/s.
+- **An open takes a round trip for each commit after the snapshot,** since the walk downloads one commit object after another. With 1,000 commits between two snapshots that is 10 s at 10 ms, and more for a database above a GiB, whose snapshots are as many commits apart as they have MiB. That is [measured](#what-an-open-takes) on a machine that was not idle. The size of a part made no difference that can be told from the noise. A MiB for a commit stands for a round trip of 10 ms at 100 MB/s.
 - **How long the write-ahead log gets** while a large snapshot is written under many commits: about two frames for each small commit, as [measured in step 3](#what-was-measured). How many commits come while a real snapshot is written needs an idle machine and a real store. If it is too long, the remedy is a snapshot copied to disk first.
-- **Twice the disk during a load.** If step 5 shows that it matters, the load could write to a file beside the cache that replaces it when it is whole. That needs a new way to switch files under open connections.
+- **Twice the disk during a load** is [measured](#what-an-open-takes), and the builder of step 5 proposes to leave it so: the peak ends with the load, and the disk is given back at the next commit. An instance needs room for two copies of the database at its first open. The alternative is a load into a file beside the cache that replaces it when it is whole, which needs a new way to switch files under open connections.
 - **A holder with a cache never reads its snapshot,** so a damaged one is found only by the next cold open or by the check of step 4. Left so: the log is the truth.
+- **A damaged commit object is downloaded forever from a real store.** `DB.download` tells damage by the name alone, and `s3store` reports it as `store.ErrChecksum` first, so the instance tries again without end where it should stop after the second download. This was so before snapshots, and only the error has its name now. The remedy is `damagedObject` in `DB.download`.
 - **A renamed table** has its name in every batch, so all of its parts are new. Left so.
 
 ## For the product owner

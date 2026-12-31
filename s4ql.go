@@ -351,7 +351,10 @@ type Options struct {
 	// holds the lease writes them to the object store in the background, beside the log, which stays whole.
 	// A mebibyte of the log counts as one commit, and after a snapshot of more mebibytes than SnapshotCommits
 	// the next one waits for as many. Zero, the default, and a negative number write none. Nothing deletes a
-	// snapshot, and an instance that opens the database does not read one: it applies the log.
+	// snapshot. An instance with an empty cache starts from the newest snapshot, whatever its own options say,
+	// and applies only the commits after it. If it cannot use the snapshot, it logs the event
+	// snapshot_unusable and applies the whole log. While it loads the snapshot, its cache takes about twice the
+	// size of the database on disk.
 	SnapshotCommits int
 
 	// CloseTimeout is how long [database/sql.DB.Close] waits for the instance to close and to

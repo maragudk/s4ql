@@ -626,6 +626,62 @@ func TestSpans(t *testing.T) {
 		})
 	})
 
+	t.Run("should say on the span of a catch-up that it started from a snapshot, and on that of one that could not use it which object was at fault", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			w.seedSnapshot(t, 2)
+			named := w.manifest(t).Snapshot.String()
+			size := 0
+			for _, object := range storedSnapshots(w.store) {
+				size += len(object)
+			}
+			spans := s3test.Trace(t)
+			tracer := spans.Tracer()
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			o := core.Options{Logger: events.logger(), Tracer: tracer}
+			serve := func(name string) string {
+				d := w.openIn(t, t.Context(), name, &tracedStore{Store: s, tracer: tracer}, o)
+				is.NotError(t, d.Wait(t.Context()))
+				is.NotError(t, d.Close(t.Context()))
+				return d.ID()
+			}
+
+			s.on("get", "/snapshots/", hold, 1, 200*time.Millisecond)
+			ids := []string{serve("a")}
+			loaded := last(t, spansNamed(spans, core.SpanCatchUp))
+			is.True(t, !loaded.Parent().IsValid())
+			// They are the head of the snapshot, the two commit objects after its commit, and its three parts.
+			is.Equal(t, "store.get store.get store.get store.get store.get store.get", children(spans, loaded))
+			attrs := attrsOf(loaded)
+			for key, want := range map[string]any{
+				"catch_up.source": "snapshot", "catch_up.commits": int64(2), "snapshot.name": named, "snapshot.rows": int64(3),
+				"snapshot.parts": int64(3), "snapshot.bytes": int64(size), "snapshot.downloads": int64(4),
+			} {
+				is.Equal(t, want, attrs[key], key)
+			}
+			is.True(t, attrs["duration.snapshot_ms"].(float64) >= 200, "the load took no time")
+			is.True(t, attrs["snapshot.unusable"] == nil && attrs["snapshot.object"] == nil, "the span says that the snapshot could not be used")
+
+			// The catch-up from the log has not failed, and says what was wrong with the snapshot.
+			s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: missing, times: 1, skip: 1})
+			ids = append(ids, serve("b"))
+			fell := last(t, spansNamed(spans, core.SpanCatchUp))
+			is.Equal(t, codes.Unset, fell.Status().Code)
+			unusable := events.named(core.EventUnusable)
+			is.Equal(t, 1, len(unusable))
+			is.Equal[any](t, fell.SpanContext().SpanID(), unusable[0]["span"])
+			attrs = attrsOf(fell)
+			for key, want := range map[string]any{
+				"catch_up.source": "log", "catch_up.commits": int64(4), "snapshot.name": named, "snapshot.downloads": int64(2),
+				"snapshot.unusable": "missing", "snapshot.object": at(unusable[0], "snapshot.object"),
+			} {
+				is.Equal(t, want, attrs[key], key)
+			}
+			is.True(t, attrs["snapshot.rows"] == nil && attrs["snapshot.parts"] == nil, "the span counts what was not loaded")
+			checkTrace(t, spans, trace.SpanContext{}, ids, events.all())
+		})
+	})
+
 	t.Run("should trace each unit of work with a span that agrees with its event, in the trace of its caller or in one of its own", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			spans := s3test.Trace(t)

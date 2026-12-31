@@ -53,6 +53,8 @@ const (
 	late
 	// corrupt the content of a get: one of its bytes is changed.
 	corrupt
+	// unlike: the content of a get ends with the error of one that does not match the checksum of the store.
+	unlike
 	// breakOff the content of a get after half of it, with an error.
 	breakOff
 	// trickle the content of a get: it comes in eight parts, each after the delay, or not at all once
@@ -154,6 +156,13 @@ func (s *scriptStore) clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rules = nil
+}
+
+// requests that s has seen so far, each as its operation and its key.
+func (s *scriptStore) requests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.seen)
 }
 
 // count the requests seen of op whose key contains key.
@@ -295,7 +304,7 @@ func (s *scriptStore) Get(ctx context.Context, key string) (io.ReadCloser, store
 			return nil, "", fmt.Errorf("%w: %w", errScripted, ctx.Err())
 		}
 	}
-	if err != nil || !slices.Contains([]what{corrupt, breakOff, trickle, stall}, r.what) {
+	if err != nil || !slices.Contains([]what{corrupt, unlike, breakOff, trickle, stall}, r.what) {
 		return body, version, err
 	}
 	data, err := io.ReadAll(body)
@@ -312,6 +321,8 @@ func (s *scriptStore) Get(ctx context.Context, key string) (io.ReadCloser, store
 		return io.NopCloser(bytes.NewReader(data)), version, nil
 	}
 	switch r.what {
+	case unlike:
+		return io.NopCloser(io.MultiReader(bytes.NewReader(data), errReader{err: fmt.Errorf("scripted: %w", store.ErrChecksum)})), version, nil
 	case trickle:
 		return &slowBody{ctx: ctx, data: data, part: len(data)/8 + 1, delay: r.delay}, version, nil
 	case stall:
@@ -355,10 +366,13 @@ func (b *slowBody) Close() error {
 	return nil
 }
 
-// errReader fails every read.
-type errReader struct{}
+// errReader fails every read, with err or [errScripted].
+type errReader struct{ err error }
 
-func (errReader) Read([]byte) (int, error) {
+func (r errReader) Read([]byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
 	return 0, errScripted
 }
 
