@@ -45,7 +45,7 @@ TestConn_differential/distinct	3.6	7.6	19.2	-	-
 TestConn_differential/exists	0.8	1.3	5.6	-	-
 TestConn_differential/fkupdate	5.2	12.8	37.7	-	-
 TestConn_differential/foreignkeys	6.0	11.3	38.1	-	-
-TestConn_differential/forward	19.1	43.3	132.5	-	-
+TestConn_differential/forward	15.3	34.6	111.3	-	-
 TestConn_differential/indexes	0.7	1.1	3.2	-	-
 TestConn_differential/inlookup	5.6	10.0	36.9	-	-
 TestConn_differential/inserterrors	7.4	10.3	26.2	-	-
@@ -82,7 +82,7 @@ TestConn_differential/transactions	0.5	1.1	2.5	-	-
 TestConn_differential/union	17.4	31.9	78.1	-	-
 TestConn_differential/unionorder	7.2	14.1	31.9	-	-
 TestConn_differential/unique	3.8	7.0	32.9	-	-
-TestConn_differential/uniqueorder	4.6	13.6	22.9	-	-
+TestConn_differential/uniqueorder	3.1	9.1	15.5	-	-
 TestConn_differential/upserts	0.5	1.1	2.4	-	-
 TestConn_differential/valuefirst	0.8	1.6	6.2	-	-
 TestConn_differential/valuesexprs	6.0	8.8	26.6	-	-
@@ -115,7 +115,7 @@ TestDifferential/distinct	5.8	11.9	16.4	-	-
 TestDifferential/exists	2.2	4.7	9.2	-	-
 TestDifferential/fkupdate	8.6	29.1	30.6	-	-
 TestDifferential/foreignkeys	13.0	30.0	43.5	-	-
-TestDifferential/forward	34.4	82.4	103.7	-	-
+TestDifferential/forward	25.8	61.8	84.3	-	-
 TestDifferential/indexes	3.7	8.1	12.6	-	-
 TestDifferential/inlookup	6.1	13.9	23.3	-	-
 TestDifferential/inserterrors	7.8	11.4	21.1	-	-
@@ -128,7 +128,7 @@ TestDifferential/joins3	10.1	22.7	33.0	-	-
 TestDifferential/json	37.7	91.6	226.9	-	-
 TestDifferential/keys	7.8	19.8	21.3	-	-
 TestDifferential/like	9.6	16.0	28.0	-	-
-TestDifferential/limittext	8.7	16.8	26.1	-	-
+TestDifferential/limittext	5.8	11.2	18.1	-	-
 TestDifferential/mixed	6.8	11.1	20.7	-	-
 TestDifferential/nested	5.8	11.8	21.9	-	-
 TestDifferential/or	15.2	23.9	32.2	-	-
@@ -282,13 +282,13 @@ TestPair_upsert	1.1	1.4	-	-	-
 TestPrepareRefusals_names	1.2	1.9	-	-	-
 TestReturningMemory	4.2	5.9	1.5	-	-
 TestSimulation/access	11.5	18.2	36.6	-	-
-TestSimulation/addcolumn	33.1	62.9	129.8	-	-
-TestSimulation/aggregates	57.3	142.5	181.9	-	-
+TestSimulation/addcolumn	22.1	41.9	87.4	-	-
+TestSimulation/aggregates	26.7	66.5	92.2	-	-
 TestSimulation/alterdrop	18.8	77.6	88.5	-	-
 TestSimulation/alterrename	21.9	49.3	78.6	-	-
 TestSimulation/arguments	1.2	1.7	2.0	-	-
 TestSimulation/arithmetic	2.1	4.5	7.8	-	-
-TestSimulation/bodyanswers	27.0	28.5	68.2	-	-
+TestSimulation/bodyanswers	19.6	20.7	50.5	-	-
 TestSimulation/bodychains	7.2	7.4	31.8	-	-
 TestSimulation/bodyjoins	30.7	42.2	68.3	-	-
 TestSimulation/changes	1.9	2.9	4.8	-	-
@@ -303,7 +303,7 @@ TestSimulation/distinct	10.8	14.3	38.3	-	-
 TestSimulation/exists	1.5	2.9	4.9	-	-
 TestSimulation/fkupdate	18.9	57.9	60.1	-	-
 TestSimulation/foreignkeys	22.7	65.8	80.6	-	-
-TestSimulation/forward	38.8	60.9	124.4	-	-
+TestSimulation/forward	27.7	43.5	95.5	-	-
 TestSimulation/indexes	2.2	2.7	7.0	-	-
 TestSimulation/inlookup	20.4	40.2	54.5	-	-
 TestSimulation/inserterrors	11.6	24.8	36.5	-	-
@@ -314,9 +314,9 @@ TestSimulation/insubquery	10.5	23.0	43.6	-	-
 TestSimulation/joins	11.5	14.5	36.6	-	-
 TestSimulation/joins3	18.3	29.7	46.3	-	-
 TestSimulation/json	26.8	66.4	93.7	-	-
-TestSimulation/keys	17.5	28.9	62.1	-	-
+TestSimulation/keys	10.0	16.5	36.3	-	-
 TestSimulation/like	12.5	18.8	40.1	-	-
-TestSimulation/limittext	19.1	31.0	54.8	-	-
+TestSimulation/limittext	11.8	19.1	36.1	-	-
 TestSimulation/mixed	7.5	9.2	21.8	-	-
 TestSimulation/nested	15.6	23.5	36.5	-	-
 TestSimulation/or	14.6	23.1	43.3	-	-
@@ -345,7 +345,7 @@ TestSimulation/upserts	1.4	2.8	7.9	-	-
 TestSimulation/valuefirst	1.6	2.4	4.0	-	-
 TestSimulation/valuesexprs	26.8	50.3	71.6	-	-
 TestSimulation/where	3.4	4.8	5.0	-	-
-TestSimulation/windows	29.1	35.7	62.8	-	-
+TestSimulation/windows	17.9	22.0	40.0	-	-
 TestSimulation_plantedBugs/accessKept	2.9	6.0	-	-	514.3
 TestSimulation_plantedBugs/ackUnknown	2.9	16.2	-	-	204.2
 TestSimulation_plantedBugs/addedAfterRows	13.9	17.5	-	-	463.8
