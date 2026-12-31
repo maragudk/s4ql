@@ -266,15 +266,30 @@ type displaced struct {
 	refuses bool
 }
 
-// upsert the row into the table t, which has a constraint of uniqueness or a unique index, and take out
-// each row with another key that has its unique values. It fails as [conn.upsert] does.
+// upsert the row into the indexed table t, leaving unchanged index columns out of the update
+// as [conn.compare] and [conn.update] do. Take out each row with another key that has its unique
+// values. It fails as [conn.upsert] does.
 func (d *displaced) upsert(t *table, row []*s4qlpb.Value) error {
-	key := t.keyOf(row)
 	existed, kept, err := d.c.compare(t, row)
 	if err != nil {
 		return err
 	}
+	if d.c.bugs.replayIndexKept && existed && !t.hasUnique() {
+		// The planted bug.
+		old, err := d.c.get(t, t.keyOf(row))
+		if err != nil {
+			return err
+		}
+		for _, ix := range t.indexes {
+			for _, column := range ix.columns {
+				row[column.Position] = old[column.Position]
+			}
+		}
+	}
 	err = d.c.upsert(t, row, existed, kept)
+	if !t.hasUnique() {
+		return err
+	}
 	var duplicate *UniqueError
 	if errors.As(err, &duplicate) && !d.refuses {
 		if err := d.displace(t, row); err != nil {
@@ -289,7 +304,7 @@ func (d *displaced) upsert(t *table, row []*s4qlpb.Value) error {
 	if !ok {
 		return nil
 	}
-	return d.c.exec(fmt.Sprint("delete from temp.", quote(name), " where (", keyColumns("", len(t.key)), ") = (", placeholders(len(t.key)), ")"), values(key)...)
+	return d.c.exec(fmt.Sprint("delete from temp.", quote(name), " where (", keyColumns("", len(t.key)), ") = (", placeholders(len(t.key)), ")"), values(t.keyOf(row))...)
 }
 
 // displace deletes each row of the table t with another key than row that has the unique values of
@@ -496,8 +511,13 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error
 	if len(positions) != len(t.columns) {
 		return 0, brokenf("it upserts %v columns of rows of the table %q, which has %v columns", len(positions), t.name, len(t.columns))
 	}
-	unique := t.hasUnique()
-	sql := fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(positions), ") values (", placeholders(len(positions)), ")")
+	var sql string
+	var ordered []*s4qlpb.Value
+	if len(t.indexes) == 0 {
+		sql = fmt.Sprint("insert or replace into main.", quote(t.name), " (", t.columnList(positions), ") values (", placeholders(len(positions)), ")")
+	} else {
+		ordered = make([]*s4qlpb.Value, len(positions))
+	}
 
 	for i, row := range ur.GetRows() {
 		for j, v := range row.GetValues() {
@@ -505,8 +525,7 @@ func applyUpsertRows(c *conn, ur *s4qlpb.UpsertRows, out *displaced) (int, error
 				return 0, brokenf("row %v that it upserts: %v", i, err)
 			}
 		}
-		if unique {
-			ordered := make([]*s4qlpb.Value, len(positions))
+		if ordered != nil {
 			for j, v := range row.GetValues() {
 				ordered[positions[j]] = v
 			}

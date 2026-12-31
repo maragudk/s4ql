@@ -20,9 +20,9 @@ func SyncOff(o core.Options) core.Options {
 }
 
 // SpoolMemoryOf a draw is o with a size up to which an instance holds what a transaction spools in memory,
-// and beyond which it moves to a file, and that of the rows that the transaction touched, which move to temporary
-// tables: that of an instance in use, or 0, or 200 bytes, which one row fits in, or 800. No answer and no commit may
-// depend on it.
+// and beyond which it moves to a file. The same draw bounds touched rows and sets of primary keys separately,
+// beyond which each moves to temporary tables. The size is that of an instance in use, or 0, 200 or 800 bytes.
+// No answer and no commit may depend on it.
 func SpoolMemoryOf(o core.Options, draw uint64) core.Options {
 	if n := []int{-1, 0, 200, 800}[draw%4]; n >= 0 {
 		return core.WithSpoolMemory(o, n, testonly.Key{})

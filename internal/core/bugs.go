@@ -127,6 +127,12 @@ type bugs struct {
 	// keyTwice makes a commit object list each changed row of a table that the transaction did not
 	// create twice.
 	keyTwice bool
+	// setDropped leaves a key out of a set when the set moves to a temporary table.
+	setDropped bool
+	// setReversed orders the keys of a set in memory from the last to the first.
+	setReversed bool
+	// replayIndexKept leaves the indexed values of a row unchanged on replay.
+	replayIndexKept bool
 	// heldDropped makes a transaction forget the last key of those that it touched in a table and held in memory
 	// when they go to temporary tables.
 	heldDropped bool
@@ -420,6 +426,12 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.staleSwap = true
 	case "deletesLast":
 		o.bugs.deletesLast = true
+	case "setDropped":
+		o.bugs.setDropped = true
+	case "setReversed":
+		o.bugs.setReversed = true
+	case "replayIndexKept":
+		o.bugs.replayIndexKept = true
 	case "heldNotUndone":
 		o.bugs.heldNotUndone = true
 	case "swapRefused":

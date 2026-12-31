@@ -167,6 +167,37 @@ func dropTableChange(table string) *s4qlpb.Change {
 }
 
 func TestReplay(t *testing.T) {
+	t.Run("should replay a change beside an index without writing its page, and one in the index with it", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		path := filepath.Join(w.dir, "replay.db")
+		cache, err := core.OpenScratch(w.host, path, core.Options{})
+		is.NotError(t, err)
+		defer func() { is.NotError(t, cache.Close()) }()
+
+		// Each tree fits on one page. Count the frames of the table, the position, and each
+		// index that changed. Compare all the rows and the position after each replay.
+		commit := func(steps ...step) int64 {
+			t.Helper()
+			transact(t, d, steps...)
+			head := w.manifest(t).Head
+			data, _, ok := w.store.Object(commitKey("db", head))
+			is.True(t, ok)
+			before := logPages(t, path)
+			is.NotError(t, cache.Replay(t.Context(), head, bytes.NewReader(data)))
+			got, _, err := cache.Snapshot(t.Context())
+			is.NotError(t, err)
+			want, err := snapshotOf(t, d, coretest.SnapshotObjects{}, format.SnapshotPartSize)
+			is.NotError(t, err)
+			is.Equal(t, want, got)
+			return logPages(t, path) - before
+		}
+		commit(create("t", 1, "k", "a", "b", "v"), createIndex("i", "t", 1), createIndex("j", "t", 2), upsert("t", 1, 2, 3, 4))
+		is.Equal(t, int64(2), commit(upsert("t", 1, 2, 3, 5)))
+		is.Equal(t, int64(3), commit(upsert("t", 1, 2, 4, 6)))
+		is.Equal(t, int64(4), commit(upsert("t", 2, 2, 4, 7)))
+	})
+
 	t.Run("should apply every kind of change of a log that was written by hand, also what the core never writes", func(t *testing.T) {
 		w := newWorld(t)
 		l := newHandLog(t, w)

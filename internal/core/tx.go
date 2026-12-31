@@ -71,6 +71,8 @@ type Tx struct {
 	// their rows in memory: the changes since the savepoint that is open.
 	held   int
 	undone []undoneHold
+	// keyBytes counts what all open sets of [Tx.Keys] hold in memory together.
+	keyBytes int
 
 	// failed is the error after which the transaction can only be rolled back.
 	failed error
@@ -1120,19 +1122,22 @@ func (tx *Tx) Delete(ctx context.Context, name string, key []*s4qlpb.Value) (boo
 	return true, nil
 }
 
-// KeySet is a set of primary keys of one table, which a write transaction holds in a temporary table
-// of the cache, so that it can hold any number of keys. It lasts for the call of [Tx.Keys] or
-// [Tx.KeysBy] that gives it.
+// KeySet is a set of primary keys of one table. It lasts for the call of [Tx.Keys] or [Tx.KeysBy]
+// that gives it.
 type KeySet struct {
 	tx *Tx
 	t  *table
 	// by is the order of a set of [Tx.KeysBy], the columns of the table whose values [KeySet.Add]
 	// takes, and nil for a set of [Tx.Keys], which is in the order of the primary key.
 	by []KeyColumn
-	// temp is the temporary table of the set. A set with by has another one beside it, whose name ends with
+	// keys are in primary key order until the set spills. size is their part of [Tx.keyBytes].
+	keys [][]*s4qlpb.Value
+	size int
+	// temp and shape are those of [conn.takeKeys] after a spill or for a set with by.
+	// A set with by has another table beside it, whose name ends with
 	// [sortedSuffix], in which the first read of [KeySet.All] numbers its keys in their order, and in which
 	// it then reads them.
-	temp string
+	temp, shape string
 	// isSorted is whether the keys are numbered, after which the set takes no key.
 	isSorted bool
 	// gone is set when the call of [Tx.Keys] ends, which drops the set.
@@ -1148,9 +1153,9 @@ type KeySet struct {
 // the statement adds the keys of the rows that it finds while it scans the table, and then reads
 // them back from the set and changes the row of each. SQLite leaves undefined what a cursor gives
 // when its table changes under it, and this way no cursor is open on a table that changes: while
-// the scan runs, only the set changes, which the scan does not read, and [KeySet.All] reads each key
-// with a statement that has ended before the row of the key changes. The set is in the cache, so
-// neither holds rows in memory, and the rows that the statement writes never come back to it.
+// the scan runs, only the set changes, which the scan does not read. The sets of the transaction
+// hold up to [touchedMemory] bytes of keys in memory together. A set that needs more moves to a
+// temporary table of the cache, so it can hold any number of keys.
 func (tx *Tx) Keys(ctx context.Context, name string, f func(*KeySet) error) error {
 	return tx.keys(ctx, name, nil, f)
 }
@@ -1185,23 +1190,25 @@ func (tx *Tx) keys(ctx context.Context, name string, by []KeyColumn, f func(*Key
 		tx.leave(ctx)
 		return err
 	}
+	k := &KeySet{tx: tx, t: t}
 	if by != nil {
 		if err := t.checkOrder(by); err != nil {
 			tx.leave(ctx)
 			return err
 		}
-	}
-	temp, shape, err := tx.c.takeKeys(t, by)
-	if err != nil {
-		tx.leave(ctx)
-		return tx.fail(ctx, operation, err)
+		k.by = slices.Clone(by)
+		k.temp, k.shape, err = tx.c.takeKeys(t, by)
+		if err != nil {
+			tx.leave(ctx)
+			return tx.fail(ctx, operation, err)
+		}
 	}
 	tx.leave(ctx)
 
-	k := &KeySet{tx: tx, t: t, by: slices.Clone(by), temp: temp}
 	err = f(k)
 	k.gone = true
-	return cmp.Or(err, tx.dropKeys(ctx, temp, shape))
+	k.forgetKeys()
+	return cmp.Or(err, tx.dropKeys(ctx, k.temp, k.shape))
 }
 
 // checkOrder of a set of [Tx.KeysBy] of the table: by holds columns of the table, each once, and
@@ -1243,6 +1250,9 @@ func (tx *Tx) dropKeys(ctx context.Context, temp, shape string) error {
 		return tx.d.stoppedError()
 	}
 	defer tx.leave(ctx)
+	if temp == "" {
+		return nil
+	}
 	return tx.fail(ctx, "drop keys", tx.c.giveKeys(temp, shape))
 }
 
@@ -1276,10 +1286,90 @@ func (k *KeySet) Add(ctx context.Context, key []*s4qlpb.Value) error {
 	return nil
 }
 
-// insert the key, which [KeySet.checkKey] took, into the temporary table, unless it has it.
+// insert the key unless the set has it. A key that might be too long goes to SQLite even
+// with room left, so that [KeySet.Add] gives the refusal of the temporary table.
 func (k *KeySet) insert(key []*s4qlpb.Value) error {
 	c := k.tx.c
+	if k.temp == "" {
+		if !c.mayBeTooBig(key) && k.holdKey(key) {
+			return nil
+		}
+		var err error
+		k.temp, k.shape, err = c.takeKeys(k.t, nil)
+		if err != nil {
+			return err
+		}
+		for i, held := range k.keys {
+			if i == 0 && c.bugs.setDropped {
+				// The planted bug.
+				continue
+			}
+			if err := k.insertTemp(held); err != nil {
+				return err
+			}
+		}
+		k.forgetKeys()
+	}
+	return k.insertTemp(key)
+}
+
+func (k *KeySet) insertTemp(key []*s4qlpb.Value) error {
+	c := k.tx.c
 	return c.execText(c.text().add("insert or ignore into temp.").name(k.temp).add(" ").source(len(key), c.mayBeTooBig(key)), values(key)...)
+}
+
+// holdKey keeps a copy in order, or reports that it would pass the bound. Count the slice
+// with room to grow, each value with its pointer and kind, and the bytes it owns.
+func (k *KeySet) holdKey(key []*s4qlpb.Value) bool {
+	i, found := slices.BinarySearchFunc(k.keys, key, k.compare)
+	if found {
+		return true
+	}
+	size := 64
+	for _, v := range key {
+		size += 128 + len(v.GetText()) + len(v.GetBlob())
+	}
+	if size > k.tx.touchedLimit()-k.tx.keyBytes {
+		return false
+	}
+	k.keys = slices.Insert(k.keys, i, copyKey(key))
+	k.size += size
+	k.tx.keyBytes += size
+	return true
+}
+
+func (k *KeySet) forgetKeys() {
+	k.tx.keyBytes -= k.size
+	k.size, k.keys = 0, nil
+}
+
+func (k *KeySet) compare(a, b []*s4qlpb.Value) int {
+	if k.tx.d.bugs.setReversed {
+		// The planted bug.
+		return slices.CompareFunc(b, a, compareValues)
+	}
+	return slices.CompareFunc(a, b, compareValues)
+}
+
+// copyKey owns every value and only the bytes of its text or blob. A short text can
+// otherwise keep a whole row alive.
+func copyKey(key []*s4qlpb.Value) []*s4qlpb.Value {
+	out := make([]*s4qlpb.Value, len(key))
+	for i, v := range key {
+		u := new(s4qlpb.Value)
+		switch v.WhichKind() {
+		case s4qlpb.Value_Integer_case:
+			u.SetInteger(v.GetInteger())
+		case s4qlpb.Value_Real_case:
+			u.SetReal(v.GetReal())
+		case s4qlpb.Value_Text_case:
+			u.SetText(strings.Clone(v.GetText()))
+		case s4qlpb.Value_Blob_case:
+			u.SetBlob(bytes.Clone(v.GetBlob()))
+		}
+		out[i] = u
+	}
+	return out
 }
 
 // Has reports whether the set, which is one of [Tx.Keys], has the key. It fails as [KeySet.Add] does.
@@ -1295,6 +1385,10 @@ func (k *KeySet) Has(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
 	defer tx.leave(ctx)
 	if err := k.checkKey(key, tx.c.limit); err != nil {
 		return false, err
+	}
+	if k.temp == "" {
+		_, found := slices.BinarySearchFunc(k.keys, key, k.compare)
+		return found, nil
 	}
 	q := tx.c.text().add("select 1 from temp.").name(k.temp).add(" where (").numbered("k", len(key)).add(") = (").parameters(len(key)).add(")")
 	n, err := tx.c.countText(q, values(key)...)
@@ -1319,10 +1413,11 @@ func (k *KeySet) checkKey(key []*s4qlpb.Value, limit int) error {
 	return nil
 }
 
-// All keys of the set, in the order of the primary key, as SQLite compares keys. Each is read by a
-// statement of its own, which has ended when All gives the key: the least key of the set that is
-// greater than the one before it. So the transaction can change any table, the set among them,
-// between two keys, and All gives a key that is added then if it is greater than the last. The
+// All keys of the set, in the order of the primary key, as SQLite compares keys. Each read ends
+// before All gives the key, the least key of the set that is greater than the one before it.
+// So the transaction can change any table, the set among them,
+// between two keys, and All gives a key that is added then if it is greater than the last.
+// The caller must leave the key as it is until the next read, which uses it as its lower bound. The
 // sequence ends with an error if a read fails, and with one that wraps [ErrInvalid] once the call of
 // [Tx.Keys] has ended.
 //
@@ -1440,6 +1535,20 @@ func (k *KeySet) after(ctx context.Context, last []*s4qlpb.Value) ([]*s4qlpb.Val
 		return nil, err
 	}
 	defer tx.leave(ctx)
+	if k.temp == "" {
+		i := 0
+		if last != nil {
+			var found bool
+			i, found = slices.BinarySearchFunc(k.keys, last, k.compare)
+			if found {
+				i++
+			}
+		}
+		if i == len(k.keys) {
+			return nil, nil
+		}
+		return copyKey(k.keys[i]), nil
+	}
 	n := len(k.t.key)
 	q := tx.c.text().add("select ").numbered("k", n).add(" from temp.").name(k.temp)
 	if last != nil {
