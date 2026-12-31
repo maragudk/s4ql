@@ -61,7 +61,11 @@ We restored twelve samples to their former sizes. The checks run each pinned see
 | `TestSimulation`, default | 40 of `bodyanswers` |
 | `TestSimulation`, hammer | 40 each of `limittext`, `forward`, `keys`, `windows`, and `addcolumn`, and 25 doubled to 50 of `aggregates` |
 
-Some of the original 49 kinds had already gone. #458 removed `groups: partial ORDER BY pin backward`. After #467, the order of a body's rows no longer chose the sign of a zero in the pinned `forward` answers. For a `limittext` join with `=` in place of `IS NULL`, #467 also removed the `TestDifferential` floors for the refusal and the statement that follows it.
+The new pins bring three counts exactly to their floors. In `forward`, `TestDifferential` reaches “UNION ALL and UNION as a body” 30 times and `TestConn_differential` reaches “LIMIT that cuts a compound” 86 times. In `aggregates`, “ranked expression scalar in SELECT” reaches 7, with 2 in default and 5 in hammer.
+
+Six `limittext` counts now reach exactly three each. In `TestDifferential` they cover two refusals and the statements that follow them, one for `=` in place of `IN` in a body and one for a pin outside an `OR` in a window. In hammer they cover two refusals of correlated subqueries.
+
+Some of the original 49 kinds had already gone. #458 removed `groups: partial ORDER BY pin backward`. After #467, the order of a body's rows no longer chose the sign of a zero in the pinned `forward` answers. For a `limittext` join with `=` in place of `IS NULL`, #467 also removed the `TestDifferential` floors for the refusal and the statement that follows it. `TestDifferential` and hammer each still run a pinned example of the statement after that refusal.
 
 We estimate a saving of 851.2 core-seconds per CI run. Prorating the race, address sanitizer, and plain costs in `testdata/costs.tsv` by the seeds run, including extra pins and repeated first seeds, gives 858.1 seconds saved. The extra checks in `TestPinnedExamples` cost about 6.9. We kept every shard. The margin was small, and `make test-costs` on [run 52926120352](https://github.com/maragudk/s4ql/actions/runs/52926120352) still gave much higher costs than the files predict.
 
