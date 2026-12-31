@@ -103,12 +103,14 @@ type ReadSpool struct {
 	c               *sqlite.Conn
 	put, next       *sqlite.Stmt
 	evict, held     *sqlite.Stmt
+	last            *sqlite.Stmt
 	body, replace   *sqlite.Stmt
 	prepareEviction func() error
 	sequence        int64
-	scan            string
-	keys            int
-	rows, bytes     int64
+	// scan reads the rows in their order, and reverse is the ORDER BY that begins with the last of them.
+	scan, reverse string
+	keys          int
+	rows, bytes   int64
 	// returning is whether the spool is one of [DB.NewReturningSpool], and sealed whether
 	// [ReadSpool.SealReturning] has finished it.
 	returning, sealed bool
@@ -203,6 +205,13 @@ func (s *ReadSpool) setup(descending []bool) error {
 	if err := s.c.Exec("create table spool(" + strings.Join(cols, ",") + ",primary key(" + by + ")) strict, without rowid"); err != nil {
 		return err
 	}
+	if s.reverse = strings.Join(append(reverse, "seq desc"), ","); len(reverse) > 31 {
+		s.reverse = strings.Join(reverse[:31], ",")
+	}
+	if s.d.bugs.spoolEvictBest {
+		// The planted bug selects the first retained row for eviction.
+		s.reverse = by
+	}
 	// Compare with the last key in the same B-tree. A tie keeps the
 	// earlier row. Return the sizes of the evicted fields so the budget
 	// need not store another copy of a key or read its payload into Go.
@@ -235,16 +244,8 @@ func (s *ReadSpool) setup(descending []bool) error {
 			lookup = lookup[:31:31]
 		}
 		fields := strings.Join(append(lookup, "seq"), ",")
-		last := strings.Join(append(reverse, "seq desc"), ",")
-		if len(reverse) > 31 {
-			last = strings.Join(reverse[:31], ",")
-		}
-		if s.d.bugs.spoolEvictBest {
-			// The planted bug selects the first retained row for eviction.
-			last = by
-		}
 		var err error
-		s.evict, err = s.c.Prepare("delete from spool where (" + fields + ")=(select " + fields + " from spool order by " + last + " limit 1) and " + compare.String() + " returning " + strings.Join(sizes, ","))
+		s.evict, err = s.c.Prepare("delete from spool where (" + fields + ")=(select " + fields + " from spool order by " + s.reverse + " limit 1) and " + compare.String() + " returning " + strings.Join(sizes, ","))
 		return err
 	}
 	// SQLite cannot match more than 63 ORDER BY terms against an
@@ -399,6 +400,45 @@ func (s *ReadSpool) Candidate(ctx context.Context, key []*s4qlpb.Value, n int64)
 		return false, s.fail(ctx, err)
 	}
 	return keep, nil
+}
+
+// Last gives the row that [ReadSpool.Candidate] would evict, the last of those in the spool, or nil for an empty one.
+// It must not be changed.
+func (s *ReadSpool) Last(ctx context.Context) ([]*s4qlpb.Value, error) {
+	if err := s.d.Err(); err != nil {
+		return nil, err
+	}
+	if s.returning || !s.writable() {
+		return nil, invalidf("invalid read of the last row of a read spool")
+	}
+	if s.rows == 0 {
+		return nil, nil
+	}
+	if b := s.buffer; b != nil {
+		b.init()
+		if b.err != nil {
+			_ = s.Close(ctx)
+			return nil, b.err
+		}
+		return b.rows[0].body, nil
+	}
+	if s.last == nil {
+		var err error
+		if s.last, err = s.c.Prepare("select body from spool order by " + s.reverse + " limit 1"); err != nil {
+			return nil, s.fail(ctx, err)
+		}
+	}
+	if _, err := s.last.Step(); err != nil {
+		return nil, s.fail(ctx, err)
+	}
+	row, err := s.decode(ctx, s.last.ColumnBlob(0))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.last.Reset(); err != nil {
+		return nil, s.fail(ctx, err)
+	}
+	return row, nil
 }
 
 // Held reports whether the spool holds a row of the key. Two NULLs are equal, and so are an integer and
@@ -685,6 +725,10 @@ func (s *ReadSpool) finalizeWriters() error {
 	if s.evict != nil {
 		err = errors.Join(err, s.evict.Finalize())
 		s.evict = nil
+	}
+	if s.last != nil {
+		err = errors.Join(err, s.last.Finalize())
+		s.last = nil
 	}
 	if s.held != nil {
 		err = errors.Join(err, s.held.Finalize())

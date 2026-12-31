@@ -683,6 +683,7 @@ TestSimulation_plantedBugs/likeSwapped	5.0	13.9	-	-	317.6
 TestSimulation_plantedBugs/limitFirst	14.5	29.5	-	-	352.2
 TestSimulation_plantedBugs/limitZeroComputes	26.3	66.4	-	-	596.8
 TestSimulation_plantedBugs/limitZeroFirst	8.5	18.7	-	-	450.0
+TestSimulation_plantedBugs/limitZeroHeld	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/limitZeroRow	12.2	18.5	-	-	459.8
 TestSimulation_plantedBugs/listBeforeLimit	27.1	61.5	-	-	567.6
 TestSimulation_plantedBugs/listOrder	11.9	13.1	-	-	237.3
@@ -892,6 +893,8 @@ TestSimulation_plantedBugs/selectedUnordered	4.9	6.5	-	-	250.4
 TestSimulation_plantedBugs/sequenceCompared	24.8	19.0	-	-	267.0
 TestSimulation_plantedBugs/sequenceGroupPart	24.1	19.0	-	-	574.1
 TestSimulation_plantedBugs/sequenceLeftFree	36.3	19.0	-	-	494.4
+TestSimulation_plantedBugs/sequenceRedrawn	8.5	18.7	-	-	450.0
+TestSimulation_plantedBugs/sequenceSideNull	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/sequenceTurned	3.1	4.6	-	-	164.4
 TestSimulation_plantedBugs/sequenceTwice	22.1	39.5	-	-	331.7
 TestSimulation_plantedBugs/setDropped	8.5	18.7	-	-	450.0

@@ -962,7 +962,13 @@ func (t *table) scanSQL(q *sqlText, ix *index, scan IndexScan, bugs bugs) ([]any
 			q.add(" desc")
 		}
 	}
-	return args, len(key)-len(scan.Equal) > maxOrderedTerms, nil
+	return args, scan.sorts(key), nil
+}
+
+// sorts reports whether SQLite may sort the rows of the scan by the key: for an Order, and for more than [maxOrderedTerms] columns
+// that the scan does not pin.
+func (s IndexScan) sorts(key []KeyColumn) bool {
+	return len(s.Order) > 0 || len(key)-len(s.Equal) > maxOrderedTerms
 }
 
 // sortTerms writes to q the ORDER BY of the statement of a scan with Order: a term for each column of Order,
@@ -1103,7 +1109,7 @@ func (t *table) countSQL(q *sqlText, ix *index, scan IndexScan, bugs bugs) []any
 // then end with the error of ctx. The steps after the first each read one row, from the index or
 // from the sort, and run to their end.
 func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64) *indexSteps {
-	return &indexSteps{ctx: ctx, c: c, t: t, ix: ix, scan: scan, read: read}
+	return &indexSteps{ctx: ctx, c: c, t: t, ix: ix, scan: scan, read: read, columns: scan.Columns}
 }
 
 // indexSteps are the rows of [conn.scanIndex], one for each call of next. Whoever makes them calls
@@ -1115,6 +1121,8 @@ type indexSteps struct {
 	ix   *index
 	scan IndexScan
 	read *int64
+	// columns are those that the scan asks for. From the first call of next on, scan has those that its statement reads.
+	columns []int
 	// s is the statement of the scan from the first call of next on, and nil once it is given back.
 	s       *cacheStmt
 	started bool
@@ -1150,12 +1158,13 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 		i.close()
 		return nil, err
 	}
-	return row, nil
+	return askedOnly(row, i.scan.Columns, i.columns), nil
 }
 
 // first prepares the statement of the scan and steps it to its first row. A statement whose step
 // fails stays in s.
 func (i *indexSteps) first() (bool, error) {
+	i.scan.Columns = i.c.readColumns(i.t, i.ix, i.columns, i.scan.sorts(i.t.scanKey(i.ix, i.c.bugs)))
 	q := i.c.text()
 	args, sorting, err := i.t.scanSQL(q, i.ix, i.scan, i.c.bugs)
 	if err != nil {
@@ -1302,6 +1311,7 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 	if err != nil {
 		return "", nil, err
 	}
+	scan.Columns = r.c.readColumns(t, ix, scan.Columns, scan.sorts(t.scanKey(ix, r.c.bugs)))
 	const explain = "explain query plan "
 	q := r.c.text().add(explain)
 	if _, _, err := t.scanSQL(q, ix, scan, r.c.bugs); err != nil {

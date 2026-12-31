@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -317,6 +318,46 @@ func TestReadSpoolSharedCache(t *testing.T) {
 	is.NotError(t, err)
 	is.NotError(t, a.Err())
 	is.NotError(t, b.Err())
+}
+
+func TestReadSpool_Last(t *testing.T) {
+	for _, buffer := range []int64{0, 100, 1 << 20} {
+		t.Run(fmt.Sprintf("should give the row that Candidate evicts, with a buffer of %v bytes", buffer), func(t *testing.T) {
+			d := newWorld(t).serve(t, "a", core.Options{})
+			s, err := d.NewBufferedReadSpool(t.Context(), []bool{true, false}, nil, buffer, func(a, b *s4qlpb.Value) (int, error) { return cmp.Compare(a.GetInteger(), b.GetInteger()), nil })
+			is.NotError(t, err)
+			t.Cleanup(func() { is.NotError(t, s.Close(t.Context())) })
+			last, err := s.Last(t.Context())
+			is.NotError(t, err)
+			is.Equal(t, 0, len(last))
+			for i, step := range []struct {
+				first, second int
+				last          int64
+			}{{1, 1, 0}, {2, 2, 0}, {1, 1, 2}, {3, 0, 0}, {0, 0, 0}, {2, 2, 5}, {2, 1, 1}} {
+				key := row(step.first, step.second)
+				keep, err := s.Candidate(t.Context(), key, 3)
+				is.NotError(t, err)
+				if keep {
+					is.NotError(t, s.Put(t.Context(), key, row(i)))
+				}
+				last, err := s.Last(t.Context())
+				is.NotError(t, err)
+				is.Equal(t, step.last, last[0].GetInteger(), fmt.Sprint(i))
+			}
+			var rows []int64
+			for {
+				got, err := s.Next(t.Context())
+				is.NotError(t, err)
+				if got == nil {
+					break
+				}
+				rows = append(rows, got[0].GetInteger())
+			}
+			is.EqualSlice(t, []int64{3, 6, 1}, rows)
+			_, err = s.Last(t.Context())
+			is.True(t, err != nil)
+		})
+	}
 }
 
 func TestReadSpoolEviction(t *testing.T) {

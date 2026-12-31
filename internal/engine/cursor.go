@@ -491,9 +491,6 @@ type spoolCursor struct {
 	// spool from the first call of next to the close.
 	spool  *core.ReadSpool
 	filled bool
-	// beside opens a spool that put uses beside the other, or is nil.
-	beside  func() (*core.ReadSpool, error)
-	besides *core.ReadSpool
 	// late is the error of a planted bug, which comes after the rows.
 	late error
 	// stops and keeps are set for the planted bugs cursorSortStops and cursorKeepsSpool.
@@ -520,11 +517,6 @@ func (c *spoolCursor) next() ([]*s4qlpb.Value, error) {
 // fill the spool.
 func (c *spoolCursor) fill() error {
 	var err error
-	if c.beside != nil {
-		if c.besides, err = c.beside(); err != nil {
-			return err
-		}
-	}
 	if c.spool, err = c.open(); err != nil {
 		return err
 	}
@@ -554,11 +546,9 @@ func (c *spoolCursor) close(bool) {
 	if c.keeps {
 		return
 	}
-	for _, spool := range []**core.ReadSpool{&c.spool, &c.besides} {
-		if *spool != nil {
-			_ = (*spool).Close(c.ctx)
-			*spool = nil
-		}
+	if c.spool != nil {
+		_ = c.spool.Close(c.ctx)
+		c.spool = nil
 	}
 }
 

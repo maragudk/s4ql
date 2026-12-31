@@ -76,9 +76,9 @@ TestSimulation	hammer/limittext	4611687117948618211	1	limittext: refused: join: 
 TestSimulation	hammer/limittext	4611687117948618211	1	limittext: refused: window: compare with = in place of a range
 TestSimulation	hammer/limittext	4611687117948622083	1	limittext: NOT EXISTS in WHERE
 TestSimulation	hammer/limittext	4611687117948622083	1	limittext: refused: window: compare with = in place of a range
-TestSimulation	hammer/limittext	4611687117948622467	1	limittext: follows a refusal: join: compare with = in place of IS NULL
-TestSimulation	hammer/limittext	4611687117948622467	1	limittext: refused: window: compare with a value in place of a column
 TestSimulation	hammer/limittext	4611687117948623267	1	limittext: subquery with a NULL
+TestSimulation	hammer/limittext	4611687117948624579	1	limittext: follows a refusal: join: compare with = in place of IS NULL
+TestSimulation	hammer/limittext	4611687117948624579	1	limittext: refused: window: compare with a value in place of a column
 TestSimulation	hammer/windows	4611686018436989859	1	windows: error over a merged body: s4ql: integer overflow
 TestSimulation	hammer/windows	4611686018436989859	1	windows: window function that fails: 1/1: integer overflow
 TestSimulation	hammer/windows	4611686018436990659	2	windows: error over a merged body: s4ql: integer overflow

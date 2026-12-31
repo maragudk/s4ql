@@ -348,7 +348,7 @@ func newOracle(t testing.TB) *oracle {
 	counts, err := c.Prepare("select changes(), last_insert_rowid()")
 	is.NotError(t, err)
 	o := &oracle{c: c, vfs: vfs, counts: counts, now: standing}
-	t.Cleanup(o.close)
+	testshard.Cleanup(t, o.close)
 	return o
 }
 
@@ -1019,7 +1019,7 @@ func (i *instance) seeded() {
 	if i.seed == 0 {
 		i.seed = sim.NewFree(sim.Buggify{}).Uint64()
 	}
-	i.t.Cleanup(func() {
+	testshard.Cleanup(i.t, func() {
 		if i.t.Failed() {
 			i.t.Logf("an instance of the engine drew the sizes of its buffers from the seed %v: run the test again with -buffers=%v", i.seed, i.seed)
 		}
@@ -1106,7 +1106,7 @@ func newInstanceSeeded(t testing.TB, options engine.Options, coreLog *slog.Logge
 		i.seed = seed
 	}
 	i.open(true, options)
-	t.Cleanup(i.end)
+	testshard.Cleanup(t, i.end)
 	return i
 }
 
@@ -1158,6 +1158,8 @@ func (i *instance) coreOptions() core.Options {
 	options := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Hour, Logger: i.coreLog, LengthLimit: i.limit, SpoolLimit: i.spoolLimit})
 	if _, ok := i.t.(*testing.B); !ok {
 		options = coretest.SpoolMemoryOf(options, i.seed/9+i.opens)
+		// A few sets, so that most transactions pass them.
+		options = coretest.ReadSets(options, int((i.seed/27+i.opens)%4))
 	}
 	if i.partSize > 0 {
 		options = coretest.SnapshotPart(options, i.partSize)
@@ -2122,8 +2124,8 @@ func newPairWith(t testing.TB, i *instance, y tally, options engine.Options) *pa
 		p.other.planted = i.planted
 	}
 	p.i.names, p.other.names, p.other.salt = p.o, p.o, 1
-	t.Cleanup(p.o.close)
-	t.Cleanup(p.empty.close)
+	testshard.Cleanup(t, p.o.close)
+	testshard.Cleanup(t, p.empty.close)
 	p.o.y = y
 	if i.limit > 0 {
 		p.o.lengthLimit(t, i.limit)

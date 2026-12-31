@@ -1,5 +1,8 @@
 # What the profile limittext must reach: see stmttest.Reached.
 # Lower since 2026-12-29, or gone, where a select of more than one row has a total order: see docs/todo/row-order.md.
+# "an order of a select over a body that needs several unique indexes" went on 2026-12-31: a nullable column that a condition pins tells the
+# rows of the body apart, so the other unique set that the body shows is not needed. The seed 4611687117939016003 has one. The profile uniqueorder
+# still reaches it.
 
 # Limits that the text decides, of the profile limittext: a third of what it reaches.
 7	reached: distinct: follows a refusal: distinct: add the rest of a key or a unique set to the order
@@ -20,7 +23,6 @@
 15	reached: limittext: an order of a join that needs a unique index
 1	reached: limittext: an order of a join that needs several unique indexes
 12	reached: limittext: an order of a select over a body that needs a unique index
-1	reached: limittext: an order of a select over a body that needs several unique indexes
 28	reached: limittext: an order of a select that needs a unique index
 11	reached: limittext: an order of a window function that needs a unique index
 18	reached: limittext: body merged

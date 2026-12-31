@@ -68,6 +68,13 @@ func TestLikeConstants(t *testing.T) {
 		{"select k from (select k from a) as x where exists (select * from b where b.k = 1 and s like '1')", []string{"null like ?"}},
 		{"select k from (select k from a where s like '1') as x where k = 1", []string{"null like ?"}},
 		{"select k from (select k from a where s like '1' or k = 1) as x where k = 1", nil},
+		{"select k from (select k from a where s like '1') as x order by k limit 0", []string{"null like ?"}},
+		{"select k from (select distinct k from a where s like '1') as x order by k limit 0", nil},
+		{"select k from (select k from (select distinct k from a where s like '1') as y) as x order by k limit 0", nil},
+		{"select k from (select k, h + 1 as n from a where s like '1') as x order by k limit 0", nil},
+		{"select x.k from (select y.k, y.c from (select k, 1 as c from a) as y where y.k like '1') as x where x.c = 1 order by x.k limit 0", nil},
+		{"select k from (select k from a where s like '1') as x where exists (select * from b where b.k = x.k) order by k limit 0", nil},
+		{"select k from (select k from a where s like '1' and exists (select * from b where b.k = a.k)) as x order by k limit 0", []string{"null like ?"}},
 		{"select k from a where k = 1 or k = (select k from b where g like '1')", nil},
 		{"select k from a where k = 1 or exists (select * from b where g like '1')", nil},
 		{"select k from a where k = (select k from b where g like '1') order by k limit 0", nil},
@@ -83,6 +90,29 @@ func TestLikeConstants(t *testing.T) {
 			s, err := stmt.Check(test.src)
 			is.NotError(t, err)
 			texts, bound := stmttest.LikeConstants(s, []any{"1"}, false, likeColumns)
+			is.EqualSlice(t, test.want, texts)
+			is.Equal(t, len(texts), len(bound))
+		})
+	}
+}
+
+func TestMergedLikeConstants(t *testing.T) {
+	for _, test := range []struct {
+		src  string
+		want []string
+	}{
+		{"select k from (select k, h + 1 as n from a where s like '1') as x order by k limit 0", []string{"null like ?"}},
+		{"select a.k from a join (select k from b where s like '1') as x on x.k = a.k order by a.k limit 0", []string{"null like ?"}},
+		{"select k from (select k from (select k from a where s like '1') as y where k like '2') as x order by k limit 0", []string{"null like ?", "null like ?"}},
+		{"select k from (select distinct k from a where s like '1') as x order by k limit 0", nil},
+		{"select k from (select k from a where s like '1' union all select k from b) as x order by k limit 0", nil},
+		{"select k from (select k from a where s like '1' or k = 1) as x order by k limit 0", nil},
+		{"select k from a where s like '1' order by k limit 0", nil},
+	} {
+		t.Run("should give those of the bodies that s4ql can merge: "+test.src, func(t *testing.T) {
+			s, err := stmt.Check(test.src)
+			is.NotError(t, err)
+			texts, bound := stmttest.MergedLikeConstants(s, nil)
 			is.EqualSlice(t, test.want, texts)
 			is.Equal(t, len(texts), len(bound))
 		})

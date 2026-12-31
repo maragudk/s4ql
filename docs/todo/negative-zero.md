@@ -57,13 +57,16 @@ Two refusals stay for a term of the `group by` that is computed beside a window 
 
 A row that a `limit` leaves out is not computed, so its error is not given, and [which rows those are](../roadmap.md#order-of-rows-and-expressions) follows s4ql's order. SQLite computes each row that enters the first ones on its way: over a table, over the groups of a body, and over its `distinct`, `select abs(v) ... order by x, k limit 1` can give SQLite's `integer overflow` for a row that s4ql leaves out.
 
+## Under a `limit`
+
+A row that the `limit` leaves out can still turn a zero that is given: `select price * n as total from t order by total limit 10`. Until 2026-12-31 the sort held every row for that, and failed with `ErrSpoolLimit` where all rows together passed `Options.SpoolLimit`. It now holds the first rows alone, as any `limit` does. Beside them it keeps one row with the signs of the zeros of those left out that tie with the last row held (`openTies.leave`): the last row only moves up in the order, so no other row that was left out can tie with one that is given. The answers and the errors are the same.
+
 ## Limits that are known
 
 The first two fail where SQLite gives an answer that no order changes.
 
 - Two open zeros of one row count as independent. `min(k * 0.0) - min(k * 0.0)` is one aggregate and one zero, but two different aggregates over the same rows, such as `min(k * 0.0) - min(t.k * 0.0)`, are two, and so are two keys of a group and the values of two columns.
 - An expression over more than six open zeros is not computed for every combination of them. Its result is an open zero if it is a zero.
-- A `limit` over rows that can tie on a zero that shows holds all rows in the sort, not only the first ones, because a row that is left out can still turn a zero that is given. The text decides that, not the data: `select price * n as total from t order by total limit 10` fails with `ErrSpoolLimit` where all rows together pass `Options.SpoolLimit`. A term that tells the rows apart, as in `order by total, k`, or `price * n + 0.0` needs the first rows alone. It would be enough to hold the first rows and those that show a zero.
 
 ## Checks
 

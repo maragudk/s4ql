@@ -809,6 +809,19 @@ func failsAlways(t testing.TB, o *oracle, s stmt.Statement, args []any, later bo
 		_, columns := o.columns(t, n.Value)
 		return columns
 	})
+	return firstFailure(t, o, texts, bound)
+}
+
+// failsMerged is [failsAlways] for the bodies of s that s4ql can merge into it, whose LIKEs it checks also under a LIMIT of 0.
+func failsMerged(t testing.TB, o *oracle, s stmt.Statement, args []any) string {
+	t.Helper()
+	texts, bound := stmttest.MergedLikeConstants(s, args)
+	return firstFailure(t, o, texts, bound)
+}
+
+// firstFailure gives the error of the first of the conditions texts, with their arguments bound, that fails on o, or "".
+func firstFailure(t testing.TB, o *oracle, texts []string, bound [][]any) string {
+	t.Helper()
 	for i, text := range texts {
 		if got := o.run(t, "select "+text, bound[i]...); got.err != "" {
 			return got.err
