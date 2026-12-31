@@ -308,6 +308,7 @@ func TestEngine_rowOrder(t *testing.T) {
 				{"with q as (select k, a, row_number() over (partition by a order by k) as n from t) select k, n from q order by n", tied, "n"}, {"select a, n from (select a, b, count(*) as n from t group by a, b) order by a", tied, "a"},
 				{"select k, hex(randomblob(1)) as r from (select k from t union all select k from t) order by k", tied, "k"}, {"select k, hex(randomblob(1)) as r from (select k from (select k from t union all select k from t) as v where k > 0) as u order by k", tied, "k"},
 				{"select u.k, t.b from (select k from t union all select k from t) as u left join t on t.k = u.k and t.b > length(randomblob(1)) order by u.k", tied, "u.k"},
+				{"select u.k, d.c from (select k from t union all select k from t) as u left join (select count(*) as c from t) as d on d.c > u.k and hex(randomblob(1)) < '80' order by u.k", tied, "u.k"},
 				// A row that u gives twice can have its match, whose n is NULL, and have none.
 				{"select u.k, d.n, d.v from (select 1 as k union all select 1) as u left join (select n, 1 as v from (select distinct n from t) as s) as d on d.v = u.k and d.n is null and hex(randomblob(u.k)) < '80' order by u.k, d.n", tied, "u.k"},
 				{"select u.k, count(*) over () as c, row_number() over (order by u.k) as n from (select k from t union all select k from t) as u where length(randomblob(1)) = 1 order by u.k", tied, "u.k"},
