@@ -1374,10 +1374,14 @@ var plantedBugs = []plantedBug{
 		symptoms: []string{"the set of keys of"},
 	},
 	{
-		bug:      "replayIndexKept",
-		name:     "a replay that keeps an old index entry",
-		workload: plant(calm(walking(func(w *workload) { w.indexed = true })), "replayIndexKept"),
-		symptoms: []string{"the cache of", "a read saw at commit", "a transaction read the row", "a transaction scanned"},
+		bug:  "replayIndexKept",
+		name: "a replay that keeps an old index entry",
+		workload: func() workload {
+			w := calm(singleWorkload)
+			w.indexed = true
+			return plant(w, "replayIndexKept")
+		}(),
+		symptoms: []string{"the replay of the whole log into an empty cache gave at commit"},
 	},
 	{
 		bug:      "insertForgotten",

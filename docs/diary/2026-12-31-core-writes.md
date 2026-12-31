@@ -73,3 +73,49 @@ Check the memory accounting across nested sets, the transition to the temporary 
 ### Future work
 
 A reader borrowing the writer could wait for itself if the application writes before it closes the reader. A change to how the connections are held needs a decision.
+
+## Step 2: Check the contents, order, and cost
+
+**Author:** core-writes
+
+### Prompt Context
+
+**Verbatim prompt:** “No commit object changes by a byte,” and “Each cut has planted bugs of its own” from the brief above.
+
+**Interpretation:** Compare hashes with their multiplicities. Check both the rows and the position after replay. The model or SQLite must report the effect of each planted bug.
+
+**Inferred intent:** The bounds on memory and statement shapes are implementation choices. Neither should change the log or the state that it describes.
+
+### What I did
+
+For the before and after runs I used `go test -overlay` with a scratch copy of `/internal/format/writer.go`. At the close of each commit writer I recorded its complete hash and the SHA-256 of the bytes after the header, as in the fourth round. I ran `TestTx_Savepoint`, `TestTx_Savepoint_random` and `TestSimulation` in the core, and `TestDifferential` and `TestSimulation` in the engine with `S4QL_PROFILES=changes,keys,indexes,returning,uniqueorder,transactions`. For each run I compared the two multisets of hashes, including duplicates. The benchmark also drops the cache after its counted pass, replays the store and checks the tables against SQLite.
+
+### Why
+
+An instance that writes a transaction can have a different history of updates from the instance that replays it. Only the last row for each key survives in the commit. So replay compares that row with the row in its own cache. The existing limit of 16 shapes still applies.
+
+### What worked
+
+All 60,279 bodies matched. The savepoint tests wrote 1,202, the differential test 31,552, the core simulation 17,688 and the engine simulation 9,837. Both simulations also matched to the byte with their headers. The core simulation caught a lost key at spill on 253 seeds, reversed order on 445 and an old indexed value on 749, each out of 1,000, in 126 seconds together under load. It reported no fault in any control. The checks of an interrupted write and replay in `TestTx_Commit_indexFaults` and `TestReplay_indexFaults` passed without `-short`, including a statement that collects two keys and changes one indexed and one unindexed value.
+
+### What didn't work
+
+With only ordinary catch-ups, the first 100 seeds of the core workload found an old index entry twice. A preference for changing existing keys found it three times. The final replay into an empty cache normally has all planted bugs switched off. For this one workload I put the same options on that replay and compared it with the independent model.
+
+The first run with `S4QL_ENGINE_SIM_SEEDS=1000 go test ./internal/engine -run '^TestSimulation_plantedBugs$/^(setDropped|setReversed|replayIndexKept|control_(changes|returning)_default|control_indexes_hammer)$' -count=1 -timeout=40m -v` gave `seed 6243 finds the bug by another violation` and six more. I extracted the wrong argument from its replay commands at first, giving `strconv.ParseUint: parsing "-replay": invalid syntax`. I reran each as `go test -run '^TestSimulation$' -v ./internal/engine/ -replay 6243 -workload default -bug setDropped -once=true`, with its own seed, workload and bug. Seed 6243 left key −1 for a later read. In 21187 the missed row let an update escape `UNIQUE constraint failed: DETACH.natural`. With `-workload hammer -bug replayIndexKept`, 484, 3812, 13956, 16228 and 22180 showed old values in a read or a row missing from it. In 13956 the read gave −1.5 where SQLite gave −0. Only these observed kinds of disagreement were added.
+
+### What I learned
+
+The simulation that compares reads with SQLite sees a stale entry even when a later write repairs the row before the final comparison. Comparing the final state alone misses that case.
+
+### What was tricky
+
+A reversed in-memory set becomes ordered again when it spills. The core model checks the exact sequence of distinct keys before the statement changes any rows. It gives the set the keys of the table backwards and compares the output with its own order.
+
+### What warrants review
+
+OpenAI `gpt-6.3-astra` and Claude `claude-opus-5-6` reviewed `f06950e8` independently, one prompt on the keys and one on replay. Both found stale descriptions of the old temporary tables and replay. I corrected them, including the separate bounds on keys and touched rows. Astra also pointed out that changing a yielded key can change the next lower bound. That holds for the old temporary table too. I documented the lifetime of the cursor key. Neither reviewer found a change to the result for a commit that a writer can produce.
+
+### Future work
+
+The reader question remains in [the open items](../todo/statement-cost.md). The lead runs CI and the premerge sizes on the tree that will land.

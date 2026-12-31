@@ -2453,8 +2453,8 @@ func finds(ctx context.Context, src source) (bool, error) {
 // first, and then calls change for each key of the set. So no cursor is open on the table while
 // change changes it, which SQLite leaves undefined, and a row that change writes, also under a new
 // key, is not in the set: each row that src gives is changed once, as SQLite changes each row that
-// it finds once, also when change writes the columns that the conditions of src read. The set is in
-// the storage, so a statement changes any number of rows without holding them in memory. The bugs
+// it finds once, also when change writes the columns that the conditions of src read. The storage
+// bounds how many keys stay in memory, so a statement can change any number of rows. The bugs
 // b are those planted in the statement.
 //
 // Where o is in one pass, an error of a row of src, of its conditions, comes after the changes of

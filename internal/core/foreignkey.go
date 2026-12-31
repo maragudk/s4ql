@@ -469,8 +469,8 @@ func (tx *Tx) Children(ctx context.Context, r Reference, of []*s4qlpb.Value) ite
 // ChildKeys runs f, as [Tx.Keys] does, with the set of the primary keys of the children of the reference r that
 // have the given values in the child columns. It does not run f if there is none. The values are as for
 // [Tx.Children], but f gets no rows, and the set stays as it was made, also where a row gets the
-// values or another key, or goes, while f runs. The set costs a temporary table, so [Tx.Children] is for rows
-// that each change ends as children.
+// values or another key, or goes, while f runs. [Tx.Children] avoids collecting keys where each change
+// ends the row as a child.
 func (tx *Tx) ChildKeys(ctx context.Context, r Reference, of []*s4qlpb.Value, f func(*KeySet) error) error {
 	if _, row, err := tx.child(ctx, r, of, nil); err != nil || row == nil {
 		return err

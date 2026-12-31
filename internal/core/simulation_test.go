@@ -93,7 +93,7 @@ const (
 type workload struct {
 	// inserts mixes inserts that ignore conflicts with upserts.
 	inserts bool
-	// indexed gives each table an index beside its primary key for updates during replay.
+	// indexed exercises updates of an indexed column on the replay into an empty cache.
 	indexed bool
 	// instances that run at the start, each with its own cache.
 	instances int
@@ -3054,6 +3054,10 @@ func (r *run) verifyLease(ctx context.Context) {
 func (r *run) verifyReplay(ctx context.Context) {
 	o, c, m := r.o, r.c, r.model
 	n := &node{name: "replay", host: c.instance("replay"), path: filepath.Join(c.dir, "replay.db"), options: r.w.options.Unplanted()}
+	if r.w.indexed {
+		// In this workload the replay itself is under test.
+		n.options = r.w.options
+	}
 	n.options.SnapshotCommits = 0
 	var sender simstore.Sender
 	if inst, ok := n.host.(*sim.Instance); ok {

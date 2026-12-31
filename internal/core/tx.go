@@ -1416,7 +1416,8 @@ func (k *KeySet) checkKey(key []*s4qlpb.Value, limit int) error {
 // All keys of the set, in the order of the primary key, as SQLite compares keys. Each read ends
 // before All gives the key, the least key of the set that is greater than the one before it.
 // So the transaction can change any table, the set among them,
-// between two keys, and All gives a key that is added then if it is greater than the last. The
+// between two keys, and All gives a key that is added then if it is greater than the last.
+// The caller must leave the key as it is until the next read, which uses it as its lower bound. The
 // sequence ends with an error if a read fails, and with one that wraps [ErrInvalid] once the call of
 // [Tx.Keys] has ended.
 //

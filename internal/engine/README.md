@@ -410,7 +410,7 @@ The adapters pass `scan` to `ReadTx.ScanIndex` and `Tx.ScanIndex` of the core, w
 
 The adapters pass `indexes` and `index` to `Indexes` and `Index` of the core, `rowsRead` to `RowsRead`, and `createIndex` and `dropIndex` to `Tx.CreateIndex` and `Tx.DropIndex`. Each call that can fail goes through `fromCore`.
 
-The adapters pass `delete` and `keys` to `Tx.Delete` and `Tx.Keys` of the core, and `add` and `all` of a `keySet` to `KeySet.Add` and `KeySet.All`. Each goes through `fromCore`. The cache keeps the set in a temporary table; see [the README of the core](../core/README.md#a-write-transaction).
+The adapters pass `delete` to `Tx.Delete`, and `add` and `all` of a `keySet` to `KeySet.Add` and `KeySet.All`. For keys in primary key order, `keys` calls `Tx.Keys`, which keeps small sets in memory and moves larger ones to a temporary table. For keys in index order it calls `Tx.KeysBy`, which uses two temporary tables. Each call goes through `fromCore`. See [the README of the core](../core/README.md#a-write-transaction).
 
 The interfaces exist for the tests:
 
