@@ -215,6 +215,32 @@ type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
+func TestSnapshotCheck(t *testing.T) {
+	root := t.TempDir()
+	pkg := "internal/snapshotcheck"
+	dir := filepath.Join(root, pkg)
+	is.NotError(t, os.MkdirAll(dir, 0o755))
+	is.NotError(t, os.WriteFile(filepath.Join(root, "go.mod"), []byte("module "+module+"\n\ngo 1.24\n"), 0o644))
+	src := `package main
+import ("testing";"os")
+func TestRun(t *testing.T) {
+ t.Run("should check a database in a real bucket",func(t *testing.T){ t.Fatal("no bucket") })
+ t.Run("should check a database in a bucket, and only read it",func(t *testing.T){
+ if err:=os.WriteFile("checked",nil,0600); err!=nil {t.Fatal(err)}
+ })
+}
+`
+	is.NotError(t, os.WriteFile(filepath.Join(dir, "main_test.go"), []byte(src), 0o644))
+	r := runner{root: root}
+	bin := filepath.Join(root, "snapshot.test")
+	msg, err := r.build(t.Context(), pkg, "", bin)
+	is.NotError(t, err, msg)
+	res := r.runStage(t.Context(), bin, stage{pkg: pkg, tests: []string{"TestRun"}, rank: rankQuick}, time.Hour)
+	is.Equal(t, statusSurvived, res.Status, res.Detail)
+	_, err = os.Stat(filepath.Join(dir, "checked"))
+	is.NotError(t, err)
+}
+
 func TestHead(t *testing.T) {
 	t.Run("should detect timeout past 64 KiB even when followed by more than 16 KiB of stack traces", func(t *testing.T) {
 		var h head

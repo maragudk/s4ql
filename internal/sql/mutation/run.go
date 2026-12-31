@@ -426,6 +426,10 @@ func (r *runner) runStage(ctx context.Context, bin string, s stage, timeout time
 	ctx, cancel := context.WithTimeout(ctx, timeout+grace)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "-test.run", s.pattern(), "-test.failfast", "-test.timeout", timeout.String())
+	// Only one subtest needs a real bucket. Run the rest against the local store.
+	if s.pkg == "internal/snapshotcheck" {
+		cmd.Args = append(cmd.Args, "-test.skip", "^TestRun$/^should_check_a_database_in_a_real_bucket$")
+	}
 	if s.coverDir != "" {
 		cmd.Args = append(cmd.Args, "-test.gocoverdir", s.coverDir, "-test.coverprofile", filepath.Join(s.coverDir, "profile"))
 	}
