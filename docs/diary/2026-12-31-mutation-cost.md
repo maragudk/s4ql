@@ -163,3 +163,49 @@ Verify that the current sample compares the same keys and that no earlier kill d
 ### Future work
 
 A new test that re-executes its own binary needs the same treatment as the shape tests unless its children contribute profiles.
+
+## Step 4: Compare all 45 keys in CI
+
+**Author:** mutation-cost
+
+### Prompt Context
+
+**Verbatim prompt:** See the brief in step 1.
+
+**Interpretation:** Measure each version on the same input and check the first kill of every mutant.
+
+**Inferred intent:** Establish what the change saves and whether it misses any previous kill.
+
+### What I did
+
+I excluded the single real-bucket subtest in snapshotcheck and checked that a failing local sibling still kills the mutant. I used the remaining dispatch for [a paired run](https://github.com/maragudk/s4ql/actions/runs/52935437159) of four shards per version, with the two successful plans from runs 52911628350 and 52911184760. The control added only the same subtest exclusion and the stage name in each result to fa60bb2c. The optimized runner was d955a889. I restored the production workflow after dispatch.
+
+### Why
+
+One side needs a new baseline for coverage. Both baselines had the same fingerprint. Drawing 45 keys with seed 31 from the same commit of the engine, core and tests isolated the runner changes from later work on main.
+
+### What worked
+
+All 44 covered edits agreed. Of the 36 kills, 10 came earlier and 26 at the same stage number. Four survived, three failed to compile and one timed out in the same parser test. The uncovered edit removed a required return. The old runner rejected it at compile time. The new one reported the untested line. The [costs by layer](../todo/mutation.md#the-same-45-mutants-before-and-after) include all results. The plans and shards together took 382.82 and 318.70 runner-minutes.
+
+The snapshot fixture passed 50 times under the race detector. After merging c79147d32, `GOMAXPROCS=4 go test -p 1 -race -shuffle on -count=1 ./internal/sql/mutation`, `sh .github/scripts/mutation_test.sh` and `GOMAXPROCS=4 golangci-lint run ./internal/sql/mutation` passed. The selection with changed tests was 105,388 against 96,626 without them.
+
+### What didn't work
+
+The original run 52903482252 stopped at `mutation: the tests of internal/snapshotcheck fail on the code as it is: killed TestRun/should_check_a_database_in_a_real_bucket`. I cancelled the queued repeats 52904571808 and 52905518964 before either ran mutants. The new fixture first gave `Expected "survived", but got "killed"` from the external subtest.
+
+### What I learned
+
+Survivors took 588.6 of 627.5 worker-minutes before, 531.8 of 555.1 after. The tests of planted bugs took 190.4 and 113.1 worker-minutes. The spool mutant reached only nine groups of the 32. The other three survivors reached all of them.
+
+### What was tricky
+
+The fourth dispatch had to cover both versions. Planning separately let me check both before spending it. Runner speeds differ and the last worker can keep a shard busy alone, so the sum of job times and the worker time divided by three answer different questions.
+
+### What warrants review
+
+The self-review fixes in step 3 kept the same kills on the sample. Coverage can still vary, and the sample measured the cuts together. The old reports did not distinguish individual test names within a layer and package.
+
+### Future work
+
+Review the four survivors and the gap in shortened.columns. The engine generator made no first kills in the six samples or this comparison. It is worth measuring on a broader selection before dropping anything.

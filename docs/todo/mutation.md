@@ -10,12 +10,38 @@ The runner orders quick stages and longer stages separately by first kills per w
 
 Each package now has its own base. A full round of one package can advance that package alone once every mutant has a result and someone has resolved every finding. Samples leave all bases in place.
 
+### The same 45 mutants before and after
+
+[Run 52935437159](https://github.com/maragudk/s4ql/actions/runs/52935437159) compared the same 45 keys drawn from 98,415 with seed 31. The plans had the same code fingerprint. [Planning before](https://github.com/maragudk/s4ql/actions/runs/52911628350) took 102.02 minutes on `fa60bb2c` with stage names added and the external bucket subtest excluded. [Planning after](https://github.com/maragudk/s4ql/actions/runs/52911184760) took 76.38 on `d955a889`. The shards took 280.80 and 242.32 runner-minutes in total, bringing the cost with planning **from 382.82 to 318.70 runner-minutes**. We measured the changes together, and runner speeds vary.
+
+The table divides worker-minutes by three to show runner-minutes with all three workers busy. It excludes planning, setup, and idle time.
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| Builds | 8.38 | 7.12 |
+| Simulation | 109.66 | 88.26 |
+| Of which, engine planted bugs | 63.48 | 37.71 |
+| Hand-written | 52.89 | 51.85 |
+| Generator | 28.21 | 32.64 |
+| Fuzz seeds | 7.56 | 4.75 |
+| Other packages | 2.32 | 0.40 |
+| Corpus | 0.04 | 0 |
+| Mutants | 0.06 | 0 |
+| LALR automaton | 0.01 | 0 |
+| Shape check | 0.03 | 0 |
+| **Total** | **209.16** | **185.02** |
+
+Both runs killed the same 36 mutants. The new runner needed fewer stages for 10 and the same number for 26. The same parser mutant timed out, four engine mutants survived, and three mutants failed to compile in both runs. Only one result changed. Removing a required return in `shortened.columns` in `internal/engine/body.go` failed to compile before. No test covered it in the new plan, so the runner reported `not covered` without building it.
+
+After merging `main` at `c79147d32`, the selection held 96,626 mutants. At 185.024 runner-minutes per 45 mutants plus one plan, a full run would take **about 397,000 runner-minutes** with three busy workers per runner. The estimate depends heavily on just four survivors.
+
 ## Open in the runner
 
+- **Four engine survivors from the paired run need review.** In `spool.go`, `groupResultRecord.check` changed `>` to `>=`. In `upsert.go`, a condition in `upsert.upsert` became `false`. In `correlated.go` and `telemetry.go`, conditions in `sharedName` and `report.readsBodies` (`#2`) became `true`. The spool mutant ran 9 of the 32 groups of planted bugs. Each of the others ran all 32.
 - **Most mutants have yet to run.** On 2026-12-27 the default filters left 89,220 mutants of changes since 8c53a53f. The six samples covered different commits and selections. Their survivors are worked through, and every package still counts from 8c53a53f. One older change also needs a run. Commit b94fbe2a added `core.DB.CloseCache` before that base, and no round has tried removing its one call.
   - **The sample of 2026-12-27,** [run 52035479588](https://github.com/maragudk/s4ql/actions/runs/52035479588), drew 300 mutants of every package: 206 were killed, 1 timed out, 56 did not compile, 34 survived, and 3 have no result. Of the 34, 21 are killed by a test now, 3 stood in code that is gone, and 10 are equivalent and listed. None was a fault of s4ql. The score of the sample was 86%.
-  - **It cost 1,756 runner-minutes,** 66 of them for measuring the tests. The survivors took 87% of the time of the mutants: one takes 100 minutes of a worker at the median, and a killed one 26 s. The cost of a full round with coverage filtering remains open. A sample that runs out of time can miss the slowest survivors and understate that cost.
-  - **No survivor is left to work through.** The review ran the listed mutants against statements and found five entries of `equivalent.txt` with a wrong reason, so an entry is worth such a try before it is written: a call that stops in the middle, the event of the statement, and the limit of a spool can show what the rows do not.
+  - **It cost 1,756 runner-minutes,** 66 of them for measuring the tests. The survivors took 87% of the time of the mutants: one takes 100 minutes of a worker at the median, and a killed one 26 s. A sample that runs out of time can miss the slowest survivors and understate the cost of a full round.
+  - **The review resolved all 34 survivors of that sample.** The review ran the listed mutants against statements and found five entries of `equivalent.txt` with a wrong reason, so an entry is worth such a try before it is written: a call that stops in the middle, the event of the statement, and the limit of a spool can show what the rows do not.
 - **Timeouts count as kills.** They raise the score and count toward the sample size in the summary’s bound on unexplained survivors. The summary lists them separately. The sample of 2026-12-27 had one, an endless loop.
 - **Builds still run per mutant.** The runner builds a test binary once per test package that the mutant reaches. Sharing a build across mutants would require each edit to type-check alongside the others and a comparison of verdicts on the same tree. The saving depends on the package. On 2026-11-26 the 15 mutants of the root's `filelimit_unix.go` spent 26 of 41 s on builds for kills and 44 of 98 s for survivors. Compiling the changed package separately before building its tests cost 17% more overall (164.7 s against 140.5 s).
 - **Coverage can vary between runs.** Timing and map iteration order can lead a test down another path after planning. A single profile can then rule out a test that would have killed the mutant. The runner keeps known tests that call the code in child processes, which the parent's counters miss. Check new tests that launch child processes for the same gap.
