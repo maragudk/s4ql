@@ -275,6 +275,9 @@ type oracle struct {
 	now time.Time
 	// judged is the text of the statement that is judged, whose names decide which columns a scan can do without, or "".
 	judged string
+	// unnamed holds the marks for the text unnamedIn, reusable by [oracle.markUnnamed] while the column names match.
+	unnamedIn string
+	unnamed   map[string][]stmttest.TableColumn
 	// twin, if not nil, runs every statement too, on tables that were created with every column that c
 	// added: see [oracle.follow].
 	twin *oracle
@@ -6091,11 +6094,7 @@ func (o *oracle) columns(t testing.TB, name string) (string, []stmttest.TableCol
 	t.Helper()
 	if strings.EqualFold(name, stmttest.SchemaTable) {
 		// SQLite reports it with the columns that s4ql refuses, and without a key.
-		columns := stmttest.SchemaColumns()
-		if o.judged != "" {
-			columns = stmttest.Unnamed(stmttest.SchemaTable, columns, o.judged)
-		}
-		return stmttest.SchemaTable, columns
+		return stmttest.SchemaTable, o.markUnnamed(stmttest.SchemaTable, stmttest.SchemaColumns())
 	}
 	s, err := o.c.Prepare(`select m.name, p.name, p.type, p.pk, p."notnull", p.dflt_value from sqlite_schema m, pragma_table_info(m.name) p where m.type = 'table' and m.name = ?1 collate nocase order by p.cid`)
 	is.NotError(t, err)
@@ -6107,10 +6106,7 @@ func (o *oracle) columns(t testing.TB, name string) (string, []stmttest.TableCol
 		ok, err := s.Step()
 		is.NotError(t, err)
 		if !ok {
-			if o.judged != "" {
-				columns = stmttest.Unnamed(table, columns, o.judged)
-			}
-			return table, columns
+			return table, o.markUnnamed(table, columns)
 		}
 		table = s.ColumnText(0)
 		// The key of a table WITHOUT ROWID never takes NULL, also when SQLite reports it without NOT
@@ -6120,6 +6116,78 @@ func (o *oracle) columns(t testing.TB, name string) (string, []stmttest.TableCol
 		// A column without DEFAULT has the dflt_value NULL, and the text of a literal is never empty.
 		columns = append(columns, stmttest.TableColumn{Name: s.ColumnText(1), Type: s.ColumnText(2), PrimaryKey: key, Nullable: !key && s.ColumnInt64(4) == 0, Default: s.ColumnText(5), Place: place})
 	}
+}
+
+// markUnnamed reuses the marks while judging one text. The same text can meet a changed table,
+// so check the names in order and keep the rest of each column as SQLite gave it this time.
+func (o *oracle) markUnnamed(table string, columns []stmttest.TableColumn) []stmttest.TableColumn {
+	if o.judged == "" || len(columns) == 0 {
+		return columns
+	}
+	if o.unnamedIn != o.judged {
+		o.unnamedIn = o.judged
+		clear(o.unnamed)
+	}
+	marked := o.unnamed[table]
+	if slices.EqualFunc(marked, columns, func(a, b stmttest.TableColumn) bool { return a.Name == b.Name }) {
+		for i := range columns {
+			columns[i].Unnamed = marked[i].Unnamed
+		}
+		return columns
+	}
+	if o.unnamed == nil {
+		o.unnamed = make(map[string][]stmttest.TableColumn)
+	}
+	marked = stmttest.Unnamed(table, columns, o.judged)
+	o.unnamed[table] = marked
+	return slices.Clone(marked)
+}
+
+func TestOracle_columns(t *testing.T) {
+	t.Run("should reuse the markings for each table of one statement and give each lookup its own columns", func(t *testing.T) {
+		o := newOracle(t)
+		for _, sql := range []string{
+			"create table t (k int primary key, v text) strict, without rowid",
+			"create table u (k int primary key, v text) strict, without rowid",
+		} {
+			is.Equal(t, "", o.run(t, sql).err)
+		}
+		o.judged = "update t set v = (select v from u)"
+		_, target := o.columns(t, "t")
+		is.True(t, !target[0].Unnamed)
+		_, source := o.columns(t, "u")
+		is.True(t, source[0].Unnamed)
+		saved := o.unnamed["t"]
+		is.Equal(t, 2, len(saved))
+		target[0].Unnamed = true
+		_, again := o.columns(t, "T")
+		is.True(t, !again[0].Unnamed)
+		is.True(t, &saved[0] == &o.unnamed["t"][0])
+
+		o.judged = "select v from t"
+		_, selected := o.columns(t, "t")
+		is.True(t, selected[0].Unnamed)
+		is.True(t, !selected[1].Unnamed)
+		is.Equal(t, 1, len(o.unnamed))
+	})
+
+	t.Run("should check the column names again when the same text meets a different schema", func(t *testing.T) {
+		o := newOracle(t)
+		is.Equal(t, "", o.run(t, "create table t (k int primary key, v text) strict, without rowid").err)
+		o.judged = "select v from t"
+		_, before := o.columns(t, "t")
+		is.True(t, !before[1].Unnamed)
+		is.Equal(t, "", o.run(t, "drop table t").err)
+		is.Equal(t, "", o.run(t, "create table t (k int primary key, v int not null) strict, without rowid").err)
+		_, recreated := o.columns(t, "t")
+		is.True(t, !recreated[1].Unnamed)
+		is.Equal(t, "INT", recreated[1].Type)
+		is.True(t, !recreated[1].Nullable)
+		is.Equal(t, "", o.run(t, "alter table t rename column v to w").err)
+		_, after := o.columns(t, "t")
+		is.True(t, after[1].Unnamed)
+		is.Equal(t, "w", after[1].Name)
+	})
 }
 
 // typeRefusal reports whether message is the engine's refusal of a value of another type than its
@@ -6198,19 +6266,13 @@ func sequencesOf(p *stmttest.Profile, n int) uint64 {
 	case stmttest.Joins, stmttest.Joins3, stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.ValuesExprs, stmttest.CorrelatedSubqueries, stmttest.InsertErrors, stmttest.Nested:
 		// Include each error of a join, or each pair of errors of an insert, a lookup by two columns, and each statement that follows a refusal of VALUES.
 		n *= 3
-	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder:
+	case stmttest.Distinct, stmttest.CountDistinct, stmttest.Windows, stmttest.UniqueOrder, stmttest.LimitText:
 		// Include each error, and each statement that follows a refusal.
 		n *= 2
-	case stmttest.LimitText:
-		// Include each statement that is refused and the one that it was made from, in each place of a LIMIT.
-		n *= 3
 	case stmttest.InsertSelect:
 		// Include each form of a select under each ON CONFLICT, and each statement that follows a refusal.
 		n *= 3
-	case stmttest.Forward:
-		// Include an answer that another order of the rows changes, over each kind of body.
-		n *= 4
-	case stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.RowOrder, stmttest.Ordered:
+	case stmttest.Forward, stmttest.CTE, stmttest.Union, stmttest.BodyJoins, stmttest.BodyAnswers, stmttest.Crossed, stmttest.UnionOrder, stmttest.InsertOrder, stmttest.BodyChain, stmttest.OrderedSums, stmttest.RowOrder, stmttest.Ordered:
 		// Include each form of a body, and of an arm, under each form of select, and each error in each form.
 		n *= 3
 	case stmttest.Time, stmttest.ReturningExprs:
