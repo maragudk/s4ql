@@ -18,21 +18,21 @@ type bodyChainSequence struct {
 	queue []Call
 }
 
-// newBodyChainSequence draws the rows of the tables. They share the values of g, and have zeros of both signs, reals whose sum follows their
-// order, and integers of which two overflow.
+// newBodyChainSequence draws the rows of the tables. They share the values of g, and have zeros, reals whose sum follows their
+// order, a [signColumn], and integers of which two overflow.
 func newBodyChainSequence(r Rand) *bodyChainSequence {
 	d := &orderDraw{r: r}
 	s := &bodyChainSequence{setup: []string{
-		"create table if not exists m (k int primary key, g int not null, v int not null, z real not null) strict, without rowid",
-		"create table if not exists p (g int, k int, v int not null, z real not null, primary key (g, k)) strict, without rowid",
+		"create table if not exists m (k int primary key, g int not null, v int not null, z real not null, sg int not null) strict, without rowid",
+		"create table if not exists p (g int, k int, v int not null, z real not null, sg int not null, primary key (g, k)) strict, without rowid",
 		"create table if not exists d (k int primary key, v int, z real) strict, without rowid",
 		"create table if not exists parents (k int primary key, u int unique, z real) strict, without rowid",
 		"create table if not exists children (k int primary key, u int references parents (u) on update cascade, z real) strict, without rowid",
 	}}
-	rows := func(n int, format string) string {
+	rows := func(n int) string {
 		var all []string
 		for k := range n {
-			// The first two rows have a zero of each sign, and one value of g, and the next two an integer of each sign.
+			// The first two rows have a zero with each sign, and one value of g, and the next two an integer of each sign.
 			z := []string{"0.0", "-0.0"}[min(k, 1)]
 			if k > 1 {
 				z = d.pick("0.0", "-0.0", "0.0", "-0.0", "1.0", "0.1", "1e16", "-1e16")
@@ -45,13 +45,14 @@ func newBodyChainSequence(r Rand) *bodyChainSequence {
 			if k < 2 {
 				g = "1"
 			}
-			all = append(all, fmt.Sprintf(format, k+1, g, v, z))
+			stored, sign := storedSign(z)
+			all = append(all, fmt.Sprintf("(%v, %v, %v, %v, %v)", k+1, g, v, stored, sign))
 		}
 		return strings.Join(all, ", ")
 	}
-	s.setup = append(s.setup, "insert into m values "+rows(5+r.IntN(3), "(%v, %v, %v, %v)")+" on conflict (k) do nothing",
-		"insert into p (k, g, v, z) values "+rows(4+r.IntN(2), "(%v, %v, %v, %v)")+" on conflict do nothing", "insert into d values (2, 0, 0.5) on conflict (k) do nothing")
-	s.keys = []string{"delete from children", "delete from parents", "insert into parents values (1, 1, 0.5), (2, 2, -0.0), (3, 3, 0.0)", "insert into children values (1, 1, -0.0), (2, " + d.pick("1", "2", "3") + ", 0.0), (3, " + d.pick("1", "2") + ", 1.0)"}
+	s.setup = append(s.setup, "insert into m values "+rows(5+r.IntN(3))+" on conflict (k) do nothing",
+		"insert into p (k, g, v, z, sg) values "+rows(4+r.IntN(2))+" on conflict do nothing", "insert into d values (2, 0, 0.5) on conflict (k) do nothing")
+	s.keys = []string{"delete from children", "delete from parents", "insert into parents values (1, 1, 0.5), (2, 2, 0.0), (3, 3, 0.0)", "insert into children values (1, 1, 0.0), (2, " + d.pick("1", "2", "3") + ", 0.0), (3, " + d.pick("1", "2") + ", 1.0)"}
 	s.setup = append(s.setup, s.keys...)
 	s.fill()
 	return s
@@ -69,6 +70,11 @@ func (s *bodyChainSequence) next(r Rand) Call {
 		s.queue = s.queue[1:]
 		return c
 	}
+	return signedCall(r, s.draw(r), map[string]string{"m": "z", "p": "z"})
+}
+
+// draw a call that is not one of the queue.
+func (s *bodyChainSequence) draw(r Rand) Call {
 	d := &bodyChainDraw{orderDraw: orderDraw{r: r}}
 	switch n := r.IntN(27); {
 	case n == 0:
@@ -269,18 +275,15 @@ func (d *bodyChainDraw) arms(links int) string {
 	} else {
 		src = arm(d.chain(links))
 	}
-	all := false
 	for range 1 + d.r.IntN(2) {
 		last := d.pick("select 1, 1, 1, 1.0", "select 5, 2, 9223372036854775807, -0.0", "select 5, 1, -1, 0.0", "select k, g, v, z from m"+d.pick("", " where z <= 0.0", " where g = 1"))
 		if d.r.IntN(4) == 0 {
 			last = arm(d.chain(0))
 		}
-		operator := d.pick(" union all ", " union all ", " union ")
-		all = operator == " union all "
-		src += operator + last
+		src += d.pick(" union all ", " union all ", " union ") + last
 	}
-	// Rows of a UNION ALL that are 0.0 and -0.0 tie in every order, and a LIMIT is refused for it.
-	if d.r.IntN(3) == 0 && (!all || d.r.IntN(4) == 0) {
+	// Rows of a UNION ALL that are 0.0 and -0.0 tie in every order, and a LIMIT can take one of them.
+	if d.r.IntN(3) == 0 {
 		src += " order by " + d.pick("4 desc, 3 desc, 2, 1", "1 desc, 2 desc, 3, 4", d.directed("1", "2", "3", "4"), d.directed("2", "4", "1", "3")) + " limit 9"
 	}
 	return src
@@ -377,7 +380,7 @@ func (d *bodyChainDraw) cascading() string {
 		as := d.alias()
 		last = "select max(m.k), max(m.g) + 20, max(m.z) from m join " + table + " as " + as + " on " + as + ".k = m.k"
 	}
-	return "insert into parents select 1, " + d.pick("11", "12") + ", 0.0" + d.pick(" union ", " union ", " union all ") + last + map[bool]string{true: "", false: " where true"}[strings.Contains(last, " where ")] +
+	return "insert into parents select 1, " + d.pick("11", "12") + ", " + d.pick("0.0", "0.0", "0.0", "0.0", "0.0", "-0.0") + d.pick(" union ", " union ", " union all ") + last + map[bool]string{true: "", false: " where true"}[strings.Contains(last, " where ")] +
 		d.pick(" order by 1, 2, 3", " order by 1, 2, 3", " order by 1, 2, 3", "") + " on conflict (k) do update set " + d.pick("u = excluded.u", "u = excluded.u", "u = excluded.u, z = excluded.z", "z = excluded.z")
 }
 

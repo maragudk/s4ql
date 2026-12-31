@@ -1189,7 +1189,7 @@ func (p subqueryPlace) set(v *s4qlpb.Value) {
 		p.condition.tested = v
 		return
 	}
-	p.condition.value = v
+	p.condition.value = compared(v)
 }
 
 // exists of the subquery of EXISTS in, and what it read: the integer 1 if a row of its table passes

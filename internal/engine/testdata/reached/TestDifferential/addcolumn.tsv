@@ -68,8 +68,7 @@
 2	-	reached: SET with literal empty text ok, rows changed
 6	2	reached: SET with literal integer ok, rows changed
 4	1	reached: SET with literal null ok, rows changed
-2	-	reached: SET with literal real -0.0 ok, rows changed
-12	4	reached: SET with literal real ok, rows changed
+14	4	reached: SET with literal real ok, rows changed
 5	1	reached: SET with literal text ok, rows changed
 424	141	reached: WHERE run by a sample of its paths
 709	236	reached: WHERE run by every path
@@ -176,7 +175,6 @@
 10	3	reached: aggregates: count(x) real
 17	5	reached: aggregates: count(x) text
 9	3	reached: aggregates: count(x) with NULL left out
-1	-	reached: aggregates: max tied signed zeros
 10	3	reached: aggregates: max(x) all NULL
 6	2	reached: aggregates: max(x) blob
 26	8	reached: aggregates: max(x) integer
@@ -184,7 +182,6 @@
 10	3	reached: aggregates: max(x) real
 17	5	reached: aggregates: max(x) text
 9	3	reached: aggregates: max(x) with NULL left out
-1	-	reached: aggregates: min tied signed zeros
 10	3	reached: aggregates: min(x) all NULL
 6	2	reached: aggregates: min(x) blob
 26	8	reached: aggregates: min(x) integer
@@ -247,8 +244,7 @@
 3	1	reached: comparison with literal empty text ok
 8	2	reached: comparison with literal integer ok
 3	1	reached: comparison with literal null ok
-1	-	reached: comparison with literal real -0.0 ok
-9	3	reached: comparison with literal real ok
+10	3	reached: comparison with literal real ok
 11	3	reached: comparison with literal text ok
 103	34	reached: count(*): by full table scan
 103	34	reached: count(*): ok with multiple count(*) columns
@@ -379,8 +375,7 @@
 13	4	reached: literal empty text
 47	15	reached: literal integer
 19	6	reached: literal null
-25	8	reached: literal real
-12	4	reached: literal real -0.0
+37	12	reached: literal real
 43	14	reached: literal text
 54	18	reached: order: open: SELECT of more than one row without ORDER BY
 9	3	reached: order: random: ok

@@ -9,7 +9,6 @@
 12	reached: values: computed: strftime
 167	reached: values: computed: the current time
 1	reached: values: do nothing of one row: evaluation error of a default
-1	reached: values: do nothing of one row: refused
 10	reached: values: do nothing of several rows: evaluation error
 2	reached: values: do nothing of several rows: evaluation error of a default
 6	reached: values: do nothing of several rows: refused

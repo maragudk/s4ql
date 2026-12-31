@@ -479,6 +479,9 @@ func (u *upsert) upsert(ctx context.Context, n int, row []*s4qlpb.Value) (int64,
 	if err := u.set.checkNotNull(changed); err != nil {
 		return 0, err
 	}
+	if err := checkNegativeZero(u.table, changed, func(int) bool { return u.bugs.negativeUpserted }); err != nil {
+		return 0, err
+	}
 	if err := u.write(ctx, old, changed); err != nil {
 		return 0, err
 	}

@@ -401,7 +401,14 @@ var textTable = stmttest.WriteAccess{
 	Access: stmttest.Access{Full: true},
 }
 
-// walkQuery of SQLite on a database of the tables of [walkTable] and [textTable] with the rows, for
+// realTable of the tests of [stmttest.FirstFailure]: the table w, with an INT key and two REAL columns, the first of
+// which does not take NULL, read in full.
+var realTable = stmttest.WriteAccess{
+	Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "r", Type: "REAL"}, {Name: "s", Type: "REAL", Nullable: true}},
+	Access:  stmttest.Access{Full: true},
+}
+
+// walkQuery of SQLite on a database of the tables of [walkTable], [textTable], and [realTable] with the rows, for
 // [stmttest.FirstFailure]: each row of a select as its values joined by a comma, also those before an
 // error. A row in
 // parentheses is of u, and any other is a statement of its own.
@@ -416,6 +423,7 @@ func walkQuery(t *testing.T, rows ...string) func(src string, args []any) ([]str
 	is.NotError(t, c.Exec("create table u (k int primary key, a int, b int, c int not null) strict, without rowid"))
 	is.NotError(t, c.Exec("create index u_a on u (a desc)"))
 	is.NotError(t, c.Exec("create table v (k int primary key, i int, s text) strict, without rowid"))
+	is.NotError(t, c.Exec("create table w (k int primary key, r real not null, s real) strict, without rowid"))
 	for _, r := range rows {
 		if !strings.HasPrefix(r, "(") {
 			is.NotError(t, c.Exec(r))
@@ -604,6 +612,34 @@ func TestFirstFailure(t *testing.T) {
 			rows:   []string{"(1, 1, 1, 0)", "(2, null, 1, 0)"},
 			want: func(string) *stmttest.Failure {
 				return &stmttest.Failure{NotNull: "c", Row: "2", Changed: 1}
+			},
+		},
+		{
+			name:   "should check a REAL column for a negative zero on each row, after NOT NULL and in the order of the table",
+			src:    "update w set s = s * -1, r = r * s",
+			access: &realTable,
+			rows:   []string{"insert into w values (1, 1.0, 1.0)", "insert into w values (2, 0.0, 0.0)", "insert into w values (3, 0.0, -1.0)"},
+			want: func(string) *stmttest.Failure {
+				return &stmttest.Failure{NegativeZero: "s", Row: "2", Changed: 1}
+			},
+		},
+		{
+			name:   "should give NOT NULL before the negative zero of an earlier column of the text",
+			src:    "update w set s = r * -1, r = r + s",
+			access: &realTable,
+			rows:   []string{"insert into w values (1, 0.0, null)"},
+			want: func(string) *stmttest.Failure {
+				return &stmttest.Failure{NotNull: "r", Row: "1"}
+			},
+		},
+		{
+			name:   "should fail an argument that is a negative zero on the first row that the WHERE holds for, and a positive zero on none",
+			src:    "update w set r = ?, s = 0.0 where k > 1",
+			args:   []any{math.Copysign(0, -1)},
+			access: &realTable,
+			rows:   []string{"insert into w values (1, 1.0, 1.0)", "insert into w values (2, 1.0, 1.0)"},
+			want: func(string) *stmttest.Failure {
+				return &stmttest.Failure{NegativeZero: "r", Row: "2"}
 			},
 		},
 		{

@@ -42,9 +42,9 @@ var huntTables = []huntStep{
 	{src: "create index t_post on t (post)"},
 	{src: "create index t_tag on t (tag, n)"},
 	{src: "create index u_boss on u (boss)"},
-	{src: "insert into u values (1, 1, 'ann', 1.5, x'00', null), (2, 1, 'Bob', null, null, 1), (3, 2, '', -0.0, x'', 1), " +
+	{src: "insert into u values (1, 1, 'ann', 1.5, x'00', null), (2, 1, 'Bob', null, null, 1), (3, 2, '', 0.0, x'', 1), " +
 		"(4, null, null, 0.0, x'ff00', 2), (5, 2, 'ann', 1e300, x'00', 9)"},
-	{src: "insert into p values (10, 1, 'a', 5, 0.5, null), (11, 1, 'b', 5, null, x'01'), (12, 2, 'a', 0, -0.0, x'01'), " +
+	{src: "insert into p values (10, 1, 'a', 5, 0.5, null), (11, 1, 'b', 5, null, x'01'), (12, 2, 'a', 0, 0.0, x'01'), " +
 		"(13, null, null, 7, 0.0, x''), (14, 7, '', -3, 2.0, null), (15, 3, 'B', 5, 0.5, x'01')"},
 	{src: "insert into t values (10, 'x', 1, 'a1'), (10, 'y', null, 'a2'), (11, 'x', 2, 'a3'), (12, null, 3, 'a4'), " +
 		"(null, 'x', 1, 'a5'), (99, 'z', 0, 'a6'), (15, 'y', 1, 'a7')"},
@@ -348,7 +348,7 @@ func TestHunt(t *testing.T) {
 		)},
 		{name: "like whose escape character is a wildcard, a letter of the pattern, or of several bytes, over texts, blobs, and numbers", steps: []huntStep{
 			{src: "create table t (a int, b text, s text, p text, x blob, r real, primary key (b, a)) strict, without rowid"},
-			{src: "insert into t values (1, 'x', 'Apple', 'a%', x'4170706c65', 1.0), (2, 'x', '50%', '50!%', x'ff', -0.0), (1, 'y', '', '', x'', 1e16), (3, 'y', null, '%', null, null), (4, 'é', 'a_b', 'a__b', x'c3a9', 1e-5), (15, 'ẞ', 'ÉCLAIR', 'é%', x'e282', 0.30000000000000004)"},
+			{src: "insert into t values (1, 'x', 'Apple', 'a%', x'4170706c65', 1.0), (2, 'x', '50%', '50!%', x'ff', 0.0), (1, 'y', '', '', x'', 1e16), (3, 'y', null, '%', null, null), (4, 'é', 'a_b', 'a__b', x'c3a9', 1e-5), (15, 'ẞ', 'ÉCLAIR', 'é%', x'e282', 0.30000000000000004)"},
 			{src: "select a, b, s like p escape '%', s like p escape '_', s like 'aA%' escape 'a', s like 'éÉ%' escape 'é', x like '_', x like s, s like x from t order by b, a"},
 			{src: "select a, a like '1%', a like '11%' escape 1, r like '%.0', r like r, r like '1.0e%', r like 0.3, r like '-%' from t order by a, b"},
 			{src: "select a from t where x like ? or s like ? escape ? order by b, a", args: []any{[]byte{0xe2, 0x82}, "50%%", []byte("%")}},
@@ -403,7 +403,7 @@ func TestHunt(t *testing.T) {
 			huntStep{src: "begin"},
 			huntStep{src: "insert into u values (6, 1, 'new', 3.0, null, 1)"},
 			huntStep{src: "update u set name = 'eve' where id = 2"},
-			huntStep{src: "alter table u add half real not null default -0.0"},
+			huntStep{src: "alter table u add half real not null default 0.0"},
 			huntStep{src: "insert into u (id, half) values (7, 0.5) returning *"},
 			huntStep{src: "alter table u add column mark text default 'a%'"},
 			huntStep{src: "update u set mark = null, half = 3.0 where id in (select id from u where half = 0.0 and team = 1) returning id, half, mark"},
@@ -453,7 +453,7 @@ func TestHunt(t *testing.T) {
 		}},
 		{name: "unique values that functions compute, with an upsert on each target that moves rows, and joins, bodies, and in over the unique columns", steps: []huntStep{
 			{src: "create table t (k int primary key, n int unique, s text, r real, b blob, unique (s, r), unique (b)) strict, without rowid"},
-			{src: "insert into t values (1, 1, 'a', 1.0, x'01'), (2, 2, 'a', 2.0, x'02'), (3, null, 'b', -0.0, null), (4, null, 'b', null, null), (5, -5, 'b', null, x'')"},
+			{src: "insert into t values (1, 1, 'a', 1.0, x'01'), (2, 2, 'a', 2.0, x'02'), (3, null, 'b', 0.0, null), (4, null, 'b', null, null), (5, -5, 'b', null, x'')"},
 			{src: "insert into t values (6, 6, 'b', abs(-0.0), null)"},
 			{src: "insert into t values (6, length('ab'), null, null, null)"},
 			{src: "insert into t values (6, null, trim(' a '), round(1.4), cast('' as blob))"},

@@ -1,6 +1,6 @@
 # What default/json of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-553	184	NULL values in the log
-1123	374	SQLite's error
+554	184	NULL values in the log
+1124	374	SQLite's error
 1	-	aggregates: count(x) all NULL
 3	1	aggregates: count(x) no rows
 2	-	aggregates: count(x) text
@@ -23,9 +23,9 @@
 4	1	aggregates: sum no rows
 63	21	close and open
 277	92	commits
-31	10	commits of more than one statement
+30	10	commits of more than one statement
 91	30	commits with a parameter
-462	154	committed writes
+461	153	committed writes
 10	3	correlated subqueries of the generators of other profiles, in a select compared with SQLite
 13	4	count(*) selects by full table scan
 4	1	count(*) selects in a read-only transaction
@@ -66,7 +66,7 @@
 25	8	joins of their own refused or failed, checked by the rules
 911	303	json: ->
 593	197	json: ->> in a cast as INTEGER
-306	102	json: ->> in a cast as REAL
+305	101	json: ->> in a cast as REAL
 673	224	json: ->> in a cast as TEXT
 190	63	json: ->> tested for NULL
 190	63	json: a document within a string of another
@@ -75,7 +75,7 @@
 7	2	json: an operator in HAVING
 76	25	json: an operator in ON
 210	70	json: an operator in ORDER BY
-154	51	json: an operator in SET
+153	51	json: an operator in SET
 56	18	json: an operator in VALUES
 667	222	json: an operator in WHERE
 122	40	json: an operator in an aggregate
@@ -186,12 +186,12 @@
 27	9	statements with arithmetic refused for its types in a transaction
 13	4	statements with arithmetic refused for its types of their own
 35	11	statements with arithmetic refused or failed in a transaction, checked by the rules
-500	166	statements with arithmetic with SQLite's error
+501	167	statements with arithmetic with SQLite's error
 40	13	statements with subqueries
 1	-	statements with subqueries that failed: no lease
 1	-	statements with subqueries that failed: timeout
 20	6	statements with subqueries that succeeded, whose subqueries the engine did not compute
-1921	640	succeeded
+1920	640	succeeded
 35	11	texts of several statements in a transaction
 40	13	texts of several statements of their own
 10	3	texts of several statements that failed after a statement succeeded in a transaction
@@ -210,15 +210,15 @@
 6	2	transactions unknown
 18	6	unknown
 368	122	updates and deletes
-86	28	updates and deletes in a transaction whose count of changes is compared with SQLite
+85	28	updates and deletes in a transaction whose count of changes is compared with SQLite
 27	9	updates and deletes of their own whose count of changes is compared with SQLite
 61	20	updates and deletes that change no row, compared with SQLite
-72	24	updates and deletes that succeeded and changed rows
-144	48	updates and deletes with SQLite's error
+71	23	updates and deletes that succeeded and changed rows
+145	48	updates and deletes with SQLite's error
 1	-	updates read by an index
-37	12	updates with arithmetic that changed rows in a transaction
+36	12	updates with arithmetic that changed rows in a transaction
 18	6	updates with arithmetic that changed rows of their own
-70	23	updates with arithmetic that succeeded in a transaction
+69	23	updates with arithmetic that succeeded in a transaction
 67	22	updates with arithmetic that succeeded of their own
 526	175	upserts
 110	36	upserts in a transaction whose count of changes is compared with SQLite
@@ -231,4 +231,5 @@
 5	1	upserts with DO UPDATE that succeeded and changed no row
 171	57	upserts with SQLite's error
 5	1	upserts with an evaluation error
-63	21	writes with arithmetic in the log
+62	20	writes with arithmetic in the log
+1	-	zeros: -0.0 written by an update

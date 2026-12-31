@@ -29,22 +29,13 @@
 #   reached: forward: answer that another order changes: GROUP BY over a body with GROUP BY
 #   reached: forward: answer that another order changes: an aggregate over a body with GROUP BY
 #   reached: forward: answer that another order changes: an aggregate over a body with a window function
-51	reached: forward: a zero of the sign that SQLite gives on another path
-6	reached: forward: answer that another order changes: DISTINCT over a body with DISTINCT
-2	reached: forward: answer that another order changes: DISTINCT over a body with GROUP BY
-2	reached: forward: answer that another order changes: GROUP BY over a UNION
-3	reached: forward: answer that another order changes: GROUP BY over a body with DISTINCT
 9	reached: forward: answer that another order changes: ORDER BY and LIMIT of a join
 11	reached: forward: answer that another order changes: ORDER BY and LIMIT over a UNION
 6	reached: forward: answer that another order changes: ORDER BY and LIMIT over a body with DISTINCT
 # Left out on 2026-12-29, when a row_number over a UNION ALL that shows one of two zeros was refused: no other answer is left.
 #   reached: forward: answer that another order changes: a window function over a UNION ALL
 # Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 7 before.
-2	reached: forward: answer that another order changes: an aggregate over a UNION
 # Since 2026-12-28 a sum does not depend on the order of the rows, and shows no other answer here: 5 before.
-1	reached: forward: answer that another order changes: an aggregate over a UNION ALL
-7	reached: forward: answer that another order changes: an aggregate over a body with DISTINCT
-16	reached: forward: answer that another order changes: no clause over a UNION
 93	reached: forward: arm with DISTINCT
 101	reached: forward: arm with GROUP BY
 74	reached: forward: arm with a body
@@ -127,11 +118,5 @@
 109	reached: forward: subquery that differs from row to row
 71	reached: forward: subquery that gives a NULL
 150	reached: forward: subquery with an aggregate
-36	reached: forward: zeros of both signs that a UNION merges: across arms
-51	reached: forward: zeros of both signs that a UNION merges: within an arm
 2	reached: forward: compound in an arm of another
-5	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY of a table
-4	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with DISTINCT
-11	reached: forward: group with zeros of both signs beside MIN or MAX: GROUP BY over a body with ORDER BY and LIMIT
 30	reached: forward: refused by the rules: left join without a lookup on rates
-17	reached: forward: refused: GROUP BY of a real that can be both 0.0 and -0.0 beside MIN or MAX

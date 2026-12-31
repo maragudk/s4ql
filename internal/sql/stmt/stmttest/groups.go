@@ -16,7 +16,7 @@ import (
 // key and the other groups independently. In (j, g) the second group ties
 // on j with the six, with several NULLs in the second position.
 func batchRows(r Rand, g, j int) ([]string, map[string]string) {
-	h := []string{"-0.0", "0.0", "-1.5", "2.75", "1e10"}[r.IntN(5)]
+	h := []string{"0.0", "0.0", "-1.5", "2.75", "1e10"}[r.IntN(5)]
 	s := []string{"'a'", "'z'", "'abc'", "'prefix_a'"}[r.IntN(4)]
 	b := []string{"00", "ff", "01", "0001"}[r.IntN(4)]
 	sample := map[string]string{"g": fmt.Sprint(g), "j": fmt.Sprint(j), "h": h, "s": s, "b": "x'" + b + "'", "k": "3", "v": "-1", "i": "-1", "r": "1.0"}
@@ -370,17 +370,17 @@ type GroupRow struct {
 
 // GroupResult describes the rows before the first error or the limit.
 type GroupResult struct {
-	Queries                             []GroupRow
-	Rows                                int
-	KeyFailure                          int
-	Failure                             *Failure
-	Groups                              int
-	Null, SharedNull, Many, Saved, Cut  bool
-	Zeros, Sensitive, Winner, Formatted bool
-	NullHaving, CasePair                bool
-	Filtered, EarlyRejected, Rejected   bool
-	Displaced, TieDisplaced             bool
-	Decides                             []bool
+	Queries                            []GroupRow
+	Rows                               int
+	KeyFailure                         int
+	Failure                            *Failure
+	Groups                             int
+	Null, SharedNull, Many, Saved, Cut bool
+	Zeros, Sensitive, Formatted        bool
+	NullHaving, CasePair               bool
+	Filtered, EarlyRejected, Rejected  bool
+	Displaced, TieDisplaced            bool
+	Decides                            []bool
 
 	// ResultFailed holds if Failure is that of a result column.
 	ResultFailed bool

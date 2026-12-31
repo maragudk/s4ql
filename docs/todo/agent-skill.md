@@ -33,7 +33,7 @@ Where the obvious rewrite gives other rows:
 - `LIKE` takes the two cases of an ASCII letter as one. `GLOB`, a range such as `v >= 'ab' AND v < 'ac'`, and `=` do not.
 - A `LIMIT` needs an order in which no two rows tie. End the `ORDER BY` with the primary key. A `UNIQUE` column that takes `NULL` does not decide, since several rows can have `NULL` there.
 - `SELECT DISTINCT` with one more column in its list, added to order by it, can give more rows. `GROUP BY` with `min()` or `max()` of that column keeps them.
-- `GROUP BY` of a real puts `0.0` and `-0.0` in one group, and SQLite shows either of them. `z + 0.0` in both places makes them one value.
+- A `real` column takes no `-0.0`: write `x * -1 + 0.0` where `x` can be 0. An expression can give it, and a statement fails where the order of the rows decides between `0.0` and `-0.0`. `+ 0.0` around the expression settles it.
 - A subquery that finds no row is `NULL`. One that was run before the statement and found no row must be passed as `NULL`, and an `IN` of it as an empty list, which is false, and true for `NOT IN`.
 - `x -> '$.a'` is JSON text: it has the quotes of a string, compares `'10'` below `'9'`, and is false as a condition for `true`. `CAST(x ->> '$.a' AS INTEGER)`, or the type of the field, is the value.
 - A body that calls `randomblob`, or reads it by two names, gives a new value for each time it is read, or one for all, as SQLite happens to run it. Call it in the `SELECT` that reads the body.

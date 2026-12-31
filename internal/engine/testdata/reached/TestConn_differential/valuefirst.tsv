@@ -6,16 +6,16 @@
 86	=	excused: an argument that no column holds, checked against s4ql's rule
 2	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
 222	=	excused: the wrong number of arguments, checked against s4ql's rule
-7	2	reached: ORDER BY that gives rows in a write transaction after a change of rows
+6	2	reached: ORDER BY that gives rows in a write transaction after a change of rows
 215	71	reached: WHERE run by every path on a table with an index
 548	182	reached: changed both ways
 132	44	reached: changed both ways in a read-only transaction
 2	-	reached: chosen every row, sorted
-23	7	reached: commit of a transaction whose update or delete changed rows
+21	7	reached: commit of a transaction whose update or delete changed rows
 23	7	reached: commit of a transaction with a create index or a drop index
 21	7	reached: create index attempt to write a readonly database
 12	4	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
-10	3	reached: delete with a value on the left ok, rows changed in a write transaction
+9	3	reached: delete with a value on the left ok, rows changed in a write transaction
 8	2	reached: drop index attempt to write a readonly database
 27	9	reached: order: open: SELECT of more than one row without ORDER BY
 6	2	reached: order: random: ok
@@ -27,11 +27,13 @@
 12	4	reached: roll back of a transaction with a create index or a drop index
 168	56	reached: select read by the access that the model chooses
 20	6	reached: select with a value on the left ok, no row found in a read-only transaction
-39	13	reached: select with a value on the left ok, no row found in a write transaction
+40	13	reached: select with a value on the left ok, no row found in a write transaction
 2	-	reached: select with a value on the left ok, rows found in a read-only transaction
-10	3	reached: select with a value on the left ok, rows found in a write transaction
+9	3	reached: select with a value on the left ok, rows found in a write transaction
 13	4	reached: update with a value on the left a value of another type in a write transaction
 22	7	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
 6	2	reached: update with a value on the left ok, rows changed in a write transaction
+10	3	reached: zeros: -0.0 written by an insert
+1	-	reached: zeros: -0.0 written by an update
 19	6	update attempt to write a readonly database
 25	8	update with a parameter attempt to write a readonly database

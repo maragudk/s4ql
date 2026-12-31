@@ -1,5 +1,5 @@
 # What distinct of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5050	1683	compared with SQLite
+4939	1646	compared with SQLite
 250	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 337	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 6	2	reached: = on another column ok
@@ -57,27 +57,26 @@
 41	13	reached: delete with WHERE ok, rows changed
 22	7	reached: delete with a subquery through Exec ok
 3	1	reached: delete with a subquery whose text ran before ok
-82	27	reached: distinct: DISTINCT in EXISTS
-231	77	reached: distinct: DISTINCT in a scalar subquery
-201	67	reached: distinct: DISTINCT over a left join
-146	48	reached: distinct: DISTINCT over a left join: duplicates dropped
-1170	390	reached: distinct: DISTINCT over a table
-631	210	reached: distinct: DISTINCT over a table: duplicates dropped
-138	46	reached: distinct: DISTINCT over an inner join
-100	33	reached: distinct: DISTINCT over an inner join: duplicates dropped
+77	25	reached: distinct: DISTINCT in EXISTS
+219	73	reached: distinct: DISTINCT in a scalar subquery
+182	60	reached: distinct: DISTINCT over a left join
+127	42	reached: distinct: DISTINCT over a left join: duplicates dropped
+1093	364	reached: distinct: DISTINCT over a table
+554	184	reached: distinct: DISTINCT over a table: duplicates dropped
+123	41	reached: distinct: DISTINCT over an inner join
+85	28	reached: distinct: DISTINCT over an inner join: duplicates dropped
 59	19	reached: distinct: DISTINCT that fails after a duplicate
 93	31	reached: distinct: DISTINCT that fails: s4ql: division by zero
 19	6	reached: distinct: DISTINCT that fails: s4ql: integer overflow
 70	23	reached: distinct: LIMIT 0
-21	7	reached: distinct: a zero of the sign that SQLite gives on another path
 215	71	reached: distinct: delivered order
 42	14	reached: distinct: delivered order with LIMIT
-417	139	reached: distinct: duplicate apart from its first row
-116	38	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
-845	281	reached: distinct: duplicate next to its first row
-259	86	reached: distinct: duplicate with a NULL
-148	49	reached: distinct: duplicate with a NULL beside a value
-115	38	reached: distinct: duplicate with a zero of the other sign
+361	120	reached: distinct: duplicate apart from its first row
+107	35	reached: distinct: duplicate in sorted order after as many rows as the LIMIT
+734	244	reached: distinct: duplicate next to its first row
+221	73	reached: distinct: duplicate with a NULL
+113	37	reached: distinct: duplicate with a NULL beside a value
+4	1	reached: distinct: duplicate with a zero of the other sign
 55	18	reached: distinct: error before any row: s4ql: subquery used as a value gave more than one row
 20	6	reached: distinct: follows a refusal: add the key to the order
 15	5	reached: distinct: follows a refusal: add the rest to the order
@@ -94,12 +93,12 @@
 29	9	reached: distinct: refused: leave out DISTINCT beside an aggregate
 18	6	reached: distinct: refused: leave out DISTINCT beside randomblob
 17	5	reached: distinct: refused: order by the whole list
-37	12	reached: distinct: row of a left join without a match equal to one with a match
+34	11	reached: distinct: row of a left join without a match equal to one with a match
 13	4	reached: distinct: rows before the error of a DISTINCT
-320	106	reached: distinct: rows that differ in the last column alone
-124	41	reached: distinct: scalar subquery with one row by its DISTINCT alone
-403	134	reached: distinct: sorted order
-158	52	reached: distinct: sorted order with LIMIT
+297	99	reached: distinct: rows that differ in the last column alone
+116	38	reached: distinct: scalar subquery with one row by its DISTINCT alone
+318	106	reached: distinct: sorted order
+132	44	reached: distinct: sorted order with LIMIT
 5	1	reached: groups: NULL key
 9	3	reached: groups: ORDER BY key alias
 10	3	reached: groups: WHERE rejects an input
@@ -116,7 +115,7 @@
 80	26	reached: listed: rows
 61	20	reached: order: open: SELECT of more than one row without ORDER BY
 16	5	reached: order: open: SELECT with an ORDER BY that can tie
-12	4	reached: order: random: ok
+10	3	reached: order: random: ok
 150	50	reached: path backward
 310	103	reached: path forward
 78	26	reached: path of an index of a descending column
@@ -160,3 +159,4 @@
 14	4	reached: update with a subquery through Exec ok
 1278	426	reached: upsert do nothing on a conflict ok
 1314	438	reached: upsert do nothing without a conflict ok
+113	37	reached: zeros: decided by the order of the rows

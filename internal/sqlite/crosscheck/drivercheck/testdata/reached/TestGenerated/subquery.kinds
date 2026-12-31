@@ -9,5 +9,4 @@
 # (the floor was 6 of every subquery). goqite's receive with its subquery, which the profile
 # reaches about five times, is also pinned by TestPair, through a prepared statement run several
 # times and among rows that tie.
-3	reached: update with RETURNING with a subquery through prepare, exec several times ok
 1	reached: goqite's receive: an update with RETURNING of the row whose key a subquery of its own table gives, by an ORDER BY of two columns or more and LIMIT 1, beside a pin, that changes the row

@@ -12,10 +12,10 @@
 254	84	call prepare, exec with arguments
 668	222	call prepare, query
 155	51	call prepare, query with arguments
-1306	435	call query
-660	220	call query row
-177	59	call query row with arguments
-327	109	call query with arguments
+1315	438	call query
+651	217	call query row
+174	58	call query row with arguments
+330	110	call query with arguments
 11206	3735	compared with SQLite
 4	1	createindex attempt to write a readonly database
 63	21	createindex no such table
@@ -223,10 +223,10 @@
 15	5	read-only transaction: reached: several statements: failed
 53	17	read-only transaction: rows left open
 65	21	read-only transaction: select ok with rows
-193	64	select no rows
+190	63	select no rows
 221	73	select no such table
-1517	505	select ok
-668	222	select ok with rows
+1520	506	select ok
+671	223	select ok with rows
 382	127	write transaction begin ok
 35	11	write transaction commit ok after a create table
 103	34	write transaction commit ok after a failed call
@@ -249,8 +249,8 @@
 76	25	write transaction: call prepare, exec with arguments
 12	4	write transaction: call prepare, query with arguments
 55	18	write transaction: call query beside the transaction
-15	5	write transaction: call query row with arguments
-16	5	write transaction: call query with arguments
+14	4	write transaction: call query row with arguments
+17	5	write transaction: call query with arguments
 397	132	write transaction: call query, rows left open
 14	4	write transaction: createtable ok
 72	24	write transaction: insert no such table

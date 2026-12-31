@@ -12,10 +12,10 @@
 909	303	call prepare, exec with arguments
 465	155	call prepare, query
 346	115	call prepare, query with arguments
-764	254	call query
-432	144	call query row
-332	110	call query row with arguments
-568	189	call query with arguments
+769	256	call query
+427	142	call query row
+331	110	call query row with arguments
+569	189	call query with arguments
 8019	2673	compared with SQLite
 1266	422	createtable ok
 365	121	droptable ok
@@ -33,7 +33,7 @@
 760	253	insert with a parameter no such table
 614	204	insert with a parameter ok
 312	104	other not supported
-102	34	reached: > on another column ok
+103	34	reached: > on another column ok
 1	-	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
 1	-	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
 41	13	reached: NULL literal into a column that takes NULL attempt to write a readonly database
@@ -43,9 +43,9 @@
 6	2	reached: WHERE that gives every row of a table with rows
 2	-	reached: WHERE that gives no row of a table with rows
 4	1	reached: WHERE that gives some rows of a table
-102	34	reached: WHERE that reads a scan of every row ok
+103	34	reached: WHERE that reads a scan of every row ok
 35	11	reached: argument int64
-102	34	reached: comparison with argument int64 ok
+103	34	reached: comparison with argument int64 ok
 24	8	reached: create table if not exists attempt to write a readonly database
 437	145	reached: create table if not exists did its work
 586	195	reached: create table if not exists did nothing: a table of the name exists
@@ -185,8 +185,8 @@
 2	-	reached: rows: through query, rows left open: fails
 14	4	reached: rows: through query: fails
 2	-	reached: rows: through query: ok
-130	43	reached: select * with NULL ok
-102	34	reached: select of names ok
+131	43	reached: select * with NULL ok
+103	34	reached: select of names ok
 882	294	reached: table read back after an update or a delete
 28	9	reached: upsert do nothing on a conflict ok
 87	29	reached: upsert do nothing without a conflict ok
@@ -264,7 +264,7 @@
 2	-	select no rows
 6	2	select no such table
 247	82	select ok
-180	60	select ok with rows
+184	61	select ok with rows
 405	135	write transaction begin ok
 45	15	write transaction commit ok after a create table
 50	16	write transaction commit ok after a drop table

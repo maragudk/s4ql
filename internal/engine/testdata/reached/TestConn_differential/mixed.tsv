@@ -38,7 +38,7 @@
 85	28	reached: changed both ways in a read-only transaction
 3	1	reached: chosen every row, sorted
 11	3	reached: commit of a transaction whose statement with RETURNING gave rows
-8	2	reached: commit of a transaction whose update or delete changed rows
+9	3	reached: commit of a transaction whose update or delete changed rows
 19	6	reached: commit of a transaction with a create index or a drop index
 1	-	reached: commit of a transaction with an evaluation error
 12	4	reached: create index attempt to write a readonly database
@@ -77,8 +77,8 @@
 10	3	reached: insert with RETURNING through Query ok in a write transaction
 9	3	reached: order: open: SELECT of more than one row without ORDER BY
 2	-	reached: order: random: ok
-187	62	reached: path that delivers the order
-295	98	reached: path that sorts
+188	62	reached: path that delivers the order
+297	99	reached: path that sorts
 221	73	reached: read both ways
 57	19	reached: read both ways in a read-only transaction
 3	1	reached: returning: call of randomblob
@@ -97,7 +97,7 @@
 1	-	reached: rows: insert in a write transaction: no such table
 1	-	reached: rows: insert: fails on the first row
 1	-	reached: rows: insert: fails on the first row: NOT NULL constraint failed
-60	20	reached: select read by the access that the model chooses
+61	20	reached: select read by the access that the model chooses
 2	-	reached: select with a subquery ok in a read-only transaction
 4	1	reached: select with a subquery ok in a write transaction
 2	-	reached: select with a value on the left ok, no row found in a read-only transaction
@@ -140,7 +140,9 @@
 2	-	reached: upsert do update on a conflict in a write transaction ok
 7	2	reached: upsert in a read-only transaction attempt to write a readonly database
 7	2	reached: upsert on a conflict ok
-23	7	reached: upsert without a conflict ok
+22	7	reached: upsert without a conflict ok
 23	7	reached: value on the left on a table that a create table if not exists found
+5	1	reached: zeros: -0.0 written by an insert
+1	-	reached: zeros: -0.0 written by an upsert
 6	2	update attempt to write a readonly database
 5	1	update with a parameter attempt to write a readonly database

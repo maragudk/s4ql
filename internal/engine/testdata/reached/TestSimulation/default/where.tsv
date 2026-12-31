@@ -2,15 +2,15 @@
 3	1	NULL values in the log
 235	78	SQLite's error
 13	4	close and open
-70	23	commits
+69	23	commits
 7	2	commits of more than one statement
 29	9	commits with a parameter
-75	25	committed writes
+74	24	committed writes
 4	1	crash, then a copy of the cache
 2	-	crash, then an empty cache
 22	7	failed: no lease
 8	2	failed: timeout
-12	4	fault: broken read
+11	3	fault: broken read
 1	-	fault: conflict
 3	1	fault: cut-off
 14	4	fault: lost request
@@ -30,7 +30,7 @@
 29	9	query not read to its end
 19	6	read-only transactions
 49	16	refused for the type
-33	11	rows of several columns
+32	10	rows of several columns
 39	13	selects with ORDER BY that gave rows
 21	7	selects with ORDER BY with SQLite's error
 71	23	selects with WHERE in a transaction compared with SQLite
@@ -40,10 +40,11 @@
 33	11	selects with WHERE of their own compared with SQLite, on an engine that reads every row
 9	3	selects with WHERE of their own that give rows, compared with SQLite
 49	16	skipped
-283	94	statements in a transaction
-225	75	succeeded
-53	17	transactions committed
+281	93	statements in a transaction
+224	74	succeeded
+52	17	transactions committed
 2	-	transactions not committed
 16	5	transactions rolled back
 2	-	transactions unknown
 3	1	unknown
+3	1	zeros: -0.0 written by an insert

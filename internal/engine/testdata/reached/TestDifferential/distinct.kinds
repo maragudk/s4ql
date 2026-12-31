@@ -23,4 +23,3 @@
 7	reached: distinct: rows before the error of a DISTINCT
 44	reached: distinct: scalar subquery with one row by its DISTINCT alone
 
-8	reached: distinct: a zero of the sign that SQLite gives on another path

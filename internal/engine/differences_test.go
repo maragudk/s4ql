@@ -27,7 +27,7 @@ func observe(t *testing.T, shown stmttest.Shown, src string) stmttest.Observed {
 	t.Helper()
 	i := newInstanceLimited(t, engine.Options{}, nil, shown.Limit)
 	o := newOracle(t)
-	o.planned = true
+	o.planned, o.plain = true, true
 	if shown.Limit > 0 {
 		o.lengthLimit(t, shown.Limit)
 	}

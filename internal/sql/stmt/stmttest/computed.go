@@ -208,6 +208,9 @@ func (q *Sequence) defaultExpression(r Rand, t stmt.Type) stmt.Expression {
 			return operatorNode(stmt.ExprDivide, real(), operatorNode(stmt.ExprSubtract, x, x))
 		case 2:
 			return stmt.Expression{Kind: stmt.ExprNegate, Operands: []stmt.Expression{operatorNode(stmt.ExprAdd, real(), small())}}
+		case 3:
+			// It is -0.0, which no row can store.
+			return operatorNode(stmt.ExprMultiply, valueNode(stmt.Real(0)), integerNode(-1))
 		}
 		x, y := real(), real()
 		if r.IntN(2) == 0 {

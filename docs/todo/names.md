@@ -16,7 +16,7 @@ Built on 2026-12-24 on branch `hunt-fixes`, after [a search for differences from
 
 `insert into t (k, r) values (1, 3.0) returning coalesce(r, 0.5)` gives the integer 3 in SQLite and `returning r` gives the real 3.0. SQLite keeps a whole number of a `real` column in 48 bits or fewer as an integer in the row that it writes. `returning` of an `insert` and an `update` takes its values from what it writes, and turns the number back into a real for a column alone, for arithmetic, and for a comparison, but not for `case`, `coalesce`, `ifnull`, `nullif`, `iif`, and `min` and `max` of several values, which hand it on.
 
-- **s4ql refuses it,** with `REAL column as a value of CASE or of a function in RETURNING`. To give SQLite's answer, the type of the value would depend on the number in the row, so an application that reads a `float64` would fail on some rows only. To give the real would be an answer that SQLite does not give. `r * 1.0`, a known rewrite, gives a real in both, and keeps the sign of -0.0.
+- **s4ql refuses it,** with `REAL column as a value of CASE or of a function in RETURNING`. To give SQLite's answer, the type of the value would depend on the number in the row, so an application that reads a `float64` would fail on some rows only. To give the real would be an answer that SQLite does not give. `r * 1.0`, a known rewrite, gives a real in both.
 - **What runs.** A `delete` reads the row from the table and gives the real, so it runs. So do `r` alone, arithmetic on it, a condition over it, `like`, and the second argument of `nullif`, which no value comes from. Every other function of s4ql that takes a `real` gives in `returning` what it gives in a `select`, measured on 2026-12-25 for `abs`, `round`, `typeof`, and `cast` to each type.
 
 ## Refusals
@@ -38,4 +38,4 @@ A column with the name of another table, as in `update t set v = u.v`, has the f
 
 ## Open
 
-- **Leaving out a repeated term of `order by` can change the sign of a zero.** For `group by v * 0.0 order by v * 0.0, t.v * 0.0`, SQLite sorts the groups on their own, and with one term it does not, so another row of the group gives the sign of the key, as [aggregates.md](aggregates.md) describes. s4ql gives SQLite's sign for the statement that it runs.
+- **Leaving out a repeated term of `order by`** can change which zero SQLite shows for a group, as for `group by v * 0.0 order by v * 0.0, t.v * 0.0`. s4ql [fails](negative-zero.md) where that shows.

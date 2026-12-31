@@ -18,10 +18,10 @@
 581	193	call prepare, exec with arguments
 303	101	call prepare, query
 139	46	call prepare, query with arguments
-505	168	call query
-278	92	call query row
-116	38	call query row with arguments
-240	80	call query with arguments
+511	170	call query
+272	90	call query row
+114	38	call query row with arguments
+242	80	call query with arguments
 8874	2958	compared with SQLite
 46	15	createindex attempt to write a readonly database
 24	8	createindex no such column
@@ -63,7 +63,7 @@
 5	1	reached: >= on the key ok
 15	5	reached: IS NOT NULL on another column ok
 6	2	reached: IS NOT NULL on the key ok
-8	2	reached: IS NULL on another column ok
+9	3	reached: IS NULL on another column ok
 1	-	reached: IS NULL on the key ok
 5	1	reached: LIMIT that cuts
 29	9	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
@@ -81,11 +81,11 @@
 4	1	reached: SET with a value of another type a value of another type
 10	3	reached: SET with literal null ok, rows changed
 18	6	reached: WHERE that gives every row of a table with rows
-30	10	reached: WHERE that gives no row of a table with rows
-17	5	reached: WHERE that gives some rows of a table
+31	10	reached: WHERE that gives no row of a table with rows
+18	6	reached: WHERE that gives some rows of a table
 14	4	reached: WHERE that reads a get of one key ok
 33	11	reached: WHERE that reads a scan from a lower bound ok
-58	19	reached: WHERE that reads a scan of every row ok
+59	19	reached: WHERE that reads a scan of every row ok
 4	1	reached: WHERE that reads a scan to an upper bound ok
 8	2	reached: WHERE that reads no row ok
 8	2	reached: WHERE that tests a column more than once ok
@@ -134,8 +134,7 @@
 2	-	reached: comparison with literal empty text ok
 6	2	reached: comparison with literal integer ok
 10	3	reached: comparison with literal null ok
-2	-	reached: comparison with literal real -0.0 ok
-4	1	reached: comparison with literal real ok
+6	2	reached: comparison with literal real ok
 1	-	reached: comparison with literal text ok
 115	38	reached: count(*): by full table scan
 24	8	reached: count(*): ok in a read-only transaction
@@ -228,8 +227,7 @@
 17	5	reached: literal empty text
 235	78	reached: literal integer
 281	93	reached: literal null
-108	36	reached: literal real
-35	11	reached: literal real -0.0
+143	47	reached: literal real
 121	40	reached: literal text
 91	30	reached: order: open: SELECT of more than one row without ORDER BY
 19	6	reached: order: open: SELECT with an ORDER BY that can tie
@@ -278,7 +276,7 @@
 8	2	reached: rows: through query: ok
 4	1	reached: select * of 2 columns ok
 34	11	reached: select * of 3 columns ok
-242	80	reached: select * with NULL ok
+243	81	reached: select * with NULL ok
 5	1	reached: select of a name that the table does not have no such column
 76	25	reached: select of names ok
 7	2	reached: select of names with NULL ok
@@ -329,6 +327,7 @@
 1	-	reached: upsert with RETURNING on a conflict ok
 12	4	reached: upsert with RETURNING that gives a row
 1	-	reached: upsert with RETURNING that gives no row
+2	-	reached: zeros: -0.0 written
 316	105	read-only transaction begin ok
 89	29	read-only transaction commit ok on a pinned connection
 121	40	read-only transaction commit ok through the pool
@@ -350,10 +349,10 @@
 36	12	read-only transaction: reached: several statements: failed
 43	14	read-only transaction: rows left open
 62	20	read-only transaction: select ok with rows
-27	9	select no rows
+25	8	select no rows
 414	138	select no such table
-795	265	select ok
-300	100	select ok with rows
+797	265	select ok
+301	100	select ok with rows
 566	188	write transaction begin ok
 32	10	write transaction commit ok after a create table
 18	6	write transaction commit ok after a drop table
@@ -378,8 +377,8 @@
 182	60	write transaction: call prepare, exec with arguments
 32	10	write transaction: call prepare, query with arguments
 34	11	write transaction: call query beside the transaction
-18	6	write transaction: call query row with arguments
-26	8	write transaction: call query with arguments
+17	5	write transaction: call query row with arguments
+27	9	write transaction: call query with arguments
 300	100	write transaction: call query, rows left open
 10	3	write transaction: dropcolumn cannot drop PRIMARY KEY column
 63	21	write transaction: dropcolumn no such column

@@ -57,7 +57,7 @@ func newReturningSequence(r Rand) *returningSequence {
 		s.queue = append(s.queue, Call{Src: src, Supported: true})
 	}
 	s.queue = append(s.queue,
-		Call{Src: "insert into notes (k, n, r, s, u, b) values (1, 3, 1.5, 'Ab', 'x', x'00ff'), (2, null, -0.0, '', 'y', x''), (3, 0, null, null, 'x', null), (4, -4, 1e308, 'é', 'Z', x'61')", Supported: true},
+		Call{Src: "insert into notes (k, n, r, s, u, b) values (1, 3, 1.5, 'Ab', 'x', x'00ff'), (2, null, 0.0, '', 'y', x''), (3, 0, null, null, 'x', null), (4, -4, 1e308, 'é', 'Z', x'61')", Supported: true},
 		Call{Src: "insert into tags (name, n) values ('a', 1), ('B', 0), ('c', -2)", Supported: true})
 	s.key = 5
 	return s
@@ -370,7 +370,11 @@ func (d *returningDraw) value() string {
 
 // row gives the values of k, n, r, s, u, and b of a row of notes with the key.
 func (d *returningDraw) row(key int64) string {
-	r := d.pick("null", "0.5", "-0.0", "3.0", "-2.0", "1e200", "1e308", "-3.25")
+	r := d.pick("null", "0.5", "0.0", "0.0", "3.0", "-2.0", "1e200", "1e308", "-3.25")
+	if d.r.IntN(24) == 0 {
+		// The insert fails.
+		r = "-0.0"
+	}
 	return "(" + strings.Join([]string{d.param(key), d.pick("null", "0", "1", "2", "-3", "9", "9223372036854775807", d.param(int64(d.r.IntN(12)-2))), r,
 		d.pick("null", "'a'", "'Ab'", "'É'", "''"), d.pick("'x'", "'Z'", "'y'", d.pick("'x'", "'Z'", "'y'", "null")), d.pick("null", "x'00'", "x'c3a9'", "x''")}, ", ") + ")"
 }
@@ -417,7 +421,7 @@ func (d *returningDraw) set() string {
 		"n = " + d.pick("n + 1", "m", "null", d.param(int64(d.r.IntN(9)-3))),
 		"m = " + d.pick("m + 1", "k", "2 * m - 1"),
 		"s = " + d.pick("u", "lower(s)", "s || 'x'", "null", d.param("new")),
-		"r = " + d.pick("r / 2", "null", "0.125", "2.0", d.param(d.pickReal())),
+		"r = " + d.pick("r / 2", "r * -1.0", "0.0 * n", "0.125", "2.0", d.param(d.pickReal())),
 		"at = strftime('%Y-%m-%dT%H:%M:%fZ')",
 		"b = " + d.pick("randomblob(2)", "null"),
 		"u = " + d.pick("'x'", "u || u", "hex(b)"),
@@ -445,7 +449,7 @@ func (d *returningDraw) conflict() string {
 	if d.r.IntN(3) == 0 {
 		return " on conflict (k) do nothing"
 	}
-	return " on conflict (k) do update set " + d.pick("n = n + 1", "n = excluded.n, s = excluded.s", "s = u || excluded.u, m = m + 1", "u = excluded.u, at = excluded.at", "r = excluded.r / 2, b = null", "n = "+d.param(int64(d.r.IntN(9)))) +
+	return " on conflict (k) do update set " + d.pick("n = n + 1", "n = excluded.n, s = excluded.s", "s = u || excluded.u, m = m + 1", "u = excluded.u, at = excluded.at", "r = excluded.r / 2, b = null", "r = excluded.r * -2, b = null", "r = excluded.n * -0.0", "n = "+d.param(int64(d.r.IntN(9)))) +
 		d.pick("", "", " where excluded.n > 0", " where n < excluded.n", " where u <> 'x'")
 }
 

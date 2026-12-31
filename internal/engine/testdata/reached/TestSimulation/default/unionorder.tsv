@@ -1,102 +1,100 @@
 # What default/unionorder of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-1523	507	SQLite's error
-49	16	close and open
-339	113	commits
-56	18	commits of more than one statement
-548	182	committed writes
-17	5	crash, then a copy of the cache
-23	7	crash, then an empty cache
-17	5	crash, then an empty cache, of a log with an index
-16	5	create index: 1/1: no such table: …
-2	-	create index: 8/8: attempt to write a readonly database
-124	41	create index: ok
-4	1	drop index: ok
-130	43	failed: no lease
-5	1	failed: stopped
-29	9	failed: timeout
-39	13	fault: broken read
-20	6	fault: conflict
-16	5	fault: cut-off
-61	20	fault: lost request
-72	24	fault: lost response
-44	14	fault: no answer
-4	1	fault: outage
-136	45	fault: slow way
+1700	566	SQLite's error
+48	16	close and open
+342	114	commits
+49	16	commits of more than one statement
+546	182	committed writes
+19	6	crash, then a copy of the cache
+21	7	crash, then an empty cache
+12	4	crash, then an empty cache, of a log with an index
+20	6	create index: 1/1: no such table: …
+3	1	create index: 8/8: attempt to write a readonly database
+114	38	create index: ok
+3	1	drop index: ok
+126	42	failed: no lease
+4	1	failed: stopped
+28	9	failed: timeout
+42	14	fault: broken read
+14	4	fault: conflict
+19	6	fault: cut-off
+51	17	fault: lost request
+66	22	fault: lost response
+40	13	fault: no answer
+3	1	fault: outage
+130	43	fault: slow way
 5	1	fault: write applied after a crash
-17	5	fault: write applied after its caller gave up
-43	14	fault: write stuck in the network
-2	-	indexes dropped while the rows of a query that read by them were open
+10	3	fault: write applied after its caller gave up
+21	7	fault: write stuck in the network
+1	-	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
-74	24	order: open: SELECT of more than one row without ORDER BY
-35	11	order: open: SELECT with an ORDER BY that can tie
-16	5	order: random: ok
-33	11	pending
-296	98	query not read to its end
-156	52	read-only transactions
-411	137	refused for the type
-36	12	replays of a log with an index
-574	191	rows of several columns
-36	12	rows: do nothing that writes some of its rows
-293	97	rows: do nothing: ok
-52	17	rows: fails before its rows: attempt to write a readonly database
-77	25	rows: fails before its rows: no such table
-52	17	rows: insert in a read-only transaction: attempt to write a readonly database
+83	27	order: open: SELECT of more than one row without ORDER BY
+12	4	order: open: SELECT with an ORDER BY that can tie
+1	-	order: random: ok
+37	12	pending
+350	116	query not read to its end
+150	50	read-only transactions
+95	31	refused for the type
+34	11	replays of a log with an index
+595	198	rows of several columns
+38	12	rows: do nothing that writes some of its rows
+301	100	rows: do nothing: ok
+36	12	rows: fails before its rows: attempt to write a readonly database
+81	27	rows: fails before its rows: no such table
+36	12	rows: insert in a read-only transaction: attempt to write a readonly database
 13	4	rows: insert in a read-only transaction: no such table
-30	10	rows: insert in a write transaction: no such table
+35	11	rows: insert in a write transaction: no such table
 150	50	rows: insert in a write transaction: ok
-15	5	selects read by an index
-182	60	selects with ORDER BY that gave rows
-645	215	selects with ORDER BY with SQLite's error
-411	137	skipped
-2139	713	statements in a transaction
-340	113	statements of IF NOT EXISTS or IF EXISTS that did nothing
-177	59	statements of IF NOT EXISTS or IF EXISTS that did their work
-25	8	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-212	70	statements that do nothing in a transaction, compared with SQLite
-128	42	statements that do nothing, compared with SQLite
-130	43	statements with arithmetic
-51	17	statements with arithmetic with SQLite's error
-1670	556	succeeded
-390	130	transactions committed
-11	3	transactions not committed
-121	40	transactions rolled back
-9	3	transactions unknown
-76	25	unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
-27	9	unionorder: body of a UNION and a UNION ALL with a sum: ran
-118	39	unionorder: body of a UNION and a UNION ALL with a sum: refused
-11	3	unionorder: body of a UNION and a UNION ALL with a sum: rows
-38	12	unionorder: body of a UNION and a UNION ALL: ran
-149	49	unionorder: body of a UNION and a UNION ALL: refused
-124	41	unionorder: body of a UNION and a UNION ALL: rows
-173	57	unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
-46	15	unionorder: body of a join of a UNION ALL with a sum: ran
-75	25	unionorder: body of a join of a UNION ALL with a sum: rows
-21	7	unionorder: body of a join of a UNION ALL: rows
-77	25	unionorder: groups of a repeated term: ran
-29	9	unionorder: groups of a repeated term: rows
-174	58	unionorder: groups of a repeated term: too big
-18	6	unionorder: statement of a UNION and a UNION ALL: ran
-4	1	unionorder: statement of a UNION and a UNION ALL: refused
-74	24	unionorder: statement of a UNION and a UNION ALL: rows
-16	5	unknown
-341	113	updates and deletes
-102	34	updates and deletes in a transaction whose count of changes is compared with SQLite
-54	18	updates and deletes of their own whose count of changes is compared with SQLite
-20	6	updates and deletes that change no row, compared with SQLite
-132	44	updates and deletes that succeeded and changed rows
-145	48	updates and deletes with SQLite's error
-31	10	updates with arithmetic that changed rows in a transaction
-22	7	updates with arithmetic that changed rows of their own
-41	13	updates with arithmetic that succeeded in a transaction
-31	10	updates with arithmetic that succeeded of their own
-455	151	upserts
+12	4	selects read by an index
+164	54	selects with ORDER BY that gave rows
+816	272	selects with ORDER BY with SQLite's error
+95	31	skipped
+2028	676	statements in a transaction
+318	106	statements of IF NOT EXISTS or IF EXISTS that did nothing
+179	59	statements of IF NOT EXISTS or IF EXISTS that did their work
+31	10	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+161	53	statements that do nothing in a transaction, compared with SQLite
+157	52	statements that do nothing, compared with SQLite
+128	42	statements with arithmetic
+53	17	statements with arithmetic with SQLite's error
+1723	574	succeeded
+377	125	transactions committed
+9	3	transactions not committed
+122	40	transactions rolled back
+8	2	transactions unknown
+137	45	unionorder: body of a UNION and a UNION ALL with a sum: 1/1: integer overflow
+37	12	unionorder: body of a UNION and a UNION ALL with a sum: ran
+32	10	unionorder: body of a UNION and a UNION ALL with a sum: rows
+50	16	unionorder: body of a UNION and a UNION ALL: ran
+114	38	unionorder: body of a UNION and a UNION ALL: rows
+172	57	unionorder: body of a join of a UNION ALL with a sum: 1/1: integer overflow
+62	20	unionorder: body of a join of a UNION ALL with a sum: ran
+81	27	unionorder: body of a join of a UNION ALL with a sum: rows
+16	5	unionorder: body of a join of a UNION ALL: rows
+78	26	unionorder: groups of a repeated term: ran
+31	10	unionorder: groups of a repeated term: rows
+155	51	unionorder: groups of a repeated term: too big
+30	10	unionorder: statement of a UNION and a UNION ALL: ran
+77	25	unionorder: statement of a UNION and a UNION ALL: rows
+20	6	unknown
+329	109	updates and deletes
+82	27	updates and deletes in a transaction whose count of changes is compared with SQLite
+66	22	updates and deletes of their own whose count of changes is compared with SQLite
+21	7	updates and deletes that change no row, compared with SQLite
+128	42	updates and deletes that succeeded and changed rows
+140	46	updates and deletes with SQLite's error
+30	10	updates with arithmetic that changed rows in a transaction
+30	10	updates with arithmetic that changed rows of their own
+38	12	updates with arithmetic that succeeded in a transaction
+33	11	updates with arithmetic that succeeded of their own
+446	148	upserts
 150	50	upserts in a transaction whose count of changes is compared with SQLite
-81	27	upserts of their own in the log, checked by the rules
-75	25	upserts of their own whose count of changes is compared with SQLite
-68	22	upserts that change no row, compared with SQLite
-155	51	upserts with DO NOTHING that succeeded and changed a row
+82	27	upserts of their own in the log, checked by the rules
+78	26	upserts of their own whose count of changes is compared with SQLite
+73	24	upserts that change no row, compared with SQLite
+163	54	upserts with DO NOTHING that succeeded and changed a row
 138	46	upserts with DO NOTHING that succeeded and changed no row
-129	43	upserts with SQLite's error
-41	13	writes with arithmetic in the log
+117	39	upserts with SQLite's error
+48	16	writes with arithmetic in the log
+158	52	zeros: decided by the order of the rows

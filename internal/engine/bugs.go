@@ -395,8 +395,6 @@ type bugs struct {
 	avgCountsNull bool
 	// sumEmptyZero returns zero for a column sum over no rows.
 	sumEmptyZero bool
-	// maxLastReal takes the last of equal real maxima.
-	maxLastReal bool
 	// groupNull splits equal NULL keys.
 	groupNull bool
 	// groupNullTail splits equal NULLs after the first key column.
@@ -445,12 +443,6 @@ type bugs struct {
 	groupSignedZero bool
 	// groupLastKey shows the last input key instead of the first.
 	groupLastKey bool
-	// groupColumnFirst shows a grouping column as the first row has it, beside a min or max too.
-	groupColumnFirst bool
-	// groupZerosTaken takes a GROUP BY of a real that can be both 0.0 and -0.0 where s4ql refuses it.
-	groupZerosTaken bool
-	// groupNoWinner keeps the first representative even after a new extremum.
-	groupNoWinner bool
 	// groupUnstable breaks ties in the input spool in reverse arrival order.
 	groupUnstable bool
 	// groupHavingIgnored drops aggregate HAVING on computed groups.
@@ -553,28 +545,6 @@ type bugs struct {
 	windowOutputOrder bool
 	// windowDescAscends takes the descending terms of a window ascending.
 	windowDescAscends bool
-	// bodyDistinctSorted gives the rows of a DISTINCT over a body or a join sorted to a select that reads their order, and not as
-	// they came.
-	bodyDistinctSorted bool
-	// bodyGroupsAscend gives the groups of a body or an arm ascending, whatever ORDER BY is in it or around it.
-	bodyGroupsAscend bool
-	// groupsKnowWhere gives the groups over a body with an ORDER BY in the order that a WHERE of a column and a constant decides, where
-	// another condition may decide too.
-	groupsKnowWhere bool
-	// groupsLoseBody takes a body that only gives on the rows of another for one without an order.
-	groupsLoseBody bool
-	// groupsReadForward takes the rows of each group in the order of the body, also where SQLite can read that backward.
-	groupsReadForward bool
-	// groupsRowConstant takes a term that has one value for each row of the loops before it for one that has one in all groups.
-	groupsRowConstant bool
-	// groupsExistsLast takes an EXISTS for one that SQLite reads after the body.
-	groupsExistsLast bool
-	// groupsKnowNothing leaves out what such a WHERE decides.
-	groupsKnowNothing bool
-	// groupsTakeArm takes the order of the first arm of a UNION ALL for that of all of its rows.
-	groupsTakeArm bool
-	// groupsTurnWindow gives the groups beside a window function in an arm of a compound the directions of its ORDER BY.
-	groupsTurnWindow bool
 	// windowBodyScanned gives the rows of a body with a row_number() in the order in which it reads them, and not in that of the
 	// window.
 	windowBodyScanned bool
@@ -584,8 +554,6 @@ type bugs struct {
 	meetsInKey bool
 	// meetsUnmoved finds the rows of an insert that meet by the values that they give alone, also where DO UPDATE sets a unique column.
 	meetsUnmoved bool
-	// meetsZeroSame takes two rows that differ in the sign of a zero for the same row, so that their order decides nothing.
-	meetsZeroSame bool
 	// meetsUnion takes an insert with ON CONFLICT of the rows of a UNION, in the order in which it reads them.
 	meetsUnion bool
 	// meetsArms takes one of the rows of a UNION ALL, in the order of its arms.
@@ -732,6 +700,7 @@ type bugs struct {
 	nestedBugs
 	orderBugs
 	limitBugs
+	zeroBugs
 	callOrderBugs
 	sequenceBugs
 }
@@ -1028,8 +997,6 @@ type limitBugs struct {
 	pinPart bool
 	// pinNullable takes a unique set also where the ORDER BY alone has a column of it that takes NULL.
 	pinNullable bool
-	// tiedReal takes a REAL that is ordered or pinned for the same in all rows that tie.
-	tiedReal bool
 	// tiedExpression takes every result column that is an expression for the same in all rows that tie.
 	tiedExpression bool
 	// tiedStandIn judges a subquery whose result column is one of the statement around it by the column of its own table
@@ -3054,12 +3021,8 @@ type bodyBugs struct {
 	bodyStarts bool
 	// unionsJoined takes what the order of equal rows decides over a body with a join of a UNION ALL.
 	unionsJoined bool
-	// unionsJoinedUnsigned refuses it where no real can be -0.0 too.
-	unionsJoinedUnsigned bool
-	// differenceUnsigned takes a group's term that is a difference for one that is never -0.0.
+	// differenceUnsigned takes a difference for one that is never -0.0.
 	differenceUnsigned bool
-	// differenceSigned takes one that subtracts another value than 0 for one that can be.
-	differenceSigned bool
 	// callsTaken refuses no two calls of min and max that SQLite can take for one or for two.
 	callsTaken bool
 	// callsRefused refuses two such calls also where the row is the same.
@@ -3124,8 +3087,6 @@ type compoundBugs struct {
 	unionNulls bool
 	// unionAllLast gives the rows of the arms after the last UNION of a compound in a body after those of the arms before.
 	unionAllLast bool
-	// armsUnsorted takes the zero that a group shows in an arm of such a compound for one that no order decides.
-	armsUnsorted bool
 	// unionAllDrops gives each row of a UNION ALL once.
 	unionAllDrops bool
 	// unionLastNames names the columns after those of the last arm.
@@ -3267,8 +3228,6 @@ func (b *parameterBugs) place(src string, s stmt.Statement, names []string, args
 type forwardBugs struct {
 	// forwardBackward reads backward where the access delivers no order.
 	forwardBackward bool
-	// unionFirstArm shows the first of the rows that a UNION takes for equal, whichever arm holds it.
-	unionFirstArm bool
 	// zeroSignLost gives 0.0 for each -0.0 of a result.
 	zeroSignLost bool
 	// randomSettled gives the rows of ORDER BY random() in the order in which the engine reads them, and randomRepeats some of them
@@ -3289,12 +3248,8 @@ type sequenceBugs struct {
 	sequenceLeftFree bool
 	// sequenceGroupPart takes an order by one term of GROUP BY for one by all of them.
 	sequenceGroupPart bool
-	// sequenceZeros takes the zeros of both signs that a UNION ALL gives for the same.
-	sequenceZeros bool
 	// sequenceTwice takes two equal rows of a UNION ALL for the same though a row_number tells them apart.
 	sequenceTwice bool
-	// numbersZeros takes a row_number that numbers two rows of a UNION ALL that differ in the sign of a zero that the select shows.
-	numbersZeros bool
 	// sequenceTurned gives the first two rows of a select with an ORDER BY in the other order.
 	sequenceTurned bool
 }
@@ -3410,10 +3365,6 @@ func plantJoinedBodies(l *level, bugs bugs) {
 // no column stands twice among the terms, and what the select says of its terms it says of each.
 func groupedByKey(s *stmt.Select, t *s4qlpb.CreateTable) *stmt.Select {
 	out, of := *s, columnPositions(t)
-	places := len(s.GroupBy)
-	for _, n := range s.GroupRepeated {
-		places += n
-	}
 	for _, k := range t.GetPrimaryKey() {
 		if slices.ContainsFunc(s.GroupBy, func(e stmt.Expression) bool {
 			p, ok := of[e.Column.Fold()]
@@ -3424,15 +3375,8 @@ func groupedByKey(s *stmt.Select, t *s4qlpb.CreateTable) *stmt.Select {
 		name := t.GetColumns()[k].GetName()
 		out.GroupBy = append(slices.Clip(out.GroupBy), stmt.Expression{Kind: stmt.ExprColumn, Column: stmt.Name{Value: name, Raw: identifier(name)}})
 		out.GroupOffsets, out.GroupResults = append(slices.Clip(out.GroupOffsets), 1), append(slices.Clip(out.GroupResults), 0)
-		if s.GroupReads != nil {
-			out.GroupReads = append(slices.Clip(out.GroupReads), stmt.GroupReadsOthers)
-		}
 		if s.GroupRepeated != nil {
 			out.GroupRepeated = append(slices.Clip(out.GroupRepeated), 0)
-		}
-		if s.GroupPlaces != nil {
-			out.GroupPlaces = append(slices.Clip(out.GroupPlaces), places)
-			places++
 		}
 	}
 	return &out
@@ -5050,4 +4994,23 @@ func (b bugs) plantShapes(v *Values, shapes []stmt.RowShape) {
 			s.Cast = true
 		}
 	}
+}
+
+// zeroBugs are the planted bugs of 0.0 and -0.0.
+type zeroBugs struct {
+	// negativeInserted, negativeDefault, negativeSelected, negativeUpdated, and negativeUpserted store a -0.0 in a
+	// REAL column: of VALUES, of a DEFAULT, of the select of an insert, of SET, and of DO UPDATE.
+	negativeInserted, negativeDefault, negativeSelected, negativeUpdated, negativeUpserted bool
+	// groupZeroFirst, extremumZeroFirst, distinctZeroFirst, and unionZeroFirst give the first of the two zeros that meet in
+	// a term of GROUP BY, in a min or max, in a DISTINCT, and in a UNION.
+	groupZeroFirst, extremumZeroFirst, distinctZeroFirst, unionZeroFirst bool
+	// tiesZeroFirst, limitZeroFirst, and numbersZeroFirst give the rows that tie with both zeros in the order in which they
+	// come: those of the statement, those that a LIMIT takes from a tie, and those that a row_number numbers.
+	tiesZeroFirst, limitZeroFirst, numbersZeroFirst bool
+	// groupTiesZeroFirst does so for groups that tie in an ORDER BY of a min or a max.
+	groupTiesZeroFirst bool
+	// openZeroEager fails for a group with both zeros also where nothing shows which of them it has.
+	openZeroEager bool
+	// storedSigned takes a stored REAL for one that can be -0.0, where the rules ask whether rows that tie can differ.
+	storedSigned bool
 }

@@ -118,7 +118,7 @@
 53	17	reached: case: a term of GROUP BY in a choice
 19	6	reached: case: an operand that would fail, and that no choice takes
 231	77	reached: case: coalesce in DEFAULT
-75	25	reached: case: coalesce in DO UPDATE
+74	24	reached: case: coalesce in DO UPDATE
 102	34	reached: case: coalesce in GROUP BY
 17	5	reached: case: coalesce in HAVING
 72	24	reached: case: coalesce in ON
@@ -153,7 +153,7 @@
 27	9	reached: case: if in an aggregate
 352	117	reached: case: if in the select list
 137	45	reached: case: ifnull in DEFAULT
-17	5	reached: case: ifnull in DO UPDATE
+16	5	reached: case: ifnull in DO UPDATE
 20	6	reached: case: ifnull in GROUP BY
 32	10	reached: case: ifnull in ON
 86	28	reached: case: ifnull in ORDER BY
@@ -351,7 +351,7 @@
 13	4	reached: text: the key compared with a text, ok
 1328	442	reached: upsert do nothing on a conflict ok
 2169	723	reached: upsert do nothing without a conflict ok
-70	23	reached: upsert do update on a conflict ok
+69	23	reached: upsert do update on a conflict ok
 18	6	reached: upsert do update on a conflict whose WHERE is false
 41	13	reached: upsert do update with WHERE on a conflict ok
 9	3	reached: upsert do update with WHERE without a conflict ok
@@ -359,8 +359,9 @@
 7	2	reached: upsert on a conflict evaluation error: division by zero
 4	1	reached: upsert on a conflict refused for DO UPDATE
 17	5	reached: upsert with a parameter in DO UPDATE ok
-36	12	reached: upsert with arithmetic in DO UPDATE ok
+35	11	reached: upsert with arithmetic in DO UPDATE ok
 99	33	reached: upsert with excluded.c in DO UPDATE ok
 4	1	reached: upsert with excluded.c in DO UPDATE refused for DO UPDATE
-79	26	reached: upsert with text in DO UPDATE ok
+78	26	reached: upsert with text in DO UPDATE ok
 4	1	reached: upsert with text in DO UPDATE refused for DO UPDATE
+1	-	reached: zeros: -0.0 written by an upsert

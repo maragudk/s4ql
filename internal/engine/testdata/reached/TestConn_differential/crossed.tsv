@@ -1,7 +1,7 @@
 # What crossed of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-6150	2050	compared with SQLite
+6117	2039	compared with SQLite
 35	11	delete attempt to write a readonly database
-1147	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+1029	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 344	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 10	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 126	42	reached: WHERE run by every path on a table with an index
@@ -29,9 +29,9 @@
 9	3	reached: crossed: aggregate: s4ql: integer overflow
 7	2	reached: crossed: aggregate: too big
 5	1	reached: crossed: body: 1/1: ESCAPE expression must be a single character
-44	14	reached: crossed: body: ran
-29	9	reached: crossed: body: refused
-69	23	reached: crossed: body: rows
+46	15	reached: crossed: body: ran
+20	6	reached: crossed: body: refused
+134	44	reached: crossed: body: rows
 11	3	reached: crossed: body: s4ql: division by zero
 17	5	reached: crossed: body: too big
 35	11	reached: crossed: delete: 8/8: attempt to write a readonly database
@@ -45,13 +45,12 @@
 4	1	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
 44	14	reached: crossed: groups: ran
 7	2	reached: crossed: groups: refused
-23	7	reached: crossed: groups: rows
+24	8	reached: crossed: groups: rows
 14	4	reached: crossed: groups: s4ql: division by zero
 4	1	reached: crossed: groups: s4ql: integer overflow
 4	1	reached: crossed: groups: too big
-152	50	reached: crossed: join of a union all: 1/1: no such table: zeros
-143	47	reached: crossed: join of a union all: refused
-54	18	reached: crossed: join of a union all: rows
+100	33	reached: crossed: join of a union all: 1/1: no such table: zeros
+57	19	reached: crossed: join of a union all: rows
 40	13	reached: crossed: join of bodies: 1/1: integer overflow
 46	15	reached: crossed: join of bodies: 1/1: no such table: goods
 46	15	reached: crossed: join of bodies: 1/1: no such table: parts
@@ -93,6 +92,9 @@
 10	3	reached: crossed: window: too big
 45	15	reached: exact write errors: an update or a delete judged by the rules of order
 11	3	reached: exact write errors: the first failure by the rules of order, due and given
+1	-	reached: groups: aggregate ascending
+1	-	reached: groups: aggregate order without LIMIT
+1	-	reached: groups: order by aggregate alias
 1	-	reached: in: IN in ON of an inner join
 12	4	reached: in: IN in WHERE
 1	-	reached: in: IN in an OR of WHERE
@@ -188,10 +190,9 @@
 3	1	reached: or: side with IS NOT NULL
 5	1	reached: or: side with IS NULL
 4	1	reached: or: side with a scalar subquery
-71	23	reached: order: numbered: refused
-99	33	reached: order: open: SELECT of more than one row without ORDER BY
+140	46	reached: order: open: SELECT of more than one row without ORDER BY
 12	4	reached: order: open: SELECT with an ORDER BY that can tie
-30	10	reached: order: random: ok
+19	6	reached: order: random: ok
 543	181	reached: path that delivers the order
 765	255	reached: path that sorts
 21	7	reached: roll back of a transaction whose update or delete changed rows
@@ -206,5 +207,6 @@
 435	145	reached: upsert in a read-only transaction attempt to write a readonly database
 393	131	reached: upsert on a conflict ok
 1127	375	reached: upsert without a conflict ok
+81	27	reached: zeros: decided by the order of the rows
 57	19	update attempt to write a readonly database
 15	5	update with a parameter attempt to write a readonly database

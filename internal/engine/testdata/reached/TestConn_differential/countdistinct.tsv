@@ -43,9 +43,9 @@
 12	4	reached: countdistinct: follows a refusal: leave out DISTINCT before a count
 12	4	reached: countdistinct: follows a refusal: leave out DISTINCT before a count of groups
 7	2	reached: countdistinct: follows a refusal: leave out DISTINCT in min and max
-128	42	reached: countdistinct: groups in delivered order
-261	87	reached: countdistinct: groups in sorted order
-172	57	reached: countdistinct: groups in the order of an aggregate
+129	43	reached: countdistinct: groups in delivered order
+260	86	reached: countdistinct: groups in sorted order
+173	57	reached: countdistinct: groups in the order of an aggregate
 238	79	reached: countdistinct: groups with LIMIT
 338	112	reached: countdistinct: groups with different counts
 16	5	reached: countdistinct: refused: add the values

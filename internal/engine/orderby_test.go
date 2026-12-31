@@ -161,7 +161,7 @@ func TestEngine_orderBy(t *testing.T) {
 		"insert into t values (3, 0, 'a', null, null)",
 		"insert into t values (4, 1, 'z', 0.5, x'')",
 		"insert into t values (5, 2, 'm', 2.5, x'ff')",
-		"insert into t values (6, 0, null, -0.0, x'00')",
+		"insert into t values (6, 0, null, 0.0, x'00')",
 		"insert into t values (7, 1, 'b', 1.5, null)",
 		"insert into t values (8, 2, 'a', 0.0, x'0100')",
 		"insert into t values (9, 0, 'z', null, x'01')",
@@ -403,7 +403,7 @@ var pathsSetUp = []string{
 	"create table u (k int primary key, i int, n integer not null, r real, s text, b blob) strict, without rowid",
 	"insert into u values (1, 1, 2, 1.5, 'm', x'01')",
 	"insert into u values (2, null, 1, null, 'a', x'00')",
-	"insert into u values (3, 2, 2, -0.0, null, x'')",
+	"insert into u values (3, 2, 2, 0.0, null, x'')",
 	"insert into u values (4, 1, 0, 0.0, 'z', null)",
 	"insert into u values (5, 0, 1, 2.5, 'm', x'ff')",
 	"insert into u values (6, null, 2, 1.5, 'b', x'0100')",
@@ -413,7 +413,7 @@ var pathsSetUp = []string{
 	"insert into u values (10, 2, 1, 0.5, 'm', x'80')",
 	"insert into u values (11, -5, 0, 1.5, '', x'00')",
 	"insert into u values (12, 1, 2, 3.5, 'b', x'01')",
-	"insert into u values (13, null, 1, -0.0, 'z', x'')",
+	"insert into u values (13, null, 1, 0.0, 'z', x'')",
 	"insert into u values (14, 9223372036854775807, 0, 1e300, 'é', x'02')",
 	"insert into u values (-3, 0, 1, 0.5, 'm', null)",
 	"create index ui on u (i)",
@@ -431,7 +431,7 @@ var pathsWrites = []string{
 	"insert into u values (-7, null, 0, null, null, null)",
 	"update u set i = 2, s = 'b' where n = 1",
 	"delete from u where k = 3",
-	"insert into u values (21, 0, 1, -0.0, 'a', x'')",
+	"insert into u values (21, 0, 1, 0.0, 'a', x'')",
 }
 
 // pathsQueries of [TestEngine_orderBy_paths]: for each of its shapes, a WHERE or none and an ORDER BY

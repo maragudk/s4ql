@@ -26,27 +26,20 @@ type openOrder struct {
 	limited, nested bool
 	// unknown is an error for a select that the model does not hold, all of which s4ql refuses for something else.
 	unknown error
-	// numbered are the refusals of a row_number whose rows can differ in the sign of a zero alone, as [stmttest.NumberedZeros] gives them. They
-	// are all that is known of an insert, whose select is sel.
-	numbered []string
-	insert   bool
 }
 
-// opened gives what the order of the rows of the select src has to be, on the database of o, or of that of the insert src. ok is false for
-// a text without one, that SQLite does not prepare, or that has another number of arguments than parameters.
+// opened gives what the order of the rows of the select src has to be, on the database of o. ok is false for
+// another text, one that SQLite does not prepare, or that has another number of arguments than parameters.
 func (o *oracle) opened(t testing.TB, src string, args []any) (openOrder, bool) {
 	t.Helper()
 	s, err := stmt.Check(src)
 	sel, isSelect := s.(*stmt.Select)
-	if insert, ok := s.(*stmt.Insert); ok {
-		sel = insert.Select
-	}
-	if err != nil || sel == nil || len(args) != s.Parameters() || o.prepare(t, src) != nil {
+	if err != nil || !isSelect || len(args) != s.Parameters() || o.prepare(t, src) != nil {
 		return openOrder{}, false
 	}
-	open := openOrder{sel: sel, random: isSelect && sel.Random, insert: !isSelect, limited: sel.Limited(), nested: stmttest.ReadsNested(sel)}
+	open := openOrder{sel: sel, random: sel.Random, limited: sel.Limited(), nested: stmttest.ReadsNested(sel)}
 	tables := func(n stmt.Name) stmttest.JoinTable { return o.joinTable(t, n) }
-	if open.numbered, open.unknown = stmttest.NumberedZeros(sel, tables, oracleArgs(args)); open.random || open.insert || open.unknown != nil {
+	if open.random {
 		return open, true
 	}
 	open.refusal, open.unknown = stmttest.OpenRefusal(sel, tables, oracleArgs(args))
@@ -133,23 +126,9 @@ func (open openOrder) judge(t testing.TB, o *oracle, c stmttest.Call, got answer
 		return failure, true
 	}
 	switch {
-	case open.insert && open.unknown != nil:
-		return "", false
 	case open.unknown != nil && got.err != "not supported":
 		return fail("the engine gives %v, and the model of its order %v", got, open.unknown)
 	case open.unknown != nil:
-		return "", false
-	case len(open.numbered) > 0 && got.err == "":
-		return fail("the engine gives %v, and the rules number two zeros with %q", got, open.numbered)
-	case len(open.numbered) > 0 && got.err == "not supported" && slices.Contains(open.numbered, got.message):
-		count("order: numbered: refused")
-		return "", true
-	case open.insert:
-		return "", false
-	case len(open.numbered) > 0 && opens(got):
-		return fail("the engine refuses its order (%q), and the rules number two zeros before that with %q", got.message, open.numbered)
-	case len(open.numbered) > 0:
-		// Another refusal comes first.
 		return "", false
 	case open.random:
 		if got.err == "not supported" {
@@ -214,11 +193,11 @@ var sequenceTables = []string{
 	"create table t (k int primary key, a int, b int, s text not null, r real not null, u int not null unique, n int unique) strict, without rowid",
 	"create index t_a on t (a desc, b)",
 	"create index t_s on t (s, u desc)",
-	"insert into t values (1, 1, 2, 'x', 0.0, 9, null), (2, 1, 2, 'x', -0.0, 8, 5), (3, 1, 1, 'X', 1.0, 7, null), (4, 2, 1, 'x', -0.0, 6, 4), (5, null, 1, 'x', 0.0, 5, 3), (6, null, null, 'x', 2.0, 4, null)",
+	"insert into t values (1, 1, 2, 'x', 0.0, 9, null), (2, 1, 2, 'x', 0.0, 8, 5), (3, 1, 1, 'X', 1.0, 7, null), (4, 2, 1, 'x', 0.0, 6, 4), (5, null, 1, 'x', 0.0, 5, 3), (6, null, null, 'x', 2.0, 4, null)",
 	"create table j (x int, y int, t int, c text not null, z real not null, primary key (y, x)) strict, without rowid",
 	"create index j_t on j (t, c desc)",
 	"create index j_x on j (x)",
-	"insert into j values (1, 1, 1, 'p', 0.0), (2, 1, 1, 'p', -0.0), (1, 2, 2, 'q', 0.0), (2, 2, 2, 'p', 1.0), (1, 3, 9, 'p', 0.0), (3, 3, null, 'p', 0.0)",
+	"insert into j values (1, 1, 1, 'p', 0.0), (2, 1, 1, 'p', 0.0), (1, 2, 2, 'q', 0.0), (2, 2, 2, 'p', 1.0), (1, 3, 9, 'p', 0.0), (3, 3, null, 'p', 0.0)",
 }
 
 func TestEngine_rowOrder(t *testing.T) {
@@ -267,7 +246,7 @@ func TestEngine_rowOrder(t *testing.T) {
 			name: "rows that are the same where they tie",
 			runs: []string{"select a from t order by a", "select a, b, s from t order by b desc, s, a", "select a + b as n, a from t order by a, b", "select 7 as n, 'q' as c from t order by n, k", "select a, count(*) over () as n from t order by a",
 				"select a from t order by a limit 3", "select b from t where a = 1 order by b", "select r > null as x, 1 as n from t order by x, n"},
-			refused: [][3]string{{"select r from t order by r", tied, "r"}, {"select a, r + 1 as n from t order by a", tied, "a"}, {"select a + b as n from t order by a", tied, "a"}, {"select a, k from t order by a", tied, "a"}},
+			refused: [][3]string{{"select a, r + 1 as n from t order by a", tied, "a"}, {"select a + b as n from t order by a", tied, "a"}, {"select a, k from t order by a", tied, "a"}},
 		},
 		{
 			name: "every group, by its terms, a pin, or a key",
@@ -286,11 +265,11 @@ func TestEngine_rowOrder(t *testing.T) {
 			refused: [][3]string{{"select distinct a from t", unordered, "select"}, {"select distinct a, b from t order by a", tied, "a"}, {"select distinct n, a from t order by n", tied, "n"}, {"select distinct s, a from t order by s", tied, "s"}},
 		},
 		{
-			name: "every column of a compound without zeros of two signs",
+			name: "every column of a compound",
 			runs: []string{"select a, b from t union select x, y from j order by 1, 2", "select a, b from t union all select x, y from j order by b, 1 desc", "select r from t union select z from j order by r", "select r + 0.0 as n from t union all select z + 0.0 from j order by n",
-				"select a, b from t union all select x, y from j order by 1, 2 limit 4", "with q as (select a from t) select a from q union all select x from j order by a"},
+				"select a, b from t union all select x, y from j order by 1, 2 limit 4", "with q as (select a from t) select a from q union all select x from j order by a",
+				"select r from t union all select z from j order by r", "select r from t union all select z from j order by r limit 2"},
 			refused: [][3]string{{"select a from t union select x from j", unordered, "select"}, {"select a, b from t union all select x, y from j order by 1", tied, "1"}, {"select a, b from t union select x, y from j order by 2 desc", tied, "2 desc"},
-				{"select r from t union all select z from j order by r", tied, "r"}, {"select r from t union all select z from j order by r limit 2", "LIMIT on a compound SELECT whose rows can tie in the ORDER BY", "2"},
 				{"with q as (select a from t) select a from q union all select x from j", unordered, "with"}},
 		},
 		{
@@ -307,15 +286,14 @@ func TestEngine_rowOrder(t *testing.T) {
 			name: "what tells the rows of a body apart",
 			runs: []string{"with q as (select k, a from t) select a, k from q order by k", "select n, a from (select a, count(*) as n from t group by a) order by a", "select a, b from (select distinct a, b from t) order by b, a", "with q as (select k, a, row_number() over (partition by a order by k) as n from t) select k, n from q order by a, n",
 				"select q.k, j.z from (select k, a from t) as q join j on j.y = q.k and j.x = 1 order by q.k", "select a from (select a, k from t) order by a", "select m from (select max(k) as m from t)", "select k, a from (select k, a from t order by a desc, k limit 4) order by k",
-				"select x from (select a as x from t union all select x from j) order by x",
+				"select x from (select a as x from t union all select x from j) order by x", "select r from (select r from t union all select z from j) order by r", "select r, 1 as n from (select r from t union all select z from j) order by r limit 2",
 				"with q as (select k as c, a, s from t order by k desc limit 5) select coalesce(e, 'n') as c from (select x.m as a, x.n as b, q.c as d, q.s as e from (select distinct m, n from (select s, count(*) as n, max(b) as m from t where b > 0 group by s having min(b) > 0) as g where s in ('x', 'X') and n <> 9) as x join q on q.a = x.m) as y order by y.a desc, y.b, y.d limit 2",
 				"select q.k, u.x from (select k from t) as q join (select a as x from t union all select x from j) as u on u.x = q.k order by q.k, u.x"},
 			refused: [][3]string{{"with q as (select k, a from t) select a, k from q", unordered, "with"}, {"with q as (select k, a from t) select a, k from q order by a", tied, "a"}, {"select k from (select k, a from t order by k limit 4)", unordered, "select"},
 				{"with q as (select k, a, row_number() over (partition by a order by k) as n from t) select k, n from q order by n", tied, "n"}, {"select a, n from (select a, b, count(*) as n from t group by a, b) order by a", tied, "a"},
 				{"select k, hex(randomblob(1)) as r from (select k from t union all select k from t) order by k", tied, "k"}, {"select k, hex(randomblob(1)) as r from (select k from (select k from t union all select k from t) as v where k > 0) as u order by k", tied, "k"},
 				{"select u.k, exists (select 1 from j where j.t = u.k and j.x > length(randomblob(1))) as e from (select k from t union all select k from t) as u order by u.k", tied, "u.k"},
-				{"select distinct u.k, t.k as m from (select k from t union all select k from t) as u left join t on t.k = u.k and t.b > length(randomblob(1)) order by u.k", tied, "u.k"},
-				{"select r from (select r from t union all select z from j) order by r", tied, "r"}, {"select r, 1 as n from (select r from t union all select z from j) order by r limit 2", "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY", "2"}},
+				{"select distinct u.k, t.k as m from (select k from t union all select k from t) as u left join t on t.k = u.k and t.b > length(randomblob(1)) order by u.k", tied, "u.k"}},
 		},
 		{
 			name: "the columns of a body by their names, whatever they compute",
@@ -373,106 +351,95 @@ func TestEngine_rowOrder(t *testing.T) {
 
 func TestEngine_numberedZeros(t *testing.T) {
 	const (
-		stored   = "(select b, r as z from p where b = 1 union all select b, r from p where b = 2)"
-		computed = "(select b, r * -1.0 as z from p union all select b, 7.0 from p where b > 5)"
-		sound    = "(select b, r + 0.0 as z from p union all select b, abs(r * -1.0) from p where b > 1)"
-		body     = "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"
-		joined   = "row_number over a join of a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window"
+		// Both have two rows with one b and a zero, and signed has them with zeros of both signs.
+		stored = "(select b, r as z from p where b = 1 union all select b, r from p where b = 2)"
+		signed = "(select b, r * (3.0 - 2.0 * k) as z from p union all select b, 7.0 from p where b > 5)"
+		sound  = "(select b, r + 0.0 as z from p union all select b, abs(r * -1.0) from p where b > 1)"
 	)
-	setup := []string{
-		"create table p (k int primary key, b int not null, r real not null) strict, without rowid",
+	d := newDuo(t, 0, "create table p (k int primary key, b int not null, r real not null) strict, without rowid",
 		"create table kept (n int primary key, z real not null) strict, without rowid",
-		"insert into p values (1, 1, 0.0), (2, 1, -0.0), (3, 2, 5.0)",
+		"insert into p values (1, 1, 0.0), (2, 1, 0.0), (3, 2, 5.0)")
+	indexes := func(t *testing.T, check func(t *testing.T)) {
+		t.Helper()
+		check(t)
+		d.run("create index p_br on p (b, k desc)").ok()
+		check(t)
+		d.run("drop index p_br").ok()
 	}
-	// plain has the rows alone, and indexed an index too, by which the rows of one b come in the other order.
-	plain, indexed, o := newInstance(t, engine.Options{}), newInstance(t, engine.Options{}), newOracle(t)
-	for _, src := range setup {
-		is.Equal(t, "", plain.exec(src).err, src)
-		is.Equal(t, "", indexed.exec(src).err, src)
-		is.Equal(t, "", o.run(t, src).err, src)
-	}
-	is.Equal(t, "", indexed.exec("create index p_br on p (b, k desc)").err)
-
-	t.Run("should refuse the number of a row that a UNION ALL gives with either zero, where the zero shows", func(t *testing.T) {
-		for _, u := range []string{stored, computed} {
-			for _, test := range []struct{ src, what string }{
-				{"select z, row_number() over (order by b, z) as n from " + u + " as u order by n", body},
-				{"select b, row_number() over (partition by b order by z desc) as n, z * 2 as y from " + u + " as u order by b, n", body},
-				{"with u as " + u + " select z, row_number() over (order by b, z) as n from u order by z, n", body},
-				{"select z, n from (select z, row_number() over (order by b, z) as n from " + u + " as u) as v order by n", body},
-				{"with v as (select b, z, row_number() over (order by z, b) as n from " + u + " as u) select z from v where n = 2", body},
-				{"select v.z, p.k from (select z, row_number() over (order by b, z) as n from " + u + " as u) as v join p on p.k = v.n order by p.k", body},
-				{"select sum(n) from (select z, row_number() over (order by b, z) as n from " + u + " as u) as v", body},
-				{"select b, row_number() over (order by b, z) as n, (select u.z from p where p.k = 1) as y from " + u + " as u order by n", body},
-				{"select b, row_number() over (order by b, z) as n, case when b > 0 then z else 1.0 end as y from " + u + " as u order by n", body},
-				{"select b, z from (select b, z, row_number() over (order by b, z) as n from " + u + " as u order by n limit 2) as v order by b, n", body},
-				// A cast is judged by the type of the column in the body, which a statement of its own has before its rows.
-				{"select row_number() over (order by b, z) as n, cast(u.z as real) as y from " + u + " as u order by n", body},
-				{"select row_number() over (order by b, z) as n, y from (select b, z, cast(z as real) as y from " + u + " as u) as v order by n", body},
-				{"select row_number() over (order by u.b, u.z, p.k) as n, cast(u.z as real) as y from " + u + " as u join p on p.k = u.b order by n", joined},
-				{"insert into kept select row_number() over (order by b, z), cast(z as real) from " + u + " as u", body},
-				{"select z, row_number() over (order by b, z) as n from (select b, z from " + u + " as u where b < 3) as v order by n", body},
-				{"insert into kept select row_number() over (order by b, z), z from " + u + " as u", body},
-				{"select u.z, p.k, row_number() over (order by u.b, u.z, p.k) as n from " + u + " as u join p on p.k = u.b order by n", joined},
-				{"select u.z, row_number() over (order by p.k, u.b, u.z) as n from p left join " + u + " as u on u.b = p.b order by n", joined},
-				{"select x.z, row_number() over (order by x.b, x.z, y.b, y.z) as n from " + u + " as x join " + sound + " as y on y.b = x.b order by n", joined},
-			} {
-				want := fmt.Sprintf("s4ql: not supported: %v (at offset %v)", test.what, strings.Index(test.src, "row_number"))
-				for _, i := range []*instance{plain, indexed} {
-					is.Equal(t, want, i.exec(test.src).message, test.src)
-					if !strings.HasPrefix(test.src, "insert") {
-						is.Equal(t, want, i.query(test.src).message, test.src)
-					}
-				}
-				is.True(t, o.prepare(t, test.src) == nil, test.src)
-				open, ok := o.opened(t, test.src, nil)
-				is.True(t, ok, test.src)
-				is.NotError(t, open.unknown, test.src)
-				is.EqualSlice(t, []string{want}, open.numbered, test.src)
-			}
+	shown := func(u string) []string {
+		return []string{
+			"select z, row_number() over (order by b, z) as n from " + u + " as u order by n",
+			"select b, row_number() over (partition by b order by z desc) as n, z * 2 as y from " + u + " as u order by b, n",
+			"with u as " + u + " select z, row_number() over (order by b, z) as n from u order by z, n",
+			"select z, n from (select z, row_number() over (order by b, z) as n from " + u + " as u) as v order by n",
+			"select v.z, p.k from (select z, row_number() over (order by b, z) as n from " + u + " as u) as v join p on p.k = v.n order by p.k",
+			"select b, row_number() over (order by b, z) as n, (select u.z from p where p.k = 1) as y from " + u + " as u order by n",
+			"select b, row_number() over (order by b, z) as n, case when b > 0 then z else 1.0 end as y from " + u + " as u order by n",
+			"select b, z from (select b, z, row_number() over (order by b, z) as n from " + u + " as u order by n limit 2) as v order by b, z",
+			"select row_number() over (order by b, z) as n, cast(u.z as real) as y from " + u + " as u order by n",
+			"select row_number() over (order by u.b, u.z, p.k) as n, cast(u.z as real) as y from " + u + " as u join p on p.k = u.b order by n",
+			"insert into kept select row_number() over (order by b, z), cast(z as real) from " + u + " as u where b > 1",
+			"select z, row_number() over (order by b, z) as n from (select b, z from " + u + " as u where b < 3) as v order by n",
+			"select u.z, row_number() over (order by p.k, u.b, u.z) as n from p left join " + u + " as u on u.b = p.b order by n",
+			"select x.z, row_number() over (order by x.b, x.z, y.b, y.z) as n from " + u + " as x join " + sound + " as y on y.b = x.b order by n",
 		}
+	}
+
+	t.Run("should fail for the number of a row that a UNION ALL gives with either zero, where the zero shows, whatever the index", func(t *testing.T) {
+		indexes(t, func(t *testing.T) {
+			for _, src := range shown(signed) {
+				if strings.HasPrefix(src, "insert") {
+					// The rows of b = 2 have no zero.
+					d.run(src).ok()
+					d.run("delete from kept").ok()
+					continue
+				}
+				is.Equal(t, openZero, d.run(src).got.err, src)
+			}
+		})
+	})
+
+	t.Run("should number the rows with the zeros of a column", func(t *testing.T) {
+		indexes(t, func(t *testing.T) {
+			for _, src := range shown(stored) {
+				d.run(src).ok()
+				if strings.HasPrefix(src, "insert") {
+					d.run("delete from kept").ok()
+				}
+			}
+		})
 	})
 
 	t.Run("should number them where no column shows which of the two it is, whatever the index", func(t *testing.T) {
-		for _, src := range []string{
-			"select b, row_number() over (order by b, z) as n from " + stored + " as u order by n",
-			"select b, row_number() over (order by b, z) as n, z + 0.0 as y, z > 0.0 as x, abs(z) as w, cast(z as text) as v from " + stored + " as u order by n",
-			"select b, n from (select b, row_number() over (order by b, z desc) as n from " + computed + " as u) as v order by n desc",
-			"select b, row_number() over (order by b, z) as n, (select max(r) from p) as y, (select p.r from p where p.k = u.b) as x from " + stored + " as u order by n",
-			"select b, row_number() over (order by b, z) as n, exists (select 1 from p where p.r = u.z) as y, exists (select r from p where p.r > u.z) as x from " + stored + " as u order by n",
-			"select z, row_number() over (order by b, z) as n from " + sound + " as u order by n",
-			"select row_number() over (order by b, z) as n, z + cast(z as integer) as y, cast(b as real) as x from " + stored + " as u order by n",
-			"select z, row_number() over (order by b, z) as n from (select b, z from " + stored + " as u where z > 0.0 union select 9, 1.5) as v order by n",
-			"select u.b, p.r, row_number() over (order by u.b, u.z, p.k) as n from " + stored + " as u join p on p.k = u.b order by n",
-			"select r, row_number() over (order by b, k) as n from p order by n",
-		} {
-			want := o.run(t, src)
-			open, ok := o.opened(t, src, nil)
-			is.True(t, ok && open.unknown == nil, src, fmt.Sprint(open.unknown))
-			is.Equal(t, 0, len(open.numbered), src)
-			is.Equal(t, want.String(), plain.query(src).String(), src)
-			is.Equal(t, want.String(), indexed.query(src).String(), src)
-		}
+		indexes(t, func(t *testing.T) {
+			for _, src := range []string{
+				"select b, row_number() over (order by b, z) as n from " + signed + " as u order by n",
+				"select b, row_number() over (order by b, z) as n, z + 0.0 as y, z > 0.0 as x, abs(z) as w, cast(z as text) as v from " + signed + " as u order by n",
+				"select b, n from (select b, row_number() over (order by b, z desc) as n from " + signed + " as u) as v order by n desc",
+				"select sum(n) from (select z, row_number() over (order by b, z) as n from " + signed + " as u) as v",
+				"with v as (select b, z, row_number() over (order by b, z) as n from " + signed + " as u) select z from v where n = 3",
+				"select b, row_number() over (order by b, z) as n, (select max(r) from p) as y, (select p.r from p where p.k = u.b) as x from " + signed + " as u order by n",
+				"select b, row_number() over (order by b, z) as n, exists (select 1 from p where p.r = u.z) as y, exists (select r from p where p.r > u.z) as x from " + signed + " as u order by n",
+				"select z, row_number() over (order by b, z) as n from " + sound + " as u order by n",
+				"select row_number() over (order by b, z) as n, z + cast(z as integer) as y, cast(b as real) as x from " + signed + " as u order by n",
+				"select z, row_number() over (order by b, z) as n from (select b, z from " + signed + " as u where z > 0.0 union select 9, 1.5) as v order by n",
+				"select u.b, p.r, row_number() over (order by u.b, u.z, p.k) as n from " + signed + " as u join p on p.k = u.b order by n",
+				"select r, row_number() over (order by b, k) as n from p order by n",
+			} {
+				d.run(src).ok()
+			}
+		})
 	})
 
-	t.Run("should judge a value with an argument as the model does, whatever the index", func(t *testing.T) {
+	t.Run("should judge a value with an argument by the data", func(t *testing.T) {
 		for _, test := range []struct {
-			of      string
-			arg     any
-			refused bool
-		}{{"z * ?", nil, false}, {"z + ?", nil, false}, {"z * ?", 2.0, true}, {"z + ?", 0.0, true}, {"z + ?", int64(0), true}, {"b + ?", 0.0, false}, {"?", math.Copysign(0, -1), false}} {
-			src, args := "select row_number() over (order by b, z) as n, "+test.of+" as y from "+stored+" as u order by n", []any{test.arg}
-			open, ok := o.opened(t, src, args)
-			is.True(t, ok && open.unknown == nil, src)
-			is.Equal(t, test.refused, len(open.numbered) > 0, src, fmt.Sprint(test.arg))
-			for _, i := range []*instance{plain, indexed} {
-				got := i.queryValues(src, values(args))
-				if test.refused {
-					is.True(t, slices.Contains(open.numbered, got.message), src, got.message)
-					continue
-				}
-				is.Equal(t, o.run(t, src, args...).String(), got.String(), src, fmt.Sprint(test.arg))
-			}
+			of   string
+			arg  any
+			open bool
+		}{{"z * ?", nil, false}, {"z + ?", nil, false}, {"z * ?", 2.0, true}, {"z + ?", 0.0, false}, {"z + ?", int64(0), false}, {"z + ?", math.Copysign(0, -1), true}, {"?", math.Copysign(0, -1), false}} {
+			src := "select row_number() over (order by b, z) as n, " + test.of + " as y from " + signed + " as u order by n"
+			got := d.run(src, test.arg).got
+			is.Equal(t, map[bool]string{true: openZero}[test.open], got.err, src, fmt.Sprint(test.arg))
 		}
 	})
 }
@@ -486,7 +453,7 @@ func TestEngine_randomOrder(t *testing.T) {
 
 	t.Run("should give SQLite's rows in an order of their own each time", func(t *testing.T) {
 		for _, src := range []string{"select k, a, r from t ORDER by RANDOM ( )", "select t.k, j.x from t join j on j.t = t.k order by random()", "select a, count(*) from t group by a order by random()", "select distinct s, a from t order by random()",
-			"with q as (select a from t union all select x from j) select a from q order by random()", "select k, row_number() over (order by k) as n from t order by random()", "select r from t where a = 1 order by random()"} {
+			"with q as (select a from t union all select x from j) select a from q order by random()", "select k, row_number() over (order by k) as n from t order by random()", "select r, k from t where a = 1 order by random()"} {
 			want := o.run(t, src)
 			orders := map[string]bool{}
 			for range 60 {

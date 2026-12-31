@@ -1,40 +1,41 @@
 # What hammer/where of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 28	9	NULL values in the log
-918	306	SQLite's error
-180	60	commits
+896	298	SQLite's error
+175	58	commits
 22	7	commits of more than one statement
-52	17	commits with a parameter
-200	66	committed writes
-57	19	failed: no lease
-85	28	failed: timeout
-5	1	fault: conflict
-3	1	fault: cut-off
+53	17	commits with a parameter
+194	64	committed writes
+62	20	failed: no lease
+94	31	failed: timeout
+7	2	fault: conflict
+4	1	fault: cut-off
 6	2	fault: lost request
-4	1	fault: lost response
-12	4	fault: no answer
+5	1	fault: lost response
+13	4	fault: no answer
 1	-	fault: outage
 14	4	fault: slow way
 4	1	fault: write applied after its caller gave up
-23	7	fault: write stuck in the network
+29	9	fault: write stuck in the network
 10	=	integrity checks after the replay
 10	=	integrity checks at the end
 51	17	order: open: SELECT of more than one row without ORDER BY
-4	1	order: random: ok
-93	31	query not read to its end
-75	25	read-only transactions
-174	58	refused for the type
-80	26	rows of several columns
-47	15	selects with ORDER BY that gave rows
-163	54	selects with ORDER BY with SQLite's error
-252	84	selects with WHERE in a transaction compared with SQLite
-28	9	selects with WHERE in a transaction that give rows, compared with SQLite
-230	76	selects with WHERE of their own compared with SQLite
-27	9	selects with WHERE of their own that give rows, compared with SQLite
-174	58	skipped
-946	315	statements in a transaction
-603	201	succeeded
-175	58	transactions committed
-1	-	transactions not committed
-54	18	transactions rolled back
-3	1	transactions unknown
-11	3	unknown
+3	1	order: random: ok
+99	33	query not read to its end
+70	23	read-only transactions
+137	45	refused for the type
+82	27	rows of several columns
+56	18	selects with ORDER BY that gave rows
+154	51	selects with ORDER BY with SQLite's error
+250	83	selects with WHERE in a transaction compared with SQLite
+30	10	selects with WHERE in a transaction that give rows, compared with SQLite
+226	75	selects with WHERE of their own compared with SQLite
+26	8	selects with WHERE of their own that give rows, compared with SQLite
+137	45	skipped
+904	301	statements in a transaction
+619	206	succeeded
+169	56	transactions committed
+2	-	transactions not committed
+48	16	transactions rolled back
+5	1	transactions unknown
+10	3	unknown
+17	5	zeros: -0.0 written by an insert

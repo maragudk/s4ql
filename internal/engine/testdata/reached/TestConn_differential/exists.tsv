@@ -37,5 +37,6 @@
 1	-	reached: roll back of a transaction whose update or delete changed rows
 19	6	reached: roll back of a transaction with a create index or a drop index
 90	30	reached: select read by the access that the model chooses
+6	2	reached: zeros: -0.0 written by an insert
 6	2	update attempt to write a readonly database
 13	4	update with a parameter attempt to write a readonly database

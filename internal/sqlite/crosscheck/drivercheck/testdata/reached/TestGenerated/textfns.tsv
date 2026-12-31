@@ -12,8 +12,8 @@
 47	15	call prepare, exec with arguments
 456	152	call prepare, query
 58	19	call prepare, query with arguments
-942	314	call query
-438	146	call query row
+949	316	call query
+431	143	call query row
 62	20	call query row with arguments
 130	43	call query with arguments
 4282	1427	compared with SQLite
@@ -100,7 +100,7 @@
 222	74	reached: functions: a function in ON
 687	229	reached: functions: a function in ORDER BY
 300	100	reached: functions: a function in SET
-1367	455	reached: functions: a function in WHERE
+1369	456	reached: functions: a function in WHERE
 469	156	reached: functions: a function in an aggregate
 3359	1119	reached: functions: a function in the select list
 388	129	reached: functions: a function of an aggregate
@@ -108,14 +108,14 @@
 454	151	reached: functions: cast as BLOB
 378	126	reached: functions: cast as INTEGER
 276	92	reached: functions: cast as REAL
-323	107	reached: functions: cast as TEXT
+324	108	reached: functions: cast as TEXT
 152	50	reached: functions: char
 9	3	reached: functions: follows a refusal: CAST to numeric
 10	3	reached: functions: follows a refusal: NULL as the replacement
 7	2	reached: functions: follows a refusal: NULL for a text
 9	3	reached: functions: follows a refusal: a blob for a text
 8	2	reached: functions: follows a refusal: a column of numbers for a text
-10	3	reached: functions: follows a refusal: a column of numbers for a text in WHERE
+11	3	reached: functions: follows a refusal: a column of numbers for a text in WHERE
 9	3	reached: functions: follows a refusal: a column of reals for an integer
 7	2	reached: functions: follows a refusal: a number for a text
 11	3	reached: functions: follows a refusal: a number for a text in SET
@@ -127,7 +127,7 @@
 7	2	reached: functions: follows a refusal: arithmetic of reals for an integer
 16	5	reached: functions: follows a refusal: char without an argument
 17	5	reached: functions: follows a refusal: several types in max
-340	113	reached: functions: instr
+341	113	reached: functions: instr
 780	260	reached: functions: length
 205	68	reached: functions: ltrim
 338	112	reached: functions: max
@@ -251,10 +251,10 @@
 6	2	read-only transaction: reached: several statements: failed
 40	13	read-only transaction: rows left open
 68	22	read-only transaction: select ok with rows
-70	23	select no rows
+69	23	select no rows
 177	59	select no such table
-1354	451	select ok
-895	298	select ok with rows
+1355	451	select ok
+898	299	select ok with rows
 200	66	write transaction begin ok
 27	9	write transaction commit ok after a create table
 18	6	write transaction commit ok after a drop table

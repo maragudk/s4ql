@@ -144,6 +144,10 @@ func (p *pair) returningOutcome(src string, c call, s stmt.Statement, args, raw 
 	case callStmtQuery:
 		single = callPrepareQuery
 	}
+	if strings.HasPrefix(r.err, negativeZeroOf) {
+		// It leaves the count of changes as it was.
+		restore()
+	}
 	want := execByQuery(tb, o, single, first, [][]any{raw})
 	want.call, r.call = "", ""
 	if c == callQueryRow && r.failed == "" && want.failed == "" && gaveFirst(s, r, want.rows) {

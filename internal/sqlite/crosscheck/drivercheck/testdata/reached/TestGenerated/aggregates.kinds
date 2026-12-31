@@ -54,7 +54,6 @@
 32	reached: groups: both signs of zero
 29	reached: groups: error after earlier rows
 21	reached: groups: expression HAVING prevents overflow
-32	reached: groups: extremum chooses representative
 21	reached: groups: first input key error
 27	reached: groups: key and aggregate expression
 41	reached: groups: key concatenation

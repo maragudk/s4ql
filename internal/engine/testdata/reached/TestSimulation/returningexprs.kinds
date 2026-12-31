@@ -21,7 +21,7 @@
 13	returning: error of a row: length of randomblob that is NULL or below 1
 9	returning: error of a row: real result that is not finite
 6	returning: insert of several rows or nothing that fails
-14	returning: insert of several rows or nothing that returns no row
+3	returning: insert of several rows or nothing that returns no row
 14	returning: insert of several rows or update that fails
 51	returning: insert of several rows or update that returns a row
 5	returning: insert of several rows or update that returns no row

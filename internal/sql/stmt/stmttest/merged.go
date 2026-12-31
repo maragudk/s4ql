@@ -325,8 +325,11 @@ func orderedTwice(q *stmt.Select) []string {
 	seen := map[string]bool{}
 	for _, o := range q.OrderBy {
 		n := o.Name
-		if o.Result > 0 && len(q.Results) >= o.Result && q.Results[o.Result-1].Column.Raw != "" {
-			n = q.Results[o.Result-1].Column
+		if o.Result > 0 && len(q.Results) >= o.Result {
+			if n = q.Results[o.Result-1].Column; n.Raw == "" {
+				// The alias of a value, which can be the name of a column too.
+				n = stmt.Name{Value: fmt.Sprint("result ", o.Result)}
+			}
 		}
 		if o.Expression.Present() || n.Value == "" {
 			continue

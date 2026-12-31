@@ -1,6 +1,6 @@
 # What cte of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-13218	4406	compared with SQLite
-446	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+13225	4408	compared with SQLite
+434	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 309	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 3	1	reached: ORDER BY that gives rows in a write transaction after a change of rows
 156	52	reached: WHERE run by every path on a table with an index
@@ -20,7 +20,7 @@
 147	49	reached: create table if not exists did its work in a write transaction
 114	38	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
 204	68	reached: create table if not exists did nothing: a table of the name exists in a write transaction
-430	143	reached: cte: CTE that shadows a table for a later one
+431	143	reached: cte: CTE that shadows a table for a later one
 21	7	reached: cte: a merged body under DISTINCT
 26	8	reached: cte: a merged body under DISTINCT and LIMIT
 58	19	reached: cte: a merged body under GROUP BY
@@ -29,31 +29,31 @@
 158	52	reached: cte: a merged body under ORDER BY and LIMIT
 61	20	reached: cte: a merged body under an aggregate
 156	52	reached: cte: a streamed body under DISTINCT
-154	51	reached: cte: a streamed body under DISTINCT and LIMIT
+155	51	reached: cte: a streamed body under DISTINCT and LIMIT
 323	107	reached: cte: a streamed body under GROUP BY
-241	80	reached: cte: a streamed body under GROUP BY and LIMIT
+242	80	reached: cte: a streamed body under GROUP BY and LIMIT
 144	48	reached: cte: a streamed body under LIMIT alone
-492	164	reached: cte: a streamed body under ORDER BY
-479	159	reached: cte: a streamed body under ORDER BY and LIMIT
+497	165	reached: cte: a streamed body under ORDER BY
+481	160	reached: cte: a streamed body under ORDER BY and LIMIT
 154	51	reached: cte: a streamed body under an aggregate
 149	49	reached: cte: a streamed body under no clause
-43	14	reached: cte: bodies of both kinds under DISTINCT
+44	14	reached: cte: bodies of both kinds under DISTINCT
 32	10	reached: cte: bodies of both kinds under DISTINCT and LIMIT
-76	25	reached: cte: bodies of both kinds under GROUP BY
+77	25	reached: cte: bodies of both kinds under GROUP BY
 100	33	reached: cte: bodies of both kinds under GROUP BY and LIMIT
 28	9	reached: cte: bodies of both kinds under LIMIT alone
-193	64	reached: cte: bodies of both kinds under ORDER BY
+195	65	reached: cte: bodies of both kinds under ORDER BY
 122	40	reached: cte: bodies of both kinds under ORDER BY and LIMIT
 44	14	reached: cte: bodies of both kinds under an aggregate
 39	13	reached: cte: bodies of both kinds under no clause
-1396	465	reached: cte: body merged
-4244	1414	reached: cte: body streamed
+1400	466	reached: cte: body merged
+4268	1422	reached: cte: body streamed
 122	40	reached: cte: condition over a merged body: full scan
 43	14	reached: cte: condition over a merged body: index
 72	24	reached: cte: condition over a merged body: none
 87	29	reached: cte: condition over a merged body: primary key
 29	9	reached: cte: condition that drops rows of a streamed body with DISTINCT and LIMIT
-74	24	reached: cte: condition that drops rows of a streamed body with GROUP BY
+75	25	reached: cte: condition that drops rows of a streamed body with GROUP BY
 137	45	reached: cte: condition that drops rows of a streamed body with ORDER BY and LIMIT
 77	25	reached: cte: condition that drops rows of a streamed body with an aggregate
 56	18	reached: cte: condition that drops rows of a streamed body with no table
@@ -70,9 +70,9 @@
 36	12	reached: cte: follows a refusal: run the subquery alone
 33	11	reached: cte: follows a refusal: show the key of the body
 36	12	reached: cte: join of three tables or more in a merged body
-164	54	reached: cte: join of three tables or more in a streamed body
-43	14	reached: cte: join of three tables or more in bodies of both kinds
-484	161	reached: cte: list of names that gives a column the name of another
+166	55	reached: cte: join of three tables or more in a streamed body
+44	14	reached: cte: join of three tables or more in bodies of both kinds
+485	161	reached: cte: list of names that gives a column the name of another
 80	26	reached: cte: refused by the rules: LIMIT over a body whose rows can tie
 30	10	reached: cte: refused by the rules: join without a lookup in a body
 30	10	reached: cte: refused: leave out RECURSIVE
@@ -84,24 +84,24 @@
 20	6	reached: cte: refused: run the parts of a compound alone
 45	15	reached: cte: refused: run the subquery alone
 34	11	reached: cte: refused: show the key of the body
-954	318	reached: cte: select over a body in a read-only transaction
-929	309	reached: cte: select over a body in a write transaction
-477	159	reached: cte: select over a body in a write transaction after a change of rows
-1858	619	reached: cte: selects in a chain: 2
-1279	426	reached: cte: selects in a chain: 3
-408	136	reached: cte: selects in a chain: 4
-516	172	reached: cte: streamed body that is not run
+956	318	reached: cte: select over a body in a read-only transaction
+935	311	reached: cte: select over a body in a write transaction
+479	159	reached: cte: select over a body in a write transaction after a change of rows
+1859	619	reached: cte: selects in a chain: 2
+1288	429	reached: cte: selects in a chain: 3
+411	137	reached: cte: selects in a chain: 4
+517	172	reached: cte: streamed body that is not run
 339	113	reached: cte: streamed body with DISTINCT
-315	105	reached: cte: streamed body with DISTINCT and LIMIT
-782	260	reached: cte: streamed body with GROUP BY
-525	175	reached: cte: streamed body with GROUP BY and LIMIT
+316	105	reached: cte: streamed body with DISTINCT and LIMIT
+798	266	reached: cte: streamed body with GROUP BY
+528	176	reached: cte: streamed body with GROUP BY and LIMIT
 83	27	reached: cte: streamed body with LIMIT alone
-1275	425	reached: cte: streamed body with ORDER BY and LIMIT
+1278	426	reached: cte: streamed body with ORDER BY and LIMIT
 336	112	reached: cte: streamed body with an aggregate
-283	94	reached: cte: streamed body with no clause
+284	94	reached: cte: streamed body with no clause
 306	102	reached: cte: streamed body with no table
 59	19	reached: order: open: SELECT of more than one row without ORDER BY
-56	18	reached: order: open: SELECT with an ORDER BY that can tie
+49	16	reached: order: open: SELECT with an ORDER BY that can tie
 15	5	reached: order: random: ok
 283	94	reached: path that delivers the order
 488	162	reached: path that sorts

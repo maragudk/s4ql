@@ -58,10 +58,8 @@
 9	reached: limittext: follows a refusal: groups: order by every group
 7	reached: limittext: follows a refusal: join: add the rest of a key or a unique set to the order
 2	reached: limittext: follows a refusal: join: compare with = in place of IN
-1	reached: limittext: follows a refusal: join: compare with = in place of IS NULL
 1	reached: limittext: follows a refusal: join: compare with = in place of a range
 1	reached: limittext: follows a refusal: join: compare with a value in place of a column
-5	reached: limittext: follows a refusal: join: list no REAL
 4	reached: limittext: follows a refusal: join: pin outside of an OR
 2	reached: limittext: follows a refusal: number: add the rest of a key or a unique set to the order
 1	reached: limittext: follows a refusal: number: pin outside of an OR
@@ -70,7 +68,6 @@
 1	reached: limittext: follows a refusal: select: compare with = in place of IS NULL
 2	reached: limittext: follows a refusal: select: compare with = in place of a range
 2	reached: limittext: follows a refusal: select: compare with a value in place of a column
-3	reached: limittext: follows a refusal: select: list no REAL
 4	reached: limittext: follows a refusal: select: list what the order or a condition decides
 8	reached: limittext: follows a refusal: select: pin outside of an OR
 1	reached: limittext: follows a refusal: subquery: add the rest of a key or a unique set to the order
@@ -119,9 +116,7 @@
 9	reached: limittext: refused: groups: order by every group
 8	reached: limittext: refused: join: add the rest of a key or a unique set to the order
 2	reached: limittext: refused: join: compare with = in place of IN
-1	reached: limittext: refused: join: compare with = in place of IS NULL
 1	reached: limittext: refused: join: compare with = in place of a range
-5	reached: limittext: refused: join: list no REAL
 2	reached: limittext: refused: number: add the rest of a key or a unique set to the order
 1	reached: limittext: refused: number: pin outside of an OR
 14	reached: limittext: refused: select: add the rest of a key or a unique set to the order
@@ -129,7 +124,6 @@
 1	reached: limittext: refused: select: compare with = in place of IS NULL
 2	reached: limittext: refused: select: compare with = in place of a range
 2	reached: limittext: refused: select: compare with a value in place of a column
-3	reached: limittext: refused: select: list no REAL
 5	reached: limittext: refused: select: list what the order or a condition decides
 1	reached: limittext: refused: subquery: add the rest of a key or a unique set to the order
 1	reached: limittext: refused: subquery: compare with = in place of IN

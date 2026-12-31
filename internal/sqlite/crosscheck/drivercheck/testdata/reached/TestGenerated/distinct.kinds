@@ -14,7 +14,7 @@
 5	reached: distinct: follows a refusal: add the rest to the order
 8	reached: distinct: follows a refusal: add the term to the list
 5	reached: distinct: follows a refusal: order by the whole list
-31	reached: distinct: duplicate with a zero of the other sign
+1	reached: distinct: duplicate with a zero of the other sign
 15	reached: distinct: error before any row: s4ql: subquery used as a value gave more than one row
 12	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT under an ORDER BY that can tie
 4	reached: distinct: refused by the rules: LIMIT on SELECT DISTINCT without ORDER BY

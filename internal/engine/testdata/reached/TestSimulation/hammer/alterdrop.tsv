@@ -80,7 +80,6 @@
 3	1	aggregates: max(x) real
 5	1	aggregates: max(x) text
 3	1	aggregates: max(x) with NULL left out
-1	-	aggregates: min tied signed zeros
 8	2	aggregates: min(x) all NULL
 16	5	aggregates: min(x) integer
 154	51	aggregates: min(x) no rows
@@ -171,7 +170,7 @@
 111	37	selects read by an index
 125	41	selects with LIMIT that succeeded
 82	27	selects with ORDER BY that gave rows
-1217	405	selects with ORDER BY with SQLite's error
+1219	406	selects with ORDER BY with SQLite's error
 511	170	selects with WHERE in a transaction compared with SQLite
 25	8	selects with WHERE in a transaction compared with SQLite, read by an index
 18	6	selects with WHERE in a transaction that give rows, compared with SQLite

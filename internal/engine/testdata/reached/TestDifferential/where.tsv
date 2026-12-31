@@ -7,14 +7,12 @@
 1	-	insert  values for 
 14	4	insert NOT NULL constraint failed
 3	1	insert values were supplied
-91	30	insert with a parameter UNIQUE constraint failed
+86	28	insert with a parameter UNIQUE constraint failed
 28	9	insert with a parameter not supported
-182	60	insert with a parameter ok
+181	60	insert with a parameter ok
 23	7	reached: != on another column ok
 22	7	reached: != on the key a value of another type
 61	20	reached: != on the key ok
-1	-	reached: -0.0 argument into REAL UNIQUE constraint failed
-7	2	reached: -0.0 literal into REAL UNIQUE constraint failed
 16	5	reached: < on another column ok
 20	6	reached: < on the key a value of another type
 98	32	reached: < on the key ok
@@ -44,17 +42,17 @@
 3	1	reached: NULL literal into a column that takes NULL a value of another type
 26	8	reached: NULL literal into a column that takes NULL ok
 8	2	reached: NULL literal into the key NOT NULL constraint failed
-332	110	reached: ORDER BY ascending ok
+331	110	reached: ORDER BY ascending ok
 144	48	reached: ORDER BY descending ok
-463	154	reached: ORDER BY of 1 columns ok
+462	154	reached: ORDER BY of 1 columns ok
 11	3	reached: ORDER BY of 2 columns ok
 10	3	reached: ORDER BY of 3 columns ok
 60	20	reached: ORDER BY of a column of type BLOB ok
-86	28	reached: ORDER BY of a column of type INT ok
+85	28	reached: ORDER BY of a column of type INT ok
 132	44	reached: ORDER BY of a column of type INTEGER ok
 111	37	reached: ORDER BY of a column of type REAL ok
 126	42	reached: ORDER BY of a column of type TEXT ok
-28	9	reached: ORDER BY of a column that takes NULL ok
+30	10	reached: ORDER BY of a column that takes NULL ok
 2	-	reached: ORDER BY of a column that the WHERE pins ok
 8	2	reached: ORDER BY of mixed directions ok
 5	1	reached: ORDER BY over rows with NULL in its columns
@@ -62,9 +60,9 @@
 164	54	reached: ORDER BY without WHERE ok
 160	53	reached: WHERE run by a sample of its paths
 387	129	reached: WHERE run by every path
-32	10	reached: WHERE that gives every row of a table with rows
+33	11	reached: WHERE that gives every row of a table with rows
 150	50	reached: WHERE that gives no row of a table with rows
-68	22	reached: WHERE that gives some rows of a table
+66	22	reached: WHERE that gives some rows of a table
 52	17	reached: WHERE that reads a get of one key ok
 44	14	reached: WHERE that reads a scan between two bounds ok
 40	13	reached: WHERE that reads a scan between two bounds that hold no key ok
@@ -93,11 +91,11 @@
 80	26	reached: argument string
 52	17	reached: chosen a get
 1	-	reached: chosen every row
-66	22	reached: chosen every row, delivered backward
-166	55	reached: chosen every row, delivered forward
-17	5	reached: chosen every row, sorted
-14	4	reached: chosen no row
-67	22	reached: chosen no row, delivered forward
+65	21	reached: chosen every row, delivered backward
+165	55	reached: chosen every row, delivered forward
+19	6	reached: chosen every row, sorted
+15	5	reached: chosen no row
+66	22	reached: chosen no row, delivered forward
 49	16	reached: chosen the primary key with 0 pinned and a range, delivered backward
 111	37	reached: chosen the primary key with 0 pinned and a range, delivered forward
 8	2	reached: chosen the primary key with 0 pinned and a range, sorted
@@ -138,9 +136,9 @@
 52	17	reached: insert into INTEGER UNIQUE constraint failed
 30	10	reached: insert into INTEGER a value of another type
 85	28	reached: insert into INTEGER ok
-44	14	reached: insert into REAL UNIQUE constraint failed
+30	10	reached: insert into REAL UNIQUE constraint failed
 7	2	reached: insert into REAL a value of another type
-83	27	reached: insert into REAL ok
+77	25	reached: insert into REAL ok
 22	7	reached: insert into TEXT UNIQUE constraint failed
 2	-	reached: insert into TEXT a value of another type
 94	31	reached: insert into TEXT ok
@@ -148,24 +146,24 @@
 1	-	reached: insert of NULL beside a value of another type NOT NULL constraint failed
 5	1	reached: insert of NULL beside a value of another type a value of another type
 1	-	reached: insert that leaves out a column that takes NULL NOT NULL constraint failed
-22	7	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
+21	7	reached: insert that leaves out a column that takes NULL UNIQUE constraint failed
 2	-	reached: insert that leaves out a column that takes NULL a value of another type
-46	15	reached: insert that leaves out a column that takes NULL ok
+47	15	reached: insert that leaves out a column that takes NULL ok
 4	1	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
 1	-	reached: insert with NULL in the key: NOT NULL constraint failed
 2	-	reached: insert with a column that the table does not have: has no column named
 6	2	reached: insert with a column without a value: NOT NULL constraint failed
 5	1	reached: insert with a list in another order NOT NULL constraint failed
-23	7	reached: insert with a list in another order UNIQUE constraint failed
+22	7	reached: insert with a list in another order UNIQUE constraint failed
 5	1	reached: insert with a list in another order a value of another type
-37	12	reached: insert with a list in another order ok
-79	26	reached: insert with a list in the order of the table ok
+36	12	reached: insert with a list in another order ok
+80	26	reached: insert with a list in the order of the table ok
 36	12	reached: insert with a value of another type in another column: a value of another type
 5	1	reached: insert with the wrong number of values:  values for 
 3	1	reached: insert with the wrong number of values: values were supplied
 1	-	reached: insert with two faults: NOT NULL constraint failed
 1	-	reached: insert with two faults: has no column named
-71	23	reached: insert without a list ok
+70	23	reached: insert without a list ok
 83	27	reached: literal blob
 14	4	reached: literal empty blob
 35	11	reached: literal empty text
@@ -177,15 +175,15 @@
 32	10	reached: long value
 81	27	reached: order: open: SELECT of more than one row without ORDER BY
 10	3	reached: order: random: ok
-770	256	reached: path backward
-1164	388	reached: path forward
-1455	485	reached: path of every row
-346	115	reached: path of the primary key with 0 pinned and a range
+769	256	reached: path backward
+1163	387	reached: path forward
+1451	483	reached: path of every row
+348	116	reached: path of the primary key with 0 pinned and a range
 52	17	reached: path of the primary key with 1 pinned
-702	234	reached: path that delivers the order
+700	233	reached: path that delivers the order
 81	27	reached: path that reads no row
 1232	410	reached: path that sorts
-543	181	reached: plan of the cache checked
+545	181	reached: plan of the cache checked
 637	212	reached: read both ways
 120	40	reached: select * of 1 columns ok
 69	23	reached: select * of 2 columns ok
@@ -198,4 +196,5 @@
 255	85	reached: select of names ok
 14	4	reached: select of names with NULL ok
 487	162	reached: select read by the access that the model chooses
+20	6	reached: zeros: -0.0 written by an insert
 76	25	select no such column

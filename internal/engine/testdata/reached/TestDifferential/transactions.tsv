@@ -6,14 +6,12 @@
 3	1	insert  values for 
 9	3	insert NOT NULL constraint failed
 4	1	insert values were supplied
-53	17	insert with a parameter UNIQUE constraint failed
+48	16	insert with a parameter UNIQUE constraint failed
 30	10	insert with a parameter not supported
-187	62	insert with a parameter ok
+178	59	insert with a parameter ok
 4	1	reached: != on another column ok
 2	-	reached: != on the key a value of another type
 26	8	reached: != on the key ok
-1	-	reached: -0.0 argument into REAL UNIQUE constraint failed
-3	1	reached: -0.0 literal into REAL UNIQUE constraint failed
 6	2	reached: < on another column ok
 9	3	reached: < on the key a value of another type
 39	13	reached: < on the key ok
@@ -37,53 +35,52 @@
 2	-	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 9	3	reached: NULL argument into a column that takes NULL ok
 4	1	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
-7	2	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
-14	4	reached: NULL literal into a column that takes NULL ok
+5	1	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
+16	5	reached: NULL literal into a column that takes NULL ok
 3	1	reached: NULL literal into the key NOT NULL constraint failed
-175	58	reached: ORDER BY ascending ok
-85	28	reached: ORDER BY descending ok
+173	57	reached: ORDER BY ascending ok
+87	29	reached: ORDER BY descending ok
 257	85	reached: ORDER BY of 1 columns ok
 8	2	reached: ORDER BY of 2 columns ok
 2	-	reached: ORDER BY of 3 columns ok
 38	12	reached: ORDER BY of a column of type BLOB ok
-55	18	reached: ORDER BY of a column of type INT ok
+54	18	reached: ORDER BY of a column of type INT ok
 40	13	reached: ORDER BY of a column of type INTEGER ok
-60	20	reached: ORDER BY of a column of type REAL ok
+61	20	reached: ORDER BY of a column of type REAL ok
 86	28	reached: ORDER BY of a column of type TEXT ok
-8	2	reached: ORDER BY of a column that takes NULL ok
+10	3	reached: ORDER BY of a column that takes NULL ok
 1	-	reached: ORDER BY of a column that the WHERE pins ok
 7	2	reached: ORDER BY of mixed directions ok
 3	1	reached: ORDER BY over rows with NULL in its columns
 573	191	reached: ORDER BY run by every path
 157	52	reached: ORDER BY without WHERE ok
-13	4	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
-12	4	reached: SET of NULL for a column that does not take it ok, no row found
+12	4	reached: SET of NULL for a column that does not take it NOT NULL constraint failed
+13	4	reached: SET of NULL for a column that does not take it ok, no row found
 6	2	reached: SET of a column in double quotes that the table does not have no such column
 11	3	reached: SET of a column that the table does not have no such column
-27	9	reached: SET of every column ok, rows changed
+24	8	reached: SET of every column ok, rows changed
 8	2	reached: SET of the key NOT NULL constraint failed
-23	7	reached: SET of the key UNIQUE constraint failed
-30	10	reached: SET of the key ok, rows changed
+22	7	reached: SET of the key UNIQUE constraint failed
+27	9	reached: SET of the key ok, rows changed
 9	3	reached: SET with a value of another type a value of another type
 5	1	reached: SET with argument []uint8 ok, no row found
-9	3	reached: SET with argument float64 ok, rows changed
+7	2	reached: SET with argument float64 ok, rows changed
 7	2	reached: SET with argument int64 ok, rows changed
-2	-	reached: SET with argument nil ok, rows changed
+1	-	reached: SET with argument nil ok, rows changed
 6	2	reached: SET with argument string ok, rows changed
 4	1	reached: SET with literal blob ok, rows changed
 3	1	reached: SET with literal empty blob ok, rows changed
 1	-	reached: SET with literal empty text ok, rows changed
-19	6	reached: SET with literal integer ok, rows changed
+17	5	reached: SET with literal integer ok, rows changed
 5	1	reached: SET with literal null ok, rows changed
-2	-	reached: SET with literal real -0.0 ok, rows changed
 7	2	reached: SET with literal real ok, rows changed
 5	1	reached: SET with literal text ok, rows changed
 225	75	reached: WHERE run by a sample of its paths
 416	138	reached: WHERE run by every path
 79	26	reached: WHERE run by every path on a table with an index
 9	3	reached: WHERE that gives every row of a table with rows
-48	16	reached: WHERE that gives no row of a table with rows
-29	9	reached: WHERE that gives some rows of a table
+49	16	reached: WHERE that gives no row of a table with rows
+26	8	reached: WHERE that gives some rows of a table
 39	13	reached: WHERE that reads a get of one key ok
 17	5	reached: WHERE that reads a scan between two bounds ok
 15	5	reached: WHERE that reads a scan between two bounds that hold no key ok
@@ -115,8 +112,8 @@
 1	-	reached: chosen an index with 1 pinned and a range, delivered forward
 25	8	reached: chosen every row
 59	19	reached: chosen every row, delivered backward
-118	39	reached: chosen every row, delivered forward
-8	2	reached: chosen every row, sorted
+116	38	reached: chosen every row, delivered forward
+10	3	reached: chosen every row, sorted
 18	6	reached: chosen no row
 9	3	reached: chosen no row, delivered forward
 103	34	reached: chosen the primary key with 0 pinned and a range
@@ -166,7 +163,7 @@
 58	19	reached: create table with two columns of a type ok
 24	8	reached: delete WHERE that reads a get of one key ok, rows changed
 7	2	reached: delete WHERE that reads a scan between two bounds that hold no key ok, no row found
-7	2	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+6	2	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
 3	1	reached: delete WHERE that reads a scan of every row ok, rows changed
 13	4	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
 10	3	reached: delete WHERE that reads no row ok, no row found
@@ -175,28 +172,28 @@
 6	2	reached: delete WHERE with a value of another type a value of another type
 4	1	reached: delete WHERE with contradicting conditions ok, no row found
 46	15	reached: delete that changes every row of a table with rows
-31	10	reached: delete that changes no row of a table with rows
-34	11	reached: delete that changes some rows of a table
+32	10	reached: delete that changes no row of a table with rows
+33	11	reached: delete that changes some rows of a table
 6	2	reached: delete with WHERE no such column
-74	24	reached: delete with WHERE ok, no row found
-47	15	reached: delete with WHERE ok, rows changed
+75	25	reached: delete with WHERE ok, no row found
+46	15	reached: delete with WHERE ok, rows changed
 13	4	reached: delete without WHERE ok, no row found
 33	11	reached: delete without WHERE ok, rows changed
 48	16	reached: drop index no such index
 13	4	reached: drop index ok
 15	5	reached: insert into BLOB UNIQUE constraint failed
 1	-	reached: insert into BLOB a value of another type
-54	18	reached: insert into BLOB ok
+52	17	reached: insert into BLOB ok
 10	3	reached: insert into BLOB string or blob too big
-26	8	reached: insert into INT UNIQUE constraint failed
+25	8	reached: insert into INT UNIQUE constraint failed
 29	9	reached: insert into INT a value of another type
-82	27	reached: insert into INT ok
+78	26	reached: insert into INT ok
 18	6	reached: insert into INTEGER UNIQUE constraint failed
 4	1	reached: insert into INTEGER a value of another type
 71	23	reached: insert into INTEGER ok
-22	7	reached: insert into REAL UNIQUE constraint failed
+14	4	reached: insert into REAL UNIQUE constraint failed
 6	2	reached: insert into REAL a value of another type
-89	29	reached: insert into REAL ok
+77	25	reached: insert into REAL ok
 34	11	reached: insert into TEXT UNIQUE constraint failed
 6	2	reached: insert into TEXT a value of another type
 107	35	reached: insert into TEXT ok
@@ -210,17 +207,17 @@
 1	-	reached: insert with a column that the table does not have: has no column named
 6	2	reached: insert with a column without a value: NOT NULL constraint failed
 1	-	reached: insert with a list in another order NOT NULL constraint failed
-24	8	reached: insert with a list in another order UNIQUE constraint failed
+22	7	reached: insert with a list in another order UNIQUE constraint failed
 8	2	reached: insert with a list in another order a value of another type
-56	18	reached: insert with a list in another order ok
-96	32	reached: insert with a list in the order of the table ok
+53	17	reached: insert with a list in another order ok
+91	30	reached: insert with a list in the order of the table ok
 16	5	reached: insert with a value of another type in another column: a value of another type
 18	6	reached: insert with a value of another type in the key: a value of another type
 7	2	reached: insert with the wrong number of values:  values for 
 12	4	reached: insert with the wrong number of values: values were supplied
 1	-	reached: insert with two faults: a value of another type
 7	2	reached: insert with two faults: has no column named
-91	30	reached: insert without a list ok
+86	28	reached: insert without a list ok
 98	32	reached: literal blob
 21	7	reached: literal empty blob
 26	8	reached: literal empty text
@@ -232,30 +229,30 @@
 37	12	reached: long value
 41	13	reached: order: open: SELECT of more than one row without ORDER BY
 3	1	reached: order: random: ok
-739	246	reached: path backward
-1358	452	reached: path forward
+738	246	reached: path backward
+1357	452	reached: path forward
 44	14	reached: path of an index of a descending column
 115	38	reached: path of an index that holds every column
 97	32	reached: path of an index with 0 pinned
 24	8	reached: path of an index with 0 pinned and a range
 54	18	reached: path of an index with 1 pinned
 5	1	reached: path of an index with 1 pinned and a range
-1419	473	reached: path of every row
-339	113	reached: path of the primary key with 0 pinned and a range
+1418	472	reached: path of every row
+338	112	reached: path of the primary key with 0 pinned and a range
 131	43	reached: path of the primary key with 1 pinned
-803	267	reached: path that delivers the order
+801	267	reached: path that delivers the order
 28	9	reached: path that reads no row
 1294	431	reached: path that sorts
 3	1	reached: path with a pin of NULL
 4	1	reached: path with a range on a descending column
-602	200	reached: plan of the cache checked
+603	201	reached: plan of the cache checked
 185	61	reached: read both ways
 9	3	reached: replay of indexes into an empty cache
 7	2	reached: restart with indexes in the cache
 64	21	reached: select * of 1 columns ok
 44	14	reached: select * of 2 columns ok
 50	16	reached: select * of 3 columns ok
-9	3	reached: select * with NULL ok
+11	3	reached: select * with NULL ok
 3	1	reached: select of a name in double quotes that the table does not have no such column
 4	1	reached: select of a name that the table does not have no such column
 91	30	reached: select of a name twice ok
@@ -263,7 +260,7 @@
 148	49	reached: select of names ok
 8	2	reached: select of names with NULL ok
 259	86	reached: select read by the access that the model chooses
-19	6	reached: update WHERE that reads a get of one key ok, rows changed
+16	5	reached: update WHERE that reads a get of one key ok, rows changed
 2	-	reached: update WHERE that reads a scan between two bounds ok, rows changed
 6	2	reached: update WHERE that reads a scan between two bounds that hold no key ok, no row found
 1	-	reached: update WHERE that reads a scan from a lower bound ok, rows changed
@@ -275,17 +272,19 @@
 12	4	reached: update WHERE with a value of another type a value of another type
 4	1	reached: update WHERE with contradicting conditions ok, no row found
 2	-	reached: update of a row whose record is too long
-36	12	reached: update that changes every row of a table with rows
+35	11	reached: update that changes every row of a table with rows
 48	16	reached: update that changes no row of a table with rows
-20	6	reached: update that changes some rows of a table
+17	5	reached: update that changes some rows of a table
 5	1	reached: update with WHERE NOT NULL constraint failed
 14	4	reached: update with WHERE UNIQUE constraint failed
 12	4	reached: update with WHERE no such column
-87	29	reached: update with WHERE ok, no row found
-32	10	reached: update with WHERE ok, rows changed
+88	29	reached: update with WHERE ok, no row found
+29	9	reached: update with WHERE ok, rows changed
 2	-	reached: update with a literal longer than the length limit in SET
-8	2	reached: update without WHERE NOT NULL constraint failed
-9	3	reached: update without WHERE UNIQUE constraint failed
-17	5	reached: update without WHERE ok, no row found
-24	8	reached: update without WHERE ok, rows changed
+7	2	reached: update without WHERE NOT NULL constraint failed
+8	2	reached: update without WHERE UNIQUE constraint failed
+19	6	reached: update without WHERE ok, no row found
+23	7	reached: update without WHERE ok, rows changed
+28	9	reached: zeros: -0.0 written by an insert
+3	1	reached: zeros: -0.0 written by an update
 6	2	select no such column

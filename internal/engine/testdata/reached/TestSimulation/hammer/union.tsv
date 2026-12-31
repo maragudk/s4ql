@@ -1,7 +1,7 @@
 # What hammer/union of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-184	61	NULL values in the log
-2769	923	SQLite's error
-12	4	adding: not supported where the order of a sum of reals is open
+197	65	NULL values in the log
+2438	812	SQLite's error
+15	5	adding: not supported where the order of a sum of reals is open
 10	3	budget: UNION ALL that keeps nothing
 10	3	budget: distinct rows of a UNION
 10	3	budget: input spool of an arm
@@ -11,183 +11,183 @@
 10	3	budget: spools of an arm and around it
 10	3	budget: winners of the rows of two arms
 10	3	budget: write after refusal
-277	92	commits
-60	20	commits of more than one statement
-110	36	commits with a parameter
-1766	588	committed writes
-682	227	compound selects in a read-only transaction compared with SQLite
-1554	518	compound selects in a write transaction compared with SQLite
-1807	602	compound selects of their own compared with SQLite
-213	71	compound selects of their own refused or failed, checked by the rules
-13	4	count(*) selects that failed with an evaluation error
+297	99	commits
+53	17	commits of more than one statement
+123	41	commits with a parameter
+1583	527	committed writes
+683	227	compound selects in a read-only transaction compared with SQLite
+1614	538	compound selects in a write transaction compared with SQLite
+1785	595	compound selects of their own compared with SQLite
+182	60	compound selects of their own refused or failed, checked by the rules
+16	5	count(*) selects that failed with an evaluation error
 59	19	create index: 1/1: no such table: …
-5	1	create index: 8/8: attempt to write a readonly database
-558	186	create index: ok
-32	10	distinct: DISTINCT over a table
-11	3	distinct: DISTINCT over a table: duplicates dropped
+9	3	create index: 8/8: attempt to write a readonly database
+576	192	create index: ok
+43	14	distinct: DISTINCT over a table
+9	3	distinct: DISTINCT over a table: duplicates dropped
 8	2	distinct: delivered order
-11	3	distinct: duplicate next to its first row
-12	4	distinct: follows a refusal: write IN for INTERSECT
-20	6	distinct: follows a refusal: write NOT IN for EXCEPT
-3	1	distinct: sorted order
-10	3	drop index: ok
-110	36	failed: no lease
-221	73	failed: timeout
-3	1	fault: broken read
-7	2	fault: conflict
-2	-	fault: cut-off
-18	6	fault: lost request
-12	4	fault: lost response
-7	2	fault: no answer
+9	3	distinct: duplicate next to its first row
+21	7	distinct: follows a refusal: write IN for INTERSECT
+22	7	distinct: follows a refusal: write NOT IN for EXCEPT
+1	-	distinct: sorted order
+14	4	drop index: ok
+104	34	failed: no lease
+218	72	failed: timeout
+1	-	fault: broken read
+5	1	fault: conflict
+4	1	fault: cut-off
+14	4	fault: lost request
+8	2	fault: lost response
+6	2	fault: no answer
 1	-	fault: outage
-34	11	fault: slow way
-7	2	fault: write applied after its caller gave up
+33	11	fault: slow way
+10	3	fault: write applied after its caller gave up
 8	2	fault: write stuck in the network
-10	3	indexes dropped while the rows of a query that read by them were open
+14	4	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after the replay
 40	=	integrity checks at the end
-1349	449	not run
-309	103	order: open: SELECT of more than one row without ORDER BY
-144	48	order: open: SELECT with an ORDER BY that can tie
-232	77	order: random: ok
-729	243	query not read to its end
-283	94	read-only transactions
-764	254	refused for the type
-35	11	replays of a log with an index
-427	142	rows of several columns
-233	77	selects read by an index
-18	6	selects with LIMIT and without ORDER BY with SQLite's error
-518	172	selects with LIMIT that succeeded
-794	264	selects with ORDER BY that gave rows
-1466	488	selects with ORDER BY with SQLite's error
-24	8	selects with arithmetic that succeeded in a transaction
-18	6	selects with arithmetic that succeeded of their own
-40	13	selects with subqueries that gave rows
-76	25	selects with subqueries that succeeded
-41	13	selects with subqueries that succeeded in a transaction
-35	11	selects with subqueries that succeeded of their own
-44	14	selects with subqueries with SQLite's error
-1251	417	skipped
-5840	1946	statements in a transaction
-816	272	statements of IF NOT EXISTS or IF EXISTS that did nothing
-220	73	statements of IF NOT EXISTS or IF EXISTS that did their work
-80	26	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-443	147	statements that do nothing in a transaction, compared with SQLite
-373	124	statements that do nothing, compared with SQLite
-95	31	statements with arithmetic
-8	2	statements with arithmetic refused for its types of their own
-6	2	statements with arithmetic that failed: s4ql: division by zero in a transaction
+1403	467	not run
+502	167	order: open: SELECT of more than one row without ORDER BY
+97	32	order: open: SELECT with an ORDER BY that can tie
+62	20	order: random: ok
+803	267	query not read to its end
+296	98	read-only transactions
+819	273	refused for the type
+38	12	replays of a log with an index
+438	146	rows of several columns
+241	80	selects read by an index
+17	5	selects with LIMIT and without ORDER BY with SQLite's error
+675	225	selects with LIMIT that succeeded
+972	324	selects with ORDER BY that gave rows
+1286	428	selects with ORDER BY with SQLite's error
+30	10	selects with arithmetic that succeeded in a transaction
+30	10	selects with arithmetic that succeeded of their own
+38	12	selects with subqueries that gave rows
+85	28	selects with subqueries that succeeded
+47	15	selects with subqueries that succeeded in a transaction
+38	12	selects with subqueries that succeeded of their own
+38	12	selects with subqueries with SQLite's error
+1312	437	skipped
+5858	1952	statements in a transaction
+846	282	statements of IF NOT EXISTS or IF EXISTS that did nothing
+224	74	statements of IF NOT EXISTS or IF EXISTS that did their work
+78	26	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+429	143	statements that do nothing in a transaction, compared with SQLite
+417	139	statements that do nothing, compared with SQLite
+98	32	statements with arithmetic
+2	-	statements with arithmetic refused for its types in a transaction
+1	-	statements with arithmetic refused for its types of their own
+3	1	statements with arithmetic that failed: s4ql: division by zero in a transaction
 1	-	statements with arithmetic that failed: s4ql: division by zero of their own
-38	12	statements with arithmetic with SQLite's error
-132	44	statements with subqueries
-12	4	statements with subqueries that failed: timeout
-76	25	statements with subqueries that succeeded, whose subqueries the engine did not compute
-27	9	statements with two subqueries or more that succeeded
-5571	1857	succeeded
-143	47	texts of several statements in a transaction
-127	42	texts of several statements of their own
-24	8	texts of several statements that failed after a statement succeeded in a transaction
-70	23	texts of several statements that failed after a statement succeeded of their own
-24	8	texts of several statements that failed after a statement succeeded, as SQLite's error
-65	21	texts of several statements that failed after a statement succeeded, as failed
-5	1	texts of several statements that failed after a statement succeeded, as unknown
-12	4	texts of several statements that failed at their first statement in a transaction
-19	6	texts of several statements that failed at their first statement of their own
-107	35	texts of several statements that ran to their end in a transaction
-38	12	texts of several statements that ran to their end of their own
+31	10	statements with arithmetic with SQLite's error
+130	43	statements with subqueries
+7	2	statements with subqueries that failed: timeout
+85	28	statements with subqueries that succeeded, whose subqueries the engine did not compute
+26	8	statements with two subqueries or more that succeeded
+5764	1921	succeeded
+137	45	texts of several statements in a transaction
+129	43	texts of several statements of their own
+35	11	texts of several statements that failed after a statement succeeded in a transaction
+81	27	texts of several statements that failed after a statement succeeded of their own
+35	11	texts of several statements that failed after a statement succeeded, as SQLite's error
+73	24	texts of several statements that failed after a statement succeeded, as failed
+8	2	texts of several statements that failed after a statement succeeded, as unknown
+10	3	texts of several statements that failed at their first statement in a transaction
+13	4	texts of several statements that failed at their first statement of their own
+92	30	texts of several statements that ran to their end in a transaction
+35	11	texts of several statements that ran to their end of their own
 17	5	texts of several statements with a commit of each of two statements or more
-22	7	texts of several statements with one commit
-717	239	transactions committed
-6	2	transactions not committed
-246	82	transactions rolled back
-3	1	transactions unknown
-198	66	union: LIMIT that cuts a compound
-41	13	union: ORDER BY of a name of a later arm
-92	30	union: ORDER BY of a name with its table
-58	19	union: SQLite's error of a compound: do not have the same number of result columns
-30	10	union: SQLite's error of a compound: does not match any column
-2000	666	union: SQLite's error of a compound: no such
-22	7	union: SQLite's error of a compound: term out of range
+25	8	texts of several statements with one commit
+744	248	transactions committed
+9	3	transactions not committed
+247	82	transactions rolled back
+2	-	transactions unknown
+228	76	union: LIMIT that cuts a compound
+65	21	union: ORDER BY of a name of a later arm
+106	35	union: ORDER BY of a name with its table
+67	22	union: SQLite's error of a compound: do not have the same number of result columns
+33	11	union: SQLite's error of a compound: does not match any column
+1652	550	union: SQLite's error of a compound: no such
+26	8	union: SQLite's error of a compound: term out of range
 47	15	union: UNION ALL and UNION as a body
-38	12	union: UNION ALL and UNION as a statement
-510	170	union: UNION ALL as a body
-429	143	union: UNION ALL as a statement
-413	137	union: UNION as a body
-335	111	union: UNION as a statement
-407	135	union: arm with DISTINCT
-532	177	union: arm with GROUP BY
-614	204	union: arm with a body
-304	101	union: arm with a join
-155	51	union: arm with a join of three tables
-221	73	union: arm with an aggregate
-2113	704	union: arm with no clause
-265	88	union: arm with no table
-217	72	union: common table expression that several arms read
-177	59	union: compound in an arm of another
-1122	374	union: compound of 2 arms
-458	152	union: compound of 3 arms
-192	64	union: compound of 4 arms
-120	40	union: compound that is not run
-522	174	union: compound with ORDER BY
-465	155	union: compound with ORDER BY and LIMIT
-785	261	union: compound with no ORDER BY
-541	180	union: condition over a compound
-79	26	union: duplicates that a UNION drops: across arms
-21	7	union: duplicates that a UNION drops: across arms, with NULL
-429	143	union: duplicates that a UNION drops: none
-117	39	union: duplicates that a UNION drops: within an arm
-48	16	union: duplicates that a UNION drops: within an arm and across arms
+43	14	union: UNION ALL and UNION as a statement
+646	215	union: UNION ALL as a body
+586	195	union: UNION ALL as a statement
+470	156	union: UNION as a body
+388	129	union: UNION as a statement
+527	175	union: arm with DISTINCT
+619	206	union: arm with GROUP BY
+775	258	union: arm with a body
+376	125	union: arm with a join
+199	66	union: arm with a join of three tables
+324	108	union: arm with an aggregate
+2546	848	union: arm with no clause
+313	104	union: arm with no table
+279	93	union: common table expression that several arms read
+227	75	union: compound in an arm of another
+1383	461	union: compound of 2 arms
+560	186	union: compound of 3 arms
+237	79	union: compound of 4 arms
+173	57	union: compound that is not run
+648	216	union: compound with ORDER BY
+614	204	union: compound with ORDER BY and LIMIT
+918	306	union: compound with no ORDER BY
+669	223	union: condition over a compound
+73	24	union: duplicates that a UNION drops: across arms
+16	5	union: duplicates that a UNION drops: across arms, with NULL
+521	173	union: duplicates that a UNION drops: none
+124	41	union: duplicates that a UNION drops: within an arm
+51	17	union: duplicates that a UNION drops: within an arm and across arms
 56	18	union: duplicates that a UNION drops: within an arm and across arms, with NULL
-42	14	union: duplicates that a UNION drops: within an arm, with NULL
-177	59	union: error in a compound: s4ql: division by zero
-39	13	union: error of the last arm of a UNION
-17	5	union: follows a refusal: group for EXCEPT
-25	8	union: follows a refusal: group for INTERSECT
-15	5	union: follows a refusal: move the order out of the compound
-17	5	union: follows a refusal: order by every column for a LIMIT
-19	6	union: follows a refusal: order the compound for a LIMIT
-24	8	union: follows a refusal: write a select for the row of VALUES
+60	20	union: duplicates that a UNION drops: within an arm, with NULL
+198	66	union: error in a compound: s4ql: division by zero
+43	14	union: error of the last arm of a UNION
+19	6	union: follows a refusal: group for EXCEPT
+22	7	union: follows a refusal: group for INTERSECT
+13	4	union: follows a refusal: move the order out of the compound
+19	6	union: follows a refusal: order by every column for a LIMIT
+25	8	union: follows a refusal: order the compound for a LIMIT
+25	8	union: follows a refusal: write a select for the row of VALUES
 20	6	union: follows a refusal: write an EXISTS for each select
-23	7	union: follows a refusal: write one type for ORDER BY
-14	4	union: follows a refusal: write one type for UNION
-4	1	union: follows a refusal: write one type in a body
-3	1	union: follows a refusal: write one type in an arm of a body
-21	7	union: integers and reals in a column of a compound
-15	5	union: refused by the rules: join without a lookup on notes
-13	4	union: refused by the rules: left join without a lookup on notes
-13	4	union: refused by the rules: left join without a lookup on tags
-39	13	union: refused: group for EXCEPT
-49	16	union: refused: group for INTERSECT
-31	10	union: refused: move the order out of the compound
-21	7	union: refused: order by every column for a LIMIT
-27	9	union: refused: order the compound for a LIMIT
-45	15	union: refused: write IN for INTERSECT
-47	15	union: refused: write NOT IN for EXCEPT
+25	8	union: follows a refusal: write one type for ORDER BY
+20	6	union: follows a refusal: write one type for UNION
+8	2	union: follows a refusal: write one type in a body
+7	2	union: follows a refusal: write one type in an arm of a body
+24	8	union: integers and reals in a column of a compound
+16	5	union: refused by the rules: join without a lookup on notes
+22	7	union: refused by the rules: left join without a lookup on notes
+28	9	union: refused by the rules: left join without a lookup on tags
+40	13	union: refused: group for EXCEPT
+46	15	union: refused: group for INTERSECT
+30	10	union: refused: move the order out of the compound
+26	8	union: refused: order by every column for a LIMIT
+32	10	union: refused: order the compound for a LIMIT
+47	15	union: refused: write IN for INTERSECT
+46	15	union: refused: write NOT IN for EXCEPT
 47	15	union: refused: write a select for the row of VALUES
-40	13	union: refused: write an EXISTS for each select
+37	12	union: refused: write an EXISTS for each select
 34	11	union: refused: write one type for ORDER BY
-22	7	union: refused: write one type for UNION
-10	3	union: refused: write one type in a body
+27	9	union: refused: write one type for UNION
+11	3	union: refused: write one type in a body
 9	3	union: refused: write one type in an arm of a body
-99	33	union: select over a compound with DISTINCT
-244	81	union: select over a compound with GROUP BY
-82	27	union: select over a compound with ORDER BY and LIMIT
-163	54	union: select over a compound with an aggregate
-382	127	union: select over a compound with no clause
-9	3	union: zeros of both signs that a UNION merges: across arms
-6	2	union: zeros of both signs that a UNION merges: within an arm
-15	5	unknown
-273	91	updates and deletes
-73	24	updates and deletes in a transaction whose count of changes is compared with SQLite
-39	13	updates and deletes of their own whose count of changes is compared with SQLite
-43	14	updates and deletes that change no row, compared with SQLite
-69	23	updates and deletes that succeeded and changed rows
-91	30	updates and deletes with SQLite's error
-3424	1141	upserts
-1209	403	upserts in a transaction whose count of changes is compared with SQLite
-63	21	upserts of their own in the log, checked by the rules
-61	20	upserts of their own whose count of changes is compared with SQLite
-492	164	upserts that change no row, compared with SQLite
+124	41	union: select over a compound with DISTINCT
+275	91	union: select over a compound with GROUP BY
+113	37	union: select over a compound with ORDER BY and LIMIT
+187	62	union: select over a compound with an aggregate
+464	154	union: select over a compound with no clause
+16	5	unknown
+277	92	updates and deletes
+94	31	updates and deletes in a transaction whose count of changes is compared with SQLite
+29	9	updates and deletes of their own whose count of changes is compared with SQLite
+39	13	updates and deletes that change no row, compared with SQLite
+73	24	updates and deletes that succeeded and changed rows
+81	27	updates and deletes with SQLite's error
+3384	1128	upserts
+1067	355	upserts in a transaction whose count of changes is compared with SQLite
+75	25	upserts of their own in the log, checked by the rules
+73	24	upserts of their own whose count of changes is compared with SQLite
+468	156	upserts that change no row, compared with SQLite
 537	179	upserts with DO NOTHING that succeeded and changed a row
-1225	408	upserts with DO NOTHING that succeeded and changed no row
-407	135	upserts with SQLite's error
+1071	357	upserts with DO NOTHING that succeeded and changed no row
+414	138	upserts with SQLite's error
+13	4	zeros: decided by the order of the rows
