@@ -72,6 +72,7 @@ func TestLikeConstants(t *testing.T) {
 		{"select k from (select distinct k from a where s like '1') as x order by k limit 0", nil},
 		{"select k from (select k from (select distinct k from a where s like '1') as y) as x order by k limit 0", nil},
 		{"select k from (select k, h + 1 as n from a where s like '1') as x order by k limit 0", nil},
+		{"select x.k from (select y.k, y.c from (select k, 1 as c from a) as y where y.k like '1') as x where x.c = 1 order by x.k limit 0", nil},
 		{"select k from (select k from a where s like '1') as x where exists (select * from b where b.k = x.k) order by k limit 0", nil},
 		{"select k from (select k from a where s like '1' and exists (select * from b where b.k = a.k)) as x order by k limit 0", []string{"null like ?"}},
 		{"select k from a where k = 1 or k = (select k from b where g like '1')", nil},

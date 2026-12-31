@@ -866,8 +866,8 @@ func TestEngine_uniqueOrder(t *testing.T) {
 			// The order tells the rows apart by v_code, and shows nothing but what it has.
 			{"select code from v order by code limit 2", ""},
 			{"select distinct code, u from v where u = 1 order by code limit 2", ""},
-			// The body shows no set without NULL but v_code.
-			{"select code from (select code, u, w from v) as x where u = 2 and w = 1 limit 1", "v_code,v_w"},
+			// The body shows no set without NULL but v_code, and the conditions pin v_w, which does without it.
+			{"select code from (select code, u, w from v) as x where u = 2 and w = 1 limit 1", "v_w"},
 			{"select code from (select code, u, w from v) as x where u = 2 and w = 1 order by code limit 1", ""},
 			{"select k from u where k in (select u from v order by code limit 2) order by email limit 2", "sqlite_autoindex_u_2,v_code"},
 			{"select x.k from u as x join u as y on y.k = x.k order by x.email, y.email limit 2", "sqlite_autoindex_u_2"},

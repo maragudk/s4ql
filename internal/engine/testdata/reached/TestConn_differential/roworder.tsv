@@ -1,7 +1,7 @@
 # What roworder of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-8888	2962	compared with SQLite
+8891	2963	compared with SQLite
 48	16	delete attempt to write a readonly database
-722	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+720	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 30	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 28	=	excused: a value of another type than its column, checked against s4ql's rule
 1	=	excused: arithmetic refused by the rule of exact types
@@ -61,8 +61,8 @@
 1	-	reached: or: select in a write transaction after a change of rows
 2	-	reached: or: side with IS NOT NULL
 2	-	reached: or: side with IS NULL
-166	55	reached: order: open: SELECT of more than one row without ORDER BY
-967	322	reached: order: open: SELECT with an ORDER BY that can tie
+169	56	reached: order: open: SELECT of more than one row without ORDER BY
+961	320	reached: order: open: SELECT with an ORDER BY that can tie
 67	22	reached: order: random: ok
 28	9	reached: order: random: ok, with a LIMIT
 425	141	reached: path that delivers the order

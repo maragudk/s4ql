@@ -192,6 +192,11 @@ func TestEngine_openZero(t *testing.T) {
 				}
 				is.Equal(t, test.answer, strings.Join(got.rows, ","), test.src, got.message)
 			}
+			// Each row takes the place of the one before it, and ties with no other.
+			got := i.query("select v.n, count(*) over () as c, (select x.r from t as x where x.k = v.n) as z from (select row_number() over (order by k) as n from t where k < 5) as v order by v.n desc limit 1")
+			is.Equal(t, "", got.err, got.message)
+			ev, _ := h.last(t)
+			is.Equal(t, "1", fmt.Sprint(ev["statement.subqueries.runs"]))
 		}
 	})
 

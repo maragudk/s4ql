@@ -80,6 +80,7 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{src: "select distinct r, h, k from z where k = 1 order by r limit 3"},
 			// The rows of a body, of a join with one, and those that a body limits.
 			{src: "select t from (select g, d, k, t from p) where g = 1 order by d, k limit 2"},
+			{src: "select t from (select e, t from p) where e = 'x' limit 2"},
 			{src: "with x as (select g, d, k, t, count(*) over () as c from p) select t, c from x where g = 1 and d = 'a' order by k desc limit 2"},
 			{src: "with x as (select g, d, count(*) as c from p group by g, d) select c from x where g = 1 order by d limit 1"},
 			{src: "select c from (select g, d, max(e) as c from p group by g, d) where g = 1 and d = 'a' limit 1"},
@@ -214,8 +215,8 @@ func TestEngine_limitDecidedByText(t *testing.T) {
 			{"select t from (select g, d, k, t from p) where g = 1 order by d limit 2", body, "2"},
 			{"select t from (select g, d, k, t from p) where g = 1 or d = 'a' order by d, k limit 2", body, "2"},
 			{"select t from (select d, k, t from p where g = 1) order by d, k limit 2", body, "2"},
-			// The body shows none of the sets that tell its rows apart without NULL.
-			{"select t from (select e, t from p) where e = 'x' limit 2", body, "2"},
+			// The body shows none of the sets that tell its rows apart without NULL, and no condition leaves out the rows with one.
+			{"select t from (select e, t from p) order by e limit 2", body, "2"},
 			// A correlated subquery that gives a column of its own table, which its outer columns do not pin.
 			{"select k from q where g < (select p.n from p where p.g = q.g limit 1) order by k", none, "1"},
 			{"select k from q where w > (select p.n from p where p.g = q.g order by p.h desc limit 1) order by k", tied, "1"},

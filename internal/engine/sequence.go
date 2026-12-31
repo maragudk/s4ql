@@ -224,8 +224,8 @@ func (t *tying) tells(it tyingItem) (indexes []string, ok bool) {
 	if body.keys != nil {
 		body.keys = body.keys.without(t.b.without)
 		if slices.ContainsFunc(body.keys, func(k tableKeys) bool { return len(k.sets) == 0 }) {
-			// The body shows none of the sets that tell its rows apart.
-			return nil, false
+			// Without the index, only a set with a column that takes NULL can tell its rows apart.
+			return body.keys.apart(orders, in)
 		}
 	}
 	if body.keys == nil {

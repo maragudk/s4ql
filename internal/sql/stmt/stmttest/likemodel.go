@@ -273,7 +273,7 @@ func MergedLikeConstants(s stmt.Statement, args []any) (texts []string, bound []
 // mergedConditions gives the conditions of the bodies of s that s4ql can merge into it, and of the bodies in those: of a body
 // with a FROM and without an aggregate, GROUP BY, HAVING, DISTINCT, LIMIT, or window function. If certain, it gives
 // only those of a body that s4ql always merges: the one of a select without a join, an aggregate, and a subquery, which can
-// name a column of the body, whose list has columns alone.
+// name a column of the body, whose list, and those of the bodies in it, have columns alone.
 func mergedConditions(s *stmt.Select, certain bool) []stmt.Condition {
 	var conditions []stmt.Condition
 	for _, b := range s.Bodies() {
@@ -284,12 +284,18 @@ func mergedConditions(s *stmt.Select, certain bool) []stmt.Condition {
 		if !body.HasTable() || body.HasAggregate() || body.GroupBy != nil || body.Having != nil || body.Distinct || body.Limited() || body.HasWindow() {
 			continue
 		}
-		if certain && slices.ContainsFunc(body.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) {
+		if certain && computes(body) {
 			continue
 		}
 		conditions = append(append(append(conditions, body.Where...), body.On()...), mergedConditions(body, certain)...)
 	}
 	return conditions
+}
+
+// computes reports whether the select lists a value that it computes, or takes its rows from a body that does.
+func computes(s *stmt.Select) bool {
+	return slices.ContainsFunc(s.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) ||
+		slices.ContainsFunc(s.Bodies(), func(b *stmt.Body) bool { return b != nil && computes(b.Select) })
 }
 
 // dependent reports whether the subquery q of s names a column of s, whose tables table gives, or one of the body of s

@@ -1649,12 +1649,14 @@ func (l *level) describe() {
 		around.ranked = append((tableKeys{sets: l.ranked}).shownBy(at, len(r.items), l.around.bugs).sets, l.numbers()...)
 		// The arms of a UNION ALL can give a row twice, and DISTINCT and the groups leave one.
 		around.alike = l.alike && !l.query.Root.(*Project).Distinct
-		for _, of := range l.nullable {
-			keys = append(keys, of.shownBy(at, len(r.items), l.around.bugs))
-		}
 		if !hidden {
 			around.keys = keys
-		} else if !slices.ContainsFunc(keys, func(k tableKeys) bool { return len(k.sets)+len(k.nullable) == 0 }) {
+		}
+		for _, of := range l.nullable {
+			// They stay beside the primary key of the rows of a DISTINCT.
+			keys = append(keys, of.shownBy(at, len(r.items), l.around.bugs))
+		}
+		if around.keys == nil && !slices.ContainsFunc(keys, func(k tableKeys) bool { return len(k.sets)+len(k.nullable) == 0 }) {
 			around.nullable = keys
 		}
 		if shown := (tableKeys{sets: []uniqueSet{{columns: l.distinct}}}).shownBy(at, len(r.items), l.around.bugs).sets; l.distinct != nil && shown != nil {
@@ -1675,8 +1677,10 @@ func (l *level) describe() {
 			for i, c := range r.results {
 				if v, ok := c.Value.(*Arithmetic); ok && v.Expression.Window.Function == stmt.WindowRowNumber {
 					key, around.alike = append(key, uint32(r.starts[i])), hidden && around.alike
-					if around.keys != nil {
-						around.keys = append(around.keys, tableKeys{to: len(r.items), sets: []uniqueSet{{columns: []int{r.starts[i]}}}})
+					for _, keys := range []*rowKeys{&around.keys, &around.nullable} {
+						if *keys != nil {
+							*keys = append(*keys, tableKeys{to: len(r.items), sets: []uniqueSet{{columns: []int{r.starts[i]}}}})
+						}
 					}
 					break
 				}

@@ -149,12 +149,16 @@ func (o *openTies) leave(row []*s4qlpb.Value) error {
 		o.beyond = &tie{o: o}
 	}
 	same, err := o.beyond.has(row)
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
-	case !same:
-		o.beyond.start(row)
-	case o.beyond.first != nil:
+	}
+	if !same {
+		// Most of these rows tie with none that the spool gives in the end.
+		o.beyond.first, o.beyond.alone = nil, row
+		return nil
+	}
+	o.beyond.compute()
+	if o.beyond.first != nil {
 		// An error of a row that is left out is none of the statement.
 		if values, _, err := o.shown(row); err == nil {
 			o.beyond.meet(values)
@@ -217,6 +221,8 @@ type tie struct {
 	alike []int
 	// first and held are the rows that the limit takes, and rows is their number. first is nil where no row is held.
 	first []*s4qlpb.Value
+	// alone is the first row of a tie that [openTies.leave] left out, until [tie.compute] starts the tie with it.
+	alone []*s4qlpb.Value
 	held  *core.ReadSpool
 	rows  int64
 	// over is whether the last row has begun the next tie, and the rows that are held are being given.
@@ -345,15 +351,26 @@ func (t *tie) meet(values []*s4qlpb.Value) {
 	t.tell(values)
 }
 
+// compute the values of the row that is alone, if there is one.
+func (t *tie) compute() {
+	if t.alone != nil {
+		t.start(t.alone)
+		t.alone = nil
+	}
+}
+
 // join the rows of the tie by, if they tie with those of t.
 func (t *tie) join(by *tie) error {
-	if by == nil || by.first == nil {
+	if by == nil {
 		return nil
 	}
 	for _, position := range t.o.keys {
-		if c, err := compareKey(t.first[position], by.first[position]); err != nil || c != 0 {
+		if c, err := compareKey(t.first[position], by.last[position]); err != nil || c != 0 {
 			return err
 		}
+	}
+	if by.compute(); by.first == nil {
+		return nil
 	}
 	t.meet(by.values)
 	seen := map[[2]int]int{}

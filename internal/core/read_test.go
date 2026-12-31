@@ -975,14 +975,17 @@ func TestReadTx_columnSets(t *testing.T) {
 			r, err := startRead(t, d)
 			is.NotError(t, err)
 			defer func() { is.NotError(t, r.Close(t.Context())) }()
-			before := r.Prepared()
+			prepared, resting := r.Prepared(), r.Resting()
 			for range 2 {
 				for _, columns := range sets(1000) {
 					check(t, columns, read.row(t, r, columns))
 				}
 			}
 			// The sets, the columns of the index, the whole rows, and what finds the table.
-			is.True(t, r.Prepared()-before <= 16+2+4, fmt.Sprint(r.Prepared()-before, " statements"))
+			is.True(t, r.Resting()-resting <= 16+2+4, fmt.Sprint(r.Resting()-resting, " statements at rest"))
+			if read.name != "a sorted scan" {
+				is.True(t, r.Prepared()-prepared <= 16+2+4, fmt.Sprint(r.Prepared()-prepared, " statements"))
+			}
 		})
 	}
 
@@ -999,20 +1002,63 @@ func TestReadTx_columnSets(t *testing.T) {
 		is.EqualSlice(t, []string{"SCAN main.t USING COVERING INDEX i"}, plan)
 	})
 
-	t.Run("should take new sets in the next transaction", func(t *testing.T) {
+	t.Run("should take new sets in the next transaction of a connection", func(t *testing.T) {
+		rd := newReader(t, d)
 		for _, part := range [][][]int{sets(16), sets(32)[16:]} {
-			r, err := startRead(t, d)
+			r, err := rd.Read(t.Context())
 			is.NotError(t, err)
-			before := 0
-			for range 2 {
-				before = r.Prepared()
-				for _, columns := range part {
+			for i, columns := range part {
+				before := r.Prepared()
+				for range 2 {
 					_, err := r.GetColumns(t.Context(), "t", row(0), columns)
 					is.NotError(t, err)
 				}
+				if i > 0 {
+					is.Equal(t, before+1, r.Prepared())
+				}
 			}
-			is.Equal(t, before, r.Prepared())
 			is.NotError(t, r.Close(t.Context()))
+		}
+	})
+
+	t.Run("should keep few statements when the caller changes the columns that it asked for", func(t *testing.T) {
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		before := r.Prepared()
+		columns := make([]int, 3)
+		for _, set := range sets(1000) {
+			if len(set) != 3 {
+				continue
+			}
+			copy(columns, set)
+			got, err := r.GetColumns(t.Context(), "t", row(0), columns)
+			is.NotError(t, err)
+			check(t, columns, got)
+		}
+		is.True(t, r.Prepared()-before <= 16+1+4, fmt.Sprint(r.Prepared()-before, " statements"))
+	})
+
+	t.Run("should sort the columns that a scan asked for alone, after many sets", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", core.Options{SpoolLimit: 4096})
+		write(t, d, func(tx *core.Tx) {
+			is.NotError(t, tx.CreateTable(t.Context(), typedTable("wide", append(slices.Clone(types), s4qlpb.Type_TYPE_BLOB)...)))
+			for i := range 40 {
+				is.NotError(t, tx.Upsert(t.Context(), "wide", row(append(append([]any{i}, values[1:]...), make([]byte, 64000))...)))
+			}
+		})
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		for _, columns := range sets(100) {
+			for range 2 {
+				rows := 0
+				for _, err := range r.ScanIndex(t.Context(), "wide", core.IndexScan{Columns: columns, Order: []core.KeyColumn{{Position: 3}, {Position: 0}}}) {
+					is.NotError(t, err)
+					rows++
+				}
+				is.Equal(t, 40, rows)
+			}
 		}
 	})
 }

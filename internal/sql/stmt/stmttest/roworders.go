@@ -162,7 +162,7 @@ func (d *rowOrderDraw) table() string {
 		where := " where u " + d.pick("> 0", "is not null", "<> 12", "in (12, 13, 14, 15, 16)", "not in (12)", "not in (13, k)", "> 14 or u < 13", "> 14 or g = 1 and u < 15")
 		if d.one(3) {
 			// The condition is around the body.
-			return d.ordered("select x.u, x."+d.pick("k", "h", "s")+" from (select u, k, h, s, g from cards) as x"+where, []string{"x.u", "x.h, x.u"}, []string{"x.h", "x.g, x.h"})
+			return d.around(where)
 		}
 		if d.one(3) {
 			// NULL passes by one of the sides.
@@ -175,6 +175,25 @@ func (d *rowOrderDraw) table() string {
 		return d.ordered("select "+d.pick("g, h", "h, s, g", "h * 2 as p, g, h", "h, g, null as p")+" from cards", []string{"g, h, s"}, []string{"h", "h, s"})
 	}
 	return d.ordered(list, []string{"k", "g, k", "s desc, k", "r, k"}, []string{"g", "g, h", "h desc, s", "r"})
+}
+
+// around draws a select with the condition over a body that shows a unique column which takes NULL and no other key: over the rows of a
+// table, of a DISTINCT, or of a UNION ALL that has each twice, with their numbers, through up to two bodies more.
+func (d *rowOrderDraw) around(where string) string {
+	columns := "u, h, s, g"
+	body := d.pick("select ", "select distinct ") + columns + " from cards"
+	total := []string{"x.u", "x.h, x.u"}
+	if d.one(4) {
+		body = "select y.u, y.h, z.k as s, row_number() over (order by z.k, y.k) as g from (select k from marks union all select k from marks) as z join cards as y on y.k = z.k"
+		total = []string{"x.u, x.g", "x.g"}
+	}
+	for range d.r.IntN(3) {
+		body = "select " + columns + " from (" + body + ") as y"
+	}
+	if d.one(4) {
+		where, total = "", []string{"x.u, x.h, x.s, x.g"}
+	}
+	return d.ordered("select x."+d.pick("u", "u, x.h", "u, x.g", "u, x.h * 2 as p")+" from ("+body+") as x"+where, total, []string{"x.h", "x.u, x.s"})
 }
 
 // join draws one whose second table is looked up by its whole key, by a part of it, or by no key.

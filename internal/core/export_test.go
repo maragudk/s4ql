@@ -512,3 +512,6 @@ func (tx *Tx) Touched() (rows, counted, bytes int) {
 func OrderedKey(key []*s4qlpb.Value) []byte {
 	return orderedKey(keyOfZero(key))
 }
+
+// Resting is the number of statements at rest on the connection of the read transaction.
+func (r *ReadTx) Resting() int { return len(r.c.stmts) }
