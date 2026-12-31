@@ -2176,7 +2176,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `groupRankExpr` | The first aggregate replaces the whole sort expression. | Hammer, `aggregates` |
    | `groupSignedZero` | The two signs of zero start separate groups. | Hammer, `aggregates` |
    | `groupLastKey` | The displayed grouping key comes from the last input. | Hammer, `aggregates` |
-   | `groupUnstable` | Rows with equal keys leave the input spool in reverse arrival order. | Hammer, `aggregates` |
+   | `groupUnstable` | Rows with equal keys leave the input spool in reverse arrival order. | Default, `crossed`, where the first row of a group shows in a value that can overflow |
    | `groupHavingIgnored` | Computed groups pass without testing aggregate HAVING. | Hammer, `aggregates` |
    | `groupKeyLate` | A partial input spool gives rows before a grouping key error. | Hammer, `aggregates` |
    | `groupRankLast` | A scalar with LIMIT 1 chooses the last ranked group. | Hammer, `aggregates` |
@@ -2638,7 +2638,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `failureEnds` | The rows of a query end at the first evaluation error, without the error. | Default, `crossed` |
    | `refusalShifted` | The refusal of a type names a place one byte further on. | Default, `crossed` |
    | `keepTooBig` | A write that fails with `string or blob too big` keeps the rows that it changed before. | Default, `crossed` |
-   | `unionAllLast` | A body of a UNION and a UNION ALL gives the rows of the arms after the UNION last. | Default, `unionorder` |
+   | `unionAllLast` | A body of a UNION and a UNION ALL gives the rows of the arms after the UNION last. | Default, `crossed`, where the first row of a body stands for a group, and its value can overflow |
    | `sumsOneOrder` | A sum of integers over a join with a UNION ALL overflows in the order of its rows alone. | Default, `unionorder` |
    | `callOrderIgnored` | A sum takes its rows as they come, whatever order its call names. | Default, `orderedsums` |
    | `callOrderTied` | A sum of reals whose order in the call leaves rows tied runs. | Default, `orderedsums` |

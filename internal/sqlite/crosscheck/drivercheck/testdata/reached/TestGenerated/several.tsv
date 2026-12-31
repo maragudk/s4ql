@@ -11,10 +11,10 @@
 160	53	call prepare, exec with arguments
 152	50	call prepare, query
 63	21	call prepare, query with arguments
-282	94	call query
-156	52	call query row
-66	22	call query row with arguments
-131	43	call query with arguments
+284	94	call query
+154	51	call query row
+64	21	call query row with arguments
+133	44	call query with arguments
 3833	1277	compared with SQLite
 24	8	createindex already exists
 4	1	createindex attempt to write a readonly database

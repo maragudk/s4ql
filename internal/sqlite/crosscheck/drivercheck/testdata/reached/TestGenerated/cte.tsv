@@ -12,8 +12,8 @@
 44	14	call prepare, exec with arguments
 471	157	call prepare, query
 187	62	call prepare, query with arguments
-883	294	call query
-480	160	call query row
+884	294	call query
+479	159	call query row
 185	61	call query row with arguments
 336	112	call query with arguments
 8040	2680	compared with SQLite
@@ -217,9 +217,9 @@
 10	3	read-only transaction: reached: several statements: failed
 38	12	read-only transaction: rows left open
 43	14	read-only transaction: select ok with rows
-130	43	select no rows
+129	43	select no rows
 133	44	select no such table
-949	316	select ok
+950	316	select ok
 349	116	select ok with rows
 308	102	write transaction begin ok
 22	7	write transaction commit ok after a create table

@@ -9,8 +9,8 @@
 549	183	call prepare, exec several times
 422	140	call prepare, query
 68	22	call prepare, query with arguments
-770	256	call query
-436	145	call query row
+773	257	call query
+433	144	call query row
 67	22	call query row with arguments
 121	40	call query with arguments
 6020	2006	compared with SQLite
@@ -225,8 +225,8 @@
 31	10	reached: ordered: select with a subquery: refused
 10	3	reached: ordered: select with a subquery: s4ql: division by zero
 83	27	reached: ordered: select with a subquery: several rows
-35	11	reached: ordered: select: no row
-16	5	reached: ordered: select: no rows
+36	12	reached: ordered: select: no row
+15	5	reached: ordered: select: no rows
 24	8	reached: ordered: select: no such table
 12	4	reached: ordered: select: one row
 43	14	reached: ordered: select: ran without its rows
@@ -277,7 +277,7 @@
 11	3	reached: rows: through query: fails
 52	17	reached: rows: through query: ok
 77	25	reached: select * with NULL ok
-165	55	reached: select of names ok
+166	55	reached: select of names ok
 39	13	reached: select of names with NULL ok
 666	222	reached: table read back after an update or a delete
 10	3	reached: update WHERE that reads a scan of every row ok, rows changed
@@ -308,9 +308,9 @@
 4	1	read-only transaction: insert while rows are open
 37	12	read-only transaction: rows left open
 58	19	read-only transaction: select ok with rows
-47	15	select no rows
+46	15	select no rows
 99	33	select no such table
-720	240	select ok
+721	240	select ok
 470	156	select ok with rows
 301	100	write transaction begin ok
 24	8	write transaction commit ok after a create table

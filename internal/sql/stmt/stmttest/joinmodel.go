@@ -2385,6 +2385,8 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		// Loops that read nothing deliver every order.
 		delete(want, "statement.order")
 	}
+	// least and most are how many rows more than the model says a sort holds that looks for the two zeros of rows that tie.
+	var least, most int64
 	if got.Err == "" && !got.First && (m.limit < 0 || m.Empty || m.Order == "sorted" || m.grouped()) {
 		var unmatched int64
 		var lookups []string
@@ -2426,10 +2428,8 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 			want["statement.spool_rows"] = ""
 			if m.Order == "sorted" && m.limit != 0 {
 				want["statement.spool_rows"] = fmt.Sprint(n)
-				// Rows that tie can have both zeros in a value, also a row that a LIMIT leaves out. The sort then holds every row, and
-				// those that the LIMIT takes again, and what looks for the two zeros the rows of a tie.
-				if held, err := strconv.ParseInt(got.Event["statement.spool_rows"], 10, 64); err == nil && signs(m.q) && (held == n || held >= all && held <= all+2*n) {
-					want["statement.spool_rows"] = fmt.Sprint(held)
+				if signs(m.q) {
+					least, most = all-n, all+n
 				}
 			}
 			if m.Unsure && n == 0 {
@@ -2444,6 +2444,13 @@ func (m *JoinModel) judgeEvent(got JoinOutcome) (string, error) {
 		m.setEvent(want)
 		if err := m.lateralEvent(want); err != nil {
 			return "", err
+		}
+	}
+	if held, err := strconv.ParseInt(got.Event["statement.spool_rows"], 10, 64); err == nil && most > 0 {
+		// Rows that tie can have both zeros in a value, also a row that a LIMIT leaves out. The sort then holds every row, and those that
+		// the LIMIT takes again, and what looks for the two zeros the rows of a tie.
+		if n, err := strconv.ParseInt(want["statement.spool_rows"], 10, 64); err == nil && held >= n+least && held <= n+most {
+			want["statement.spool_rows"] = fmt.Sprint(held)
 		}
 	}
 	if slices.ContainsFunc(m.tables, func(t JoinTable) bool { return t.Body != nil }) {

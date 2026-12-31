@@ -11,10 +11,10 @@
 212	70	call prepare, exec with arguments
 160	53	call prepare, query
 71	23	call prepare, query with arguments
-348	116	call query
-169	56	call query row
-81	27	call query row with arguments
-164	54	call query with arguments
+353	117	call query
+164	54	call query row
+77	25	call query row with arguments
+168	56	call query with arguments
 2276	758	compared with SQLite
 75	25	createindex already exists
 24	8	createindex attempt to write a readonly database
@@ -322,8 +322,8 @@
 45	15	write transaction: call prepare, exec with arguments
 8	2	write transaction: call prepare, query with arguments
 13	4	write transaction: call query beside the transaction
-11	3	write transaction: call query row with arguments
-6	2	write transaction: call query with arguments
+10	3	write transaction: call query row with arguments
+7	2	write transaction: call query with arguments
 85	28	write transaction: call query, rows left open
 34	11	write transaction: createtable already exists
 29	9	write transaction: createtable ok

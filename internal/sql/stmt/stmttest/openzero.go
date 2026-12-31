@@ -574,7 +574,9 @@ func (e *edits) byPosition(by *ast.OrderBy, cores []ast.SelectCore) (others []as
 			columns := e.shown(core, spelled)
 			position := slices.IndexFunc(columns, func(c shownColumn) bool { return name != "" && c.name == name })
 			if position == -1 {
-				position = slices.IndexFunc(columns, func(c shownColumn) bool { return c.of == spelled(term.X) && (table == "" || c.table == "" || c.table == table) })
+				position = slices.IndexFunc(columns, func(c shownColumn) bool {
+					return c.of == spelled(term.X) && (table == "" || c.table == "" || c.table == table)
+				})
 			}
 			if position != -1 {
 				e.replace(term.X.Bounds(), fmt.Sprint(position+1))

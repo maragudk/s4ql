@@ -12,10 +12,10 @@
 692	230	call prepare, exec with arguments
 4168	1389	call prepare, query
 463	154	call prepare, query with arguments
-7115	2371	call query
-4198	1399	call query row
-420	140	call query row with arguments
-721	240	call query with arguments
+7140	2380	call query
+4173	1391	call query row
+417	139	call query row with arguments
+724	241	call query with arguments
 40938	13646	compared with SQLite
 129	43	createindex already exists
 142	47	createindex attempt to write a readonly database
@@ -66,7 +66,7 @@
 6	2	reached: != on another column ok
 16	5	reached: != on the key ok
 109	36	reached: < on another column ok
-240	80	reached: < on the key ok
+241	80	reached: < on the key ok
 548	182	reached: <= on another column ok
 235	78	reached: <= on the key ok
 1713	571	reached: = on another column ok
@@ -74,7 +74,7 @@
 154	51	reached: > on another column ok
 206	68	reached: > on the key ok
 1182	394	reached: >= on another column ok
-936	312	reached: >= on the key ok
+935	311	reached: >= on the key ok
 180	60	reached: IS NOT NULL on another column ok
 24	8	reached: IS NOT NULL on the key ok
 39	13	reached: IS NULL on another column ok
@@ -104,14 +104,14 @@
 15	5	reached: SET with argument nil ok, no row found
 1	-	reached: SET with literal null ok, rows changed
 170	56	reached: WHERE that gives every row of a table with rows
-453	151	reached: WHERE that gives no row of a table with rows
-2368	789	reached: WHERE that gives some rows of a table
+454	151	reached: WHERE that gives no row of a table with rows
+2371	790	reached: WHERE that gives some rows of a table
 430	143	reached: WHERE that reads a get of one key ok
 11	3	reached: WHERE that reads a scan between two bounds ok
 4	1	reached: WHERE that reads a scan between two bounds that hold no key ok
-1104	368	reached: WHERE that reads a scan from a lower bound ok
+1103	367	reached: WHERE that reads a scan from a lower bound ok
 2474	824	reached: WHERE that reads a scan of every row ok
-444	148	reached: WHERE that reads a scan to an upper bound ok
+445	148	reached: WHERE that reads a scan to an upper bound ok
 203	67	reached: WHERE that reads no row ok
 139	46	reached: WHERE that tests a column more than once ok
 8	2	reached: WHERE with a column in double quotes that the table does not have no such column
@@ -472,7 +472,7 @@
 449	149	reached: names: the select list a grouping term in another writing for one table
 496	165	reached: order: open: SELECT of more than one row without ORDER BY
 451	150	reached: order: open: SELECT with an ORDER BY that can tie
-81	27	reached: order: random: ok
+78	26	reached: order: random: ok
 1	-	reached: returning: call of randomblob
 1	-	reached: returning: delete that returns a row
 4	1	reached: returning: delete that returns no row
@@ -482,15 +482,15 @@
 3	1	reached: returning: write in a read-only transaction
 1	-	reached: select * of 1 columns ok
 1	-	reached: select * of 2 columns ok
-724	241	reached: select * of 3 columns ok
-4244	1414	reached: select * with NULL ok
+725	241	reached: select * of 3 columns ok
+4248	1416	reached: select * with NULL ok
 4	1	reached: select of a name that the table does not have no such column
 1367	455	reached: select of names ok
 9	3	reached: select of names with NULL ok
 13	4	reached: select with a subquery through prepare, exec several times ok
 223	74	reached: select with a subquery through prepare, query ok
-431	143	reached: select with a subquery through query ok
-68	22	reached: select with a subquery through query row no rows
+433	144	reached: select with a subquery through query ok
+67	22	reached: select with a subquery through query row no rows
 401	133	reached: select with a subquery through query, rows left open ok
 7	2	reached: select with a subquery with two subqueries ok
 22	7	reached: select with a subquery: subquery of several rows
@@ -511,7 +511,7 @@
 25	8	reached: several statements: with arguments failed
 68	22	reached: statement whose subqueries each found one row or none, judged
 46	15	reached: subquery compared by != on either side ok
-1220	406	reached: subquery compared by < on either side ok
+1221	407	reached: subquery compared by < on either side ok
 33	11	reached: subquery compared by <= on either side ok
 2549	849	reached: subquery compared by = on either side ok
 65	21	reached: subquery compared by = with its value on the left ok
@@ -519,7 +519,7 @@
 34	11	reached: subquery compared by >= on either side ok
 24	8	reached: subquery of LIMIT 0
 5	1	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
-24	8	reached: subquery of another table ok
+25	8	reached: subquery of another table ok
 3894	1298	reached: subquery of the table of its statement ok
 70	23	reached: subquery that finds no row
 3	1	reached: subquery that gave ErrSubqueryRows
@@ -580,7 +580,7 @@
 73	24	reached: value on the left of = not supported
 19	6	reached: value on the left of = wrong number of arguments
 12	4	reached: value on the left of > a value of another type
-28	9	reached: value on the left of > finds no row
+29	9	reached: value on the left of > finds no row
 19	6	reached: value on the left of > finds rows
 16	5	reached: value on the left of > no such column
 20	6	reached: value on the left of > not supported
@@ -592,7 +592,7 @@
 18	6	reached: value on the left of >= not supported
 10	3	reached: value on the left of >= wrong number of arguments
 31	10	reached: zeros: -0.0 written
-964	321	reached: zeros: decided by the order of the rows
+967	322	reached: zeros: decided by the order of the rows
 1544	514	read-only transaction begin ok
 457	152	read-only transaction commit ok on a pinned connection
 580	193	read-only transaction commit ok through the pool
@@ -612,10 +612,10 @@
 120	40	read-only transaction: reached: several statements: failed
 799	266	read-only transaction: rows left open
 1341	447	read-only transaction: select ok with rows
-395	131	select no rows
+393	131	select no rows
 1895	631	select no such table
-11846	3948	select ok
-8088	2696	select ok with rows
+11845	3948	select ok
+8094	2698	select ok with rows
 651	217	select wrong number of arguments
 2854	951	write transaction begin ok
 203	67	write transaction commit ok after a create table
@@ -640,8 +640,8 @@
 216	72	write transaction: call prepare, exec with arguments
 96	32	write transaction: call prepare, query with arguments
 422	140	write transaction: call query beside the transaction
-85	28	write transaction: call query row with arguments
-85	28	write transaction: call query with arguments
+84	28	write transaction: call query row with arguments
+86	28	write transaction: call query with arguments
 4517	1505	write transaction: call query, rows left open
 67	22	write transaction: createtable already exists
 175	58	write transaction: createtable ok

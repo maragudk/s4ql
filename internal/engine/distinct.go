@@ -668,7 +668,7 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 		switch {
 		case held && r.signed && slices.ContainsFunc(key, isZero):
 			return s.Replace(ctx, by, func(row []*s4qlpb.Value) []*s4qlpb.Value {
-				if !r.bugs.meetRow(row, key, r.bugs.distinctZeroFirst || r.d.union && r.bugs.unionZeroFirst) {
+				if !r.bugs.meetRow(row, key, !r.d.union && r.bugs.distinctZeroFirst || r.d.union && r.bugs.unionZeroFirst) {
 					return nil
 				}
 				return row

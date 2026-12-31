@@ -12,8 +12,8 @@
 84	28	call prepare, exec with arguments
 421	140	call prepare, query
 52	17	call prepare, query with arguments
-731	243	call query
-390	130	call query row
+734	244	call query
+387	129	call query row
 62	20	call query row with arguments
 99	33	call query with arguments
 5054	1684	compared with SQLite
@@ -41,7 +41,7 @@
 596	198	reached: NULL literal into a column that takes NULL ok
 17	5	reached: ORDER BY that gives two rows or more
 12	4	reached: SET with argument nil ok, no row found
-16	5	reached: WHERE that gives some rows of a table
+17	5	reached: WHERE that gives some rows of a table
 33	11	reached: WHERE that reads a scan of every row ok
 5	1	reached: aggregates: ok in a write transaction after its own writes
 7	2	reached: argument NULL as *[]uint8
@@ -204,7 +204,7 @@
 31	10	select no rows
 126	42	select no such table
 1121	373	select ok
-775	258	select ok with rows
+777	259	select ok with rows
 185	61	write transaction begin ok
 14	4	write transaction commit ok after a create table
 52	17	write transaction commit ok after a failed call

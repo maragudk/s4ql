@@ -12,8 +12,8 @@
 130	43	call prepare, exec with arguments
 133	44	call prepare, query
 27	9	call prepare, query with arguments
-245	81	call query
-133	44	call query row
+247	82	call query
+131	43	call query row
 21	7	call query row with arguments
 42	14	call query with arguments
 2186	728	compared with SQLite
@@ -185,7 +185,7 @@
 11	3	reached: order: random: ok
 69	23	reached: select * of 1 columns ok
 43	14	reached: select * of 2 columns ok
-76	25	reached: select * of 3 columns ok
+77	25	reached: select * of 3 columns ok
 19	6	reached: select * with NULL ok
 6	2	reached: select of a name that the table does not have no such column
 162	54	reached: select of names ok
@@ -218,10 +218,10 @@
 3	1	read-only transaction: insert with a parameter while rows are open
 12	4	read-only transaction: rows left open
 16	5	read-only transaction: select ok with rows
-23	7	select no rows
+22	7	select no rows
 43	14	select no such table
-310	103	select ok
-153	51	select ok with rows
+311	103	select ok
+154	51	select ok with rows
 112	37	write transaction begin ok
 14	4	write transaction commit ok after a create table
 10	3	write transaction commit ok after a drop table

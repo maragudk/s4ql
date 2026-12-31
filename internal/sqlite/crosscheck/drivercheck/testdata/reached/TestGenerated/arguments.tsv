@@ -11,10 +11,10 @@
 165	55	call prepare, exec with arguments
 113	37	call prepare, query
 59	19	call prepare, query with arguments
-211	70	call query
-125	41	call query row
-51	17	call query row with arguments
-108	36	call query with arguments
+216	72	call query
+120	40	call query row
+47	15	call query row with arguments
+112	37	call query with arguments
 844	281	compared with SQLite
 79	26	createtable already exists
 1	-	createtable no rows

@@ -11,10 +11,10 @@
 246	82	call prepare, exec with arguments
 378	126	call prepare, query
 135	45	call prepare, query with arguments
-666	222	call query
-361	120	call query row
-121	40	call query row with arguments
-234	78	call query with arguments
+672	224	call query
+355	118	call query row
+117	39	call query row with arguments
+238	79	call query with arguments
 4178	1392	compared with SQLite
 54	18	createindex already exists
 14	4	createindex attempt to write a readonly database
@@ -335,7 +335,7 @@
 34	11	reached: select * of 3 columns ok
 6	2	reached: select * with NULL ok
 33	11	reached: select of a name that the table does not have no such column
-84	28	reached: select of names ok
+85	28	reached: select of names ok
 1	-	reached: select of names with NULL ok
 1	-	reached: select whose subquery gave ErrSubqueryRows
 4	1	reached: select with a subquery through prepare, query ok
@@ -518,10 +518,10 @@
 10	3	read-only transaction: reached: several statements: failed
 4	1	read-only transaction: rows left open
 6	2	read-only transaction: select ok with rows
-12	4	select no rows
+11	3	select no rows
 260	86	select no such table
-133	44	select ok
-41	13	select ok with rows
+134	44	select ok
+42	14	select ok with rows
 26	8	select wrong number of arguments
 249	83	write transaction begin ok
 52	17	write transaction commit ok after a create table
@@ -546,8 +546,8 @@
 57	19	write transaction: call prepare, exec with arguments
 15	5	write transaction: call prepare, query with arguments
 30	10	write transaction: call query beside the transaction
-18	6	write transaction: call query row with arguments
-23	7	write transaction: call query with arguments
+16	5	write transaction: call query row with arguments
+25	8	write transaction: call query with arguments
 222	74	write transaction: call query, rows left open
 47	15	write transaction: createtable already exists
 98	32	write transaction: createtable ok

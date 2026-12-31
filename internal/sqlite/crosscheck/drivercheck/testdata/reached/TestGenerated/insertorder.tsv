@@ -8,8 +8,8 @@
 925	308	call prepare, exec
 451	150	call prepare, exec several times
 479	159	call prepare, query
-936	312	call query
-493	164	call query row
+937	312	call query
+492	164	call query row
 5975	1991	compared with SQLite
 7	2	createindex attempt to write a readonly database
 4	1	createindex no such table
@@ -117,7 +117,7 @@
 78	26	select no rows
 242	80	select no such table
 1303	434	select ok
-736	245	select ok with rows
+737	245	select ok with rows
 291	97	write transaction begin ok
 34	11	write transaction commit ok after a create table
 102	34	write transaction commit ok after a failed call

@@ -1,7 +1,7 @@
 # What crossed of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
 6117	2039	compared with SQLite
 35	11	delete attempt to write a readonly database
-1038	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+1029	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 344	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 10	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 126	42	reached: WHERE run by every path on a table with an index
@@ -30,8 +30,8 @@
 7	2	reached: crossed: aggregate: too big
 5	1	reached: crossed: body: 1/1: ESCAPE expression must be a single character
 46	15	reached: crossed: body: ran
-25	8	reached: crossed: body: refused
-142	47	reached: crossed: body: rows
+20	6	reached: crossed: body: refused
+134	44	reached: crossed: body: rows
 11	3	reached: crossed: body: s4ql: division by zero
 17	5	reached: crossed: body: too big
 35	11	reached: crossed: delete: 8/8: attempt to write a readonly database
@@ -49,7 +49,7 @@
 14	4	reached: crossed: groups: s4ql: division by zero
 4	1	reached: crossed: groups: s4ql: integer overflow
 4	1	reached: crossed: groups: too big
-105	35	reached: crossed: join of a union all: 1/1: no such table: zeros
+100	33	reached: crossed: join of a union all: 1/1: no such table: zeros
 57	19	reached: crossed: join of a union all: rows
 40	13	reached: crossed: join of bodies: 1/1: integer overflow
 46	15	reached: crossed: join of bodies: 1/1: no such table: goods
@@ -192,7 +192,7 @@
 4	1	reached: or: side with a scalar subquery
 140	46	reached: order: open: SELECT of more than one row without ORDER BY
 12	4	reached: order: open: SELECT with an ORDER BY that can tie
-18	6	reached: order: random: ok
+19	6	reached: order: random: ok
 543	181	reached: path that delivers the order
 765	255	reached: path that sorts
 21	7	reached: roll back of a transaction whose update or delete changed rows

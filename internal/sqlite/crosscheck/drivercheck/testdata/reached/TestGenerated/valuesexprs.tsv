@@ -12,10 +12,10 @@
 911	303	call prepare, exec with arguments
 445	148	call prepare, query
 335	111	call prepare, query with arguments
-752	250	call query
-442	147	call query row
-322	107	call query row with arguments
-549	183	call query with arguments
+754	251	call query
+440	146	call query row
+321	107	call query row with arguments
+550	183	call query with arguments
 7877	2625	compared with SQLite
 26	8	createindex attempt to write a readonly database
 50	16	createindex no such table
@@ -40,7 +40,7 @@
 115	38	insert with a parameter no such table
 2226	742	insert with a parameter ok
 238	79	other not supported
-78	26	reached: = on another column ok
+79	26	reached: = on another column ok
 120	40	reached: > on another column ok
 2	-	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
 2	-	reached: NULL given for a column with a default, which takes NULL ok
@@ -50,9 +50,9 @@
 2	-	reached: NULL literal into a column that takes NULL ok
 171	57	reached: ORDER BY that gives two rows or more
 2	-	reached: WHERE that gives every row of a table with rows
-46	15	reached: WHERE that gives no row of a table with rows
+47	15	reached: WHERE that gives no row of a table with rows
 64	21	reached: WHERE that gives some rows of a table
-198	66	reached: WHERE that reads a scan of every row ok
+199	66	reached: WHERE that reads a scan of every row ok
 4	1	reached: aggregates: max(x) all NULL
 116	38	reached: aggregates: max(x) integer
 5	1	reached: aggregates: max(x) no rows
@@ -70,7 +70,7 @@
 2	-	reached: argument float64
 176	58	reached: argument int64
 8	2	reached: argument string
-198	66	reached: comparison with argument int64 ok
+199	66	reached: comparison with argument int64 ok
 125	41	reached: count(*): by full table scan
 13	4	reached: count(*): ok in a read-only transaction
 27	9	reached: count(*): ok in a write transaction after its own writes
@@ -171,8 +171,8 @@
 1	-	reached: rows: through prepare, query: ok
 1	-	reached: rows: through query: fails
 201	67	reached: select * of 3 columns ok
-72	24	reached: select * with NULL ok
-267	89	reached: select of names ok
+73	24	reached: select * with NULL ok
+268	89	reached: select of names ok
 73	24	reached: select of names with NULL ok
 3	1	reached: table read back after an evaluation error of an update or a delete, in a transaction
 14	4	reached: table read back after an evaluation error of an update or a delete, outside a transaction
@@ -314,7 +314,7 @@
 25	8	select no rows
 15	5	select no such table
 451	150	select ok
-274	91	select ok with rows
+275	91	select ok with rows
 398	132	write transaction begin ok
 92	30	write transaction commit ok after a create table
 150	50	write transaction commit ok after a failed call

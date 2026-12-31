@@ -11,8 +11,8 @@
 220	73	call prepare, exec with arguments
 181	60	call prepare, query
 102	34	call prepare, query with arguments
-337	112	call query
-155	51	call query row
+338	112	call query
+154	51	call query row
 88	29	call query row with arguments
 179	59	call query with arguments
 2018	672	compared with SQLite

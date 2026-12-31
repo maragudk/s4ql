@@ -387,7 +387,7 @@ func (d *crossedDraw) groups() Call {
 // index, so SQLite reads it in one order.
 func (d *crossedDraw) firsts() Call {
 	bad, from := "abs(k - 9223372036854775807 - 2)", "(select k, a, sg from zeros"+d.pick("", "", " where k > 1")
-	switch d.r.IntN(13) {
+	switch d.r.IntN(15) {
 	case 0:
 	case 1, 2, 3:
 		// The key would tell the rows apart.
@@ -398,6 +398,9 @@ func (d *crossedDraw) firsts() Call {
 		from += " order by " + d.pick("k desc", "k desc", "sg desc, k desc") + " limit 9"
 	case 8:
 		from = "(select max(k) as k, max(a) as a, sg from (select k, a, sg from zeros order by sg desc, k limit 9) as j group by sg"
+	case 9, 10:
+		// SQLite merges the arms after the last UNION with those before, by every column.
+		from = "(select k, a, sg from zeros where k > 2 union select k, a, sg from zeros where k = 2 union all select k, a, sg from zeros where k " + d.pick("= 1", "< 3")
 	default:
 		from = "zeros as p join (select k, a, sg from zeros where k > 2 union all select k, a, sg from zeros where k <= 2) as i on i.k = p.k"
 		return d.call("select coalesce(x.g, x.bad) as c, count(*) over () from (select "+d.pick("i.a as g", "i.k / 9 as g")+", abs(i.k - 9223372036854775807 - 2) as bad from "+from+") as x group by c", true)

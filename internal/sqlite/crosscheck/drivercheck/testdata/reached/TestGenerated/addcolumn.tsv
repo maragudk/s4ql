@@ -22,10 +22,10 @@
 364	121	call prepare, exec with arguments
 355	118	call prepare, query
 193	64	call prepare, query with arguments
-616	205	call query
-371	123	call query row
-205	68	call query row with arguments
-343	114	call query with arguments
+624	208	call query
+363	121	call query row
+199	66	call query row with arguments
+349	116	call query with arguments
 7317	2439	compared with SQLite
 37	12	createindex attempt to write a readonly database
 83	27	createindex no such column
@@ -57,7 +57,7 @@
 280	93	other not supported
 27	9	reached: != on another column ok
 7	2	reached: <= on the key ok
-35	11	reached: = on another column ok
+36	12	reached: = on another column ok
 15	5	reached: = on the key ok
 26	8	reached: > on the key ok
 14	4	reached: >= on another column ok
@@ -79,12 +79,12 @@
 247	82	reached: SET of a column that the table does not have no such column
 10	3	reached: SET with argument nil ok, no row found
 5	1	reached: SET with literal null ok, rows changed
-9	3	reached: WHERE that gives every row of a table with rows
-29	9	reached: WHERE that gives no row of a table with rows
+10	3	reached: WHERE that gives every row of a table with rows
+30	10	reached: WHERE that gives no row of a table with rows
 6	2	reached: WHERE that gives some rows of a table
 15	5	reached: WHERE that reads a get of one key ok
 24	8	reached: WHERE that reads a scan from a lower bound ok
-87	29	reached: WHERE that reads a scan of every row ok
+88	29	reached: WHERE that reads a scan of every row ok
 7	2	reached: WHERE that reads a scan to an upper bound ok
 6	2	reached: WHERE that reads no row ok
 4	1	reached: WHERE with a column in double quotes that the table does not have no such column
@@ -137,7 +137,7 @@
 13	4	reached: comparison with argument float64 ok
 58	19	reached: comparison with argument int64 ok
 2	-	reached: comparison with argument nil ok
-21	7	reached: comparison with argument string ok
+22	7	reached: comparison with argument string ok
 2	-	reached: comparison with literal blob ok
 1	-	reached: comparison with literal empty text ok
 8	2	reached: comparison with literal integer ok
@@ -288,7 +288,7 @@
 36	12	reached: rows: through query: ok
 1	-	reached: select * of 1 columns ok
 84	28	reached: select * of 2 columns ok
-183	61	reached: select * of 3 columns ok
+185	61	reached: select * of 3 columns ok
 165	55	reached: select * with NULL ok
 48	16	reached: select of a name that the table does not have no such column
 57	19	reached: select of names ok
@@ -339,9 +339,9 @@
 4	1	read-only transaction: insert with a parameter while rows are open
 26	8	read-only transaction: rows left open
 48	16	read-only transaction: select ok with rows
-45	15	select no rows
+44	14	select no rows
 105	35	select no such table
-516	172	select ok
+517	172	select ok
 283	94	select ok with rows
 576	192	write transaction begin ok
 132	44	write transaction commit ok after a create table
@@ -367,8 +367,8 @@
 129	43	write transaction: call prepare, exec with arguments
 44	14	write transaction: call prepare, query with arguments
 59	19	write transaction: call query beside the transaction
-56	18	write transaction: call query row with arguments
-51	17	write transaction: call query with arguments
+53	17	write transaction: call query row with arguments
+54	18	write transaction: call query with arguments
 377	125	write transaction: call query, rows left open
 368	122	write transaction: createtable ok
 1	-	write transaction: dropcolumn no such column

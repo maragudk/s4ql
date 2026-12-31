@@ -8516,6 +8516,10 @@ func generated(t *testing.T, w *world, seed uint64, n int, y tally) {
 			// those that would run through a prepared statement, which s4ql refuses for its second statement.
 			c = callExec
 		}
+		if c == callQueryRow && stmttest.OrderedAtRandom(next.Src) {
+			// The one row that it reads is another one in each run, and only some of them can fail for an open zero.
+			c = callQuery
+		}
 		src, supported, runs := next.Src, next.Supported, [][]any{next.Args}
 		p.supports = nil
 		if next.Statements > 0 && c == callExec {

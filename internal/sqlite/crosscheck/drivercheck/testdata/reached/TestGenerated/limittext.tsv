@@ -12,10 +12,10 @@
 9	3	call prepare, exec with arguments
 297	99	call prepare, query
 159	53	call prepare, query with arguments
-505	168	call query
-303	101	call query row
-179	59	call query row with arguments
-274	91	call query with arguments
+507	169	call query
+301	100	call query row
+178	59	call query row with arguments
+275	91	call query with arguments
 4902	1634	compared with SQLite
 7	2	createindex attempt to write a readonly database
 17	5	createindex no such table
@@ -144,7 +144,7 @@
 19	6	reached: limittext: left join with rows
 31	10	reached: limittext: left join without a row
 5	1	reached: limittext: number: a pin of a key
-19	6	reached: limittext: number: a pin of a part of a key
+20	6	reached: limittext: number: a pin of a part of a key
 4	1	reached: limittext: number: a pin of a part of a unique set
 11	3	reached: limittext: number: a pin of a unique set
 11	3	reached: limittext: number: an order

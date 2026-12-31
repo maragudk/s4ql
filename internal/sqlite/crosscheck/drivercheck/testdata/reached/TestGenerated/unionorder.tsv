@@ -8,8 +8,8 @@
 666	222	call prepare, exec
 334	111	call prepare, exec several times
 735	245	call prepare, query
-1386	462	call query
-703	234	call query row
+1391	463	call query
+698	232	call query row
 5553	1851	compared with SQLite
 6	2	createindex attempt to write a readonly database
 24	8	createindex no such table
@@ -40,7 +40,7 @@
 567	189	reached: listed: in a write transaction
 165	55	reached: order: open: SELECT of more than one row without ORDER BY
 39	13	reached: order: open: SELECT with an ORDER BY that can tie
-10	3	reached: order: random: ok
+9	3	reached: order: random: ok
 143	47	reached: rows: do nothing: fails
 886	295	reached: rows: do nothing: ok
 81	27	reached: rows: insert: attempt to write a readonly database
@@ -66,7 +66,7 @@
 44	14	reached: update with WHERE attempt to write a readonly database
 107	35	reached: update with WHERE ok, no row found
 281	93	reached: update with WHERE ok, rows changed
-374	124	reached: zeros: decided by the order of the rows
+375	125	reached: zeros: decided by the order of the rows
 133	44	read-only transaction begin ok
 42	14	read-only transaction commit ok on a pinned connection
 46	15	read-only transaction commit ok through the pool
@@ -81,8 +81,8 @@
 130	43	read-only transaction: select ok with rows
 31	10	select no rows
 358	119	select no such table
-1672	557	select ok
-1189	396	select ok with rows
+1671	557	select ok
+1191	397	select ok with rows
 313	104	write transaction begin ok
 44	14	write transaction commit ok after a create table
 100	33	write transaction commit ok after a failed call

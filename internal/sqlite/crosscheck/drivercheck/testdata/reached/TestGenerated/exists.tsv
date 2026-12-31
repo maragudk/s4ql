@@ -11,10 +11,10 @@
 61	20	call prepare, exec with arguments
 77	25	call prepare, query
 12	4	call prepare, query with arguments
-130	43	call query
-95	31	call query row
-21	7	call query row with arguments
-17	5	call query with arguments
+133	44	call query
+92	30	call query row
+19	6	call query row with arguments
+19	6	call query with arguments
 2267	755	compared with SQLite
 87	29	createindex already exists
 20	6	createindex attempt to write a readonly database
@@ -51,7 +51,7 @@
 6	2	reached: != on another column ok
 9	3	reached: != on the key ok
 1	-	reached: < on another column ok
-7	2	reached: < on the key ok
+9	3	reached: < on the key ok
 3	1	reached: <= on another column ok
 10	3	reached: <= on the key ok
 6	2	reached: = on another column ok
@@ -59,9 +59,9 @@
 3	1	reached: > on another column ok
 13	4	reached: > on the key ok
 2	-	reached: >= on another column ok
-4	1	reached: >= on the key ok
+6	2	reached: >= on the key ok
 6	2	reached: IS NOT NULL on the key ok
-2	-	reached: IS NULL on another column ok
+3	1	reached: IS NULL on another column ok
 4	1	reached: IS NULL on the key ok
 2	-	reached: NULL argument into a column that takes NULL UNIQUE constraint failed
 6	2	reached: NULL argument into a column that takes NULL ok
@@ -80,20 +80,20 @@
 4	1	reached: SET of the key UNIQUE constraint failed
 5	1	reached: SET of the key ok, rows changed
 2	-	reached: SET with argument nil ok, no row found
-10	3	reached: WHERE that gives no row of a table with rows
+11	3	reached: WHERE that gives no row of a table with rows
 9	3	reached: WHERE that reads a get of one key ok
 3	1	reached: WHERE that reads a scan between two bounds ok
-1	-	reached: WHERE that reads a scan between two bounds that hold no key ok
+2	-	reached: WHERE that reads a scan between two bounds that hold no key ok
 5	1	reached: WHERE that reads a scan from a lower bound ok
 7	2	reached: WHERE that reads a scan of every row ok
-3	1	reached: WHERE that reads a scan to an upper bound ok
+4	1	reached: WHERE that reads a scan to an upper bound ok
 8	2	reached: WHERE that reads no row ok
-23	7	reached: WHERE that tests a column more than once ok
+24	8	reached: WHERE that tests a column more than once ok
 1	-	reached: WHERE with a column in double quotes that the table does not have no such column
 1	-	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
 1	-	reached: WHERE with a column that the table does not have in a comparison, alone no such column
 6	2	reached: WHERE with a value of another type a value of another type
-1	-	reached: WHERE with contradicting conditions ok
+2	-	reached: WHERE with contradicting conditions ok
 1	-	reached: argument NULL as *[]uint8
 1	-	reached: argument NULL as *float64
 3	1	reached: argument NULL as *int64
@@ -113,12 +113,12 @@
 2	-	reached: comparison with argument empty []byte ok
 1	-	reached: comparison with argument empty string ok
 6	2	reached: comparison with argument float64 ok
-7	2	reached: comparison with argument int64 ok
+8	2	reached: comparison with argument int64 ok
 1	-	reached: comparison with argument nil ok
 10	3	reached: comparison with argument string ok
 7	2	reached: comparison with literal blob ok
 3	1	reached: comparison with literal empty blob ok
-9	3	reached: comparison with literal integer ok
+12	4	reached: comparison with literal integer ok
 3	1	reached: comparison with literal null ok
 8	2	reached: comparison with literal real ok
 13	4	reached: comparison with literal text ok
@@ -199,12 +199,12 @@
 16	5	reached: order: open: SELECT of more than one row without ORDER BY
 2	-	reached: order: open: SELECT with an ORDER BY that can tie
 6	2	reached: order: random: ok
-17	5	reached: select * of 1 columns ok
+18	6	reached: select * of 1 columns ok
 12	4	reached: select * of 2 columns ok
 10	3	reached: select * of 3 columns ok
 1	-	reached: select * with NULL ok
 5	1	reached: select of a name that the table does not have no such column
-33	11	reached: select of names ok
+34	11	reached: select of names ok
 2	-	reached: select of names with NULL ok
 130	43	reached: table read back after an update or a delete
 1	-	reached: update WHERE with a column in double quotes that the table does not have no such column
@@ -229,9 +229,9 @@
 19	6	read-only transaction: insert attempt to write a readonly database
 3	1	read-only transaction: insert no such table
 16	5	read-only transaction: insert with a parameter attempt to write a readonly database
-9	3	select no rows
+8	2	select no rows
 31	10	select no such table
-51	17	select ok
+52	17	select ok
 15	5	select ok with rows
 126	42	write transaction begin ok
 35	11	write transaction commit ok after a create table

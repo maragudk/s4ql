@@ -12,8 +12,8 @@
 99	33	call prepare, exec with arguments
 558	186	call prepare, query
 425	141	call prepare, query with arguments
-1106	368	call query
-616	205	call query row
+1107	369	call query
+615	205	call query row
 424	141	call query row with arguments
 793	264	call query with arguments
 3864	1288	compared with SQLite
@@ -47,7 +47,7 @@
 28	9	reached: SET of the key ok, rows changed
 78	26	reached: SET with literal null ok, rows changed
 3	1	reached: WHERE that gives no row of a table with rows
-20	6	reached: WHERE that gives some rows of a table
+21	7	reached: WHERE that gives some rows of a table
 9	3	reached: WHERE that reads a get of one key ok
 27	9	reached: WHERE that reads a scan of every row ok
 28	9	reached: aggregates: max(x) integer
@@ -321,7 +321,7 @@
 4	1	select no rows
 19	6	select no such table
 163	54	select ok
-123	41	select ok with rows
+124	41	select ok with rows
 208	69	write transaction begin ok
 15	5	write transaction commit ok after a create table
 49	16	write transaction commit ok after a failed call

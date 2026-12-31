@@ -11,10 +11,10 @@
 29	9	call prepare, exec with arguments
 49	16	call prepare, query
 33	11	call prepare, query with arguments
-81	27	call query
-35	11	call query row
-15	5	call query row with arguments
-41	13	call query with arguments
+83	27	call query
+33	11	call query row
+13	4	call query row with arguments
+43	14	call query with arguments
 427	142	compared with SQLite
 15	5	createindex already exists
 9	3	createindex no such table
@@ -73,7 +73,7 @@
 1	-	reached: SET with argument nil ok, no row found
 2	-	reached: SET with literal null ok, rows changed
 4	1	reached: WHERE that gives every row of a table with rows
-17	5	reached: WHERE that gives no row of a table with rows
+18	6	reached: WHERE that gives no row of a table with rows
 2	-	reached: WHERE that gives some rows of a table
 1	-	reached: WHERE that reads a get of one key ok
 8	2	reached: WHERE that reads a scan of every row ok
@@ -157,7 +157,7 @@
 1	-	reached: order: random: ok
 37	12	reached: select * of 3 columns ok
 2	-	reached: select * with NULL ok
-34	11	reached: select of names ok
+35	11	reached: select of names ok
 3	1	reached: select of names with NULL ok
 3	1	reached: select with a subquery through prepare, query ok
 1	-	reached: select with a subquery through query ok

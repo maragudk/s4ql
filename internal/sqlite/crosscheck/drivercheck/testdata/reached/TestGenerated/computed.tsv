@@ -11,8 +11,8 @@
 79	26	call prepare, exec with arguments
 134	44	call prepare, query
 47	15	call prepare, query with arguments
-202	67	call query
-104	34	call query row
+204	68	call query
+102	34	call query row
 33	11	call query row with arguments
 86	28	call query with arguments
 1341	447	compared with SQLite
@@ -323,7 +323,7 @@
 11	3	select no rows
 34	11	select no such table
 114	38	select ok
-48	16	select ok with rows
+49	16	select ok with rows
 101	33	write transaction begin ok
 11	3	write transaction commit ok after a create table
 8	2	write transaction commit ok after a drop table

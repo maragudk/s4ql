@@ -12,10 +12,10 @@
 108	36	call prepare, exec with arguments
 370	123	call prepare, query
 128	42	call prepare, query with arguments
-779	259	call query
-410	136	call query row
-143	47	call query row with arguments
-315	105	call query with arguments
+782	260	call query
+407	135	call query row
+141	47	call query row with arguments
+317	105	call query with arguments
 2990	996	compared with SQLite
 12	4	createindex attempt to write a readonly database
 27	9	createindex no such table
@@ -44,7 +44,7 @@
 71	23	reached: NULL literal into a column that takes NULL ok
 141	47	reached: ORDER BY that gives two rows or more
 30	10	reached: WHERE that gives every row of a table with rows
-138	46	reached: WHERE that gives no row of a table with rows
+139	46	reached: WHERE that gives no row of a table with rows
 99	33	reached: WHERE that gives some rows of a table
 21	7	reached: WHERE that reads a get of one key ok
 2	-	reached: adding: avg of a REAL under an ORDER BY in the call that can tie
@@ -174,7 +174,7 @@
 9	3	reached: returning: update that returns no row
 3	1	reached: returning: write in a read-only transaction
 49	16	reached: select * with NULL ok
-295	98	reached: select of names ok
+296	98	reached: select of names ok
 29	9	reached: select with a subquery through prepare, query ok
 56	18	reached: select with a subquery through query ok
 11	3	reached: select with a subquery through query row no rows
@@ -192,7 +192,7 @@
 71	23	reached: time: date in SET
 117	39	reached: time: date in WHERE
 55	18	reached: time: date in a list of IN
-45	15	reached: time: date in a subquery
+46	15	reached: time: date in a subquery
 27	9	reached: time: date in the WHERE of DO UPDATE
 128	42	reached: time: date in the select list
 192	64	reached: time: datetime in DEFAULT
@@ -227,18 +227,18 @@
 18	6	reached: time: refused: write strftime for datetime
 27	9	reached: time: refused: write strftime for time
 24	8	reached: time: refused: write the time in place of a subquery
-963	321	reached: time: statement that reads the time more than once
+964	321	reached: time: statement that reads the time more than once
 181	60	reached: time: time in DEFAULT
 52	17	reached: time: time in DO UPDATE SET
 65	21	reached: time: time in SET
-71	23	reached: time: time in WHERE
+72	24	reached: time: time in WHERE
 62	20	reached: time: time in the select list
 177	59	reached: time: unixepoch in DEFAULT
 50	16	reached: time: unixepoch in DO UPDATE SET
 19	6	reached: time: unixepoch in HAVING
 71	23	reached: time: unixepoch in SET
 296	98	reached: time: unixepoch in WHERE
-45	15	reached: time: unixepoch in a subquery
+46	15	reached: time: unixepoch in a subquery
 84	28	reached: time: unixepoch in the WHERE of DO UPDATE
 211	70	reached: time: unixepoch in the argument of an aggregate
 186	62	reached: time: unixepoch in the select list
@@ -283,7 +283,7 @@
 7	2	reached: value on the left of <= finds rows
 1	-	reached: value on the left of <= not supported
 2	-	reached: value on the left of = attempt to write a readonly database
-17	5	reached: value on the left of = finds no row
+18	6	reached: value on the left of = finds no row
 2	-	reached: value on the left of = not supported
 7	2	reached: value on the left of > finds no row
 4	1	reached: value on the left of > finds rows
@@ -309,7 +309,7 @@
 52	17	select no rows
 35	11	select no such table
 637	212	select ok
-344	114	select ok with rows
+345	115	select ok with rows
 157	52	write transaction begin ok
 15	5	write transaction commit ok after a create table
 43	14	write transaction commit ok after a failed call

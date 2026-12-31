@@ -12,10 +12,10 @@
 54	18	call prepare, exec with arguments
 79	26	call prepare, query
 24	8	call prepare, query with arguments
-148	49	call query
-88	29	call query row
-37	12	call query row with arguments
-56	18	call query with arguments
+156	52	call query
+80	26	call query row
+35	11	call query row with arguments
+58	19	call query with arguments
 702	234	compared with SQLite
 82	27	createtable already exists
 2	-	createtable no rows
@@ -42,7 +42,7 @@
 8	2	reached: != on another column ok
 25	8	reached: != on the key ok
 3	1	reached: < on another column ok
-38	12	reached: < on the key ok
+39	13	reached: < on the key ok
 6	2	reached: <= on another column ok
 49	16	reached: <= on the key ok
 8	2	reached: = on another column ok
@@ -50,7 +50,7 @@
 7	2	reached: > on another column ok
 36	12	reached: > on the key ok
 9	3	reached: >= on another column ok
-56	18	reached: >= on the key ok
+57	19	reached: >= on the key ok
 4	1	reached: IS NOT NULL on another column ok
 16	5	reached: IS NOT NULL on the key ok
 5	1	reached: IS NULL on another column ok
@@ -66,15 +66,15 @@
 37	12	reached: ORDER BY that gives two rows or more
 8	2	reached: WHERE that gives every row of a table with rows
 34	11	reached: WHERE that gives no row of a table with rows
-15	5	reached: WHERE that gives some rows of a table
+17	5	reached: WHERE that gives some rows of a table
 14	4	reached: WHERE that reads a get of one key ok
-20	6	reached: WHERE that reads a scan between two bounds ok
+21	7	reached: WHERE that reads a scan between two bounds ok
 18	6	reached: WHERE that reads a scan between two bounds that hold no key ok
 23	7	reached: WHERE that reads a scan from a lower bound ok
 27	9	reached: WHERE that reads a scan of every row ok
 19	6	reached: WHERE that reads a scan to an upper bound ok
 27	9	reached: WHERE that reads no row ok
-88	29	reached: WHERE that tests a column more than once ok
+89	29	reached: WHERE that tests a column more than once ok
 23	7	reached: WHERE with a column in double quotes that the table does not have no such column
 10	3	reached: WHERE with a column that the table does not have in a comparison, after other conditions no such column
 6	2	reached: WHERE with a column that the table does not have in a comparison, alone no such column
@@ -104,13 +104,13 @@
 3	1	reached: comparison with argument empty string ok
 2	-	reached: comparison with argument float64 -0.0 ok
 16	5	reached: comparison with argument float64 ok
-35	11	reached: comparison with argument int64 ok
+36	12	reached: comparison with argument int64 ok
 3	1	reached: comparison with argument nil ok
 14	4	reached: comparison with argument string ok
 13	4	reached: comparison with literal blob ok
 5	1	reached: comparison with literal empty blob ok
 3	1	reached: comparison with literal empty text ok
-81	27	reached: comparison with literal integer ok
+82	27	reached: comparison with literal integer ok
 7	2	reached: comparison with literal null ok
 9	3	reached: comparison with literal real -0.0 ok
 34	11	reached: comparison with literal real ok
@@ -156,12 +156,12 @@
 48	16	reached: literal text
 39	13	reached: order: open: SELECT of more than one row without ORDER BY
 7	2	reached: order: random: ok
-42	14	reached: select * of 1 columns ok
+43	14	reached: select * of 1 columns ok
 28	9	reached: select * of 2 columns ok
 38	12	reached: select * of 3 columns ok
 14	4	reached: select * with NULL ok
 18	6	reached: select of a name that the table does not have no such column
-98	32	reached: select of names ok
+99	33	reached: select of names ok
 8	2	reached: select of names with NULL ok
 6	2	reached: zeros: -0.0 written
 27	9	read-only transaction begin ok
@@ -180,10 +180,10 @@
 11	3	read-only transaction: insert with a parameter attempt to write a readonly database
 6	2	read-only transaction: rows left open
 6	2	read-only transaction: select ok with rows
-12	4	select no rows
+11	3	select no rows
 38	12	select no such table
-139	46	select ok
-52	17	select ok with rows
+140	46	select ok
+54	18	select ok with rows
 38	12	write transaction begin ok
 5	1	write transaction commit ok after a create table
 2	-	write transaction commit ok after a drop table
