@@ -9172,6 +9172,10 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"deletesLast", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: it deletes a row of the table ", "no instance runs a write ten minutes after the end of the workload"}},
 		// The rows that a statement changed before it failed are then in the commit object, though the cache has them no more.
 		{"heldNotUndone", defaultWorkload, "default", stmttest.ForeignKeys, []string{": it deletes the key [", ": it upserts the row "}},
+		// A missing key can leave a row for a later read, or spare a write a collision of primary keys.
+		{"setDropped", defaultWorkload, "default", stmttest.Changes, []string{toldOther, differs, ", and in SQLite 19/1555: UNIQUE constraint failed: "}},
+		{"setReversed", defaultWorkload, "default", stmttest.Returning, []string{writesOrder}},
+		{"replayIndexKept", hammerWorkload, "hammer", stmttest.Indexes, []string{"the replay of the log holds", differs}},
 		{"swapRefused", defaultWorkload, "default", stmttest.Unique, []string{": the log is broken: UNIQUE constraint failed: ", "after the end of the workload: UNIQUE constraint failed: "}},
 		{"uniqueForgotten", defaultWorkload, "default", stmttest.Unique, append([]string{"the replay of the log holds", "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"}, collided...)},
 		// The bugs of foreign keys. The first four, foreignFirstColumn, and keysForgotten let a row lack its

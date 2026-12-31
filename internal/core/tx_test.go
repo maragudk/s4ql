@@ -4196,6 +4196,64 @@ func keysOf(t *testing.T, k *core.KeySet) []string {
 }
 
 func TestTx_Keys(t *testing.T) {
+	t.Run("should share the room for keys across sets and give it back when a set closes", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, 2))
+		write(t, d, func(tx *core.Tx) {
+			ctx := t.Context()
+			is.NotError(t, tx.CreateTable(ctx, tableOf("t", 1, "k")))
+			is.NotError(t, tx.Keys(ctx, "t", func(outer *core.KeySet) error {
+				add := func(k *core.KeySet) error { return k.Add(ctx, row(1)) }
+				is.NotError(t, tx.Keys(ctx, "t", add))
+				is.NotError(t, add(outer))
+				is.Equal(t, 0, tx.KeyTables())
+				is.NotError(t, tx.Keys(ctx, "t", add))
+				is.Equal(t, 1, tx.KeyTables())
+				is.EqualSlice(t, []string{"1"}, keysOf(t, outer))
+				return nil
+			}))
+		})
+	})
+
+	t.Run("should keep small sets in memory and spill across a read without skipping or repeating a key", func(t *testing.T) {
+		d := newWorld(t).serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, 3))
+		write(t, d, func(tx *core.Tx) {
+			is.NotError(t, tx.CreateTable(t.Context(), typedTable("t", s4qlpb.Type_TYPE_BLOB)))
+			for range 2 {
+				before := tx.KeyTables()
+				is.NotError(t, tx.Keys(t.Context(), "t", func(k *core.KeySet) error {
+					v := row([]byte{3})
+					is.NotError(t, k.Add(t.Context(), v))
+					v[0].GetBlob()[0] = 1
+					is.NotError(t, k.Add(t.Context(), v))
+					for range 10 {
+						is.NotError(t, k.Add(t.Context(), v))
+					}
+					has, err := k.Has(t.Context(), row([]byte{3}))
+					is.NotError(t, err)
+					is.True(t, has)
+					is.Equal(t, before, tx.KeyTables())
+					for key, err := range k.All(t.Context()) {
+						is.NotError(t, err)
+						key[0].GetBlob()[0] = 9
+						break
+					}
+					var got []byte
+					for key, err := range k.All(t.Context()) {
+						is.NotError(t, err)
+						got = append(got, key[0].GetBlob()[0])
+						if len(got) == 1 {
+							is.NotError(t, k.Add(t.Context(), row(bytes.Repeat([]byte{2}, 800))))
+							is.NotError(t, k.Add(t.Context(), row([]byte{0})))
+							is.Equal(t, 1, tx.KeyTables())
+						}
+					}
+					is.EqualSlice(t, []byte{1, 2, 3}, got)
+					return nil
+				}))
+			}
+		})
+	})
+
 	t.Run("should give the keys of each type once, in the order of the key, as SQLite compares them", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
@@ -4813,7 +4871,7 @@ func TestTx_keyTables(t *testing.T) {
 	})
 
 	t.Run("should keep a bounded number of temporary tables for later", func(t *testing.T) {
-		d := newWorld(t).serve(t, "a", core.Options{})
+		d := newWorld(t).serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, 1))
 		transact(t, d, start...)
 		tx := begin(t, d)
 		// Each set lasts while the ones in it do.
@@ -4833,7 +4891,7 @@ func TestTx_keyTables(t *testing.T) {
 	})
 
 	t.Run("should keep the temporary tables that were used last, also after as many of other shapes as a connection keeps", func(t *testing.T) {
-		d := newWorld(t).serve(t, "a", core.Options{})
+		d := newWorld(t).serve(t, "a", coretest.SpoolMemoryOf(core.Options{}, 1))
 		tx := begin(t, d)
 		// A key of each number of columns has a shape of its own.
 		const shapes = core.MaxFreeKeys + 3

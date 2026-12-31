@@ -821,6 +821,7 @@ TestSimulation_plantedBugs/renamesReversed	21.3	74.6	-	-	843.2
 TestSimulation_plantedBugs/replaceEmpty	14.8	51.7	-	-	433.1
 TestSimulation_plantedBugs/replaceExisting	3.1	3.4	-	-	204.5
 TestSimulation_plantedBugs/replayFirstColumn	7.2	5.9	-	-	567.2
+TestSimulation_plantedBugs/replayIndexKept	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/returnProposed	43.7	99.5	-	-	390.4
 TestSimulation_plantedBugs/returnedBeside	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/returnedByIndex	8.5	18.7	-	-	450.0
@@ -888,7 +889,9 @@ TestSimulation_plantedBugs/sequenceLeftFree	36.3	19.0	-	-	645.1
 TestSimulation_plantedBugs/sequenceTurned	3.1	4.6	-	-	530.1
 TestSimulation_plantedBugs/sequenceTwice	22.1	39.5	-	-	438.5
 TestSimulation_plantedBugs/sequenceZeros	6.5	5.0	-	-	455.5
+TestSimulation_plantedBugs/setDropped	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/setFromNew	18.1	36.9	-	-	513.1
+TestSimulation_plantedBugs/setReversed	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/skipUnique	1.7	4.6	-	-	218.6
 TestSimulation_plantedBugs/snapshotAddedNull	9.7	8.8	-	-	862.3
 TestSimulation_plantedBugs/snapshotNoForeignKey	9.5	14.4	-	-	854.6
