@@ -204,7 +204,8 @@ func scansByKey(q stmt.Select) bool {
 // it is there too or in the select list, unless that or s gives no row by its LIMIT, or the subquery names a
 // column outside it, so that a row must reach it. table gives the columns of a table. If later, it gives instead
 // those of the subqueries in an OR, which s4ql checks when it computes the subquery. The conditions of a body in FROM are
-// among them.
+// among them, but where the LIMIT gives no row: then only those of a body that s4ql merges for certain, since a
+// streamed one does not start. [MergedLikeConstants] gives those of the bodies that it can merge.
 func LikeConstants(s stmt.Statement, args []any, later bool, table func(stmt.Name) []TableColumn) (texts []string, bound [][]any) {
 	add := func(cs []stmt.Condition) {
 		for _, c := range cs {
@@ -241,11 +242,54 @@ func LikeConstants(s stmt.Statement, args []any, later bool, table func(stmt.Nam
 			add(q.Where)
 		}
 	}
-	if sel, ok := s.(*stmt.Select); ok && sel.Body != nil && !none(sel.Limit) {
+	switch sel, ok := s.(*stmt.Select); {
+	case !ok || sel.Body == nil:
+	case !none(sel.Limit):
 		more, operands := LikeConstants(sel.Body.Select, args, later, table)
 		texts, bound = append(texts, more...), append(bound, operands...)
+	case !later:
+		add(mergedConditions(sel, true))
 	}
 	return texts, bound
+}
+
+// MergedLikeConstants is [LikeConstants] of the conditions of the bodies in the FROM of s that s4ql can merge into s, and so
+// checks also where the LIMIT of s gives no row. It holds the bodies of a join and those that compute a value too, of
+// which s4ql streams some.
+func MergedLikeConstants(s stmt.Statement, args []any) (texts []string, bound [][]any) {
+	sel, ok := s.(*stmt.Select)
+	if !ok {
+		return nil, nil
+	}
+	for _, c := range mergedConditions(sel, false) {
+		if isLike(c.Operator) {
+			text, operands := likeConstants(c, args)
+			texts, bound = append(texts, text), append(bound, operands)
+		}
+	}
+	return texts, bound
+}
+
+// mergedConditions gives the conditions of the bodies of s that s4ql can merge into it, and of the bodies in those: of a body
+// with a FROM and without an aggregate, GROUP BY, HAVING, DISTINCT, LIMIT, or window function. If certain, it gives
+// only those of a body that s4ql always merges: the one of a select without a join and without an aggregate, whose list
+// has columns alone.
+func mergedConditions(s *stmt.Select, certain bool) []stmt.Condition {
+	var conditions []stmt.Condition
+	for _, b := range s.Bodies() {
+		if b == nil || s.Compound || len(b.Arms) > 0 || certain && (len(s.Joins) > 0 || s.HasAggregate()) {
+			continue
+		}
+		body := b.Select
+		if !body.HasTable() || body.HasAggregate() || body.GroupBy != nil || body.Having != nil || body.Distinct || body.Limited() || body.HasWindow() {
+			continue
+		}
+		if certain && slices.ContainsFunc(body.Results, func(r stmt.ResultColumn) bool { return !r.Star && r.Column == (stmt.Name{}) }) {
+			continue
+		}
+		conditions = append(append(append(conditions, body.Where...), body.On()...), mergedConditions(body, certain)...)
+	}
+	return conditions
 }
 
 // dependent reports whether the subquery q of s names a column of s, whose tables table gives, or one of the body of s

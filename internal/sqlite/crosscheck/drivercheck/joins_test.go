@@ -1063,16 +1063,24 @@ func (p *pair) textFails(src string, s stmt.Statement, args []any, message strin
 	// SQLite's error of a LIKE whose ESCAPE is not one character.
 	const escapeError = "1/1: ESCAPE expression must be a single character"
 	if message == escapeError {
-		for _, later := range []bool{false, true} {
-			constants, bound := stmttest.LikeConstants(s, args, later, func(n stmt.Name) []stmttest.TableColumn {
-				_, columns := p.columnsIn(o, n.Value)
-				return columns
-			})
+		always := func(constants []string, bound [][]any) bool {
 			for i, text := range constants {
 				if p.trial(o, "select "+text, bound[i]) == message {
 					return true
 				}
 			}
+			return false
+		}
+		for _, later := range []bool{false, true} {
+			if always(stmttest.LikeConstants(s, args, later, func(n stmt.Name) []stmttest.TableColumn {
+				_, columns := p.columnsIn(o, n.Value)
+				return columns
+			})) {
+				return true
+			}
+		}
+		if always(stmttest.MergedLikeConstants(s, args)) {
+			return true
 		}
 		return slices.ContainsFunc(r.LikeDues(), fails)
 	}
