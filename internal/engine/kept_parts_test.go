@@ -96,9 +96,12 @@ func TestEngine_keptParts_plantedBugs(t *testing.T) {
 					is.NotError(t, i.c.Rollback(t.Context()))
 				}
 				if violation {
-					if n == at {
+					switch {
+					case n == at:
 						found++
-					} else if !(name == "resolvedIndexKept" && trial.bug == "resolvedPartIndex" || name == "resolvedTypes" && trial.bug == "resolvedCheck") {
+					case name == "resolvedIndexKept" && trial.bug == "resolvedPartIndex", name == "resolvedTypes" && trial.bug == "resolvedCheck":
+						// The wider fault also breaks the narrower trial. Count only its own.
+					default:
 						t.Fatalf("seed %d with %s found %s", seed, name, trial.bug)
 					}
 				}
