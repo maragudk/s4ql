@@ -124,6 +124,11 @@ Measuring three commits before reading code. The equal peaks ended the search am
 - A test that checked the released databases in a cleanup of the parent failed without a message, because the parent had been reported by then. It counts there and compares afterwards.
 - `TestDifferential` failed after the fix of the unique indexes in the event: `limittext reaches "reached: limittext: an order of a select over a body that needs several unique indexes" 0 times, and at least 1 were expected`. Those selects need one index since, as `TestEngine_uniqueOrder` shows by dropping each. The kind is gone from the three files of `limittext`, with the seed 4611687117939016003 as the reason.
 
+- The second round of the review found that dropping an index could still leave a join over bodies with a key that it had lost: the event named `v_w` where the statement also needs `v_code`. `bodyRead.joined` marks such rows. It also found that long texts had no bound inside a transaction, so at most eight stay, and that a scan by a key of more than 63 columns sorts without an `Order` and read whole rows after 16 sets.
+- My first test of that last one passed on the old code: it compared lengths, and a whole row is written as `*`. It compares the texts now, and fails without the fix.
+- A script of mine put new counts of planted bugs beside the old names of their violations in /internal/engine/README.md. Some counts by the own violation had fallen far, `pinPart` from 663 to 109. The same run on `main` gave 105, so the fall is older than this branch, and the names now come from the log.
+- `TestOpen_realBucket` fails here: `AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set neither in the environment nor in` the worktree's `.env`. It did not run.
+
 ### What I learned
 
 The event `statement.order.unique` is checked by dropping each index that it names. That test found, before a reviewer did, that a condition over a body had made one of the two names wrong.

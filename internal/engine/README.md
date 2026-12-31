@@ -3050,7 +3050,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `noRowMatches` | 972 of 1,000, 940 of them by its own violation, ", and in SQLite" | none, a bug of slice 15 | 0 |
 | `outsideTx` | 723 of 1,000, 543 of them by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
 | `swapSubqueries` | 741 of 1,000, 727 of them by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
-| `limitZeroRow` | 672 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
+| `limitZeroRow` | 720 of 1,000, 719 of them by its own violation, "gives the subquery" (on 2026-12-31) | none, a bug of slice 15 | 0 |
 | `orderIgnored` | 898 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
 | `firstOfSeveral` | 792 of 1,000, each by its own violation, "gives the subquery" | none, a bug of the error of a second row | 0 |
 | `setFromNew` | 335 of 1,000, 252 of them by its own violation, ", and in SQLite" | none, a bug of arithmetic | 0 |
@@ -3082,7 +3082,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `existsAlways` | 944 of 1,000, 877 of them by its own violation, "and the model chooses no row" (on 2026-12-29) | none, a bug of the select list | 0 |
 | `existsComputesList` | 217 of 1,000, 112 of them by its own violation, "the engine reports no access of a query that failed on no subquery" | none, a bug of the select list | 0 |
 | `existsReadsOn` | 127 of 1,000, 67 of them by its own violation, "the engine reports no access of a query that failed on no subquery" | none, a bug of the select list | 0 |
-| `limitZeroComputes` | 176 of 1,000, 171 of them by its own violation, "a select of LIMIT 0 computes nothing" | none, a bug of the select list | 0 |
+| `limitZeroComputes` | 197 of 1,000, 191 of them by its own violation, "a select of LIMIT 0 computes nothing" (on 2026-12-31) | none, a bug of the select list | 0 |
 | `subqueriesReversed` | 47 of 1,000, 37 of them by its own violation, "by the rules of order subquery" (on 2026-12-29) | none, a bug of the select list | 0 |
 | `existsAgain` | 366 of 1,000, 350 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of the select list | 0 |
 | `noFromTwice` | 710 of 1,000, each by its own violation, "and the rules, in their order" | none, a bug of the select list | 0 |
@@ -3494,26 +3494,26 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `uniqueTargetIsKey` | 210 of 1,000, 199 of them by its own violation, ") do update set" | none, a bug of uniqueness | 0 |
 | `uniqueAnyIsKey` | 505 of 1,000, each by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueOrderTotal` | 227 of 1,000, 126 of them by its own violation, `` the event of the join has statement.access " `` | none, a bug of uniqueness | 0 |
-| `orderNullable` | 549 of 1,000, 436 of them by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
-| `orderFirstColumn` | 604 of 1,000, 461 of them by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
+| `orderNullable` | 537 of 1,000, 157 of them by its own violation, "with "", and the rules with \" (on 2026-12-31) | none, a bug of the rule of total orders | 0 |
+| `orderFirstColumn` | 641 of 1,000, 176 of them by its own violation, "with "", and the rules with \" (on 2026-12-31) | none, a bug of the rule of total orders | 0 |
 | `orderPlainIndex` | 220 of 1,000, 120 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-29) | none, a bug of the rule of total orders | 0 |
 | `orderDropped` | 243 of 1,000, 184 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-29) | none, a bug of the rule of total orders | 0 |
 | `orderAnyTable` | 517 of 1,000, 340 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-29) | none, a bug of the rule of total orders | 0 |
 | `orderFirstTable` | 375 of 1,000, 170 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-29) | none, a bug of the rule of total orders | 0 |
-| `orderPartShown` | 222 of 1,000, 92 of them by its own violation, ", and the rules with "LIMIT over a CTE or a subquery in FROM whose rows can tie in the ORDER BY" at offset" | none, a bug of the rule of total orders | 0 |
-| `orderDistinctAny` | 108 of 1,000, each by its own violation, "with "", and the rules with \" | none, a bug of the rule of total orders | 0 |
-| `orderPartitionLeft` | 131 of 1,000, 72 of them by its own violation, "row_number under an ORDER BY that can tie" | none, a bug of the rule of total orders | 0 |
+| `orderPartShown` | 208 of 1,000, 159 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rule of total orders | 0 |
+| `orderDistinctAny` | 114 of 1,000, 75 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rule of total orders | 0 |
+| `orderPartitionLeft` | 108 of 1,000, 71 of them by its own violation, "row_number under an ORDER BY that can tie" (on 2026-12-31) | none, a bug of the rule of total orders | 0 |
 | `orderFirstNamed` | 31 of 1,000, each by its own violation, "has statement.order.unique \"" (on 2026-12-29) | none, a bug of the rule of total orders | 0 |
-| `pinInOr` | 611 of 1,000, 529 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinLeftOn` | 125 of 1,000, 95 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-30) | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinIsNull` | 142 of 1,000, 99 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinIn` | 336 of 1,000, 267 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-29) | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinRange` | 273 of 1,000, 219 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-29) | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinPaired` | 165 of 1,000, 132 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-29) | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinPart` | 727 of 1,000, 663 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `pinNullable` | 209 of 1,000, 168 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-29) | none, a bug of the rules of a limit that the text decides | 0 |
-| `tiedExpression` | 416 of 1,000, 337 of them by its own violation, "with "", and the rules with \" | none, a bug of the rules of a limit that the text decides | 0 |
-| `tiedStandIn` | 139 of 1,000, each by its own violation, ")", and the rules with "" | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinInOr` | 601 of 1,000, 80 of them by its own violation, "with "", and the rules with \" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinLeftOn` | 130 of 1,000, 99 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinIsNull` | 148 of 1,000, 111 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinIn` | 352 of 1,000, 284 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinRange` | 283 of 1,000, 231 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinPaired` | 187 of 1,000, 153 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinPart` | 699 of 1,000, 109 of them by its own violation, "with "", and the rules with \" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
+| `pinNullable` | 199 of 1,000, 148 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
+| `tiedExpression` | 518 of 1,000, 403 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
+| `tiedStandIn` | 147 of 1,000, each by its own violation, ")", and the rules with "" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
 | `deletesLast` | 395 of 1,000, each by its own violation, ": the log is broken: it deletes a row of the table" | none, a bug of uniqueness | 0 |
 | `swapRefused` | 209 of 1,000, each by its own violation, ": the log is broken: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
 | `uniqueForgotten` | 897 of 1,000, 894 of them by its own violation, "the replay of the log holds" | none, a bug of uniqueness | 0 |
@@ -3556,7 +3556,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `callsRefused` | 239 of 1,000, each by its own violation, ": the engine refuses it with" (on 2026-12-31) | none, a bug of two features in one statement | 0 |
 | `unionsJoined` | 237 of 1,000, each by its own violation, "1/1: integer overflow" (on 2026-12-31) | none, a bug of the order of a body | 0 |
 | `extremumZeroFirst` | 722 of 1,000, 720 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `storedSigned` | 657 of 1,000, 617 of them by its own violation, "the engine refuses the join with "LIMIT" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `storedSigned` | 661 of 1,000, 622 of them by its own violation, "the engine refuses the join with "LIMIT" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `distinctZeroFirst` | 319 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `openZeroEager` | 285 of 1,000, each by its own violation, ", and no order of the rows shows two signs" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `negativeUpserted` | 76 of 1,000, 71 of them by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
@@ -3565,12 +3565,12 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `negativeInserted` | 349 of 1,000, 348 of them by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `negativeDefault` | 115 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-30) | none, a bug of the zeros | 0 |
 | `negativeSelected` | 208 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `negativeUpdated` | 157 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `tiesZeroFirst` | 573 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `negativeUpdated` | 159 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `tiesZeroFirst` | 574 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `limitZeroFirst` | 94 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `limitZeroHeld` | 41 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `numbersZeroFirst` | 197 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `groupTiesZeroFirst` | 500 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `groupTiesZeroFirst` | 503 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `keepTooBig` | 41 of 1,000, 40 of them by its own violation, "the replay of the log holds" (on 2026-12-31) | none, a bug of two features in one statement | 0 |
 | `keysForgotten` | 981 of 1,000, 978 of them by its own violation, "the replay of the log holds" | none, a bug of foreign keys | 0 |
 | `dropKept` | 126 of 1,000, 87 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
@@ -3670,21 +3670,21 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `openGroup` | 290 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openDistinct` | 607 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openCompound` | 790 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceCompared` | 224 of 1,000, 116 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceCompared` | 227 of 1,000, 116 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceLeftFree` | 60 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceGroupPart` | 214 of 1,000, 201 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceRedrawn` | 106 of 1,000, 76 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceRedrawn` | 103 of 1,000, 76 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceSideNull` | 68 of 1,000, 43 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceTwice` | 203 of 1,000, 159 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `numberAlone` | 359 of 1,000, 295 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceTwice` | 201 of 1,000, 160 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `numberAlone` | 365 of 1,000, 298 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceTurned` | 819 of 1,000, each by its own violation, ", and in SQLite columns" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `randomSettled` | 495 of 1,000, each by its own violation, "runs give one order in place of a random one" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `randomRepeats` | 350 of 1,000, each by its own violation, "in a random order, and SQLite" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `randomSettled` | 496 of 1,000, each by its own violation, "runs give one order in place of a random one" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
+| `randomRepeats` | 349 of 1,000, each by its own violation, "in a random order, and SQLite" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
 | `cursorDropsLast` | 777 of 1,000, 777 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorErrorEarly` | 365 of 1,000, 345 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorKeepsRead` | 401 of 1,000, 368 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorLimitMore` | 466 of 1,000, 466 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
-| `cursorSortStops` | 846 of 1,000, 843 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
+| `cursorSortStops` | 843 of 1,000, 840 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorGroupEarly` | 287 of 1,000, 287 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorGroupSkips` | 289 of 1,000, 289 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorKeepsGroup` | 236 of 1,000, 235 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
