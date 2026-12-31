@@ -210,7 +210,7 @@ func TestCheck(t *testing.T) {
 
 // opened opens an instance with an empty cache on the database under the prefix, and gives the name of the snapshot
 // of what it holds, which is the checksum of all of it, and the event of its catch-up.
-func opened(t *testing.T, h host.Host, s store.Store, prefix string) (_ format.Name, caughtUp string) {
+func opened(t *testing.T, h host.Host, s store.Store, prefix string) (_ format.Name, caughtUp []string) {
 	t.Helper()
 	var log bytes.Buffer
 	o := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Minute, Logger: slog.New(slog.NewTextHandler(&log, nil))})
@@ -229,7 +229,7 @@ func opened(t *testing.T, h host.Host, s store.Store, prefix string) (_ format.N
 	is.NotError(t, d.Close(t.Context()))
 	for line := range strings.Lines(log.String()) {
 		if strings.Contains(line, "msg=catch_up ") {
-			caughtUp += line
+			caughtUp = append(caughtUp, line)
 		}
 	}
 	return name, caughtUp
@@ -255,9 +255,11 @@ func TestRun(t *testing.T) {
 		is.Equal(t, 0, len(entries))
 
 		fromSnapshot, source := opened(t, h, client, prefix)
-		is.True(t, strings.Contains(source, "catch_up.source=snapshot") && strings.Contains(source, "catch_up.commits=1 "), source)
+		is.Equal(t, 1, len(source))
+		is.True(t, strings.Contains(source[0], " outcome=caught_up ") && strings.Contains(source[0], " catch_up.source=snapshot ") && strings.Contains(source[0], " catch_up.commits=1 "), source[0])
 		fromLog, source := opened(t, h, coretest.LogAlone(client, prefix), prefix)
-		is.True(t, strings.Contains(source, "catch_up.source=log"), source)
+		is.Equal(t, 1, len(source))
+		is.True(t, strings.Contains(source[0], " outcome=caught_up ") && strings.Contains(source[0], " catch_up.source=log "), source[0])
 		is.Equal(t, fromLog, fromSnapshot)
 	}
 

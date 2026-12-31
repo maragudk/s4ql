@@ -7,6 +7,7 @@ import (
 	"io"
 	"sync"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/store"
 )
@@ -15,7 +16,7 @@ import (
 // an empty cache applies the log from its first commit. What the instance writes to the manifest keeps the
 // name that s has.
 func LogAlone(s store.Store, prefix string) store.Store {
-	return &logAlone{Store: s, manifest: prefix + "/manifest.json"}
+	return &logAlone{Store: s, manifest: core.ManifestKey(prefix)}
 }
 
 type logAlone struct {

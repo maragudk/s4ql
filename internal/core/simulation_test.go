@@ -441,6 +441,11 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 		}
 	}
 	t.o.mu.Unlock()
+	if kind == core.EventCatchUp+"/caught_up" && t.n != nil {
+		t.n.mu.Lock()
+		t.n.sources = append(t.n.sources, texts["catch_up.source"])
+		t.n.mu.Unlock()
+	}
 	t.h.Trace(ctx, "%v", b.String())
 	if kind == core.EventSnapshot+"/failed" && t.n != nil && t.n.current().Err() == nil {
 		// Every request that fails is sent again, and every object is as it was sent.
@@ -481,8 +486,8 @@ type damagingStore struct {
 	mu               sync.Mutex
 	// damaged counts, for each key, the downloads in a row that were damaged, and twice is set when
 	// two in a row were, of a commit object: only then may an instance stop for bytes that do not match
-	// their name. objects are the names of the objects of snapshots of which two in a row were, which alone
-	// explain that a snapshot cannot be used.
+	// their name. objects are the names of the objects of snapshots of which the last two were, which alone
+	// explain that a snapshot cannot be used, once.
 	damaged map[string]int
 	twice   *atomic.Bool
 	objects map[string]bool
@@ -490,25 +495,33 @@ type damagingStore struct {
 
 func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
 	body, version, err := d.Store.Get(ctx, key)
-	commit := strings.Contains(key, "/commits/")
-	if err != nil || !commit && !strings.Contains(key, "/snapshots/") {
+	commit, snapshot := strings.Contains(key, "/commits/"), strings.Contains(key, "/snapshots/")
+	object := key[strings.LastIndex(key, "/")+1:]
+	whole := func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.damaged[key] = 0
+		delete(d.objects, object)
+	}
+	if err != nil && snapshot {
+		whole()
+	}
+	if err != nil || !commit && !snapshot {
 		return body, version, err
 	}
 	share := d.share
-	if !commit {
+	if snapshot {
 		share = d.snapshots
 	}
 	if intn(d.h, 1000) >= share {
-		d.mu.Lock()
-		d.damaged[key] = 0
-		d.mu.Unlock()
+		whole()
 		return body, version, err
 	}
 	d.mu.Lock()
 	d.damaged[key]++
 	twice := commit && d.damaged[key] >= 2
-	if !commit && d.damaged[key] >= 2 {
-		d.objects[key[strings.LastIndex(key, "/")+1:]] = true
+	if snapshot && d.damaged[key] >= 2 {
+		d.objects[object] = true
 	}
 	d.mu.Unlock()
 	if twice {
@@ -517,6 +530,9 @@ func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, sto
 	data, err := io.ReadAll(body)
 	_ = body.Close()
 	if err != nil {
+		if snapshot {
+			whole()
+		}
 		return nil, "", err
 	}
 	at := intn(d.h, len(data))
@@ -656,6 +672,8 @@ type node struct {
 	callers atomic.Int64
 	// damagedTwice is set when two downloads in a row of one commit object were damaged for the node.
 	damagedTwice atomic.Bool
+	// sources are what each catch-up of the node that ended well started from, as its event says. Guarded by mu.
+	sources []string
 	// damaging is the client that damages the downloads of the node, or nil.
 	damaging *damagingStore
 	// failedRollback records which open of this node failed the rollback of a replay, if any.
@@ -694,6 +712,21 @@ type node struct {
 	keptOn *core.DB
 }
 
+// hasSnapshotOf reports whether the store has a snapshot of the commit with the given name.
+func (r *run) hasSnapshotOf(commit format.Name) bool {
+	for _, write := range r.store.History() {
+		if !strings.HasPrefix(write.Key, prefix+"/snapshots/") {
+			continue
+		}
+		// A part is no head.
+		s, err := format.ReadSnapshot(bytes.NewReader(write.Content), sha256.Sum256(write.Content))
+		if err == nil && bytes.Equal(s.GetHeader().GetCommit(), commit[:]) {
+			return true
+		}
+	}
+	return false
+}
+
 // twiceDamaged reports whether two downloads in a row of the object of a snapshot with the name were damaged for
 // the node.
 func (n *node) twiceDamaged(object string) bool {
@@ -702,7 +735,9 @@ func (n *node) twiceDamaged(object string) bool {
 	}
 	n.damaging.mu.Lock()
 	defer n.damaging.mu.Unlock()
-	return n.damaging.objects[object]
+	twice := n.damaging.objects[object]
+	delete(n.damaging.objects, object)
+	return twice
 }
 
 func (n *node) current() *core.DB {
@@ -2214,12 +2249,13 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 				// and the read of the cache at the crash through them, do not see it, while the recovery
 				// of the copy, which has no shared-memory index, finds the frames and the commit. Its
 				// commit object is in the log, since the cache commits only what the log has, and the
-				// failed sync stopped the instance, so the log held the commit at the crash.
+				// failed sync stopped the instance, so the log held the commit at the crash. Such a commit is the
+				// next one of the log, or, of an empty cache, that of a snapshot.
 				at, state, err := cacheDump(path)
 				commit, want, ok := r.model.at(at)
 				crashedCommit, _, crashedOK := r.model.at(crashedAt)
 				unsynced := victim.armedKind() == "sync" && int64(victim.faults()) > victim.faultsAtOpen.Load() && isStopped(d) &&
-					ok && crashedOK && commit == crashedCommit+1 && commit <= headAtCrash
+					ok && crashedOK && (commit == crashedCommit+1 || crashedAt == format.EmptyLog && r.hasSnapshotOf(at)) && commit <= headAtCrash
 				if unsynced {
 					c.world.Trace(ctx, "the restart of %v recovered the commit %v, whose sync of the write-ahead log failed", name, short(at))
 				}
@@ -3130,6 +3166,16 @@ func (r *run) verifyReplay(ctx context.Context, name, what string, whole bool) {
 		}
 		r.close(ctx, n, d)
 	})
+	// The two must not go the same way, or they would say the same whatever a snapshot holds.
+	source := "log"
+	if !whole {
+		source = "snapshot"
+	}
+	n.mu.Lock()
+	if len(n.sources) > 0 && n.sources[0] != source || slices.Contains(n.sources[min(1, len(n.sources)):], "snapshot") {
+		o.violate(ctx, c.world, "%v started from %v, and not from the %v", what, n.sources, source)
+	}
+	n.mu.Unlock()
 	position, state, err := cacheDump(n.path)
 	commit, want, ok := m.at(position)
 	if err != nil || !ok || commit != m.head() || show(state) != want.text() {

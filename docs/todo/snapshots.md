@@ -341,7 +341,7 @@ An open of 2,000 commits of one row each, with a store that takes 10 ms for a ro
 | From a snapshot and the 500 commits after it | 5.9 s |
 | From a snapshot and the 1,000 commits after it | 11.5 s |
 
-So an open takes a round trip and about 1.5 ms for each commit after the snapshot, and the snapshot itself hardly counts while it is small. The default of step 6 bounds that at about 1,000 commits, or 10 to 12 s at 10 ms.
+So an open takes a round trip and about 1.5 ms for each commit after the snapshot, and the snapshot itself hardly counts while it is small. With the default of step 6 that is about 1,000 commits, or 10 to 12 s at 10 ms, for a database of up to a GiB. A larger one waits for a MiB of commits for each MiB of its last snapshot, so 10 GiB with small commits can have 10,000 commits after its snapshot, and 100 s of walk.
 
 An open of a database of 1.1 GiB, 5,000,000 rows of about 200 bytes with one index, from files on the same disk behind 10 ms for each request:
 
@@ -356,7 +356,7 @@ An open of a database of 1.1 GiB, 5,000,000 rows of about 200 bytes with one ind
 
 ## Open, for the lead
 
-- **1,000 commits bound the open at about 1,000 round trips,** 10 s at 10 ms, whatever the size of the snapshot, because the walk downloads one commit object after another. That is [measured](#what-an-open-takes) on a machine that was not idle. The size of a part made no difference that can be told from the noise. A MiB for a commit stands for a round trip of 10 ms at 100 MB/s.
+- **An open takes a round trip for each commit after the snapshot,** since the walk downloads one commit object after another. With 1,000 commits between two snapshots that is 10 s at 10 ms, and more for a database above a GiB, whose snapshots are as many commits apart as they have MiB. That is [measured](#what-an-open-takes) on a machine that was not idle. The size of a part made no difference that can be told from the noise. A MiB for a commit stands for a round trip of 10 ms at 100 MB/s.
 - **How long the write-ahead log gets** while a large snapshot is written under many commits: about two frames for each small commit, as [measured in step 3](#what-was-measured). How many commits come while a real snapshot is written needs an idle machine and a real store. If it is too long, the remedy is a snapshot copied to disk first.
 - **Twice the disk during a load** is [measured](#what-an-open-takes), and the builder of step 5 proposes to leave it so: the peak ends with the load, and the disk is given back at the next commit. An instance needs room for two copies of the database at its first open. The alternative is a load into a file beside the cache that replaces it when it is whole, which needs a new way to switch files under open connections.
 - **A holder with a cache never reads its snapshot,** so a damaged one is found only by the next cold open or by the check of step 4. Left so: the log is the truth.

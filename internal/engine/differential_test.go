@@ -939,8 +939,8 @@ type instance struct {
 	limit int
 	// spoolLimit is the limit on the spools of a statement, 0 for the core's default.
 	spoolLimit int64
-	// partSize is the size of a part of the snapshots of the instance from the next open on, or 0 for that of
-	// s4ql.
+	// partSize is the size of a part of the snapshots of the instance from the next open on, or 0 for the
+	// default.
 	partSize int
 	// start is what the last open says of the start of its cache, without a coreLog.
 	start openStart
@@ -8180,7 +8180,7 @@ func fuzzSQL(f *testing.F, newInstance func(t testing.TB) *instance) {
 			failure = p.restartFromSnapshot(snaps, name, engine.Options{}, draw.Sum64())
 		default:
 			// The instance starts from the snapshot by itself.
-			i.restart(true, engine.Options{})
+			failure = p.restartOnEmpty(snaps, engine.Options{})
 		}
 		if failure != "" {
 			t.Fatalf("%q: %v", src, failure)

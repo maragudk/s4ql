@@ -189,9 +189,9 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 	if wrap := d.options.hooks.replayRollback; wrap != nil {
 		wrapRollback = func(rollback func() error) { (*wrap)(ctx, d, rollback) }
 	}
-	// The walk hands replay each commit object after the one before it, the first after from, so an
-	// error of replay that wraps errCacheMoved means that another instance has committed to the
-	// cache since its position was read.
+	// The walk hands replay each commit object after the one before it, the first after from or after the
+	// commit of the loaded snapshot, so an error of replay that wraps errCacheMoved means that another
+	// instance has committed to the cache since its position was read.
 	// A renewal can run between two changes of a commit object.
 	tick := func() error {
 		d.host.Yield(ctx, "core: a replay between two changes")

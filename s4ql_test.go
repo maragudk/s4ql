@@ -1425,8 +1425,9 @@ func TestOpen_realBucket(t *testing.T) {
 		db, err := s4ql.Open(t.Context(), o)
 		is.NotError(t, err)
 		defer func() { _ = db.Close() }()
+		is.NotError(t, db.PingContext(t.Context()))
 		exec(t, db, t1, insert1, "create table t2 (k int primary key, t text unique, b blob, r real default 1.5) strict, without rowid",
-			"insert into t2 (k, t, b) values (1, 'æ', x'00ff'), (2, null, null)")
+			"insert into t2 (k, t, b) values (1, 'æ', x'00ff'), (2, null, null), (5, '', x'')")
 		// The snapshot is written after the commit, which does not wait for it, and no other is due before the close.
 		for len(log.of("snapshot")) == 0 {
 			select {
@@ -1449,7 +1450,7 @@ func TestOpen_realBucket(t *testing.T) {
 				var blob []byte
 				var r float64
 				is.NotError(t, rows.Scan(&k, &text, &blob, &r))
-				all = append(all, fmt.Sprint(k, text, blob, r))
+				all = append(all, fmt.Sprintf("%v %v %#v %v", k, text, blob, r))
 			}
 			is.NotError(t, rows.Err())
 			return fmt.Sprint(values(t, db, select1), all)

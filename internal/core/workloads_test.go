@@ -129,7 +129,7 @@ func snapshotting(w workload) workload {
 	return w
 }
 
-// snapshotWorkload is [fullWorkload] with snapshots, callers that write more, and instances that often start
+// snapshotWorkload is [fullWorkload] with snapshots, a higher share of writes, and instances that often start
 // again on an empty cache, with many downloads of the objects of a snapshot damaged, and snapshotDiskWorkload is
 // [diskWorkload] with snapshots and such starts, whose disk fails the spool files of snapshots too.
 var (

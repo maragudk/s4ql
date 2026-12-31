@@ -126,7 +126,7 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 	}
 	// The write-ahead log keeps its largest size until the last connection closes, and a load of a snapshot or a large
 	// commit makes it as large as what it writes. With this, the first commit after a checkpoint that let the log start
-	// again gives back what is above the limit. SQLite logs a failure to do so, and nothing depends on it.
+	// again gives back what is above the limit. A failure to do so stops the instance, as any other on the cache.
 	if err := c.Exec("pragma journal_size_limit = 67108864"); err != nil {
 		_ = c.Close()
 		return nil, err

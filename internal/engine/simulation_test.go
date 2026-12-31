@@ -314,6 +314,8 @@ type node struct {
 	client    *simstore.Client
 	turnStore *turnStore
 	lost      atomic.Bool
+	// sources are what each catch-up of the node that ended well started from, as its event says. Guarded by mu.
+	sources []string
 
 	callers atomic.Int64
 	// running is the number of statements that the node's callers run, and between the number of
@@ -586,12 +588,25 @@ func (h coreHandler) Handle(ctx context.Context, rec slog.Record) error {
 	}
 	switch rec.Message {
 	case "catch_up":
+		var outcome, source string
 		rec.Attrs(func(a slog.Attr) bool {
-			if a.Key == "catch_up.source" && a.Value.String() == "snapshot" {
-				h.r.event("snapshots: open from the snapshot that the manifest names")
+			switch a.Key {
+			case "outcome":
+				outcome = a.Value.String()
+			case "catch_up.source":
+				source = a.Value.String()
 			}
 			return true
 		})
+		if outcome == "caught_up" {
+			h.n.mu.Lock()
+			h.n.sources = append(h.n.sources, source)
+			h.n.mu.Unlock()
+			// Of the node at the end of the run, [run.checkSource] requires it.
+			if source == "snapshot" && h.n.name != "opened" {
+				h.r.event("snapshots: open from the snapshot that the manifest names")
+			}
+		}
 		return nil
 	case "snapshot_unusable":
 		rec.Attrs(func(a slog.Attr) bool {
@@ -751,11 +766,16 @@ func (r *run) open(ctx context.Context, n *node) error {
 		storage = n.turnStore
 	}
 	if r.snaps != nil {
-		// The holder writes and names snapshots now and then. The replay of the whole log knows of none.
+		// The holder writes and names snapshots now and then, but not at the end of the run, where the replay
+		// of the whole log knows of none.
 		opts = coretest.SnapshotPart(opts, r.snaps.partSize)
-		opts.SnapshotCommits = 1 + int(r.seed%4)
-		if n.name == "replay" {
-			storage, opts.SnapshotCommits = coretest.LogAlone(storage, "db"), 0
+		switch n.name {
+		case "replay":
+			storage = coretest.LogAlone(storage, "db")
+		case "loaded", "opened":
+		default:
+			// The seeds of a profile are 32 apart.
+			opts.SnapshotCommits = 1 + int(r.seed/32%4)
 		}
 	}
 	d, err := core.Open(ctx, n.inst, storage, n.path, "db", opts)
@@ -2157,7 +2177,7 @@ func (r *run) crash(ctx context.Context, i int) []host.Task {
 			r.violate(ctx, "copy of the cache: %v", err)
 			return nil
 		}
-	} else if r.snaps != nil && r.namesSnapshot(ctx) && r.world.Uint64()%2 == 0 {
+	} else if r.snaps != nil && r.namesSnapshot(ctx) && r.world.Uint64()%3 == 0 {
 		// The new node starts from the snapshot by itself.
 		r.event("snapshots: crash, then an empty cache with a manifest that names a snapshot")
 	} else if r.loadSnapshot(ctx, path) {
@@ -4322,6 +4342,7 @@ func (r *run) verify(ctx context.Context) {
 			r.violate(ctx, "the replay does not serve: %v", err)
 			return
 		}
+		r.checkSource(ctx, n, "log")
 		got, err := coreState(ctx, d)
 		if err != nil {
 			r.violate(ctx, "the state of the replay: %v", err)

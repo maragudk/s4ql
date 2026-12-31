@@ -137,4 +137,6 @@
 828	276	reached: snapshots: an index that is not unique
 793	264	reached: snapshots: an index with DESC
 698	232	reached: snapshots: indexes in another order than their names
+209	69	reached: snapshots: open from the snapshot that the manifest names and the commits after it
+30	10	reached: snapshots: open from the snapshot that the manifest names, of the last commit
 150	50	reached: snapshots: restart from a snapshot

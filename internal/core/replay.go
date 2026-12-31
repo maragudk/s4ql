@@ -230,8 +230,8 @@ func isFromBody(err error) bool {
 }
 
 // errCacheMoved is wrapped by the error of [replay] for a cache that is not at the parent of the
-// commit object, of which replay then applies nothing.
-var errCacheMoved = errors.New("the cache is not at the parent of the commit object")
+// commit object, and of a load of a snapshot for one that is not empty. Nothing is then applied.
+var errCacheMoved = errors.New("the cache is at another position than what is applied to it needs")
 
 // authentic returns refusal if the bytes of the commit object that r reads match its name, which r
 // knows at the end. Until then nothing that r handed out can be trusted, so a commit object that

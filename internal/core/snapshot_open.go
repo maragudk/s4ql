@@ -25,6 +25,8 @@ type snapshotStart struct {
 	downloads, rows, parts int
 	// unusable is why the log takes its place, in a word, or "" while it does not.
 	unusable string
+	// loaded reports whether the cache holds it.
+	loaded bool
 }
 
 // fetchHead of the snapshot, and check it. It reports false, without an error, for a snapshot that cannot be
@@ -55,6 +57,9 @@ func (s *snapshotStart) load(ctx context.Context) (bool, error) {
 		return d.fetchObject(ctx, name, &s.downloads, use)
 	}
 	err := d.again(ctx, func() error {
+		if err := d.stillHolds(); err != nil {
+			return err
+		}
 		err := l.run(ctx)
 		if unusable(err) {
 			return err
@@ -62,6 +67,7 @@ func (s *snapshotStart) load(ctx context.Context) (bool, error) {
 		return d.cacheError(ctx, "load a snapshot", err)
 	}, unusable)
 	if err == nil {
+		s.loaded = true
 		for _, st := range s.head.GetTables() {
 			s.rows += int(st.GetRows())
 			s.parts += len(st.GetParts())
@@ -82,7 +88,7 @@ func (s *snapshotStart) usable(ctx context.Context, err error) (bool, error) {
 		return false, err
 	case errors.Is(err, store.ErrNotFound):
 		reason = "missing"
-	case errors.Is(err, format.ErrNameMismatch):
+	case damagedObject(err):
 		reason = "damaged"
 	case errors.Is(err, format.ErrNewerVersion):
 		// The snapshot is right, and this build is too old for it.
@@ -119,11 +125,15 @@ func (s *snapshotStart) attrs() []slog.Attr {
 	if s.unusable != "" {
 		return append(attrs, slog.String(attrCatchUpSource, "log"), slog.String(attrSnapshotUnusable, s.unusable))
 	}
-	return append(attrs, slog.String(attrCatchUpSource, "snapshot"), slog.Int(attrSnapshotRows, s.rows), slog.Int(attrSnapshotParts, s.parts), slog.Int64(attrSnapshotBytes, s.last.size))
+	attrs = append(attrs, slog.String(attrCatchUpSource, "snapshot"))
+	if !s.loaded {
+		return attrs
+	}
+	return append(attrs, slog.Int(attrSnapshotRows, s.rows), slog.Int(attrSnapshotParts, s.parts), slog.Int64(attrSnapshotBytes, s.last.size))
 }
 
 // fetchObject downloads the object of a snapshot with the given name and hands its content to use, and once more if
-// use reports that the bytes do not match the name, as [DB.download] does. It tries again, as [DB.fetchAgain]
+// the bytes do not match the name or the checksum of the store, as [DB.download] does for the name. It tries again, as [DB.fetchAgain]
 // does, after any other error than one that [unusable] reports, or one of the cache that stops the instance, both of
 // which it returns. It counts the downloads in downloads. Of the locks, it requires none.
 func (d *DB) fetchObject(ctx context.Context, name format.Name, downloads *int, use func(body io.Reader) error) error {
@@ -133,7 +143,7 @@ func (d *DB) fetchObject(ctx context.Context, name format.Name, downloads *int, 
 	}
 	return d.again(ctx, func() error {
 		err := once()
-		if errors.Is(err, format.ErrNameMismatch) {
+		if damagedObject(err) {
 			err = once()
 		}
 		return err
@@ -141,9 +151,16 @@ func (d *DB) fetchObject(ctx context.Context, name format.Name, downloads *int, 
 }
 
 // unusable reports whether err says that a snapshot can never be used, by what the store or the bytes of one of
-// its objects say: the store does not have the object, it does not match its name, it is malformed, it needs a
-// newer version of s4ql, or it does not fit the cache.
+// its objects say: the store does not have the object, it is damaged, it is malformed, it needs a newer version of
+// s4ql, or it does not fit the cache. The error of a stopped instance says nothing of the snapshot, although its
+// cause can be one of these, of the manifest.
 func unusable(err error) bool {
-	return errors.Is(err, store.ErrNotFound) || errors.Is(err, format.ErrNameMismatch) || errors.Is(err, format.ErrMalformed) ||
-		errors.Is(err, format.ErrNewerVersion) || errors.Is(err, ErrSnapshotBroken)
+	return !errors.Is(err, ErrStopped) && (errors.Is(err, store.ErrNotFound) || damagedObject(err) || errors.Is(err, format.ErrMalformed) ||
+		errors.Is(err, format.ErrNewerVersion) || errors.Is(err, ErrSnapshotBroken))
+}
+
+// damagedObject reports whether err says that the bytes of an object are not those that were stored, which the format
+// finds by its name, and a store may find first by its checksum.
+func damagedObject(err error) bool {
+	return errors.Is(err, format.ErrNameMismatch) || errors.Is(err, store.ErrChecksum)
 }

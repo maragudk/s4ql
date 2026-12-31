@@ -488,6 +488,16 @@ func (r *run) namesSnapshot(ctx context.Context) bool {
 	return man.Snapshot != (format.Name{})
 }
 
+// checkSource requires that the first catch-up of n started from want, "log" or "snapshot", if n caught up at all, so
+// that a comparison of two caches is not one of two that were made in the same way.
+func (r *run) checkSource(ctx context.Context, n *node, want string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.sources) > 0 && n.sources[0] != want || want == "snapshot" && len(n.sources) == 0 {
+		r.violate(ctx, "the node %v started from %v, and not from the %v", n.name, n.sources, want)
+	}
+}
+
 // verifyLoaded opens a node with the given name on the cache at path, and compares it as [run.verifySnapshots]
 // says.
 func (r *run) verifyLoaded(ctx context.Context, name, path, want string, replayed format.Name) {
@@ -505,6 +515,9 @@ func (r *run) verifyLoaded(ctx context.Context, name, path, want string, replaye
 		if err := d.Wait(ctx); err != nil {
 			r.violate(ctx, "the cache of a snapshot does not serve: %v", err)
 			return
+		}
+		if name == "opened" {
+			r.checkSource(ctx, n, "snapshot")
 		}
 		got, err := coreState(ctx, d)
 		if err != nil {

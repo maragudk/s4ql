@@ -24,3 +24,4 @@
 158	snapshots: an index with DESC
 3	snapshots: crash, then a cache that a snapshot is loaded into
 120	snapshots: indexes in another order than their names
+8	snapshots: open from the snapshot that the manifest names

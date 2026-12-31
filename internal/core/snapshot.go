@@ -306,8 +306,8 @@ func (e *partError) Unwrap() error {
 }
 
 // run the load in one transaction of the cache: the tables, the rows, the indexes, and the position, which is
-// the commit of the snapshot, with what the log counts up to it. The cache must be at [format.EmptyLog], which
-// it is again after any error, so a cache is never left between the two. It fails with an error that wraps
+// the commit of the snapshot, with what the log counts up to it. The cache must be at [format.EmptyLog]. After an
+// error it is there again, unless the commit was applied before the error, so a cache is never left between the two. It fails with an error that wraps
 // [ErrInvalid] and [errCacheMoved] for a cache at another position. The transaction is committed only after
 // every object has matched its name.
 //
@@ -357,7 +357,7 @@ func (l *snapshotLoad) run(ctx context.Context) (err error) {
 		return err
 	}
 	if position != format.EmptyLog {
-		return fmt.Errorf("load the snapshot %v: %w: the cache is at %v, and a snapshot is loaded into an empty one (%w)", l.name, ErrInvalid, position, errCacheMoved)
+		return fmt.Errorf("load the snapshot %v: %w: the cache is at %v, and a snapshot is loaded into an empty one: %w", l.name, ErrInvalid, position, errCacheMoved)
 	}
 	if err := l.tables(ctx); err != nil {
 		return fmt.Errorf("load the snapshot %v: %w", l.name, err)

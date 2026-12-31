@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"sync"
+
+	"maragu.dev/s4ql/internal/store"
 )
 
 // errReturned is the error of a read of the content of a write after the write has returned.
@@ -70,6 +72,9 @@ func (b *body) Read(p []byte) (int, error) {
 		err = fmt.Errorf("s3store: get %q: the content is longer than the %v bytes of the answer", b.r.key, b.size)
 	case errors.Is(err, io.EOF) && b.read < b.size:
 		err = fmt.Errorf("s3store: get %q: the content ended after %v of %v bytes: %w", b.r.key, b.read, b.size, io.ErrUnexpectedEOF)
+	case err != nil && !errors.Is(err, io.EOF) && b.read == b.size && b.r.ctx.Err() == nil:
+		// The content is whole, so what fails is the comparison with the checksum, for which the SDK has no type.
+		err = fmt.Errorf("s3store: get %q: %w: %w", b.r.key, store.ErrChecksum, err)
 	case err != nil && !errors.Is(err, io.EOF):
 		err = fmt.Errorf("s3store: get %q: %w", b.r.key, err)
 	}

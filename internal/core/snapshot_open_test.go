@@ -109,8 +109,20 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			loaded := sizeOf(filepath.Join(w.dir, "a.db-wal"))
 			is.True(t, loaded > 80<<20, fmt.Sprint(loaded))
 			transact(t, d, upsert("big", 5, "v"))
+			want := read(t, d)
 			left := sizeOf(filepath.Join(w.dir, "a.db-wal"))
 			is.True(t, left <= 64<<20, fmt.Sprint(left))
+			is.NotError(t, d.Close(t.Context()))
+
+			// A failure to do so stops the instance, as any other on the cache, and the commit stands: here
+			// that of the log after the snapshot.
+			vfs, o := checkpointFaults(t, 1)
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Truncate, Files: faultvfs.WAL, Times: 1})
+			d = w.openOn(t, "b", w.client(), o)
+			is.Error(t, core.ErrLocal, d.Wait(t.Context()))
+			is.Equal(t, 1, vfs.Failures())
+			_ = d.Close(t.Context())
+			is.True(t, want == read(t, w.serve(t, "b", o)), "the state is another")
 		})
 	})
 
@@ -142,8 +154,8 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			d := w.serve(t, "seed", core.Options{})
 			transact(t, d, createWith(typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)))
-			// A batch ends before the row that takes it above a mebibyte, so each row is a batch.
-			for i := range 4 {
+			// The part has far more than a batch before the half after which its download breaks off.
+			for i := range 8 {
 				transact(t, d, upsert("t1", i, strings.Repeat(fmt.Sprint(i), 700_000)))
 			}
 			_, _, err := d.Snapshot(t.Context())
@@ -167,7 +179,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			what   what
 			times  int
 			reason string
-		}{{missing, 1, "missing"}, {corrupt, 2, "damaged"}} {
+		}{{missing, 1, "missing"}, {corrupt, 2, "damaged"}, {unlike, 2, "damaged"}} {
 			// The head, and each part.
 			for n := range 4 {
 				bubble(t, func(t *testing.T, w *world) {
@@ -182,7 +194,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 					is.Equal(t, 4, s.count("get", "/commits/"))
 
 					var objects []string
-					for _, seen := range s.seen {
+					for _, seen := range s.requests() {
 						if _, name, ok := strings.Cut(seen, "/snapshots/"); ok && strings.HasPrefix(seen, "get ") {
 							objects = append(objects, name[3:])
 						}
@@ -338,6 +350,30 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			is.NotError(t, b.Close(t.Context()))
 			is.NotError(t, a.Wait(t.Context()))
 			is.Equal(t, want, read(t, a))
+		})
+	})
+
+	t.Run("should not blame the snapshot when the instance stops meanwhile for a manifest of a newer version", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			w.seedSnapshot(t, 1)
+			events := &recorder{}
+			// Each object of the snapshot takes minutes, and its content comes also after the instance has stopped.
+			s := newScriptStore(w.client())
+			d := w.openOn(t, "a", slowStore{Store: s, perSecond: 1, key: "/snapshots/"}, core.Options{Logger: events.logger(), ObjectTimeout: time.Hour})
+			for s.count("get", "/snapshots/") < 2 {
+				elapse(10 * time.Second)
+			}
+			newHandLog(t, w).publishBytes([]byte(`{"version": 99}`))
+			elapse(15 * time.Minute)
+			is.Error(t, format.ErrNewerVersion, d.Err())
+			is.Equal(t, 0, len(events.named(core.EventUnusable)))
+			failed := events.with(core.EventCatchUp, core.AttrOutcome, "failed")
+			is.Equal(t, 1, len(failed))
+			// Nothing of the snapshot is in the cache.
+			for _, attr := range []string{"snapshot.unusable", "snapshot.rows", "snapshot.parts", "snapshot.bytes"} {
+				_, ok := failed[0][attr]
+				is.True(t, !ok, attr)
+			}
 		})
 	})
 
@@ -518,12 +554,14 @@ type slowStore struct {
 	store.Store
 	roundTrip time.Duration
 	perSecond int
+	// key is what the key of a slow object contains.
+	key string
 }
 
 func (s slowStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
 	time.Sleep(s.roundTrip)
 	body, version, err := s.Store.Get(ctx, key)
-	if err != nil || s.perSecond == 0 {
+	if err != nil || s.perSecond == 0 || !strings.Contains(key, s.key) {
 		return body, version, err
 	}
 	return &slowContent{ReadCloser: body, perSecond: s.perSecond, start: time.Now()}, version, nil

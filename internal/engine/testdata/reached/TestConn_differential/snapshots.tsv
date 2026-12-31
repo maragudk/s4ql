@@ -80,5 +80,7 @@
 940	313	reached: snapshots: an index that is not unique
 903	301	reached: snapshots: an index with DESC
 823	274	reached: snapshots: indexes in another order than their names
+27	9	reached: snapshots: open from the snapshot that the manifest names and the commits after it
+88	29	reached: snapshots: open from the snapshot that the manifest names, of the last commit
 27	9	update attempt to write a readonly database
 81	27	update with a parameter attempt to write a readonly database
