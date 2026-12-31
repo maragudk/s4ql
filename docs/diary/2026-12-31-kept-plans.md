@@ -43,3 +43,113 @@ Check the ownership of each value reachable from a kept select and the type of e
 ### Future work
 
 Run the generated comparisons, the planted bugs, a separate search of 300,000 statements against SQLite, and matching profiles after the change.
+
+## Step 2: reuse each part, then compare the runs
+
+**Author:** kept-plans
+
+### Prompt Context
+
+**Verbatim prompt:** “Do not rename the Rex session. Read the brief at /private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-kept-plans/brief.md and carry it out. You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions.”
+
+**Interpretation:** Give every part its own resolution and checked programs. Compare the hot and cold paths and measure the work saved.
+
+**Inferred intent:** A caller can change the schema, connection, transaction or arguments without noticing whether a statement has run before.
+
+### What I did
+
+- In /internal/engine/kept.go I gave each stage and level of the select and each subquery its own choice under the argument types of the statement. In /internal/engine/named.go I copied the mutable operators and redirected the references into those copies. In /internal/engine/telemetry.go I delayed publication until the statement ends so that it includes the choices of bodies that open late.
+- In /internal/expr/expr.go I kept the successful type, sort and accepted length limit. /internal/engine/expression.go matches a program to the expression, table and grouping and replays its slots. Binding still gets the sets, clock, random source and actual arguments. A lower limit checks literals again. A correlated row with other types binds afresh.
+- /internal/engine/kept_parts_test.go runs one deterministic text in eight by checksum over at least 80 calls of each profile, plus a parameterized probe in each. It compares with the cache disabled, also after changing arguments and the schema, in transactions on two connections, and after rollback. It reads stored rows of writes before rolling back.
+
+### Why
+
+A scalar subquery and a join choose access separately. An IN builds its source while resolving names. A saved type admits the next binding of that type, while evaluation can still fail, and its position among the other checks matters.
+
+### What worked
+
+All commands ran with `GOMAXPROCS=4`, one test process at a time.
+
+- `go test -race -p 1 -count=50 -run '^TestEngine_kept$/should_(resolve|give_each)|^TestEngine_keptCorrelatedSets$|^TestBound_Checked$' ./internal/engine ./internal/expr` passed. The concurrent test mixes seven texts and index changes.
+- `go test -p 1 -count=1 -short ./internal/engine ./internal/expr -skip '^(TestDifferential|TestConn_differential|TestSimulation|Fuzz)'` passed, as did `TestJobs`, `TestReachedFiles`, `TestSeedReplays`, and `TestPinnedExamples` without `-short`.
+- `S4QL_PROFILES=cte,union,unionorder,windows,distinct,insertselect,subquery,insubquery,correlated,bodyjoins,bodychains,nested,bodyanswers,orderedsums,aggregates,access,uniqueorder,transactions,params,valuesexprs,returningexprs,joins,joins3,arithmetic,selectlist,computed,limittext go test -timeout 20m -count=1 -run '^(TestDifferential|TestConn_differential|TestSimulation)$' ./internal/engine` passed.
+- `S4QL_ENGINE_SIM_SEEDS=1000 go test -timeout 20m -v -count=1 -run '^TestEngine_kept(Parts|State)_plantedBugs$' ./internal/engine` found all the faults. /internal/engine/README.md gives each rate. Both controls were clean.
+- A scratch overlay compared 300,000 statements of twelve forms with SQLite, with different arguments and alternating connections. Each ran three times, and one in 32 ran again after an ALTER or CREATE INDEX inside a transaction. The first search gave each statement a separate comment. I repeated it varying predicates, expressions and ordering. Both runs agreed with SQLite in 909,375 executions each, with a resolution ready before all 300,000 third runs.
+
+### What didn't work
+
+- `GOMAXPROCS=4 go test ./internal/engine -run '^TestEngine_kept$/should_resolve' -count=1` first gave `open /Users/maragubot/Library/Caches/go-build/10/106df03017dfcbfb332c66608eccd792251e9f0d41aac80b650349f377394f04-d: operation not permitted`. With access to the build cache it gave `Expected "1", but got "0" (type uint64)` for the first subquery. During implementation I got `internal/engine/operator_internal_test.go:1637:65: not enough arguments in call to u.bind`, then `panic: runtime error: invalid memory address or nil pointer dereference` in the empty reader for CheckTexts, then `3 values for 0 columns` on repeating an insert with no explicit target list. I passed the run, added the reader operations and excluded the implicit list from the explicit width check.
+- `GOMAXPROCS=4 go test -count=1 -v -run '^TestEngine_keptProfiles$' ./internal/engine` found `s4ql: internal error: the storage core refused a call that the engine had checked: invalid: invalid read of a row table`. The held inner table needs the lookup columns in addition to the probes. The same test first used a comment to force a fresh text. SQLite can include it in the name of the last result column, so the control now runs exactly the same text.
+- `GOMAXPROCS=4 go test -count=1 -run '^TestEngine_keptCorrelatedSets$' ./internal/engine` gave `Expected "0", but got "1" (type int)` after row 1 of run 2. I cleared the statement cleanup list before the template path returns. The test passed.
+- `GOMAXPROCS=4 make lint` gave `QF1001: could apply De Morgan's law (staticcheck)`. A switch now distinguishes the two broader faults from the trials for the narrower ones. Lint and the 1,000-seed trials passed again.
+- `GOMAXPROCS=4 go test -p 1 -count=1 . ./internal/sql/mutation` passed the mutation package. `TestOpen_realBucket` gave `s3test: the tests against a real bucket cannot run: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are set neither in the environment nor in /Users/maragubot/Developer/s4ql/.claude/worktrees/kept-plans/.env; run go test with -short to skip these tests, and see the documentation of internal/store/s3test`. The Makefile uses `-short` for local tests without credentials. `GOMAXPROCS=4 go test -short -p 1 -count=1 . ./internal/sql/mutation` passed.
+- The first profile after implementation showed one extra object and roughly 2 KiB more per plain lookup. `go tool pprof -top -alloc_space -tagfocus 'run=s4ql ranges/by-song' ranges-allocs.pprof` attributed 400 KiB over 200 operations to each of buildQuery and selectAgain. Both captured the entire build in a method value. In 5a83cdfd I moved the method to the subqueries and installed it only when the select has any. The subquery, correlated, kept, replay, and pinned tests and lint passed again.
+
+### What I learned
+
+The named suite operations already kept their access on the base commit. I also ran a scratch copy of the range workload with eight queries with parts to measure those directly. The machine was busy, so I used counts and CPU shares only.
+
+I used `GOMAXPROCS=4 make bench-profile PROFILEWORKLOADS=aggregates,ranges,trails PROFILEOUT="$out" PROFILEFLAGS='-kinds cpu,allocs'` at 7672bc7a8 and 5a83cdfd. The scratch workloads used the same command with `PROFILEWORKLOADS=ranges`, changing only the eight reads and their names in copies of /bench/ranges.go. Each got the same arguments and database at both commits. The CTE adds one to the microphone number, the DISTINCT lists microphones, the compound unites two nights, and the subquery in FROM limits the inner order by night and number. IN compares recording numbers, the window numbers rows, the scalar select reads the latest night, and EXISTS checks both columns of the key.
+
+The columns give Go objects and bytes per operation, then CPU percentages for name resolution, access choice, and expression checks in that order. A dot means no sample. I used `go run ./cmd/profile share` from /bench with `'resolve=^engine\.(build\.named|newResultList|.*\.resolved|resolved[A-Z].*|.*\.names|.*\.scope)
+
+A program cannot keep the values of an IN, and the set of a correlated IN closes at the end of a row. A join that reads a held body opens a reader for exactly its lookup columns.
+
+### What warrants review
+
+Claude Opus 5.6 and OpenAI gpt-6.3-astra both reviewed 081e33dd and found the retained sets. The Codex review prompted the comparison of stored rows. I clarified the ownership comments from the Opus review. The existing 128 KiB limit still drops an entire resolution if adding another choice makes it too large.
+
+### Future work
+
+The lead runs CI and premerge on the branch that will land. No floors, symptoms or time limits changed.
+ 'choose=^engine\.(chooseAccess|.*\.planLookup)
+
+A program cannot keep the values of an IN, and the set of a correlated IN closes at the end of a row. A join that reads a held body opens a reader for exactly its lookup columns.
+
+### What warrants review
+
+Claude Opus 5.6 and OpenAI gpt-6.3-astra both reviewed 081e33dd and found the retained sets. The Codex review prompted the comparison of stored rows. I clarified the ownership comments from the Opus review. The existing 128 KiB limit still drops an entire resolution if adding another choice makes it too large.
+
+### Future work
+
+The lead runs CI and premerge on the branch that will land. No floors, symptoms or time limits changed.
+ 'check=^expr\.(Check|CheckGrouped|.*\.typeOf)
+
+A program cannot keep the values of an IN, and the set of a correlated IN closes at the end of a row. A join that reads a held body opens a reader for exactly its lookup columns.
+
+### What warrants review
+
+Claude Opus 5.6 and OpenAI gpt-6.3-astra both reviewed 081e33dd and found the retained sets. The Codex review prompted the comparison of stored rows. I clarified the ownership comments from the Opus review. The existing 128 KiB limit still drops an entire resolution if adding another choice makes it too large.
+
+### Future work
+
+The lead runs CI and premerge on the branch that will land. No floors, symptoms or time limits changed.
+`.
+
+| Operation | Objects before | After | Bytes before | After | CPU before | After |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| CTE | 643.0 | 321.4 | 189359 | 78822 | 28.8 / 2.4 / 0.9 | 0.5 / . / . |
+| DISTINCT | 3491.8 | 3389.8 | 145942 | 126022 | 1.0 / 0.3 / . | . / . / . |
+| UNION | 4226.3 | 3664.4 | 400390 | 203061 | 4.3 / 1.0 / . | . / . / . |
+| FROM | 909.9 | 502.9 | 188508 | 57516 | 25.6 / 0.4 / . | . / . / . |
+| IN | 622.7 | 472.2 | 64270 | 40183 | 50.0 / . / . | . / . / . |
+| Window | 3643.5 | 3553.5 | 185786 | 166971 | 2.2 / 1.2 / . | . / . / . |
+| Scalar | 207.0 | 146.0 | 29912 | 16744 | 11.1 / 7.4 / . | . / . / . |
+| EXISTS | 612.8 | 176.8 | 79821 | 28495 | 52.8 / 2.5 / . | . / . / . |
+| totals | 4521.1 | 4520.1 | 270092 | 268091 | . / . / . | . / . / . |
+| fullest-days | 2098.8 | 2093.8 | 136075 | 132796 | . / . / 0.7 | . / . / . |
+| faint | 1161.5 | 1160.5 | 65926 | 63927 | . / . / . | . / . / . |
+| by-song | 98.8 | 97.8 | 11653 | 9653 | . / . / . | . / . / . |
+| open-faults | 2273.5 | 2272.5 | 163130 | 161131 | . / . / . | . / . / . |
+
+### What was tricky
+
+A program cannot keep the values of an IN, and the set of a correlated IN closes at the end of a row. A join that reads a held body opens a reader for exactly its lookup columns.
+
+### What warrants review
+
+Claude Opus 5.6 and OpenAI gpt-6.3-astra both reviewed 081e33dd and found the retained sets. The Codex review prompted the comparison of stored rows. I clarified the ownership comments from the Opus review. The existing 128 KiB limit still drops an entire resolution if adding another choice makes it too large.
+
+### Future work
+
+The lead runs CI and premerge on the branch that will land. No floors, symptoms or time limits changed.
