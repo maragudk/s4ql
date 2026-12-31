@@ -809,22 +809,24 @@ func (l *lateral) value(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 
 // holds reports whether the value x is in the values of the subquery of IN for the row, or, for NOT IN, not in
 // them.
-func (l *lateral) holds(x scalar, row []*s4qlpb.Value) (bool, error) {
+func (l *lateral) holds(x scalar, row []*s4qlpb.Value) (ok bool, err error) {
 	b, in, err := l.prepared(row)
 	if err != nil {
 		return false, err
 	}
+	defer func() {
+		// Also when an operator of the subquery panics.
+		if values := in.set.values; values != nil && values.held != nil {
+			err = errors.Join(err, values.close(l.ctx))
+		}
+		l.endRun()
+	}()
 	read, err := b.readSet(l.ctx, in)
 	l.record(read)
-	var ok bool
-	if err == nil {
-		ok, err = in.set.holds(x)
+	if err != nil {
+		return false, err
 	}
-	if values := in.set.values; values != nil && values.held != nil {
-		err = errors.Join(err, values.close(l.ctx))
-	}
-	l.endRun()
-	return ok, err
+	return in.set.holds(x)
 }
 
 // endRun of the subquery, whose spools are closed.
