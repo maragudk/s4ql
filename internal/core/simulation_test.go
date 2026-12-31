@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -119,6 +120,9 @@ type workload struct {
 	// damaged is the share of the downloads of a commit object, or of an object of a snapshot, in a
 	// thousand, whose bytes are damaged on their way.
 	damaged int
+	// damagedSnapshots is that share of the downloads of an object of a snapshot, in place of damaged, if it
+	// is not zero.
+	damagedSnapshots int
 	// faulty is the share of the instances, in percent, whose clocks move.
 	faulty int
 	// clocks that the workload moves, under the scheduler only.
@@ -132,6 +136,9 @@ type workload struct {
 	// closes of a random instance while its callers run, each followed by opening it again, as an
 	// application that shuts down cleanly and starts again.
 	closes int
+	// emptied is the share, in percent, of the instances that start again, after a crash or a close, on an
+	// empty cache, as on a new machine, in place of what they left on disk.
+	emptied int
 	// down is how long an instance stays closed before it is opened again.
 	down time.Duration
 	// buggify for the run.
@@ -373,7 +380,7 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 	var b strings.Builder
 	b.WriteString(r.Message)
 	kind := r.Message
-	ints := map[string]int64{}
+	ints, texts := map[string]int64{}, map[string]string{}
 	var full bool
 	add := func(a slog.Attr) bool {
 		if a.Key == "catch_up.disk_full" && a.Value.Bool() {
@@ -381,6 +388,9 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 		}
 		if a.Value.Kind() == slog.KindInt64 {
 			ints[a.Key] = a.Value.Int64()
+		}
+		if a.Value.Kind() == slog.KindString {
+			texts[a.Key] = a.Value.String()
 		}
 		if a.Key == "" {
 			return true
@@ -410,6 +420,17 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 		} else if spooled := ints["catch_up.spooled_bytes"]; spooled > 0 && spooled < ints["commit.bytes"] && ints["catch_up.damaged"] == 0 && !full {
 			t.o.events["catch_up from its spool in part"]++
 		}
+		if texts["catch_up.source"] == "snapshot" {
+			t.o.events["catch_up from a snapshot"]++
+			if ints["catch_up.commits"] > 0 {
+				t.o.events["catch_up from a snapshot and commits after it"]++
+			}
+			if ints["snapshot.downloads"] > ints["snapshot.parts"]+1 {
+				t.o.events["catch_up from a snapshot with an object downloaded again"]++
+			}
+		} else if texts["snapshot.name"] != "" {
+			t.o.events["catch_up from the log after a snapshot that cannot be used"]++
+		}
 	}
 	if kind == core.EventSnapshot+"/written" {
 		if ints["snapshot.parts_reused"] > 0 {
@@ -424,6 +445,13 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 	if kind == core.EventSnapshot+"/failed" && t.n != nil && t.n.current().Err() == nil {
 		// Every request that fails is sent again, and every object is as it was sent.
 		t.o.violate(ctx, t.h, "a snapshot failed on an instance that goes on: %v", b.String())
+	}
+	if kind == core.EventUnusable && (texts[core.AttrReason] != "damaged" || t.n == nil || !t.n.twiceDamaged(texts["snapshot.object"])) {
+		// The store keeps every object as it was sent, so nothing but its bytes on their way can be wrong.
+		t.o.violate(ctx, t.h, "a snapshot cannot be used, which no fault explains: %v", b.String())
+	}
+	if kind == core.EventCatchUp+"/failed" && strings.Contains(texts["error"], core.ErrCacheMoved.Error()) {
+		t.o.violate(ctx, t.h, "a catch-up found the cache at another position than its own, and no other instance uses the cache: %v", b.String())
 	}
 	if t.n != nil {
 		switch kind {
@@ -448,14 +476,16 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 type damagingStore struct {
 	store.Store
 	h tracer
-	// share of the downloads, in a thousand.
-	share int
-	mu    sync.Mutex
+	// share of the downloads of commit objects, and snapshots of those of an object of a snapshot, in a thousand.
+	share, snapshots int
+	mu               sync.Mutex
 	// damaged counts, for each key, the downloads in a row that were damaged, and twice is set when
 	// two in a row were, of a commit object: only then may an instance stop for bytes that do not match
-	// their name.
+	// their name. objects are the names of the objects of snapshots of which two in a row were, which alone
+	// explain that a snapshot cannot be used.
 	damaged map[string]int
 	twice   *atomic.Bool
+	objects map[string]bool
 }
 
 func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
@@ -464,7 +494,11 @@ func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, sto
 	if err != nil || !commit && !strings.Contains(key, "/snapshots/") {
 		return body, version, err
 	}
-	if intn(d.h, 1000) >= d.share {
+	share := d.share
+	if !commit {
+		share = d.snapshots
+	}
+	if intn(d.h, 1000) >= share {
 		d.mu.Lock()
 		d.damaged[key] = 0
 		d.mu.Unlock()
@@ -473,6 +507,9 @@ func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, sto
 	d.mu.Lock()
 	d.damaged[key]++
 	twice := commit && d.damaged[key] >= 2
+	if !commit && d.damaged[key] >= 2 {
+		d.objects[key[strings.LastIndex(key, "/")+1:]] = true
+	}
 	d.mu.Unlock()
 	if twice {
 		d.twice.Store(true)
@@ -619,6 +656,8 @@ type node struct {
 	callers atomic.Int64
 	// damagedTwice is set when two downloads in a row of one commit object were damaged for the node.
 	damagedTwice atomic.Bool
+	// damaging is the client that damages the downloads of the node, or nil.
+	damaging *damagingStore
 	// failedRollback records which open of this node failed the rollback of a replay, if any.
 	failedRollback atomic.Pointer[core.DB]
 	// reopening is set while a task closes the node's database and opens it again, so that one
@@ -653,6 +692,17 @@ type node struct {
 	// kept is the write transaction that an idler left open, on the database keptOn, or nil.
 	kept   *core.Tx
 	keptOn *core.DB
+}
+
+// twiceDamaged reports whether two downloads in a row of the object of a snapshot with the name were damaged for
+// the node.
+func (n *node) twiceDamaged(object string) bool {
+	if n.damaging == nil {
+		return false
+	}
+	n.damaging.mu.Lock()
+	defer n.damaging.mu.Unlock()
+	return n.damaging.objects[object]
 }
 
 func (n *node) current() *core.DB {
@@ -1867,8 +1917,9 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 	n := &node{name: name, host: h, path: path, options: w.options}
 	n.cut = r.store.Client(name, sender)
 	n.client = n.cut
-	if w.damaged > 0 {
-		n.client = &damagingStore{Store: n.client, h: c.world, share: w.damaged, damaged: map[string]int{}, twice: &n.damagedTwice}
+	if w.damaged > 0 || w.damagedSnapshots > 0 {
+		n.damaging = &damagingStore{Store: n.client, h: c.world, share: w.damaged, snapshots: cmp.Or(w.damagedSnapshots, w.damaged), damaged: map[string]int{}, twice: &n.damagedTwice, objects: map[string]bool{}}
+		n.client = n.damaging
 	}
 	n.watched = &watchedStore{Store: n.client, h: h, download: w.download, muting: w.muting, calm: &r.calm}
 	n.options.Lease = w.durations[intn(c.world, len(w.durations))]
@@ -2033,6 +2084,12 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 				if w.down > 0 {
 					_ = n.host.Sleep(ctx, w.down)
 				}
+				if w.emptied > 0 && intn(n.host, 100) < w.emptied {
+					c.world.Trace(ctx, "%v starts again on an empty cache", n.name)
+					if err := removeCache(n.path); err != nil {
+						r.o.violate(ctx, c.world, "the cache of %v: %v", n.name, err)
+					}
+				}
 				r.reopen(ctx, n)
 				n.reopening.Store(false)
 			}
@@ -2060,7 +2117,9 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 //     other instances are closed, while the transaction is still open: see [run.verifyIdle].
 //   - The cache of every instance, also of one that crashed, holds what the log says up to the
 //     position that it records.
-//   - A new instance with an empty cache replays the whole log to the same tables and rows.
+//   - A new instance with an empty cache replays the whole log to the same tables and rows, and one that starts
+//     from the newest snapshot has them too.
+//   - A snapshot cannot be used only where a fault explains it.
 //   - The history of the store agrees: see [run.verifyHistory].
 //   - Every snapshot that a manifest named says what the log says: see [run.verifySnapshots].
 //   - After every instance is closed, the lease is released, or held by one that crashed or could
@@ -2116,6 +2175,13 @@ func (w workload) run(ctx context.Context, c cluster, o *outcome) {
 				// the instance does, so its Open recovers the cache from the log.
 				name := fmt.Sprint(victim.name, i+2)
 				path := filepath.Join(c.dir, name+".db")
+				if w.emptied > 0 && intn(c.world, 100) < w.emptied {
+					c.world.Trace(ctx, "%v restarts on an empty cache in place of %v", name, victim.name)
+					o.restarts.Add(1)
+					_, nodeTasks := r.start(ctx, name, path)
+					restarted = append(restarted, nodeTasks...)
+					continue
+				}
 				crashedAt, crashedState, err := cacheDump(victim.path)
 				if err != nil {
 					o.violate(ctx, c.world, "the cache of %v: %v", victim.name, err)
@@ -2840,6 +2906,16 @@ func copyCache(from, to string, suffixes ...string) error {
 	return nil
 }
 
+// removeCache at path, with the files that SQLite keeps beside it.
+func removeCache(path string) error {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 // walFrames is the number of frames in the write-ahead log of the cache at path, from the size of
 // the log and the page size in its header, and zero if it has none. Frames after the last commit
 // of the log, and those of transactions that are checkpointed already, count too.
@@ -2952,7 +3028,10 @@ func (r *run) verify(ctx context.Context, live, crashed []*node) {
 	r.verifyHistory(ctx)
 	r.verifySnapshots(ctx)
 	r.verifyLease(ctx)
-	r.verifyReplay(ctx)
+	if len(r.snapshots) > 0 {
+		r.verifyReplay(ctx, "opened", "the newest snapshot, and the commits after it, in an empty cache", false)
+	}
+	r.verifyReplay(ctx, "replay", "the replay of the whole log into an empty cache", true)
 
 	// An instance loses its lease only to another one. With one node, a new instance starts only
 	// when the one before it has crashed or was closed, and what that one sent before can no longer
@@ -3001,31 +3080,35 @@ func (r *run) verifyLease(ctx context.Context) {
 	}
 }
 
-// verifyReplay opens a new instance with an empty cache, which must replay the whole log to the
-// state that the model has.
-func (r *run) verifyReplay(ctx context.Context) {
+// verifyReplay opens a new instance with the given name and an empty cache, which must come to the state that
+// the model has, from the snapshot that the manifest names and the commits after it, or with whole from the log
+// alone. what says which in a violation.
+func (r *run) verifyReplay(ctx context.Context, name, what string, whole bool) {
 	o, c, m := r.o, r.c, r.model
-	n := &node{name: "replay", host: c.instance("replay"), path: filepath.Join(c.dir, "replay.db"), options: r.w.options.Unplanted()}
+	n := &node{name: name, host: c.instance(name), path: filepath.Join(c.dir, name+".db"), options: r.w.options.Unplanted()}
 	n.options.SnapshotCommits = 0
 	var sender simstore.Sender
 	if inst, ok := n.host.(*sim.Instance); ok {
 		sender = inst
 	}
 	n.client = r.store.Client(n.name, sender)
+	if whole {
+		n.client = coretest.LogAlone(n.client, prefix)
+	}
 	n.watched = &watchedStore{Store: n.client, h: n.host, calm: &r.calm}
 	n.options.Lease = r.w.durations[0]
 	n.spools = failSpools(&n.options)
-	n.do(ctx, "replay", func(ctx context.Context) {
+	n.do(ctx, name, func(ctx context.Context) {
 		d, err := r.open(ctx, n)
 		if err != nil {
-			o.violate(ctx, c.world, "open for the replay: %v", err)
+			o.violate(ctx, c.world, "open for %v: %v", what, err)
 			return
 		}
 		wctx, cancel := n.host.WithTimeout(ctx, r.w.liveness())
 		err = d.Wait(wctx)
 		cancel()
 		if err != nil {
-			o.violate(ctx, c.world, "the replay of the whole log into an empty cache: %v %v", err, d.Err())
+			o.violate(ctx, c.world, "%v: %v %v", what, err, d.Err())
 		} else {
 			reader := &caller{}
 			rd, err := reader.reader(ctx, r, d)
@@ -3034,13 +3117,13 @@ func (r *run) verifyReplay(ctx context.Context) {
 				tx, err = rd.Read(ctx)
 			}
 			if err != nil {
-				o.violate(ctx, c.world, "read after the replay: %v", err)
+				o.violate(ctx, c.world, "read after %v: %v", what, err)
 			} else {
 				state, err := dump(ctx, tx)
 				_ = tx.Close(ctx)
 				commit, want, ok := m.at(tx.Position())
 				if err != nil || !ok || commit != m.head() || show(state) != want.text() {
-					o.violate(ctx, c.world, "the replay of the whole log into an empty cache gave at commit %v of %v the state %q, and the log has %q: %v", commit, m.head(), show(state), want.text(), err)
+					o.violate(ctx, c.world, "%v gave at commit %v of %v the state %q, and the log has %q: %v", what, commit, m.head(), show(state), want.text(), err)
 				}
 			}
 			reader.close(ctx, r)
@@ -3050,7 +3133,7 @@ func (r *run) verifyReplay(ctx context.Context) {
 	position, state, err := cacheDump(n.path)
 	commit, want, ok := m.at(position)
 	if err != nil || !ok || commit != m.head() || show(state) != want.text() {
-		o.violate(ctx, c.world, "the cache of the replay holds at commit %v of %v the state %q, and the log has %q: %v", commit, m.head(), show(state), want.text(), err)
+		o.violate(ctx, c.world, "the cache of %v holds at commit %v of %v the state %q, and the log has %q: %v", what, commit, m.head(), show(state), want.text(), err)
 	}
 }
 

@@ -116,25 +116,25 @@
 736	245	reached: select read by the access that the model chooses
 160	53	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 54	18	reached: several statements: one commit of a text outside a transaction
-740	246	reached: snapshots: UNIQUE after the key
-376	125	reached: snapshots: UNIQUE before the key
-738	246	reached: snapshots: a default that is a constant
-607	202	reached: snapshots: a default that is computed
-541	180	reached: snapshots: a foreign key after the columns
-465	155	reached: snapshots: a foreign key on its column
-558	186	reached: snapshots: a foreign key to its own table
-403	134	reached: snapshots: a foreign key with cascade
-425	141	reached: snapshots: a foreign key with no_action
-400	133	reached: snapshots: a foreign key with set_null
-686	228	reached: snapshots: a key in another order than its columns
-710	236	reached: snapshots: a key of several columns
-705	235	reached: snapshots: a row with NULL
-740	246	reached: snapshots: a table
-380	126	reached: snapshots: a table in several parts
-699	233	reached: snapshots: a table without rows
-201	67	reached: snapshots: a unique index
-443	147	reached: snapshots: an added column of a table with rows
-712	237	reached: snapshots: an index that is not unique
-686	228	reached: snapshots: an index with DESC
-604	201	reached: snapshots: indexes in another order than their names
+859	286	reached: snapshots: UNIQUE after the key
+435	145	reached: snapshots: UNIQUE before the key
+856	285	reached: snapshots: a default that is a constant
+698	232	reached: snapshots: a default that is computed
+629	209	reached: snapshots: a foreign key after the columns
+537	179	reached: snapshots: a foreign key on its column
+647	215	reached: snapshots: a foreign key to its own table
+461	153	reached: snapshots: a foreign key with cascade
+492	164	reached: snapshots: a foreign key with no_action
+465	155	reached: snapshots: a foreign key with set_null
+796	265	reached: snapshots: a key in another order than its columns
+823	274	reached: snapshots: a key of several columns
+819	273	reached: snapshots: a row with NULL
+859	286	reached: snapshots: a table
+447	149	reached: snapshots: a table in several parts
+807	269	reached: snapshots: a table without rows
+245	81	reached: snapshots: a unique index
+539	179	reached: snapshots: an added column of a table with rows
+828	276	reached: snapshots: an index that is not unique
+793	264	reached: snapshots: an index with DESC
+698	232	reached: snapshots: indexes in another order than their names
 150	50	reached: snapshots: restart from a snapshot

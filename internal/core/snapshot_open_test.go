@@ -1,0 +1,735 @@
+package core_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+	"maragu.dev/is"
+
+	"maragu.dev/s4ql/internal/core"
+	"maragu.dev/s4ql/internal/core/coretest"
+	"maragu.dev/s4ql/internal/format"
+	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sim"
+	"maragu.dev/s4ql/internal/sqlite"
+	"maragu.dev/s4ql/internal/sqlite/faultvfs"
+	"maragu.dev/s4ql/internal/store"
+	"maragu.dev/s4ql/internal/store/simstore"
+)
+
+// getStore calls before with the key of each get.
+type getStore struct {
+	store.Store
+	before func(key string)
+}
+
+func (s getStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	s.before(key)
+	return s.Store.Get(ctx, key)
+}
+
+// seedSnapshot gives the database a log of two commits, a snapshot of them whose tables have two parts and
+// one, and as many commits after it as after says. It returns the state after the last one.
+func (w *world) seedSnapshot(t *testing.T, after int) (want string) {
+	t.Helper()
+	o := core.Options{}
+	o.SnapshotPartSize(1)
+	d := w.serve(t, "seed", o)
+	transact(t, d, create("t1", 1, "k"), upsert("t1", 1), upsert("t1", 2), createIndex("i1", "t1", 0))
+	transact(t, d, create("t2", 1, "k", "v"), upsert("t2", 1, 10))
+	_, _, err := d.Snapshot(t.Context())
+	is.NotError(t, err)
+	for i := range after {
+		transact(t, d, upsert("t1", i+3), upsert("t2", 1, 11+i))
+	}
+	want = read(t, d)
+	is.NotError(t, d.Close(t.Context()))
+	return want
+}
+
+func TestDB_catchUp_snapshot(t *testing.T) {
+	t.Run("should start an empty cache from the snapshot that the manifest names, and download the commits after it alone", func(t *testing.T) {
+		for _, after := range []int{0, 1, 3} {
+			bubble(t, func(t *testing.T, w *world) {
+				want := w.seedSnapshot(t, after)
+				events := &recorder{}
+				s := newScriptStore(w.client())
+				d := w.openOn(t, "a", s, core.Options{Logger: events.logger()})
+				is.NotError(t, d.Wait(t.Context()))
+				is.Equal(t, want, read(t, d))
+				is.Equal(t, after, s.count("get", "/commits/"))
+				is.Equal(t, 4, s.count("get", "/snapshots/"))
+
+				caught := events.named(core.EventCatchUp)
+				is.Equal(t, 1, len(caught))
+				is.Equal(t, "snapshot", at(caught[0], "catch_up.source"))
+				is.Equal(t, fmt.Sprint(after), at(caught[0], "catch_up.commits"))
+				is.Equal(t, format.EmptyLog.String(), at(caught[0], "catch_up.from"))
+				is.Equal(t, w.manifest(t).Snapshot.String(), at(caught[0], "snapshot.name"))
+				is.Equal(t, "3", at(caught[0], "snapshot.rows"))
+				is.Equal(t, "3", at(caught[0], "snapshot.parts"))
+				is.Equal(t, "4", at(caught[0], "snapshot.downloads"))
+
+				// The cache goes on from there.
+				transact(t, d, upsert("t1", 9))
+				want = read(t, d)
+				is.NotError(t, d.Close(t.Context()))
+				is.Equal(t, want, read(t, w.serve(t, "b", core.Options{})))
+			})
+		}
+	})
+
+	t.Run("should not look at the snapshot with a cache that has a commit", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			d := w.serve(t, "a", core.Options{})
+			transact(t, d, create("t1", 1, "k"))
+			is.NotError(t, d.Close(t.Context()))
+			d = w.serve(t, "b", core.Options{})
+			transact(t, d, upsert("t1", 1))
+			_, _, err := d.Snapshot(t.Context())
+			is.NotError(t, err)
+			want := read(t, d)
+			is.NotError(t, d.Close(t.Context()))
+
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			d = w.openOn(t, "a", s, core.Options{Logger: events.logger()})
+			is.NotError(t, d.Wait(t.Context()))
+			is.Equal(t, want, read(t, d))
+			is.Equal(t, 0, s.count("get", "/snapshots/"))
+			caught := events.named(core.EventCatchUp)[0]
+			is.Equal(t, "log", at(caught, "catch_up.source"))
+			is.True(t, caught["snapshot.name"] == nil, "the event names a snapshot")
+		})
+	})
+
+	t.Run("should load a part from its start again when its download broke off after some of its rows", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			d := w.serve(t, "seed", core.Options{})
+			transact(t, d, createWith(typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)))
+			// A batch ends before the row that takes it above a mebibyte, so each row is a batch.
+			for i := range 4 {
+				transact(t, d, upsert("t1", i, strings.Repeat(fmt.Sprint(i), 700_000)))
+			}
+			_, _, err := d.Snapshot(t.Context())
+			is.NotError(t, err)
+			want := read(t, d)
+			is.NotError(t, d.Close(t.Context()))
+
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: breakOff, times: 2, skip: 1})
+			d = w.openOn(t, "a", s, core.Options{Logger: events.logger()})
+			is.NotError(t, d.Wait(t.Context()))
+			is.True(t, want == read(t, d), "the state is another")
+			is.Equal(t, 0, len(events.named(core.EventUnusable)))
+			is.Equal(t, "4", at(events.named(core.EventCatchUp)[0], "snapshot.downloads"))
+		})
+	})
+
+	t.Run("should apply the whole log when an object of the snapshot is missing or damaged, say which, and write a new snapshot", func(t *testing.T) {
+		for _, fault := range []struct {
+			what   what
+			times  int
+			reason string
+		}{{missing, 1, "missing"}, {corrupt, 2, "damaged"}} {
+			// The head, and each part.
+			for n := range 4 {
+				bubble(t, func(t *testing.T, w *world) {
+					want := w.seedSnapshot(t, 2)
+					named := w.manifest(t).Snapshot
+					events := &recorder{}
+					s := newScriptStore(w.client())
+					s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: fault.what, times: fault.times, skip: n})
+					d := w.openOn(t, "a", s, core.Options{Logger: events.logger(), SnapshotCommits: 1})
+					is.NotError(t, d.Wait(t.Context()))
+					is.Equal(t, want, read(t, d))
+					is.Equal(t, 4, s.count("get", "/commits/"))
+
+					var objects []string
+					for _, seen := range s.seen {
+						if _, name, ok := strings.Cut(seen, "/snapshots/"); ok && strings.HasPrefix(seen, "get ") {
+							objects = append(objects, name[3:])
+						}
+					}
+					unusable := events.named(core.EventUnusable)
+					is.Equal(t, 1, len(unusable))
+					is.Equal(t, slog.LevelError, levelOf(unusable[0]))
+					is.Equal(t, fault.reason, at(unusable[0], "reason"))
+					is.Equal(t, named.String(), at(unusable[0], "snapshot.name"))
+					is.Equal(t, objects[n], at(unusable[0], "snapshot.object"))
+					caught := events.named(core.EventCatchUp)[0]
+					is.Equal(t, "log", at(caught, "catch_up.source"))
+					is.Equal(t, "4", at(caught, "catch_up.commits"))
+					is.Equal(t, fault.reason, at(caught, "snapshot.unusable"))
+					is.Equal(t, fmt.Sprint(n+fault.times), at(caught, "snapshot.downloads"))
+
+					// The instance has every object again, and the next one starts from the new snapshot.
+					synctest.Wait()
+					is.NotError(t, d.WaitSnapshot(t.Context()))
+					decoded, state := w.named(t)
+					is.Equal(t, uint64(4), decoded.Commits)
+					is.Equal(t, want, state)
+					is.NotError(t, d.Close(t.Context()))
+				})
+			}
+		}
+	})
+
+	t.Run("should put an object back that is missing when the new snapshot is of the same commit", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			want := w.seedSnapshot(t, 0)
+			// The store has every object but the last part.
+			lacking := simstore.New(w.host, simstore.Options{})
+			copies := lacking.Client("copy", nil)
+			head := &s4qlpb.Snapshot{}
+			is.NotError(t, proto.Unmarshal(storedSnapshots(w.store)[w.manifest(t).Snapshot], head))
+			lost := format.Name(head.GetTables()[1].GetParts()[0].GetName()).String()
+			for _, key := range w.store.Keys() {
+				if data, _, _ := w.store.Object(key); !strings.HasSuffix(key, lost) {
+					_, err := copies.Create(t.Context(), key, bytes.NewReader(data), nil)
+					is.NotError(t, err)
+				}
+			}
+			w.store = lacking
+			events := &recorder{}
+			o := core.Options{Logger: events.logger(), SnapshotCommits: 1}
+			o.SnapshotPartSize(1)
+			d := w.serve(t, "a", o)
+			is.Equal(t, want, read(t, d))
+			is.Equal(t, 1, len(events.named(core.EventUnusable)))
+			synctest.Wait()
+			is.NotError(t, d.WaitSnapshot(t.Context()))
+			_, state := w.named(t)
+			is.Equal(t, want, state)
+			is.NotError(t, d.Close(t.Context()))
+			is.Equal(t, want, read(t, w.serve(t, "b", o)))
+			is.Equal(t, 1, len(events.named(core.EventUnusable)))
+		})
+	})
+
+	t.Run("should apply the whole log when the snapshot needs a newer version, which is a warning, or is malformed", func(t *testing.T) {
+		for _, test := range []struct {
+			reason string
+			level  slog.Level
+			change func(head *s4qlpb.Snapshot)
+		}{
+			{"newer_version", slog.LevelWarn, func(head *s4qlpb.Snapshot) { head.GetHeader().SetVersion(format.SnapshotVersion + 1) }},
+			{"broken", slog.LevelError, func(head *s4qlpb.Snapshot) { head.GetHeader().ClearCommits() }},
+		} {
+			bubble(t, func(t *testing.T, w *world) {
+				want := w.seedSnapshot(t, 1)
+				m := w.manifest(t)
+				head := &s4qlpb.Snapshot{}
+				is.NotError(t, proto.Unmarshal(storedSnapshots(w.store)[m.Snapshot], head))
+				test.change(head)
+				data, err := proto.MarshalOptions{Deterministic: true}.Marshal(head)
+				is.NotError(t, err)
+				m.Snapshot = sha256.Sum256(data)
+				l := newHandLog(t, w)
+				_, err = l.s.Create(t.Context(), core.SnapshotKey("db", m.Snapshot), bytes.NewReader(data), nil)
+				is.NotError(t, err)
+				data, err = m.Marshal()
+				is.NotError(t, err)
+				l.publishBytes(data)
+
+				events := &recorder{}
+				d := w.serve(t, "a", core.Options{Logger: events.logger()})
+				is.Equal(t, want, read(t, d))
+				unusable := events.named(core.EventUnusable)
+				is.Equal(t, 1, len(unusable))
+				is.Equal(t, test.level, levelOf(unusable[0]))
+				is.Equal(t, test.reason, at(unusable[0], "reason"))
+				is.Equal(t, m.Snapshot.String(), at(unusable[0], "snapshot.object"))
+			})
+		}
+	})
+
+	t.Run("should stop when the log does not hold the commit of the snapshot", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			w.seedSnapshot(t, 0)
+			m := w.manifest(t)
+			l := newHandLog(t, w)
+			l.base()
+			m.Head = l.head
+			data, err := m.Marshal()
+			is.NotError(t, err)
+			l.publishBytes(data)
+			d := w.open(t, "a", core.Options{})
+			is.Error(t, core.ErrLogBroken, d.Wait(t.Context()))
+			is.Error(t, core.ErrLogBroken, d.Err())
+		})
+	})
+
+	t.Run("should renew the lease while the parts come slowly", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			want := w.seedSnapshot(t, 1)
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			s.on("get", "/snapshots/", hold, 4, 2*time.Minute)
+			d := w.openOn(t, "a", s, core.Options{Logger: events.logger(), ObjectTimeout: 5 * time.Minute})
+			start := time.Now()
+			is.NotError(t, d.Wait(t.Context()))
+			is.True(t, time.Since(start) >= 8*time.Minute, "the parts came at once")
+			is.Equal(t, want, read(t, d))
+			is.Equal(t, 0, len(events.with(core.EventLease, core.AttrTransition, "lost")))
+			is.True(t, len(events.with(core.EventLease, core.AttrTransition, "renewed")) > 8, "the lease was not renewed on the way")
+			caught := events.named(core.EventCatchUp)[0]
+			is.Equal[any](t, 8*time.Minute, caught["duration.snapshot"])
+			is.Equal(t, 0, len(events.named(core.EventUnusable)))
+		})
+	})
+
+	t.Run("should leave the cache empty when the lease is lost meanwhile, and start again when it is back", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			w.seedSnapshot(t, 1)
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: hold, times: 1, skip: 2, delay: 10 * time.Minute})
+			a := w.openOn(t, "a", s, core.Options{Logger: events.logger(), ObjectTimeout: time.Hour})
+			synctest.Wait()
+			s.on("swap", "", drop, -1)
+			s.on("get", "manifest", drop, -1)
+			b := w.serve(t, "b", core.Options{})
+			transact(t, b, upsert("t2", 7, 7))
+			want := read(t, b)
+			// The next renewal finds the lease lost, while the part is still on its way.
+			s.clear()
+			elapse(15 * time.Minute)
+			failed := events.with(core.EventCatchUp, core.AttrOutcome, "failed")
+			is.Equal(t, 1, len(failed))
+			is.Equal(t, 0, len(events.named(core.EventUnusable)))
+			is.NotError(t, w.emptied("a"))
+			is.NotError(t, b.Close(t.Context()))
+			is.NotError(t, a.Wait(t.Context()))
+			is.Equal(t, want, read(t, a))
+		})
+	})
+
+	t.Run("should go on from a cache that another instance has loaded meanwhile", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			want := w.seedSnapshot(t, 1)
+			events := &recorder{}
+			loaded := false
+			s := getStore{Store: w.client(), before: func(key string) {
+				if loaded || !strings.Contains(key, "/snapshots/") {
+					return
+				}
+				loaded = true
+				o := core.Options{}
+				o.SyncOffByDefault()
+				is.NotError(t, coretest.LoadSnapshot(t.Context(), filepath.Join(w.dir, "a.db"), o, w.manifest(t).Snapshot, storedSnapshots(w.store).Get))
+			}}
+			d := w.openOn(t, "a", s, core.Options{Logger: events.logger()})
+			is.NotError(t, d.Wait(t.Context()))
+			is.Equal(t, want, read(t, d))
+			caught := events.named(core.EventCatchUp)
+			is.Equal(t, 2, len(caught))
+			is.Equal(t, "failed", at(caught[0], core.AttrOutcome))
+			is.Equal(t, slog.LevelInfo, levelOf(caught[0]))
+			is.Equal(t, "log", at(caught[1], "catch_up.source"))
+			is.Equal(t, 0, len(events.named(core.EventUnusable)))
+		})
+	})
+
+	t.Run("should wait for a cache that is busy", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			want := w.seedSnapshot(t, 1)
+			events := &recorder{}
+			var unlock func()
+			s := getStore{Store: w.client(), before: func(key string) {
+				if unlock == nil && strings.Contains(key, "/commits/") {
+					other, err := sqlite.OpenVFS(filepath.Join(w.dir, "a.db"), "")
+					is.NotError(t, err)
+					is.NotError(t, other.Exec("begin immediate"))
+					unlock = func() { is.NotError(t, other.Close()) }
+				}
+			}}
+			d := w.openOn(t, "a", s, core.Options{Logger: events.logger(), BusyTimeout: time.Millisecond})
+			synctest.Wait()
+			is.True(t, len(events.named(core.EventBusy)) > 0, "the cache was not busy")
+			unlock()
+			is.NotError(t, d.Wait(t.Context()))
+			is.Equal(t, want, read(t, d))
+			is.Equal(t, 1, len(events.named(core.EventCatchUp)))
+		})
+	})
+}
+
+func TestDB_catchUp_snapshot_faults(t *testing.T) {
+	// The requests of an open from a snapshot that meets no fault: the manifest, the lease, the head, two commit
+	// objects, and three parts.
+	var requests int
+	var want string
+	bubble(t, func(t *testing.T, w *world) {
+		want = w.seedSnapshot(t, 2)
+		s := newScriptStore(w.client())
+		d := w.openOn(t, "a", s, core.Options{})
+		is.NotError(t, d.Wait(t.Context()))
+		requests = s.total()
+		var seen []string
+		for _, r := range s.seen {
+			op, key, _ := strings.Cut(r, " ")
+			seen = append(seen, op+" "+strings.SplitN(key, "/", 3)[1])
+		}
+		is.Equal(t, "get manifest.json, swap manifest.json, get snapshots, get commits, get commits, get snapshots, get snapshots, get snapshots", strings.Join(seen, ", "))
+	})
+
+	for _, fault := range []struct {
+		name  string
+		what  what
+		times int
+	}{
+		{"refused once as changed", conflict, 1},
+		{"lost once on its way", drop, 1},
+		{"lost three times on its way", drop, 3},
+		{"applied with its answer lost", lose, 1},
+		{"without an answer until its timeout", hang, 1},
+		{"broken off", breakOff, 1},
+		{"broken off three times", breakOff, 3},
+		{"stalled in the middle", stall, 1},
+		{"damaged once", corrupt, 1},
+	} {
+		t.Run("should serve the state from the snapshot when a request is "+fault.name, func(t *testing.T) {
+			// The first request is that of the manifest, whose damage stops the instance.
+			for n := 1; n < requests; n++ {
+				bubble(t, func(t *testing.T, w *world) {
+					w.seedSnapshot(t, 2)
+					events := &recorder{}
+					s := newScriptStore(w.client())
+					s.after(n, fault.what, fault.times)
+					d := w.openOn(t, "a", s, core.Options{Logger: events.logger()})
+					is.NotError(t, d.Wait(t.Context()))
+					is.Equal(t, want, read(t, d))
+					is.Equal(t, 0, len(events.named(core.EventUnusable)))
+					caught := events.with(core.EventCatchUp, core.AttrOutcome, "caught_up")
+					is.Equal(t, 1, len(caught))
+					is.Equal(t, "snapshot", at(caught[0], "catch_up.source"))
+					is.Equal(t, "2", at(caught[0], "catch_up.commits"))
+				})
+			}
+		})
+	}
+
+	t.Run("should serve the state when the instance is closed at a request, and opened again on its cache", func(t *testing.T) {
+		for n := range requests {
+			bubble(t, func(t *testing.T, w *world) {
+				w.seedSnapshot(t, 2)
+				s := newScriptStore(w.client())
+				s.after(n, hang, 1)
+				d := w.openOn(t, "a", s, core.Options{})
+				synctest.Wait()
+				start := time.Now()
+				is.NotError(t, d.Close(t.Context()))
+				is.True(t, time.Since(start) < time.Second, "the close waited for the store")
+				is.NotError(t, w.emptied("a"))
+				is.Equal(t, want, read(t, w.serve(t, "a", core.Options{})))
+			})
+		}
+	})
+
+	for _, fault := range []struct {
+		name string
+		faultvfs.Fault
+	}{
+		{"write", faultvfs.Fault{Ops: faultvfs.Write, Files: faultvfs.AnyFile, Times: 1}},
+		{"write to a full disk", faultvfs.Fault{Ops: faultvfs.Write, Files: faultvfs.AnyFile, Times: 1, Code: 13}},
+		{"sync", faultvfs.Fault{Ops: faultvfs.Sync, Files: faultvfs.AnyFile, Times: 1}},
+	} {
+		t.Run("should stop when a "+fault.name+" of the cache fails during the load, and serve the state after a reopen", func(t *testing.T) {
+			failures := 0
+			for n := 0; ; n++ {
+				var failed bool
+				bubble(t, func(t *testing.T, w *world) {
+					w.seedSnapshot(t, 2)
+					vfs, o := checkpointFaults(t, 1)
+					o.CheckpointAfter(1)
+					armed := false
+					s := getStore{Store: w.client(), before: func(key string) {
+						if !armed && strings.Contains(key, "/snapshots/") {
+							armed = true
+							f := fault.Fault
+							f.After = n
+							vfs.Fail(f)
+						}
+					}}
+					d := w.openOn(t, "a", s, o)
+					err := d.Wait(t.Context())
+					failed = vfs.Failures() > 0
+					vfs.Fail(faultvfs.Fault{})
+					if failed {
+						failures++
+						is.Error(t, core.ErrLocal, err)
+					} else {
+						is.NotError(t, err)
+						is.Equal(t, want, read(t, d))
+					}
+					_ = d.Close(t.Context())
+					is.Equal(t, want, read(t, w.serve(t, "a", o)))
+				})
+				if !failed {
+					break
+				}
+			}
+			is.True(t, failures > 1, fmt.Sprint(failures, " operations failed"))
+			t.Logf("%v operations of the load and the commits after it failed, each in a run of its own", failures)
+		})
+	}
+}
+
+// slowStore answers a get after the time that a round trip takes, and gives its content at no more than perSecond
+// bytes a second, or as fast as it comes for 0.
+type slowStore struct {
+	store.Store
+	roundTrip time.Duration
+	perSecond int
+}
+
+func (s slowStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	time.Sleep(s.roundTrip)
+	body, version, err := s.Store.Get(ctx, key)
+	if err != nil || s.perSecond == 0 {
+		return body, version, err
+	}
+	return &slowContent{ReadCloser: body, perSecond: s.perSecond, start: time.Now()}, version, nil
+}
+
+type slowContent struct {
+	io.ReadCloser
+	perSecond int
+	start     time.Time
+	read      int
+}
+
+func (b *slowContent) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.read += n
+	time.Sleep(time.Until(b.start.Add(time.Duration(float64(b.read) / float64(b.perSecond) * float64(time.Second)))))
+	return n, err
+}
+
+// dirStore is a store in a directory, for a benchmark whose objects are too large to hold in memory.
+type dirStore struct {
+	dir string
+	mu  sync.Mutex
+	// swaps counts the writes, and is the version of the last one.
+	swaps int
+}
+
+func (s *dirStore) path(key string) string {
+	return filepath.Join(s.dir, strings.ReplaceAll(key, "/", "_"))
+}
+
+func (s *dirStore) Get(_ context.Context, key string) (io.ReadCloser, store.Version, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := os.Open(s.path(key))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", store.ErrNotFound
+	}
+	return f, store.Version(fmt.Sprint(s.swaps)), err
+}
+
+func (s *dirStore) Create(ctx context.Context, key string, content io.ReadSeeker, _ *store.Checksum) (store.Version, error) {
+	if _, err := os.Stat(s.path(key)); err == nil {
+		return "", store.ErrExists
+	}
+	return s.write(key, content)
+}
+
+func (s *dirStore) Swap(_ context.Context, key string, from store.Version, content io.ReadSeeker, _ *store.Checksum) (store.Version, error) {
+	s.mu.Lock()
+	changed := from != store.Version(fmt.Sprint(s.swaps))
+	s.mu.Unlock()
+	if changed {
+		return "", store.ErrChanged
+	}
+	return s.write(key, content)
+}
+
+func (s *dirStore) write(key string, content io.Reader) (store.Version, error) {
+	data, err := io.ReadAll(content)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.HasSuffix(key, "/manifest.json") {
+		s.swaps++
+	}
+	return store.Version(fmt.Sprint(s.swaps)), os.WriteFile(s.path(key), data, 0o600)
+}
+
+// BenchmarkDB_catchUp_snapshot measures an open with an empty cache, with syncs on, from a store that takes 10 ms for
+// each round trip: of a log of 2,000 commits of one row each, by the log alone and from a snapshot with
+// none, 500, and 1,000 of the commits after it.
+func BenchmarkDB_catchUp_snapshot(b *testing.B) {
+	const commits = 2000
+	for _, after := range []int{-1, 0, 500, 1000} {
+		name := "log"
+		if after >= 0 {
+			name = fmt.Sprint("snapshot and ", after, " commits")
+		}
+		b.Run(name, func(b *testing.B) {
+			h := sim.NewFree(sim.Buggify{})
+			st := simstore.New(h, simstore.Options{})
+			dir := b.TempDir()
+			var o core.Options
+			o.SyncOff()
+			d, err := core.Open(b.Context(), h, st.Client("writer", nil), filepath.Join(dir, "writer.db"), "db", o)
+			is.NotError(b, err)
+			is.NotError(b, d.Wait(b.Context()))
+			for i := range commits {
+				tx, err := d.Begin(b.Context())
+				is.NotError(b, err)
+				if i == 0 {
+					is.NotError(b, tx.CreateTable(b.Context(), tableOf("t1", 1, "k", "v")))
+				}
+				is.NotError(b, tx.Upsert(b.Context(), "t1", row(i, i)))
+				is.NotError(b, tx.Commit(b.Context()))
+				if i == commits-1-after {
+					_, _, err := d.Snapshot(b.Context())
+					is.NotError(b, err)
+				}
+			}
+			is.NotError(b, d.Close(b.Context()))
+			for n := 0; b.Loop(); n++ {
+				d, err := core.Open(b.Context(), h, slowStore{Store: st.Client(fmt.Sprint("reader-", n), nil), roundTrip: 10 * time.Millisecond}, filepath.Join(dir, fmt.Sprint(n, ".db")), "db", core.Options{})
+				is.NotError(b, err)
+				is.NotError(b, d.Wait(b.Context()))
+				b.StopTimer()
+				is.NotError(b, d.Close(b.Context()))
+				b.StartTimer()
+			}
+		})
+	}
+}
+
+// BenchmarkDB_catchUp_large measures an open with an empty cache, with syncs on, of a database of a gigabyte, whose
+// table of rows of about 200 bytes has an index, or of a hundredth of it with -short: by its log of commits of
+// 5,000 rows, and from a snapshot in parts of 8 and of 64 MiB, at the speed of the disk and at 100 MB a second.
+// It reports the size of the cache in the end, and the most that its file, the write-ahead log, and the two
+// together took on the way. The files without a name are not in it: the spool of the log, and those that SQLite
+// sorts an index in.
+func BenchmarkDB_catchUp_large(b *testing.B) {
+	batches := 1000
+	if testing.Short() {
+		batches = 10
+	}
+	const perBatch = 5000
+	dir := b.TempDir()
+	h := sim.NewFree(sim.Buggify{})
+	st := &dirStore{dir: filepath.Join(dir, "store")}
+	is.NotError(b, os.Mkdir(st.dir, 0o700))
+	var o core.Options
+	o.SyncOff()
+	writer := func(partSize int) *core.DB {
+		o := o
+		o.SnapshotPartSize(partSize)
+		d, err := core.Open(b.Context(), h, st, filepath.Join(dir, "writer.db"), "db", o)
+		is.NotError(b, err)
+		is.NotError(b, d.Wait(b.Context()))
+		return d
+	}
+	d := writer(format.SnapshotPartSize)
+	filler := strings.Repeat("s4ql", 45)
+	for i := range batches {
+		tx, err := d.Begin(b.Context())
+		is.NotError(b, err)
+		if i == 0 {
+			is.NotError(b, tx.CreateTable(b.Context(), typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)))
+			is.NotError(b, tx.CreateIndex(b.Context(), s4qlpb.CreateIndex_builder{Index: new("i1"), Table: new("t1"), Columns: []*s4qlpb.IndexColumn{s4qlpb.IndexColumn_builder{Column: new(uint32(1))}.Build()}}.Build()))
+		}
+		for j := range perBatch {
+			k := i*perBatch + j
+			is.NotError(b, tx.Upsert(b.Context(), "t1", row(k, k*7919%1_000_003, fmt.Sprint(k, filler))))
+		}
+		is.NotError(b, tx.Commit(b.Context()))
+	}
+	is.NotError(b, d.Close(b.Context()))
+
+	for _, test := range []struct {
+		name                string
+		partSize, perSecond int
+	}{
+		{"log", 0, 0},
+		{"log at 100 MB a second", 0, 100_000_000},
+		{"snapshot in parts of 64 MiB", 64 << 20, 0},
+		{"snapshot in parts of 64 MiB at 100 MB a second", 64 << 20, 100_000_000},
+		{"snapshot in parts of 8 MiB", 8 << 20, 0},
+		{"snapshot in parts of 8 MiB at 100 MB a second", 8 << 20, 100_000_000},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			if test.partSize > 0 {
+				// One more commit, since a commit has one snapshot in the manifest.
+				d := writer(test.partSize)
+				tx, err := d.Begin(b.Context())
+				is.NotError(b, err)
+				is.NotError(b, tx.Upsert(b.Context(), "t1", row(int(h.Uint64()>>1), 0, "")))
+				is.NotError(b, tx.Commit(b.Context()))
+				_, _, err = d.Snapshot(b.Context())
+				is.NotError(b, err)
+				is.NotError(b, d.Close(b.Context()))
+			}
+			var file, wal, both, end int64
+			for n := 0; b.Loop(); n++ {
+				path := filepath.Join(dir, "reader.db")
+				var s store.Store = slowStore{Store: st, roundTrip: 10 * time.Millisecond, perSecond: test.perSecond}
+				if test.partSize == 0 {
+					s = coretest.LogAlone(s, "db")
+				}
+				done, sampled := make(chan struct{}), make(chan struct{})
+				go func() {
+					defer close(sampled)
+					for {
+						f, w := sizeOf(path), sizeOf(path+"-wal")
+						file, wal, both = max(file, f), max(wal, w), max(both, f+w)
+						select {
+						case <-done:
+							end = f
+							return
+						case <-time.After(5 * time.Millisecond):
+						}
+					}
+				}()
+				d, err := core.Open(b.Context(), h, s, path, "db", core.Options{})
+				is.NotError(b, err)
+				is.NotError(b, d.Wait(b.Context()))
+				b.StopTimer()
+				is.NotError(b, d.Close(b.Context()))
+				close(done)
+				<-sampled
+				for _, suffix := range []string{"", "-wal", "-shm"} {
+					_ = os.Remove(path + suffix)
+				}
+				b.StartTimer()
+			}
+			b.ReportMetric(float64(end)/(1<<20), "MiB-cache")
+			b.ReportMetric(float64(file)/(1<<20), "MiB-most-file")
+			b.ReportMetric(float64(wal)/(1<<20), "MiB-most-wal")
+			b.ReportMetric(float64(both)/(1<<20), "MiB-most-both")
+		})
+	}
+}
+
+// sizeOf the file at path, or 0 if it is not there.
+func sizeOf(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}

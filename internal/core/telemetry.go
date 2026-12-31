@@ -27,9 +27,11 @@ import (
 //   - Warn: a commit that failed or whose outcome is unknown, a commit whose cache then failed, a
 //     swap of unknown outcome and how it was settled, a renewal, a take, or a release of the lease
 //     that failed, a catch-up that failed, the roll back in the cache of a write transaction
-//     ended for the lease that failed, a checkpoint that failed, a snapshot that failed, and "busy"
-//     of the cache after the busy timeout.
-//   - Error: a stop for good for any cause but a close, with the cause.
+//     ended for the lease that failed, a checkpoint that failed, a snapshot that failed, a snapshot from
+//     which an empty cache cannot start because it needs a newer version of s4ql, and "busy" of the cache
+//     after the busy timeout.
+//   - Error: a stop for good for any cause but a close, with the cause, and any other snapshot from which an
+//     empty cache cannot start.
 //
 // An event of the call of a caller carries the caller's context. An event of the lease task
 // carries the context that [Open] was given, without its cancellation and without its span, and an
@@ -60,6 +62,9 @@ const (
 	eventCheckpoint = "checkpoint"
 	// eventSnapshot is one snapshot that the instance began to write: see [DB.snapshot].
 	eventSnapshot = "snapshot"
+	// eventSnapshotUnusable is one snapshot that the manifest names and from which an empty cache cannot
+	// start, so that a catch-up applies the whole log: see [snapshotStart].
+	eventSnapshotUnusable = "snapshot_unusable"
 )
 
 // The names of the attributes: lowercase, with dots for namespaces and underscores inside words,
@@ -76,7 +81,9 @@ const (
 	attrError = "error"
 	// attrOperation is what was being done: begin, read, commit, and so on.
 	attrOperation = "operation"
-	// attrReason is why a read or a write was refused.
+	// attrReason is why a read or a write was refused, and why a snapshot cannot be used: "missing" or
+	// "damaged" for an object that the store does not have or whose bytes are others, "broken" for one that
+	// is malformed or does not fit the cache, and "newer_version".
 	attrReason = "reason"
 	// attrAttempts is the number of requests to the store that the unit of work sent.
 	attrAttempts = "attempts"
@@ -113,6 +120,17 @@ const (
 	attrCatchUpSpooled   = "catch_up.spooled_bytes"
 	attrCatchUpDamaged   = "catch_up.damaged"
 	attrCatchUpDiskFull  = "catch_up.disk_full"
+	// attrCatchUpSource is what the catch-up started from: "log", or "snapshot" for an empty cache whose
+	// manifest names a snapshot, unless that cannot be used. A catch-up that failed may not have loaded it.
+	// The event then has the attributes of a snapshot below: attrSnapshotName, also of one that cannot be used,
+	// and for one that was loaded attrSnapshotRows, attrSnapshotParts, and attrSnapshotBytes.
+	// attrSnapshotDownloads is the number of downloads of its objects that began, also those that failed.
+	// attrSnapshotUnusable is the [attrReason] for which it cannot be used, and attrSnapshotObject the object of
+	// the snapshot, its head or a part, that says so.
+	attrCatchUpSource     = "catch_up.source"
+	attrSnapshotDownloads = "snapshot.downloads"
+	attrSnapshotUnusable  = "snapshot.unusable"
+	attrSnapshotObject    = "snapshot.object"
 
 	// attrUnknownKind is what the swap with the unknown outcome was for: commit or renewal.
 	attrUnknownKind = "unknown.kind"
@@ -149,12 +167,13 @@ const (
 	attrTxWaited = "transaction.waited_for_call"
 
 	// The durations of the phases of a unit of work, on the monotonic clock of the host.
-	attrDurationTotal  = "duration.total"
-	attrDurationSpool  = "duration.spool"
-	attrDurationUpload = "duration.upload"
-	attrDurationSwap   = "duration.swap"
-	attrDurationCache  = "duration.cache"
-	attrDurationWalk   = "duration.walk"
+	attrDurationTotal    = "duration.total"
+	attrDurationSpool    = "duration.spool"
+	attrDurationUpload   = "duration.upload"
+	attrDurationSwap     = "duration.swap"
+	attrDurationCache    = "duration.cache"
+	attrDurationWalk     = "duration.walk"
+	attrDurationSnapshot = "duration.snapshot"
 )
 
 // event logs one unit of work, with the context of the call that did it.
@@ -213,6 +232,11 @@ func (s *stopwatch) phase(name string) slog.Attr {
 	return a
 }
 
+// added is the phase a with the time of the phase b, which is one of the same kind.
+func added(a, b slog.Attr) slog.Attr {
+	return slog.Duration(a.Key, a.Value.Duration()+b.Value.Duration())
+}
+
 // total time since the start, which is also the moment at which the span of the unit ends.
 func (s *stopwatch) total() slog.Attr {
 	s.end, s.ended = s.d.host.Monotonic(), true
@@ -227,9 +251,9 @@ func (s *stopwatch) total() slog.Attr {
 // lease task sends is in one: a watch of the manifest by an instance that does not hold the lease
 // and does not take it, and a read of the manifest that settles the swaps whose outcome is unknown.
 // The events without a duration have no span: a refusal, "busy", a stop, the end of a write
-// transaction for the lease, the loss of the lease, and the settling of a swap whose outcome was
-// unknown. The last two add their facts to the span of the unit that they happen in: see
-// [DB.lose] and [DB.settledEvent].
+// transaction for the lease, the loss of the lease, a snapshot that cannot be used, and the
+// settling of a swap whose outcome was unknown. The last three add their facts to the span of the unit that they happen in: see
+// [DB.lose], [snapshotStart.usable], and [DB.settledEvent].
 //
 // A span starts with the stopwatch of its unit, ends at the moment that the duration of the event
 // ends, by the clocks of the host, and is a child of the span of the context of the unit, such as

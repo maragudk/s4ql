@@ -129,17 +129,20 @@ func snapshotting(w workload) workload {
 	return w
 }
 
-// snapshotWorkload is [fullWorkload] with snapshots, and callers that write more, and snapshotDiskWorkload
-// is [diskWorkload] with them, whose disk fails the spool files of snapshots too.
+// snapshotWorkload is [fullWorkload] with snapshots, callers that write more, and instances that often start
+// again on an empty cache, with many downloads of the objects of a snapshot damaged, and snapshotDiskWorkload is
+// [diskWorkload] with snapshots and such starts, whose disk fails the spool files of snapshots too.
 var (
 	snapshotWorkload = func() workload {
 		w := snapshotting(fullWorkload)
 		w.writes, w.ops = 60, 20
+		w.closes, w.emptied, w.damagedSnapshots = 3, 60, 300
 		return w
 	}()
 	snapshotDiskWorkload = func() workload {
 		w := snapshotting(diskWorkload)
 		w.writes = 60
+		w.closes, w.emptied = 4, 80
 		w.diskKinds = append(slices.Clone(diskFaultKinds), "snapshot read", "snapshot write")
 		return w
 	}()
@@ -165,37 +168,47 @@ var (
 // 2026-12-25, when a catch-up got a spool.
 var (
 	// snapshotReaches, snapshotDiskReaches, and snapshotStallReaches hold what the cells with snapshots add to
-	// those without, which hold the rest: the kinds of a snapshot, and what must come between two of them. The
-	// 20 seeds of the last reached 2 superseded snapshots on 2026-12-30, which keep a minimum of 1.
+	// those without, which hold the rest: the kinds of a snapshot, what must come between two of them, and the
+	// catch-ups that start from one or cannot use it. The 20 seeds of the last reached 2 superseded snapshots on
+	// 2026-12-30, which keep a minimum of 1.
 	snapshotReaches = map[string]int64{
-		"commits":                                     188,
-		"crashes":                                     7,
-		"damaged downloads":                           4,
-		"event commit/unknown":                        1,
-		"event lease/lost/lost":                       3,
-		"event lease/renewed/unknown":                 54,
-		"event snapshot of 3 parts or more":           4,
-		"event snapshot with parts of the one before": 6,
-		"event snapshot/failed":                       1,
-		"event snapshot/written":                      60,
-		"instances closed and opened":                 15,
-		"restarts after a crash":                      7,
+		"commits":                        188,
+		"crashes":                        7,
+		"damaged downloads":              25,
+		"event catch_up from a snapshot": 17,
+		"event catch_up from a snapshot and commits after it":              11,
+		"event catch_up from a snapshot with an object downloaded again":   5,
+		"event catch_up from the log after a snapshot that cannot be used": 3,
+		"event snapshot_unusable":                                          4,
+		"event commit/unknown":                                             1,
+		"event lease/lost/lost":                                            3,
+		"event lease/renewed/unknown":                                      54,
+		"event snapshot of 3 parts or more":                                4,
+		"event snapshot with parts of the one before":                      6,
+		"event snapshot/failed":                                            1,
+		"event snapshot/written":                                           60,
+		"instances closed and opened":                                      41,
+		"restarts after a crash":                                           7,
 	}
 	snapshotDiskReaches = map[string]int64{
-		"commits":                                     107,
-		"crashes":                                     5,
-		"event checkpoint/checkpointed":               90,
-		"event checkpoint/held_back":                  7,
-		"event snapshot of 3 parts or more":           5,
-		"event snapshot with parts of the one before": 5,
-		"event snapshot/failed":                       2,
-		"event snapshot/written":                      32,
-		"failed reads of a snapshot's spool":          1,
-		"failed writes of a snapshot's spool":         1,
-		"stops for a failed snapshot read":            1,
+		"commits":                        107,
+		"crashes":                        5,
+		"event catch_up from a snapshot": 14,
+		"event catch_up from a snapshot and commits after it":            9,
+		"event catch_up from a snapshot with an object downloaded again": 2,
+		"event checkpoint/checkpointed":                                  90,
+		"event checkpoint/held_back":                                     7,
+		"event snapshot of 3 parts or more":                              5,
+		"event snapshot with parts of the one before":                    5,
+		"event snapshot/failed":                                          2,
+		"event snapshot/written":                                         32,
+		"failed reads of a snapshot's spool":                             1,
+		"failed writes of a snapshot's spool":                            1,
+		"stops for a failed snapshot read":                               1,
 	}
 	snapshotStallReaches = map[string]int64{
 		"commits":                                     312,
+		"event catch_up from a snapshot":              7,
 		"event lease/lost/lost":                       30,
 		"event lease/taken/taken":                     40,
 		"event snapshot of 3 parts or more":           5,
@@ -1341,6 +1354,21 @@ func handingBack(w *workload) {
 	w.faults.CutOff, w.faults.CutOffFor = 0.04, time.Minute
 }
 
+// opening is a workload aimed at the open from a snapshot, changed by change: instances that compete for the
+// lease, and are closed and opened again on an empty cache, with a snapshot every three commits, and the given
+// share of the downloads of its objects damaged, in a thousand.
+func opening(damaged int, change func(w *workload)) workload {
+	w := snapshotting(walking(func(w *workload) {}))
+	w.closes, w.emptied, w.damagedSnapshots = 6, 100, damaged
+	change(&w)
+	return w
+}
+
+// withoutSnapshots changes a workload so that its instances write none.
+func withoutSnapshots(w *workload) {
+	w.options.SnapshotCommits = 0
+}
+
 // calm is a workload on a store without faults.
 func calm(w workload) workload {
 	w.faults = simstore.Faults{}
@@ -1376,6 +1404,35 @@ var plantedBugs = []plantedBug{
 		workload: plant(insertWorkload, "insertIgnored"),
 		// Seed 4 commits only the ignored row. The model expects no commit at all.
 		symptoms: []string{"with the changes", "which changed nothing"},
+	},
+	{
+		// The load leaves the position at the start of the log, so a commit object from before the snapshot meets
+		// what the snapshot has: mostly the first one, which creates a table that is there already.
+		bug:      "loadThenAll",
+		name:     "a load of a snapshot after which the commits before it are applied again",
+		workload: plant(opening(0, func(*workload) {}), "loadThenAll"),
+		control:  new(plant(opening(0, withoutSnapshots), "loadThenAll")),
+		symptoms: []string{": the log is broken: it "},
+	},
+	{
+		// It takes a download of a part that fails after a row of it is loaded: one of damaged bytes that still
+		// read as rows, or one that breaks off after a batch.
+		bug:      "loadPartTwice",
+		name:     "a part of a snapshot whose rows stay when its download fails, and are loaded twice",
+		workload: plant(opening(200, func(*workload) {}), "loadPartTwice"),
+		control:  new(plant(opening(200, withoutSnapshots), "loadPartTwice")),
+		// Where the damage gave a row another key (seeds 55 and 61), the row stays beside those that are loaded
+		// afterwards, and shows wherever the table is read.
+		symptoms: []string{"a snapshot cannot be used, which no fault explains: ", "a read saw at commit", "a transaction scanned ", " holds at commit "},
+	},
+	{
+		// It takes a part whose downloads are damaged twice in a row.
+		bug:      "fallbackFromCommit",
+		name:     "a snapshot that cannot be used, after which only the commits after it are applied",
+		workload: plant(opening(400, func(*workload) {}), "fallbackFromCommit"),
+		control:  new(plant(opening(400, withoutSnapshots), "fallbackFromCommit")),
+		// Where the snapshot is of the head, no commit is left to apply, and the cache stays empty (seed 66).
+		symptoms: []string{"a catch-up found the cache at another position than its own", ", where this instance has it at "},
 	},
 	{
 		// Every snapshot with a part is named too early, so the first one of a run is found.
@@ -2095,7 +2152,7 @@ var plantedBugs = []plantedBug{
 		control: new(plant(walking(func(w *workload) {
 			w.instances, w.closes, w.ops = 2, 0, 60
 		}), "walkKept")),
-		symptoms: []string{"commit: not committed: the log is at", "the instance stopped", "no instance serves", stale},
+		symptoms: []string{"commit: not committed: the log is at", "the instance stopped", "a catch-up found the cache at another position than its own", "no instance serves", stale},
 	},
 	{
 		// A download takes longer than the lease lasts, and nothing else is in the way of a renewal.

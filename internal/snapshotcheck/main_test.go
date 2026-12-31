@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -207,9 +208,37 @@ func TestCheck(t *testing.T) {
 	})
 }
 
+// opened opens an instance with an empty cache on the database under the prefix, and gives the name of the snapshot
+// of what it holds, which is the checksum of all of it, and the event of its catch-up.
+func opened(t *testing.T, h host.Host, s store.Store, prefix string) (_ format.Name, caughtUp string) {
+	t.Helper()
+	var log bytes.Buffer
+	o := coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Minute, Logger: slog.New(slog.NewTextHandler(&log, nil))})
+	d, err := core.Open(t.Context(), h, s, filepath.Join(t.TempDir(), "cache.db"), prefix, o)
+	is.NotError(t, err)
+	is.NotError(t, d.Wait(t.Context()))
+	rd, err := d.Reader(t.Context())
+	is.NotError(t, err)
+	r, err := rd.Read(t.Context())
+	is.NotError(t, err)
+	name, err := coretest.SnapshotObjects{}.Write(t.Context(), r, 1)
+	is.NotError(t, err)
+	is.NotError(t, r.Close(t.Context()))
+	is.NotError(t, rd.Close(t.Context()))
+	// Nothing writes to the log after the close.
+	is.NotError(t, d.Close(t.Context()))
+	for line := range strings.Lines(log.String()) {
+		if strings.Contains(line, "msg=catch_up ") {
+			caughtUp += line
+		}
+	}
+	return name, caughtUp
+}
+
 func TestRun(t *testing.T) {
 	// checked writes a log to the bucket of the options, checks it there, and requires that nothing is written and that
-	// nothing is left in the directory.
+	// nothing is left in the directory. It then opens an instance with an empty cache, which starts from the snapshot
+	// that the manifest names, and one that applies the whole log, and requires that they hold the same.
 	checked := func(t *testing.T, o s3store.Options, prefix string) {
 		t.Helper()
 		h := host.New()
@@ -224,6 +253,12 @@ func TestRun(t *testing.T) {
 		entries, err := os.ReadDir(dir)
 		is.NotError(t, err)
 		is.Equal(t, 0, len(entries))
+
+		fromSnapshot, source := opened(t, h, client, prefix)
+		is.True(t, strings.Contains(source, "catch_up.source=snapshot") && strings.Contains(source, "catch_up.commits=1 "), source)
+		fromLog, source := opened(t, h, coretest.LogAlone(client, prefix), prefix)
+		is.True(t, strings.Contains(source, "catch_up.source=log"), source)
+		is.Equal(t, fromLog, fromSnapshot)
 	}
 
 	t.Run("should check a database in a bucket, and only read it", func(t *testing.T) {

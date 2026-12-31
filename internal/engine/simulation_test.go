@@ -584,7 +584,26 @@ func (h coreHandler) Handle(ctx context.Context, rec slog.Record) error {
 			return true
 		})
 	}
-	if rec.Message != "transaction_ended" {
+	switch rec.Message {
+	case "catch_up":
+		rec.Attrs(func(a slog.Attr) bool {
+			if a.Key == "catch_up.source" && a.Value.String() == "snapshot" {
+				h.r.event("snapshots: open from the snapshot that the manifest names")
+			}
+			return true
+		})
+		return nil
+	case "snapshot_unusable":
+		rec.Attrs(func(a slog.Attr) bool {
+			if a.Key == "error" {
+				// The store of a run damages and loses no object, so the snapshot itself is wrong.
+				h.r.violate(ctx, "the snapshot that the manifest names cannot be used: %v", a.Value)
+			}
+			return true
+		})
+		return nil
+	case "transaction_ended":
+	default:
 		return nil
 	}
 	h.r.mu.Lock()
@@ -730,6 +749,14 @@ func (r *run) open(ctx context.Context, n *node) error {
 		opts.StoreTimeout = 20 * time.Second
 		n.turnStore = &turnStore{Client: n.client, r: r, n: n}
 		storage = n.turnStore
+	}
+	if r.snaps != nil {
+		// The holder writes and names snapshots now and then. The replay of the whole log knows of none.
+		opts = coretest.SnapshotPart(opts, r.snaps.partSize)
+		opts.SnapshotCommits = 1 + int(r.seed%4)
+		if n.name == "replay" {
+			storage, opts.SnapshotCommits = coretest.LogAlone(storage, "db"), 0
+		}
 	}
 	d, err := core.Open(ctx, n.inst, storage, n.path, "db", opts)
 	if err != nil {
@@ -2130,6 +2157,9 @@ func (r *run) crash(ctx context.Context, i int) []host.Task {
 			r.violate(ctx, "copy of the cache: %v", err)
 			return nil
 		}
+	} else if r.snaps != nil && r.namesSnapshot(ctx) && r.world.Uint64()%2 == 0 {
+		// The new node starts from the snapshot by itself.
+		r.event("snapshots: crash, then an empty cache with a manifest that names a snapshot")
 	} else if r.loadSnapshot(ctx, path) {
 		r.event("snapshots: crash, then a cache that a snapshot is loaded into")
 	}
@@ -9230,7 +9260,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"snapshotNoForeignKey", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n"}},
 		{"snapshotSwapped", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n", " is not after the one before it in the order of the key"}},
 		{"snapshotAddedNull", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n"}},
-		{"snapshotPartCut", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n"}},
+		// Where only the snapshot in the manifest has a table of several parts, an instance that opened from it lacks the
+		// rows (seeds 4611686018427388158 and 4611686018427399102).
+		{"snapshotPartCut", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote holds\n", "the cache of a snapshot, after the rest of the log, holds\n"}},
 		// The commit before the first is the empty log, of which there is no snapshot.
 		{"snapshotStale", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote says the commit ", " cannot write a snapshot: invalid: malformed: snapshot.header.commit is the empty log"}},
 		{"commitsMiscounted", defaultWorkload, "default", stmttest.Snapshots, []string{" wrote says a log of ", " invalid: malformed: snapshot.header counts 0 commit objects of "}},
@@ -9238,7 +9270,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"loadPosition", defaultWorkload, "default", stmttest.Snapshots, []string{"the cache of a snapshot, after the rest of the log, gives the snapshot ", "the cache of a snapshot does not serve: ", "it records no commit object, and holds the table "}},
 		// The damaged rows can also meet the UNIQUE constraint of the table that they are loaded into.
 		{"loadUnchecked", defaultWorkload, "default", stmttest.Snapshots, []string{" loads although its object ", ": the snapshot is broken: UNIQUE constraint failed: "}},
-		{"loadCommitsEarly", defaultWorkload, "default", stmttest.Snapshots, []string{", and a snapshot is loaded into an empty one"}},
+		// An open that ended during its load leaves a cache at the commit of the snapshot with the first parts alone, and what
+		// the next instance writes from it lacks the others (seeds 4611686018427393150 and 4611686018427405630).
+		{"loadCommitsEarly", defaultWorkload, "default", stmttest.Snapshots, []string{", and a snapshot is loaded into an empty one", " wrote holds\n"}},
 		// The bugs of ON UPDATE CASCADE. The first four leave children as they were, whose key then breaks, unless
 		// another row has the old value by then. The next is the same after a replay alone. Its cache also runs the
 		// actions of a delete, which can take a row that the delete has yet to come to.

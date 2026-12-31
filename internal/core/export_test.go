@@ -59,6 +59,9 @@ var plantable = map[string]func(b *bugs){
 	"settleByRead":          func(b *bugs) { b.settleByRead = true },
 	"serveUnknown":          func(b *bugs) { b.serveUnknown = true },
 	"lostMeansFailed":       func(b *bugs) { b.lostMeansFailed = true },
+	"loadThenAll":           func(b *bugs) { b.loadThenAll = true },
+	"loadPartTwice":         func(b *bugs) { b.loadPartTwice = true },
+	"fallbackFromCommit":    func(b *bugs) { b.fallbackFromCommit = true },
 	"namedEarly":            func(b *bugs) { b.namedEarly = true },
 	"namedOverOther":        func(b *bugs) { b.namedOverOther = true },
 	"snapshotUnpinned":      func(b *bugs) { b.snapshotUnpinned = true },
@@ -253,6 +256,9 @@ func (d *DB) AutoCheckpoint() ([]int64, error) {
 	return settings, nil
 }
 
+// ErrCacheMoved is the error of a catch-up that finds the cache at another position than it read.
+var ErrCacheMoved = errCacheMoved
+
 // ErrTxEnded is the local failure of a transaction whose connection has left the transaction of
 // the cache, as [errTxEnded] says.
 var ErrTxEnded = errTxEnded
@@ -427,6 +433,7 @@ const (
 	EventTxEnded    = eventTxEnded
 	EventCheckpoint = eventCheckpoint
 	EventSnapshot   = eventSnapshot
+	EventUnusable   = eventSnapshotUnusable
 
 	AttrOutcome         = attrOutcome
 	AttrTransition      = attrTransition

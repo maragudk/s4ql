@@ -691,7 +691,7 @@ func txDifferential(t *testing.T, seed uint64, n int, y tally) {
 	// A sequence of the profile of snapshots writes one after each transaction, and one of a replay at its end.
 	var snaps *snapshots
 	if q.Profile() == stmttest.Snapshots {
-		snaps = newSnapshots(r.Uint64())
+		snaps = p.startSnapshots(r.Uint64(), engine.Options{})
 	}
 	end := func() {
 		t.Helper()

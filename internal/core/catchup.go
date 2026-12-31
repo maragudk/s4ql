@@ -15,20 +15,24 @@ import (
 )
 
 // catchUp the cache with the log: apply the commit objects between the position that the cache
-// records and the head of the manifest, oldest first, each in one transaction of the cache. It
-// finds them by walking the log back from the head, because a commit object names only the one
+// records and the head of the manifest, oldest first, each in one transaction of the cache. An empty cache
+// starts from the snapshot that the manifest names, if it names one, and gets the commit objects after that
+// alone: see [snapshotStart]. The log takes the place of a snapshot that cannot be used, from its first commit
+// object on. It finds the commit objects by walking the log back from the head, because a commit object names only the one
 // before it. The walk keeps what it downloads in a [walkSpool], from which the commit objects are
 // applied, so that each is downloaded once; one that does not fit is downloaded again. It renews the
 // lease on the way whenever a renewal is due, also during a download, as [DB.keepRenewing] says. It
 // requires the writer lock and the manifest lock, and that the instance holds the lease. After each
-// commit object, the writer checkpoints the cache when the write-ahead log has grown large enough, as
-// after a commit.
+// commit object, and after the load of a snapshot, the writer checkpoints the cache when the write-ahead log
+// has grown large enough, as after a commit.
 //
 // It stops the instance for what can never be right by trying again: a cache whose position is not
 // in the log, with [ErrCacheNotInLog], once another read of the manifest has shown that the log still
 // ends where the walk began; a commit object that needs a newer version of s4ql, is
 // malformed, or whose bytes do not match its name after a second download, with the error of the
-// reader; a commit object that is not in the store or does not fit the cache, with [ErrLogBroken];
+// reader; a commit object that is not in the store or does not fit the cache, with [ErrLogBroken]; a log that
+// does not hold the commit of the snapshot that the same manifest names, with [ErrLogBroken] too, because
+// commits may then be missing from the log;
 // and a failure of the cache or of the file of the spool, with [ErrLocal], but for a full disk, on
 // which the spool holds nothing. It never skips a commit object and never rebuilds the cache. A
 // download that fails for another reason, such as one of the store, is tried again where it failed,
@@ -46,7 +50,7 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 	if err != nil {
 		return d.cacheError(ctx, "catch up", err)
 	}
-	head := d.man.Head
+	head, named := d.man.Head, d.man.Snapshot
 	if from == head {
 		d.caughtUp(from)
 		return nil
@@ -56,8 +60,10 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 	// damaged counts the commit objects whose bytes in the spool did not match their name.
 	var applied, downloads, damaged int
 	var bytes int64
-	// walk is how long the walk took, once it is over.
-	var walk slog.Attr
+	// walk is how long the walk took, and load how long the snapshot, once they are over.
+	var walk, load slog.Attr
+	// start is the snapshot that the cache starts from, or nil.
+	var start *snapshotStart
 	spool := d.newWalkSpool()
 	defer func() {
 		if !d.bugs.spoolLeaked || err == nil {
@@ -72,9 +78,10 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 				level = slog.LevelInfo
 			}
 		}
-		d.finish(ctx, &clock, level, eventCatchUp, err, slog.String(attrOutcome, outcome), slog.String(attrCatchUpFrom, from.String()),
+		attrs := append([]slog.Attr{slog.String(attrOutcome, outcome), slog.String(attrCatchUpFrom, from.String()),
 			slog.String(attrCatchUpTo, head.String()), slog.Int(attrCatchUpCommits, applied), slog.Int(attrCatchUpDownloads, downloads),
-			slog.Int64(attrCatchUpSpooled, spool.most), slog.Int(attrCatchUpDamaged, damaged), slog.Bool(attrCatchUpDiskFull, spool.full), slog.Int64(attrBytes, bytes), walk, clock.total(), errAttr(err))
+			slog.Int64(attrCatchUpSpooled, spool.most), slog.Int(attrCatchUpDamaged, damaged), slog.Bool(attrCatchUpDiskFull, spool.full), slog.Int64(attrBytes, bytes)}, start.attrs()...)
+		d.finish(ctx, &clock, level, eventCatchUp, err, append(attrs, load, walk, clock.total(), errAttr(err))...)
 	}()
 	fetch := func(name format.Name, use func(body io.Reader) error) error {
 		return d.fetchAgain(ctx, name, &downloads, use)
@@ -89,47 +96,93 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 	// first commit object is applied: one that has the position as its parent can also be left over
 	// from a commit that failed, and a cache that applied it would be outside the log.
 	missing, stale := d.keptWalk(from)
-	for name := head; name != from && !stale; {
-		if name == format.EmptyLog {
-			// The head can be an old one: where no renewal got an answer for a while, another instance
-			// can have taken the lease and committed to the log, and to this cache if both share it.
-			endRenewals()
+	// walkBack appends the commit objects from name back to the one after until, newest first. The log must hold
+	// until.
+	walkBack := func(name, until format.Name) error {
+		for name != until {
+			if name == format.EmptyLog && until != from {
+				return d.stop(ctx, fmt.Errorf("%w: the manifest names the snapshot %v of the commit %v, and its log that ends at %v does not hold that commit", ErrLogBroken, named, until, head))
+			}
+			if name == format.EmptyLog {
+				// The head can be an old one: where no renewal got an answer for a while, another instance
+				// can have taken the lease and committed to the log, and to this cache if both share it.
+				endRenewals()
+				if err := d.stillHolds(); err != nil {
+					return err
+				}
+				if !d.bugs.staleHead {
+					switch o, _, _, err := d.observe(ctx); o {
+					case observedNothing:
+						return err
+					case observedLost:
+						return errLeaseLost
+					}
+				}
+				return d.stop(ctx, fmt.Errorf("%w: the cache is at %v, and the log that ends at %v does not hold it", ErrCacheNotInLog, from, head))
+			}
 			if err := d.stillHolds(); err != nil {
 				return err
 			}
-			if !d.bugs.staleHead {
-				switch o, _, _, err := d.observe(ctx); o {
-				case observedNothing:
-					return err
-				case observedLost:
-					return errLeaseLost
-				}
-			}
-			return d.stop(ctx, fmt.Errorf("%w: the cache is at %v, and the log that ends at %v does not hold it", ErrCacheNotInLog, from, head))
-		}
-		if err := d.stillHolds(); err != nil {
-			return err
-		}
-		var parent format.Name
-		var w walked
-		if err := fetch(name, func(body io.Reader) error {
-			var err error
-			w, err = spool.hold(name, body, func(body io.Reader) error {
+			var parent format.Name
+			var w walked
+			if err := fetch(name, func(body io.Reader) error {
 				var err error
-				parent, err = parentOf(name, body, d.bugs.walkUnchecked)
+				w, err = spool.hold(name, body, func(body io.Reader) error {
+					var err error
+					parent, err = parentOf(name, body, d.bugs.walkUnchecked)
+					return err
+				})
 				return err
-			})
-			return err
-		}); errors.Is(err, format.ErrNameMismatch) && d.bugs.skipUnreadable {
-			// Under the planted bug, a commit object is skipped only when it is applied.
-			continue
-		} else if err != nil {
+			}); errors.Is(err, format.ErrNameMismatch) && d.bugs.skipUnreadable {
+				// Under the planted bug, a commit object is skipped only when it is applied.
+				continue
+			} else if err != nil {
+				return err
+			}
+			missing = append(missing, w)
+			name = parent
+		}
+		return nil
+	}
+	until := from
+	if from == format.EmptyLog && named != (format.Name{}) && !stale {
+		start = &snapshotStart{d: d, name: named}
+		ok, err := start.fetchHead(ctx)
+		load = clock.phase(attrDurationSnapshot)
+		if err != nil {
 			return err
 		}
-		missing = append(missing, w)
-		name = parent
+		if ok && !d.bugs.loadThenAll {
+			// (With loadThenAll, the planted bug.)
+			until = start.last.commit
+		}
 	}
-	walk = clock.phase(attrDurationWalk)
+	if !stale {
+		err := walkBack(head, until)
+		walk = clock.phase(attrDurationWalk)
+		if err != nil {
+			return err
+		}
+	}
+	if start != nil && start.unusable == "" {
+		ok, err := start.load(ctx)
+		load = added(load, clock.phase(attrDurationSnapshot))
+		if err != nil {
+			return err
+		}
+		if ok {
+			if err := d.checkpoint(ctx); err != nil {
+				return err
+			}
+		} else if !d.bugs.fallbackFromCommit {
+			// (With fallbackFromCommit, the planted bug.)
+			err := walkBack(until, from)
+			walk = added(walk, clock.phase(attrDurationWalk))
+			if err != nil {
+				return err
+			}
+		}
+	}
 	d.keepWalk(missing, stale)
 
 	var wrapRollback func(rollback func() error)
@@ -291,10 +344,18 @@ func parentOf(name format.Name, body io.Reader, unchecked bool) (format.Name, er
 // another try would apply the commit object to a cache that is elsewhere. It counts the downloads in
 // downloads. It requires the manifest lock.
 func (d *DB) fetchAgain(ctx context.Context, name format.Name, downloads *int, use func(body io.Reader) error) error {
+	return d.again(ctx, func() error { return d.fetch(ctx, name, downloads, use) }, func(err error) bool {
+		return errors.Is(err, format.ErrNameMismatch) && d.bugs.skipUnreadable
+	})
+}
+
+// again runs try, and again with a longer wait after each failure, while the instance holds the lease. It returns
+// nil once try succeeds, and an error that no other try can cure, as [settled] or final reports it.
+func (d *DB) again(ctx context.Context, try func() error, final func(err error) bool) error {
 	wait := retrySoon
 	for {
-		err := d.fetch(ctx, name, downloads, use)
-		if settled(err) || (errors.Is(err, format.ErrNameMismatch) && d.bugs.skipUnreadable) {
+		err := try()
+		if settled(err) || final(err) {
 			return err
 		}
 		if sleepErr := d.host.Sleep(ctx, wait); sleepErr != nil {
