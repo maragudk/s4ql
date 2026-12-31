@@ -133,9 +133,9 @@ func (s *snapshotStart) attrs() []slog.Attr {
 }
 
 // fetchObject downloads the object of a snapshot with the given name and hands its content to use, and once more if
-// the bytes do not match the name or the checksum of the store, as [DB.download] does for the name. It tries again, as [DB.fetchAgain]
-// does, after any other error than one that [unusable] reports, or one of the cache that stops the instance, both of
-// which it returns. It counts the downloads in downloads. Of the locks, it requires none.
+// the bytes do not match the name or the checksum of the store, as [DB.download] does for the name. It tries
+// again, as [DB.fetchAgain] does, after any other error than one that [unusable] reports, or one of the cache that
+// stops the instance, both of which it returns. It counts the downloads in downloads. Of the locks, it requires none.
 func (d *DB) fetchObject(ctx context.Context, name format.Name, downloads *int, use func(body io.Reader) error) error {
 	once := func() error {
 		*downloads++

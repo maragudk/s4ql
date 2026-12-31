@@ -85,3 +85,48 @@ An error during the load can be one of the store, of the bytes, or of the cache,
 ### Future work
 
 Step 6, snapshots by default, and the numbers that it needs from an idle machine. An instance that is never written to after a load keeps the large write-ahead log.
+
+## Step 2: Self-review, and what it changed
+
+**Author:** builder (Opus)
+
+### Prompt Context
+
+**Verbatim prompt:** "Review with fabrik's `code-review` skill (`fabrik:code-review`), two reviewers: one Claude reviewer **on Opus** (not Fable) and one codex reviewer **on `gpt-6.3-astra`** (plain correctness wording, one narrow topic per prompt). Fix what matters, each with a test that fails first; a finding about state that no writer produces is recorded as left."
+**Interpretation:** One round of review over the whole branch, then fixes for what matters in practice.
+**Inferred intent:** A fault that the generated checks cannot show, because they share an assumption with the code, should be found by a reader.
+
+### What I did
+
+A Claude reviewer on Opus read the whole diff, and codex on `gpt-6.3-astra` read it three times: the load, the fallback and the walk, and the checks. Neither found a way to commit a part of a snapshot, or a fault in the order of the walk.
+
+### Why
+
+The simulation and the fake stores damage bytes and leave the checksum of the store out, so no run could show what a real store reports.
+
+### What worked
+
+Narrow prompts. The most serious finding came from the prompt on the fallback alone: on a real store a damaged object fails its read with the SDK's "checksum did not match", and not with `format.ErrNameMismatch`, so the fallback would never have run, and the open would have tried forever. `s3store` gives `store.ErrChecksum` for it now, and the core counts it as damage.
+
+### What didn't work
+
+- An instance that a renewal stopped during the load, for a manifest of a newer version, logged `snapshot_unusable`, since its error wraps `format.ErrNewerVersion`. The test for it failed for the wrong reason twice, because a canceled download ended the load first; it needs a store whose content keeps coming after the stop.
+- `Options.SnapshotCommits` of the engine's simulation was `1 + seed%4`, and the seeds of a profile are 32 apart, so it was 3 in every run. It varies now, and the counts of the profile were taken again.
+- I put a kind in a `.kinds` file with the prefix `reached: ` both there and in the call that counts it, which adds the prefix itself: "reach "reached: snapshots: open from the snapshot that the manifest names, of the last commit" 0 times together in their files".
+- The checks had gaps that could hide a fault: an excuse for a damaged object lasted for later opens, and nothing required that the instance compared with the replay had started from the snapshot. Both are closed.
+
+### What I learned
+
+A fake store that damages content must also say so as the real one does, or the code behind the real error is never run.
+
+### What was tricky
+
+The error of the AWS SDK for a wrong checksum has no type. `s3store` tells it by a read that has given the whole content and then fails with another error than `io.EOF`, while the context lives.
+
+### What warrants review
+
+`body.Read` in `/internal/store/s3store/content.go`, and `unusable` and `damagedObject` in `/internal/core/snapshot_open.go`.
+
+### Future work
+
+`DB.download` of a commit object has the same gap as the snapshot had: it stops for damage by the name alone. It is an open point in `/docs/todo/snapshots.md`. Left on purpose is the write lock that a load holds on a cache that two instances share.
