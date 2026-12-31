@@ -1,0 +1,76 @@
+Percent of the objects allocated in Go of an operation on s4ql, without the store, that samples with one of the functions on their stack are.
+From the profiles of 2026-12-31-3f1fd901-medium-profile-linux-*.txt, by, in bench:
+
+go run ./cmd/profile share -kind allocs -out <directory> 'names, access=^engine.build(Query|Sink)$' 'positions=columnPositions$|scopedPositions$|positionsOf$' 'readRow=^core.readRow$' 'SQL text=^fmt.Sprint|^core.quote$|keyCondition$|scanSQL$|core.placeholders$|keyTableSQL$<^core\.' 'table message=createTable$' 'asciiLower=asciiLower$' 'spoolCommit=spoolCommit$' 'checkKnown=checkKnown' 'cloneValue=^engine.cloneValue'
+
+                                  names, access  positions  readRow  SQL text  table message  asciiLower  spoolCommit  checkKnown  cloneValue
+                  cloakroom/find           15.3          .     15.0         .              .           .            .           .           .
+             cloakroom/hand-back            8.1          .     10.1       0.8              .           .         13.6           .           .
+                  cloakroom/hang            7.5          .        .       1.1              .           .         20.1           .           .
+                  cloakroom/move           10.4          .     10.8       0.9              .           .         14.7           .           .
+                  trails/inspect           11.2          .     10.6       0.9              .           .         15.7           .           .
+                trails/mend-post            7.4          .     16.8       1.8              .           .         13.2           .           .
+              trails/open-faults            0.8          .     42.0       3.5              .           .            .           .        26.5
+                     trails/post           15.9          .     17.3         .              .           .            .           .           .
+                  trails/repaint            3.2          .     31.5       0.8              .           .          7.8           .           .
+             trails/report-fault           20.1          .      2.1       1.0              .           .         17.1           .           .
+                  trails/stretch            3.9          .     37.2       0.6              .           .            .           .        24.2
+           trails/trails-at-post           10.9          .     16.3       2.7              .           .            .           .        19.0
+                  ladders/around            8.1          .     46.4       1.9              .           .            .           .           .
+               ladders/challenge           13.4          .     14.4       0.7              .           .          8.6           .           .
+                  ladders/player           15.9          .     18.8         .              .           .            .           .           .
+                   rabbits/birth           12.6          .     10.0       0.5              .           .          6.3           .           .
+                     rabbits/buy            6.8          .        .       0.5              .           .         11.0           .           .
+                rabbits/heaviest           16.5          .     15.6       3.1              .           .            .           .           .
+                 rabbits/rehouse            0.8          .     59.5       0.2              .           .          3.6           .           .
+                  ranges/by-song           11.5          .     24.8       3.8              .           .            .           .           .
+            ranges/dusk-and-dawn            5.1          .     74.3       0.8              .           .            .           .           .
+                    ranges/faint            0.5          .     93.8       0.1              .           .            .           .           .
+               ranges/last-night           18.6          .      5.1       3.7              .           .            .           .         1.9
+     ranges/latest-of-microphone            7.8          .     53.9       1.6              .           .            .           .           .
+         ranges/loudest-of-night            5.6          .     58.8       2.4              .           .            .           .           .
+        ranges/loudest-of-nights            5.3          .     59.5       2.9              .           .            .           .           .
+            ranges/rest-of-night            2.3          .     76.7       0.5              .           .            .           .           .
+              aggregates/by-pier            0.4          .     93.5       0.2              .           .            .           .         2.0
+  aggregates/by-pier-and-weather            0.3          .     48.2       0.1              .           .            .           .        32.0
+         aggregates/fullest-days            0.6          .     92.5       0.1              .           .            .           .         2.4
+               aggregates/totals            0.3          .     54.9       0.1              .           .            .           .        31.7
+
+The same for the text of a kept statement, by the names that the functions have since #459. The columns of those names in the table above
+search for functions that are gone, and miss them.
+
+go run ./cmd/profile share -kind allocs -out <directory> 'SQL text=^fmt.Sprint|^core.quote$|keyCondition$|scanSQL$|core.placeholders$|keyTableSQL$|^core.\(\*sqlText\)|^core.appendQuoted$<^core\.'
+
+                                  SQL text
+                  cloakroom/find         .
+             cloakroom/hand-back       0.8
+                  cloakroom/hang       1.1
+                  cloakroom/move       0.9
+                  trails/inspect       0.9
+                trails/mend-post       1.8
+              trails/open-faults       3.5
+                     trails/post         .
+                  trails/repaint       0.8
+             trails/report-fault       1.0
+                  trails/stretch       0.6
+           trails/trails-at-post       2.7
+                  ladders/around       1.9
+               ladders/challenge       0.7
+                  ladders/player         .
+                   rabbits/birth       0.5
+                     rabbits/buy       0.5
+                rabbits/heaviest       3.1
+                 rabbits/rehouse       0.2
+                  ranges/by-song       3.8
+            ranges/dusk-and-dawn       0.8
+                    ranges/faint       0.1
+               ranges/last-night       3.7
+     ranges/latest-of-microphone       1.6
+         ranges/loudest-of-night       2.4
+        ranges/loudest-of-nights       2.9
+            ranges/rest-of-night       0.5
+              aggregates/by-pier       0.2
+  aggregates/by-pier-and-weather       0.1
+         aggregates/fullest-days       0.1
+               aggregates/totals       0.1
+
