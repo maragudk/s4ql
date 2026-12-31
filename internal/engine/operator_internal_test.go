@@ -559,9 +559,12 @@ func (k *fakeKeys) all(context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 func rowText(row []*s4qlpb.Value) string {
 	var values []string
 	for _, v := range row {
-		if v.HasNull() {
+		switch {
+		case v.HasNull():
 			values = append(values, "null")
-		} else {
+		case v.HasReal():
+			values = append(values, fmt.Sprint("real ", v.GetReal()))
+		default:
 			values = append(values, fmt.Sprint(v.GetInteger()))
 		}
 	}

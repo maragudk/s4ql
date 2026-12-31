@@ -555,37 +555,39 @@ func (r *distinctRows) columns() []Column {
 
 func (r *distinctRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 	if r.sort {
-		rows := readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
-		if !r.arrives {
-			return rows
-		}
-		// Each has the number of its arrival after it.
-		return readSpool(ctx, rowSequence(rows), r.engine, r.usage, []bool{false}, func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
-			n := len(row) - 1
-			return s.Put(ctx, row[n:], row[:n:n])
-		})
+		return cursorRows(r.spooled(ctx))
 	}
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		var sequence int64
-		for row, err := range r.source.rows(ctx) {
-			if r.bugs.distinctLimitFirst && r.limited && sequence == r.n {
-				// The planted bug counts every row against the LIMIT.
-				return
-			}
-			var key []*s4qlpb.Value
-			if err == nil {
-				key, err = r.key(row, sequence)
-			}
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			sequence++
-			if !yield(key, nil) {
-				return
-			}
+	return passRows(ctx, r)
+}
+
+func (r *distinctRows) below() source { return r.source }
+
+func (r *distinctRows) pass(context.Context) (passing, error) {
+	var sequence int64
+	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+		key, err := r.key(row, sequence)
+		if err != nil {
+			return nil, goOn, err
 		}
+		if sequence++; r.bugs.distinctLimitFirst && r.limited && sequence == r.n {
+			// The planted bug counts every row against the LIMIT.
+			return key, enough, nil
+		}
+		return key, goOn, nil
+	}), nil
+}
+
+// spooled is the cursor of the rows that a spool sorts.
+func (r *distinctRows) spooled(ctx context.Context) *spoolCursor {
+	rows := readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
+	if !r.arrives {
+		return rows
 	}
+	// Each has the number of its arrival after it.
+	return readSpool(ctx, rowSequence(cursorRows(rows)), r.engine, r.usage, []bool{false}, func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+		n := len(row) - 1
+		return s.Put(ctx, row[n:], row[:n:n])
+	})
 }
 
 // rowSequence is a source of rows alone.
@@ -691,51 +693,52 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 	return s.Put(ctx, by, key)
 }
 
-// firstRows gives the first row of each group as soon as it arrives, so that a LIMIT stops the source
-// there, or once its last has arrived where the first has a zero and another can have the other one.
-func (a *aggregate) firstRows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
-	return func(yield func([]*s4qlpb.Value, error) bool) {
-		first, found := []*s4qlpb.Value{}, false
-		// held is the first row of the last group until its last row, or nil.
-		var held []*s4qlpb.Value
-		give := func() bool {
-			row := held
-			held = nil
-			return row == nil || yield(row, nil)
-		}
-		for row, err := range a.src.rows(ctx) {
-			same := false
-			if err == nil && found {
-				same, err = a.sameGroup(first, row)
-			}
-			if same {
-				if held != nil {
-					a.bugs.meetRow(held, row, a.bugs.distinctZeroFirst)
-				}
-				continue
-			}
-			if !give() {
-				return
-			}
-			if err != nil {
-				yield(nil, err)
-				return
-			}
-			first, found = first[:0], true
-			for _, v := range row {
-				first = append(first, cloneValue(v))
-			}
-			if a.signed && slices.ContainsFunc(row, isZero) {
-				held = slices.Clone(first)
-				continue
-			}
-			if !yield(row, nil) {
-				return
-			}
-		}
-		give()
-	}
+// firstRows is the work of an [aggregate] that gives the first row of each group: as soon as it arrives, so that a LIMIT stops
+// the source there, or once its last has arrived where the first has a zero and another can have the other one.
+type firstRows struct {
+	a *aggregate
+	// first is a copy of the first row of the last group, once a row was found, and held that row until the last of the
+	// group, or nil.
+	first, held []*s4qlpb.Value
+	found       bool
 }
+
+func (f *firstRows) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	if f.found {
+		same, err := f.a.sameGroup(f.first, row)
+		if err != nil {
+			return f.end(err)
+		}
+		if same {
+			if f.held != nil {
+				f.a.bugs.meetRow(f.held, row, f.a.bugs.distinctZeroFirst)
+			}
+			return nil, goOn, nil
+		}
+		if held := f.held; held != nil {
+			// The next call has the same row, and begins the next group.
+			f.held, f.found = nil, false
+			return held, again, nil
+		}
+	}
+	f.first, f.found = f.first[:0], true
+	for _, v := range row {
+		f.first = append(f.first, cloneValue(v))
+	}
+	if f.a.signed && slices.ContainsFunc(row, isZero) {
+		f.held = slices.Clone(f.first)
+		return nil, goOn, nil
+	}
+	return row, goOn, nil
+}
+
+func (f *firstRows) end(err error) ([]*s4qlpb.Value, verdict, error) {
+	held := f.held
+	f.held = nil
+	return held, goOn, err
+}
+
+func (f *firstRows) close() {}
 
 // listed gives the projection with a [ResultColumn] for each column of its select list.
 func (p *Project) listed() *Project {

@@ -2812,6 +2812,15 @@ type cursorBugs struct {
 	cursorKeepsRead bool
 	// cursorKeepsSpool does not close the spool of a cursor.
 	cursorKeepsSpool bool
+	// cursorGroupEarly gives a group before its last row, if it has several, which is then in no group.
+	cursorGroupEarly bool
+	// cursorGroupSkips loses the row at which a group is given, the first of the next one.
+	cursorGroupSkips bool
+	// cursorDistinctForgets forgets the last distinct row when it is given, and gives it again for an equal one.
+	cursorDistinctForgets bool
+	// cursorKeepsGroup is where a cursor leaves the key of its last group at its close, with which the next one over keys of
+	// the same types begins, or nil.
+	cursorKeepsGroup *keptGroup
 }
 
 // in gives the cursor c of a query with the planted bugs.
@@ -2837,8 +2846,153 @@ func (b cursorBugs) below(c cursor) cursor {
 		if _, ok := c.p.(*filter); ok && b.cursorErrorEarly {
 			return &aheadCursor{cursor: c, errorEarly: true}
 		}
+		if a, ok := c.p.(*aggregate); ok {
+			if b.cursorGroupEarly && !a.firstRow {
+				c.src = &groupEnds{cursor: c.src, a: a}
+			}
+			c.p = &cursorGroups{aggregate: a, b: b}
+		}
+	case *inputCursor:
+		b.below(c.spoolCursor)
 	}
 	return c
+}
+
+// groupEnds leaves out the last row of each group of several rows, for the planted bug cursorGroupEarly.
+type groupEnds struct {
+	cursor
+	a *aggregate
+	// row and err are what the source gave last, once started, and began is whether the row begins a group.
+	row            []*s4qlpb.Value
+	err            error
+	started, began bool
+}
+
+func (c *groupEnds) next() ([]*s4qlpb.Value, error) {
+	if !c.started {
+		c.started, c.began = true, true
+		c.row, c.err = c.cursor.next()
+	}
+	for {
+		row, began := c.row, c.began
+		if row == nil || c.err != nil {
+			return nil, c.err
+		}
+		c.row, c.err = c.cursor.next()
+		c.began = false
+		if c.err == nil && c.row != nil {
+			var key []*s4qlpb.Value
+			for _, position := range c.a.group {
+				key = append(key, row[position])
+			}
+			same, err := c.a.sameGroup(key, c.row)
+			if err != nil {
+				return nil, err
+			}
+			c.began = !same
+		}
+		if began || c.err != nil || c.row != nil && !c.began {
+			return row, nil
+		}
+	}
+}
+
+// cursorGroups are the rows of an aggregate with the planted bugs of the work of its cursor.
+type cursorGroups struct {
+	*aggregate
+	b cursorBugs
+}
+
+func (g *cursorGroups) pass(ctx context.Context) (passing, error) {
+	work, err := g.aggregate.pass(ctx)
+	switch w := work.(type) {
+	case *grouping:
+		if g.b.cursorKeepsGroup != nil {
+			g.b.cursorKeepsGroup.take(w)
+		}
+		return &groupingBug{grouping: w, b: g.b}, err
+	case *firstRows:
+		if g.b.cursorDistinctForgets {
+			return &forgetting{firstRows: w}, err
+		}
+	}
+	return work, err
+}
+
+// groupingBug has the planted bugs cursorGroupSkips and cursorKeepsGroup.
+type groupingBug struct {
+	*grouping
+	b cursorBugs
+}
+
+func (g *groupingBug) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	out, then, err := g.grouping.row(row)
+	if then == again && g.b.cursorGroupSkips {
+		then = goOn
+	}
+	return out, then, err
+}
+
+func (g *groupingBug) end(err error) ([]*s4qlpb.Value, verdict, error) {
+	if g.given {
+		return nil, goOn, err
+	}
+	return g.grouping.end(err)
+}
+
+func (g *groupingBug) close() {
+	if g.b.cursorKeepsGroup != nil {
+		g.b.cursorKeepsGroup.keep(g.grouping)
+	}
+	g.grouping.close()
+}
+
+// forgetting has the planted bug cursorDistinctForgets.
+type forgetting struct{ *firstRows }
+
+func (f *forgetting) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
+	out, then, err := f.firstRows.row(row)
+	if out != nil {
+		f.found = false
+	}
+	return out, then, err
+}
+
+// keptGroup is the last group of the cursors for the planted bug cursorKeepsGroup.
+type keptGroup struct {
+	mu sync.Mutex
+	// last has the key and the number of the rows of the last group by the types of its key.
+	last map[string]grouping
+}
+
+// typesOf the key of the groups, or "" if one of its columns has none, whose values can be of any type.
+func (k *keptGroup) typesOf(g *grouping) string {
+	var types []string
+	for _, c := range g.a.columns()[len(g.a.terms):] {
+		if c.DeclType == "" {
+			return ""
+		}
+		types = append(types, c.DeclType)
+	}
+	return strings.Join(types, ",")
+}
+
+func (k *keptGroup) keep(g *grouping) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if types := k.typesOf(g); g.key != nil && types != "" {
+		if k.last == nil {
+			k.last = map[string]grouping{}
+		}
+		k.last[types] = grouping{key: slices.Clone(g.key), rows: g.rows}
+	}
+}
+
+func (k *keptGroup) take(g *grouping) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	last := k.last[k.typesOf(g)]
+	g.key, g.rows = slices.Clone(last.key), last.rows
 }
 
 // aheadCursor reads a row ahead of the one that it gives, for the planted bugs cursorDropsLast and
@@ -4302,6 +4456,13 @@ func advanceGroupKey(rows iter.Seq2[[]*s4qlpb.Value, error]) iter.Seq2[[]*s4qlpb
 			yield(append(last, last...), nil)
 		}
 	}
+}
+
+// advancedKeys gives the rows of its source as [advanceGroupKey] does.
+type advancedKeys struct{ source }
+
+func (a *advancedKeys) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
+	return advanceGroupKey(a.source.rows(ctx))
 }
 
 // havingAfterLimit takes the first n groups before dropping those that fail HAVING.
