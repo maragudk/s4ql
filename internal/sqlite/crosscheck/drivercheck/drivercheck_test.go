@@ -6517,8 +6517,6 @@ func TestPair_planted(t *testing.T) {
 	})
 }
 
-// TestPair_staleCounts has the statements that set no count of changes: RowsAffected gives the count
-// of the statement before on the connection, in s4ql and in mattn's driver.
 func TestPair_released(t *testing.T) {
 	t.Run("should hold no pair and no database of a parallel subtest that has ended, while the test around it runs", func(t *testing.T) {
 		w := newWorld(t)
@@ -6527,7 +6525,8 @@ func TestPair_released(t *testing.T) {
 		t.Run("subtests", func(t *testing.T) {
 			t.Cleanup(func() {
 				// The goroutine of a closed sql.DB ends on its own time, and holds it until then.
-				for range 1000 {
+				end, bounded := t.Deadline()
+				for !bounded || time.Until(end) > 10*time.Second {
 					runtime.GC()
 					held = 0
 					for i := range pairs {
@@ -6562,6 +6561,8 @@ func TestPair_released(t *testing.T) {
 	})
 }
 
+// TestPair_staleCounts has the statements that set no count of changes: RowsAffected gives the count
+// of the statement before on the connection, in s4ql and in mattn's driver.
 func TestPair_staleCounts(t *testing.T) {
 	t.Run("should give the same RowsAffected as mattn's driver, the count of the statement before, for every statement that sets none", func(t *testing.T) {
 		p := newPair(t, newWorld(t), true, nil)

@@ -180,7 +180,7 @@ func (d *rowOrderDraw) table() string {
 // around draws a select with the condition over a body that shows a unique column which takes NULL and no other key: over the rows of a
 // table, of a DISTINCT, or of a UNION ALL that has each twice, with their numbers, through up to two bodies more.
 func (d *rowOrderDraw) around(where string) string {
-	columns := "u, h, s, g"
+	columns, where := "u, h, s, g", strings.ReplaceAll(where, "(13, k)", "(13, h)")
 	body := d.pick("select ", "select distinct ") + columns + " from cards"
 	total := []string{"x.u", "x.h, x.u"}
 	if d.one(4) {

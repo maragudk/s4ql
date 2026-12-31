@@ -192,9 +192,12 @@ func (c *conn) rest(s *cacheStmt) error {
 	c.rested++
 	s.at = c.rested
 	c.stmts[s.sql] = s
+	// A transaction that runs many different statements keeps those that it used last.
 	if len(c.stmts) >= 2*maxResting {
-		// A transaction that runs many different statements keeps those that it used last.
-		c.trim()
+		c.trim(maxResting, 0)
+	}
+	if len(s.sql) > maxRestingLength {
+		c.trim(maxRestingLong, maxRestingLength)
 	}
 	return nil
 }
@@ -243,11 +246,12 @@ func (c *conn) refresh() error {
 }
 
 // The most statements that a connection keeps at rest from one transaction to the next, and fewer than twice as
-// many within one, the longest text of one, in bytes, and the most tables. They bound the memory of a connection: a
-// statement takes some kilobytes, and more with its text.
+// many within one, the longest text of one, in bytes, the most with a longer text, which stay within a transaction alone,
+// and the most tables. They bound the memory of a connection: a statement takes some kilobytes, and more with its text.
 const (
 	maxResting       = 128
 	maxRestingLength = 8 << 10
+	maxRestingLong   = 8
 	maxTables        = 1 << 10
 )
 
@@ -257,14 +261,19 @@ func (c *conn) finalize(sql string) {
 	delete(c.stmts, sql)
 }
 
-// trim the statements at rest to maxResting, those that came to rest last.
-func (c *conn) trim() {
-	over := len(c.stmts) - maxResting
-	if over <= 0 {
+// trim the statements at rest whose text is longer than so many bytes to the count, those that came to rest last.
+func (c *conn) trim(count, longer int) {
+	var texts []string
+	for sql := range c.stmts {
+		if len(sql) > longer {
+			texts = append(texts, sql)
+		}
+	}
+	if len(texts) <= count {
 		return
 	}
-	first := slices.SortedFunc(maps.Keys(c.stmts), func(a, b string) int { return cmp.Compare(c.stmts[a].at, c.stmts[b].at) })
-	for _, sql := range first[:over] {
+	slices.SortFunc(texts, func(a, b string) int { return cmp.Compare(c.stmts[a].at, c.stmts[b].at) })
+	for _, sql := range texts[:len(texts)-count] {
 		c.finalize(sql)
 	}
 }
@@ -275,12 +284,8 @@ func (c *conn) trim() {
 // to maxRestingLength.
 func (c *conn) settle() {
 	c.settled++
-	for sql := range c.stmts {
-		if len(sql) > maxRestingLength {
-			c.finalize(sql)
-		}
-	}
-	c.trim()
+	c.trim(0, maxRestingLength)
+	c.trim(maxResting, 0)
 	if len(c.tables) > maxTables {
 		clear(c.tables)
 	}

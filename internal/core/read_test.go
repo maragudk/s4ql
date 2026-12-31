@@ -981,12 +981,12 @@ func TestReadTx_columnSets(t *testing.T) {
 					check(t, columns, read.row(t, r, columns))
 				}
 			}
-			// The sets, the columns of the index, the whole rows, and what finds the table.
 			if read.name == "a sorted scan" {
 				// It keeps those that it used last.
-				is.True(t, r.Resting() < 2*core.MaxResting, fmt.Sprint(r.Resting(), " statements at rest"))
+				is.True(t, r.Resting() < 256, fmt.Sprint(r.Resting(), " statements at rest"))
 				return
 			}
+			// The sets, the columns of the index, the whole rows, and what finds the table.
 			is.True(t, r.Prepared()-prepared <= 16+2+4, fmt.Sprint(r.Prepared()-prepared, " statements"))
 		})
 	}

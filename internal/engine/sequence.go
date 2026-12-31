@@ -224,7 +224,13 @@ func (t *tying) tells(it tyingItem) (indexes []string, ok bool) {
 	if body.keys != nil {
 		body.keys = body.keys.without(t.b.without)
 		if slices.ContainsFunc(body.keys, func(k tableKeys) bool { return len(k.sets) == 0 }) {
-			// Without the index, only a set with a column that takes NULL can tell its rows apart.
+			// Without the index, every column of a DISTINCT tells its rows apart, and a set with a column that takes NULL can.
+			if body.distinct != nil && in.hold(uniqueSet{columns: body.distinct}, orders) {
+				return nil, true
+			}
+			if body.joined {
+				return nil, false
+			}
 			return body.keys.apart(orders, in)
 		}
 	}

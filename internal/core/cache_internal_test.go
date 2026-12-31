@@ -147,6 +147,13 @@ func TestConn_settle(t *testing.T) {
 			is.True(t, c.stmts["select 0"] != nil)
 			is.True(t, c.stmts[fmt.Sprint("select ", i+1)] != nil)
 		}
+		long := func(i int) string { return fmt.Sprint("select ", i, " -- ", strings.Repeat("x", maxRestingLength)) }
+		rest := len(c.stmts)
+		for i := range 3 * maxRestingLong {
+			is.NotError(t, c.exec(long(i)))
+			is.Equal(t, rest+min(i+1, maxRestingLong), len(c.stmts))
+			is.True(t, c.stmts[long(i)] != nil)
+		}
 	})
 
 	t.Run("should keep the statements that came to rest last, and none with a long text", func(t *testing.T) {

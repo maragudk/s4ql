@@ -168,7 +168,7 @@ type local struct {
 	spool *func(kind string, f *os.File) spoolFile
 	// memory replaces [spoolMemory] and [touchedMemory], if it is not nil. It is a pointer, since 0 is a size too.
 	memory *int
-	// readSets replaces [maxReadSets] in the same way.
+	// readSets replaces that of [conn] in the same way.
 	readSets *int
 }
 

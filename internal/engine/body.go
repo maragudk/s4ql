@@ -509,6 +509,8 @@ type bodyRead struct {
 	// nullable are the unique sets that the rows of a body show where keys is nil, some of which have a column that takes NULL, and
 	// tell the rows apart that have none there.
 	nullable rowKeys
+	// joined is whether the rows come from a join with a body, whose keys are nil if one of its bodies has none.
+	joined bool
 	// distinct are the columns that the DISTINCT of a body lists, which together tell the rows apart too, or nil
 	// where there is none or the rows lack one of them.
 	distinct []int
@@ -1642,7 +1644,7 @@ func (l *level) describe() {
 		return
 	}
 	around.within, around.keys, around.nullable, around.distinct, around.ranked = l.types, nil, nil, nil, nil
-	around.armed = l.passes()
+	around.armed, around.joined = l.passes(), l.joined || l.items != nil
 	for i, c := range t.GetColumns() {
 		c.SetType(l.types[i].column())
 	}
