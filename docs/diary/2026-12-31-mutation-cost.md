@@ -1,0 +1,75 @@
+# Diary: the cost of a mutation round
+
+## Step 1: Find the largest cost and start a paired sample
+
+**Author:** mutation-cost
+
+### Prompt Context
+
+**Verbatim prompt:**
+
+> # Brief: make a round of mutation testing cost less
+>
+> You are a builder for s4ql (`maragu.dev/s4ql`). You work in the git worktree `/Users/maragubot/Developer/s4ql/.claude/worktrees/mutation-cost`, on the branch `mutation-cost`, new from `main` at fa60bb2c. Work only there. Commit; push; open no pull request: the lead does. No attribution lines. Interact with no project outside this repository (reading is fine). Scratch: `~/scratch/s4ql/mutation-cost/` only; delete only that. Two other builders work on this machine (the SQL engine's rules for reals; the core's opening from a snapshot): change no code of the engine or the core, only the mutation runner (`internal/sql/mutation`), its workflow (`.github/workflows/mutation.yml`) and scripts, and their notes. One test process at a time, with `GOMAXPROCS=4`; when the lead asks you to hold your runs for a benchmark, hold them.
+>
+> Read `AGENTS.md` first; its Memory section binds you, in particular "Mutation testing runs in CI on demand", "Compute is not free", "A test never skips itself", "A test must not depend on timing", and "Each agent deletes only scratch files of its own". Use fabrik's `go`, `git`, and `diary` skills; write the first step of the diary from this brief. Read `internal/sql/mutation/README.md`, `docs/todo/mutation.md` in full (it is your list), `.github/workflows/mutation.yml`, and issue #179 and its successors for what the last rounds cost and found (`gh issue list --label mutation --state all`).
+>
+> ## Why
+>
+> A round is too dear to run where it should: 89,220 mutants of what changed since the last recorded round were there on 2026-12-27, about 2,100 have run, and the last sample cost 1,756 runner-minutes, of which survivors took 87 %: a survivor takes 100 minutes of a worker at the median, a killed mutant 26 s. Since then eight more features have landed. The notes name what makes it dear.
+>
+> ## Build, each item as `docs/todo/mutation.md` describes it under "Open"
+>
+> 1. **A stage runs even where its tests cannot reach the mutated code.** Record coverage per stage once in the planning (`-coverpkg` of the mutated package), and skip a stage for a mutant whose line no test of that stage reaches. A mutant that no stage reaches is reported as **not covered**, which is a finding of its own (a line no test runs), not as a survivor and not as killed. Show on a sample that no verdict changes for covered mutants: every mutant killed without the skip is killed with it, by the same or an earlier stage.
+> 2. **A round builds every mutant on its own.** Cut what is built per mutant: one build of each stage's test binary per mutated package where the mutation can be chosen at run time (a build with all mutants of a file behind a switch, as mutation tools in Go do), or whatever the measurement shows to be the largest share. Measure first what a mutant's minutes are spent on (build, test run, waiting for a time limit), and aim at the largest.
+> 3. **A survivor costs 100 worker-minutes** because every stage runs to its end. Order the stages by what kills most per second, from the results of the rounds that exist, and say what the later stages add: if a stage has never killed a mutant that an earlier one let through, it is a candidate to leave out, listed for the lead, not removed.
+> 4. **`round.txt` records one commit for every package,** so a round on one package does not move it: record the round per package.
+> 5. **A round by `-since` does not see tests that got weaker.** Say what would (the notes have a proposal), and build it only if it is small; otherwise leave it open with a design.
+>
+> ## How it is shown
+>
+> - Unit tests of the runner for each change; the runner's own tests under `-race`.
+> - **Measurements in CI, not on this machine.** You may start `mutation.yml` on your branch (`gh workflow run mutation.yml --ref mutation-cost -f sample=<n> -f seed=<s> ...`) at most four times, each with a sample of at most 150 mutants, and with `plan=true` as often as you need. Use the same sample and seed before and after, so that the two runs compare mutant by mutant: verdicts equal, runner-minutes before and after, by stage. Do not start a round on this machine beyond a handful of mutants to debug the runner.
+> - A change to a workflow file means the lead merges locally; say so in the report.
+>
+> ## Review and report
+>
+> Review with fabrik's `code-review` skill, two reviewers: one Claude reviewer **on Opus** (not Fable) and one codex reviewer **on `gpt-6.3-astra`** (plain correctness wording, one narrow topic per prompt). Fix what matters, each with a test that fails first. When the branch is complete, reviewed, merged with `origin/main`, and pushed, write the report and wait in your tab; if the lead sends you failures of CI, they are part of this task.
+>
+> Report to `/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad/handoff-mutation-cost/report.md`, first line `STATUS: question`, second line `ready for CI`, under 350 words: where a mutant's minutes went before; what each change saves, measured on the same sample (runner-minutes and verdicts, before and after); how many mutants of the sample are not covered by any stage; which stages never killed alone; what a full round of what changed since the last recorded round would cost now, estimated from the measurement and said to be an estimate; what is left open; the review by family with model and commit; commits.
+
+**Interpretation:** Measure the same draw before and after the cuts, account for every mutant, and keep every layer of tests.
+
+**Inferred intent:** Spend the runners on finding gaps in the tests and make a completed round of one package count for that package.
+
+### What I did
+
+I read issue #179 and the six merged reports named in `/internal/sql/mutation/round.txt`. I started [the baseline](https://github.com/maragudk/s4ql/actions/runs/52903482252) on `fa60bb2c` with 45 mutants, seed 31, and issue updates disabled.
+
+### Why
+
+In run 52035479588, builds took 7,476 of 248,850 worker-seconds, the stage that timed out took 394, and survivors took 216,468 including builds. Cutting a stage can save both its tests and the build of a dependent package.
+
+### What worked
+
+The six reports give the package, layer, and duration of each stage that ran, and the last of those stages made the kill. The samples have 2,076 results between them.
+
+### What didn't work
+
+`gh issue list --label mutation --state all` gave `error connecting to api.github.com`. With network access it found just #179. The local list needed permission to use Go's build cache.
+
+### What I learned
+
+The tests of a dependent package can take most of the time. In the last sample, such stages took 122,984 worker-seconds.
+
+### What was tricky
+
+A package-level constant can act wherever it is used. A switch may evaluate an expression of a case even when its body never runs. A missed counter alone cannot rule either out.
+
+### What warrants review
+
+Compare verdicts by key, and check that a profile of one package or one test cannot rule out another.
+
+### Future work
+
+Measure the change on the same draw and record which later stages have added kills.

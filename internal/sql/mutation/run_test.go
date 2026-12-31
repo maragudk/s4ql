@@ -38,6 +38,7 @@ func TestRunner_run(t *testing.T) {
 		"internal/sqlite/crosscheck/drivercheck/d_test.go": "package drivercheck\n\nimport (\n\t\"testing\"\n\n\troot \"" + module + "\"\n)\n\n" +
 			"func TestGenerated(t *testing.T) {\n\tif root.Five() != 5 {\n\t\tt.Error(\"not 5\")\n\t}\n}\n\nfunc TestSeveral(t *testing.T) {\n\tif root.Four() != 4 {\n\t\tt.Error(\"not 4\")\n\t}\n}\n",
 	}
+	files["r.go"] += "\nfunc Six() int { return 6 }\n"
 	for name, text := range files {
 		path := filepath.Join(root, name)
 		is.NotError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -47,6 +48,25 @@ func TestRunner_run(t *testing.T) {
 	// The time limit of a stage is never reached by a mutant that ends, however slow the machine.
 	r := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1, quick: time.Hour}
 	is.NotError(t, r.plan([]string{"internal/sql/parser", "internal/sql/loop", "internal/sql/loud", "."}, 2))
+
+	t.Run("should skip the root binary and kill the mutant in the driver test that calls it", func(t *testing.T) {
+		m := mutantOf(t, root, "r.go", "return 5", "return 6")
+		m.Line = lineOf([]byte(files["r.go"]), m.edits[0].start)
+		m.coverLine = m.Line
+		res := r.run(t.Context(), m, t.TempDir())
+		is.Equal(t, statusKilled, res.Status, res.Detail)
+		is.Equal(t, 1, len(res.Stages))
+		is.Equal(t, driverCheckPkg, res.Stages[0].Pkg)
+	})
+	t.Run("should report a function that no test reaches without building a mutant", func(t *testing.T) {
+		m := mutantOf(t, root, "r.go", "return 6", "return 7")
+		m.Line = lineOf([]byte(files["r.go"]), m.edits[0].start)
+		m.coverLine = m.Line
+		res := r.run(t.Context(), m, t.TempDir())
+		is.Equal(t, statusUncovered, res.Status, res.Detail)
+		is.Equal(t, 0.0, res.Build)
+		is.Equal(t, 0, len(res.Stages))
+	})
 
 	t.Run("should fail to plan a package with no test stages", func(t *testing.T) {
 		r2 := &runner{root: root, out: t.TempDir(), factor: 1, minTime: time.Hour, maxTime: time.Hour, baselineTime: time.Hour, memory: 4 << 30, procs: 1, quick: time.Hour}

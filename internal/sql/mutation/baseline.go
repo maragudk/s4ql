@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -40,8 +41,11 @@ type baselines struct {
 // testTimes of the tests of a package, in seconds.
 type testTimes struct {
 	Tests map[string]float64
+	// Coverage of the mutated packages by top-level test. A stage takes the union of its tests.
+	Coverage map[string]coverage `json:",omitempty"`
 	// Bugs are the subtests of [plantedTest], by the name of the bug.
-	Bugs map[string]float64 `json:",omitempty"`
+	Bugs     map[string]float64 `json:",omitempty"`
+	BugShard map[string]string  `json:",omitempty"`
 }
 
 // readBaselines from the file at path.
@@ -70,18 +74,19 @@ func (b *baselines) write(path string) error {
 // it is: those of r.baselines, or measured now, jobs test binaries at once, if it is nil.
 func (r *runner) plan(pkgs []string, jobs int) error {
 	dependents := map[string][]string{}
-	var all []string
+	targets := map[string][]string{}
 	for _, pkg := range pkgs {
 		tps, err := r.testPackages(pkg)
 		if err != nil {
 			return err
 		}
 		dependents[pkg] = tps
-		all = append(all, tps...)
+		for _, tp := range tps {
+			targets[tp] = append(targets[tp], pkg)
+		}
 	}
 	if r.baselines == nil {
-		slices.Sort(all)
-		b, err := r.measure(slices.Compact(all), jobs)
+		b, err := r.measure(targets, jobs)
 		if err != nil {
 			return err
 		}
@@ -102,51 +107,49 @@ func (r *runner) plan(pkgs []string, jobs int) error {
 	return nil
 }
 
-// measure the tests of the packages in tps on the code as it is, all of which must pass. It runs jobs
+// measure the tests of each package with counters in the targets it depends on. It runs jobs
 // test binaries at once, as many as a run of mutants does, so that the times are those of a machine as
 // loaded as the mutants find it.
-func (r *runner) measure(tps []string, jobs int) (*baselines, error) {
+func (r *runner) measure(targets map[string][]string, jobs int) (*baselines, error) {
 	start := time.Now()
 	dir := filepath.Join(r.out, "baseline")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	b := &baselines{Packages: map[string]testTimes{}}
-	// A unit is what one process runs: a test that is known to be long, or the rest of a package.
-	type unit struct {
-		pkg   string
-		tests []string
-	}
-	var units, rest []unit
-	for _, tp := range tps {
+	// Every test runs once. Keep its counters separate so the same measurements
+	// work for stages grouped differently for each dependent package.
+	var units, rest []stage
+	for _, tp := range sortedKeys(targets) {
 		bin := filepath.Join(dir, binName(tp))
-		if msg, err := r.build(context.Background(), tp, "", bin); err != nil {
+		if msg, err := r.build(context.Background(), tp, "", bin, targets[tp]...); err != nil {
 			return nil, fmt.Errorf("building the tests of %v: %w\n%v", tp, err, msg)
 		}
 		out, err := exec.Command(bin, "-test.list", ".*").Output()
 		if err != nil {
 			return nil, fmt.Errorf("listing the tests of %v: %w", tp, err)
 		}
-		b.Packages[tp] = testTimes{Tests: map[string]float64{}, Bugs: map[string]float64{}}
-		var others []string
+		b.Packages[tp] = testTimes{Tests: map[string]float64{}, Coverage: map[string]coverage{}, Bugs: map[string]float64{}, BugShard: map[string]string{}}
+
 		for _, t := range strings.Fields(string(out)) {
 			switch l := layerOf(tp, tp, t); {
 			case !strings.HasPrefix(t, "Test") && !strings.HasPrefix(t, "Fuzz") || outside[t]:
+			case tp == enginePkg && t == plantedTest && r.bugShards > 1:
+				for i := range r.bugShards {
+					units = append(units, stage{pkg: tp, tests: []string{t}, shard: fmt.Sprintf("%d/%d", i+1, r.bugShards)})
+				}
 			case l == layerGenerator || l == layerSim:
-				units = append(units, unit{tp, []string{t}})
+				units = append(units, stage{pkg: tp, tests: []string{t}})
 			default:
-				others = append(others, t)
+				rest = append(rest, stage{pkg: tp, tests: []string{t}})
 			}
-		}
-		if len(others) > 0 {
-			rest = append(rest, unit{tp, others})
 		}
 	}
 	units = append(units, rest...)
 
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
-	work := make(chan unit)
+	work := make(chan stage)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for range min(max(jobs, 1), len(units)) {
@@ -157,27 +160,30 @@ func (r *runner) measure(tps []string, jobs int) (*baselines, error) {
 				}
 				began := time.Now()
 				var times timesWriter
-				s := stage{pkg: u.pkg, tests: u.tests, verbose: &times}
-				res := r.runStage(ctx, filepath.Join(dir, binName(u.pkg)), s, r.baselineTime)
-				if res.Status != statusSurvived {
-					cancel(fmt.Errorf("the tests of %v fail on the code as it is: %v %v", u.pkg, res.Status, res.Detail))
+				u.verbose = &times
+				c, err := r.measureTest(ctx, dir, u)
+				if err != nil {
+					cancel(err)
 					continue
 				}
 				took := time.Since(began).Seconds()
-				mu.Lock()
-				fmt.Fprintf(os.Stderr, "measured %v tests of %v, first %v, in %.1fs\n", len(u.tests), u.pkg, u.tests[0], took)
 				tests, bugs := times.times()
-				for _, t := range u.tests {
-					s, ok := tests[t]
-					if !ok {
-						// Its line is not its own, such as after output without a newline.
-						s = took
-					}
-					// The time of the process is a bound: parallel subtests that share it sum to more.
-					b.Packages[u.pkg].Tests[t] = min(s, took)
+				seconds, ok := tests[u.tests[0]]
+				if !ok {
+					// Its line is not its own, such as after output without a newline.
+					seconds = took
 				}
+				key := u.testKey(u.tests[0])
+				mu.Lock()
+				fmt.Fprintf(os.Stderr, "measured %v.%v in %.1fs\n", u.pkg, key, took)
+				// Parallel subtests that share the process can sum to more than its time.
+				b.Packages[u.pkg].Tests[key] = min(seconds, took)
+				b.Packages[u.pkg].Coverage[key] = c
 				if u.pkg == enginePkg {
 					maps.Copy(b.Packages[u.pkg].Bugs, bugs)
+					for bug := range bugs {
+						b.Packages[u.pkg].BugShard[bug] = u.shard
+					}
 				}
 				mu.Unlock()
 			}
@@ -291,6 +297,8 @@ func layerOf(pkg, tp, t string) string {
 	return layerHand
 }
 
+func durationOf(seconds float64) time.Duration { return time.Duration(seconds * float64(time.Second)) }
+
 // ranks of the stages of a mutant, in their order.
 const (
 	// rankFirst is of the tests that -first names.
@@ -301,8 +309,7 @@ const (
 	rankDeclared
 	rankQuick
 	// rankOwnSlow is of the other tests of the mutated package that share a stage, and rankOwnLong of
-	// its tests that take up to two minutes, each in a stage of its own. They come before the tests of
-	// the other packages, since they are the more likely to fail.
+	// its tests that take up to two minutes, each in a stage of its own. These ranks break ties in kill rate.
 	rankOwnSlow
 	rankOwnLong
 	// rankSlow is of the remaining tests that share a stage, and rankLong of each that does not.
@@ -326,15 +333,20 @@ func (r *runner) stagesOf(pkg string, tps []string) ([]stage, error) {
 		if !ok {
 			return nil, fmt.Errorf("no baselines of the tests of %v", tp)
 		}
-		for _, t := range sortedKeys(times.Tests) {
-			d := time.Duration(times.Tests[t] * float64(time.Second))
-			s := stage{layer: layerOf(pkg, tp, t), pkg: tp, rank: rankLong}
+		if tp == enginePkg && len(times.Bugs) > 0 {
+			stages = append(stages, &stage{layer: layerOf(pkg, tp, plantedTest), pkg: tp, tests: []string{plantedTest}, rank: rankDeclared, bugs: sortedKeys(times.Bugs)})
+		}
+		for _, key := range sortedKeys(times.Tests) {
+			d := durationOf(times.Tests[key])
+			t, shard, _ := strings.Cut(key, "/")
+			s := stage{layer: layerOf(pkg, tp, t), pkg: tp, rank: rankLong, shard: shard}
 			switch {
 			case tp == enginePkg && t == plantedTest:
 				s.rank = rankPlanted
-				if len(times.Bugs) > 0 {
-					stages = append(stages, &stage{layer: s.layer, pkg: tp, tests: []string{t}, rank: rankDeclared, bugs: sortedKeys(times.Bugs)})
-				}
+				s.tests = []string{t}
+				s.baseline = d
+				stages = append(stages, &s)
+				continue
 			case tp == pkg && s.layer == layerHand && r.first != nil && r.first.MatchString(t):
 				s.rank = rankFirst
 			case d <= r.quick && tp == pkg && s.layer == layerHand:
@@ -348,14 +360,14 @@ func (r *runner) stagesOf(pkg string, tps []string) ([]stage, error) {
 			case d <= shared:
 				s.rank = rankSlow
 			}
-			key := fmt.Sprint(s.rank, " ", s.layer, " ", tp)
+			group := fmt.Sprint(s.rank, " ", s.layer, " ", tp)
 			if s.rank == rankLong || s.rank == rankOwnLong {
-				key += " " + t
+				group += " " + t
 			}
-			g := groups[key]
+			g := groups[group]
 			if g == nil {
 				g = &s
-				groups[key] = g
+				groups[group] = g
 				stages = append(stages, g)
 			}
 			g.tests = append(g.tests, t)
@@ -366,6 +378,15 @@ func (r *runner) stagesOf(pkg string, tps []string) ([]stage, error) {
 		return nil, fmt.Errorf("no test stages found for %v", pkg)
 	}
 	slices.SortStableFunc(stages, func(a, b *stage) int {
+		// Respect -first, the cheap probes and the targeted bugs. Within the
+		// quick tests and within the remaining tests prefer first kills per
+		// worker-second. Run the full set of planted bugs last.
+		if a.priority() != b.priority() {
+			return a.priority() - b.priority()
+		}
+		if order := cmp.Compare(b.killRate(), a.killRate()); order != 0 {
+			return order
+		}
 		if a.rank != b.rank {
 			return a.rank - b.rank
 		}
@@ -454,4 +475,31 @@ func checkBaselines(b *baselines, root string) error {
 		return errors.New("the baselines are of other code or another Go")
 	}
 	return nil
+}
+
+// priority keeps the longer stages together so that their yield can decide their order.
+func (s stage) priority() int {
+	if s.rank > rankQuick && s.rank < rankPlanted {
+		return rankOwnSlow
+	}
+	return s.rank
+}
+
+// killRate uses the six samples in round.txt. The old reports identify
+// stages only by test package and layer. Charge the ownership check to the
+// stage it ran in. Unobserved stages tie with those with no first kill.
+func (s stage) killRate() float64 {
+	return killRates[s.pkg][s.layer]
+}
+
+var killRates = map[string]map[string]float64{
+	".":                {layerHand: 60 / 658.59},
+	"internal/core":    {layerHand: 126 / 16507.33},
+	enginePkg:          {layerHand: 791 / 174955.99, layerFuzzSeeds: 1 / 28944.88, layerSim: 93 / 303319.11, layerOther: 23 / 227084.94},
+	exprPkg:            {layerHand: 191 / 218.64, layerFuzzSeeds: 1 / 2.04, layerGenerator: 4 / 132.12},
+	"internal/format":  {layerHand: 10 / 5.15},
+	"internal/sql/ast": {layerHand: 8 / 0.052},
+	parserPkg:          {layerHand: 1 / 0.516},
+	stmtPkg:            {layerHand: 173 / 1559.97, layerFuzzSeeds: 3 / 90.15},
+	"internal/sqlite":  {layerHand: 1 / 36.16},
 }

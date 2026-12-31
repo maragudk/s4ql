@@ -38,6 +38,8 @@ type mutant struct {
 	// declFrom and declTo are the first and the last line of the declaration of Func: of the
 	// function, or of the spec of a package-level declaration.
 	declFrom, declTo int
+	// coverLine is the last edited line, or zero when counters cannot rule out a test.
+	coverLine int
 
 	edits []edit
 	// sum of the file's text that the edits are for.
@@ -205,9 +207,11 @@ type generator struct {
 	fset *token.FileSet
 	file *ast.File
 	// fn is the name of the declaration being walked, and fnLines its first and last line.
-	fn      string
-	fnLines [2]int
-	mutants []mutant
+	fn        string
+	fnLines   [2]int
+	inBody    bool
+	caseLines map[int]bool
+	mutants   []mutant
 	// seenText records canonical minimal edits so two operators giving the same file text yield one mutant.
 	seenText map[edit]bool
 	// seenKey records emitted mutant keys to number duplicates.
@@ -301,6 +305,15 @@ func (g *generator) addSpan(op string, start, end int, edits ...edit) {
 	}
 	g.seenText[canon] = true
 	m.Line = lineOf(g.src, edits[0].start)
+	if g.inBody && editStart == edits[0].start {
+		m.coverLine = lineOf(g.src, editEnd)
+		for line := m.Line; line <= m.coverLine; line++ {
+			if g.caseLines[line] {
+				m.coverLine = 0
+				break
+			}
+		}
+	}
 	m.From = oneLine(string(orig))
 	m.To = oneLine(string(mutated))
 	if m.From == m.To {
@@ -366,7 +379,27 @@ func (g *generator) decl(d ast.Decl) {
 			}
 		}
 		if d.Body != nil {
+			// A case expression can change which body runs even when that
+			// body's counter is zero. The same holds for a select clause.
+			g.inBody = true
+			g.caseLines = map[int]bool{}
+			ast.Inspect(d.Body, func(n ast.Node) bool {
+				var colon token.Pos
+				switch c := n.(type) {
+				case *ast.CaseClause:
+					colon = c.Colon
+				case *ast.CommClause:
+					colon = c.Colon
+				default:
+					return true
+				}
+				for i := g.fset.Position(n.Pos()).Line; i <= g.fset.Position(colon).Line; i++ {
+					g.caseLines[i] = true
+				}
+				return true
+			})
 			g.walk(d.Body)
+			g.inBody = false
 		}
 		if d.Name.Name == "infixPrec" && g.pkg == "internal/sql/parser" {
 			g.precedenceTable(d)

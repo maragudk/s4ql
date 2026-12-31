@@ -66,6 +66,7 @@ func start() error {
 	planOnly := flag.Bool("plan", false, "measure the tests on the code as it is and estimate runner-minutes without running mutants")
 	baselinesPath := flag.String("baselines", "", "file of the times of the tests on the code as it is: -plan writes it, and a run reads it instead of measuring")
 	budget := flag.Duration("budget", 0, "stop after this time and report what has a result, or 0 to run every mutant")
+	bugShards := flag.Int("bug-shards", 1, "shares of the engine’s planted bugs to measure as separate stages")
 	planShards := flag.Int("plan-shards", 1, "number of shards to estimate with -plan")
 	baselineTime := flag.Duration("baseline-time", 30*time.Minute, "time limit of each test process that measures the code as it is")
 	maxTime := flag.Duration("max-time", 2*time.Hour, "largest time limit of a mutant stage")
@@ -92,6 +93,9 @@ func start() error {
 	}
 	if *planOnly && (*list || *reportOnly || *merge != "") {
 		return fmt.Errorf("-plan cannot be combined with -list, -report or -merge")
+	}
+	if *bugShards < 1 || *bugShards > 256 {
+		return fmt.Errorf("-bug-shards must be 1 to 256")
 	}
 	if *planShards < 1 || *planShards > 256 || (*planShards != 1 && (!*planOnly || *shard != "")) {
 		return fmt.Errorf("-plan-shards must be 1 to 256 and requires -plan without -shard")
@@ -159,7 +163,7 @@ func start() error {
 		fmt.Fprintf(os.Stderr, "%v mutants\n", len(mutants))
 		return nil
 	}
-	r := &runner{root: root, factor: *factor, minTime: *minTime, maxTime: *maxTime, baselineTime: *baselineTime, memory: *memory, procs: *procs, gocache: *gocache, quick: quickTest}
+	r := &runner{root: root, bugShards: *bugShards, factor: *factor, minTime: *minTime, maxTime: *maxTime, baselineTime: *baselineTime, memory: *memory, procs: *procs, gocache: *gocache, quick: quickTest}
 	if *first != "" {
 		if r.first, err = regexp.Compile(*first); err != nil {
 			return err
@@ -270,7 +274,7 @@ func start() error {
 		if _, err := rf.Write(append(line, '\n')); err != nil {
 			return err
 		}
-		if res.Status == statusSurvived || n%50 == 0 {
+		if res.Status == statusSurvived || res.Status == statusUncovered || n%50 == 0 {
 			fmt.Fprintf(os.Stderr, "%v/%v %v: %v %v:%v %v\n", n, len(todo), time.Since(began).Round(time.Second),
 				res.Status, res.File, res.Line, res.Key)
 		}

@@ -67,7 +67,7 @@ seconds() {
 			echo "**The merge of the shards failed**; its log says why."
 		else
 			cat merged/summary.md
-			for name in unexplained stale pending; do
+			for name in unexplained uncovered stale pending; do
 				if ! grep -qx "$name=0" merged/counts; then
 					work=true
 				fi

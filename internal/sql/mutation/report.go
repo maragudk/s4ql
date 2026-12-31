@@ -53,8 +53,8 @@ func readEquivalent(p string) (map[string]string, error) {
 
 // counts of the results of a group of mutants.
 type counts struct {
-	generated, uncompiled, killed, timeout, equivalent, unexplained int
-	byLayer                                                         map[string]int
+	generated, uncompiled, uncovered, killed, timeout, equivalent, unexplained int
+	byLayer                                                                    map[string]int
 }
 
 func (c *counts) add(res result, equivalent bool) {
@@ -63,6 +63,8 @@ func (c *counts) add(res result, equivalent bool) {
 	}
 	c.generated++
 	switch res.Status {
+	case statusUncovered:
+		c.uncovered++
 	case statusUncompiled:
 		c.uncompiled++
 	case statusKilled:
@@ -79,10 +81,10 @@ func (c *counts) add(res result, equivalent bool) {
 	}
 }
 
-// score is the share of the mutants that compile that the tests kill or that time out, and the same
+// score is the share of the covered mutants that compile that the tests kill or that time out, and the same
 // share without the equivalent mutants.
 func (c counts) score() (all, nonEquivalent float64) {
-	n := c.generated - c.uncompiled
+	n := c.generated - c.uncompiled - c.uncovered
 	if n == 0 {
 		return 0, 0
 	}
@@ -96,11 +98,11 @@ func (c counts) score() (all, nonEquivalent float64) {
 
 // reportTally holds the results of a set of mutants grouped for [writeReport] and [writeSummary].
 type reportTally struct {
-	byPkg, byFile         map[string]*counts
-	total                 counts
-	pending               int
-	unexplained, timeouts []mutant
-	stale                 []string
+	byPkg, byFile                    map[string]*counts
+	total                            counts
+	pending                          int
+	unexplained, timeouts, uncovered []mutant
+	stale                            []string
 }
 
 // tally groups the results of mutants by package and by file, and collects those without a result,
@@ -124,6 +126,8 @@ func tally(mutants []mutant, all map[string]bool, results map[string]result, eq 
 		switch {
 		case res.Status == statusSurvived && !isEq:
 			t.unexplained = append(t.unexplained, m)
+		case res.Status == statusUncovered:
+			t.uncovered = append(t.uncovered, m)
 		case res.Status == statusTimeout:
 			t.timeouts = append(t.timeouts, m)
 		}
@@ -139,14 +143,14 @@ func tally(mutants []mutant, all map[string]bool, results map[string]result, eq 
 func writeReport(w io.Writer, mutants []mutant, all map[string]bool, results map[string]result, eq map[string]string) {
 	t := tally(mutants, all, results, eq)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
-	header := "\tgenerated\tnot compiled\tkilled"
+	header := "\tgenerated\tnot compiled\tnot covered\tkilled"
 	for _, l := range layers {
 		header += "\t" + l
 	}
 	header += "\ttimed out\tsurvived\tequivalent\tunexplained\tscore\tscore w/o equivalent\t"
 	_, _ = fmt.Fprintln(tw, header)
 	row := func(name string, c counts) {
-		line := fmt.Sprintf("%v\t%v\t%v\t%v", name, c.generated, c.uncompiled, c.killed)
+		line := fmt.Sprintf("%v\t%v\t%v\t%v\t%v", name, c.generated, c.uncompiled, c.uncovered, c.killed)
 		for _, l := range layers {
 			line += fmt.Sprintf("\t%v", c.byLayer[l])
 		}
@@ -172,6 +176,12 @@ func writeReport(w io.Writer, mutants []mutant, all map[string]bool, results map
 		r := results[m.Key]
 		_, _ = fmt.Fprintf(w, "\n%v:%v\n%v\n", r.File, r.Line, r.Key)
 	}
+	if len(t.uncovered) > 0 {
+		_, _ = fmt.Fprintf(w, "\n%v not covered:\n", len(t.uncovered))
+		for _, m := range t.uncovered {
+			_, _ = fmt.Fprintf(w, "%v:%v\t%v\n", m.File, m.Line, m.Key)
+		}
+	}
 	if len(t.stale) > 0 {
 		_, _ = fmt.Fprintf(w, "\n%v entries of the list of equivalent mutants match no surviving mutant:\n", len(t.stale))
 		for _, k := range t.stale {
@@ -191,7 +201,7 @@ func staleEntries(mutants []mutant, all map[string]bool, results map[string]resu
 	var stale []string
 	for k := range eq {
 		res, ok := results[k]
-		if !all[k] || selected[k] && ok && res.Status != statusSurvived && res.Status != statusTimeout {
+		if !all[k] || selected[k] && ok && (res.Status == statusKilled || res.Status == statusUncompiled) {
 			stale = append(stale, k)
 		}
 	}
@@ -224,7 +234,7 @@ func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs,
 	for _, m := range ms {
 		count[m.Pkg]++
 	}
-	times := map[string]time.Duration{}
+
 	for _, pkg := range pkgsOf(ms) {
 		_, _ = fmt.Fprintf(w, "%v (%v mutants)\n", pkg, count[pkg])
 		for _, s := range r.stages[pkg] {
@@ -233,7 +243,7 @@ func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs,
 				continue
 			}
 			_, _ = fmt.Fprintf(w, "  %v, tests=%v, baseline %v, limit %v\n", s.name(), len(s.tests), s.baseline.Round(time.Millisecond), s.timeout.Round(time.Millisecond))
-			times[pkg] += s.baseline
+
 		}
 	}
 	// Deal the sorted mutants as shardOf does.
@@ -242,9 +252,20 @@ func (r *runner) writePlan(w io.Writer, ms []mutant, eq map[string]string, jobs,
 		for i := range min(shards, len(ms)) {
 			workers := make([]time.Duration, min(jobs, len(ms)))
 			for _, m := range shardOf(ms, eq, i+1, shards, seed) {
-				d := times[m.Pkg]
-				if _, listed := eq[m.Key]; !full && !listed {
-					d = r.stages[m.Pkg][0].baseline
+				var d time.Duration
+				_, listed := eq[m.Key]
+				for _, s := range r.stages[m.Pkg] {
+					if s.rank == rankDeclared {
+						continue
+					}
+					covered := r.coveredTests(s, m)
+					if len(s.tests) > 0 && len(covered.tests) == 0 {
+						continue
+					}
+					d += covered.baseline
+					if !full && !listed {
+						break
+					}
 				}
 				workers[slices.Index(workers, slices.Min(workers))] += d
 			}

@@ -170,7 +170,7 @@ jobs:
           SHARDS: ${{ steps.select.outputs.shards }}
         run: |
           set -o pipefail
-          if ! go run ./internal/sql/mutation -plan -baselines "$RUNNER_TEMP/baselines.json" -plan-shards "$SHARDS" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" \
+          if ! go run ./internal/sql/mutation -plan -bug-shards 32 -baselines "$RUNNER_TEMP/baselines.json" -plan-shards "$SHARDS" -pkgs "$PKGS" -run "$RUN" -since "$BASE" -sample "$SAMPLE" -seed "$SEED" -skip "$SKIP" -listed="$LISTED" \
             -baseline-time "$BASELINE_TIME" -max-time "$MAX_TIME" -j 3 -memory 3221225472 2>&1 >"$RUNNER_TEMP/estimate" | tee "$RUNNER_TEMP/plan.log"; then
             {
               echo "## Mutation round failed"
