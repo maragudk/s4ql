@@ -1362,6 +1362,24 @@ const (
 // with which no seed may find the bug.
 var plantedBugs = []plantedBug{
 	{
+		bug:      "setDropped",
+		name:     "a set of keys that loses a key when it moves to a temporary table",
+		workload: plant(insertWorkload, "setDropped"),
+		symptoms: []string{"the set of keys of"},
+	},
+	{
+		bug:      "setReversed",
+		name:     "a set of keys in the reverse order in memory",
+		workload: plant(insertWorkload, "setReversed"),
+		symptoms: []string{"the set of keys of"},
+	},
+	{
+		bug:      "replayIndexKept",
+		name:     "a replay that keeps an old index entry",
+		workload: plant(calm(walking(func(w *workload) { w.indexed = true })), "replayIndexKept"),
+		symptoms: []string{"the cache of", "a read saw at commit", "a transaction read the row", "a transaction scanned"},
+	},
+	{
 		bug:      "insertForgotten",
 		name:     "a successful insert missing from the commit",
 		workload: plant(insertWorkload, "insertForgotten"),

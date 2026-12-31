@@ -93,6 +93,8 @@ const (
 type workload struct {
 	// inserts mixes inserts that ignore conflicts with upserts.
 	inserts bool
+	// indexed gives each table an index beside its primary key for updates during replay.
+	indexed bool
 	// instances that run at the start, each with its own cache.
 	instances int
 	// callers is the number of tasks that use each instance at the same time.
@@ -1088,6 +1090,9 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 	switch {
 	case len(existing) == 0 || pick < 12:
 		ct := shapes[intn(h, len(shapes))](name)
+		if r.w.indexed {
+			ct = tableOf(name, 1, "k", "v", "w")
+		}
 		// A table or an index may have the name.
 		taken := m.taken(name)
 		created := m.create(ct)
@@ -1102,6 +1107,16 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 				r.o.violate(ctx, r.c.world, "create table %q, whose name is taken: %v, and the model: %v", name, err, taken)
 			}
 			return abandon(err)
+		}
+
+		if created && r.w.indexed {
+			ix := indexOf("ix_"+name, name, 1)
+			if err := m.createIndex(ix); err != nil {
+				r.o.violate(ctx, r.c.world, "index of a new table: %v", err)
+			}
+			if err := tx.CreateIndex(ctx, ix); err != nil {
+				return refused("create index", err)
+			}
 		}
 
 	case pick < 18:
@@ -1182,7 +1197,40 @@ func (r *run) statement(ctx context.Context, n *node, tx *core.Tx, m *mtx) error
 			name = strings.ToUpper(name)
 		}
 		values := randomRow(h, t.create)
+		if r.w.indexed && pick < 60 && len(t.rows) != 0 {
+			// Change an existing index entry, so another instance replays an update.
+			values[0] = t.sorted()[0][0]
+		}
 		key := t.key(values)
+		// Collect the keys of a scan in reverse order. The model gives the order of
+		// the primary key independently of the order of the adds and of any spill.
+		if r.w.inserts && pick >= 85 {
+			rows := t.sorted()
+			err := tx.Keys(ctx, name, func(k *core.KeySet) error {
+				for _, row := range slices.Backward(rows) {
+					if err := k.Add(ctx, t.key(row)); err != nil {
+						return err
+					}
+				}
+				var got, want []string
+				for key, err := range k.All(ctx) {
+					if err != nil {
+						return err
+					}
+					got = append(got, text(key))
+				}
+				for _, row := range rows {
+					want = append(want, text(t.key(row)))
+				}
+				if !slices.Equal(got, want) {
+					r.o.violate(ctx, r.c.world, "the set of keys of %q gives %v, and the model gives %v", name, got, want)
+				}
+				return nil
+			})
+			if err != nil {
+				return refused("keys", err)
+			}
+		}
 		switch {
 		case r.w.inserts && pick < 47:
 			// Give some inserts a key already present, also one untouched in this transaction.
