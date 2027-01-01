@@ -35,6 +35,32 @@ Both runs killed the same 36 mutants. The new runner needed fewer stages for 10 
 
 After merging `main` at `c79147d32`, the selection held 96,626 mutants. At 185.024 runner-minutes per 45 mutants plus one plan, a full run would take **about 397,000 runner-minutes** with three busy workers per runner. The estimate depends heavily on just four survivors.
 
+## The round over the snapshots, 2027-01-01: `snap-format`
+
+[Run 53119684910](https://github.com/maragudk/s4ql/actions/runs/53119684910) took the declarations of `internal/core/snapshot*.go` that had changed since 1821c3a5. This is what it showed in `snapshot.go` and `snapshot_open.go`, the write and the load of a snapshot and the open from one. Of their 552 mutants, 63 survived, no test covered 24, 10 have no result, and 18 timed out. None of the 97 open ones showed a fault.
+
+- **47 are killed by a test now.** The tests were thin where the cache fails during a load: a read of it, an error in the middle of a part, a rollback that fails, and a cache that cannot be read again after the rows pushed the schema out of memory. They did not look at what the error of a load names, and lost the lease at one point of the load only.
+- **20 stood in code that is gone.** The load checked the kind of its error before a function that checks it, forgot the schema twice where the next transaction reads it anew, and asked whether a transaction had ended that the rollback after it finds ended. The write refused an empty log that the format refuses too, and read its header and its tables in two steps with a check each.
+- **30 are equivalent** and listed: 9 are code of planted bugs, 10 are errors of SQLite that come only for want of memory, 6 are an order of the attributes of an event, and 5 are work or orders that change nothing. 2 of the 30 had an entry before, and the code that changed has 1 more, the order of two joined errors.
+- **Of the 18 that timed out, 6 can only hang:** they make a loop without an end of the reader of a part, or leave a mutex locked. 10 tried a load again for ever in the time of the bubble, where no clock of the machine bounds it, until the memory limit ended them: of a snapshot that cannot be used, of a cache that another instance had filled, or with a transaction left open. The hand tests of the core now wait for an hour of that time at most until an instance serves, so such a load fails them within seconds. 2 skipped the load and called it done, which fails at once now too.
+- **428 mutants of `snapshot.go` were not in the round,** because `-since` leaves out declarations that did not change after 1821c3a5, and no round has run them in full. They are the next ones to run. Every declaration of `snapshot_open.go` and `snapshot_task.go` was in the round. The merge of `snapshotHeader` and `snapshotTables` into `beginSnapshot` took 10 of the 428 away. The other 418:
+
+  | Declarations | Mutants |
+  | --- | ---: |
+  | `ReadTx.writeSnapshotRows` | 104 |
+  | `columnUsed` | 34 |
+  | `snapshotError` | 25 |
+  | `conn.loaded` | 14 |
+  | `conn.loadRows` | 13 |
+  | `conn.loadChange` | 3 |
+  | `snapshotBugs.schema` and `PlantSnapshot`, code of planted bugs | 225 |
+
+  The first six, 193 mutants, are the code that writes and loads. This selects them, with `since` at `all`, `pkgs` at `internal/core`, and `skip` at `bugs\.`:
+
+  ```
+  ^internal/core/snapshot\.go (ReadTx\.writeSnapshotRows|columnUsed|snapshotError|conn\.loaded|conn\.loadRows|conn\.loadChange)
+  ```
+
 ## Open in the runner
 
 - **Four engine survivors from the paired run need review.** In `spool.go`, `groupResultRecord.check` changed `>` to `>=`. In `upsert.go`, a condition in `upsert.upsert` became `false`. In `correlated.go` and `telemetry.go`, conditions in `sharedName` and `report.readsBodies` (`#2`) became `true`. The spool mutant ran 9 of the 32 groups of planted bugs. Each of the others ran all 32.
@@ -52,11 +78,11 @@ After merging `main` at `c79147d32`, the selection held 96,626 mutants. At 185.0
 
 ## `snap-task`: the task that writes a snapshot, 2027-01-01
 
-[Run 53119684910](https://github.com/maragudk/s4ql/actions/runs/53119684910) ran every mutant of `internal/core/snapshot*.go` at 0b22137e. This is what it showed for `snapshot_task.go`: of 573 mutants, 327 were killed, 28 timed out, 98 did not compile, 82 survived, no test covered 18, and 20 have no result: 8 of the 16 that the round names, and 12 in code of planted bugs, which it leaves out. All 120 that were left are worked through: 80 have a test now, 5 stood in code that is gone, 4 do not compile, and 31 are equivalent and listed. One of each group of mutants that a test kills was planted, and not every one. None was a fault of s4ql.
+[Run 53119684910](https://github.com/maragudk/s4ql/actions/runs/53119684910) ran over `internal/core/snapshot*.go` at 0b22137e. This is what it showed for `snapshot_task.go`, whose every declaration it took: of 573 mutants, 327 were killed, 28 timed out, 98 did not compile, 82 survived, no test covered 18, and 20 have no result: 8 of the 16 that the round names, and 12 in code of planted bugs, which it leaves out. All 120 that were left are worked through: 80 have a test now, 7 stood in code that is gone, 4 do not compile, and 29 are equivalent and listed. One of each group of mutants that a test kills was planted, and not every one. None was a fault of s4ql.
 
 - **Two pieces of code were dead and are gone.** `readHead` handled a manifest that names no snapshot after one that did, which nobody writes. `renew` asked for the lease beside asking whether the instance serves, which needs it.
 - **Two checks look dead and are not.** `considerSnapshot` asks early whether a snapshot runs or none is tried any more, and `begin` whether the instance serves, and both are asked again later. The first saves a read of the cache after each commit, and the second a request for the head of the last snapshot. The second has a test. The first has one for the half that says that none is tried any more, and the other half is listed as equivalent.
-- **One dead check is left.** `lastSnapshotOf` passes on an error for a commit that is no name, which `format.ReadSnapshot` has refused before. Without it the function has no error, which also changes a line of `snapshot_open.go`.
+- **The last dead check went with the merge of `snap-format`.** `lastSnapshotOf` passed on an error for a commit that is no name. Every head that it gets comes from `format.ReadSnapshot` or `format.WriteSnapshot`, which both refuse such a commit, as `internal/format/snapshot_test.go` checks. It has no error now.
 - **The thinnest part was the naming.** A snapshot said it was named when an earlier renewal without an answer had landed in place of its own, and no test saw it. Nor did one see when the renewal is sent again, that the loss of the lease drops the snapshot also when the lease comes back, or that nothing is sent while a commit's outcome is unknown, while a commit holds the manifest, or after a close. `TestDB_Snapshot_publish` holds these now.
 - **Of the 28 that timed out, a hang is right for most.** 11 leave a mutex locked, 2 panic while they hold it, and 10 wait for nothing in a loop, in which the fake clock of a test stands still. The other 5 went over the memory limit: they send renewals to the store in a loop without a pause. A test of `TestDB_Snapshot_lease` now gets no answer after 100 requests, so that 2 of these 5, and 3 without a result that do the same, fail it in less than a second. The other 23 took 8.5 minutes of a worker each, 3.3 hours together.
 - **The list of symptoms of the planted bug `snapshotUnpinned` may be too short.** With one more yield in the task, which was tried and left out, 1 of 200 seeds (162) found the bug as `names a snapshot that is not whole: the table "T0": row 1 is not after the one before it in the order of the key`. On the code as it is, 200 of 200 seeds find it by the two symptoms that are listed.

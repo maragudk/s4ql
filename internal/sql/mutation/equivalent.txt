@@ -1739,6 +1739,71 @@ internal/engine/spool.go spooledGroups.put swap arguments: append(fields, slices
 	The fields are there for their length alone, which sorterLength adds up in any order.
 internal/engine/upsert.go build.namedConflict condition: c.Where != nil => true
 	A DO UPDATE without a WHERE then has a filter of no conditions, which every row passes.
+# The survivors of the round of 2027-01-01 over the snapshots, internal/core/snapshot.go and
+# internal/core/snapshot_open.go.
+#
+# Code of planted bugs.
+internal/core/snapshot.go ReadTx.writeSnapshot condition: len(cts) > 0 => true
+	The planted bug noTable then panics on a database without a table, where it finds nothing otherwise. The code without the bug does not come here.
+internal/core/snapshot.go ReadTx.writeSnapshot operator: len(cts) > 0 => len(cts) >= 0
+	The planted bug noTable then panics on a database without a table, where it finds nothing otherwise. The code without the bug does not come here.
+internal/core/snapshot.go ReadTx.writeSnapshot constant: len(cts) > 0 => len(cts) > 1
+	The planted bug noTable then spares a database of one table. The seeds that find it have more.
+internal/core/snapshot.go ReadTx.writeSnapshot condition: err != nil => false #3
+	Only the planted bug snapshotUnpinned comes here, as for the return under it.
+internal/core/snapshot.go snapshotLoad.tables remove statement: parts = slices.Clone(parts) =>
+	Only the planted bug loadReversed comes here. It then reverses the parts in the head itself, so that a second attempt loads them in the right order. The seeds that find the bug do so in the first.
+internal/core/snapshot.go snapshotLoad.tables condition: err != nil => false #4
+	Only the planted bug loadCommitsEarly comes here. Where its commit fails, the load then fails at its next statement or commits at its end.
+internal/core/snapshot.go snapshotLoad.tables remove statement: return err => #3
+	Only the planted bug loadCommitsEarly comes here. Where its commit fails, the load then fails at its next statement or commits at its end.
+internal/core/snapshot.go snapshotLoad.tables swap arguments: errors.Join(c.setLoaded(s.GetHeader()), c.c.Exec("commit"), c.c.Exec("begin immediate")) => errors.Join(c.c.Exec("commit"), c.setLoaded(s.GetHeader()), c.c.Exec("begin immediate"))
+	Only the planted bug loadCommitsEarly comes here. It then sets the position in a transaction of its own after the rows, and a crash after it leaves the same wrong cache.
+# Errors of SQLite that do not come. A pragma outside a transaction reads and writes no file, and neither does a savepoint or its
+# release within one, so each fails only for want of memory.
+internal/core/snapshot.go snapshotLoad.run condition: err != nil => false
+	The pragma foreign_keys reads and writes no file, and fails only for want of memory.
+internal/core/snapshot.go snapshotLoad.run remove statement: return err =>
+	The pragma foreign_keys reads and writes no file, and fails only for want of memory.
+internal/core/snapshot.go snapshotLoad.run condition: enforceErr != nil && c.c.Autocommit() => false
+	The pragma foreign_keys fails outside a transaction only for want of memory, and within one the error is not used.
+internal/core/snapshot.go snapshotLoad.run condition: enforceErr != nil => false
+	The pragma foreign_keys fails outside a transaction only for want of memory, and within one the error is not used.
+internal/core/snapshot.go snapshotLoad.run condition: c.c.Autocommit() => false
+	The pragma foreign_keys fails outside a transaction only for want of memory, and within one the error is not used.
+internal/core/snapshot.go snapshotLoad.run remove statement: err = enforceErr =>
+	The pragma foreign_keys fails outside a transaction only for want of memory, and within one the error is not used.
+internal/core/snapshot.go snapshotLoad.part condition: err != nil => false
+	The start of a savepoint in an open transaction reads and writes no file, and fails only for want of memory.
+internal/core/snapshot.go snapshotLoad.part remove statement: return err => #2
+	The start of a savepoint in an open transaction reads and writes no file, and fails only for want of memory.
+internal/core/snapshot.go snapshotLoad.part condition: releaseErr != nil => false
+	The release of a savepoint within a transaction reads and writes no file, and fails only for want of memory.
+internal/core/snapshot.go snapshotLoad.part remove statement: return releaseErr =>
+	The release of a savepoint within a transaction reads and writes no file, and fails only for want of memory.
+# Work and orders that change nothing.
+internal/core/snapshot.go LoadSnapshot swap arguments: errors.Join(err, s.d.w.close(classify(err) == kindLocal)) => errors.Join(s.d.w.close(classify(err) == kindLocal), err)
+	The close still runs after the load, and a caller finds either error in the two. Only their order in the message changes.
+internal/core/snapshot.go snapshotLoad.run condition: err == nil => false
+	After a commit, no transaction is open. The rollback then gives the error that says so, which mustStop leaves alone.
+internal/core/snapshot.go snapshotLoad.run remove statement: return =>
+	After a commit, no transaction is open. The rollback then gives the error that says so, which mustStop leaves alone.
+internal/core/snapshot.go snapshotLoad.rows swap arguments: errors.Is(err, io.EOF) => errors.Is(io.EOF, err)
+	The reader gives io.EOF itself at the end of a part, never an error around it.
+internal/core/snapshot.go snapshotLoad.rows swap arguments: errors.Is(readErr, io.EOF) => errors.Is(io.EOF, readErr)
+	The reader gives io.EOF itself at the end of a part, never an error around it.
+internal/core/snapshot_open.go snapshotStart.usable boolean: false => true
+	The caller looks at the error first, and at the other result only without one.
+internal/core/snapshot_open.go snapshotStart.usable swap arguments: d.event(ctx, level, eventSnapshotUnusable, slog.String(attrReason, reason), slog.String(attrSnapshotName, s.name.String()), slog.String(attrSnapshotObject, o... => d.event(ctx, level, eventSnapshotUnusable, slog.String(attrSnapshotName, s.name.String()), slog.String(attrReason, reason), slog.String(attrSnapshotObject, o...
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_open.go snapshotStart.usable swap arguments: d.event(ctx, level, eventSnapshotUnusable, slog.String(attrReason, reason), slog.String(attrSnapshotName, s.name.String()), slog.String(attrSnapshotObject, o... => d.event(ctx, level, eventSnapshotUnusable, slog.String(attrReason, reason), slog.String(attrSnapshotObject, object.String()), slog.String(attrSnapshotName, s...
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_open.go snapshotStart.usable swap arguments: d.event(ctx, level, eventSnapshotUnusable, slog.String(attrReason, reason), slog.String(attrSnapshotName, s.name.String()), slog.String(attrSnapshotObject, o... => d.event(ctx, level, eventSnapshotUnusable, slog.String(attrReason, reason), slog.String(attrSnapshotName, s.name.String()), errAttr(err), slog.String(attrSna...
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_open.go snapshotStart.attrs swap arguments: append(attrs, slog.String(attrCatchUpSource, "log"), slog.String(attrSnapshotUnusable, s.unusable)) => append(attrs, slog.String(attrSnapshotUnusable, s.unusable), slog.String(attrCatchUpSource, "log"))
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_open.go snapshotStart.attrs swap arguments: append(attrs, slog.Int(attrSnapshotRows, s.rows), slog.Int(attrSnapshotParts, s.parts), slog.Int64(attrSnapshotBytes, s.last.size)) => append(attrs, slog.Int(attrSnapshotParts, s.parts), slog.Int(attrSnapshotRows, s.rows), slog.Int64(attrSnapshotBytes, s.last.size))
+	The attributes of an event are named, and their order means nothing.
 # The storage core, internal/core: the task that writes a snapshot. Calls that give the same in any order, and the order of attributes and of joined errors.
 internal/core/snapshot_task.go snapshotDue swap arguments: max(leastWeight(least), size) => max(size, leastWeight(least))
 	The larger of two numbers is the same in any order.
@@ -1773,10 +1838,6 @@ internal/core/snapshot_task.go snapshotWork.begin swap arguments: errors.Join(er
 # The storage core, internal/core: the task that writes a snapshot. What no log and no caller can show.
 internal/core/snapshot_task.go DB.considerSnapshot condition: d.snapshots.running => false
 	The same is asked again once the cache has said what the log holds, so a commit while a snapshot is written only reads one row for nothing.
-internal/core/snapshot_task.go lastSnapshotOf condition: err != nil => false
-	The head comes from format.ReadSnapshot or format.WriteSnapshot, which have both refused one whose commit is no name.
-internal/core/snapshot_task.go lastSnapshotOf remove statement: return lastSnapshot{}, err =>
-	The head comes from format.ReadSnapshot or format.WriteSnapshot, which have both refused one whose commit is no name.
 internal/core/snapshot_task.go DB.startSnapshotLocked remove statement: cancel(nil) =>
 	The background context of the instance never ends, so nothing is registered with it that the cancel would free, and nothing waits for the context once f has returned.
 internal/core/snapshot_task.go DB.snapshot boolean: true => false

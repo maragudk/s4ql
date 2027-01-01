@@ -61,10 +61,7 @@ func LoadSnapshot(ctx context.Context, path string, options Options, name format
 	}
 	err = loadSnapshot(ctx, s.d.w, name, get)
 	// As with [DB.closeCache], the write-ahead log is left as it is after a local failure.
-	if closeErr := s.d.w.close(classify(err) == kindLocal); err == nil {
-		err = closeErr
-	}
-	return err
+	return errors.Join(err, s.d.w.close(classify(err) == kindLocal))
 }
 
 // writeSnapshot of the state that the transaction sees: a head and its parts, handed to put, the head last,
@@ -81,14 +78,7 @@ func LoadSnapshot(ctx context.Context, path string, options Options, name format
 // file, since its name is the checksum of its bytes.
 func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject) (format.Name, *s4qlpb.Snapshot, error) {
 	bugs := r.d.bugs.snapshot
-	header, err := r.snapshotHeader(ctx)
-	if err != nil {
-		return format.Name{}, nil, err
-	}
-	s := &s4qlpb.Snapshot{}
-	s.SetHeader(header)
-
-	cts, err := r.snapshotTables(ctx)
+	s, cts, err := r.beginSnapshot(ctx)
 	if err != nil {
 		return format.Name{}, s, err
 	}
@@ -135,42 +125,34 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 	return name, s, nil
 }
 
-// snapshotTables gives the tables that the transaction sees, in the order in which they were created, which
-// [Tx.References] needs in a cache that starts from the snapshot too.
-func (r *ReadTx) snapshotTables(ctx context.Context) ([]*s4qlpb.CreateTable, error) {
+// beginSnapshot gives the head of a snapshot of the state that the transaction sees, without its tables, and the
+// tables, in the order in which they were created, which [Tx.References] needs in a cache that starts from the
+// snapshot too. It gives the head also where it cannot read the tables.
+func (r *ReadTx) beginSnapshot(ctx context.Context) (*s4qlpb.Snapshot, []*s4qlpb.CreateTable, error) {
 	const operation = "snapshot"
 	if err := r.check(ctx, operation); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer r.leave(ctx)
-	list := r.c.listCreated
-	if r.d.bugs.snapshot.tableOrder {
-		// The planted bug.
-		list = r.c.list
-	}
-	tables, err := list()
-	return createTables(tables), r.fail(ctx, operation, err)
-}
-
-// snapshotHeader for the state that the transaction sees.
-func (r *ReadTx) snapshotHeader(ctx context.Context) (*s4qlpb.SnapshotHeader, error) {
-	const operation = "snapshot"
-	if err := r.check(ctx, operation); err != nil {
-		return nil, err
-	}
-	defer r.leave(ctx)
-	if r.position == format.EmptyLog {
-		return nil, invalidf("a snapshot of a log without a commit")
-	}
 	position, bugs := r.position, r.d.bugs.snapshot
 	if bugs.position != nil {
 		// The planted bug.
 		position = (*bugs.position)(position)
 	}
-	h := s4qlpb.SnapshotHeader_builder{Version: new(uint32(format.SnapshotVersion)), Commit: position[:]}
 	commits, logBytes, err := r.c.logSize()
-	h.Commits, h.LogBytes = new(uint64(commits)), new(uint64(logBytes))
-	return h.Build(), r.fail(ctx, operation, err)
+	if err != nil {
+		return nil, nil, r.fail(ctx, operation, err)
+	}
+	h := s4qlpb.SnapshotHeader_builder{Version: new(uint32(format.SnapshotVersion)), Commit: position[:], Commits: new(uint64(commits)), LogBytes: new(uint64(logBytes))}
+	s := s4qlpb.Snapshot_builder{Header: h.Build()}.Build()
+
+	list := r.c.listCreated
+	if bugs.tableOrder {
+		// The planted bug.
+		list = r.c.list
+	}
+	tables, err := list()
+	return s, createTables(tables), r.fail(ctx, operation, err)
 }
 
 // writeSnapshotRows of the table st in parts, which it hands to put and adds to st with the number of rows.
@@ -339,14 +321,13 @@ func (l *snapshotLoad) run(ctx context.Context) (err error) {
 	if err := c.c.Exec("begin immediate"); err != nil {
 		return err
 	}
-	// Another instance on the same cache can have changed its schema.
+	// An earlier load that failed can have left tables that the cache does not have.
 	c.forget()
 
 	defer func() {
 		if err == nil {
 			return
 		}
-		c.forget()
 		if rollbackErr := c.rollback(); mustStop(rollbackErr) {
 			err = fmt.Errorf("%w, after: %v", rollbackErr, err)
 		}
@@ -365,7 +346,6 @@ func (l *snapshotLoad) run(ctx context.Context) (err error) {
 	if err := l.tick(); err != nil {
 		return err
 	}
-	c.forget()
 	return c.c.Exec("commit")
 }
 
@@ -453,11 +433,9 @@ func (l *snapshotLoad) part(ctx context.Context, t *table, ct *s4qlpb.CreateTabl
 		case classify(err) == kindLocal:
 			// It ends the load, and SQLite may have rolled back the whole transaction.
 			return err
-		case c.c.Autocommit():
-			return fmt.Errorf("%w, after: %v", errTxEnded, err)
 		default:
 			if rollbackErr := c.c.Exec("rollback to s4ql_part"); rollbackErr != nil {
-				return fmt.Errorf("%w, after: %v", rollbackErr, err)
+				return fmt.Errorf("%w: %w, after: %v", errTxEnded, rollbackErr, err)
 			}
 		}
 		if releaseErr := c.c.Exec("release s4ql_part"); releaseErr != nil {
@@ -516,10 +494,7 @@ func (c *conn) loadRows(t *table, ur *s4qlpb.UpsertRows) error {
 
 // setLoaded sets the position of the cache to the commit of the snapshot with the header h.
 func (c *conn) setLoaded(h *s4qlpb.SnapshotHeader) error {
-	position, err := format.NameFromBytes(h.GetCommit())
-	if err != nil {
-		return err
-	}
+	position := format.Name(h.GetCommit())
 	if c.bugs.loadThenAll {
 		// The planted bug.
 		return nil

@@ -36,8 +36,8 @@ func (s *snapshotStart) fetchHead(ctx context.Context) (bool, error) {
 		if s.head, err = format.ReadSnapshot(body, s.name); err != nil {
 			return err
 		}
-		s.last, err = lastSnapshotOf(s.name, s.head)
-		return err
+		s.last = lastSnapshotOf(s.name, s.head)
+		return nil
 	})
 	return s.usable(ctx, err)
 }
@@ -57,14 +57,11 @@ func (s *snapshotStart) load(ctx context.Context) (bool, error) {
 		return d.fetchObject(ctx, name, &s.downloads, use)
 	}
 	err := d.again(ctx, func() error {
+		// The lease can be lost while the head is on its way.
 		if err := d.stillHolds(); err != nil {
 			return err
 		}
-		err := l.run(ctx)
-		if unusable(err) {
-			return err
-		}
-		return d.cacheError(ctx, "load a snapshot", err)
+		return d.cacheError(ctx, "load a snapshot", l.run(ctx))
 	}, unusable)
 	if err == nil {
 		s.loaded = true

@@ -25,6 +25,7 @@ import (
 	"maragu.dev/s4ql/internal/core/coretest"
 	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/s4qlpb"
+	"maragu.dev/s4ql/internal/sqlite"
 	"maragu.dev/s4ql/internal/sqlite/faultvfs"
 	"maragu.dev/s4ql/internal/store"
 )
@@ -263,6 +264,101 @@ func TestWriteSnapshot(t *testing.T) {
 		})
 	}
 
+	t.Run("should look at no other table once the context has ended, also when none of them has a row", func(t *testing.T) {
+		w := newWorld(t)
+		h := &yieldHook{Host: w.host, site: "core: a snapshot before a table"}
+		d := w.openWith(t, "a", h, w.client(), core.Options{})
+		is.NotError(t, d.Wait(t.Context()))
+		transact(t, d, create("t1", 1, "k"), create("t2", 1, "k"), create("t3", 1, "k"))
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		tables := 0
+		h.f.Store(new(func() {
+			tables++
+			cancel()
+		}))
+		_, err = coretest.SnapshotObjects{}.Write(ctx, r, 100)
+		is.Error(t, context.Canceled, err)
+		is.Equal(t, 1, tables)
+		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should stop the instance, and hand over no head, when any read of the cache fails", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		w := newWorld(t)
+		failed := 0
+		for n := 0; ; n++ {
+			d := w.serve(t, fmt.Sprint("a", n), core.Options{VFS: vfs.Name()})
+			if n == 0 {
+				// So many tables that their schema takes several pages.
+				var tables []step
+				for i := range 40 {
+					tables = append(tables, create(fmt.Sprint("t", i), 1, "k", "v"), upsert(fmt.Sprint("t", i), 1, i))
+				}
+				transact(t, d, tables...)
+			}
+			rd := newReader(t, d)
+			r, err := rd.Read(t.Context())
+			is.NotError(t, err)
+			is.NotError(t, r.Close(t.Context()))
+			// The reader has to read the pages of the cache again after a commit.
+			transact(t, d, upsert("t0", n, n))
+			r, err = rd.Read(t.Context())
+			is.NotError(t, err)
+			before := vfs.Failures()
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, After: n, Times: 1})
+			objects := coretest.SnapshotObjects{}
+			name, err := objects.Write(t.Context(), r, 100)
+			vfs.Fail(faultvfs.Fault{})
+			if vfs.Failures() == before {
+				is.NotError(t, err)
+				_, state, err := decodedState(objects, name)
+				is.NotError(t, err)
+				is.Equal(t, read(t, d), state.text())
+				break
+			}
+			failed++
+			is.Error(t, core.ErrLocal, err, "read ", n)
+			is.Error(t, core.ErrLocal, d.Err(), "read ", n)
+			is.Equal(t, format.Name{}, name)
+			for object, data := range objects {
+				_, err := format.ReadSnapshot(bytes.NewReader(data), object)
+				is.Error(t, format.ErrNewerVersion, err, "a head was handed over")
+			}
+			_ = d.Close(t.Context())
+		}
+		is.True(t, failed >= 10, fmt.Sprint(failed, " reads"))
+		t.Logf("%v reads failed, each in a run of its own", failed)
+	})
+
+	t.Run("should stop the instance, and hand over nothing, when it cannot read the size of the log after other reads of the transaction", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{VFS: vfs.Name()})
+		// The row is longer than what SQLite keeps of the cache in memory, so the size of the log, which the start of
+		// the transaction read beside the position, is no longer there.
+		transact(t, d, createWith(typedTable("t", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)), upsert("t", 1, strings.Repeat("s4ql", 1_000_000)))
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		_, err = r.Get(t.Context(), "t", row(1))
+		is.NotError(t, err)
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, Times: 1})
+		objects := coretest.SnapshotObjects{}
+		name, err := objects.Write(t.Context(), r, 100)
+		is.Equal(t, 1, vfs.Failures())
+		is.Error(t, core.ErrLocal, err)
+		is.Error(t, core.ErrLocal, d.Err())
+		is.Equal(t, format.Name{}, name)
+		is.Equal(t, 0, len(objects))
+		_ = d.Close(t.Context())
+	})
+
 	t.Run("should fail without a stop when there is no room for its spool file", func(t *testing.T) {
 		for _, full := range []error{syscall.ENOSPC, syscall.EDQUOT} {
 			w := newWorld(t)
@@ -425,6 +521,15 @@ func TestLoadSnapshot(t *testing.T) {
 	t.Run("should fail with the object that is missing, cut short, damaged, or not reached, whichever it is, leave the cache empty, and load it afterwards", func(t *testing.T) {
 		w := newWorld(t)
 		objects, name, want := keyed(t, w, core.Options{})
+		// tables of the parts.
+		tables := map[format.Name]string{}
+		head := &s4qlpb.Snapshot{}
+		is.NotError(t, proto.Unmarshal(objects[name], head))
+		for _, st := range head.GetTables() {
+			for _, ref := range st.GetParts() {
+				tables[format.Name(ref.GetName())] = st.GetTable().GetTable()
+			}
+		}
 		i := 0
 		for _, broken := range slices.SortedFunc(maps.Keys(objects), func(a, b format.Name) int { return bytes.Compare(a[:], b[:]) }) {
 			whole := objects[broken]
@@ -456,7 +561,12 @@ func TestLoadSnapshot(t *testing.T) {
 					return io.NopCloser(fault.body), nil
 				})
 				is.Error(t, fault.want, err, fault.name)
-				is.True(t, strings.Contains(err.Error(), broken.String()), err.Error())
+				if table, ok := tables[broken]; ok {
+					is.True(t, strings.Contains(err.Error(), fmt.Sprintf("load the snapshot %v: the table %q: the part %v: ", name, table, broken)), err.Error())
+				} else {
+					is.Equal(t, name, broken)
+					is.True(t, strings.HasPrefix(err.Error(), fmt.Sprintf("load the snapshot %v: ", name)), err.Error())
+				}
 				is.NotError(t, w.emptied(cache), fault.name)
 				if fault.name != "damaged" {
 					continue
@@ -501,11 +611,11 @@ func TestLoadSnapshot(t *testing.T) {
 		}
 	})
 
-	t.Run("should leave the cache empty, or whole, when any write or sync of it fails", func(t *testing.T) {
+	t.Run("should leave the cache empty, or whole, and its write-ahead log for the next open, when any operation on it fails", func(t *testing.T) {
 		w := newWorld(t)
 		objects, name, want := keyed(t, w, core.Options{})
-		failed := 0
-		for _, op := range []faultvfs.Op{faultvfs.Write, faultvfs.Sync} {
+		for _, op := range []faultvfs.Op{faultvfs.Write, faultvfs.Sync, faultvfs.Read, faultvfs.Open} {
+			failed := 0
 			for n := 0; ; n++ {
 				vfs, err := faultvfs.New()
 				is.NotError(t, err)
@@ -520,11 +630,16 @@ func TestLoadSnapshot(t *testing.T) {
 				err = w.loadInto(t, cache, o, name, objects.Get)
 				hit := vfs.Failures() > 0
 				is.NotError(t, vfs.Close())
+				_, statErr := os.Stat(filepath.Join(w.dir, cache+".db-wal"))
 				if !hit {
 					is.NotError(t, err)
+					is.Error(t, os.ErrNotExist, statErr)
 					break
 				}
-				failed++
+				// An open that fails can come before there is a log.
+				if failed++; err != nil && !strings.HasPrefix(err.Error(), "open the cache: ") {
+					is.NotError(t, statErr, "the close took the write-ahead log away after the fault ", n, " of ", op)
+				}
 				position, state, dumpErr := cacheDump(filepath.Join(w.dir, cache+".db"))
 				is.NotError(t, dumpErr)
 				if err == nil || position != format.EmptyLog {
@@ -534,8 +649,76 @@ func TestLoadSnapshot(t *testing.T) {
 					is.NotError(t, w.emptied(cache))
 				}
 			}
+			is.True(t, failed > 1, fmt.Sprint(failed, " faults of ", op))
 		}
-		is.True(t, failed >= 10, fmt.Sprint(failed, " faults"))
+	})
+
+	t.Run("should leave a scratch cache without the tables of a load that failed, also for its next read", func(t *testing.T) {
+		w := newWorld(t)
+		objects, name, _ := keyed(t, w, core.Options{})
+		cache, err := core.OpenScratch(w.host, filepath.Join(w.dir, "b.db"), core.Options{})
+		is.NotError(t, err)
+		defer func() { is.NotError(t, cache.Close()) }()
+		table := ""
+		err = cache.Load(t.Context(), name, func(ctx context.Context, n format.Name) (io.ReadCloser, error) {
+			if n != name {
+				return nil, errScripted
+			}
+			head := &s4qlpb.Snapshot{}
+			is.NotError(t, proto.Unmarshal(objects[name], head))
+			table = head.GetTables()[0].GetTable().GetTable()
+			return objects.Get(ctx, n)
+		})
+		is.Error(t, errScripted, err)
+		r, err := cache.Read(t.Context())
+		is.NotError(t, err)
+		_, err = r.Table(t.Context(), table)
+		is.Error(t, core.ErrNoTable, err)
+		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should leave the cache empty when it cannot read again what the load has written", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		// SQLite keeps 2 MB of the cache in memory. The row of the first table is longer, so the schema of the tables
+		// after it, which takes several pages, is in the write-ahead log alone when the load comes to them. The
+		// default of the last table is longer too, so the load reads it from there again after the index.
+		steps := []step{createWith(typedTable("first", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)), upsert("first", 1, strings.Repeat("s4ql", 1_000_000))}
+		for i := range 100 {
+			steps = append(steps, create(fmt.Sprint("t", i), 1, "k"))
+		}
+		long := typedTable("long", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)
+		long.GetColumns()[1].SetDefault(constant(strings.Repeat("s4ql", 1_000_000)))
+		steps = append(steps, createWith(long), createIndex("i", "long", 0))
+		transact(t, d, steps...)
+		objects := coretest.SnapshotObjects{}
+		name, err := snapshotOf(t, d, objects, format.SnapshotPartSize)
+		is.NotError(t, err)
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		defer func() { is.NotError(t, vfs.Close()) }()
+		for n := 0; ; n += 200 {
+			cache := fmt.Sprint("b", n)
+			err := w.loadInto(t, cache, core.Options{VFS: vfs.Name()}, name, func(ctx context.Context, object format.Name) (io.ReadCloser, error) {
+				body, err := objects.Get(ctx, object)
+				if object == name {
+					return body, err
+				}
+				return &endingBody{ReadCloser: body, ended: func() {
+					vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.WAL, After: n, Times: 1})
+				}}, err
+			})
+			vfs.Fail(faultvfs.Fault{})
+			is.True(t, err != nil, "read ", n)
+			failure, ok := errors.AsType[*sqlite.Error](err)
+			is.True(t, ok && failure.Code.Primary() == 10, err.Error())
+			is.NotError(t, w.emptied(cache), "read ", n)
+			if !strings.HasPrefix(err.Error(), "load the snapshot ") {
+				// The load has read all that it reads, and this is a read of the commit.
+				is.True(t, n > 1000, fmt.Sprint("the load ended after ", n, " reads"))
+				break
+			}
+		}
 	})
 
 	t.Run("should refuse a cache that has a position, and leave it as it is", func(t *testing.T) {
@@ -705,6 +888,20 @@ func TestSnapshot_memory(t *testing.T) {
 		}))
 		is.True(t, most > 0 && most < before+limit, fmt.Sprintf("%v bytes are live while a snapshot of %v is loaded, and %v were before", most, rows*size, before))
 	})
+}
+
+// endingBody calls ended when it has been read to its end.
+type endingBody struct {
+	io.ReadCloser
+	ended func()
+}
+
+func (b *endingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		b.ended()
+	}
+	return n, err
 }
 
 // watchedFile calls at after every MiB that is read from it.
