@@ -509,7 +509,7 @@ func (l *windowLength) results(key, repeated, columns, row []*s4qlpb.Value, unkn
 		return err
 	}
 	size := l.size(slices.Concat(key, key, repeated), columns)
-	if size+l.growth.of(size)+unknown <= l.limit {
+	if size+l.growth.of(size)+l.subqueries()+unknown <= l.limit {
 		return nil
 	}
 	key = slices.Concat(key, repeated)
@@ -539,6 +539,17 @@ func (l *windowLength) results(key, repeated, columns, row []*s4qlpb.Value, unkn
 		}
 	}
 	return nil
+}
+
+// subqueries gives the most bytes of the values of the subqueries of the list that run once, whose length no column tells.
+func (l *windowLength) subqueries() int64 {
+	var n int64
+	for _, it := range l.list.items {
+		if it.subquery != nil && it.lateral() == nil {
+			n += longest([]*s4qlpb.Value{it.value})
+		}
+	}
+	return n
 }
 
 // longest gives the length of a record of the longest of the values alone.

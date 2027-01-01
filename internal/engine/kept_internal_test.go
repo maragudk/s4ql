@@ -14,7 +14,8 @@ import (
 	"maragu.dev/s4ql/internal/sql/stmt"
 )
 
-// failsAfter is a writer whose lookups of a table and of its indexes fail after the first left of them.
+// failsAfter is a writer whose lookups of a table and of its indexes fail after the first left of them, the first that fails with
+// errLookUp and those after it with another error.
 type failsAfter struct {
 	fakeTx
 	left *int
@@ -23,10 +24,14 @@ type failsAfter struct {
 var errLookUp = errors.New("the lookup fails")
 
 func (f failsAfter) fails() error {
-	if *f.left--; *f.left < 0 {
+	*f.left--
+	switch {
+	case *f.left >= 0:
+		return nil
+	case *f.left == -1:
 		return errLookUp
 	}
-	return nil
+	return errors.New("a lookup after the one that failed")
 }
 
 func (f failsAfter) table(ctx context.Context, name string) (*s4qlpb.CreateTable, error) {

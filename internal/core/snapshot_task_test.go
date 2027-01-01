@@ -286,9 +286,10 @@ func TestOptions_SnapshotCommits(t *testing.T) {
 		})
 	})
 
-	t.Run("should count the bytes of the log since the last snapshot, and write one after a single commit of as many mebibytes", func(t *testing.T) {
+	t.Run("should count the bytes of the log since the last snapshot, and write one after a single commit that is long enough", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
-			d := w.serve(t, "a", core.Options{SnapshotCommits: 3})
+			spans := s3test.Trace(t)
+			d := w.serve(t, "a", core.Options{SnapshotCommits: 3, Tracer: spans.Tracer()})
 			ct := tableOf("t1", 1, "k", "v")
 			ct.GetColumns()[1].SetType(s4qlpb.Type_TYPE_BLOB)
 			transact(t, d, createWith(ct))
@@ -305,6 +306,12 @@ func TestOptions_SnapshotCommits(t *testing.T) {
 			is.NotError(t, d.WaitSnapshot(t.Context()))
 			second, _ := w.named(t)
 			is.Equal(t, uint64(4), second.Commits)
+
+			// The bytes before the last snapshot count no more.
+			began := len(spansNamed(spans, core.SpanSnapshot))
+			transact(t, d, upsert("t1", 6, []byte("small")))
+			is.NotError(t, d.WaitSnapshot(t.Context()))
+			is.Equal(t, began, len(spansNamed(spans, core.SpanSnapshot)))
 		})
 	})
 

@@ -1697,7 +1697,7 @@ internal/core/snapshot.go PlantSnapshot swap cases: case "snapshotNoIndex": b.no
 internal/core/cache.go conn.checkEncoding condition: encoding == "" => false
 	Only a build of SQLite without UTF-16, that of the browser, gives no encoding.
 
-# The survivors of the sample of 2027-01-01.
+# The survivors of the sample of 2026-12-31.
 #
 # The storage core, internal/core.
 internal/core/cache.go openConn element: schema: unknownSchema, =>
@@ -1705,14 +1705,14 @@ internal/core/cache.go openConn element: schema: unknownSchema, =>
 internal/core/replay.go displaced.upsert condition: err != nil => true #2
 	Only the planted bug replayIndexKept comes here. It then leaves out the whole row and not only the keys of its indexes, another wrong state.
 internal/core/snapshot.go ReadTx.writeSnapshot remove statement: return format.Name{}, s, err => #3
-	Only the planted bug snapshotUnpinned comes here, whose next read in the transaction fails with the same error.
+	Only the planted bug snapshotUnpinned comes here, which ends the transaction and begins another. Where one of the two fails, the next read fails too, or reads on in the state that the snapshot began with, as without the bug.
 internal/core/snapshot_open.go snapshotStart.attrs swap arguments: append(attrs, slog.Int(attrSnapshotRows, s.rows), slog.Int(attrSnapshotParts, s.parts), slog.Int64(attrSnapshotBytes, s.last.size)) => append(attrs, slog.Int(attrSnapshotRows, s.rows), slog.Int64(attrSnapshotBytes, s.last.size), slog.Int(attrSnapshotParts, s.parts))
 	The attributes of an event are named, and their order means nothing.
 # The engine, internal/engine: code of planted bugs.
 internal/engine/spool.go spooledGroups.put operator: i < g.explicit => i <= g.explicit
 	The planted bug groupRankNull then also takes the largest real for a NULL in the first key that breaks ties, another wrong order.
 internal/engine/body.go build.prepare condition: err != nil => false
-	unshadow looks tables up only for the planted bug bodyShadowIgnored, and tables looks the same ones up right after it.
+	Only the planted bug bodyShadowIgnored looks a table up here. It then reads the body where the lookup of its name fails.
 internal/engine/insertselect.go insert.selectRows condition: q.given > 0 => true
 	The planted bug selectedPartial then also drops the error of a select that gave no row, another wrong answer.
 internal/engine/join.go joining.lookup condition: j.before.leftJoin => true
@@ -1720,16 +1720,16 @@ internal/engine/join.go joining.lookup condition: j.before.leftJoin => true
 internal/engine/join.go joining.row constant: w.read == 2 => w.read == 1
 	The planted bug keyLookupUnique then gives no row of a lookup by a part of a key, in place of one, another wrong answer.
 internal/engine/operator.go buildSinkOf condition: exprs[n][position] != nil => true
-	The planted bug nullTakesDefault asks a value whether it is NULL, and the value of a column that the statement leaves out is nil there, which is none.
+	The planted bug nullTakesDefault asks a value whether it is NULL. Where the statement leaves the column out, the default is an expression and the value is nil, which is no NULL.
 internal/engine/window.go build.windowRows operator: len(r.carried) > 0 => len(r.carried) >= 0
 	Only the planted bug carriedUnfiltered reads the scan that the case sets, for the values that the list carries.
 internal/engine/window.go build.windowRows constant: len(r.carried) > 0 => len(r.carried) > 1
 	The planted bug carriedUnfiltered then spares a list that carries one value; the lists that carry more find it.
 # The engine, internal/engine: errors that no test can reach, since the check of the types refuses a comparison of values of two kinds before.
 internal/engine/kept.go accessPlan.access remove statement: return access{}, err =>
-	fit fails for two bounds of a column of two kinds alone.
+	fit fails for a comparison of values of two kinds alone.
 internal/engine/ranges.go keyRange.has condition: err != nil => false
-	compareKey fails for values of two kinds alone.
+	The value of a pin and the bound of the same column have one kind, for which compare never fails.
 # The engine, internal/engine: work that changes no answer.
 internal/engine/body.go build.check condition: at == stagePlanned => false
 	The joins of a body are then planned again in each run of a kept statement, from the same tables, and so in the same way.

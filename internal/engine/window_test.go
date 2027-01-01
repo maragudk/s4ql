@@ -250,6 +250,22 @@ func TestEngine_window(t *testing.T) {
 		is.Equal(t, alone, from("select v, w, n from ("+numbered+") order by n"))
 	})
 
+	t.Run("should count the value of a subquery of the list in the length of a row", func(t *testing.T) {
+		d := newDuo(t, 1000, "create table t (k int primary key, v text) strict, without rowid", "insert into t values (1, '"+strings.Repeat("x", 120)+"')",
+			"create table u (k int primary key, x text) strict, without rowid", "insert into u values (1, '"+strings.Repeat("y", 900)+"')")
+		for _, src := range []string{
+			"select k, v, (select max(x) from u) as s, count(*) over () from t order by k",
+			"select k, v, (select x from u where k = 1) as s, count(*) over () from t order by k",
+			"select count(*) from u cross join (select k, v, (select max(x) from u) as s, row_number() over (order by k) as n from t) as b on b.k = u.k where b.v <> '' and b.s <> '' and b.n = 1",
+			"select count(*) from u cross join (select k, v, (select max(x) from u) as s, count(*) over () as n from t) as b on b.k = u.k where b.v <> '' and b.s <> '' and b.n = 1",
+		} {
+			d.refused("window function over a row over the length limit", src[max(strings.Index(src, "row_number"), strings.Index(src, "count(*) over")):], src)
+			is.Equal(t, tooBig, d.o.run(t, src).err, src)
+		}
+		d.run("update u set x = ?", strings.Repeat("y", 400)).ok()
+		d.run("select k, v, (select max(x) from u) as s, count(*) over () from t order by k").ok()
+	})
+
 	t.Run("should refuse a row whose record in a sort of SQLite can be over the length limit, and run without the long column", func(t *testing.T) {
 		d := newDuo(t, 1000, "create table t (k int primary key, s text) strict, without rowid",
 			"insert into t values (1, '"+strings.Repeat("x", 600)+"')", "insert into t values (2, 'y')")

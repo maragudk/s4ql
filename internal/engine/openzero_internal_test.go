@@ -14,10 +14,14 @@ func TestOpenTies(t *testing.T) {
 		p.f.scanFailing = 2
 		rows, err := p.c.Query(t.Context(), "select (select min(k * 0.0) from u where k > b.x) as z, x, count(*) over () as n from (select 1 as x union all select 1) as b order by x")
 		is.NotError(t, err)
+		given := 0
 		var last error
 		for _, err := range rows.All() {
-			last = err
+			if last = err; err == nil {
+				given++
+			}
 		}
+		is.Equal(t, 0, given)
 		is.Equal(t, "the scan fails", fmt.Sprint(last))
 		is.NotError(t, rows.Close())
 	})
