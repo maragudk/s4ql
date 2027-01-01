@@ -1739,3 +1739,67 @@ internal/engine/spool.go spooledGroups.put swap arguments: append(fields, slices
 	The fields are there for their length alone, which sorterLength adds up in any order.
 internal/engine/upsert.go build.namedConflict condition: c.Where != nil => true
 	A DO UPDATE without a WHERE then has a filter of no conditions, which every row passes.
+# The storage core, internal/core: the task that writes a snapshot. Calls that give the same in any order, and the order of attributes and of joined errors.
+internal/core/snapshot_task.go snapshotDue swap arguments: max(leastWeight(least), size) => max(size, leastWeight(least))
+	The larger of two numbers is the same in any order.
+internal/core/snapshot_task.go leastWeight swap arguments: min(int64(least), 1<<40) => min(1<<40, int64(least))
+	The smaller of two numbers is the same in any order.
+internal/core/snapshot_task.go snapshotWork.publish swap arguments: min(2*wait, max(retryAfter, d.options.Watch)) => min(max(retryAfter, d.options.Watch), 2*wait)
+	The smaller of two durations is the same in any order.
+internal/core/snapshot_task.go snapshotWork.publish swap arguments: max(retryAfter, d.options.Watch) => max(d.options.Watch, retryAfter)
+	The larger of two durations is the same in any order.
+internal/core/snapshot_task.go DB.snapshot swap arguments: clock.endSpan(level, err, slog.String(attrOutcome, outcome), slog.Int(attrAttempts, w.attempts)) => clock.endSpan(level, err, slog.Int(attrAttempts, w.attempts), slog.String(attrOutcome, outcome))
+	The attributes of a span are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: append(attrs, slog.Int64(attrSnapshotCommits, w.since), slog.Int(attrSnapshotTables, w.tables), slog.Int(attrSnapshotRows, w.rows), slog.Int(attrSnapshotPart... => append(attrs, slog.Int(attrSnapshotTables, w.tables), slog.Int64(attrSnapshotCommits, w.since), slog.Int(attrSnapshotRows, w.rows), slog.Int(attrSnapshotPart...
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: append(attrs, slog.Int64(attrSnapshotCommits, w.since), slog.Int(attrSnapshotTables, w.tables), slog.Int(attrSnapshotRows, w.rows), slog.Int(attrSnapshotPart... => append(attrs, slog.Int64(attrSnapshotCommits, w.since), slog.Int(attrSnapshotRows, w.rows), slog.Int(attrSnapshotTables, w.tables), slog.Int(attrSnapshotPart...
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: append(attrs, slog.Int64(attrSnapshotCommits, w.since), slog.Int(attrSnapshotTables, w.tables), slog.Int(attrSnapshotRows, w.rows), slog.Int(attrSnapshotPart... => append(attrs, slog.Int64(attrSnapshotCommits, w.since), slog.Int(attrSnapshotTables, w.tables), slog.Int(attrSnapshotParts, w.parts), slog.Int(attrSnapshotRo...
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: append(attrs, slog.Int64(attrSnapshotCommits, w.since), slog.Int(attrSnapshotTables, w.tables), slog.Int(attrSnapshotRows, w.rows), slog.Int(attrSnapshotPart... => append(attrs, slog.Int64(attrSnapshotCommits, w.since), slog.Int(attrSnapshotTables, w.tables), slog.Int(attrSnapshotRows, w.rows), slog.Int(attrSnapshotReus...
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: slog.Int(attrSnapshotReused, w.reused), slog.Int64(attrSnapshotBytes, w.bytes) => slog.Int64(attrSnapshotBytes, w.bytes), slog.Int(attrSnapshotReused, w.reused)
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: slog.Int64(attrSnapshotBytes, w.bytes), slog.Int64(attrSnapshotUploaded, w.uploaded) => slog.Int64(attrSnapshotUploaded, w.uploaded), slog.Int64(attrSnapshotBytes, w.bytes)
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: slog.Int64(attrSnapshotUploaded, w.uploaded), slog.Int(attrAttempts, w.attempts) => slog.Int(attrAttempts, w.attempts), slog.Int64(attrSnapshotUploaded, w.uploaded)
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: append(attrs, phases...) => append(phases, attrs...)
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: append(attrs, clock.total(), errAttr(err)) => append(attrs, errAttr(err), clock.total())
+	The attributes of an event are named, and their order means nothing.
+internal/core/snapshot_task.go snapshotWork.begin swap arguments: errors.Join(err, reader.Close(ctx)) => errors.Join(reader.Close(ctx), err)
+	The joined error wraps both in any order. Only when both calls fail does its text name them the other way round.
+# The storage core, internal/core: the task that writes a snapshot. What no log and no caller can show.
+internal/core/snapshot_task.go DB.considerSnapshot condition: d.snapshots.running => false
+	The same is asked again once the cache has said what the log holds, so a commit while a snapshot is written only reads one row for nothing.
+internal/core/snapshot_task.go lastSnapshotOf condition: err != nil => false
+	The head comes from format.ReadSnapshot or format.WriteSnapshot, which have both refused one whose commit is no name.
+internal/core/snapshot_task.go lastSnapshotOf remove statement: return lastSnapshot{}, err =>
+	The head comes from format.ReadSnapshot or format.WriteSnapshot, which have both refused one whose commit is no name.
+internal/core/snapshot_task.go DB.startSnapshotLocked remove statement: cancel(nil) =>
+	The background context of the instance never ends, so nothing is registered with it that the cancel would free, and nothing waits for the context once f has returned.
+internal/core/snapshot_task.go DB.snapshot boolean: true => false
+	The background context of the instance carries no span, so the span is the root of a trace either way.
+internal/core/snapshot_task.go DB.snapshot neighbour: clock.phase(attrDurationUpload) => clock.phase(attrDurationSwap)
+	This phase is dropped: the call only starts the time of the next one.
+internal/core/snapshot_task.go snapshotWork.publish condition: err != nil => false
+	Each error of renew comes with a pause of 0, for which the same line returns it.
+internal/core/snapshot_task.go snapshotWork.publish condition: err != nil => false #2
+	A wait ends early only because the context is done, and the next renew then fails to take the manifest lock, with the same error.
+internal/core/snapshot_task.go snapshotWork.publish remove statement: return err => #2
+	A wait ends early only because the context is done, and the next renew then fails to take the manifest lock, with the same error.
+internal/core/snapshot_task.go snapshotWork.renew constant: return 0, err => return 1, err
+	publish returns the error whatever the pause is.
+internal/core/snapshot_task.go snapshotWork.renew constant: return 0, stopped => return 1, stopped
+	publish returns the error whatever the pause is.
+internal/core/snapshot_task.go snapshotWork.renew constant: return 0, errLeaseLost => return 1, errLeaseLost
+	publish returns the error whatever the pause is.
+internal/core/snapshot_task.go snapshotWork.renew constant: return 0, ErrSuperseded => return 1, ErrSuperseded
+	publish returns the error whatever the pause is.
+internal/core/snapshot_task.go snapshotWork.finish swap arguments: errors.Is(err, ErrSuperseded) => errors.Is(ErrSuperseded, err)
+	renew returns ErrSuperseded itself, and nothing on the way wraps it.
+internal/core/snapshot_task.go snapshotWork.finish condition: !clock.wanted(ctx, level) => false
+	It saves the building of the attributes only: the logger drops an event at a level that it does not take, and a span that does not record drops its attributes.
+internal/core/snapshot_task.go snapshotWork.finish remove statement: clock.endSpan(level, err) =>
+	The attributes are not wanted only when the span does not record, and the end of such a span does nothing.
