@@ -408,7 +408,7 @@ func (o *orderedSums) add(ctx context.Context, i int, term aggInput, key []*s4ql
 	return true, c.spool.Put(ctx, key, v)
 }
 
-// finish the sum s of the term at i with the values that are held for it.
+// finish the sum s of the term at i with the values that are held for it, whose bytes what comes after it in the group can take.
 func (o *orderedSums) finish(ctx context.Context, i int, s *sum) error {
 	if o == nil || !o.calls[i].held {
 		return nil
@@ -417,7 +417,7 @@ func (o *orderedSums) finish(ctx context.Context, i int, s *sum) error {
 	if !c.real && !c.integers.unsafe {
 		// Integers of which no order overflows add up to the same in every one.
 		*s = c.integers
-		return nil
+		return c.spool.Reset(ctx)
 	}
 	for {
 		n, ok, err := c.spool.Next(ctx)

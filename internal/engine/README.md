@@ -3152,7 +3152,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `groupHavingIgnored` | 257 of 1,000, 246 of them by its own violation, "rows ignored aggregate HAVING" | none, a bug of grouping | 0 |
 | `groupKeyLate` | 161 of 1,000, 95 of them by its own violation, "by the rules of order the first failure is s4ql: division by zero in /" (on 2026-12-31) | none, a bug of grouping | 0 |
 | `groupRankLast` | 216 of 1,000, each by its own violation, "scalar last ranked group" | none, a bug of grouping | 0 |
-| `spoolReverseTies` | 282 of 1,000, 276 of them by its own violation, ", matches rows reversed" (on 2026-12-31) | none, a bug of the read spool | 0 |
+| `spoolReverseTies` | 394 of 1,000, 276 of them by its own violation, ", matches rows reversed" (on 2027-01-01, since a sum can add the rows of a group as they come) | none, a bug of the read spool | 0 |
 | `spoolFirstDirection` | 250 of 1,000, 249 of them by its own violation, "rows ascending spool suffix" | none, a bug of the read spool | 0 |
 | `spoolEvictBest` | 453 of 1,000, 244 of them by its own violation, "rows evicted best candidate" | none, a bug of the read spool | 0 |
 | `spoolSeparate` | 276 of 1,000, each by its own violation, "two read spools exceeded" | none, a bug of the read spool | 0 |
@@ -3188,6 +3188,10 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `distinctSubquery` | 742 of 1,000, 732 of them by its own violation, `with another error: the engine gives the error "s4ql: subquery used as a value gave more than one row` | none, a bug of DISTINCT | 0 |
 | `distinctOutsideTaken` | 286 of 1,000, 250 of them by its own violation, "SELECT with an ORDER BY that can tie (at offset" (on 2026-12-29) | none, a bug of DISTINCT | 0 |
 | `distinctNulls` | 683 of 1,000, 572 of them by its own violation, "DISTINCT over a table in sorted order with rows too many" | none, a bug of DISTINCT | 0 |
+| `spoolHeldBits` | 93 of 1,000, 87 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the read spool | 0 |
+| `spoolHeldHash` | 584 of 1,000, 478 of them by its own violation, "DISTINCT over a table in sorted order without some rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
+| `spoolSpillLoses` | 297 of 1,000, 276 of them by its own violation, "DISTINCT over a table in sorted order without some rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
+| `spoolSpillTwice` | 321 of 1,000, 62 of them by its own violation, "the event of the window function has statement.spool_rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
 | `timePerExpression` | 935 of 1,000, 869 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
 | `timePerRow` | 754 of 1,000, 560 of them by its own violation, "update: a moment later" | none, a bug of the time | 0 |
 | `timePerSubquery` | 774 of 1,000, 759 of them by its own violation, "for subquery 1, and the rules [" | none, a bug of the time | 0 |
@@ -3349,6 +3353,8 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `callOrderFreeBesideWindow` | 403 of 1,000, 397 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |
 | `sumPlain` in `orderedsums` | 573 of 1,000, 571 of them by its own violation, ", and SQLite " | none, a bug of the order of a sum | 0 |
 | `callOrderIgnored` | 287 of 1,000, 273 of them by its own violation, ", and SQLite " | none, a bug of the order of a sum | 0 |
+| `callOrderTurned` | 92 of 1,000, 79 of them by its own violation, ", and SQLite " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `numbersSpillLoses` | 284 of 1,000, 283 of them by its own violation, ", and SQLite " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
 | `callOrderFreeInBody` | 613 of 1,000, 605 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |
 | `sumReverse` in `orderedsums` | 243 of 1,000, 211 of them by its own violation, ", and SQLite " | none, a bug of the order of a sum | 0 |
 | `callOrderMixed` | 552 of 1,000, 481 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |

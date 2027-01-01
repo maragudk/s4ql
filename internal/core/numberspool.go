@@ -33,9 +33,6 @@ type spooledNumber struct {
 	real bool
 }
 
-// keptNumbers is the number of numbers, and of keys, whose room in Go stays for the next group.
-const keptNumbers = 1 << 12
-
 // NewNumberSpool with the numbers in Go while they take at most limit bytes, as [ReadSpool.Bytes] counts them. Each true entry
 // orders the corresponding key descending, and equal keys keep the order of arrival.
 func (d *DB) NewNumberSpool(descending []bool, usage *SpoolUsage, limit int64) (*NumberSpool, error) {
@@ -136,7 +133,8 @@ type Number struct {
 	IsReal  bool
 }
 
-// Next number in the order of the keys, or false after the last. The spool takes no more numbers until [NumberSpool.Reset].
+// Next number in the order of the keys, or false after the last, when one of [SpoolUsage.Repeated] gives its bytes back. The spool
+// takes no more numbers until [NumberSpool.Reset].
 func (s *NumberSpool) Next(ctx context.Context) (Number, bool, error) {
 	if s.spool.c != nil {
 		s.sorted = true
@@ -154,7 +152,7 @@ func (s *NumberSpool) Next(ctx context.Context) (Number, bool, error) {
 		slices.SortFunc(s.numbers, s.order)
 	}
 	if s.next == len(s.numbers) {
-		return Number{}, false, nil
+		return Number{}, false, s.spool.Close(ctx)
 	}
 	n := s.numbers[s.next]
 	s.next++
@@ -228,7 +226,8 @@ func (s *NumberSpool) empty() {
 	// The texts of the keys go.
 	clear(s.keys)
 	s.numbers, s.keys = s.numbers[:0], s.keys[:0]
-	if cap(s.numbers) > keptNumbers || cap(s.keys) > keptNumbers {
+	const kept = 1 << 12
+	if cap(s.numbers) > kept || cap(s.keys) > kept {
 		s.numbers, s.keys = nil, nil
 	}
 }

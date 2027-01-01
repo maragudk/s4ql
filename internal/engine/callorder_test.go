@@ -151,6 +151,22 @@ func TestEngine_callOrder(t *testing.T) {
 		is.Error(t, core.ErrSpoolLimit, err)
 	})
 
+	t.Run("should give the bytes of the values back before it computes the rest of the group", func(t *testing.T) {
+		for _, buffer := range sortBuffers {
+			d := newDuo(t, 0, "create table t (k int primary key, r real not null) strict, without rowid", "insert into t values (1, 0.5), (2, 1.5)")
+			d.i.close()
+			// The values of the sum take 42 bytes, and those of the subquery 52.
+			d.i.spoolLimit = 60
+			d.i.open(true, engine.Options{})
+			d.i.e.SetSortBuffer(buffer)
+			for _, x := range []string{"k", "r"} {
+				_, err := givenRows(t, d.i, "select sum("+x+" order by k desc) from t having count(*) = 0 or count(*) in (select k from t)")
+				is.NotError(t, err, fmt.Sprint(x, " with ", buffer))
+				d.run("select sum(" + x + " order by k desc) from t having count(*) = 0 or count(*) in (select k from t)").ok()
+			}
+		}
+	})
+
 	t.Run("should add the values of a write in the order of the call", func(t *testing.T) {
 		d := addingDuo(t)
 		for _, src := range []string{

@@ -167,7 +167,7 @@ func bufferedReadSpools(t *testing.T, bug string) []string {
 }
 
 // TestBufferedReadSpool_Held looks for the rows of a key and replaces them in spools that differ in the bytes that they hold
-// in Go, as a DISTINCT does, and requires the same answers, counts, and rows, and other ones with each planted fault.
+// in Go, and requires the same answers, counts, and rows, and other ones with each planted fault.
 func TestBufferedReadSpool_Held(t *testing.T) {
 	differences := func(t *testing.T, bug string) (differ, held, replaced, evicted, moved int) {
 		t.Helper()
@@ -304,6 +304,29 @@ func compareKinds(a, b *s4qlpb.Value) (int, error) {
 }
 
 // TestReadSpool_Bytes gives a spool values of every size, and requires the bytes that their encoding takes.
+func TestBufferedReadSpool_Replace(t *testing.T) {
+	d := newWorld(t).serve(t, "a", core.Options{})
+	for _, limit := range []int64{math.MaxInt64, 0} {
+		s, err := d.NewBufferedReadSpool(t.Context(), []bool{false}, nil, limit, compareTerm)
+		is.NotError(t, err)
+		// The key and the row are one slice.
+		first := row(1)
+		is.NotError(t, s.Put(t.Context(), first, first))
+		is.NotError(t, s.Replace(t.Context(), row(1), func(held []*s4qlpb.Value) []*s4qlpb.Value {
+			held[0] = row(2)[0]
+			return nil
+		}))
+		held, err := s.Held(t.Context(), row(1))
+		is.NotError(t, err)
+		is.True(t, held)
+		got, err := s.Next(t.Context())
+		is.NotError(t, err)
+		is.Equal(t, texts(row(1)), texts(got), "a row that is not replaced is changed")
+		is.Equal(t, texts(row(1)), texts(first), "the key is changed")
+		is.NotError(t, s.Close(t.Context()))
+	}
+}
+
 func TestReadSpool_Bytes(t *testing.T) {
 	d := newWorld(t).serve(t, "a", core.Options{})
 	s, err := d.NewBufferedReadSpool(t.Context(), nil, nil, math.MaxInt64, compareTerm)

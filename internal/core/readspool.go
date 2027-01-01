@@ -299,7 +299,7 @@ func encodedSize(row []*s4qlpb.Value) int64 {
 			size = 1 + protowire.SizeVarint(protowire.EncodeZigZag(v.GetInteger()))
 		case s4qlpb.Value_Real_case:
 			if size = 9; v.GetReal() == 0 {
-				// A zero can have a mark beside it, in a field that the message does not know.
+				// The encoding keeps the fields that the message does not know, which no value but a zero may have.
 				size += len(v.ProtoReflect().GetUnknown())
 			}
 		case s4qlpb.Value_Text_case:

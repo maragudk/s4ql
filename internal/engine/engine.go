@@ -102,8 +102,8 @@ type Engine struct {
 	newNumberSpool func(descending []bool, usage *core.SpoolUsage, limit int64) (*core.NumberSpool, error)
 	// newRowTable makes the table of the rows of a body that a join finds, in Go up to a limit of bytes.
 	newRowTable func(usage *core.SpoolUsage, limit int64) (*core.RowTable, error)
-	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression or of groups, and of
-	// newValueSet and newRowTable.
+	// sortBuffer is the limit of newBufferedSpool, for a sort in Go or the rows of a DISTINCT, a UNION, or a body, and of
+	// newNumberSpool, newValueSet, and newRowTable.
 	sortBuffer int64
 	// newReturning makes the spool of the rows of a RETURNING, or of the values or the rows of a select that
 	// an insert computes before it writes its first row. The spool holds up to returningMemory bytes of them in memory, as

@@ -71,3 +71,139 @@ A zero of a real whose sign is open carries a mark in an unknown field of its pr
 ### Future work
 
 None from this step.
+
+## Step 2: Build the three cuts
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1.
+**Interpretation:** Items 1 and 2 of the brief, each with hand tests against SQLite.
+**Inferred intent:** The same answers from less work.
+
+### What I did
+
+In `/internal/core` I added `NumberSpool` (`numberspool.go`), a read spool of numbers whose rows in Go are plain values, and an index to the buffer of `ReadSpool` (`spoolbuffer.go`), so that `Held` and `Replace` work in Go. `encodedSize` computes the size of a row without its message.
+
+In `/internal/engine`, `build.comesInOrder` decides whether the rows of a group come in the order of a call, and `orderedSums` then adds them as they come. Otherwise it puts numbers into a `NumberSpool`. `distinct.go` uses the buffered spool for both of its orders.
+
+### Why
+
+With the order already there, a spool only gives back what it was given. Where the order is not there, a row needs a number and its key, and no protobuf message.
+
+### What worked
+
+For a statement over 391 rows, `totals` went from 7,978 objects to 2,491, and a `distinct` with 391 different rows from 9,839 calls into C to 808.
+
+### What didn't work
+
+The first run of the engine's tests failed in `TestSeedReplays` with `panic: runtime error: index out of range [6] with length 5` in `callOrder.short`. The function looked the position of a term up in the columns of one table, and the rows of a join have those of every table. My hand tests had no order by a column of the second table that leaves rows tied. `select sum(w.t order by w.f) from t join w on w.t = t.k` showed it, and is in `TestEngine_callOrder` now.
+
+### What I learned
+
+A replay of an old seed is a cheap first test. It found in seconds what the hand tests had missed.
+
+### What was tricky
+
+The heap of a `distinct` under a limit swaps its rows, so the index must follow every swap, and must name the first row of a key where a key is there twice.
+
+### What warrants review
+
+`spoolBuffer.Swap`, `push`, and `Pop` in `/internal/core/spoolbuffer.go`, and `build.comesInOrder`.
+
+### Future work
+
+`build.comesInOrder` does not count a column that only a filter holds to one value, so such a sum still sorts.
+
+## Step 3: Planted bugs, the two sides of the budget, and a search
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1.
+**Interpretation:** Items 3 and 4 of the brief.
+**Inferred intent:** Show that the checks would see a fault in the new code on either side of the budget.
+
+### What I did
+
+I planted six bugs and registered them in `/internal/engine/simulation_test.go`: `callOrderTurned`, `numbersSpillLoses`, `spoolHeldBits`, `spoolHeldHash`, `spoolSpillLoses`, and `spoolSpillTwice`. Their rates are in `/internal/engine/README.md`.
+
+I counted the sides with counters in a copy of the tree. In 60 sequences of each profile, 13,319 of 32,009 groups with a held sum and 14,502 of 29,825 spools that looked for an equal row were in a database.
+
+A search ran 300,000 generated statements at seeds 1000 to 1999 with sums, `distinct`, `union`, bodies, and writes, under random indexes, forced paths, and six sizes of the buffer. I ran it on `main` as well and compared the files of all answers with `cmp`.
+
+### Why
+
+The brief asks for both sides, and a sum that is wrong in its last bit gives no error.
+
+### What worked
+
+The two files of 300,000 answers were identical, and no answer differed from SQLite's.
+
+### What didn't work
+
+- A seventh bug, which took the rows of any index for rows in the order of the primary key, showed in only 3 of 1,000 seeds, so I removed it. The hand tests and the search cover that rule.
+- `spoolHeldBits` showed in 70 of 1,000 seeds of `distinct`, and none by the event, which I had named as its own violation. Two zeros that are taken for different come side by side and only one is given. It runs on `forward` now, whose own violation is the sign of a zero.
+- My first count of the sides said that no sum of `aggregates` went to a database. The counter looked at the connection, which the spool closes after its last row.
+
+### What I learned
+
+The engine refuses an integer overflow in `+` where SQLite goes on with a real, so a search with integers near the limits needs small ones in its expressions, or an excuse that reads the message.
+
+### What was tricky
+
+A run of `spoolReverseTies` showed a new symptom in the replay of seed 595: the rows of a group tie in the sort that groups them, and a sum now adds them as they come. Its list of finds has that symptom, for a sum with an order alone.
+
+### What warrants review
+
+The finds of the six bugs, and the `causes` of `spoolHeldBits` and `spoolReverseTies`.
+
+### Future work
+
+None.
+
+## Step 4: The review
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** the brief of step 1, "Review and report".
+**Interpretation:** One reviewer on Opus over the whole diff, and codex on gpt-6.3-astra over two topics, the order of a sum and the index of a spool.
+**Inferred intent:** A read by another model family before the lead sees the branch.
+
+### What I did
+
+I fixed what codex found and what both found about the comments, and moved a constant into the one function that uses it. Then I ran the 48 planted bugs that share these checks at 1,000 seeds each. Each is found by its own violation, and no seed failed without a bug.
+
+### Why
+
+One finding was an error that `main` does not give.
+
+### What worked
+
+Codex gave the statement and the limit that showed its finding, so the test was a copy of it.
+
+### What didn't work
+
+A finished sum kept the bytes of its values until the next group, so a `having` after it had less of the budget. With a limit of 60 bytes, `select sum(k order by k desc) from t having count(*) = 0 or count(*) in (select k from t)` failed with `statement spool size limit exceeded (60 bytes)`. The old spool gave its bytes back after its last row. `NumberSpool.Next` does so now, and so does a sum of integers that nothing sorts.
+
+In Go, `ReadSpool.Replace` gave its callback the row itself. A callback that changed it and then declined had changed the spool. The engine has none, and the callback gets a copy now.
+
+### What I learned
+
+The budget is part of the behaviour: when something is let go counts as much as how much it takes.
+
+### What was tricky
+
+The search of step 3 could not see the first fault, since it ran without a limit.
+
+### What warrants review
+
+`orderedSums.finish` in `/internal/engine/callorder.go`.
+
+### Future work
+
+None.

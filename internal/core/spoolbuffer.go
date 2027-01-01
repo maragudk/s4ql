@@ -28,8 +28,8 @@ type spoolBuffer struct {
 	heaped bool
 	// sorted is whether rows or encoded are the rows still to give, in order.
 	sorted bool
-	// index holds the place in rows of the first row of each key, by [spoolBuffer.id]. It is nil until the spool is asked
-	// for the row of a key, since most spools never are, and again once the rows are sorted.
+	// index holds the place in rows of the first row of each key, by [spoolBuffer.id]. It is nil until the first
+	// [ReadSpool.Held] or [ReadSpool.Replace], and again once the rows are sorted.
 	index map[string]int
 	// scratch is for the next key of index.
 	scratch []byte
@@ -51,7 +51,8 @@ type bufferedRow struct {
 // NewBufferedReadSpool is [DB.NewReadSpool] with the rows in Go while they take at most limit bytes,
 // as [ReadSpool.Bytes] counts them. The first row that passes the limit moves them all to the
 // temporary database, which the spool opens then. The budget, the counts, and the order of the rows
-// are the same on both sides of the limit. The spool keeps the slices that Put is given.
+// are the same on both sides of the limit. The spool keeps the slices that Put is given. What finds the row of a key in Go
+// comes on top of the limit, with at most 64 bytes of a key for each row.
 //
 // The spool compares two values of a term in Go with compare, ascending and with NULL first. The
 // order is that of the database if compare agrees with SQLite, or fails where it cannot tell: an error
@@ -203,7 +204,8 @@ func (s *ReadSpool) replaceBuffered(ctx context.Context, key []*s4qlpb.Value, by
 		return invalidf("no row of the read spool to replace")
 	}
 	before := s.bytes
-	row, err := s.replacement(ctx, b.rows[i].body, by)
+	// The row can be the slice of its key too, which stays as it is.
+	row, err := s.replacement(ctx, slices.Clone(b.rows[i].body), by)
 	if err != nil || row == nil {
 		return err
 	}
