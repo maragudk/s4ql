@@ -794,12 +794,6 @@ internal/core/index.go indexSteps.first remove statement: return false, err => #
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
 internal/core/index.go indexSteps.first remove statement: i.close() =>
 	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go indexSteps.next condition: err != nil => false #2
-	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go indexSteps.next remove statement: return nil, err => #2
-	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
-internal/core/index.go indexSteps.next remove statement: i.close() =>
-	readRow fails only for a value of a storage class other than the five of SQLite, which a column never gives.
 internal/core/index.go scanned condition: err != nil => false
 	The table comes from a lookup with its indexes, so t.index does not fail as checkIndexed would.
 internal/core/index.go scanned remove statement: return nil, err =>

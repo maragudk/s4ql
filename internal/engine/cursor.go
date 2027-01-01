@@ -374,6 +374,9 @@ type scanCursor struct {
 	ctx     context.Context
 	s       *scan
 	started bool
+	// cancellable is false for a context whose Done is nil. Otherwise check Err at
+	// every row, including when a context detects cancellation in Err itself.
+	cancellable bool
 	// n is the number of the lookups of the access that are left, which lookup gives by their place at.
 	lookup func(i int) core.IndexScan
 	at, n  int
@@ -396,6 +399,7 @@ func (c *scanCursor) next() ([]*s4qlpb.Value, error) {
 		case a.point != nil:
 			return c.s.r.get(c.ctx, name, a.point, a.columns)
 		default:
+			c.cancellable = c.ctx.Done() != nil
 			c.n, c.lookup = a.scanCount()
 		}
 	}
@@ -410,10 +414,15 @@ func (c *scanCursor) next() ([]*s4qlpb.Value, error) {
 			lookup := c.lookup(c.at)
 			c.between = c.s.access.between(lookup)
 			c.rows = c.s.r.scan(c.ctx, name, lookup)
+			if c.s.reuse {
+				if r, ok := c.rows.(interface{ reuseRow() }); ok {
+					r.reuseRow()
+				}
+			}
 			c.at++
 		}
 		row, err := c.rows.next()
-		if err == nil && row != nil {
+		if c.cancellable && err == nil && row != nil {
 			err = c.ctx.Err()
 		}
 		if err != nil {
@@ -602,6 +611,8 @@ func (c *returnedCursor) close(bool) {}
 type coreCursor struct {
 	c *core.Cursor
 }
+
+func (c coreCursor) reuseRow() { c.c.ReuseRow() }
 
 func (c coreCursor) next() ([]*s4qlpb.Value, error) {
 	row, err := c.c.Next()

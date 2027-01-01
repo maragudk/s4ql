@@ -1459,6 +1459,51 @@ func TestStmt_Row(t *testing.T) {
 	})
 }
 
+func TestStmt_StepRow(t *testing.T) {
+	t.Run("should give the current row and leave earlier copies alone", func(t *testing.T) {
+		s := prepare(t, memory(t), "values (1, 2.5, 'a', x'00ff', null), (2, null, '', x'', 3)")
+		values := make([]sqlite.Value, 5)
+		ok, err := s.StepRow(values)
+		is.NotError(t, err)
+		is.True(t, ok)
+		first := slices.Clone(values)
+		is.Equal(t, s.ColumnDouble(1), first[1].Real)
+		is.Equal(t, sqlite.TypeNull, first[4].Type)
+		ok, err = s.StepRow(values)
+		is.NotError(t, err)
+		is.True(t, ok)
+		is.Equal(t, int64(2), values[0].Integer)
+		is.Equal(t, sqlite.TypeNull, values[1].Type)
+		is.Equal(t, 0.0, values[1].Real)
+		is.Equal(t, "", values[2].Text)
+		is.True(t, values[3].Blob != nil && len(values[3].Blob) == 0)
+		is.Equal(t, int64(3), values[4].Integer)
+		ok, err = s.StepRow(values)
+		is.NotError(t, err)
+		is.True(t, !ok)
+		is.NotError(t, s.Reset())
+		ok, err = s.StepRow(nil)
+		is.NotError(t, err)
+		is.True(t, ok)
+		is.Equal(t, int64(1), s.ColumnInt64(0))
+		is.NotError(t, s.Finalize())
+		is.Equal(t, "a", first[2].Text)
+		is.EqualSlice(t, []byte{0, 255}, first[3].Blob)
+		_, err = s.StepRow(values)
+		is.Equal(t, codeMisuse, code(t, err))
+	})
+
+	t.Run("should check the width only on a row and report a failing step", func(t *testing.T) {
+		s := prepare(t, memory(t), "select 1 union all select abs(-9223372036854775808)")
+		values := make([]sqlite.Value, 2)
+		is.Equal(t, "sqlite: 2 columns from the index 0 on out of range for 1 columns", panicMessage(t, func() { _, _ = s.StepRow(values) }))
+		ok, err := s.StepRow(values)
+		is.True(t, !ok)
+		is.Equal(t, codeError, code(t, err))
+		is.Equal(t, codeError, code(t, s.Finalize()))
+	})
+}
+
 func TestStmt_ColumnCount(t *testing.T) {
 	t.Run("should report the number of result columns", func(t *testing.T) {
 		c := memory(t)
