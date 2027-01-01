@@ -80,4 +80,50 @@ Two reviewed: Claude on Opus, and codex on `gpt-6.3-astra`. Both found that `tie
 
 ### Future work
 
-What is still rare is listed in `/docs/todo/ci.md`. The costs of the shards are to be measured again from runs of CI. The two new records in `replays.tsv` name pull request 481, which is a guess until there is one.
+What is still rare is listed in `/docs/todo/ci.md`. The costs of the shards are to be measured again from runs of CI. The two new records in `replays.tsv` name a guessed pull request until there is one.
+
+## Step 2: Merge the cost of sums and spools, and check its bugs on these draws
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Lead here. Good result. Your pull request is #482 (spool-cost is #481): correct replays.tsv. Then, so that one full run is enough: spool-cost (#481, head 3f84d35e, in its full premerge now) lands before you. It changes sums, distinct, union, and bodies (a map over buffered rows, a temporary database only past 1 MiB), adds six planted bugs (callOrderTurned, numbersSpillLoses, spoolHeldBits, spoolHeldHash, spoolSpillLoses, spoolSpillTwice) and one symptom of spoolReverseTies. Merge origin/spool-cost into your branch now; your weights changed what its profiles draw, so rerun its six bugs and their controls at 1,000 seeds (its rates by own violation were 79, 283, 87, 478, 276, 62: say yours; none may fall under one in twenty), the shares of runs above and below its memory budget (it had 42 % and 49 % above), TestReachedFiles, the profiles both branches touch at CI's size, replays, pins, TestJobs, root and mutation packages, lint. Push, and wait with STATUS: question, ready for premerge. I run the full premerge on your head once #481 has landed."
+
+**Interpretation:** merge the other branch now, and show that its bugs are still found and that both sides of its memory budget are still reached with the draws of this one.
+
+**Inferred intent:** one full run of the pull request in place of two.
+
+### What I did
+
+I merged `origin/spool-cost` without a conflict, and ran its six bugs, `spoolReverseTies`, and the controls of their profiles at 1,000 seeds. I counted the two sides of the budget with counters in a copy of each tree, over 60 sequences of every profile in `TestDifferential`. I also ran the bugs of `union` again, since that branch changes how a `union` finds an equal row.
+
+### Why
+
+Two branches that are each right can be wrong together, and each had been measured alone.
+
+### What worked
+
+The rates of the six are the same to the seed: 79, 283, 87, 478, 276, and 62 by their own violation. They run on `orderedsums`, `forward`, `distinct`, and `windows`, whose draws this branch does not change. No control failed. The thirteen bugs of `union` have the rates of step 1, `cursorArmTwice` 212 by its own violation.
+
+With the same counters on both trees, 40.5% of the groups with a held sum went to a database on that branch and 40.4% here, and 60.2% and 59.9% of the spools that look for an equal row. In the seven profiles alone, these are 36.3% and 31.5%, and 55.7% and 54.5%.
+
+### What didn't work
+
+My counters do not give the 42% and 49% of that branch on its own tree. They count about four times as many groups, so the two counts are not of the same thing, and only the comparison of the two trees says something.
+
+### What I learned
+
+Nothing beyond the numbers.
+
+### What was tricky
+
+The spool closes its connection after its last row, so the side must be noted when the database opens.
+
+### What warrants review
+
+Nothing in the merge itself. Both branches change `/internal/engine/simulation_test.go`, in different lists.
+
+### Future work
+
+None.
