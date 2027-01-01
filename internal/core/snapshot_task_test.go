@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -167,9 +168,14 @@ func TestDB_Snapshot(t *testing.T) {
 
 	t.Run("should refuse a log without a commit, an instance without the lease, and one that is closed", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
-			d := w.serve(t, "a", core.Options{})
+			spans := s3test.Trace(t)
+			d := w.serve(t, "a", core.Options{Tracer: spans.Tracer()})
 			_, _, err := d.Snapshot(t.Context())
 			is.Error(t, core.ErrInvalid, err)
+			// The span does not blame the lease, which the instance has.
+			span := last(t, spansNamed(spans, core.SpanSnapshot))
+			is.Equal[any](t, "failed", attrsOf(span)[core.AttrOutcome])
+			is.True(t, failedWith(span, "snapshot failed"))
 			spare := w.open(t, "b", core.Options{})
 			_, _, err = spare.Snapshot(t.Context())
 			is.Error(t, core.ErrNoLease, err)
@@ -277,6 +283,53 @@ func TestOptions_SnapshotCommits(t *testing.T) {
 			s, _ := w.named(t)
 			is.Equal(t, uint64(5), s.Commits)
 			is.Equal(t, w.manifest(t).Head, s.Commit)
+		})
+	})
+
+	t.Run("should count the bytes of the log since the last snapshot, and write one after a single commit of as many mebibytes", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			d := w.serve(t, "a", core.Options{SnapshotCommits: 3})
+			ct := tableOf("t1", 1, "k", "v")
+			ct.GetColumns()[1].SetType(s4qlpb.Type_TYPE_BLOB)
+			transact(t, d, createWith(ct))
+			for i := range 2 {
+				transact(t, d, upsert("t1", i, []byte("small")))
+			}
+			is.NotError(t, d.WaitSnapshot(t.Context()))
+			first, _ := w.named(t)
+			is.Equal(t, uint64(3), first.Commits)
+
+			large := make([]byte, 700<<10)
+			_, _ = rand.NewChaCha8([32]byte{}).Read(large)
+			transact(t, d, upsert("t1", 2, large), upsert("t1", 3, large), upsert("t1", 4, large), upsert("t1", 5, large))
+			is.NotError(t, d.WaitSnapshot(t.Context()))
+			second, _ := w.named(t)
+			is.Equal(t, uint64(4), second.Commits)
+		})
+	})
+
+	t.Run("should start none for a commit during which the instance loses the lease", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			spans := s3test.Trace(t)
+			s := newScriptStore(w.client())
+			h := &onceHook{Host: w.host}
+			a := w.openWith(t, "a", h, s, core.Options{SnapshotCommits: 2, Tracer: spans.Tracer()})
+			is.NotError(t, a.Wait(t.Context()))
+			transact(t, a, create("t1", 1, "k"))
+			h.on("core: a commit between the manifest swap and the cache", func() {
+				s.on("swap", "", drop, -1)
+				s.on("get", "", drop, -1)
+				b := w.serve(t, "b", core.Options{})
+				s.clear()
+				elapse(10 * time.Second)
+				is.True(t, !a.Holder(), "the instance still holds the lease")
+				is.NotError(t, b.Err())
+			})
+			transact(t, a, upsert("t1", 1))
+			synctest.Wait()
+			is.NotError(t, a.WaitSnapshot(t.Context()))
+			is.Equal(t, 0, len(spansNamed(spans, core.SpanSnapshot)))
+			is.Equal(t, 0, len(storedSnapshots(w.store)))
 		})
 	})
 
