@@ -1,0 +1,38 @@
+Percent of the objects allocated in Go of an operation on s4ql, without the store, that samples with one of the functions on their stack are.
+From the profiles of 2027-01-01-0b22137e-medium-profile-linux-*.txt, by, in bench:
+
+go run ./cmd/profile share -kind allocs -out <directory> 'names, access=^engine.build(Query|Sink)$' 'positions=columnPositions$|scopedPositions$|positionsOf$' 'readRow=^core.readRow$' 'SQL text=^fmt.Sprint|^core.quote$|keyCondition$|scanSQL$|core.placeholders$|keyTableSQL$<^core\.' 'table message=createTable$' 'asciiLower=asciiLower$' 'spoolCommit=spoolCommit$' 'checkKnown=checkKnown' 'cloneValue=^engine.cloneValue'
+
+                                  names, access  positions  readRow  SQL text  table message  asciiLower  spoolCommit  checkKnown  cloneValue
+                  cloakroom/find           14.8          .     11.1         .              .           .            .           .           .
+             cloakroom/hand-back            8.7          .      7.0       0.8              .           .         13.9           .           .
+                  cloakroom/hang            7.5          .        .       1.1              .           .         20.1           .           .
+                  cloakroom/move            9.5          .      6.8       0.9              .           .         15.8           .           .
+                  trails/inspect           12.1          .      5.4       0.9              .           .         16.3           .           .
+                trails/mend-post            8.1          .     11.5       1.9              .           .         13.7           .           .
+              trails/open-faults            1.0          .     34.2       4.3              .           .            .           .        32.9
+                     trails/post           15.8          .     12.7         .              .           .            .           .           .
+                  trails/repaint            3.4          .     28.5       0.9              .           .          8.0           .           .
+             trails/report-fault           18.6          .      1.6       1.0              .           .         17.5           .           .
+                  trails/stretch            5.1          .     27.9       0.8              .           .            .           .        32.6
+           trails/trails-at-post           11.3          .     14.6       2.4              .           .            .           .        20.7
+                  ladders/around            9.4          .     31.5       2.4              .           .            .           .           .
+               ladders/challenge           14.3          .      7.7       0.7              .           .          9.1           .           .
+                  ladders/player           16.4          .      9.8         .              .           .            .           .           .
+                   rabbits/birth           13.9          .      4.0       0.6              .           .          7.3           .           .
+                     rabbits/buy            6.8          .        .       0.5              .           .         11.0           .           .
+                rabbits/heaviest           17.1          .      5.1       3.4              .           .            .           .           .
+                 rabbits/rehouse            1.3          .     39.6       0.4              .           .          5.4           .           .
+                  ranges/by-song           11.0          .     20.0       4.0              .           .            .           .           .
+            ranges/dusk-and-dawn           10.9          .     43.4       1.7              .           .            .           .           .
+                    ranges/faint            0.9          .     88.3       0.3              .           .            .           .           .
+               ranges/last-night           18.4          .      3.9       2.9              .           .            .           .         1.9
+     ranges/latest-of-microphone           11.5          .     26.2       2.5              .           .            .           .           .
+         ranges/loudest-of-night            7.6          .     45.7       1.6              .           .            .           .           .
+        ranges/loudest-of-nights            9.0          .     29.1       2.8              .           .            .           .           .
+            ranges/rest-of-night            4.6          .     50.2       1.0              .           .            .           .           .
+              aggregates/by-pier            2.1          .     66.7       0.5              .           .            .           .        11.9
+  aggregates/by-pier-and-weather            1.5          .     60.3       0.2              .           .            .           .        17.2
+         aggregates/fullest-days            2.3          .     67.0       0.4              .           .            .           .        11.4
+               aggregates/totals            4.3          .     76.1       0.7              .           .            .           .         4.3
+
