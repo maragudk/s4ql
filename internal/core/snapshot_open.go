@@ -36,8 +36,8 @@ func (s *snapshotStart) fetchHead(ctx context.Context) (bool, error) {
 		if s.head, err = format.ReadSnapshot(body, s.name); err != nil {
 			return err
 		}
-		s.last, err = lastSnapshotOf(s.name, s.head)
-		return err
+		s.last = lastSnapshotOf(s.name, s.head)
+		return nil
 	})
 	return s.usable(ctx, err)
 }

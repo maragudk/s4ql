@@ -103,3 +103,49 @@ The removals in `snapshotLoad.run` and `snapshotStart.load`, the `forget` in `Sc
 ### Future work
 
 428 mutants of the two files were not in the round, because their declarations had not changed since 1821c3a5. `/docs/todo/mutation.md` names them.
+
+## Step 2: Merge `snap-task`, and remove the last dead check
+
+**Author:** snap-format
+
+### Prompt Context
+
+**Verbatim prompt:**
+
+> Lead here. Good work. Before premerge, so that one run covers both branches: snap-task (head f5bb0daf, in CI now) lands before you. Merge origin/snap-task into your branch (equivalent.txt and docs/todo/mutation.md merge by lines; keep both). Then one thing it left for after both: lastSnapshotOf has a dead error whose removal changes a line of snapshot_open.go: remove it on the merged tree if it is dead there, with the check that shows it. Then on the merged tree: the hand tests of internal/core and internal/snapshotcheck, the core's simulations and planted bugs at CI's size, TestEquivalent, TestJobs, root, lint; push; update the report; wait with STATUS: question, ready for premerge. Also add to docs/todo/mutation.md which declarations of the snapshot files were outside this round (your 428), so the next round is aimed at them.
+
+**Interpretation:** One tree with both branches, without the error of `lastSnapshotOf`, and a list of what no round has run.
+
+**Inferred intent:** One run of `premerge` for both, and a next round that is aimed.
+
+### What I did
+
+I merged `origin/snap-task` at f5bb0daf. `/internal/sql/mutation/equivalent.txt` conflicted at its end, where both branches add entries, and keeps both. `lastSnapshotOf` in `/internal/core/snapshot_task.go` gives no error now, and its two entries in the list are gone. `/docs/todo/mutation.md` has a table of the 418 mutants that no round has run, and the expression that selects the 193 outside planted bugs.
+
+### Why
+
+The error was dead on the merged tree too. The function has three callers. Two take a head from `format.ReadSnapshot`, and the third one that `writeSnapshot` gives after `format.WriteSnapshot` took it. Both refuse a commit that is not 32 bytes, which the case "a commit that is no name" of `/internal/format/snapshot_test.go` checks for both.
+
+### What worked
+
+The keys of mutants hold no line number, so the entries of both branches stayed valid.
+
+### What didn't work
+
+Nothing failed in this step beyond the conflict.
+
+### What I learned
+
+The notes of `snap-task` said that the round ran every mutant of `snapshot*.go`. That holds for `snapshot_task.go`, which is new since 1821c3a5, and not for `snapshot.go`. The sentence says so now.
+
+### What was tricky
+
+10 of the 428 stood in `snapshotTables`, which this branch merged into `beginSnapshot`, so 418 are left.
+
+### What warrants review
+
+The three callers of `lastSnapshotOf`.
+
+### Future work
+
+The round over the 193 mutants.

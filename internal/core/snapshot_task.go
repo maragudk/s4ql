@@ -53,21 +53,17 @@ type lastSnapshot struct {
 	parts                   map[format.Name]bool
 }
 
-// lastSnapshotOf the head s with the given name.
-func lastSnapshotOf(name format.Name, s *s4qlpb.Snapshot) (lastSnapshot, error) {
+// lastSnapshotOf the head s with the given name, which [format.ReadSnapshot] or [format.WriteSnapshot] has checked.
+func lastSnapshotOf(name format.Name, s *s4qlpb.Snapshot) lastSnapshot {
 	h := s.GetHeader()
-	commit, err := format.NameFromBytes(h.GetCommit())
-	if err != nil {
-		return lastSnapshot{}, err
-	}
-	last := lastSnapshot{name: name, commit: commit, commits: int64(h.GetCommits()), logBytes: int64(h.GetLogBytes()), size: int64(proto.Size(s)), parts: map[format.Name]bool{}}
+	last := lastSnapshot{name: name, commit: format.Name(h.GetCommit()), commits: int64(h.GetCommits()), logBytes: int64(h.GetLogBytes()), size: int64(proto.Size(s)), parts: map[format.Name]bool{}}
 	for _, st := range s.GetTables() {
 		for _, ref := range st.GetParts() {
 			last.parts[format.Name(ref.GetName())] = true
 			last.size += int64(ref.GetBytes())
 		}
 	}
-	return last, nil
+	return last
 }
 
 // logWeight is the measure by which a snapshot is due: a mebibyte of log counts as one commit, and as
@@ -318,7 +314,7 @@ func (w *snapshotWork) readHead(ctx context.Context, name format.Name) (last las
 	err = w.d.fetchObject(ctx, name, &w.attempts, func(body io.Reader) error {
 		s, err := format.ReadSnapshot(body, name)
 		if err == nil {
-			last, err = lastSnapshotOf(name, s)
+			last = lastSnapshotOf(name, s)
 		}
 		return err
 	})
@@ -348,8 +344,8 @@ func (w *snapshotWork) write(ctx context.Context, r *ReadTx) error {
 	if err != nil {
 		return err
 	}
-	w.written, err = lastSnapshotOf(name, s)
-	return err
+	w.written = lastSnapshotOf(name, s)
+	return nil
 }
 
 // put the object in the store, unless it is a part of the base.

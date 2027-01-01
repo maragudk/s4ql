@@ -1838,10 +1838,6 @@ internal/core/snapshot_task.go snapshotWork.begin swap arguments: errors.Join(er
 # The storage core, internal/core: the task that writes a snapshot. What no log and no caller can show.
 internal/core/snapshot_task.go DB.considerSnapshot condition: d.snapshots.running => false
 	The same is asked again once the cache has said what the log holds, so a commit while a snapshot is written only reads one row for nothing.
-internal/core/snapshot_task.go lastSnapshotOf condition: err != nil => false
-	The head comes from format.ReadSnapshot or format.WriteSnapshot, which have both refused one whose commit is no name.
-internal/core/snapshot_task.go lastSnapshotOf remove statement: return lastSnapshot{}, err =>
-	The head comes from format.ReadSnapshot or format.WriteSnapshot, which have both refused one whose commit is no name.
 internal/core/snapshot_task.go DB.startSnapshotLocked remove statement: cancel(nil) =>
 	The background context of the instance never ends, so nothing is registered with it that the cancel would free, and nothing waits for the context once f has returned.
 internal/core/snapshot_task.go DB.snapshot boolean: true => false
