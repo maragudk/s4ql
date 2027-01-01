@@ -145,7 +145,7 @@ No cut changes an answer. On main, `orderedSums.add` took 36.6 % of the CPU of `
 - **A `distinct`, a `union`, and the rows of a body in the order of their arrival stay in Go up to 1 MiB.** They opened a temporary database for each statement, since only its index could find an equal row. The buffer now has an index too, a map by the values of the key, and the database opens at the row that passes the limit.
 - **What the event says:** `statement.spool_rows` and `statement.spool_bytes` count held rows, in Go and in a database alike. A sum whose rows come in its order holds none, so it no longer counts its values there, and cannot fail with `ErrSpoolLimit`.
 
-Each operation of the suite over 391 rows or fewer, in the Linux profile at the scale medium, before and after:
+Each operation of the suite over 391 rows or fewer, in the Linux profile at the scale medium, before (c3549db3) and after, both without the lent rows of #480:
 
 | Operation | Objects | KB | Calls into C |
 |---|---|---|---|
