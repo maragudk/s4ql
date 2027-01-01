@@ -1338,7 +1338,6 @@ var plantable = map[string]func(b *bugs){
 	"sumsOneOrder":              func(b *bugs) { b.sumsOneOrder = true },
 	"callOrderIgnored":          func(b *bugs) { b.callOrderIgnored = true },
 	"callOrderTurned":           func(b *bugs) { b.callOrderTurned = true },
-	"callOrderByKey":            func(b *bugs) { b.callOrderByKey = true },
 	"callOrderTied":             func(b *bugs) { b.callOrderTied = true },
 	"callOrderMixed":            func(b *bugs) { b.callOrderMixed = true },
 	"callOrderFreeInSubquery":   func(b *bugs) { b.callOrderFreeInSubquery = true },

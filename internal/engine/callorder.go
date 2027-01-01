@@ -312,8 +312,7 @@ func (b build) comesInOrder(ctx context.Context, src source, group []int, o call
 			return false, nil
 		}
 		key = core.IndexKey(s.table, nil)
-	case a.index == "" || b.how.bugs.callOrderByKey:
-		// The planted bug takes the rows of every index for those of the primary key.
+	case a.index == "":
 		key = core.IndexKey(s.table, nil)
 	default:
 		indexes, err := b.r.indexes(ctx, s.table.GetTable())
@@ -326,7 +325,7 @@ func (b build) comesInOrder(ctx context.Context, src source, group []int, o call
 		}
 		key = core.IndexKey(s.table, indexes[i])
 	}
-	if a.order != sorted && !b.how.bugs.callOrderByKey {
+	if a.order != sorted {
 		for _, c := range key[:len(a.equal)] {
 			hold(c.Position)
 		}

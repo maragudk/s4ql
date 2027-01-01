@@ -7654,6 +7654,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 	// Where few orders of the rows show that, the zero can still be another one than SQLite's, and the walk of the log, which tries more
 	// of them, finds a write that stored one.
 	givenZero := []string{", and the order of the rows decides the sign of a zero", `, and SQLite columns "`, ", and SQLite " + openZero}
+	// otherText is the answer to a select whose text SQLite answers in another way.
+	const otherText = `, and SQLite for the text columns "`
 	// firstRow is what a wrong order of the rows of a body causes: a computed column of another row of a group, which overflows or does not.
 	firstRow := []string{`"1/1: integer overflow"`, ", and SQLite fails on every path: 1/1: integer overflow"}
 	// openRuns are of a select that runs, though its rows can come in more than one order.
@@ -8738,11 +8740,14 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"distinctEvicts", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "without some rows"), spooled)},
 		// The duplicates in the spool also take the places of rows under a LIMIT.
 		{"distinctEveryRow", hammerWorkload, "hammer", stmttest.Distinct, append([]string{"repeated text of a DISTINCT fits but was refused", spooled}, distinctFinds(anywhere, inSort, "without some rows")...)},
-		// The bugs of the rows that a spool has in Go, by whose keys a DISTINCT finds them. Equal rows that it keeps come side by side, so
-		// they show in what it holds and under a LIMIT.
-		{"spoolHeldBits", defaultWorkload, "default", stmttest.Distinct, append([]string{spooled}, distinctFinds(anywhere, inSort, "without some rows")...)},
-		{"spoolHeldHash", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "without some rows", "with other rows", "with other rows before its error"), spooled)},
-		{"spoolSpillLoses", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, inSort, "without some rows", "with other rows", "with other rows before its error")},
+		// The bugs of the rows that a spool has in Go, by whose keys a DISTINCT finds them. Two rows that it takes for different ones come
+		// side by side, and the first of them alone is given, with a zero of either sign.
+		// A UNION has the zero of its last arm, which its model and SQLite's answer show too, as in seeds 4611686018427391187 and
+		// 4611686018427397811.
+		{"spoolHeldBits", defaultWorkload, "default", stmttest.Forward, append(slices.Clone(givenZero), spooled, "a compound select with other rows: the engine gives", otherText)},
+		{"spoolHeldHash", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "without some rows", "with other rows", "with other rows before its error"), spooled, "winners of a DISTINCT got [", "texts of a DISTINCT got [")},
+		// A row that is lost comes again with its next duplicate, so the spool holds one more.
+		{"spoolSpillLoses", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "without some rows", "with other rows", "with other rows before its error"), spooled)},
 		{"distinctSubquery", defaultWorkload, "default", stmttest.Distinct, severalRows},
 		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{tiedOther, `the engine refuses the DISTINCT with "", and the rules with "ORDER BY `}},
 		{"distinctNulls", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "with rows too many", "with other rows", "without some rows", "with other rows before its error"), spooled)},
@@ -8768,7 +8773,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"cursorWindowRest", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
 		{"cursorKeepsCount", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a higher count", "with other rows before its error"), around...)},
 		// The bug of the rows of a spool that leave Go.
-		{"spoolSpillTwice", defaultWorkload, "default", stmttest.Windows, slices.Concat(windowFinds(anywhere, "with a higher count", "with rows too many", "with other rows", "with other rows before its error"), numbered)},
+		{"spoolSpillTwice", defaultWorkload, "default", stmttest.Windows, slices.Concat([]string{`the event of the window function has statement.spool_rows "`}, bodyEvents("bodies.rows", "bodies.held_rows"), windowFinds(anywhere, "with a higher count", "with rows too many"), numbered)},
 		{"windowPartitionLost", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
@@ -9452,7 +9457,6 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"callOrderIgnored", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		// The bugs of the rows that come in the order of a call, whose values nothing holds, and of those that leave Go.
 		{"callOrderTurned", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
-		{"callOrderByKey", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		{"numbersSpillLoses", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		{"sumReverse of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		{"sumPlain of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, []string{", and SQLite ", insertedSum, ": it upserts the row "}},
@@ -9549,8 +9553,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"returningWholeReal": `returning .*(` + anyCase + `|coalesce\(|ifnull\(|nullif\(|max\(|min\()`,
 		"lengthBytes":        `\blength\(`, "substrZero": `substr(ing)?\(`, "substrStart": `substr(ing)?\(`, "upperUnicode": `upper\(`, "trimSpaces": `trim\(`,
 		"replaceEmpty": `replace\(`, "castRounds": ` as int(eger)?\)`, "castHex": ` as int(eger)?\)`, "instrBytes": `instr\(`,
-		"nullArgument": `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
-		"extremeNull":  `\b(min|max)\(`, "roundEven": `round\(`,
+		"nullArgument":  `\b(length|octet_length|upper|substr|substring|replace|l?trim|rtrim|instr|round|unicode|char)\(| as (int|integer|real|text|blob)\)`,
+		"spoolHeldBits": ` distinct | union `, "extremeNull": `\b(min|max)\(`, "roundEven": `round\(`,
 		// The insert, or the rows of its table after it.
 		"sumsOneOrder": `\b(sum|avg|total)\(`, "callOrderFreeInBody": `\bfrom x\b|\) as x\b`,
 		"selectedCascaded": ` into parents .*\bchildren\b|\* from (parents|children) order by k|of the table (parents|children)\b`,
@@ -9568,6 +9572,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 	laterLong := regexp.MustCompile(` where [^"]* and [^"]*\|\|`)
 	// Another zero than SQLite's shows a sign, and so does the text of a write that fails for one.
 	otherZero := map[string]*regexp.Regexp{givenZero[1]: regexp.MustCompile(`real -0\b`)}
+	heldBits := map[string]*regexp.Regexp{givenZero[1]: otherZero[givenZero[1]], "a compound select with other rows: the engine gives": regexp.MustCompile(`\[real -0\]`), otherText: otherZero[givenZero[1]]}
 	otherRowFails := map[string]*regexp.Regexp{storedZero[1]: regexp.MustCompile(`-0\.0`)}
 	// Comments and escapes stand between the words of these texts.
 	bySort := map[string]*regexp.Regexp{`, and SQLite columns "`: regexp.MustCompile(`(?i)order`)}
@@ -9579,14 +9584,14 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"groupZeroFirst": otherZero, "extremumZeroFirst": otherZero, "distinctZeroFirst": otherZero, "unionZeroFirst": otherZero, "tiesZeroFirst": otherZero,
 		"limitZeroFirst": otherZero, "limitZeroHeld": otherZero, "numbersZeroFirst": otherZero, "groupTiesZeroFirst": otherZero,
 		"negativeInserted": otherRowFails, "negativeDefault": otherRowFails, "negativeSelected": otherRowFails, "negativeUpdated": otherRowFails, "negativeUpserted": otherRowFails,
-		"unsortedAlias": bySort, "descAscends": bySort,
+		"spoolHeldBits": heldBits, "unsortedAlias": bySort, "descAscends": bySort,
 		"cursorErrorEarly": {" with another error: ": regexp.MustCompile(`(?s)(?i: limit ).* with another error: the engine gives the error "s4ql: .*, and SQLite the error "" and the rows `)},
 		"sumEmptyZero":     {`, and SQLite columns "`: regexp.MustCompile(`\bsum\(`)},
 		// The bytes that a call of randomblob gives depend on their number, which is a count here. Seed 19187 of the hammer
 		// has no other violation of either.
 		"countDropLast": {`, and SQLite columns "`: drawnByCount}, "aggExprFromFirst": {`, and SQLite columns "`: drawnByCount},
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},
-		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder, "callOrderTurned": inAnOrder, "callOrderByKey": inAnOrder, "numbersSpillLoses": inAnOrder,
+		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder, "callOrderTurned": inAnOrder, "numbersSpillLoses": inAnOrder,
 		"maxDropLast":      {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
 		"spoolReverseTies": {"and the rules, in their order, [": regexp.MustCompile(`(?i)\b(sum|avg|total)\([^()]* order by `)},
 		"joinWholeReal":    {shuffledRows: regexp.MustCompile(` join `)},

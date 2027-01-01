@@ -711,8 +711,6 @@ type callOrderBugs struct {
 	callOrderIgnored bool
 	// callOrderTurned takes rows that come in the reverse of the order of the call for rows in the order.
 	callOrderTurned bool
-	// callOrderByKey takes the rows of an index for rows in the order of the primary key.
-	callOrderByKey bool
 	// callOrderTied takes an ORDER BY in the call that leaves rows tied.
 	callOrderTied bool
 	// callOrderMixed takes the argument of a sum that mixes integers and reals for one of integers.
