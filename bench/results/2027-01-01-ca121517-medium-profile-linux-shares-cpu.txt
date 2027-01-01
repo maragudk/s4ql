@@ -1,0 +1,75 @@
+Percent of the CPU time of an operation on s4ql, without the store, that samples with one of the functions on their stack are.
+From the profiles of 2027-01-01-ca121517-medium-profile-linux-*.txt, by, in bench:
+
+go run ./cmd/profile share -kind cpu -out <directory> 'new stack=^runtime.newstack$' 'wake=^runtime.wakep$' 'names, access=^engine.build(Query|Sink)$' 'position=^core.\(\*conn\).position$' 'pread=^pread64$' 'key lookup=^sqlite3BtreeIndexMoveto$' 'readRow=^core.readRow$' 'allocate=^runtime.(mallocgc|growslice|newobject)' 'SQL text=^fmt.Sprint|^core.quote$|keyCondition$|scanSQL$|core.placeholders$|keyTableSQL$<^core\.' 'prepared again=^sqlite3LockAndPrepare$' 'fromCore=^engine.fromCore$' 'table message=createTable$' 'isSchema=isSchema$' 'checkpoint=^core.\(\*conn\).walCheckpoint$' 'commitCache=commitCache$' 'fsync=^fsync$' 'setPosition=setPosition$' 'touch=Tx\).touch$' 'spoolRows=spoolRows$' 'checkKnown=checkKnown' 'cloneValue=^engine.cloneValue'
+
+                                  new stack  wake  names, access  position  pread  key lookup  readRow  allocate  SQL text  prepared again  fromCore  table message  isSchema  checkpoint  commitCache  fsync  setPosition  touch  spoolRows  checkKnown  cloneValue
+                  cloakroom/find          .     .           17.6      16.2   18.3        17.5      2.9      11.4         .               .         .              .       0.5           .            .      .            .      .          .           .           .
+             cloakroom/hand-back          .     .            7.4       1.4    2.7         3.8      1.4      10.0       0.3               .       0.3              .       0.1           .         24.2   16.6          5.8    1.7        1.1           .           .
+                  cloakroom/hang          .     .            1.6       3.2    1.6         1.4        .       8.6       0.5               .         .              .         .           .         28.1   16.8          5.6    3.9        1.1           .           .
+                  cloakroom/move          .   0.1            6.7       3.0    2.2         5.1      1.2       8.6       0.2               .         .              .       0.6           .         25.0   13.9          6.5    3.4        2.1           .           .
+                  trails/inspect        0.4     .            9.6       2.1    1.4         3.5      1.4      12.1         .               .         .              .       0.4           .         29.4   19.5          5.3    3.5        2.1           .           .
+                trails/mend-post          .     .            7.4       0.8    3.6         6.1      2.0      10.2       0.8               .         .              .       0.5           .         23.4   15.0          4.8    4.1        1.0           .           .
+              trails/open-faults          .     .            1.6       1.9   13.7        20.0     15.8      19.9       4.0               .       0.1              .       0.3           .            .      .            .      .          .           .         5.1
+                     trails/post          .     .           18.1      19.7    8.5         8.0      4.3      10.6         .               .         .              .         .           .            .      .            .      .          .           .           .
+                  trails/repaint          .     .            3.6       1.0    1.5         5.4      6.9      10.5       1.5               .         .              .       0.3           .         16.9   11.5          4.1    6.2        1.5           .           .
+             trails/report-fault        0.2     .            5.1       1.1    3.4         5.3      0.6       8.4       0.6               .         .              .         .           .         29.5   16.2          4.0    2.3        1.7           .           .
+                  trails/stretch          .     .           10.8       4.2   17.1        23.9      6.2      12.8       0.6               .       0.2              .       0.2           .            .      .            .      .          .           .         2.8
+           trails/trails-at-post        0.3     .           18.5      11.6   13.9        13.9      1.2      14.7       0.9               .         .              .       0.3           .            .      .            .      .          .           .         1.4
+                  ladders/around          .     .            9.9       5.7   31.2        39.0      7.1      13.5       0.7               .         .              .       0.7           .            .      .            .      .          .           .           .
+               ladders/challenge          .   3.7           12.6       0.5    2.9         5.6      1.9      11.7       0.2               .       0.2              .       0.4           .         11.7    6.5          2.3    3.9        2.0           .           .
+                  ladders/player          .     .           13.2      22.6   13.2         9.4      1.9       3.8         .               .         .              .         .           .            .      .            .      .          .           .           .
+                   rabbits/birth          .   2.3           13.3       0.8    2.9         6.1      0.7      14.4       0.7               .         .              .       0.3           .          9.6    5.5          0.9    3.7        0.7           .           .
+                     rabbits/buy          .     .            1.1       1.7    2.9         5.7        .       8.6       1.1               .         .              .         .           .         27.4   13.1          1.7    5.1        2.3           .           .
+                rabbits/heaviest          .     .           12.0      36.0   24.0        14.0        .      12.0         .               .         .              .         .           .            .      .            .      .          .           .           .
+                 rabbits/rehouse          .     .            1.1       0.4    3.7         8.9      5.4       7.0         .               .       0.3              .         .           .         24.3   10.5          0.8    8.1        0.9           .           .
+                  ranges/by-song          .     .            9.1       3.0   18.2        21.2      3.0      24.2       3.0               .         .              .         .           .            .      .            .      .          .           .           .
+            ranges/dusk-and-dawn          .     .           28.6         .   14.3           .        .      28.6         .               .         .              .         .           .            .      .            .      .          .           .           .
+                    ranges/faint          .     .            0.9       1.4    1.4         0.5     42.7      20.6       0.5               .       0.5              .         .           .            .      .            .      .          .           .           .
+               ranges/last-night          .     .           20.0         .   10.0        10.0        .         .      10.0               .         .              .         .           .            .      .            .      .          .           .           .
+     ranges/latest-of-microphone          .     .            8.2       9.6   13.7        21.9     11.0      13.7         .               .         .              .         .           .            .      .            .      .          .           .           .
+         ranges/loudest-of-night          .     .            1.7       3.4   11.1         5.1      5.1       6.0         .               .         .              .         .           .            .      .            .      .          .           .           .
+        ranges/loudest-of-nights          .     .            0.7         .    7.2         2.2      1.4       0.7       0.7               .         .              .         .           .            .      .            .      .          .           .           .
+            ranges/rest-of-night          .     .            7.9       4.4    1.8         4.4     23.7      19.3       1.8               .         .              .         .           .            .      .            .      .          .           .           .
+              aggregates/by-pier          .     .            1.6       0.5    2.7         1.1     38.0      17.1       0.5               .         .              .         .           .            .      .            .      .          .           .         0.5
+  aggregates/by-pier-and-weather          .     .            2.2         .    1.1         0.4     23.5      23.1         .               .         .              .         .           .            .      .            .      .          .           .         9.7
+         aggregates/fullest-days          .     .            2.9       1.0    1.0         2.9     40.0      21.9       1.0               .         .              .         .           .            .      .            .      .          .           .         2.9
+               aggregates/totals          .     .            1.9       0.9    0.9         0.5     20.7      22.1         .               .         .              .         .           .            .      .            .      .          .           .        12.2
+
+The same for the text of a kept statement and the checkpoint, by the names that the functions have since #459. The columns of those names in the table above
+search for functions that are gone, and miss them.
+
+go run ./cmd/profile share -kind cpu -out <directory> 'SQL text=^fmt.Sprint|^core.quote$|keyCondition$|scanSQL$|core.placeholders$|keyTableSQL$|^core.\(\*sqlText\)|^core.appendQuoted$<^core\.' 'checkpoint=^sqlite.\(\*Conn\).Checkpoint$' 'with its log event=^core.\(\*DB\).checkpoint$'
+
+                                  SQL text  checkpoint  with its log event
+                  cloakroom/find       1.0           .                   .
+             cloakroom/hand-back       1.3         6.2                 6.2
+                  cloakroom/hang       1.2         7.4                 7.4
+                  cloakroom/move       1.0         2.4                 2.4
+                  trails/inspect       0.4         3.5                 3.5
+                trails/mend-post       2.0         8.7                 8.7
+              trails/open-faults       4.0           .                   .
+                     trails/post       0.5           .                   .
+                  trails/repaint       4.9         3.8                 3.8
+             trails/report-fault       0.8         4.2                 4.2
+                  trails/stretch       2.2           .                   .
+           trails/trails-at-post       0.9           .                   .
+                  ladders/around       0.7           .                   .
+               ladders/challenge       0.8         5.0                 5.0
+                  ladders/player       1.9           .                   .
+                   rabbits/birth       1.1         3.2                 3.2
+                     rabbits/buy       2.3         4.0                 4.0
+                rabbits/heaviest         .           .                   .
+                 rabbits/rehouse       1.7         9.2                 9.2
+                  ranges/by-song       3.0           .                   .
+            ranges/dusk-and-dawn         .           .                   .
+                    ranges/faint       0.5           .                   .
+               ranges/last-night      10.0           .                   .
+     ranges/latest-of-microphone         .           .                   .
+         ranges/loudest-of-night         .           .                   .
+        ranges/loudest-of-nights       0.7           .                   .
+            ranges/rest-of-night       1.8           .                   .
+              aggregates/by-pier       0.5           .                   .
+  aggregates/by-pier-and-weather         .           .                   .
+         aggregates/fullest-days       1.0           .                   .
+               aggregates/totals         .           .                   .
