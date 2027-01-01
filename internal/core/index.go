@@ -1126,7 +1126,7 @@ type indexSteps struct {
 	// s is the statement of the scan from the first call of next on, and nil once it is given back.
 	s       *cacheStmt
 	started bool
-	// buffer holds the previous row only for a cursor that called ReuseRow.
+	// With reuse the next step can overwrite the previous row in buffer.
 	reuse  bool
 	buffer []*s4qlpb.Value
 }

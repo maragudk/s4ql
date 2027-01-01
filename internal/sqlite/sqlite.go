@@ -990,7 +990,8 @@ func (s *Stmt) ColumnDeclType(i int) string {
 // ColumnType of the value at index i of the current row, which counts from 0. Call it before
 // [Stmt.ColumnInt64] and the other functions that read a value, because reading a value as another
 // type can convert it, and then its type is undefined. It panics without a current row, which exists
-// only while the most recent call to [Stmt.Step] returned true, and for an index out of range.
+// only while the last step ([Stmt.Step], [Stmt.StepContext] or [Stmt.StepRow]) gave a row, and
+// for an index out of range.
 func (s *Stmt) ColumnType(i int) Type {
 	s.mustHaveRow(i)
 	return Type(C.sqlite3_column_type(s.stmt, C.int(i)))
@@ -1074,8 +1075,8 @@ func (s *Stmt) StepRow(values []Value) (bool, error) {
 
 // Row reads the values of the current row from the column at index first on into values, each as its own
 // type, with a copy of the bytes of a text or a blob. It costs one call of SQLite's library, whatever the
-// number of values. It panics without a current row, which exists only while the most recent call to
-// [Stmt.Step] returned true, and for values beyond the columns.
+// number of values. It panics without a current row, as [Stmt.ColumnType] does, and for values beyond
+// the columns.
 func (s *Stmt) Row(first int, values []Value) {
 	s.mustNotBeFinalized()
 	if !s.row {

@@ -762,7 +762,8 @@ func (s *Stmt) StepRow(values []Value) (bool, error) {
 
 // Row reads the values of the current row from the column at index first on into values, each as its own
 // type, with a copy of the bytes of a text or a blob. It panics without a current row, which exists only
-// while the most recent call to [Stmt.Step] returned true, and for values beyond the columns.
+// while the last step ([Stmt.Step], [Stmt.StepContext] or [Stmt.StepRow]) gave a row, and for values
+// beyond the columns.
 func (s *Stmt) Row(first int, values []Value) {
 	s.mustNotBeFinalized()
 	if !s.row {

@@ -2361,7 +2361,7 @@ func (l *lateral) lateralRow(row []*s4qlpb.Value) []*s4qlpb.Value {
 		return row
 	}
 	if kept == nil || b.lateralPrevious {
-		l.kept = slices.Clone(row)
+		l.kept = cloneValues(row)
 	}
 	if kept == nil {
 		return row

@@ -401,16 +401,16 @@ func TestEngine_reusedRows_plantedBugs(t *testing.T) {
 			d.i.e.SetSortBuffer(1 << 20)
 			d.i.forms.Force(new(false))
 			var found uint64
-			var poisoned int
+			var controlRows, faultRows int
 			for seed := range n {
 				rnd := rand.New(rand.NewPCG(seed, 1))
 				k := int64(1 + rnd.IntN(7))
 				payload := []byte{byte(rnd.Uint32()), 0, byte(rnd.Uint32())}
-				run := func(fault string) ([]string, []string) {
+				run := func(fault string, poisoned *int) ([]string, []string) {
 					d.begin()
 					defer d.end(false)
 					d.run("update t set b = ? where k = ?", payload, k).ok()
-					defer d.i.c.PoisonRows(&poisoned, fault)()
+					defer d.i.c.PoisonRows(poisoned, fault)()
 					rows, err := d.i.c.Query(t.Context(), test.sql, values([]any{k})...)
 					is.NotError(t, err, test.sql)
 					if fault == "returning" {
@@ -434,18 +434,73 @@ func TestEngine_reusedRows_plantedBugs(t *testing.T) {
 					is.Equal(t, "", want.err)
 					return result, want.rows
 				}
-				control, want := run("")
+				control, want := run("", &controlRows)
 				is.EqualSlice(t, want, control, test.sql)
-				got, oracle := run(test.keeper)
+				got, oracle := run(test.keeper, &faultRows)
 				is.EqualSlice(t, want, oracle, test.sql)
 				if !slices.Equal(want, got) {
 					found++
 				}
 			}
-			t.Logf("%d of %d seeds found the bug, %d rows poisoned", found, n, poisoned)
+			t.Logf("%d of %d seeds found the bug, %d control and %d faulty rows poisoned", found, n, controlRows, faultRows)
+			switch test.keeper {
+			case "group", "spool", "body":
+				if n >= 50 && controlRows == 0 {
+					t.Fatal("no borrowed rows in the control")
+				}
+			case "cursor", "sort", "returning", "window":
+				is.Equal(t, 0, controlRows)
+			}
 			if n >= 50 && found*20 <= n {
 				t.Fatal("at most one in twenty seeds found the bug")
 			}
 		})
+	}
+}
+
+// A correlated filter's planted bugs must keep the previous input even if the scan
+// overwrites its row. The matching outer keys are 1 and 3.
+func TestEngine_reusedRows_correlated(t *testing.T) {
+	for _, test := range []struct{ bug, where, sum string }{
+		{"lateralOnce", "exists (select 1 from u where u.k = t.k)", "6"},
+		{"lateralPrevious", "exists (select 1 from u where u.k = t.k)", "3"},
+		{"lateralRowKept", "(select t.k from u where u.k = t.k) = 1", "3"},
+	} {
+		t.Run(test.bug, func(t *testing.T) {
+			var opts engine.Options
+			opts.Plant(test.bug)
+			i := newInstance(t, opts)
+			i.e.SetPath(engine.Path{Forward: true})
+			for _, src := range []string{
+				"create table t(k int primary key) strict, without rowid",
+				"create table u(k int primary key) strict, without rowid",
+				"insert into t values(1), (2), (3)",
+				"insert into u values(1), (3)",
+			} {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			got := i.query("select sum(k) from t where " + test.where)
+			is.Equal(t, "", got.err, got.message)
+			is.EqualSlice(t, []string{test.sum}, got.rows)
+		})
+	}
+}
+
+func TestEngine_reusedRows_aggregates(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t(k int primary key, s text, b blob, r real) strict, without rowid",
+		"insert into t values(1, 'a', x'01', 1.25), (2, null, x'', null), (3, 'a', x'02', 3.5), (4, 'b', x'01', 0.5)")
+	d.begin()
+	defer d.end(false)
+	var poisoned int
+	defer d.i.c.PoisonRows(&poisoned, "")()
+	for _, src := range []string{
+		"select min(b), max(r), min(s), count(distinct b), count(distinct s) from t",
+		"select avg(r order by k desc), sum(k order by k), total(r order by k desc) from t where s is not null",
+		"select s, max(b), min(r) from t group by s order by s",
+	} {
+		poisoned = 0
+		d.run(src).ok()
+		is.Equal(t, 4, poisoned, src)
 	}
 }

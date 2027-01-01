@@ -94,8 +94,8 @@ type replayer interface {
 type scan struct {
 	join     *nestedLoop
 	distinct *distinct
-	// reuse allows the table cursor to overwrite a row on its next step. Only [build.groupedRows]
-	// sets it, when it knows which operator takes the row.
+	// reuse allows the table cursor to overwrite a row on its next step. The
+	// consumer must copy any value that it keeps beyond that step.
 	reuse bool
 	// streams is whether the rows are those of a body, which body gives unless the names of the scan
 	// are only checked. The scan has no access then but one of no row.
