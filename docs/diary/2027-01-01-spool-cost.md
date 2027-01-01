@@ -207,3 +207,47 @@ The search of step 3 could not see the first fault, since it ran without a limit
 ### Future work
 
 None.
+
+## Step 5: Merge the lent rows of the scan
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Merge origin/main at your next clean point; spool-cost: check that every value your sums, distinct, and bodies keep in memory is owned and not borrowed, with PoisonRows on."
+**Interpretation:** Since #480 a grouping borrows the rows of its scan. Show that nothing that this branch keeps is such a row.
+**Inferred intent:** Two branches that are each right can be wrong together.
+
+### What I did
+
+I merged `origin/main` with one conflict, in `build.groupedRows` of `/internal/engine/spool.go`, and added `TestEngine_reusedRows_kept` to `/internal/engine/used_test.go`. It runs sums with an order, `distinct`, `union`, and bodies with every lent row overwritten, in Go and in a database. For a `distinct` it has the scan lend its rows as well, although nothing asks it to, since the spool copies what it keeps.
+
+### Why
+
+A lent value that is kept gives a wrong answer and no error.
+
+### What worked
+
+Every value was owned. `NumberSpool` keeps numbers and the bits of keys, and `distinctRows.put` clones the row before the spool gets it.
+
+### What didn't work
+
+Without the clone in `distinctRows.put` the test fails with rows of `"poison"`, so it sees such a fault.
+
+`TestEngine_scanColumns_cursors/groups_with_a_sum_in_an_order` and `TestEngine_scanColumns_plantedBugs/aggregate_order` failed, with `should fail without the column r` and `0 of 50 seeds found the bug`. Both order a sum of integers by a column that leaves rows tied. Such a sum takes its rows as they come, and no longer computes the key. Their orders end in the primary key now, so that the sum needs them.
+
+### What I learned
+
+The scan still reads a column that only such an order names.
+
+### What was tricky
+
+Nothing beyond the conflict.
+
+### What warrants review
+
+`build.groupedRows`, where a lent row meets a sum that adds it as it comes.
+
+### Future work
+
+None.
