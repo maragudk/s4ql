@@ -127,3 +127,47 @@ Nothing in the merge itself. Both branches change `/internal/engine/simulation_t
 ### Future work
 
 None.
+
+## Step 3: Merge the stronger bugs of sums and spools
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Lead here. spool-cost (#481) moved to b4c5c9ec: its window model names 'a row given twice' (spoolSpillTwice now 305 of 1,000 by its own violation), and the profile orderedsums draws its reals so that the reverse order gives another sum (callOrderTurned 398). Merge origin/spool-cost again, rerun those two bugs and the profiles orderedsums and windows at CI's size and TestReachedFiles, push, and wait with STATUS: question, ready for premerge."
+
+**Interpretation:** take the two commits in, and show that the two bugs have the same rates here.
+
+**Inferred intent:** the full run tests the tree that lands.
+
+### What I did
+
+I merged `origin/spool-cost` at b4c5c9ec and ran the two bugs at 1,000 seeds, and the profiles `orderedsums` and `windows` at CI's size. Since the merge also changes `/internal/engine/oracle_test.go`, which judges other profiles too, I ran the seven profiles of step 1 again.
+
+### Why
+
+Both branches add to the same lists.
+
+### What worked
+
+`callOrderTurned` is found by 398 and `spoolSpillTwice` by 305 by their own violation, as on that branch.
+
+### What didn't work
+
+Two files conflicted: the records in `/internal/engine/testdata/replays.tsv`, where I kept those of both, and the line of digests in `/internal/sql/stmt/stmttest/profile_internal_test.go`, where `orderedsums` is that branch's and `crossed` is mine.
+
+### What I learned
+
+Nothing new.
+
+### What was tricky
+
+Git puts many digests on one line, so two changes of different profiles conflict.
+
+### What warrants review
+
+Nothing beyond the two conflicts.
+
+### Future work
+
+None.
