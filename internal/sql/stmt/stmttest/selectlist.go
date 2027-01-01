@@ -1103,13 +1103,14 @@ func tieSequence(r Rand) []Call {
 	for _, term := range []string{"a + 1", "b * 2", "s is null", "a > 1"} {
 		add("select k, " + term + " as x from ties" + pick("", " where k > 0", " where b >= 0") + " order by x" + pick("", " desc"))
 	}
-	divides, several := "(select k from ties where k = 1 and 6 / (k - 1) > 0)", "(select "+pick("k", "a")+" from ties)"
+	several := "b = (select " + pick("k", "a") + " from ties)"
 	for _, head := range []string{"select k from ties", "update ties set b = 3", "delete from ties"} {
-		first, second := divides, several
+		// The rules know that an EXISTS fails in its WHERE, and not that the subquery of a value does, so one of these is the second.
 		if r.IntN(2) == 0 {
-			first, second = second, first
+			add(head + " where exists (select 1 from ties where 6 / (k - 1) > 0) and " + several)
+			continue
 		}
-		add(head + " where a = " + first + " and b = " + second)
+		add(head + " where " + several + " and a = (select k from ties where k = 1 and 6 / (k - 1) > 0)")
 	}
 	shuffle(r, queries)
 	calls = append(calls, again)

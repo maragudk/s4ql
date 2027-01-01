@@ -289,6 +289,7 @@
 68	reached: literal real -0.0
 400	reached: literal text
 90	reached: long value
+65	reached: or: side with NOT IN
 721	reached: path backward
 717	reached: path forward
 111	reached: path of an index of a descending column

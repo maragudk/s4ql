@@ -7,8 +7,7 @@
 63	=	excused: a value of another type than its column, checked against s4ql's rule
 5	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 3	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-63	=	excused: evaluation error that SQLite's result of its operator justifies
-69	=	excused: subquery that found a second row, which s4ql fails
+65	=	excused: subquery that found a second row, which s4ql fails
 3	1	insert  values for 
 18	6	insert NOT NULL constraint failed
 2	-	insert values were supplied
@@ -123,7 +122,7 @@
 227	75	reached: argument int64
 50	16	reached: argument nil
 110	36	reached: argument string
-286	95	reached: changed both ways
+241	80	reached: changed both ways
 70	23	reached: chosen a get
 2	-	reached: chosen a get by a value on the left
 12	4	reached: chosen a get, delivered forward
@@ -283,7 +282,7 @@
 179	59	reached: insert without a list ok
 2	-	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
 9	3	reached: joins: refused: a term of GROUP BY twice
-56	18	reached: listed: EXISTS failed before any row
+190	63	reached: listed: EXISTS failed before any row
 654	218	reached: listed: EXISTS gave 0
 598	199	reached: listed: EXISTS gave 1
 32	10	reached: listed: a failure at a later row
@@ -336,7 +335,7 @@
 2	-	reached: path with a pin of NULL
 2	-	reached: path with a range on a descending column
 257	85	reached: plan of the cache checked
-159	53	reached: read both ways
+137	45	reached: read both ways
 18	6	reached: replay of indexes into an empty cache
 18	6	reached: restart with indexes in the cache
 139	46	reached: select * of 3 columns ok
@@ -401,7 +400,7 @@
 4	1	reached: subquery that finds one row in a delete
 8	2	reached: subquery that finds one row in a select
 8	2	reached: subquery that finds one row in a update
-69	23	reached: subquery that gave ErrSubqueryRows
+65	21	reached: subquery that gave ErrSubqueryRows
 2	-	reached: subquery that the engine did not compute, of a select that gave no row
 2	-	reached: subquery whose ORDER BY decides the first of several rows in a delete
 10	3	reached: subquery whose ORDER BY decides the first of several rows in a select

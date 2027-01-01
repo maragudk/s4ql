@@ -326,6 +326,15 @@ func (d schemaDraw) listed(ref string) string {
 	return d.pick(ref+"name", ref+"name", ref+"type, "+ref+"name, "+ref+"tbl_name", ref+"tbl_name, "+ref+"NAME", "1", "count(*)", "min("+ref+"name), max("+ref+"tbl_name)", ref+"name || '.' || "+ref+"type as full", "upper("+ref+"name)")
 }
 
+// bound draws the conditions of a select in the order of the names: in half, one on the name alone that leaves out those on one
+// side of a name, most often of an object that is there, with that name or without.
+func (d schemaDraw) bound() string {
+	if d.r.IntN(2) == 0 {
+		return d.where("")
+	}
+	return "name" + d.pick(" >= ", " <= ", " >= ", " <= ", " > ", " < ") + d.value()
+}
+
 // read [SchemaTable] in each form in which an application does.
 func (d schemaDraw) read() string {
 	from := d.pick("sqlite_master", "sqlite_master", "sqlite_master", "SQLITE_Master", `"sqlite_master"`)
@@ -335,7 +344,7 @@ func (d schemaDraw) read() string {
 	case 1, 2:
 		return "select " + d.listed("") + " from " + from + " where " + d.where("")
 	case 3:
-		return "select " + d.pick("name", "type, name", "tbl_name, name") + " from " + from + " where " + d.where("") + " order by name" + d.pick("", " desc", " limit 1", " desc limit 2")
+		return "select " + d.pick("name", "type, name", "tbl_name, name") + " from " + from + " where " + d.bound() + " order by name" + d.pick("", " desc", " limit 1", " desc limit 2")
 	case 4:
 		if d.r.IntN(3) == 0 {
 			return "select type, name from " + from + " order by " + d.pick("tbl_name", "type", "type desc")

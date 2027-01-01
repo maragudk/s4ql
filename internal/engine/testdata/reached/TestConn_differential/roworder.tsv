@@ -1,16 +1,15 @@
 # What roworder of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-8888	2962	compared with SQLite
+8906	2968	compared with SQLite
 48	16	delete attempt to write a readonly database
-718	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-30	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+724	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+31	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 28	=	excused: a value of another type than its column, checked against s4ql's rule
-1	=	excused: arithmetic refused by the rule of exact types
-34	11	reached: LIMIT that cuts
-24	8	reached: ORDER BY that gives rows in a write transaction after a change of rows
-271	90	reached: WHERE run by every path on a table with an index
+37	12	reached: LIMIT that cuts
+18	6	reached: ORDER BY that gives rows in a write transaction after a change of rows
+258	86	reached: WHERE run by every path on a table with an index
 279	93	reached: changed both ways
 84	28	reached: changed both ways in a read-only transaction
-69	23	reached: chosen every row, sorted
+56	18	reached: chosen every row, sorted
 19	6	reached: commit of a transaction whose update or delete changed rows
 30	10	reached: commit of a transaction with a create index or a drop index
 13	4	reached: create index attempt to write a readonly database
@@ -46,33 +45,37 @@
 71	23	reached: joins: refused by the rules: LIMIT
 57	19	reached: joins: refused by the rules: join without a lookup
 17	5	reached: joins: refused by the rules: left join without a lookup
-3	1	reached: or: and in an or
-4	1	reached: or: or beside the access full_scan
-5	1	reached: or: or beside the access index
-9	3	reached: or: or in WHERE
-9	3	reached: or: or in a select of one table
-5	1	reached: or: or in delivered order
-1	-	reached: or: or in sorted order
-2	-	reached: or: or with a LIMIT that ends it
-4	1	reached: or: row that a later side alone lets through
-1	-	reached: or: row that a later side lets through beside a NULL of the first
-4	1	reached: or: row that the first side lets through
-2	-	reached: or: select in a write transaction
-1	-	reached: or: select in a write transaction after a change of rows
-2	-	reached: or: side with IS NOT NULL
-2	-	reached: or: side with IS NULL
-168	56	reached: order: open: SELECT of more than one row without ORDER BY
-965	321	reached: order: open: SELECT with an ORDER BY that can tie
-67	22	reached: order: random: ok
-28	9	reached: order: random: ok, with a LIMIT
+12	4	reached: or: and in an or
+15	5	reached: or: or beside the access full_scan
+9	3	reached: or: or beside the access index
+24	8	reached: or: or in WHERE
+24	8	reached: or: or in a select of one table
+18	6	reached: or: or in delivered order
+4	1	reached: or: or in sorted order
+4	1	reached: or: or with a LIMIT that ends it
+17	5	reached: or: row that a later side alone lets through
+13	4	reached: or: row that a later side lets through beside a NULL of the first
+13	4	reached: or: row that no side lets through, in WHERE
+18	6	reached: or: row that the first side lets through
+3	1	reached: or: select in a read-only transaction
+6	2	reached: or: select in a write transaction
+5	1	reached: or: select in a write transaction after a change of rows
+1	-	reached: or: side with IN
+3	1	reached: or: side with IS NOT NULL
+8	2	reached: or: side with IS NULL
+4	1	reached: or: side with NOT IN
+173	57	reached: order: open: SELECT of more than one row without ORDER BY
+962	320	reached: order: open: SELECT with an ORDER BY that can tie
+53	17	reached: order: random: ok
+22	7	reached: order: random: ok, with a LIMIT
 425	141	reached: path that delivers the order
-1057	352	reached: path that sorts
-79	26	reached: read both ways
-22	7	reached: read both ways in a read-only transaction
+1005	335	reached: path that sorts
+65	21	reached: read both ways
+16	5	reached: read both ways in a read-only transaction
 16	5	reached: roll back of a transaction whose update or delete changed rows
 9	3	reached: roll back of a transaction with a create index or a drop index
-222	74	reached: select read by the access that the model chooses
-5	1	reached: select with arithmetic read by the access that the model chooses
+205	68	reached: select read by the access that the model chooses
+7	2	reached: select with arithmetic read by the access that the model chooses
 35	11	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 2652	884	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 720	240	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed

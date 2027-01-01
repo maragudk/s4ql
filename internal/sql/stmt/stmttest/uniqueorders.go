@@ -216,6 +216,8 @@ func (s *uniqueOrderSequence) next(r Rand) Call {
 type uniqueOrderDraw struct {
 	r Rand
 	s *uniqueOrderSequence
+	// sets is whether the order has a unique set of each table of a join, as [uniqueOrderDraw.whole] draws it.
+	sets bool
 }
 
 func (d *uniqueOrderDraw) pick(options ...string) string { return options[d.r.IntN(len(options))] }
@@ -329,6 +331,21 @@ func (d *uniqueOrderDraw) terms(f orderedFrom) []string {
 	return texts
 }
 
+// whole draws the columns of a unique set of the table that no row has NULL in, or what [uniqueOrderDraw.terms] draws where the rows
+// show none.
+func (d *uniqueOrderDraw) whole(f orderedFrom) []string {
+	sets := slices.DeleteFunc(slices.Clone(f.table.sets), func(set orderedSet) bool {
+		_, ok := f.written(set.columns)
+		return !ok || !f.table.whole(set)
+	})
+	if len(sets) == 0 {
+		return d.terms(f)
+	}
+	by, _ := f.written(sets[d.r.IntN(len(sets))].columns)
+	shuffle(d.r, by)
+	return by
+}
+
 // call of the form with the terms by, each of which can be descending.
 func (d *uniqueOrderDraw) call(form orderedForm, by, more []string, directions map[string]string) Call {
 	var terms []string
@@ -341,8 +358,12 @@ func (d *uniqueOrderDraw) call(form orderedForm, by, more []string, directions m
 // ordered draws the order of the form. One that can tie is refused, whose call then comes next, or has what it lacks.
 func (d *uniqueOrderDraw) ordered(form orderedForm) Call {
 	var by []string
+	terms := d.terms
+	if d.sets {
+		terms = d.whole
+	}
 	for _, f := range form.from {
-		by = append(by, d.terms(f)...)
+		by = append(by, terms(f)...)
 	}
 	held := func() []string { return append(slices.Clone(form.has), by...) }
 	if len(by) == 0 && form.kind == "window" {
@@ -545,6 +566,11 @@ func (s *uniqueOrderSequence) plain(d *uniqueOrderDraw) orderedForm {
 
 // joined draws a FROM of the two tables, or of people twice.
 func (s *uniqueOrderSequence) joined(d *uniqueOrderDraw) (string, []orderedFrom) {
+	if d.sets || d.r.IntN(4) == 0 {
+		// The set of rooms does not tell the rows of people without one apart, so the order needs the index of each set.
+		d.sets = true
+		return "people as p left join rooms as r on r.p = p.k", []orderedFrom{s.tables[0].all("p."), s.tables[1].all("r.")}
+	}
 	left := d.pick("", " left")
 	switch d.r.IntN(5) {
 	case 0:
@@ -691,8 +717,9 @@ func (s *uniqueOrderSequence) window(d *uniqueOrderDraw) orderedForm {
 	number := func(by []string) string {
 		return "row_number() over (" + strings.TrimSpace(partition+orderBy(by)) + ") as rn"
 	}
-	switch d.r.IntN(5) {
-	case 0:
+	switch d.r.IntN(7) {
+	case 0, 5, 6:
+		d.sets = d.r.IntN(3) > 0
 		from, rows := s.joined(d)
 		form.from = rows
 		part(d.pick("p.a", "p.c", "r.k"))

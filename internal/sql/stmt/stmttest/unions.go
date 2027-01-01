@@ -531,7 +531,7 @@ func (d *unionDraw) over(body joinTerm, columns []unionColumn) joinTerm {
 	}
 	first := from.columns[d.r.IntN(len(from.columns))]
 	list, group, limit := "*", "", ""
-	switch d.r.IntN(8) {
+	switch d.r.IntN(10) {
 	case 0, 1:
 		if d.one(2) {
 			for _, i := range d.permutation(len(columns)) {
@@ -557,6 +557,8 @@ func (d *unionDraw) over(body joinTerm, columns []unionColumn) joinTerm {
 		}
 	case 6:
 		list = "count(*), min(" + first.name + "), max(" + first.name + ")"
+	case 8, 9:
+		return d.alike(from, where)
 	default:
 		v := d.value(from, first.of, false)
 		text := joinTerm{text: "select " + v.text + " as v", args: v.args}
@@ -572,6 +574,30 @@ func (d *unionDraw) over(body joinTerm, columns []unionColumn) joinTerm {
 	if limit != "" {
 		text.text += " limit " + limit
 	}
+	return text
+}
+
+// alike draws a select over the compound from whose rows all show the same, as a column that the WHERE pins does. So it needs no
+// ORDER BY, and a UNION ALL gives its rows to the statement as the arms give them, where an ORDER BY sorts them first. where are
+// other conditions.
+func (d *unionDraw) alike(from unionFrom, where []joinTerm) joinTerm {
+	list := d.pick("5 as n", "'a' as t, 1 as n", "null as n")
+	// A zero of a real column can have either sign, which = does not tell apart.
+	if pinned := slices.DeleteFunc(slices.Clone(from.columns), func(c unionColumn) bool { return c.of == unionReal }); len(pinned) > 0 && !d.one(3) {
+		c := pinned[d.r.IntN(len(pinned))]
+		value := d.pick("1", "1", "2")
+		list = d.pick(c.name, c.name, c.name+" + 1 as n", c.name+", 5 as n")
+		if c.of == unionText {
+			value = d.pick("'a'", "'a'", "'b'")
+			list = d.pick(c.name, c.name, c.name+" || 'x' as n", c.name+", 5 as n")
+		}
+		// Before the other conditions or after them, one of which can fail.
+		at := d.r.IntN(len(where) + 1)
+		where = slices.Insert(where, at, joinTerm{text: c.name + " = " + value})
+	}
+	text := joinTerm{text: "select " + list}
+	text.add(" from ", "", from.joinTerm)
+	text.add(" where ", " and ", where...)
 	return text
 }
 

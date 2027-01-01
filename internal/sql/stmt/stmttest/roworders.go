@@ -152,19 +152,19 @@ func (d *rowOrderDraw) statement() string {
 // pinned column, and in a random order.
 func (d *rowOrderDraw) table() string {
 	list := "select " + d.pick("k, g", "g, h", "s, k", "h, r", "*") + " from cards"
-	switch d.r.IntN(6) {
+	switch d.r.IntN(7) {
 	case 0:
 		return "select " + d.pick("k", "k, r", "*") + " from cards" + d.pick("", " where h > 0") + " order by random()" + d.pick("", "", "", " limit 7")
 	case 1:
 		// Two rows can have NULL in u.
 		return d.ordered(list, []string{"u, k", "k"}, []string{"u", "u desc, h"})
-	case 2:
+	case 2, 6:
 		where := " where u " + d.pick("> 0", "is not null", "<> 12", "in (12, 13, 14, 15, 16)", "not in (12)", "not in (13, k)", "> 14 or u < 13", "> 14 or g = 1 and u < 15")
 		if d.one(3) {
 			// The condition is around the body.
 			return d.around(where)
 		}
-		if d.one(3) {
+		if d.one(2) {
 			// NULL passes by one of the sides.
 			return d.ordered(list+where+d.pick(" or g = 1", " or u is null", " or h = 1 and k > 2"), []string{"u, k", "k"}, []string{"u", "u, h"})
 		}

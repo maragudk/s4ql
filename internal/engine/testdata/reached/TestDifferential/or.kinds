@@ -19,7 +19,6 @@
 9	reached: or: refused: write the opposite of each condition
 6	reached: or: refused: write the opposite operator
 15	reached: or: row that no side lets through, in ON of an inner join
-65	reached: or: side with NOT IN
 58	reached: or: update with or
 21	reached: or: update with or and RETURNING
 46	reached: or: update with or that changes no row

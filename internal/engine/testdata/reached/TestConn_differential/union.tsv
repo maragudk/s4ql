@@ -1,5 +1,5 @@
 # What union of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-14178	4726	compared with SQLite
+14203	4734	compared with SQLite
 388	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 253	84	reached: WHERE run by every path on a table with an index
 27	9	reached: adding: refused
@@ -8,7 +8,7 @@
 88	29	reached: changed both ways in a read-only transaction
 33	11	reached: commit of a transaction whose update or delete changed rows
 65	21	reached: commit of a transaction with a create index or a drop index
-96	32	reached: commit of a transaction with an evaluation error
+95	31	reached: commit of a transaction with an evaluation error
 89	29	reached: create index attempt to write a readonly database
 89	29	reached: create index if not exists attempt to write a readonly database in a read-only transaction
 269	89	reached: create index if not exists did its work in a write transaction
@@ -40,9 +40,9 @@
 14	4	reached: or: select in a write transaction
 3	1	reached: or: select in a write transaction after a change of rows
 100	33	reached: or: side with EXISTS
-773	257	reached: order: open: SELECT of more than one row without ORDER BY
-154	51	reached: order: open: SELECT with an ORDER BY that can tie
-156	52	reached: order: random: ok
+752	250	reached: order: open: SELECT of more than one row without ORDER BY
+152	50	reached: order: open: SELECT with an ORDER BY that can tie
+152	50	reached: order: random: ok
 500	166	reached: path that delivers the order
 660	220	reached: path that sorts
 13	4	reached: roll back of a transaction whose update or delete changed rows
@@ -59,49 +59,49 @@
 84	28	reached: several statements: stopped after a statement ran, in a read-only transaction
 84	28	reached: several statements: stopped at a middle statement: SQLite's error
 4	1	reached: several statements: stopped at the first statement: SQLite's error
-630	210	reached: union: LIMIT that cuts a compound
+636	212	reached: union: LIMIT that cuts a compound
 165	55	reached: union: ORDER BY of a name of a later arm
-203	67	reached: union: ORDER BY of a name with its table
+202	67	reached: union: ORDER BY of a name with its table
 98	32	reached: union: SQLite's error of a compound: do not have the same number of result columns
 44	14	reached: union: SQLite's error of a compound: does not match any column
 1069	356	reached: union: SQLite's error of a compound: no such
 36	12	reached: union: SQLite's error of a compound: term out of range
-137	45	reached: union: UNION ALL and UNION as a body
+144	48	reached: union: UNION ALL and UNION as a body
 101	33	reached: union: UNION ALL and UNION as a statement
-1498	499	reached: union: UNION ALL as a body
+1518	506	reached: union: UNION ALL as a body
 1228	409	reached: union: UNION ALL as a statement
-1039	346	reached: union: UNION as a body
+1035	345	reached: union: UNION as a body
 833	277	reached: union: UNION as a statement
-1182	394	reached: union: arm with DISTINCT
-1450	483	reached: union: arm with GROUP BY
-1665	555	reached: union: arm with a body
-856	285	reached: union: arm with a join
-533	177	reached: union: arm with a join of three tables
-687	229	reached: union: arm with an aggregate
-5523	1841	reached: union: arm with no clause
-684	228	reached: union: arm with no table
-597	199	reached: union: common table expression that several arms read
-531	177	reached: union: compound in an arm of another
-3054	1018	reached: union: compound of 2 arms
-1262	420	reached: union: compound of 3 arms
-520	173	reached: union: compound of 4 arms
-1172	390	reached: union: compound select in a read-only transaction
-1203	401	reached: union: compound select in a write transaction
-499	166	reached: union: compound select in a write transaction after a change of rows
-369	123	reached: union: compound that is not run
+1197	399	reached: union: arm with DISTINCT
+1465	488	reached: union: arm with GROUP BY
+1669	556	reached: union: arm with a body
+864	288	reached: union: arm with a join
+543	181	reached: union: arm with a join of three tables
+682	227	reached: union: arm with an aggregate
+5553	1851	reached: union: arm with no clause
+680	226	reached: union: arm with no table
+602	200	reached: union: common table expression that several arms read
+533	177	reached: union: compound in an arm of another
+3056	1018	reached: union: compound of 2 arms
+1280	426	reached: union: compound of 3 arms
+523	174	reached: union: compound of 4 arms
+1178	392	reached: union: compound select in a read-only transaction
+1215	405	reached: union: compound select in a write transaction
+497	165	reached: union: compound select in a write transaction after a change of rows
+357	119	reached: union: compound that is not run
 1315	438	reached: union: compound with ORDER BY
-1391	463	reached: union: compound with ORDER BY and LIMIT
-2130	710	reached: union: compound with no ORDER BY
-1575	525	reached: union: condition over a compound
-158	52	reached: union: duplicates that a UNION drops: across arms
-62	20	reached: union: duplicates that a UNION drops: across arms, with NULL
-1114	371	reached: union: duplicates that a UNION drops: none
-293	97	reached: union: duplicates that a UNION drops: within an arm
-137	45	reached: union: duplicates that a UNION drops: within an arm and across arms
-92	30	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
-154	51	reached: union: duplicates that a UNION drops: within an arm, with NULL
-401	133	reached: union: error in a compound: s4ql: division by zero
-106	35	reached: union: error of the last arm of a UNION
+1403	467	reached: union: compound with ORDER BY and LIMIT
+2141	713	reached: union: compound with no ORDER BY
+1708	569	reached: union: condition over a compound
+157	52	reached: union: duplicates that a UNION drops: across arms
+64	21	reached: union: duplicates that a UNION drops: across arms, with NULL
+1108	369	reached: union: duplicates that a UNION drops: none
+291	97	reached: union: duplicates that a UNION drops: within an arm
+139	46	reached: union: duplicates that a UNION drops: within an arm and across arms
+95	31	reached: union: duplicates that a UNION drops: within an arm and across arms, with NULL
+155	51	reached: union: duplicates that a UNION drops: within an arm, with NULL
+403	134	reached: union: error in a compound: s4ql: division by zero
+104	34	reached: union: error of the last arm of a UNION
 55	18	reached: union: follows a refusal: group for EXCEPT
 43	14	reached: union: follows a refusal: group for INTERSECT
 38	12	reached: union: follows a refusal: move the order out of the compound
@@ -114,8 +114,8 @@
 26	8	reached: union: follows a refusal: write one type in an arm of a body
 58	19	reached: union: integers and reals in a column of a compound
 9	3	reached: union: refused by the rules: join without a lookup on notes
-5	1	reached: union: refused by the rules: left join without a lookup on notes
-28	9	reached: union: refused by the rules: left join without a lookup on tags
+6	2	reached: union: refused by the rules: left join without a lookup on notes
+29	9	reached: union: refused by the rules: left join without a lookup on tags
 67	22	reached: union: refused: group for EXCEPT
 53	17	reached: union: refused: group for INTERSECT
 46	15	reached: union: refused: move the order out of the compound
@@ -129,13 +129,13 @@
 39	13	reached: union: refused: write one type for UNION
 27	9	reached: union: refused: write one type in a body
 26	8	reached: union: refused: write one type in an arm of a body
-248	82	reached: union: select over a compound with DISTINCT
-660	220	reached: union: select over a compound with GROUP BY
-292	97	reached: union: select over a compound with ORDER BY and LIMIT
-417	139	reached: union: select over a compound with an aggregate
-1057	352	reached: union: select over a compound with no clause
+241	80	reached: union: select over a compound with DISTINCT
+517	172	reached: union: select over a compound with GROUP BY
+213	71	reached: union: select over a compound with ORDER BY and LIMIT
+363	121	reached: union: select over a compound with an aggregate
+1363	454	reached: union: select over a compound with no clause
 491	163	reached: upsert in a read-only transaction attempt to write a readonly database
 1937	645	reached: upsert on a conflict ok
 2097	699	reached: upsert without a conflict ok
-26	8	reached: zeros: decided by the order of the rows
+29	9	reached: zeros: decided by the order of the rows
 41	13	update with a parameter attempt to write a readonly database

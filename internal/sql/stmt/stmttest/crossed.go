@@ -61,7 +61,7 @@ func newCrossedSequence(r, joins Rand) *crossedSequence {
 	return s
 }
 
-// next call: one from the queue, a table that comes again, a write of a row, or a crossed statement. Three in ten of the
+// next call: one from the queue, a table that comes again, a write of a row, or a crossed statement. Four in ten of the
 // others are a statement of the stream joins in its place, so that the calls of r are the same with and without them.
 func (s *crossedSequence) next(r, joins Rand) Call {
 	if len(s.queue) > 0 {
@@ -77,9 +77,9 @@ func (s *crossedSequence) next(r, joins Rand) Call {
 			s.queue = append(s.queue, Call{Src: src, Supported: true})
 		}
 		return s.next(r, joins)
-	case joins.IntN(10) < 3:
+	case joins.IntN(10) < 4:
 		d.r = joins
-		switch joins.IntN(10) {
+		switch joins.IntN(11) {
 		case 0, 1:
 			return d.bodies()
 		case 2, 3:
@@ -88,6 +88,8 @@ func (s *crossedSequence) next(r, joins Rand) Call {
 			return d.firsts()
 		case 6:
 			return d.records()
+		case 7:
+			return signedCall(joins, d.signs(), zerosTable)
 		}
 		return signedCall(joins, d.groups(), zerosTable)
 	case n < 3:
@@ -382,6 +384,16 @@ func (d *crossedDraw) groups() Call {
 		d.pick(" left join ", " left join ", " left join ", " left join ", " join ")+y+" on y.k = x.k group by c", true)
 }
 
+// signs shows a zero of the rows of a body that has both, in a DISTINCT or as the first of those that tie under a LIMIT: as the table
+// holds it, or after an operator that keeps its sign, or that leaves 0.0 alone.
+func (d *crossedDraw) signs() Call {
+	body := "(select k, a, " + d.pick("z - 0", "z - 0", "z - 0.0", "z * 1.0", "z + 0.0", "z") + " as z from zeros" + d.pick("", "", " where k > 1", " where a = 1") + ") as b"
+	if d.r.IntN(2) == 0 {
+		return d.call("select distinct z from "+body+d.pick("", " where z < 0.5")+" order by z"+d.pick("", " desc"), true)
+	}
+	return d.call("select z from "+body+" order by z"+d.pick("", " desc")+" limit "+d.pick("1", "1", "2", "3"), true)
+}
+
 // firsts groups the rows of a body by a term that a window function computes again from the row that stands for the group, whose abs can
 // overflow. Without a min or a max that is the first row, so the order in which the body gives its rows shows. The table zeros has no
 // index, so SQLite reads it in one order.
@@ -482,6 +494,11 @@ func (d *crossedDraw) write() Call {
 	}
 	set := d.pick("h = h + 1", "g = h", "r = r * 2.0", "h = 6 / h", "s = s || 'a'", "b = x'01'", "k = k + 100")
 	if d.r.IntN(3) == 0 {
+		if d.r.IntN(2) == 0 {
+			// The rows with the keys 1 and 2 change before the one that fails, which leaves no long text behind.
+			long := strings.Repeat("y", d.s.long)
+			return d.call("update goods set s = case when k > 2 then coalesce(s, 'a') || "+d.arg(long)+" || "+d.arg(long)+" else s end, h = h + 1", false)
+		}
 		// The rows without a long text change before the one that fails.
 		set = "s = s || " + d.arg(strings.Repeat("y", d.s.long)) + ", h = h + 1"
 		if d.r.IntN(2) == 0 {
