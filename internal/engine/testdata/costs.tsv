@@ -394,6 +394,7 @@ TestSimulation_plantedBugs/callOrderFreeInSubquery	4.8	7.6	-	-	594.1
 TestSimulation_plantedBugs/callOrderIgnored	3.4	16.9	-	-	478.4
 TestSimulation_plantedBugs/callOrderMixed	4.4	7.0	-	-	479.0
 TestSimulation_plantedBugs/callOrderTied	4.2	8.5	-	-	474.4
+TestSimulation_plantedBugs/callOrderTurned	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/callsRefused	8.3	10.7	-	-	415.0
 TestSimulation_plantedBugs/callsTaken	23.3	24.5	-	-	418.0
 TestSimulation_plantedBugs/carriedBeforeHaving	15.6	16.1	-	-	410.1
@@ -740,6 +741,7 @@ TestSimulation_plantedBugs/nullDefault	2.0	3.8	-	-	176.7
 TestSimulation_plantedBugs/nullTakesDefault	21.6	42.1	-	-	258.3
 TestSimulation_plantedBugs/nullifSecond	6.6	21.4	-	-	879.1
 TestSimulation_plantedBugs/numberAlone	7.6	11.2	-	-	419.5
+TestSimulation_plantedBugs/numbersSpillLoses	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/numbersZeroFirst	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/oldValues	26.6	61.5	-	-	421.1
 TestSimulation_plantedBugs/oneCommit	3.8	8.8	-	-	417.9
@@ -912,10 +914,14 @@ TestSimulation_plantedBugs/spoolDoubleRelease	15.2	37.5	-	-	810.0
 TestSimulation_plantedBugs/spoolEvictBest	13.1	35.1	-	-	810.4
 TestSimulation_plantedBugs/spoolFirstDirection	12.5	28.8	-	-	1057.0
 TestSimulation_plantedBugs/spoolFirstTerm	37.4	83.8	-	-	822.2
+TestSimulation_plantedBugs/spoolHeldBits	8.5	18.7	-	-	450.0
+TestSimulation_plantedBugs/spoolHeldHash	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/spoolKeepCharge	13.9	39.5	-	-	777.8
 TestSimulation_plantedBugs/spoolReverseTies	34.1	82.8	-	-	925.9
 TestSimulation_plantedBugs/spoolSeparate	14.5	32.5	-	-	797.0
 TestSimulation_plantedBugs/spoolSeparateSorter	69.4	142.9	-	-	808.5
+TestSimulation_plantedBugs/spoolSpillLoses	8.5	18.7	-	-	450.0
+TestSimulation_plantedBugs/spoolSpillTwice	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/staleSwap	10.8	20.7	-	-	583.4
 TestSimulation_plantedBugs/storedSigned	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/subqueriesReversed	36.2	74.9	-	-	591.7

@@ -579,12 +579,12 @@ func (r *distinctRows) pass(context.Context) (passing, error) {
 
 // spooled is the cursor of the rows that a spool sorts.
 func (r *distinctRows) spooled(ctx context.Context) *spoolCursor {
-	rows := readSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
+	rows := bufferedSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
 	if !r.arrives {
 		return rows
 	}
 	// Each has the number of its arrival after it.
-	return readSpool(ctx, rowSequence(cursorRows(rows)), r.engine, r.usage, []bool{false}, func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
+	return bufferedSpool(ctx, rowSequence(cursorRows(rows)), r.engine, r.usage, []bool{false}, func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
 		n := len(row) - 1
 		return s.Put(ctx, row[n:], row[:n:n])
 	})
@@ -653,13 +653,10 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 	if err != nil {
 		return err
 	}
-	by := key
-	switch {
-	case r.bugs.distinctLimitFirst && r.limited && sequence >= r.n:
+	if r.bugs.distinctLimitFirst && r.limited && sequence >= r.n {
 		return nil
-	case r.bugs.distinctLastLeftOut && len(key) > 1:
-		by = append(slices.Clone(key[:len(key)-1]), null())
 	}
+	by := r.compared(key)
 	if !r.bugs.distinctEveryRow && (!r.bugs.distinctEvicts || !r.limited) && (!r.bugs.distinctNulls || !slices.ContainsFunc(key, (*s4qlpb.Value).HasNull)) {
 		// The planted bugs of the condition put a duplicate in the spool.
 		held, err := s.Held(ctx, by)
@@ -678,15 +675,26 @@ func (r *distinctRows) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb
 			return nil
 		}
 	}
-	if r.arrives {
-		key = append(slices.Clip(key), integerValue(sequence))
-	}
 	if r.limited {
 		if keep, err := s.Candidate(ctx, by, r.n); err != nil || !keep {
 			return err
 		}
 	}
+	// The spool holds the values of a row in Go, which can be parts of longer ones.
+	key = cloneValues(key)
+	by = r.compared(key)
+	if r.arrives {
+		key = append(slices.Clip(key), integerValue(sequence))
+	}
 	return s.Put(ctx, by, key)
+}
+
+// compared gives the values of the row key by which the spool finds it.
+func (r *distinctRows) compared(key []*s4qlpb.Value) []*s4qlpb.Value {
+	if r.bugs.distinctLastLeftOut && len(key) > 1 {
+		return append(slices.Clone(key[:len(key)-1]), null())
+	}
+	return key
 }
 
 // firstRows is the work of an [aggregate] that gives the first row of each group: as soon as it arrives, so that a LIMIT stops

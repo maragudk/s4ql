@@ -247,18 +247,19 @@ func newStepped(t *testing.T, d *core.DB, b bugs, loop bool) *stepped {
 		p.spools = append(p.spools, s)
 		return s, err
 	}
-	e.newSpool = func(ctx context.Context, descending []bool, usage *core.SpoolUsage) (*core.ReadSpool, error) {
-		s, err := d.NewReadSpool(ctx, descending, usage.Repeated())
-		p.spools = append(p.spools, s)
-		return s, err
-	}
-	e.newValueSet = func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error) {
-		// An empty spool of the same budget, which has no database, tells whether the set holds bytes.
+	// watched gives a usage of the same budget, of which an empty spool, which has no database, tells whether it has bytes.
+	watched := func(usage *core.SpoolUsage) *core.SpoolUsage {
 		usage = usage.Repeated()
 		s, err := d.NewBufferedReadSpool(t.Context(), nil, usage, spoolLimit, compareKey)
 		is.NotError(t, err)
 		p.spools = append(p.spools, s)
-		return d.NewValueSet(usage, limit)
+		return usage
+	}
+	e.newNumberSpool = func(descending []bool, usage *core.SpoolUsage, limit int64) (*core.NumberSpool, error) {
+		return d.NewNumberSpool(descending, watched(usage), limit)
+	}
+	e.newValueSet = func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error) {
+		return d.NewValueSet(watched(usage), limit)
 	}
 	e.newRowTable, e.newReturning = d.NewRowTable, d.NewReturningSpool
 	e.returningMemory = math.MaxInt64

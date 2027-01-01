@@ -1342,7 +1342,11 @@ func (b build) value(ctx context.Context, in *inner, offset int) (*s4qlpb.Value,
 	}
 	if in.agg != nil {
 		// Project after the aggregate so the scalar row limit never truncates its input.
-		src = inside.groupedRows(src)
+		a, err := inside.groupedRows(ctx, src)
+		if err != nil {
+			return nil, subqueryRead{}, err
+		}
+		src = a
 		if in.list.spooling() {
 			if b.how.bugs.groupRankLast && in.n == 1 {
 				// The planted bug retains the last group under LIMIT 1.

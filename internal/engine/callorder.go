@@ -193,9 +193,9 @@ func (a aggInput) canBeReal(mixed bool) bool {
 	return a.typ != expr.TypeInteger && a.typ != expr.TypeNull && (!mixed || a.typ != expr.TypeNumber)
 }
 
-// orderedSums holds the values that the sums, averages, and totals of an [aggregate] add in the order of their calls, for the
-// group that it reads, each in a spool of its own until the group ends. All are charged to the budget of the
-// statement. A nil one is of an aggregate without any.
+// orderedSums adds the values of the sums, averages, and totals of an [aggregate] in the order of their calls. It holds those
+// of the group that it reads in a spool for each call until the group ends, unless the rows come in the order of the call. All are
+// charged to the budget of the statement. A nil one is of an aggregate without any.
 type orderedSums struct {
 	engine *Engine
 	// usage is of the values of one group at a time, which give their bytes back when it ends.
@@ -203,59 +203,190 @@ type orderedSums struct {
 	// limit is the length limit of the database.
 	limit int
 	bugs  *bugs
-	// spools and rows are by the index of the term: the spool of its values, or nil, and the number of its rows.
-	spools []*core.ReadSpool
-	rows   []int64
+	// calls are by the index of the term.
+	calls []orderedCall
+	// key is that of the last row.
+	key []*s4qlpb.Value
 }
 
-// orderingSums gives the aggregate a with room for the values that its sums add in the order of their calls, if it has one.
-func (b build) orderingSums(a *aggregate) *aggregate {
-	if slices.ContainsFunc(a.terms, func(t aggInput) bool { return len(t.order.keys) > 0 }) {
-		usage := b.how.usage
-		if usage == nil {
-			usage = &core.SpoolUsage{}
-		}
-		a.sorted = &orderedSums{engine: b.how.e, usage: usage.Repeated(), limit: b.limit, bugs: &a.bugs, spools: make([]*core.ReadSpool, len(a.terms)), rows: make([]int64, len(a.terms))}
+// orderedCall is the state of one call of [orderedSums].
+type orderedCall struct {
+	// asCome is whether the values are added as the rows come, and unread whether nothing has to look at the key for that.
+	asCome, unread bool
+	// rows is the number of the rows of the group.
+	rows int64
+	// spool of the values, or nil before the first one that is held, and held whether it has any of the group.
+	spool *core.NumberSpool
+	held  bool
+	// integers is the sum of the values that are held, if none of them is a real, as real says.
+	integers sum
+	real     bool
+}
+
+// orderingSums gives the aggregate a over the rows of src with what its sums need to add in the order of their calls, if it
+// has one.
+func (b build) orderingSums(ctx context.Context, a *aggregate, src source) (*aggregate, error) {
+	if !slices.ContainsFunc(a.terms, func(t aggInput) bool { return len(t.order.keys) > 0 }) {
+		return a, nil
 	}
-	return a
+	usage := b.how.usage
+	if usage == nil {
+		usage = &core.SpoolUsage{}
+	}
+	o := &orderedSums{engine: b.how.e, usage: usage.Repeated(), limit: b.limit, bugs: &a.bugs, calls: make([]orderedCall, len(a.terms))}
+	a.sorted = o
+	for i, t := range a.terms {
+		if len(t.order.keys) == 0 {
+			continue
+		}
+		// The planted bug callOrderIgnored adds the values as they come.
+		asCome := !t.order.settled || a.bugs.callOrderIgnored
+		if !asCome {
+			var err error
+			if asCome, err = b.comesInOrder(ctx, src, a.group, t.order); err != nil {
+				return nil, err
+			}
+		}
+		o.calls[i].asCome, o.calls[i].unread = asCome, asCome && t.order.short(src, b.limit)
+	}
+	return a, nil
 }
 
-// key of the row by the ORDER BY of the call.
-func (o callOrder) key(row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	key := make([]*s4qlpb.Value, len(o.keys))
-	for i, k := range o.keys {
+// short reports whether every term is a column of numbers of the one table that the rows of src are of, which cannot fail, and whose records are never over
+// the limit.
+func (o callOrder) short(src source, limit int) bool {
+	s := src.scanned()
+	if s == nil || s.join != nil || s.streams {
+		// The rows have the columns of every table of a join, and those of a body have any values.
+		return false
+	}
+	for _, k := range o.keys {
+		if k.item != nil {
+			return false
+		}
+		switch columnClass(s.table.GetColumns()[k.position].GetType()) {
+		case classInteger, classReal:
+		default:
+			return false
+		}
+	}
+	// The record has the terms, the number of the row, and the argument: at most nine bytes each, and two for the header.
+	return 9*(len(o.keys)+2)+2 <= limit
+}
+
+// comesInOrder reports whether the rows of src that are of one group by the columns at the positions of group come in the order
+// of the call, so that nothing has to sort them. That is so where the key that a scan of one table reads in holds them in it.
+func (b build) comesInOrder(ctx context.Context, src source, group []int, o callOrder) (bool, error) {
+	if f, ok := src.(*filter); ok {
+		src = f.src
+	}
+	s, ok := src.(*scan)
+	if !ok || s.join != nil || s.streams || s.distinct != nil || s.access.end != nil || b.how.bugs.sumReverse || b.list.bugs.groupUnstable {
+		// The planted bugs turn the order, or that of the rows.
+		return false, nil
+	}
+	var by []core.KeyColumn
+	for _, k := range o.keys {
+		if k.item != nil {
+			return false, nil
+		}
+		by = append(by, core.KeyColumn{Position: k.position, Descending: k.descending})
+	}
+	a := s.access
+	if a.atMostOne(s.table) {
+		return true, nil
+	}
+	// same are the columns with one value in the rows of a group.
+	var same []condition
+	hold := func(position int) {
+		same = append(same, condition{position: position, op: stmt.OpEqual, value: null()})
+	}
+	for _, position := range group {
+		hold(position)
+	}
+	var key []core.KeyColumn
+	switch {
+	case a.order == sorted:
+		// The rows that tie come in the order of the primary key.
+		if slices.ContainsFunc(a.by, func(c core.KeyColumn) bool { return !slices.Contains(group, c.Position) }) {
+			return false, nil
+		}
+		key = core.IndexKey(s.table, nil)
+	case a.index == "":
+		key = core.IndexKey(s.table, nil)
+	default:
+		indexes, err := b.r.indexes(ctx, s.table.GetTable())
+		if err != nil {
+			return false, err
+		}
+		i := slices.IndexFunc(indexes, func(ix *s4qlpb.CreateIndex) bool { return ix.GetIndex() == a.index })
+		if i < 0 {
+			return false, nil
+		}
+		key = core.IndexKey(s.table, indexes[i])
+	}
+	if a.order != sorted {
+		for _, c := range key[:len(a.equal)] {
+			hold(c.Position)
+		}
+	}
+	ok, backward := delivers(s.table, key, same, by)
+	// The planted bug callOrderTurned leaves the direction out.
+	return ok && (backward == a.backward || b.how.bugs.callOrderTurned), nil
+}
+
+// of the row by the ORDER BY of the call, in the room of key.
+func (o callOrder) of(key, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	key = key[:0]
+	for _, k := range o.keys {
 		if k.item == nil {
 			if err := asked(row[k.position], k.position); err != nil {
 				return nil, err
 			}
-			key[i] = row[k.position]
+			key = append(key, row[k.position])
 			continue
 		}
 		v, err := k.item.compute(row)
 		if err != nil {
 			return nil, err
 		}
-		key[i] = v
+		key = append(key, v)
 	}
 	return key, nil
 }
 
-// add the value v of a row with the key for the term, the one at i of its aggregate, and report whether it is held until the
+// keyOf the row for the term at i, or nil for one whose values are added as they come whatever the key. SQLite computes the
+// key before the argument.
+func (o *orderedSums) keyOf(i int, term aggInput, row []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	if len(term.order.keys) == 0 || o.calls[i].unread {
+		return nil, nil
+	}
+	key, err := term.order.of(o.key, row)
+	if err == nil {
+		o.key = key
+	}
+	return key, err
+}
+
+// add the value v of a row with the key of [orderedSums.keyOf] for the term at i, and report whether it is held until the
 // group ends. SQLite makes a record of the row to sort it.
 func (o *orderedSums) add(ctx context.Context, i int, term aggInput, key []*s4qlpb.Value, v *s4qlpb.Value) (bool, error) {
-	if sorterLength(key, []*s4qlpb.Value{v}, nil, true, o.rows[i]) > int64(o.limit) {
+	if key == nil {
+		return false, nil
+	}
+	c := &o.calls[i]
+	if sorterLength(key, []*s4qlpb.Value{v}, nil, true, c.rows) > int64(o.limit) {
 		return false, &stepError{err: tooBig()}
 	}
-	o.rows[i]++
-	if !term.order.settled || o.bugs.callOrderIgnored {
-		// The planted bug adds the values as they come.
+	c.rows++
+	if c.asCome {
 		return false, nil
 	}
 	if v.HasNull() {
 		return true, nil
 	}
-	if o.spools[i] == nil {
-		if o.engine == nil || o.engine.newBufferedSpool == nil {
+	if c.spool == nil {
+		if o.engine == nil || o.engine.newNumberSpool == nil {
 			return false, internalError("missing read spool")
 		}
 		dirs := make([]bool, len(term.order.keys))
@@ -264,27 +395,40 @@ func (o *orderedSums) add(ctx context.Context, i int, term aggInput, key []*s4ql
 			dirs[i] = k.descending != o.bugs.sumReverse
 		}
 		var err error
-		if o.spools[i], err = o.engine.newBufferedSpool(ctx, dirs, o.usage, o.engine.sortBuffer, compareStored); err != nil {
+		if c.spool, err = o.engine.newNumberSpool(dirs, o.usage, o.engine.sortBuffer); err != nil {
 			return false, err
 		}
 	}
-	return true, o.spools[i].Put(ctx, cloneValues(key), cloneValues([]*s4qlpb.Value{v}))
+	c.held = true
+	if v.HasReal() {
+		c.real = true
+	} else {
+		c.integers.addInAnyOrder(v)
+	}
+	return true, c.spool.Put(ctx, key, v)
 }
 
-// finish the sum s of the term at i with the values that are held for it.
+// finish the sum s of the term at i with the values that are held for it, whose bytes what comes after it in the group can take.
 func (o *orderedSums) finish(ctx context.Context, i int, s *sum) error {
-	if o == nil || o.spools[i] == nil {
+	if o == nil || !o.calls[i].held {
 		return nil
 	}
+	c := &o.calls[i]
+	if !c.real && !c.integers.unsafe {
+		// Integers of which no order overflows add up to the same in every one.
+		*s = c.integers
+		return c.spool.Reset(ctx)
+	}
 	for {
-		row, err := o.spools[i].Next(ctx)
-		if err != nil {
+		n, ok, err := c.spool.Next(ctx)
+		if err != nil || !ok {
 			return err
 		}
-		if row == nil {
-			return nil
+		if n.IsReal {
+			s.addRealValue(n.Real)
+		} else {
+			s.addInteger(n.Integer)
 		}
-		s.add(row[0])
 	}
 }
 
@@ -295,11 +439,12 @@ func (o *orderedSums) reset(ctx context.Context) error {
 	}
 	var err error
 	held := false
-	for i, spool := range o.spools {
-		if spool != nil {
-			err, held = first(err, spool.Close(ctx)), true
+	for i := range o.calls {
+		c := &o.calls[i]
+		if c.spool != nil {
+			err, held = first(err, c.spool.Reset(ctx)), held || c.held
 		}
-		o.spools[i], o.rows[i] = nil, 0
+		c.rows, c.held, c.integers, c.real = 0, false, sum{}, false
 	}
 	if held {
 		o.usage.EndRun()

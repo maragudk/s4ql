@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"container/heap"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"math"
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -25,6 +28,11 @@ type spoolBuffer struct {
 	heaped bool
 	// sorted is whether rows or encoded are the rows still to give, in order.
 	sorted bool
+	// index holds the place in rows of the first row of each key, by [spoolBuffer.id]. It is nil until the first
+	// [ReadSpool.Held] or [ReadSpool.Replace], and again once the rows are sorted.
+	index map[string]int
+	// scratch is for the next key of index.
+	scratch []byte
 	// err is the first error of compare.
 	err error
 	// bugs of the planted faults of the order, which the database has too.
@@ -36,12 +44,15 @@ type spoolBuffer struct {
 type bufferedRow struct {
 	key, body       []*s4qlpb.Value
 	sequence, bytes int64
+	// id of the key in the index of the buffer, or empty without one.
+	id string
 }
 
 // NewBufferedReadSpool is [DB.NewReadSpool] with the rows in Go while they take at most limit bytes,
 // as [ReadSpool.Bytes] counts them. The first row that passes the limit moves them all to the
 // temporary database, which the spool opens then. The budget, the counts, and the order of the rows
-// are the same on both sides of the limit. The spool keeps the slices that Put is given.
+// are the same on both sides of the limit. The spool keeps the slices that Put is given. What finds the row of a key in Go
+// comes on top of the limit, with at most 64 bytes of a key for each row.
 //
 // The spool compares two values of a term in Go with compare, ascending and with NULL first. The
 // order is that of the database if compare agrees with SQLite, or fails where it cannot tell: an error
@@ -73,7 +84,7 @@ func (d *DB) NewReturningSpool(usage *SpoolUsage, limit int64) (*ReadSpool, erro
 
 // putBuffered adds a row of n bytes to the buffer, and reports whether it did. A row that passes the
 // limit moves the rows before it to the database, where the caller inserts it too.
-func (s *ReadSpool) putBuffered(ctx context.Context, key []*s4qlpb.Value, body *s4qlpb.Row, n int64) (bool, error) {
+func (s *ReadSpool) putBuffered(ctx context.Context, key, body []*s4qlpb.Value, n int64) (bool, error) {
 	b := s.buffer
 	if b == nil {
 		return false, nil
@@ -82,19 +93,22 @@ func (s *ReadSpool) putBuffered(ctx context.Context, key []*s4qlpb.Value, body *
 		return false, s.spill(ctx)
 	}
 	if s.returning {
-		data, err := proto.Marshal(body)
+		data, err := proto.Marshal(s4qlpb.Row_builder{Values: body}.Build())
 		if err != nil {
 			return false, s.fail(ctx, err)
 		}
 		b.encoded = append(b.encoded, data)
 		return true, nil
 	}
-	row := bufferedRow{key: key, body: body.GetValues(), sequence: s.sequence, bytes: n}
+	row := bufferedRow{key: key, body: body, sequence: s.sequence, bytes: n}
 	s.sequence++
+	if b.index != nil {
+		row.id = string(b.id(key))
+	}
 	if b.heaped {
 		heap.Push(b, row)
 	} else {
-		b.rows = append(b.rows, row)
+		b.push(row)
 	}
 	if b.err != nil {
 		_ = s.Close(ctx)
@@ -118,8 +132,19 @@ func (s *ReadSpool) spill(ctx context.Context) error {
 		slices.SortFunc(b.rows, func(x, y bufferedRow) int { return cmp.Compare(x.sequence, y.sequence) })
 	}
 	for i, row := range b.rows {
-		if err := s.insert(ctx, row.key, s4qlpb.Row_builder{Values: row.body}.Build()); err != nil {
-			return err
+		times := 1
+		switch {
+		case i == 0 && b.bugs.spoolSpillLoses:
+			// The planted bug forgets the first row.
+			times = 0
+		case i == 0 && b.bugs.spoolSpillTwice:
+			// The planted bug moves it twice.
+			times = 2
+		}
+		for range times {
+			if err := s.insert(ctx, row.key, row.body); err != nil {
+				return err
+			}
 		}
 		b.rows[i] = bufferedRow{}
 	}
@@ -128,6 +153,66 @@ func (s *ReadSpool) spill(ctx context.Context) error {
 			return err
 		}
 		b.encoded[i] = nil
+	}
+	return nil
+}
+
+// id of the key in the index, which two keys share if the database finds the one by the other. It is valid until the next
+// call.
+func (b *spoolBuffer) id(key []*s4qlpb.Value) []byte {
+	if cap(b.scratch) > 4<<10 {
+		// One long value is not worth its bytes until the spool closes.
+		b.scratch = nil
+	}
+	b.scratch = appendKey(b.scratch[:0], key)
+	switch {
+	case b.bugs.spoolHeldBits:
+		// The planted bug tells equal numbers apart by their bits.
+		for _, v := range key {
+			b.scratch = append(b.scratch, byte(v.WhichKind()))
+			b.scratch = binary.BigEndian.AppendUint64(b.scratch, math.Float64bits(v.GetReal()))
+		}
+	case b.bugs.spoolHeldHash:
+		// The planted bug takes two keys for equal by a short hash alone.
+		sum := sha256.Sum256(b.scratch)
+		b.scratch = append(b.scratch[:0], sum[0]%16)
+	}
+	b.scratch = shortened(b.scratch)
+	return b.scratch
+}
+
+// find the place in rows of the first row of the key.
+func (b *spoolBuffer) find(key []*s4qlpb.Value) (int, bool) {
+	if b.index == nil {
+		b.index = map[string]int{}
+		for i := range b.rows {
+			b.rows[i].id = string(b.id(b.rows[i].key))
+			if first, ok := b.index[b.rows[i].id]; !ok || b.rows[i].sequence < b.rows[first].sequence {
+				b.index[b.rows[i].id] = i
+			}
+		}
+	}
+	i, ok := b.index[string(b.id(key))]
+	return i, ok
+}
+
+// replaceBuffered is [ReadSpool.Replace] for the rows in Go.
+func (s *ReadSpool) replaceBuffered(ctx context.Context, key []*s4qlpb.Value, by func(held []*s4qlpb.Value) []*s4qlpb.Value) error {
+	b := s.buffer
+	i, ok := b.find(key)
+	if !ok {
+		return invalidf("no row of the read spool to replace")
+	}
+	before := s.bytes
+	// The row can be the slice of its key too, which stays as it is.
+	row, err := s.replacement(ctx, slices.Clone(b.rows[i].body), by)
+	if err != nil || row == nil {
+		return err
+	}
+	b.rows[i].body = row
+	b.rows[i].bytes += s.bytes - before
+	if s.bytes > b.limit {
+		return s.spill(ctx)
 	}
 	return nil
 }
@@ -186,7 +271,7 @@ func (s *ReadSpool) nextBuffered(ctx context.Context) ([]*s4qlpb.Value, error) {
 		return s.decode(ctx, data)
 	}
 	if !b.sorted {
-		b.sorted = true
+		b.sorted, b.index = true, nil
 		slices.SortFunc(b.rows, b.order)
 		if b.err != nil {
 			_ = s.Close(ctx)
@@ -246,15 +331,39 @@ func (b *spoolBuffer) Less(i, j int) bool {
 }
 
 // Swap two rows of the heap.
-func (b *spoolBuffer) Swap(i, j int) { b.rows[i], b.rows[j] = b.rows[j], b.rows[i] }
+func (b *spoolBuffer) Swap(i, j int) {
+	if b.index != nil {
+		// The index has the first row of a key alone.
+		first, second := b.index[b.rows[i].id] == i, b.index[b.rows[j].id] == j
+		if first {
+			b.index[b.rows[i].id] = j
+		}
+		if second {
+			b.index[b.rows[j].id] = i
+		}
+	}
+	b.rows[i], b.rows[j] = b.rows[j], b.rows[i]
+}
 
-// Push a row to the end of the heap.
-func (b *spoolBuffer) Push(row any) { b.rows = append(b.rows, row.(bufferedRow)) }
+// Push a row to the end of the rows.
+func (b *spoolBuffer) Push(row any) { b.push(row.(bufferedRow)) }
+
+func (b *spoolBuffer) push(row bufferedRow) {
+	if b.index != nil {
+		if _, ok := b.index[row.id]; !ok {
+			b.index[row.id] = len(b.rows)
+		}
+	}
+	b.rows = append(b.rows, row)
+}
 
 // Pop the last row of the heap.
 func (b *spoolBuffer) Pop() any {
 	last := len(b.rows) - 1
 	row := b.rows[last]
+	if b.index != nil && b.index[row.id] == last {
+		delete(b.index, row.id)
+	}
 	b.rows[last] = bufferedRow{}
 	b.rows = b.rows[:last]
 	return row

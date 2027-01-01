@@ -3,6 +3,7 @@ package engine_test
 import (
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -359,6 +360,46 @@ func TestEngine_distinctSpool(t *testing.T) {
 		_, err := givenRows(t, i, "select distinct k + 1 from t order by 1")
 		is.Error(t, core.ErrSpoolLimit, err)
 	})
+}
+
+// TestEngine_distinctBuffer runs the same statements with every row of their spools in Go, with none, and with the first few.
+func TestEngine_distinctBuffer(t *testing.T) {
+	d := newDuo(t, 0, "create table t (k int primary key, a int, r real, s text, b blob) strict, without rowid")
+	h := &events{}
+	d.i.close()
+	d.i.open(true, engine.Options{Logger: slog.New(h)})
+	d.run("insert into t values (100, null, null, null, null)").ok()
+	rng := rand.New(rand.NewPCG(3, 4))
+	d.begin()
+	for k := range 60 {
+		d.run("insert into t values (?, ?, ?, ?, ?)", int64(k), int64(rng.IntN(4)), float64(rng.IntN(5)-2)/2, strings.Repeat("s", rng.IntN(4))+"\n", []byte(strings.Repeat("s", 60+rng.IntN(8)))).ok()
+	}
+	d.end(true)
+	for _, src := range []string{
+		"select distinct a from t order by a",
+		"select distinct s, b from t order by b desc, s",
+		"select distinct a, r, s from t order by s desc, r, a desc",
+		"select distinct a, r, s from t order by s desc, r, a desc limit 5",
+		"select distinct r + 0.5 as x from t order by x",
+		"select distinct -a as x, a from t order by x, a limit 2",
+		"select a from t union select length(s) from t order by 1",
+		"select r, s from t union select r * 2.0, s from t order by r, s",
+		"select count(*), sum(x order by x) from (select distinct r as x from t)",
+		"select length(s), count(*), max(s) from t where a in (select distinct a from t) group by length(s) order by length(s)",
+		"with x as (select distinct a, s from t) select a, count(*), min(s) from x group by a order by a",
+		"select distinct r * r as z, b from t where k < 30 order by z, b",
+	} {
+		var events []string
+		for _, buffer := range append(sortBuffers, 60, 300) {
+			d.i.e.SetSortBuffer(buffer)
+			r := d.run(src)
+			is.Equal(t, "", r.got.message, src)
+			r.ok()
+			ev, _ := h.last(t)
+			events = append(events, ev["statement.spool_rows"]+" "+ev["statement.spool_bytes"])
+		}
+		is.Equal(t, 1, len(slices.Compact(events)), fmt.Sprint(src, ": ", events))
+	}
 }
 
 func TestEngine_distinctEvent(t *testing.T) {

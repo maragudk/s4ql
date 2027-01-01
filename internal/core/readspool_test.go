@@ -189,7 +189,7 @@ func TestReadSpool_Held(t *testing.T) {
 		})
 	}
 
-	t.Run("should refuse a key of another width, a spool that is read or in Go, and an instance that has stopped", func(t *testing.T) {
+	t.Run("should refuse a key of another width, a spool that is read or of a RETURNING, and an instance that has stopped", func(t *testing.T) {
 		d := newWorld(t).serve(t, "a", core.Options{})
 		s, err := d.NewReadSpool(t.Context(), []bool{false}, nil)
 		is.NotError(t, err)
@@ -205,10 +205,11 @@ func TestReadSpool_Held(t *testing.T) {
 		is.Error(t, core.ErrInvalid, err)
 		is.NotError(t, s.Close(t.Context()))
 		checkSpoolClosed(t, c)
-		b, err := d.NewBufferedReadSpool(t.Context(), []bool{false}, nil, 1000, func(a, b *s4qlpb.Value) (int, error) { return 0, nil })
+		b, err := d.NewReturningSpool(nil, 1000)
 		is.NotError(t, err)
-		_, err = b.Held(t.Context(), row(1))
+		_, err = b.Held(t.Context(), nil)
 		is.Error(t, core.ErrInvalid, err)
+		is.Error(t, core.ErrInvalid, b.Replace(t.Context(), nil, nil))
 		is.NotError(t, b.Close(t.Context()))
 		is.NotError(t, d.Close(t.Context()))
 		_, err = s.Held(t.Context(), row(1))

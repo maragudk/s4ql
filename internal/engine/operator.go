@@ -333,7 +333,7 @@ type aggregate struct {
 	one bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
-	// sorted holds the values that its sums add in the order of their calls, or is nil without one.
+	// sorted has its sums add in the order of their calls, or is nil without one.
 	sorted *orderedSums
 	// bugs planted in the engine, for the tests of this package.
 	bugs bugs
@@ -692,7 +692,7 @@ func (g *grouping) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
 			g.counts[i]++
 		case stmt.AggCount, stmt.AggSum, stmt.AggAvg, stmt.AggTotal:
 			// SQLite computes the terms of the ORDER BY in the call before the argument.
-			key, err := term.order.key(evalRow)
+			key, err := a.sorted.keyOf(i, term, evalRow)
 			if err != nil {
 				return nil, goOn, err
 			}
@@ -709,7 +709,7 @@ func (g *grouping) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
 				g.sums[i].addWrapping(v.GetInteger(), &g.counts[i])
 			default:
 				held := false
-				if len(key) > 0 {
+				if key != nil {
 					if held, err = a.sorted.add(g.ctx, i, term, key, v); err != nil {
 						return nil, goOn, err
 					}
@@ -3287,7 +3287,10 @@ func (b build) ordered(ctx context.Context, sel *namedSelect) (source, error) {
 			// The planted bug counts every row before filtering.
 			src = s
 		}
-		a := b.groupedRows(src)
+		a, err := b.groupedRows(ctx, src)
+		if err != nil {
+			return nil, err
+		}
 		src = a
 		switch {
 		case b.how.bugs.groupHavingZero && l != nil && n == 0:

@@ -43,6 +43,7 @@ const (
 	setReal
 	setText
 	setBlob
+	setNull
 )
 
 // NewValueSet with the values in Go while they take at most limit bytes, as [ReadSpool.Bytes] counts
@@ -72,12 +73,19 @@ func setValueOf(term int, v *s4qlpb.Value) setValue {
 		k.kind, k.data = setText, v.GetText()
 	case s4qlpb.Value_Blob_case:
 		k.kind = setBlob
+	case s4qlpb.Value_Null_case:
+		k.kind = setNull
 	}
 	return k
 }
 
 // key of the value in the database of the spool, with the data blob if it is a blob.
 func (k setValue) key(blob []byte) []*s4qlpb.Value {
+	return []*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(int64(k.term))}.Build(), k.value(blob)}
+}
+
+// value that is equal to k, with the data blob if it is a blob.
+func (k setValue) value(blob []byte) *s4qlpb.Value {
 	b := s4qlpb.Value_builder{}
 	switch k.kind {
 	case setInteger:
@@ -88,8 +96,10 @@ func (k setValue) key(blob []byte) []*s4qlpb.Value {
 		b.Text = &k.data
 	case setBlob:
 		b.Blob = blob
+	case setNull:
+		b.Null = &s4qlpb.Null{}
 	}
-	return []*s4qlpb.Value{s4qlpb.Value_builder{Integer: new(int64(k.term))}.Build(), b.Build()}
+	return b.Build()
 }
 
 // Add the value v to those of the term, and report whether it is new: not equal to one of them. NULL

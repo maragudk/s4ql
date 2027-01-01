@@ -2,6 +2,8 @@ package stmttest
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 
 	"maragu.dev/s4ql/internal/sql/stmt"
@@ -9,8 +11,8 @@ import (
 
 // orderedSumSequence draws the calls of [Profile.OrderedSums]: selects with a sum, an avg, or a total of reals, of integers, or of both, in
 // each place that has one, mostly with an ORDER BY in the call that makes the order of its rows total, and at times with one that
-// leaves rows tied or none, which s4ql refuses. The reals of the table prices are far apart and cancel, so that most orders
-// give another sum. It has zeros of both signs and NULLs beside them. The text of each says what it must give: see
+// leaves rows tied or none, which s4ql refuses. The reals of the tables are far apart and cancel, and add up to another sum from
+// the last row to the first. They have zeros of both signs and NULLs beside them. The text of each says what it must give: see
 // [Profile.JudgedByText].
 type orderedSumSequence struct {
 	setup []string
@@ -29,20 +31,54 @@ func newOrderedSumSequence(r Rand) *orderedSumSequence {
 	if d.one(2) {
 		s.setup = append(s.setup, "create index if not exists prices_r on prices (r"+d.pick("", " desc")+")")
 	}
-	// Each group that has them all adds up to another sum in most orders.
-	reals := []string{"1e100", "1.0", "-1e100", "1e60", "3.0", "-1e60"}
-	shuffle(r, reals)
-	for k, v := range append(reals, unsignedZeros(d.real()), unsignedZeros(d.real())) {
-		s.setup = append(s.setup, fmt.Sprintf("insert into prices values (%v, %v, %v, %v, %v) on conflict (k) do nothing", k+1, d.pick("1", "1", "1", "1", "2", "null"), d.pick("0", "1", "2", "2"), v, d.integer()))
+	// The first six rows of prices are one group, and mostly those of parts.
+	var prices, parts []string
+	for k, v := range append(turningReals(r), unsignedZeros(d.real()), unsignedZeros(d.real())) {
+		g := "1"
+		if k >= 6 {
+			g = d.pick("1", "2", "null")
+		}
+		prices = append(prices, fmt.Sprintf("(%v, %v, %v, %v, %v)", k+1, g, d.pick("0", "1", "2", "2"), v, d.integer()))
 	}
-	shuffle(r, reals)
-	for k, v := range append(reals, unsignedZeros(d.real())) {
-		s.setup = append(s.setup, fmt.Sprintf("insert into parts values (%v, %v, %v, %v) on conflict do nothing", d.pick("1", "1", "1", "2"), k+1, v, d.integer()))
+	for k, v := range append(turningReals(r), unsignedZeros(d.real())) {
+		parts = append(parts, fmt.Sprintf("(%v, %v, %v, %v)", d.pick("1", "1", "1", "1", "1", "2"), k+1, v, d.integer()))
 	}
+	// Once they come again, they undo the writes between.
+	s.setup = append(s.setup, "insert into prices values "+strings.Join(prices, ", ")+" on conflict (k) do update set g = excluded.g, h = excluded.h, r = excluded.r, i = excluded.i",
+		"insert into parts values "+strings.Join(parts, ", ")+" on conflict (g, k) do update set r = excluded.r, i = excluded.i")
 	for _, src := range s.setup {
 		s.queue = append(s.queue, Call{Src: src, Supported: true})
 	}
 	return s
+}
+
+// turningReals draws an order of six reals whose sum is another one from the last to the first. SQLite's sum carries the error of
+// each step along, and so gives the same for most orders of fewer: only a value that the carried error is too large to hold is lost.
+func turningReals(r Rand) []string {
+	values := map[string]float64{"1e100": 1e100, "1.0": 1, "-1e100": -1e100, "1e60": 1e60, "3.0": 3, "-1e60": -1e60}
+	reals := []string{"1e100", "1.0", "-1e100", "1e60", "3.0", "-1e60"}
+	sum := func(reals []string) float64 {
+		var total, lost float64
+		for _, text := range reals {
+			v := values[text]
+			next := total + v
+			if math.Abs(total) > math.Abs(v) {
+				lost += total - next + v
+			} else {
+				lost += v - next + total
+			}
+			total = next
+		}
+		return total + lost
+	}
+	for {
+		shuffle(r, reals)
+		turned := slices.Clone(reals)
+		slices.Reverse(turned)
+		if sum(reals) != sum(turned) {
+			return reals
+		}
+	}
 }
 
 // next call: one of the queue, a select, a write, or the setup.
@@ -59,8 +95,13 @@ func (s *orderedSumSequence) next(r Rand) Call {
 	case n < 4:
 		return Call{Src: d.write(), Supported: true}
 	case n < 6:
+		insert := Call{Src: d.insert()}
+		if d.one(4) {
+			// The second one meets the keys of the first.
+			s.queue = append(s.queue, insert)
+		}
 		s.queue = append(s.queue, Call{Src: "select * from sums order by k", Query: true, Supported: true}, Call{Src: "delete from sums", Supported: true})
-		return Call{Src: d.insert()}
+		return insert
 	}
 	return Call{Src: d.statement(), Query: true}
 }
