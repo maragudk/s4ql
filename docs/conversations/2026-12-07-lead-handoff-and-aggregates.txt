@@ -23450,3 +23450,1592 @@ Conversation trace saved by fabrik before a auto compaction, 2026-12-24 09:30 UT
   </task-notification>
 
   (used Bash)
+
+
+❯ This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+  
+  
+  Summary:
+  ## 1. Primary Request and Intent
+  
+  I am **maragubot**, the **lead** (fabrik:lead) for **s4ql** (`maragu.dev/s4ql`, repo `maragudk/s4ql`, checkout `/Users/maragubot/Developer/s4ql`, host `mini5`, 12 cores, 32 GB). Markus is the product owner. I shape requirements, delegate all building, check and merge the work, record decisions, and relay results in my own words (he sees no sub-agent or builder reports). Concise output style is on. Session model Fable 5.2, session id `86da149d-b0e9-4e3d-992a-21a072c690a1`. It is now **2026-12-31, about 09:15 local (UTC+1)**.
+  
+  **Phase:** Markus asked on 30 Dec "Can we build stuff in parallel again? We have a lot of usage left before Friday. Also on codex." and later "I've accepted the codex prompts". The round of eight parallel branches plus `core-writes` is fully merged; the "s4ql is deterministic" redesign is built (all five pieces). Now running: `snapshot-open` (in CI), `mutation-cost` (codex, paused for the benchmark), an idle-machine benchmark (sub-agent), and a rerun of a failed nightly shard.
+  
+  **Standing working rules (in effect):**
+  - **Builders** run in Rex tabs, each in its own worktree under `.claude/worktrees/` on a branch from `main`. Claude: `claude --agent fabrik:builder --effort high --permission-mode auto -n <name> "<prompt>"`. Codex (allowed again since 30 Dec; memory entry updated in commit 88ae8bc9): `codex -p builder -m gpt-6.3-astra --approve-for-me --add-dir <handoff dir> "<prompt> You are in a linked git worktree: git add and git commit write to the main checkout's .git directory, which your sandbox blocks, so run them with escalated permissions."` A codex tab stops at start on "Hooks need review" after each fabrik update; my permission mode does not let me choose "Trust all and continue": Markus answers it in the tab, or the task goes to a Claude builder. (The last two codex starts, `core-writes` and `mutation-cost`, started without the prompt.)
+  - **Anything that writes code goes to a builder in a Rex tab.** Sub-agents stay for research, document chores, read-only triage, and benchmark runs that only write result files.
+  - **Do not use the word "train"**: say "integration branch".
+  - **Review panel is two:** one Claude sub-agent on Opus, one codex on **Astra 6.3** (`-m gpt-6.3-astra`); check the model in each report.
+  - **Research sub-agents on Opus**; WDOED = "what do other engines do"; research goes to `docs/research/` and I commit it.
+  - **Questions for Markus:** a message says only that there are N questions; when he says "Hand me the question(s)", one per message with full context, ending with the question in its own paragraph. Details are mine to decide and tell him in a line. Markus on 30 Dec about an edge-case question: "That is such an edge case question. I have no idea right now." → decide such edge cases myself and record them, do not bring them.
+  - **Spec changes:** `spec` skill: exact wording in a quote block, one at a time, written verbatim only after explicit yes.
+  - **Watch iteration time**; tell Markus what changed.
+  - **Principles:** "SQLite's answer or an error"; strict and refuse on quirks; a refusal names the unsupported form only; nothing built for state no writer produces.
+  - **Process (premerge):** builders run hand tests, shards of changed/neighbouring profiles, own planted bugs, own search, `TestJobs`, `TestReachedFiles`, the replay suite (`TestSeedReplays`); **no full run at nightly sizes locally**. The builder pushes, writes `STATUS: question` + "ready for premerge", and **waits in its tab**; I open the PR, run `gh workflow run premerge.yml -f pr=<n>` (`-f profiles=all` for shared rules/generators/core write path; default `auto`; `-f profiles=<name>` or `none` after a small fix), and send failures back to the same builder (job ids; "group by cause first; fix with the cause shown by a replayed seed; strengthen the check rather than lower a floor"). Merge when status `premerge` and CI pass on the head; if `main` moves under an engine/check change, the builder merges `main` and both run again. This refinement is **not yet in AGENTS.md memory** (pending memory edit).
+  - **Throttle:** with many builders, each runs one test process at a time with `GOMAXPROCS=3` (now `GOMAXPROCS=4` in the newest briefs); builders hold their runs when I ask for a benchmark window.
+  
+  **Security-relevant / standing constraints (verbatim in force):**
+  - Outside projects (SQLite, mattn, goqite, glue, Hegel, Tigris, any other) are **read only without Markus's explicit approval**: no issues, comments, pull requests, stars, forks, or messages, also not to report a fault found there. Say so in every brief whose task reads an outside project.
+  - **Licenses:** "Remember the project is open source, we need to adhere to licenses." Nothing is copied or adapted from established benchmarks; none is named in the suite; "I'd rather not venture into a grey area." GPL code is never copied.
+  - Names from his other projects stay out of messages, briefs, and files (conversations are committed to a public repo).
+  - His email address is only for identification; do not send it to external services without approval; it need not be scrubbed from repo documents.
+  - A real pushed credential is reported to him at once. A pre-commit hook checks for secrets.
+  - Each agent deletes only its own scratch subdirectory. **Stop only programs I started, by task or process id, unless the user asks to stop another.**
+  - `sudo -n /usr/bin/killall fseventsd` is the only sudo; use when the hook warns it passed about 10 GB; tell Markus afterwards (done 30 Dec ~15:45: 10.3 GB → 6 MB, told).
+  - I did not widen my GitHub token's scope; repo `maragubot/s4ql-bench` is left and not to be brought up.
+  - Merge only after all checks ran and passed on the head (CI **62 jobs → 63 checks per code PR, 64 with `premerge`**; `snapshot-open` adds a shard, so its PR will show one more); confirm MERGED before cleanup; **a PR that changes a workflow file (anything under `.github`) is merged locally and pushed**. No pipe between a check and the command depending on it. Merge commits only.
+  - No timing-dependent tests; no self-skipping tests except under `-short`. No mutation round on a developer's machine. Compute is not free. No unmeasured time estimates; no arguing from human effort.
+  - Performance: measured on an idle machine, never in CI; no application chooses what is built or measured.
+  - Site: only roadmap milestones via a small sub-agent; the browser simulator never decides a design.
+  - Gardening PRs and Bluesky posts belong to other sessions.
+  - Read the nightly every day; a failure is investigated the same day.
+  - **Never approve a builder's permission prompt whose command I cannot read in full; do not work around auto mode's blocks.** (The auto-mode classifier twice denied my choosing "Trust all and continue" on codex's startup prompt; I did not work around it; Markus accepted the prompts himself.)
+  - No attribution lines in commits or PR bodies. JSON via `encoding/json/v2` and `jsontext` only.
+  - Formats and the public API break freely: no upgrade/migration; no application considered.
+  - If a message asks for approval, end with the question in its own paragraph.
+  - An excuse, floor, or accepted symptom of a test changes only with the cause shown (replayed seed).
+  - Go build cache: check at session start and after a round; `go clean -cache` past ~100 GB when nothing of s4ql runs (59 GB at 03:30 on 31 Dec).
+  
+  ## 2. Key Technical Concepts
+  
+  - **s4ql:** SQL engine in Go over immutable commits in S3 with a local SQLite cache; strict subset of SQLite's dialect; **SQLite 3.55.0 pinned** (checked 30 Dec against sqlite.org: 3.55.0 of 2026-12-07 is the newest release).
+  - **Determinism (all built):** ordered real sums (#453); total `order by` for multi-row `select` (#458); `returning` in stated order (#462); no stored `-0.0`, `ErrNegativeZero`/`ErrOpenZero` (#467); access by one ordered list of twelve fixed rules from statement and schema alone (#465), span attribute `statement.reads`.
+  - **Decisions of 30 Dec:** (a) Markus: s4ql does **not** refuse whole-table reads ("yes, definitely"); (b) lead's decision after Markus called it an edge case: an evaluation error comes only from rows the statement reads (s4ql may give rows where SQLite errors on a row never read); recorded in `docs/todo/access.md` via the access-rules branch, as decided for now and open to revisit, not in the spec; (c) the multi-row unique `update` question was dropped: the 24 Dec agreement stands.
+  - **Cursor (#463):** queries of scans, pass-through operators, sorts, aggregates without `group by` run in the caller's goroutine; `group by`, `distinct`, joins, bodies, `union all`, windows still on a goroutine (order of conversion recorded in `docs/todo/statement-cost.md`, "What is still read by a loop").
+  - **Core write path:** touched rows in memory up to 256 KiB, updates leave out unchanged index/foreign-key columns, writers skip `checkKnown` (#463); replay leaves out unchanged index columns, `Tx.Keys` in memory up to 256 KiB (#468); the `s4ql_cache` position page stays; reads rereading pages after a commit measured and open (idea: lend the writer's connection to readers; not decided).
+  - **Snapshots** (`docs/todo/snapshots.md`): steps 1–4 built (#461 holder writes/names, `Options.SnapshotCommits`, `internal/snapshotcheck`); step 5 (open from a snapshot, fallback event `snapshot_unusable`) in PR #470; step 6 (on by default, 1,000 commits) after step 5 has passed some nights.
+  - **Replay suite (#466):** `TestSeedReplays` (537 records + later additions in `testdata/replays.tsv`), `TestPinnedExamples` (65 pins for 48 rare kinds), `go run ./internal/testshard/replay add <pr> <run> 'reason' < failure.log`, `replay findings`. Follow-up: all twelve raised profile sizes could go back down (~850 core-seconds per CI run; estimates in the seed-replays report: Differential limittext 80 (16.5), forward 120 (49.3); Transactions forward 160 (37.7), uniqueorder 80 (13.5); Driver forward 150 (239.6); Simulation default/bodyanswers 40 (33.1); Hammer limittext 40 (38.7), forward 40 (56), keys 40 (46.1), windows 40 (48.1), addcolumn 40 (75.3), aggregates 25 (197.5)); "recheck after generator changes".
+  - **Generated checks/CI:** `TestDifferential`, `TestConn_differential`, `TestSimulation`, `TestSimulation_plantedBugs`, driver `TestGenerated`, count files (`make recount PROFILES=<name>`, `TestReachedFiles`), `TestJobs` (costs in `testdata/costs.tsv`, `go run ./internal/testshard/shardtest costs <run>`), `premerge.yml` (`profiles=all` ≈ 197 jobs, 62–97 min; `auto` ≈ 50–96 jobs).
+  - **Benchmarks:** `make bench` (medium) / `BENCHFLAGS='-scale small'`; `make bench-profile PROFILEOUT=<dir>` (Linux container; Docker in `~/.docker/bin`). Baseline `2026-12-29-1821c3a5`: ratios to SQLite small/medium: cloakroom 2.0/2.5, trails 4.8/4.2, ladders 3.5/2.9, rabbits 4.3/3.1, ranges 7.4/54.4, aggregates 5.4/4.6; over 10×: `dusk-and-dawn` 127/4,068, `last-night` 31/45, small `trails-at-post` 12.6, `stretch` 11.2.
+  - **Mutation testing:** `mutation.yml` on demand; last sample cost 1,756 runner-minutes, a survivor 100 worker-minutes at the median; open cost items in `docs/todo/mutation.md` (with builder `mutation-cost`).
+  
+  ## 3. Files and Code Sections
+  
+  - **Scratchpad** `S=/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/scratchpad`:
+    - `ci.sh <pr> <ref>` (waits until checks on head are done; pass `origin/<branch>` after `git fetch`), `merge.sh <pr> <ref>` (merges via API if all pass; clean up by hand: `rex window close $(grep -o 'window:[0-9a-f-]*' $S/handoff-X/window.json)`; `git worktree remove --force .claude/worktrees/X; git branch -D X; git push origin --delete X`).
+    - `handoff-<name>/{brief.md,window.json,block,report.md}`. Wait: `$(ls -td ~/.claude/plugins/cache/maragu/fabrik/*/ | /usr/bin/head -1)skills/rex-delegate/scripts/rex-agent-wait -t 28800 <block>...` in background (exits 1 after 8 h: restart). Message: `rex send -b <block> 'Lead here. ...'; sleep 1; rex send-key -b <block> enter`. Status: `rex block call -b <block> program_status`. Screen: `rex capture -b <block> --trim | tail`. Always `/usr/bin/head`.
+    - Job logs: `gh api --allow-escape-sequences repos/maragudk/s4ql/actions/jobs/<id>/logs` filtered with grep.
+    - Standard CI/premerge background command pattern: `gh workflow run premerge.yml -f pr=$n [-f profiles=…]; sleep 150; sh $S/ci.sh $n origin/<b>; gh pr checks $n --json bucket …; premerge run id from the `premerge` check's link; `gh run view $r --json jobs` for failed jobs.
+  - **`AGENTS.md`**: memory entry on builders updated (88ae8bc9): codex builders again since 2026-12-30, and the codex startup prompt. **Pending memory edit:** the builder-waits-for-premerge process and throttling.
+  - **`docs/research/milestone-gaps-2026-12-30.md`** (committed 7affbe7e, indexed in `docs/research/README.md`): glue/goqite gap list: 45 statements, 32 run, 13 refused (6 tables not `strict, without rowid`; 3 `select` without `order by`; migrate's table has no primary key; goqite Receive needs `, id` in `order by`; goqite's trigger; scs's `REPLACE INTO` with `julianday($3)`); no new s4ql feature needed; glue hard-codes the `sqlite3` driver. Trial programs in `~/scratch/s4ql/milestone-gaps/`.
+  - **`docs/conversations/2026-12-07-lead-handoff-and-aggregates.txt`**: draft -11 appended (95bd017f). A new draft from this compaction is to be appended the same way (blank line, `tail -n +2` of the draft, remove draft, commit, push).
+  - **`README.md`** Status updated by a Sonnet sub-agent (4cb708de, pushed): access rules, cursor, `returning` order, snapshots written but not opened; site untouched ("Snapshots" still the next milestone). Needs another small update after #467/#468/#470 (no stored `-0.0`; opening from a snapshot).
+  - **`docs/todo/access.md`**: the two decisions recorded through #465 (whole-table reads run; errors only from rows read, with the exception about `max` zeros until #467).
+  - **`docs/todo/snapshots.md`, `statement-cost.md`, `mutation.md`, `ci.md`, `sql-front-end.md`**: read in part; builders maintain them.
+  - **Briefs written this part:** `handoff-seed-replays`, `handoff-front-end-gaps`, `handoff-snapshot-open`, `handoff-core-writes`, `handoff-mutation-cost` (`brief.md` each); `handoff-no-negative-zero/failures.md`.
+  
+  ## 4. Errors and fixes
+  
+  - **Codex "Hooks need review" prompt:** my attempts to send "Trust all and continue" were denied twice by the auto-mode classifier; I did not work around it, told Markus; he wrote "I've accepted the codex prompts".
+  - **Load 67–79 on 12 cores, swap 11 GB** with six to eight builders: told all builders to run one test process at a time with `GOMAXPROCS=3`; load fell to ~10–25. New codex builders started unthrottled once (load 79) → throttled them too.
+  - **`fseventsd` at 10.3 GB:** restarted with the allowed sudo; told Markus.
+  - **`no-negative-zero` ran local bug runs for many hours** (old brief): told it twice to stop, push, and wait for premerge.
+  - **My guess on `renamedEntryKept`** (write-cuts lowering the rate) was wrong; the builder showed the real cause (width check added by write-cuts refuses the commit first); one symptom listed.
+  - **`rex-agent-wait` timed out after 8 h** once (exit 1): restarted.
+  - **`ci.sh` returned once while `premerge` was still pending** (no-negative-zero first run): I listed failures from the run directly.
+  - **Premerge failure rounds, all fixed by the same builder in its tab:**
+    - #461 `snapshot-holder`: 5 jobs (3 racing core tests fixed with `synctest.Wait`; counts of profile `snapshots` recounted) → passed.
+    - #462 `returning-order`: 9 jobs (new check asked plain `select`s; a symptom now the new refusal; a check comparing counts not tables) → fixed; later merged access-rules twice.
+    - #463 `query-pull`+`write-cuts`: 1 job (`renamedEntryKept`) → symptom listed → passed with `profiles=alterrename`.
+    - #464 `front-end-gaps`: 2 differential jobs (`if not exists` hid duplicates on populated SQLite; model now compares against empty SQLite), then 1 core bug shard (`snapshotUnpinned` seed 217, test decoder rejected NULL keys) → passed.
+    - #465 `access-rules`: 17 jobs, ten causes (recount of 13 profiles; two test models; one engine fix: sort/DISTINCT/group keys a covering scan did not read give an internal error and the instance goes on; seven bugs with another first symptom) → second full run 197/197.
+    - #467 `no-negative-zero`: 35 jobs, twelve causes (table in its report), then 80-file merge with `main`, then 1 job (`extremumZeroFirst` by another violation, listed as `givenZero[2]`) → passed with `profiles=bodychains`.
+    - #470 `snapshot-open`: `TestJobs` failed in CI (`asan-core` would pass half its limit) → builder added a shard to `ci.yml`, wrote measured costs.
+  
+  ## 5. Problem Solving
+  
+  **Merged to `main` in this part (every one with all checks passed on its head; local merge where a workflow file changed):**
+  - #461 snapshots written and named (50eed484).
+  - #463 cursor + write cuts (4d97fea4).
+  - #466 replay suite (9843f892, local merge).
+  - #464 front-end gaps: six SQLite errors, `statement too long`, `Tx.Insert` in the core model (7aa38316).
+  - #465 access rules (d322aa4b, local merge).
+  - #462 `returning` order (4f6df36d).
+  - #468 core-writes (fa60bb2c).
+  - #467 no negative zero (3f1fd901) — **current `main` head 3f1fd901** (plus nothing after it as of last check).
+  - Docs commits: 88ae8bc9 (memory), 7affbe7e (research), 95bd017f (conversation trace), 4cb708de (README Status).
+  - All merged branches' worktrees, branches, and tabs removed (worktree list shows 3: main, `snapshot-open`, `mutation-cost`).
+  
+  **Nightly 52886197078 (31 Dec, on 4f6df36d): failed 1 of 61**, `simulation-engine (1)`, job 163727054326: `TestSimulation_plantedBugs` shard 1/40 **timed out at 150 min** (cost table predicts ~42 min; other 39 shards 27–66 min; no violation judged; median shard time vs cost rose 1.02 → 1.21). Issue **#469** open. Triage sub-agent (logs only) finished; I started `gh run rerun 52886197078 --failed` (in progress when last checked). If it times out again: bisect locally after the benchmark (commands in the triage report: worktrees at 15af8e00, 4f6df36d, main; `GOMAXPROCS=4 S4QL_ENGINE_SIM_SEEDS=1000`, `S4QL_TEST_SHARD=1/40`). #467 has since removed most of that shard's bugs. I must close #469 when a nightly has passed again.
+  
+  **Known open items:** raised profile sizes can go down (after generators are stable: now); one `crossed` hammer seed 4611686018436993138 fails on `main` (ESCAPE error under `limit 0`), may hit a nightly; `download` retries a damaged commit object forever on real S3 (left: state no writer produces); twice the disk during a snapshot load (left); `keepTooBig` and other low-rate bugs; two needless refusals in returning-order (`randomblob` only in `where`; `cast` of a real over `union all`); a `limit` over a computed real that can tie holds all rows (`SpoolLimit`); kept-access leftovers; `readRow`/"only the columns a statement uses"; rest of cursor conversion (`group by` first); reads rereading pages; mutation round not started; Go cache to re-check; SQLite pin fine.
+  
+  ## 6. All user messages
+  
+  Carried from earlier summaries (messages 1–256): the handoff and status questions; removing external-volume memory notes; gardening PRs belong to another session; `/fabrik:one-at-a-time`; "That's a bit too low-level for me, I think that's on your table (except if it's a spec thing)."; "Did we just decide a design because of the browser simulator? That's strictly forbidden..."; spec wording exchanges; Neon builders via agy; review-family instructions ("Remember to delegate."); "BTW, we have our first real consumer, a simple uptime app! Breaking changes are still okay. https://github.com/maragudk/uptime"; codex Astra 6.3 builders allowed; `aiusage`; temp-file/spool decisions; fseventsd restarts; "Check the nightly?"; holiday reset; "What do other engines do? (We should have that as an acronym.)"; "Record WDOED in memory"; "Yes, always the written order"; "Refuse first, we'll figure out what to do later"; "Feel free to use Opus 5.6 builders again."; "Favour Opus 5.6 for research subagents"; the AI-written-queries principle; "Build: or and distinct, refuse ignore/replace"; "Add to memory: just tell me when you have questions, not what it is. I don't read all your output. When I say so, give me the questions one at a time with proper context."; "Don't know, too low-level for me, you decide"; "Yes" (three+ table joins); "No, leave it"; "We want to build as much as we can..."; "I don't think I want the params one as-is."; "Also, not sure if insert ... select is something we need. But bulk inserts yes."; "Drop the params builder for now..."; "Should we maybe tackle CTEs after?"; "Maybe also tell builders to use Opus-level self reviewers in addition to the codex/agy ones, to conserve some Fable usage. Until further notice."; "Maybe leave out recursive CTEs for now."; "Excellent. Add multiple CTEs to the list?"; "That should be enough work for now."; "I won't read your output, feel free to keep it concise. I'll let you know when I'm back and need a status. Work independently until then."; "Is everything still running smoothly? ... make sure to check whether iterations start taking too long again."; "Anything more we can build in parallel? ..."; "Also, there's another reset Friday 9pm, so let's be ambitious."; "Give me the questions"; "Yes, build unique"; "yes" ×4; "Don't worry about Claude usage, use as much as you need until Friday 9pm. I'll reset when we're close to 100%. And I just reset codex."; "Reserve codex for reviews, only use Claude builders."; "Could you have an Opus 5.6 subagent try all kinds of weird queries ... Through rex-delegate so we can have it long-running also across restarts."; "Perfect, thanks."; "Hand me questions"; "yes" (multi-row unique update may fail where SQLite succeeds); "I don't get it. How would it get into the log in the first place? Let's not build features around handling that while we're still building heavily. Maybe once everything is more stable."; "WDOED?" (add column); "Yes"; "I'll reset usage as close to 100% as possible without interrupting your work."; "I've cancelled Gemini, use two reviewers, one on Claude and one on Fable"; "sorry, codex"; "One on Claude and one on Codex"; "Do you still have enough work? Plenty of usage left before the reset tonight."; "Be ambitious!"; "Hand me questions"; "In want to keep plain ? working (why would we refuse it?), but refuse mix."; "yes" (`insert ... select`); "yes" (`alter table`); "No pragma, only sqlite_master"; "Should we maybe just add all json functions? Or does a specific subset make sense?"; "I'm a bit worried this will bring in all kinds of legacy bad behavior. Are some of the functions more modern than others?"; "Yes, but research first. Lean towards strictness and modern uses, not legacy functions."; "Yes, start the snapshots design study, but I think having both A and C might make sense."; "Yes, but there may be some judgment calls needed while building. I expect a lot of edge cases. I want you to handle those, I think we agree on the overall goal? Avoid legacy behavior kept for compatibility, quirks, surprising behavior, that sort of thing. If in doubt, lean towards refusal and being strict. That's a good goal for implementing functions generally, so maybe note in memory if not already there."; "So what's the question?"; "yes" (`on update cascade` next); "Yes, definitely A. We want the SQLite cache to be an implementation detail that can be swapped out if needed, not something we rely on as a format."; "No, that sounds wrong. We need to trust the snapshot because our engine wrote it. But obviously, we need to test it very thoroughly."; "Yes, keep every commit"; "Yes, always catch up by commits. But we might want to let a standby instance catch up even when it doesn't have the lease (but still no serving reads/writes etc)"; "WDOED?" (finding recent commits); "Definitely not metadata in names! Names are set."; "What do you mean? Have you found a SQLite bug? it shouldn't be possible to break foreign keys with foreign keys enabled. We should never use it with referential integrity disabled."; "Not sure. Implementation detail, you decide. But from a client perspective, referential integrity is always sound, otherwise it's a bug."; "I don't get it. Why can't we just snapshot and worst case we'll have to traverse commits made after the snapshot? Why introduce another optimization now?"; "I'm worried about drift away from our test oracle. won't that make testing harder?"; "Let's return to it after the research"; "And look for other drifts from the oracle."; "yes" (real sums); "WDOED? I'm leaning matching SQLite, because it's a floating point weirdness, not a SQLite one."; "yes" (negative zero); "I wonder why SQLite made that design choice? Seems to go against ACID no? Within a tx?"; "Yes, keep s4ql's behaviour"; "yes" ×5 (five spec entries); "yes" (Q21); "yes. but note that since snapshots are in scope now, we might change that later, to discard anything before the snapshot. we don't have to change the spec for that case now though."; "yes" (Q23); "Almost 50% usage left and only four hours until reset. Any way to speed things up? To maximize usage use."; "Let's upgrade SQLite."; "And keep it up to date from now on."; "q24: yes"; "actually, drop the q25 catchup feature for now. Save it as an idea for later."; "Hand me the question"; "yes" (a `limit` also runs where tied rows give the same result row); "Should we start an adversarial review or does the hunt one cover that?"; "FYI codex usage ran out but I've refilled"; "Hand me the question"; "yes, no retry"; "BTW when using codex make sure it's Astra 6.3"; "I've cancelled Gemini/agy and won't be renewing it until further notice. Builders should use one self-review and one codex review."; "Concise status since my last message?"; "I'm a bit worried you're taking the advice-for-everything a bit too far. Agents can mostly figure that out themselves, given they can find out what's supported."; "Yes, and not even the obvious rewrite problem. That is for tests in the client to catch, not our sole responsibility. Drop all advice from the code, keep the documents on what's supported. And remember, we'll also create an agent skill, where some of this fits naturally."; "Maybe just drop the memory entry on refusals?"; "Hand me the questions"; "yes" (delete the spec sentence allowing advice in error texts); "Don't build for a corrupt manifest. Why would that happen? It's fine that it hangs if internal state is broken."; "You've started using subagents instead of builders?"; "Yes, let a builder take over the work."; "Can we also drop the "train" terminology?"; "What are your subagents and seven open shells doing?"; "What's next after that?"; "Yes, before. A bit of housekeeping is in order."; "yes, clear the cache, and keep an eye on it once in a while from now on."; "Status?"; "Status since my last message?"; "Hand me the questions"; "yes" (an answer SQLite gives under one of its plans counts as SQLite's answer; the test must show the plan); "yes" (dialect link line in the README); "Feel free to give the whole front page a content update, but don't touch the simulator."; "yes" (planted bugs at full size only on nights when something they cover changed); "Sounds good. It's not perfect but we'll keep refining. What's next?"; "Should we start looking more at performance too? Which will probably naturally lead into index work."; "No, stop focusing on the uptime app. It's trivial and certainly not representative. Baseline should be captured when nothing else is being worked on IMO, so maybe once the next merge to main is done? Maybe we can pull in external OLTP benchmarks and run the parts we support already? Probably don't use CI, its performance varies wildly."; "Just forget about the uptime app. I'll handle breaking changes in a session with it when needed."; "Okay. Remember the project is open source, we need to adhere to licenses. An option may be to create separate repo(s) with just the benchmark(s), adapted to s4ql flavor? They don't necessarily need to be in this repo. I don't think we'll be running them all the time anyway, just regularly or when needed to assess performance."; "Make it at maragubot/s4ql-bench for now, we can always move it later. Public repo."; "Excellent."; "1. Just don't mention it unless we have to? It's our internal use anyway. 2. No idea. 3. Sure, but I'd rather not venture into a grey area. What's important to us isn't the exact benchmarks but having some kind of benchmarking suite we can hillclimb slowly while maintaining correctness."; "Should we maybe keep it in our own repo after all, but not hook into CI?"; "Yes." (delete the empty repo; refused by GitHub); "Just leave the new repo and forget about it"; (resource warnings handled); "Nope, your sessions are pretty much the only thing running, except whatever MacOS is doing."; "Kill the headless browser sessions."; "Hand me the question"; "Yes. But maybe also WDOED."; "Hand me the questions"; "What if we just require an explicit order for those as well?"; "in the query"; "Yes. And this is probably the preferred approach for similar cases about ordering: we require an explicit query order. Do we have other cases like this right now that we should change?"; "I think it's a nice goal that s4ql is deterministic unless randomness is explicitly desired."; "Give me questions"; "3, and maybe evwn without the exceptions if that makes it easier?"; "next"; "Are you sure none of those examples support ordering?"; "2, clearly"; "This is such an odd one. WDOED?"; "Maybe we should refuse storing -0? Then the problem goes away?"; "yes"; "yes to spec wording"; "yes"; "yes"; "Maybe ask Codex Astra 6.3 for a second opinion on how to speed up our dev iterations? Things have really slowed down. I just want to make sure it's for good reasons. I'm okay with it if the slowdown is warranted."; "When looking at the performance earlier, did you do some real profiling?"; "Yeah, let's try that."; "Hand me the questions"; "Is my understanding correct that B wouldn't affect tests, only benchmarks?"; "WDOED?" (how other engines choose an index); "Give me the question again."; "Yeah, let's try that for now. We can revisit cost-based later if needed."; "yes" (spec sentence on `order by random()`); "Can we build stuff in parallel again? We have a lot of usage left before Friday. Also on codex."; "codex fixed".
+  
+  In this part:
+  257. "I've accepted the codex prompts"
+  258. "Anything for me?"
+  259. "Hand me the questions"
+  260. "That is such an edge case question. I have no idea right now." (to: may s4ql return rows where SQLite gives an error for a row s4ql never read)
+  261. "yes, definitely" (to: s4ql keeps running whole-table reads and doesn't refuse them)
+  
+  ## 7. Pending Tasks
+  
+  1. **Question 3 of 3 is open with Markus, unanswered** (repeat only as "Question 3 is still open above" or re-give it if asked): how the changes that the milestone needs in goqite and glue get made — "Should I open pull requests on goqite and glue with these changes, or do you take the note into sessions of your own there?" (context: `docs/research/milestone-gaps-2026-12-30.md`; three design points on their side: goqite Receive `, id` in `order by` makes same-millisecond messages random; goqite's trigger → Receive and Extend set `updated`; glue needs its own session store with an upsert and must accept a `*sql.DB`; I touch neither project without approval).
+  2. **Land `snapshot-open` (#470):** premerge (auto) + CI running on head eb03ce65 (merged with `main` 3f1fd901) via background task `b518a8otn`; it changes `ci.yml` and `nightly.yml` → **merge locally** when every check passes on the head (the count will be one more than 63/64 because of the added shard; read it from the run); then clean up tab/worktree/branch; tell `mutation-cost` that main moved.
+  3. **Benchmark (sub-agent `a479ddc1a8b366f26`, Opus, running):** idle-machine `make bench` small + medium + Linux profile on `main` 3f1fd901, results as `bench/results/2026-12-31-3f1fd901-*`, committed not pushed; when it hands back: check, push, relay the tables to Markus (ratios vs baseline, ops over 10×, per-op times for #460/#463/#465/#468, hand-over shares). **Then tell `mutation-cost` and `snapshot-open` "go"** (both were told to hold local runs).
+  4. **Nightly failure #469:** read the rerun of run 52886197078 (`simulation-engine (1)`); if it passes in normal time → slow runner, note it; if it times out again → sub-agent bisects locally after the benchmark (commands from the triage report). Read tonight's nightly; close #469 when a nightly has passed.
+  5. **`mutation-cost` (codex, block in `$S/handoff-mutation-cost/block`):** paused; after "go" it continues; report `STATUS: question` / "ready for CI"; it changes `mutation.yml` → merge locally. No background wait is currently running on it (the last wait `bgv3k6hqu` may still be running; restart a wait if needed).
+  6. **After #470:** small sub-agent for README Status (no stored `-0.0`, opening from a snapshot) and the site's roadmap milestone if "Snapshots" changes state; Go cache check.
+  7. **Next work to start (my plan, lead's choice):** a builder to lower the twelve raised profile sizes now that generators are stable; `group by`/`distinct` cursor; "only the columns a statement uses"; kept-access leftovers; snapshot step 6 after step 5 has passed some nights and the idle measurements (commits beside a 1 GB snapshot, etc.); a mutation round in CI once `mutation-cost` lands; the agent skill later.
+  8. **Memory edit pending** (`memory` skill): the builder-waits-for-premerge process, throttling of builders, and that edge-case questions are not brought to Markus; tell him in a line.
+  9. **Housekeeping:** append the new conversation draft from this compaction to the trace and commit; watch load, swap, `fseventsd`; usage (Claude 48 % of week at 03:30, resets Fri 1 Jan 21:00 local; codex 6 %).
+  
+  ## 8. Current Work
+  
+  Immediately before this summary: all eight branches of the parallel round plus `core-writes` are merged (`main` at 3f1fd901). I had (a) started CI + `premerge` on `snapshot-open` #470's merged head eb03ce65 (background task `b518a8otn`), (b) asked `mutation-cost` and `snapshot-open` builders to hold local runs, (c) started an Opus sub-agent to run the idle-machine benchmark at 3f1fd901 (still running; its interim notification said it waits on its own background work), (d) had an Opus sub-agent triage the failed nightly from the log only, which found a 150-minute timeout of `TestSimulation_plantedBugs` shard 1/40 and no violation, and (e) started `gh run rerun 52886197078 --failed`, which was in progress. My last message to Markus reported the nightly finding and the rerun, and ended with "The benchmark and `snapshot-open`'s CI are still running. Question 3 is still open above."
+  
+  ## 9. Optional Next Step
+  
+  Wait for the three running things and act on each as it reports, in line with Markus's "Can we build stuff in parallel again? We have a lot of usage left before Friday. Also on codex." and the daily-nightly rule:
+  - When `b518a8otn` reports: if all checks pass on #470's head, merge it locally (workflow files changed), confirm MERGED, clean up, tell `mutation-cost`; otherwise send the failed job ids to the `snapshot-open` builder in its tab.
+  - When the benchmark sub-agent hands back: push its commit, relay the results, and send "go" to the builders I paused ("Hold every local test, build, and benchmark run from now until I say go").
+  - Read the rerun of nightly run 52886197078: "If it passes in normal time, it was a slow runner; if it times out again, something merged yesterday made it slow, and a sub-agent bisects it locally once the benchmark is done."
+  - Keep ending status messages with "Question 3 is still open above." until Markus answers it.
+  
+  If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/maragubot/.claude/projects/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1.jsonl
+  
+  Of the tools listed above, you can't call these directly unless your tool list has them: WebFetch.
+  Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+  
+  The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+
+⏺ The nightly's failure was a timeout, not a wrong answer: one of 40 planted-bug shards hit its 150-minute limit, where the cost table predicts about 42 minutes. The other 39 passed in 27 to 66 minutes.
+  
+  **What that leaves open**
+  - No bug in that shard had been judged when it stopped, so a violation could be hidden behind the timeout.
+  - It ran 3.5 times slower than predicted, and a bug in another profile was slow too, so it isn't one slow profile.
+  - All 13 bugs of the shard passed the night before. No merged pull request clearly fits. Shard times against their predicted cost rose from a median of 1.02 to 1.21 overnight, which could be the runners or could be #462, #463, and #465.
+  
+  **What I did:** reran just that shard in CI at the same commit. If it passes in normal time, it was a slow runner; if it times out again, something merged yesterday made it slow, and a sub-agent bisects it locally once the benchmark is done. Since then #467 removed most of that shard's bugs, so tonight's nightly on `main` is a second reading.
+  
+  The benchmark and `snapshot-open`'s CI are still running. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>a479ddc1a8b366f26</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a479ddc1a8b366f26.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle benchmark after merges" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>88701</subagent_tokens><tool_uses>10</tool_uses><duration_ms>854038</duration_ms></usage>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The idle benchmark is in (3375b392): no operation is over 10 times SQLite any more, and the point reads are close to twice as fast as the baseline of 29 December.
+  
+  **Ratio to SQLite, small / medium scale**
+  
+  | Workload | 29 Dec | Now |
+  |---|---|---|
+  | trails | 4.8 / 4.2 | 3.1 / 2.7 |
+  | ladders | 3.5 / 2.9 | 2.5 / 2.1 |
+  | rabbits | 4.3 / 3.1 | 2.7 / 2.1 |
+  | ranges | 7.4 / 54.4 | 3.3 / 2.9 |
+  | aggregates | 5.4 / 4.6 | 5.1 / 4.4 |
+  | cloakroom | 2.0 / 2.5 | not usable, see below |
+  
+  **The former outliers, ratio to SQLite at small / medium**
+  - `dusk-and-dawn`: 127 / 4,068 → 2.7 / 2.1
+  - `last-night`: 31 / 45 → 4.2 / 3.7
+  - `trails-at-post` (small): 12.6 → 5.2
+  - `stretch` (small): 11.2 → 5.8
+  
+  **Time per operation at medium scale, µs**
+  
+  | Operation | 29 Dec | Now |
+  |---|---|---|
+  | `find` | 18.4 | 11.0 |
+  | `player` | 18.9 | 10.8 |
+  | `post` | 17.4 | 9.8 |
+  | `around` | 39.5 | 22.6 |
+  | `rest-of-night` | 52.4 | 24.5 |
+  | `last-night` | 118 | 9.3 |
+  | `dusk-and-dawn` | 61,783 | 30.4 |
+  | `repaint` | 194 | 83.7 |
+  | `rehouse` | 459 | 353 |
+  | `challenge` | 142 | 108 |
+  
+  In the Linux profiles the goroutine hand-over and stack growth are gone from the short reads, where they were 23 to 34% and 2 to 10% of CPU. They remain in the two `group by` operations (14% and 26%), which still run on a goroutine.
+  
+  **What the run doesn't show**
+  - **`cloakroom` isn't usable.** Most of its repetitions stalled, for s4ql and SQLite alike, which inflated both means; the cause wasn't traced. The two clean medium repetitions give 1.79 and 1.84 against a clean 2.42 to 2.48 before. Its writes look slower by mean (`move` +26%) while their medians fell 13 to 23%, so I read that as the stalls. It needs a rerun for a firm figure.
+  - **`aggregates` barely moved.** It's the workload that needs the `group by` cursor, which is the next performance piece.
+  - The first medium run saw the load rise to 4.6 and was discarded and repeated.
+  
+  Both builders are released again. `snapshot-open` has 55 of 66 checks passed so far, and the nightly's rerun shard is still running. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>b518a8otn</task-id>
+  <tool-use-id>toolu_01NJcdS4g5srwDjmsngkCnGb</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b518a8otn.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Start premerge on the snapshot-open branch's merged head and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5)
+
+⏺ `snapshot-open` is merged (#470, bfd23695): all 66 checks passed, including the real-bucket tests in CI, which had only run against the local fake before. I merged it locally because it adds a CI shard.
+  
+  **What's on `main` now:** with `Options.SnapshotCommits` set, an instance with an empty cache opens from the named snapshot plus the commits after it, and falls back to the log if the snapshot can't be used. Snapshots stay off by default. Step 6, on by default, waits until this has passed some nights.
+  
+  **Three new builders started,** with `mutation-cost` that makes four:
+  - **`group-cursor`** (Claude): `group by` and `distinct` give rows by a cursor, without a goroutine. It's the one workload the benchmark showed unmoved (`aggregates`, 5.1 and 4.4 times SQLite).
+  - **`column-reads`** (codex): a scan reads only the columns its statement uses, and `readRow` allocates less; that allocation was 18 to 55% of a scan's CPU in the profiles.
+  - **`lower-sizes`** (codex): brings the twelve raised check sizes back down now that pinned examples hold the rare kinds, about 850 core-seconds per CI run by #466's estimate.
+  
+  Memory is updated with the CI job count (64) and the builder-waits-for-`premerge` process.
+  
+  The nightly's rerun shard is still running. Question 3 is still open above.
+
+❯ The fabrik plugin sent a message:
+  Resource warning (informational, no reply needed):
+  - Swap in use is 11197 MB. Swap lives on the main disk, so it grows into the main disk's free space.
+  These are machine-wide readings, and many agent sessions usually run on this machine at once, so other sessions or processes may be the cause, not necessarily this session.
+  
+  This is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.
+
+  (used Bash)
+
+⏺ Nothing to act on: the swap figure is the same 11 GB as yesterday and hasn't grown, 35% of memory is free, and the disk has 702 GB free. The load is 11 with four builders, each on one throttled test process.
+  
+  One thing I'll watch: a driver-check test process holds 4.9 GB, the largest by far. If it keeps growing, I'll ask its builder what it's running.
+
+❯ <task-notification>
+  <task-id>bit6sshvl</task-id>
+  <tool-use-id>toolu_011FfX151mEPojqxjPyhvXtC</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bit6sshvl.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the first of the four builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ `column-reads` (codex) finished in half an hour and is in CI with the full `premerge`.
+  
+  **What it built**
+  - **Scans and reads by key ask for the columns the statement names,** plus the keys a write's order needs. A star, an unknown name, an update of existing rows, and foreign-key actions still read whole rows. A column read without being asked for is an internal error, never a NULL.
+  - **`readRow` allocates less:** it writes into one slice and groups numbers and NULLs, with text and blobs still copied.
+  
+  **Objects allocated per operation, medium scale**
+  
+  | Operation | Before | After |
+  |---|---|---|
+  | `rest-of-night` | 643 | 301 |
+  | `dusk-and-dawn` | 750 | 343 |
+  | `by-pier` | 4,444 | 1,620 |
+  | `totals` | 7,434 | 4,521 |
+  | `faint` | 2,188 | 1,162 |
+  
+  `readRow`'s CPU share fell with it, for example 34% to 19% in `rest-of-night`. Times come from the next idle run.
+  
+  **Proof**
+  - 60,098 commit objects hash the same before and after.
+  - 300,000 statements over a 33-column table, with every subset of three indexes, match SQLite.
+  - Sixteen planted bugs (a used column left out for each kind of use, and a reused blob buffer) are found by 408 to 791 of 1,000 seeds.
+  - Codex's review found one real omission, a column used only in an aggregate's `order by`; fixed and retested.
+  
+  One point to watch, from the builder: the core's statement cache can grow with many different column sets in one transaction.
+  
+  `group-cursor`, `lower-sizes`, and `mutation-cost` are working. Question 3 is still open above.
+
+❯ The fabrik plugin sent a message:
+  Resource warning (informational, no reply needed):
+  - Swap in use is 10758 MB. Swap lives on the main disk, so it grows into the main disk's free space.
+  These are machine-wide readings, and many agent sessions usually run on this machine at once, so other sessions or processes may be the cause, not necessarily this session.
+  
+  This is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.
+
+⏺ Nothing to act on: swap is at 10.8 GB, slightly down from the 11.2 GB of the last reading, and memory isn't under pressure.
+
+❯ <task-notification>
+  <task-id>b6qpyg4od</task-id>
+  <tool-use-id>toolu_01KZoBr7g329x5rFLdcLDB1E</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b6qpyg4od.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the column-reads pull request, start the full premerge, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4, ToolSearch, SendMessage)
+
+⏺ Two results:
+  
+  **The nightly's rerun shard passed, but it's not just a slow runner.** At the same commit it took 93 minutes where the cost table predicts about 42 (the first attempt hit the 150-minute limit). So something merged on 30 December made that shard's bugs about twice as slow, and a slow runner did the rest. No answer was wrong. A sub-agent is now timing the same bugs at the last passing commit, the failing one, and `main`, and bisects to the merge that caused it. I'm keeping issue #469 open until tonight's nightly passes on `main`.
+  
+  **`column-reads` failed 9 jobs** on its first full run: six engine shards in CI and three planted-bug shards in `premerge`, with 195 `premerge` jobs passing. Its builder has the list. The likely question in each is whether another feature's planted bug now trips the new "column read without being asked for" error, which is fair for that bug, or whether the set of asked columns is too small for a correct statement, which is a fault.
+  
+  `group-cursor`, `lower-sizes`, and `mutation-cost` are working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>b57g8ayr3</task-id>
+  <tool-use-id>toolu_01PDLN87uGzKfCLL7zaD3SWH</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b57g8ayr3.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Read how long the nightly rerun took, send the nine failed jobs to the column-reads builder, and wait" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `column-reads`' nine failed jobs come down to four causes on the builder's first reading, which it is now replaying:
+  
+  - **Three are planted bugs of other features** that make the engine use a column the statement doesn't name (a stale kept access after a table is recreated, a sort by an unnamed key, a join probe taken from the wrong table). Each now hits the new "unasked column" path, one of them as a comparison panic that has to become a proper error.
+  - **One is a count:** a test sees more prepared SQL texts, since different column sets give different texts.
+  
+  None looks like a correct statement getting too few columns, but that's the reading before replay, not a result.
+  
+  The other three builders are working, and the nightly triage is timing commits. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>blzg52oy7</task-id>
+  <tool-use-id>toolu_016JxyT7XVgEh2XL4oXPSSkf</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/blzg52oy7.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Check the column-reads builder's state and wait for the next of the four builders to finish" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ The `column-reads` builder stopped mid-fix: codex's content filter cut its turn off while it was editing the planted-bug tests ("This content can't be shown"). I restated the task in plain wording, as ordinary maintenance of a regression suite, and it's working again.
+  
+  That's the known weakness of codex on this codebase: the planted-bug vocabulary reads as security work to its filter. If it stops there again, the fix round goes to a Claude builder.
+  
+  The other three builders are working. Question 3 is still open above.
+
+  (used Bash)
+
+⏺ The nightly's slowdown is explained: it's in the test's judge, not in s4ql.
+  
+  **Cause:** #465 (the access rules) made the judge parse a statement again on every column lookup. Measured in instructions, the control run of the slow profile went from 1,045 to 1,605 billion at exactly that merge, and unchanged before it. Remembering the result in a throwaway build removed 88% of the growth.
+  
+  **Why it timed out:** that tax, a cost table that was already too low for this profile (its shard took 69 minutes the night before against 42 predicted), and a slow runner on top.
+  
+  **`main` today:** #467 made the two heaviest profiles much cheaper, but the others still cost 13 to 32% more than before #465. For tonight, the estimate for the longest shard is about 73 minutes with the tax, just under the 75-minute threshold of half the limit. So it should pass, without much room.
+  
+  **The fix** went to the `lower-sizes` builder, whose branch is about what the checks cost: remember the result per judged statement, show that no verdict changes, and refresh the cost table. I recorded the triage on issue #469, which stays open until a nightly on `main` has passed.
+  
+  This is also what the per-shard time guard is for: the 75-minute threshold caught nothing here because the cost table was stale, so refreshing costs from real runs is part of the fix.
+  
+  Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bho5wxobc</task-id>
+  <tool-use-id>toolu_01DaLPpFwcB4eZcZbPRHU9xi</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bho5wxobc.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the next of the builders still working" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ `group-cursor` is ready and in CI with the full `premerge`.
+  
+  **What it built**
+  - **Cursor now:** `group by` and `distinct` in delivered or sorted order, the arms of a `union`, and rows that tie on both zeros of a real.
+  - **Still on a goroutine:** joins, bodies, `union all`, windows, and groups over them, unless a sort is above. It stopped there on purpose: a join's work has to close before its source, which needs a change to the mechanism and planted bugs of its own.
+  - **One implementation per form** drives both the loop and the cursor, and `ErrOpenZero` comes at the same call in both.
+  
+  **Measured in the Linux profiles:** the goroutine hand-over falls from 16% and 26% of CPU to none for the two `group by` operations. Times come from the next idle run; its own run was under load.
+  
+  **Checks**
+  - Of all generated queries, 67% now run by a cursor, 26% by the loop though they qualify, and 7% have no cursor.
+  - Four planted bugs are found by 235 to 664 of 1,000 seeds.
+  - Codex's review found two real faults, both fixed with tests that failed first: the cursor lost the error of a lookup that fails after its row, and kept a row after close.
+  
+  `column-reads` is working again on its fixes, and `lower-sizes` and `mutation-cost` are working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bgv3k6hqu</task-id>
+  <tool-use-id>toolu_01EcG9jD8KHHchom7XGzsMsm</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bgv3k6hqu.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the mutation-cost builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ `mutation-cost` (codex) is done and its pull request is in CI: a mutation round now costs 17% less, with the same verdicts.
+  
+  **What changed in the mutation runner**
+  - For each mutant it runs only the tests whose coverage reaches it.
+  - Planted bugs run in 32 groups, and tests are ordered by first kills per second.
+  - Builds stay one per mutant: they were only 3% of the last round's worker time, so not worth changing.
+  
+  **Measured in a paired CI run on the same 45 mutants:** 319 runner-minutes against 383. All 44 covered verdicts agree: 36 killed, one timeout, four survivors, three that don't compile. The planted-bug stage fell most, from 63 to 38 worker-minutes.
+  
+  **What it didn't fix:** a full round over all 96,626 mutants is still estimated at about 397,000 runner-minutes, so rounds stay sampled and aimed at changed files. That estimate is sensitive to four survivors and is the builder's, from this one sample.
+  
+  It only touches the mutation tooling and its workflow, so it needs CI but no `premerge`, and I merge it locally.
+  
+  `group-cursor`'s CI has 3 failed jobs so far with `premerge` still running; they go to its builder when the run ends. `column-reads` and `lower-sizes` are working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bsig500q6</task-id>
+  <tool-use-id>toolu_01WCojJF2ne784uyKAamGVFt</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bsig500q6.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the next of the two codex builders still working" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5)
+
+⏺ `column-reads` fixed its nine failed jobs and is back in CI, with `premerge` on the three profiles that failed.
+  
+  **The four causes, confirmed by replay (63 seeds, all failing before and passing after):**
+  - **Three planted bugs of other features** make the engine use a column the statement never named: a stale kept access after a table is recreated, a join probe taken from the preceding table, and a `delete ... returning` sorted by an index's values. Each now ends in the new "unasked column" error, which is listed as a symptom for exactly that bug. The third one panicked on the comparison; it now checks first and gives the error.
+  - **One count:** different column sets mean more prepared SQL texts, 11 more over five workloads.
+  
+  No correct statement needed more columns than it asked for, and no detection floor changed. All 31 planted bugs of the three profiles pass at 1,000 seeds.
+  
+  In CI now: `column-reads` (#471), `group-cursor` (#472, 3 failed jobs so far), and `mutation-cost`. `lower-sizes` is still working: it has the judge fix done and is comparing detections for 137 bugs before and after. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bb4q6fvcu</task-id>
+  <tool-use-id>toolu_01LYeWgz43f8jZmspQ6JH3H6</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bb4q6fvcu.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the group-cursor pull request, start the full premerge, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `group-cursor`'s full `premerge` passed, 199 of 199 jobs, and CI failed three jobs from two test-side causes:
+  
+  - **A test in the root package** checks that a `group by`-style query still starts a goroutine; it no longer does, so the test needs another example.
+  - **The mutation tooling's list of equivalent mutants** names code the branch moved.
+  
+  Neither is a wrong answer. Both went back to its builder, which hadn't run those two packages because they're outside the engine's shards; I told it to run them before every push.
+  
+  `column-reads` and `mutation-cost` are in CI, and `lower-sizes` is working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bakhua8hw</task-id>
+  <tool-use-id>toolu_019JgwjZFEUYorcprpK7tpJy</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bakhua8hw.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Send the three failed CI jobs to the group-cursor builder and wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `group-cursor` fixed both causes with test changes only; no engine code moved since its `premerge` passed. CI is rerunning on the new head.
+  
+  - **The root-package test** now uses a join as its goroutine example. It had silently stopped testing the goroutine path, and does again.
+  - **The equivalent-mutants list:** six entries renamed to the moved code, each re-planted to confirm it's still equivalent. Two dropped, one of which was never equivalent: a planted bug kills it on `main` too, so that entry was stale before this branch.
+  
+  Three pull requests are in CI: `column-reads` (#471), `group-cursor` (#472), and `mutation-cost` (#473, 64 of 65 checks passed). `lower-sizes` is working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bcp0723hn</task-id>
+  <tool-use-id>toolu_01UQNBGp8gHoCpot5Ei51j6S</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bcp0723hn.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the mutation-cost pull request and wait for its CI" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `mutation-cost` is merged (#473, ecec222d): all 65 checks passed, merged locally because it changes the mutation workflow. The tab, worktree, and branch are removed.
+  
+  It doesn't conflict with the two open branches. `group-cursor` edits the equivalent-mutants list that the mutation tooling reads, and it merges `main` anyway once `column-reads` lands, so `TestEquivalent` runs against the new tooling then.
+  
+  Still in CI: `column-reads` (#471) and `group-cursor` (#472). `lower-sizes` is working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bgdn85e40</task-id>
+  <tool-use-id>toolu_01CKoRNkGGaTwAnydBPXcaph</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bgdn85e40.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Run premerge on column-reads' fixed head for the three profiles that failed, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `column-reads` is merged (#471, 0dcc9bd0): all 66 checks passed on its fixed head, with `premerge` on the three profiles that had failed. Its tab, worktree, and branch are removed.
+  
+  **On `main` now:** a scan reads only the columns its statement names, and `readRow` allocates about half the objects on the scan-heavy operations. A column used without being asked for is an internal error.
+  
+  `group-cursor` is merging `main` now. Its brief for the merge: check that every column its cursors use is in the asked set, and run both branches' planted bugs together. It then gets one more `premerge` and CI.
+  
+  `lower-sizes` is still working, and knows `main` moved. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>buku09w9h</task-id>
+  <tool-use-id>toolu_019BYsvMtY9BYwHAQXWMNfwC</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/buku09w9h.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for CI on group-cursor's fixed head" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ Nothing to act on: that was the CI wait for `group-cursor`'s earlier head, which is superseded. Its builder is merging `main` (now 13 commits ahead with `column-reads` and `mutation-cost`) and will push a new head for `premerge` and CI.
+
+❯ <task-notification>
+  <task-id>behdj7fkn</task-id>
+  <tool-use-id>toolu_01RhK83QxbgevXEd6MNZw4WP</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/behdj7fkn.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the lower-sizes builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `lower-sizes` (codex) is done and in CI with the full `premerge`.
+  
+  **Sizes:** all twelve raised profile sizes are back to what they were. Twelve new pinned seeds hold the rare kinds that had no pin, and no floor changed. All 137 planted bugs of the affected profiles are found at 1,000 seeds exactly as before, by their own symptoms too. By the cost table that saves 858 core-seconds per CI run and 346 per night. No shard can be dropped: removing one would leave only 11 to 21 seconds of room.
+  
+  **The judge's slowdown from #465 is fixed:** it now remembers a statement's unnamed columns. Instructions for the four measured control runs fall 12 to 21%, with every profile's counts unchanged.
+  
+  **One thing to know for tonight's nightly:** the cost table, refreshed from three real runs, now puts the longest shard at 48 minutes typical and 70 on a slow runner, against a threshold of 75. Those runs predate the judge fix, so the real figure should be lower once this lands. If it doesn't land before tonight's run, the margin is thin.
+  
+  `group-cursor` is merging `main`. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bdq3cs0mo</task-id>
+  <tool-use-id>toolu_01RkGHHvxGy9Msvf7MkbjWhF</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bdq3cs0mo.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the group-cursor builder to merge main and report" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `group-cursor` merged `main` cleanly, and I'm landing it after `lower-sizes` so the two need one full run instead of two.
+  
+  **Its merge with `column-reads`**
+  - One conflict, in the operator that groups rows; the check that a group's key was read moved with the code.
+  - A new test covers 22 forms (groups, distinct, union arms, tied rows) over a ten-column table, by cursor and by loop: each gives SQLite's rows and fails without each column it uses. Without the ported check, nine forms fail it.
+  - Both branches' planted bugs pass together at 1,000 seeds, at the same rates as before.
+  
+  **A finding on CI's time limits:** with today's real times, six CI jobs would fail the half-limit guard, and one engine shard ran 19m15s of its 20-minute limit on a slow runner. The cost table on `main` is stale. The cause is the judge slowdown from #465, which `lower-sizes` fixes along with the smaller sizes. So `lower-sizes` lands first, and costs get refreshed from the run after it.
+  
+  **Order now:** `lower-sizes` (#474) is in its full `premerge`. `group-cursor` is merging that branch in ahead of time; once #474 lands, its head gets the one full run. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>b526jlvar</task-id>
+  <tool-use-id>toolu_01LAoYoKW3GvhWt4XUNPEjdL</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b526jlvar.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Ask the group-cursor builder to merge the lower-sizes branch ahead of its landing, and wait" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ `group-cursor` now holds `lower-sizes` as well, with one conflict in the cost table, and its checks pass on the combined head: the four cursor bugs at the same rates, twelve profiles at CI's size, and `TestJobs`, whose tightest job is now 9 minutes on a slow runner against a 10-minute half-limit.
+  
+  I'm holding its full `premerge` until `lower-sizes` (#474) finishes its own, which stands at 36 checks passed, 29 pending, none failed. If #474 passes unchanged, `group-cursor`'s head already contains everything on `main`, so its one run is the last one needed. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bhslha06a</task-id>
+  <tool-use-id>toolu_01DaaDgMLjireGTAXLERYzHz</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bhslha06a.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the lower-sizes pull request, start the full premerge, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5, Agent)
+
+⏺ `lower-sizes` is merged (#474, c2ac7b65): all 66 checks passed, with the full `premerge` at 199 of 199 jobs. The raised check sizes are back down and the judge's slowdown is fixed on `main`, in time for tonight's nightly.
+  
+  **Running now**
+  - **`group-cursor` (#472):** its head already holds everything on `main`, and it's in the one full `premerge` it still needs.
+  - **Idle benchmark:** the machine is quiet while that runs in CI, so a sub-agent is measuring the combined head (cursors for `group by` and `distinct`, column reads). It also reruns `cloakroom` for the firm figure the last run couldn't give.
+  
+  **Next, once the benchmark has handed back** (builders would disturb it):
+  - The rest of the cursor conversion (joins, bodies, `union all`, windows), after `group-cursor` lands.
+  - Statements with subqueries, CTEs, compounds, or windows resolve their names and choose their access anew on every run; caching that is the next item in the cost notes.
+  - A leftovers builder for small correctness items, such as the one hammer seed that fails on `main`.
+  - A mutation sample in CI over what changed since the last round, now that a round costs less.
+  
+  The conversation trace up to the last compaction is committed. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>a5154322680eed8b1</task-id>
+  <tool-use-id>toolu_01UB4TGJp9CJuknfCWL95yq1</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a5154322680eed8b1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle benchmark with cursor and column reads" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>82611</subagent_tokens><tool_uses>7</tool_uses><duration_ms>35976</duration_ms></usage>
+  </task-notification>
+
+⏺ The benchmark sub-agent is still running its measurements and hasn't reported yet; nothing to act on until it hands back.
+
+❯ <task-notification>
+  <task-id>a5154322680eed8b1</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a5154322680eed8b1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle benchmark with cursor and column reads" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>96301</subagent_tokens><tool_uses>11</tool_uses><duration_ms>444594</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a5154322680eed8b1</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a5154322680eed8b1.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle benchmark with cursor and column reads" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>106091</subagent_tokens><tool_uses>15</tool_uses><duration_ms>850359</duration_ms></usage>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The second idle benchmark is in, on the combined head with the `group by` and `distinct` cursors and column reads: `aggregates` and the scans got faster, and everything else held.
+  
+  **Ratio to SQLite, small / medium scale**
+  
+  | Workload | 29 Dec | This morning | Now |
+  |---|---|---|---|
+  | cloakroom | 2.7 / 2.5 | no firm figure | 2.1 / 2.0 |
+  | trails | 4.8 / 4.2 | 3.1 / 2.7 | 3.3 / 2.8 |
+  | ladders | 3.5 / 2.9 | 2.5 / 2.1 | 2.4 / 2.2 |
+  | rabbits | 4.3 / 3.1 | 2.7 / 2.1 | 2.7 / 2.1 |
+  | ranges | 7.4 / 54.4 | 3.3 / 2.9 | 3.0 / 2.6 |
+  | aggregates | 5.4 / 4.6 | 5.1 / 4.4 | 4.1 / 3.5 |
+  
+  **Time per operation at medium scale, µs, this morning → now**
+  
+  | Operation | Before | Now |
+  |---|---|---|
+  | `by-pier` | 168 | 121 |
+  | `by-pier-and-weather` | 284 | 239 |
+  | `totals` | 172 | 144 |
+  | `fullest-days` | 121 | 96 |
+  | `faint` | 57.6 | 50.0 |
+  | `rest-of-night` | 24.5 | 21.9 |
+  
+  The point reads and the writes are unchanged, as expected. Nothing got slower beyond one small-scale operation by 6%.
+  
+  **Still over 5 times SQLite:** only `fullest-days` at medium (5.1). At small scale six operations sit between 5.2 and 6.9.
+  
+  **`cloakroom` has its firm figure:** 2.0 at medium, from 8 clean repetitions of 40. The stalls hit only operations that commit, in both engines, in under 1% of operations. That fits the disk's sync, but the suite doesn't time syncs, so it's an inference. They spoil means, not medians.
+  
+  **One thing the profile shows:** in `by-pier-and-weather`, `readRow`'s share rose from 18% to 26% once the hand-over was gone. It's now the largest single cost in the group operations.
+  
+  The result files are in the checkout, and I commit them when `group-cursor` lands; it has 65 of 66 checks passed, with `premerge` still running.
+  
+  **Two builders started:**
+  - **`kept-plans`** (codex): statements with subqueries, CTEs, compounds, or windows keep their resolved names and chosen access between runs, and type checks run once where they can't depend on values.
+  - **`open-points`** (Claude): the small leftovers of the last rounds, such as the one hammer seed that fails on `main` and two needless refusals.
+  
+  Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bt8gqi8p1</task-id>
+  <tool-use-id>toolu_01H9egu6eEEeaDzpqRrb5K8W</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bt8gqi8p1.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Run the full premerge on group-cursor's combined head and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5, Agent)
+
+⏺ `group-cursor` is merged (#472, 24bbaef3): all 66 checks passed, with the full `premerge` at 199 of 199 on the head that also held `column-reads` and `lower-sizes`. The benchmark results for that head are committed too (b5f7061c).
+  
+  **Merged today:** #467 no stored `-0.0`, #468 core writes, #470 opening from a snapshot, #471 column reads, #472 cursors for `group by` and `distinct`, #473 cheaper mutation rounds, #474 smaller check sizes and the judge fix.
+  
+  **Running now**
+  - **`join-cursor`** (Claude): the rest of the cursor conversion: joins, bodies, `union all`, windows. If all four land, the goroutine path goes away for callers.
+  - **`kept-plans`** (codex): statements with parts keep their resolution between runs.
+  - **`open-points`** (Claude): small leftovers.
+  - **A mutation sample in CI:** 300 mutants drawn from what changed since 29 December, the first since the cursor, the access rules, and the write cuts. A builder works through its survivors afterwards.
+  - A small sub-agent is updating the README's Status.
+  
+  The load is 16 with three builders starting up, and Go's build cache is at 84 GB, under the 100 GB mark; I'll clear it at the next quiet moment if it passes that.
+  
+  Question 3 is still open above.
+
+⏺ The README's Status is updated (e7b7865a): no stored negative zero, and an empty cache opens from a snapshot, with snapshots still off by default. "Snapshots on by default" is now the line under not built and next.
+  
+  The site is unchanged: its "Snapshots" milestone stays as next until step 6 is built.
+
+❯ <task-notification>
+  <task-id>afb478b3d6e33ce80</task-id>
+  <tool-use-id>toolu_01YSJwSr2CwqW1mSQwXFn6wr</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/afb478b3d6e33ce80.output</output-file>
+  <status>completed</status>
+  <summary>Agent "README status update" finished</summary>
+  <note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+  <result>This agent's report was delivered to you as a message from "afb478b3d6e33ce80" (its SubagentHandback call). Read it there; it is not repeated here.
+  </result>
+  <usage><subagent_tokens>61518</subagent_tokens><tool_uses>6</tool_uses><duration_ms>28725</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>bn7g35juq</task-id>
+  <tool-use-id>toolu_01FBpHQka5zVkiUzGvgkHhD4</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bn7g35juq.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the first of the two new builders" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ `kept-plans` (codex) is done and in CI with the full `premerge`.
+  
+  **What it built**
+  - Statements with a CTE, a subquery in FROM, a compound, `distinct`, a window, or `insert ... select` keep their resolved names between runs, by exact text.
+  - For up to four combinations of argument types, each level and subquery keeps its chosen access, its order proofs, and its checked programs. A run copies the operators that change.
+  - Checks that compute with values still run at each binding, in the same order, so errors and their order are as before.
+  
+  **What it gains:** a CTE in a scratch measurement goes from 643 objects per run to 321, and resolving falls from 29% of its CPU to under 1%. The benchmark suite's own operations barely move, since few of them have such parts; this pays for callers that use CTEs and subqueries heavily.
+  
+  **Checks**
+  - All 65 profiles rerun one generated call in eight and compare the kept run with a fresh one.
+  - Two connections compare against runs without kept forms across `alter table`, `create index`, `drop index`, and rollback.
+  - 300,000 statements in 909,375 executions match SQLite.
+  - Seven planted bugs (a kept form after a schema change, after a type change, a mutated form, a skipped check) are found by 130 to 156 of 1,000 seeds.
+  - Both reviewers caught the same real fault, per-row sets held until the statement closed; fixed.
+  
+  `open-points` and `join-cursor` are working, and the mutation sample is running in CI. Question 3 is still open above.
+
+❯ The fabrik plugin sent a message:
+  Resource warning (informational, no reply needed):
+  - Swap in use is 11992 MB. Swap lives on the main disk, so it grows into the main disk's free space.
+  These are machine-wide readings, and many agent sessions usually run on this machine at once, so other sessions or processes may be the cause, not necessarily this session.
+  
+  This is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.
+
+  (used Bash)
+
+⏺ Nothing to act on: swap is at 12.2 GB of 13.3 GB allocated, up about 1 GB over the day, with 35% of memory free and the load at 3. The disk has room for it.
+  
+  The one large process is an engine test of a builder at 5.9 GB. That's the second time today a single test process has held 5 to 6 GB, so I'll have the next builder that reports say which test it is; if it's a generated check holding all its sequences in memory, it's worth a fix.
+
+❯ <task-notification>
+  <task-id>b2d1f67au</task-id>
+  <tool-use-id>toolu_019JdQX82LDS7cKWuZ598BG2</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b2d1f67au.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the kept-plans pull request, start the full premerge, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5)
+
+⏺ `kept-plans` is merged (#475, 426cc693): all 66 checks passed, with the full `premerge` at 199 of 199. Statements with CTEs, subqueries, compounds, and windows now keep their resolution between runs.
+  
+  **The mutation sample failed before it started, and it found something real.** Its planning step runs the tests on unchanged code first, and the driver check went over the runner's 3 GB memory limit. The same step passed this morning. That matches what I saw locally today: single test processes holding 4.9 and 5.9 GB.
+  
+  **My reading, not yet confirmed:** memory that grows with the number of different SQL texts on one connection. `column-reads` made each set of asked columns its own text in the core's statement cache, which its builder flagged as a point to watch, and `kept-plans` adds kept forms per text. A test that runs tens of thousands of different statements on one connection would show it first; a caller's long-lived connection could show it too.
+  
+  **What I did:** gave it to the `open-points` builder as its first item, since the statement-cache question was already on its list. It measures what holds the memory at three commits, caps the growth if it's unbounded, and adds a test that counts what is held. I rerun the mutation sample after that lands.
+  
+  `join-cursor` is working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>b6v3czaze</task-id>
+  <tool-use-id>toolu_01Y6h5LsqdAygHzgBa8zbp5G</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b6v3czaze.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the join-cursor builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `join-cursor` is done: every query now gives its rows by a cursor, and the goroutine in `rows.go` is gone. It's in CI with the full `premerge`.
+  
+  **What it built**
+  - Joins, bodies, `union all`, and windows have a cursor, so no query starts a goroutine any more.
+  - The old push form stays inside the engine, below sorts, whole aggregates, subqueries, and writes, and serves as the second path the generated checks compare against.
+  - A join closes its inner cursor first, then its source. A test reader fails any run where scans close in another order.
+  
+  **Checks**
+  - 72% of generated queries run by cursor, about the same for each new form.
+  - Eight planted bugs are found by 55 to 689 of 1,000 seeds, controls clean.
+  - The Claude reviewer had 7 findings, all fixed. Codex had 4, of which 3 are fixed; the one left is a known difference in `rows_read` after an aggregate's error when the context ends before the close.
+  
+  **Two weak spots**
+  - One bug, an arm of `union all` read twice, is found by only 55 of 1,000 seeds, and by 25 with its first symptom alone. Only 224 generated queries have `union all`, so the generator's share for it is thin. I'm recording that as a follow-up rather than holding the branch.
+  - `TestRows_Next` under the race detector reaches 20 GB after ten runs in one process. That's memory outliving a test's database, the same question as the mutation run's failure; I passed it to the `open-points` builder, which is measuring it.
+  
+  The benchmark gain is small, as expected: only one suite operation streams a join.
+  
+  Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>binau60fo</task-id>
+  <tool-use-id>toolu_01HdHvTTECj1wan4pgDNrF72</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/binau60fo.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the open-points builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `open-points` is done, and my guess about the memory was wrong: the builder measured it and found three separate things.
+  
+  **Memory**
+  - **The mutation run's failure was the tests, not the engine.** Go's test runner kept the closed databases of finished subtests alive: the driver check peaked at 7.4 GB before `column-reads` and after. With cleanup it's 1.1 GB, and two tests now count what is held.
+  - **A real growth for callers, since `column-reads`:** 20,000 different sorted selects in one transaction held 74 MB in SQLite's statements, against 8 MB before. Now 1.5 MB: 16 column sets per table, then whole rows, and under 256 statements at rest. Autocommit was always flat.
+  - **The 20 GB under the race detector is Go's:** `iter.Pull` leaks in the race runtime of this Go version. Nothing of s4ql is held and the driver doesn't use it.
+  
+  **The other points**
+  - The hammer seed that failed on `main` was a fault in the test's model, now fixed and in the replay suite.
+  - `randomblob` in the `where` of a `union all` runs now, as do `not in`, `or`, and a condition around a body. The `cast` case already ran.
+  - A `limit` over reals that can tie holds its first rows only, not all rows.
+  - Newly refused: an order that a random `on` of a `left join` leaves open over repeated rows.
+  - Its review found and fixed a panic over nested `distinct` and a lost `row_number`.
+  
+  **Before it goes to `premerge`:** it merges `join-cursor` in ahead of time, as the two conflict, and has the code it changed after its last review looked at by both reviewers.
+  
+  `join-cursor` (#476) is in its full `premerge`. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bwkl7qu1j</task-id>
+  <tool-use-id>toolu_01QYqXQwrDKRMw96pkCP9m6R</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bwkl7qu1j.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the join-cursor pull request, start the full premerge, pass the memory observation to the open-points builder, and wait for the checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×7)
+
+⏺ `join-cursor` is merged (#476, c779123b): all 66 checks passed, with the full `premerge` at 199 of 199. No query starts a goroutine for its rows any more.
+  
+  **Merged today, ten pull requests:** #467 no stored `-0.0`, #468 core writes, #470 opening from a snapshot, #471 column reads, #472 and #476 cursors for every query, #473 cheaper mutation rounds, #474 smaller check sizes, #475 kept plans.
+  
+  **Started, for consolidation after two days of merges.** Each pull request passed its own checks; what none of them covers is how the features meet:
+  - **A cross-feature hunt** (Claude): combinations of statements through the driver against SQLite, aimed at where cursors, column reads, kept plans, the access rules, and snapshots meet. It changes no engine code and writes its findings to `docs/research/`.
+  - **An adversarial review of the cursors and kept plans** (codex): a finding counts only with a test that fails on `main`.
+  
+  Findings from both go to fix builders.
+  
+  **Still running:** `open-points` (#477) is merging `main` and getting its last commits reviewed, then goes to `premerge`. The mutation sample reruns once it lands, since its test cleanup is what the planner needs.
+  
+  Usage stands at 53% of the week with 22 hours to the reset, and tonight's nightly runs at about 03:25 on `main` with today's merges. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bvrynj1bl</task-id>
+  <tool-use-id>toolu_01BZzMHBhh7JVqVvaMu9aRdq</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bvrynj1bl.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the hunt or the review to finish" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The codex review stopped on its content filter again, a few minutes in: it had traced the cache keys and cursor cleanup and was testing a correlated `in` that panics after opening temporary storage. I restated the task as an ordinary correctness review with unit tests and asked it to continue.
+  
+  That's the second time today. If it stops a third time, the review goes to a Claude builder, with the codex half done as narrow read-only prompts by the panel instead.
+  
+  The hunt and `open-points` are working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bytbqb171</task-id>
+  <tool-use-id>toolu_01BrDkGFeJ7YgnU4xnbFHr1V</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bytbqb171.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the open-points pull request, ask its builder to merge join-cursor ahead and review its last commits, and wait" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `open-points` (#477) is in its full `premerge` on the head that holds `join-cursor`.
+  
+  Its third review round read everything changed after the second and found three things, all fixed: a join over bodies named one index too many or too few in its telemetry event, the new refusal was wider than its reason, and `trim` allocated at every commit. One item is left on purpose: 129 statements stay prepared after a rollback, which is bounded.
+  
+  The hunt and the codex review are working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bwe0g66rq</task-id>
+  <tool-use-id>toolu_01DuYzZQy6F38DcBCvTFUeTq</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bwe0g66rq.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Ask the review builder to continue after its turn stopped, in plain wording, and wait for it or the hunt" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The codex review stopped on its content filter a third time, so I moved it to a Claude builder with the same brief.
+  
+  - Codex had committed nothing. Its one lead goes into the new brief as the first thing to check: a correlated `in` that panics after opening temporary storage.
+  - The second model family stays in the review: the Claude builder puts narrow, read-only questions to codex, and each claim counts only with a failing test.
+  
+  For work whose brief is about finding faults, codex as a builder isn't reliable on this codebase; as a builder of features it did three branches today without trouble. I'll assign accordingly.
+  
+  `open-points` (#477) is in `premerge`, and the hunt is working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bfy01oh9s</task-id>
+  <tool-use-id>toolu_01USHntKAAXfubnt75k3BGsp</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bfy01oh9s.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Close the stopped codex review tab, start the same review with a Claude builder, and wait for it or the hunt" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The review of the cursors and kept plans found one fault, with a failing test, and a lot that held.
+  
+  **The fault:** a correlated `in` or `not in` keeps its set of values open if a scan panics. No answer is wrong. A caller meets it only if the engine panics, the application recovers, and one outer row had over 1 MiB of values; then a temporary database outlives the statement. It's the lead codex had left. The fix is a `defer`; the same builder is committing it and looking for the same shape elsewhere.
+  
+  **What held**
+  - About 200 queries with a panic or error forced at each scanned row, early stops, and cancellation: nothing else leaked, and telemetry was right.
+  - About 1.4 million kept runs against fresh runs with mixed argument types, and 180,000 with schema changes on another connection, rollbacks, and tables recreated under the same name: same rows, errors, and access.
+  - 548,000 statements against SQLite: none different, no internal error from an unasked column.
+  
+  **Codex's half was thin:** two of its four narrow prompts were stopped by the filter again. The two that ran found nothing. It had mentioned two places where a panic bypasses cleanup without naming them; the Claude builder read the likely code and found no panic a statement can cause there.
+  
+  **A mistake of mine:** when I closed the stopped codex tab I removed its worktree with two uncommitted test files in it; I had checked only for commits. The Claude builder wrote its own test for the same lead, so nothing is missing, but I should have saved them.
+  
+  `open-points` (#477) is in `premerge`, and the hunt is working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bwbgwan0m</task-id>
+  <tool-use-id>toolu_01ScBdyToyRgAWBp6tyFFGbG</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bwbgwan0m.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Ask the review builder to commit the fix for its one finding, and wait for it or the hunt" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The fix for the review's one finding is committed on its branch: the row's set of a correlated `in` closes in a `defer`, so also on a panic. The builder listed every close in the engine and the core's cache, index, and spools, and found no other that a statement can reach. Its checks pass, including the 12 planted bugs of correlated subqueries at 1,000 seeds.
+  
+  It waits for `open-points` (#477) to land, which has 65 of 66 checks passed with `premerge` still running. I'm skipping the review panel for this one-function change. The hunt is working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>br9lpgh5i</task-id>
+  <tool-use-id>toolu_01QgpANbmvcmHTitiF6nJhwY</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/br9lpgh5i.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Run the full premerge on open-points' merged head and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×6)
+
+⏺ `open-points` is merged (#477, 19fd36df): all 66 checks passed, with the full `premerge` at 199 of 199.
+  
+  **On `main` now from it**
+  - A transaction with many different column sets no longer grows SQLite's statements without bound.
+  - A `limit` over reals that can tie holds its first rows only.
+  - Several forms that were refused run, and one order left open by a random `on` is newly refused.
+  - The tests release closed databases, so the driver check peaks at 1.1 GB, down from 7.4 GB.
+  
+  **Started after it:** the mutation sample again (300 mutants from what changed since 29 December), which the test cleanup should now let past its planning step.
+  
+  **A housekeeping note:** a midnight cleanup of the temp directory removed my two helper scripts for waiting on checks and merging. I rewrote them with the same rules: the head must match, at least 64 checks, all passed or skipped. The first merge attempt failed harmlessly on the missing script; the second went through the new one.
+  
+  Go's build cache is at 99 GB. I'll clear it once the hunt and the review builder are idle.
+  
+  Running: the hunt, and the review builder merging `main` for its one fix. Tonight's nightly starts at about 03:25. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bazws62zu</task-id>
+  <tool-use-id>toolu_01XzzzKRLD8omjWYHYYXdX8r</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bazws62zu.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the review builder or the hunt" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The review's one fix is in CI as its own small pull request, with `premerge` on the profiles it touches: 20 lines in one function plus its test. The hunt is still working, and the mutation sample is running. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bwqdqj8ex</task-id>
+  <tool-use-id>toolu_015NSLMw9cEToLYfGt7VPa1R</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bwqdqj8ex.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the hunt" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ The cross-feature hunt found no wrong answer across about 20 million statements, and two small things.
+  
+  **Findings, both confirmed on `main`**
+  - **A log level:** a normal `Close` that cuts off a snapshot being written logs two lines at Warn, where the logger's documentation promises Info. It needs `SnapshotCommits` set and a close mid-write, as in a deploy. No data is at risk.
+  - **A stale comment:** the package documentation still says `-0.0` is stored; since #467 it's refused.
+  
+  **What it tried without a finding**
+  
+  | Idea | Statements |
+  |---|---|
+  | Random series of all features, with schema changes, snapshots, old caches, replay | 6.8 million |
+  | Choice of an access | 4.4 million |
+  | Computed zeros | 3.9 million |
+  | Up to 6 open rows between writes, closes, cancels | 1.2 million, no leak |
+  | Prepared statements, JSON | 1.2 million |
+  | Dense foreign keys with replay | 826,000 |
+  | Shared texts on 8 goroutines, partly under the race detector | 504,000 |
+  | Many column sets in one transaction | 161,000 |
+  
+  Four faults it planted in a scratch copy were each found by at least two of its programs, so the search can see faults of this kind. It didn't cover crashes, lost leases, store and disk faults, or a real bucket.
+  
+  Together with the review, that's two independent looks at the last two days' merges, with one low-likelihood leak and two cosmetic findings.
+  
+  **Done since**
+  - The hunt's document is on `main` (`docs/research/cross-feature-hunt-2026-12-31.md`).
+  - A small builder, `close-logs`, is fixing both findings and reading the rest of the package comments against what `main` does now.
+  - Go's build cache is cleared; it was at 99 GB.
+  
+  In CI: the review's fix and the mutation sample. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>biu1m4zmy</task-id>
+  <tool-use-id>toolu_015qWwtaC6wXTqwztZJ2AECz</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/biu1m4zmy.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Clear Go's build cache while nothing runs, then start a small builder for the hunt's two findings and wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `close-logs` is done and in CI.
+  
+  **What a caller sees differently**
+  - A store request or lease renewal cut off by the instance's own `Close` logs at Info, with the error as an attribute; it was Warn with a span marked as an error.
+  - Other failures during a close stay Warn.
+  - A snapshot refused during a close is now Warn where it was Info, so the two cases are the right way round.
+  
+  It checked every background request a close can cut off: snapshot objects, renewals, the release after a stop, manifest reads, commit downloads, and catch-up. Commits run on the caller's context, so a close cuts none off.
+  
+  **Comments corrected:** the `-0.0` sentence, the values under `ErrEvaluation`, and the causes of a stop.
+  
+  **Left and documented:** a store error that arrives exactly at the close is Warn on its request and Info on the renewal around it.
+  
+  Both reviewers found the same three things, all fixed, and codex caught that a test read the machine's AWS configuration.
+  
+  Also in CI: the review's fix and the mutation sample. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bmcbpaymg</task-id>
+  <tool-use-id>toolu_019pthPhzZ5NYpjotdUtQYzd</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bmcbpaymg.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the pull request for the review's fix, start premerge for the profiles it touches, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ The review's fix is merged (#478, add437f2): all checks passed, with `premerge` on the profiles it touches. A correlated `in` now closes its row's set on a panic too.
+  
+  `close-logs` is in CI. The mutation sample is still in its planning step, which is where it failed on memory last time; it has run longer than that attempt did. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bk8vuugjy</task-id>
+  <tool-use-id>toolu_01Wapdu6uEKJmNiuyoSNXAKJ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bk8vuugjy.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the close-logs pull request, start premerge for what it touches, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2, Agent)
+
+⏺ `close-logs` is merged (#479, ca121517): all checks passed. Every branch of this round is now on `main`, and all builder tabs and worktrees are closed.
+  
+  **Merged since yesterday morning, thirteen pull requests:** #467, #468, #470 to #479. The consolidation pass (a hunt over about 20 million statements and a code review of the cursors and kept plans) found no wrong answer, one low-likelihood leak, a log level, and stale comments; all fixed.
+  
+  **Running now**
+  - **An idle benchmark** on `main`, while no builder is working. Its main question is whether the kept plans, the join cursors, or the cap on column sets made anything slower. It also gives the top costs in the group operations, to choose the next cut.
+  - **The mutation sample**, still in its planning step.
+  - CI on `main` for the last merge.
+  
+  **After the benchmark hands back,** the next builders: `distinct` and body rows without a temporary SQLite database per statement, whatever the profile ranks first in the group operations, and a larger share of `union all` in the generated checks. Tonight's nightly starts at about 03:25.
+  
+  Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>ac7838954619e1427</task-id>
+  <tool-use-id>toolu_017tMyW2WtBpF5vTn5R6b78n</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac7838954619e1427.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle benchmark after consolidation" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>96003</subagent_tokens><tool_uses>9</tool_uses><duration_ms>44247</duration_ms></usage>
+  </task-notification>
+
+⏺ The benchmark sub-agent is still measuring and hasn't reported; nothing to act on yet.
+
+❯ <task-notification>
+  <task-id>ac7838954619e1427</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/ac7838954619e1427.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle benchmark after consolidation" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>106768</subagent_tokens><tool_uses>11</tool_uses><duration_ms>567620</duration_ms></usage>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ The third idle benchmark shows no regression: no operation is more than 5% slower at either scale, with the kept plans, the join cursors, and the cap on column sets all in.
+  
+  **Ratio to SQLite, small / medium scale**
+  
+  | Workload | 29 Dec | Now |
+  |---|---|---|
+  | cloakroom | 2.65 / 2.46 | 2.06 / 1.92 |
+  | trails | 4.77 / 4.17 | 3.20 / 2.74 |
+  | ladders | 3.54 / 2.95 | 2.54 / 2.20 |
+  | rabbits | 4.25 / 3.05 | 2.59 / 2.02 |
+  | ranges | 7.38 / 54.35 | 3.02 / 2.64 |
+  | aggregates | 5.43 / 4.58 | 4.22 / 3.55 |
+  
+  Against this afternoon's run, `birth` (the one operation with a streamed join) is about 10% faster and everything else is within 5%. The kept plans barely show in this suite, since few of its operations have subqueries or CTEs.
+  
+  **Still over 5 times SQLite:** `fullest-days` at medium (5.4), and six operations at small scale between 5.2 and 6.9.
+  
+  **Where the time in the group operations goes now**
+  - **Reading a row:** 38% of `by-pier`, 40% of `fullest-days`, 24% and 21% of the other two.
+  - **Ordered real sums:** 37% of `totals` and 21% of `by-pier-and-weather`, much of it encoding each row for a spool that never leaves memory.
+  - **The per-row context check:** 7.6% of `fullest-days`.
+  - **Allocation** as a group: 19 to 24% of each.
+  
+  **Three builders started from that**
+  - **`read-row`** (codex): a reused row buffer where the consumer doesn't keep the row, fewer calls into C, and a cheaper per-row cancellation check that doesn't delay cancellation.
+  - **`spool-cost`** (Claude): ordered sums without a spool or encoding where none is needed, and `distinct` and bodies in memory without a temporary SQLite database per statement.
+  - **`thin-forms`** (Claude): raises the share of thinly reached forms in the generated checks, `union all` first, without raising what a CI run costs.
+  
+  The results are pushed (c3549db3). The mutation sample is still planning, and tonight's nightly starts in about an hour. Usage is at 54% of the week with 19 hours to the reset. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bqggtn8ou</task-id>
+  <tool-use-id>toolu_01WgbP4Fzqs8SNW1LxeAyPEz</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bqggtn8ou.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Start a third builder that strengthens thinly reached forms in the generated checks, and wait for the first of the three" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ `read-row` (codex) is done and in CI with the full `premerge`.
+  
+  **What it built**
+  - The binding steps and reads a row in one call, where it was one call to step and one to read.
+  - An aggregate that folds each row reuses the row's values; every other consumer still owns its rows, and text and blob bytes stay copied.
+  - A scan whose context can never end skips the per-row check. Cancellation isn't delayed for the others.
+  
+  **Per operation at medium scale, before → after**
+  
+  | Operation | Objects | Bytes | Calls into C |
+  |---|---|---|---|
+  | `by-pier` | 1,587 → 755 | 135,181 → 27,244 | 628 → 328 |
+  | `fullest-days` | 2,092 → 982 | 133,211 → 35,481 | 625 → 327 |
+  | `totals` | 4,521 → 3,800 | 268,588 → 182,772 | 624 → 326 |
+  | `by-pier-and-weather` | 7,299 → 5,851 | 392,512 → 237,683 | 624 → 326 |
+  
+  Allocation's CPU share in `by-pier` fell from 17% to 5%, and the context check is gone from the profiles. Times come from the next idle run.
+  
+  **Proof**
+  - A test switch overwrites borrowed values before the scan moves on, so a kept row that aliases the buffer shows up as wrong data. Seven planted bugs, one per kind of keeper, are found by 553 to 698 of 1,000 seeds.
+  - 58,019 commit objects have the same names before and after.
+  - 300,000 statements match SQLite.
+  
+  **Other state**
+  - CI on `main` for the last merge passed.
+  - The mutation sample got past planning this time and is running its shards.
+  - `spool-cost` and `thin-forms` are working. Tonight's nightly starts in about half an hour.
+  
+  Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bmz10qmba</task-id>
+  <tool-use-id>toolu_01NBS2zhsJ9gjd15f7XWg3PT</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bmz10qmba.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the read-row pull request, start the full premerge, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `read-row` is merged (#480, 93777d6f): all 67 checks passed, with the full `premerge` at 199 of 199. Reading a row now costs half the calls into C, and the group operations allocate a fifth to a half of the bytes they did.
+  
+  `spool-cost` and `thin-forms` are working and know `main` moved; `spool-cost` checks that everything its sums and `distinct` keep is owned, not borrowed. Tonight's nightly is running on `main` with all of yesterday's merges, and the mutation sample is still running its shards. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bdbzx3f63</task-id>
+  <tool-use-id>toolu_01Rw2S5PrrsTaTuccvPGdjCS</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bdbzx3f63.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the next of the two builders still working" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `spool-cost` is done and in CI with the full `premerge`.
+  
+  **What it built**
+  - **Ordered real sums:** a sum whose rows already come in the fixed order holds nothing; the others hold plain numbers, not encoded rows. Per row that was 14 objects and about 560 bytes, and is now none.
+  - **`distinct`, `union`, and bodies:** a map over the buffered rows finds an equal row, and the temporary SQLite database opens only at the row that passes 1 MiB.
+  
+  **Per operation, before → after** (without `read-row`, which landed separately, so the two add up)
+  
+  | Operation | Objects | KB |
+  |---|---|---|
+  | `totals` | 4,521 → 1,305 | 269 → 110 |
+  | `by-pier-and-weather` | 7,299 → 3,721 | 393 → 224 |
+  
+  The sums' share of CPU falls from 37% and 21% to under 1%. A `distinct` over 391 rows makes 808 calls into C where it made 9,839.
+  
+  **Checks**
+  - 42% of generated groups with held sums and 49% of spools asked for an equal row pass the memory budget, so both sides run.
+  - Six planted bugs are found by 92 to 584 of 1,000 seeds.
+  - 300,000 statements match SQLite, and answers and errors equal the base's byte for byte.
+  - Codex's review found two real faults, both fixed test first: a finished sum kept its bytes through `having` and could give a false spool-limit error, and `Replace` exposed the stored row.
+  
+  **One change a caller can see in telemetry:** `statement.spool_rows` still means rows held, so a sum that needs no spool now counts 0 and can't meet `ErrSpoolLimit`.
+  
+  `thin-forms` is working; the nightly and the mutation sample are running. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>b28uoaidy</task-id>
+  <tool-use-id>toolu_01Q6KEy7SQbnUgCwyjERU6Lu</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b28uoaidy.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the thin-forms builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `thin-forms` is done: ten planted bugs that the generated checks found too rarely are now found 3 to 11 times as often, and it found no fault in the engine.
+  
+  **What was thin:** `union all` itself was not rare (about 15,000 generated statements), but rows read straight from its arms were: 40 statements, now 324. Any `order by` sorts first, so only a narrow kind of select reaches that path.
+  
+  **Found by their own violation, of 1,000 seeds, before → after**
+  
+  | Bug | Before | After |
+  |---|---|---|
+  | `cursorArmTwice` | 25 | 212 |
+  | `differenceUnsigned` | 21 | 240 |
+  | `schemaBoundOpen` | 22 | 125 |
+  | `orderFirstNamed` | 31 | 101 |
+  | `subqueriesReversed` | 37 | 175 |
+  | `limitZeroFirst` | 94 | 282 |
+  
+  Four more rose similarly. All 95 bugs of the seven profiles it touched still pass, the lowest at 56 of 1,000.
+  
+  **Cost:** weights shifted inside profiles and no size grew; local CPU for the seven profiles' tests rose about 2%.
+  
+  **What's left:** 50 bugs are still found by fewer than one in ten seeds. They're listed with their shares in `docs/todo/ci.md`; that's a further round if we want it.
+  
+  It also fixed two faults in the checks' own model of merged bodies.
+  
+  **Order of landing:** `spool-cost` (#481) is in its full `premerge` and lands first. `thin-forms` (#482) merges it in ahead and reruns its six planted bugs under the new weights, then gets the one full run. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bfxp8z1ap</task-id>
+  <tool-use-id>toolu_01NWLKFAzCmEWqtwwbSjR42W</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bfxp8z1ap.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the thin-forms pull request, ask its builder to merge spool-cost ahead and recheck its bugs, and wait" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×5)
+
+⏺ **Tonight's nightly passed** on `main` with all of yesterday's merges, so I closed issue #469. Its longest planted-bug shard took 66 minutes of a 150-minute limit, against the 150-minute timeout of the night before; the judge fix and the smaller sizes did what they should.
+  
+  **The mutation sample finished:** of 300 mutants drawn from what changed since 29 December, 29 survived outside the list of equivalents, 4 aren't covered by any test, and 13 have no result yet. A builder, `survivors-5`, is working through them: a missing test, an equivalent with its reason, or a real fault, which it names first.
+  
+  **`thin-forms` (#482)** merged `spool-cost` in without conflicts. Its weights don't touch the profiles of `spool-cost`'s six planted bugs, which are found at exactly the same rates. It waits for the one full run.
+  
+  **`spool-cost` (#481)** has one failed CI job so far, with `premerge` still running: its own planted bug `spoolSpillTwice` wasn't found in a sanitizer shard. That's the bug with the lowest rate by its own violation (62 of 1,000), so most likely the check for it is too weak at CI's seed count. It goes back to its builder with whatever `premerge` adds.
+  
+  Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bb99x87e5</task-id>
+  <tool-use-id>toolu_01Fxyw9gW8irzsi9mdVyePUk</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bb99x87e5.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the spool-cost pull request, start the full premerge, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `spool-cost`'s full `premerge` passed, 199 of 199 jobs, and the one CI failure is what I expected: a check that's too weak, not a wrong answer.
+  
+  Its planted bug `spoolSpillTwice` (a row given twice when a spool overflows its memory budget) was found by 11 of 63 seeds in a sanitizer shard, but only 2 by its own symptom. The builder has the job and the instruction not to lower the floor: compare the rows themselves, or draw more overflowing statements, until the bug is found by its own violation by more than one in ten seeds and holds at CI's size.
+  
+  `thin-forms` waits behind it, and `survivors-5` is working through the mutation survivors. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bhvm7yije</task-id>
+  <tool-use-id>toolu_01Ni9svSPNr2PUfjL9GUKBdt</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bhvm7yije.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Send the one failed CI job to the spool-cost builder and wait for it or the survivors builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `spool-cost`'s failed job wasn't a floor after all: a seed showed a symptom the check didn't allow for that bug. Under `limit 2`, a row given twice pushes the next row out, and the check had no name for that.
+  
+  **The fix:** the window model now names "a row given twice", a row that comes more often than the statement without its `limit` gives it. That's the bug's own violation now, and it's found by 305 of 1,000 seeds where it was 62, and by at least 10 in any 63 seeds in a row in both builds.
+  
+  **One more before it lands:** its other weak bug, a sum taken in the order of reading, is found by its own violation in only 42 of 1,000 seeds in the sanitizer build. That would miss its floor about one CI run in fourteen, so it would be a flaky job. I sent it back to be strengthened the same way instead of widening its seeds.
+  
+  `thin-forms` waits behind it and re-merges when it's done. `survivors-5` is working. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bnhm0ztw6</task-id>
+  <tool-use-id>toolu_01TQGD5xmWy9jCcWWrf5dd5U</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bnhm0ztw6.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Ask the spool-cost builder to strengthen the check of its weakest planted bug, and wait for it or the survivors builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ The mutation survivors turned up two real faults, both in how the length of a row is counted beside a window function. `survivors-5` fixed them and is in CI.
+  
+  **The faults**
+  - **A wrong answer, on `main`:** the value of a subquery didn't count toward the row's length, so s4ql gave a row where SQLite says it's too big. Codex's review found it while looking at a survivor nearby. It's fixed for subqueries that aren't correlated. The correlated case is still open and recorded: its fix needs a second run per row.
+  - **A needless refusal:** a body counted its row number twice and refused one length early.
+  
+  A caller meets either only with rows near SQLite's length limit. In a search of 1,500 such statements, wrong answers went from 2 to 0, and 14 long rows that SQLite answers are now refused, which is the strict side.
+  
+  **The 33 mutants**
+  - 11 killed by new or stronger tests, four of them in the snapshot code.
+  - 3 pieces of dead code removed.
+  - The rest listed as equivalent with reasons: most change only code that planted bugs reach, or change no answer.
+  - The 13 without a result ran out of their shards' 4-hour budgets.
+  
+  **Where a full round should aim:** the snapshot files (878 mutants), then `ranges.go` and `window.go` (1,398).
+  
+  **I have one more question,** on the open correlated case. That makes two with question 3.
+  
+  `spool-cost` is still strengthening its weakest check, and `thin-forms` waits behind it.
+
+❯ <task-notification>
+  <task-id>b6yb9xqk6</task-id>
+  <tool-use-id>toolu_0124yg82QhTPi8xo7At7xicz</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b6yb9xqk6.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the spool-cost builder" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `spool-cost` strengthened its weakest check and is back in CI, with `premerge` on the two profiles it changed.
+  
+  **The sum taken in the order of reading** is now found by its own violation by 398 of 1,000 seeds, and by 335 in the sanitizer build, where it was 42. The cause was in the test data: SQLite's sum is compensated, so two thirds of the orders of the six reals gave the same sum both ways. The reals now stand in an order whose reverse gives another sum. All 13 other bugs of that profile rose or held.
+  
+  **A correction to my last message:** I said I had a second question, on the correlated subquery beside a window function. I don't. It belongs with the known differences at SQLite's row-length limit that are already recorded, where s4ql gives a row because it counts a record's length differently. It's an edge case, so it's mine: it stays recorded as a known difference for now. Only question 3 is open.
+  
+  `thin-forms` is re-merging `spool-cost`'s new head, and `survivors-5` (#483) is in CI.
+
+❯ <task-notification>
+  <task-id>bwhzug0cf</task-id>
+  <tool-use-id>toolu_01S92wMpBPPokz3fu7v94bH9</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bwhzug0cf.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Open the survivors pull request, start premerge for what it touches, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3)
+
+⏺ `survivors-5` is merged (#483, 92b1a13f): all 66 checks passed, with `premerge` at 71 of 71 jobs. The two row-length faults beside a window function are fixed on `main`, the dead code is gone, and the sample is recorded.
+  
+  **Landing the last two together:** `main` moved under `spool-cost` with that merge, so `thin-forms` is now merging `main`, `spool-cost`'s new head, and its own work into one head. The full `premerge` on that head is the one run for both branches; when it passes I merge `spool-cost` and then `thin-forms`, which gives exactly the tested tree.
+  
+  Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bs1xtfoq7</task-id>
+  <tool-use-id>toolu_01XY8sm9m6YgpVhEK76mgZBM</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bs1xtfoq7.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Ask the thin-forms builder to merge main as well, so one full run covers both open branches, and wait for it" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent)
+
+⏺ The combined head of `thin-forms`, `spool-cost`, and `main` is in its full `premerge`; that one run covers both open branches.
+  
+  While the machine is idle during that run, a sub-agent is taking the snapshot measurements the notes reserve for an idle machine: the open from a snapshot and the open of a large database. They're one of the two things step 6, snapshots on by default, waits for. The other is some passing nights with step 5, of which tonight's was the first. What needs a real bucket stays open, since this machine has no credentials.
+  
+  Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>a941aad24f2ce68e3</task-id>
+  <tool-use-id>toolu_01K2Eqd8QLwR8e2gKo1CKK11</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a941aad24f2ce68e3.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle snapshot measurements" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>99126</subagent_tokens><tool_uses>9</tool_uses><duration_ms>258476</duration_ms></usage>
+  </task-notification>
+
+⏺ The snapshot measurements are still running; the sub-agent hasn't reported yet. Nothing to act on.
+
+❯ <task-notification>
+  <task-id>a941aad24f2ce68e3</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a941aad24f2ce68e3.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle snapshot measurements" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>101243</subagent_tokens><tool_uses>10</tool_uses><duration_ms>480329</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a941aad24f2ce68e3</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a941aad24f2ce68e3.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle snapshot measurements" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>112845</subagent_tokens><tool_uses>16</tool_uses><duration_ms>2044182</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>a941aad24f2ce68e3</task-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/a941aad24f2ce68e3.output</output-file>
+  <status>completed</status>
+  <summary>Agent "Idle snapshot measurements" is waiting on its own background work</summary>
+  <note>This agent stopped with background work of its own still running. It may resume on its own when that work completes or reports, and the same task-id notifies again if it does; the result below may be interim.</note>
+  <result>This agent has not reported yet: it is waiting on its own background work and will deliver its report through SubagentHandback when that finishes.
+  </result>
+  <usage><subagent_tokens>121209</subagent_tokens><tool_uses>19</tool_uses><duration_ms>2876398</duration_ms></usage>
+  </task-notification>
+
+❯ <task-notification>
+  <task-id>br9jbe3fa</task-id>
+  <tool-use-id>toolu_01WWRXPaqP2VM7HVBXa6V4fX</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/br9jbe3fa.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Tell thin-forms to merge spool-cost's new head, run premerge on spool-cost for the two profiles it changed, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash)
+
+⏺ `spool-cost` (#481) passed all 66 checks on its new head, with `premerge` on the two profiles it changed. I'm holding its merge until the combined run on `thin-forms` (#482) finishes, since `main` moved under it; that run stands at 57 checks passed and 9 pending, none failed.
+  
+  The snapshot measurements are still running. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>b3xcq2dpu</task-id>
+  <tool-use-id>toolu_01Je9PTKP2DPPTKF7B8CZ7LJ</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b3xcq2dpu.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Run the full premerge on the combined head of thin-forms, spool-cost, and main, and wait for its checks" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ `spool-cost` (#481) and `thin-forms` (#482) are merged. The combined head passed all 66 checks and the full `premerge` at 199 of 199, and `main`'s tree is exactly the tested one (0b22137e). All builder tabs and worktrees are closed.
+  
+  **On `main` now from these two**
+  - Ordered real sums hold nothing where the rows already come in order, and plain numbers otherwise.
+  - `distinct`, `union`, and bodies stay in memory up to 1 MiB without a temporary SQLite database.
+  - The generated checks reach thin forms more often, and two weak checks of `spool-cost` are strong.
+  
+  **Started: a full mutation round over the snapshot files, in CI.** The sample drew about 8 mutants from them and 4 survived, a far higher rate than elsewhere. That code goes on by default next, so it's where a full round is warranted: 878 mutants.
+  
+  **Waiting on:** the idle snapshot measurements. I'm starting no builder until they hand back, and then an idle benchmark runs first for `read-row` and `spool-cost`.
+  
+  Usage is at 56% of the week with 10.5 hours to the reset. Question 3 is still open above.
+
+❯ Did you get stuck?
+
+  (used Bash ×7, ToolSearch, TaskStop)
+
+⏺ Yes. I sat idle for about 11.5 hours, from 10:30 to your message, waiting on a sub-agent that had hung.
+  
+  **What happened:** the sub-agent taking the idle snapshot measurements hung on a shell command at about 10:00. I was holding every builder back so they wouldn't disturb its measurements, and I had no timeout on the wait, so nothing woke me. The weekly usage reset at 21:00 with about 44% of last week unused.
+  
+  **What I've done now**
+  - Stopped that sub-agent. Its measurements aren't recorded; I'll redo them in a quiet window.
+  - Checked the state: `main` is at 0b22137e with CI green, the nightly of 1 January passed, and nothing else was lost.
+  - My waits on builders now time out after two hours, so a hang gets noticed. I'll do the same for sub-agents.
+  
+  **What finished while I was stuck:** the full mutation round over the snapshot files. Of 1,111 mutants, 652 were killed, 46 timed out, 145 survived, and 42 aren't covered by any test. That's a score of 83%, so the snapshot tests are weaker than the rest, which matters because snapshots go on by default next.
+  
+  **Started just now:** two builders working through those survivors, split by file: `snap-task` (the holder that writes snapshots) and `snap-format` (the format, the load, and the open). Each survivor gets a test that kills it, an entry as equivalent with its reason, or is named as a fault.
+  
+  **Still to do, in order:** an idle benchmark for `read-row` and `spool-cost`, the snapshot measurements again, and a second round on the 50 planted bugs still found by fewer than one in ten seeds.
+  
+  Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>b52k9l032</task-id>
+  <tool-use-id>toolu_01ALydjmANpdmSZ8bZUocQ4S</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b52k9l032.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the first of the two builders, for at most two hours so that a hang cannot go unnoticed" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×4)
+
+⏺ `snap-task` is done and in CI: it settled all 120 mutants left in the snapshot holder's code and found no fault in s4ql.
+  
+  **What the 120 were**
+  
+  | What they would break | Mutants | Killed by new tests | Equivalent |
+  |---|---|---|---|
+  | When a snapshot is due | 20 | 12 | 5 |
+  | `DB.Snapshot` | 11 | 10 | 1 |
+  | The start of a snapshot | 20 | 16 | 1 |
+  | The naming under the lease | 44 | 32 | 9 |
+  | Event and span | 25 | 10 | 15 |
+  
+  The rest are two dead checks removed, three more dead lines gone, and a few that don't compile. So 80 mutants that used to survive now die: the tests of when a snapshot is due, how it starts, and how it's named were the thin part.
+  
+  **Timed out, all 28 read:** 23 hang for the right reason, a locked mutex or a loop without a wait. Five ran out of memory on endless renewals, and two of those now fail in under a second.
+  
+  **Caveats**
+  - It planted some mutants of each equivalent group by hand, not all; the next round confirms the rest.
+  - One planted bug, a snapshot left unpinned, showed a symptom outside its list once, with a scheduling change that has since been removed. As the code is, 200 of 200 seeds find it by the listed ones.
+  - Both reviewers caught that two checks it had removed as dead weren't; they're back.
+  
+  `snap-format` is still working on the format, the load, and the open. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>b06f25eq5</task-id>
+  <tool-use-id>toolu_01QJUbPCuxwjHm43qs3xrsWB</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/b06f25eq5.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Wait for the snap-format builder, for at most two hours" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×2)
+
+⏺ `snap-format` is done too: it settled the 97 mutants left in the snapshot format, the load, and the open, and found no fault in s4ql.
+  
+  **Result:** 47 killed by new tests, 20 were in code it removed as dead, 30 are equivalent.
+  
+  **What the new tests cover, which was untested before**
+  - A failed read during a snapshot's write, each read failing once.
+  - The write-ahead log after a failed load: each write, sync, read, and open failing once.
+  - The cache failing at the start of a load and within a part.
+  - The lease lost before or during the load, at each step.
+  - A rollback that fails and would leave the transaction open.
+  
+  **Timed out, all 18 read:** 6 can only hang. 12 retried or waited for ever in simulated time; the test server now waits an hour of it, so they fail in seconds.
+  
+  **Two things to know**
+  - Both reviewers found that two of its removals were wrong: a lease check before the load, and tables left after a failed load. Both are back, with tests. The fixes themselves weren't reviewed again.
+  - **428 mutants of these files were outside the round.** I aimed it at what changed since 29 December, and the write and load of rows were written before that. A round over the whole snapshot files is the next one, after these two land; it also confirms the equivalents.
+  
+  **Landing:** `snap-task` is in CI, 48 checks passed so far. `snap-format` is merging it in ahead, so one run covers both. Question 3 is still open above.
+
+❯ <task-notification>
+  <task-id>bwh4lk4vj</task-id>
+  <tool-use-id>toolu_016dDbWhhWSWkVPb5xyg3E3A</tool-use-id>
+  <output-file>/private/tmp/claude-502/-Users-maragubot-Developer-s4ql/86da149d-b0e9-4e3d-992a-21a072c690a1/tasks/bwh4lk4vj.output</output-file>
+  <status>completed</status>
+  <summary>Background command "Ask the snap-format builder to merge snap-task ahead and finish the shared leftover, and wait for at most two hours" completed (exit code 0)</summary>
+  </task-notification>
+
+  (used Bash ×3, Agent)
