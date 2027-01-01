@@ -171,3 +171,47 @@ Nothing beyond the two conflicts.
 ### Future work
 
 None.
+
+## Step 4: Merge `main` with the mutation survivors
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Lead here. One more for the same merge: main moved to 92b1a13f with #483 (mutation survivors: two fixes of row length beside a window function in window.go, dead code removed in ranges.go, insertselect.go, openzero.go, new tests, 43 entries in equivalent.txt). Merge origin/main too, so that your head holds main, spool-cost b4c5c9ec, and your work: the full premerge on your head is then the one run for both branches. Run TestEquivalent and the windows, bodyanswers, and orderedsums profiles at CI's size on that tree before you push."
+
+**Interpretation:** bring the third change in, and check what it can affect.
+
+**Inferred intent:** one full run for everything that lands.
+
+### What I did
+
+I merged `origin/main` at 92b1a13f, and ran the package `/internal/sql/mutation` with `TestEquivalent`, the three profiles at CI's size with their planted bugs, and the hand tests of the engine.
+
+### Why
+
+The entries of `equivalent.txt` name code that the other branch changes too, so they are checked on the tree that holds both.
+
+### What worked
+
+The merge had no conflict, and everything passed without a moved count.
+
+### What didn't work
+
+Nothing failed.
+
+### What I learned
+
+Nothing new.
+
+### What was tricky
+
+Nothing.
+
+### What warrants review
+
+Nothing beyond the merge.
+
+### Future work
+
+None.
