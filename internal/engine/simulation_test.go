@@ -8035,8 +8035,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 	const longBeforeSum = ": the engine gives 18/18: string or blob too big () and SQLite 1/1: integer overflow" + noDifference
 	// longRead is of a statement that reads a row whose text is too long, which none of SQLite's rows shows.
 	const longRead = `: the engine gives "18/18: string or blob too big"` + invented
-	// raisedTwice is of a statement that adds to a number that an update has raised, where SQLite's row has the number from before it.
-	const raisedTwice = `: the engine gives "1/1: integer overflow"` + invented
+	// decidedByKept is of a group whose max takes another row for the numbers that an update has raised, and whose column fails for it.
+	const decidedByKept = `: the engine gives "1/1: integer overflow"` + invented
 	// operatorJSON is what the text of a select shows of a -> or ->> with another value or error, whichever it is: rows
 	// that SQLite does not have, before an error or without one, an error of the engine or of the text alone, or one
 	// that only DO UPDATE could hide. The first is the one that the bugs must show in two seeds.
@@ -9418,7 +9418,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"`}},
 		{"nestedAscending", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n", " in order, and SQLite "}},
 		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
-		// Both show longBeforeSum by the long text of a row whose first condition is false. A seed is among the replays.
+		// Both show longBeforeSum by the long text of a row whose first condition is false.
 		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost, `: SQLite does not have the row "`, longBeforeSum}},
 		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented, longBeforeSum}},
 		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite ", noDifference, invented}},
@@ -9468,9 +9468,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"windowBodyScanned", defaultWorkload, "default", stmttest.Crossed, firstRow},
 		// The rows that stay are in the commit too, as in seed 4611686018427388338.
 		// A later select of the transaction can count or add it too, or make a text of it that is too long after an
-		// update that lengthens a text, for which a seed is among the replays.
-		// It can also add one more to a number that the failed update has raised to the greatest, as in seed 4611686018427390450.
-		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit", `, and SQLite columns "`, longRead, raisedTwice}},
+		// update that lengthens a text.
+		// A max can also take another row of a group, whose abs fails, as in seed 4611686018427390450.
+		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit", `, and SQLite columns "`, longRead, decidedByKept}},
 		{"selectedCascaded", defaultWorkload, "default", stmttest.BodyChain, []string{", and the rules refuse it with ", ": it upserts the row "}},
 		// The bugs of the two zeros: a -0.0 that a write stores, and a zero that is given though the order of the rows decides its sign.
 		{"negativeInserted", defaultWorkload, "default", stmttest.ReturningExprs, storedZero},
@@ -9591,7 +9591,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// A select in a write transaction, which can hold the rows of the failed write, that makes a text and that
 		// SQLite answers without the length limit.
 		"keepTooBig": {longRead: regexp.MustCompile(`"select .*\|\|.*, of the transaction \d+ \(write\).*; SQLite gives columns "`),
-			raisedTwice: regexp.MustCompile(`"select .*\bh \+ 1\b.*, of the transaction \d+ \(write\).*; SQLite gives columns "`)},
+			decidedByKept: regexp.MustCompile(`"select .*\babs\(k - 9223372036854775807 - 2\).* group by .*, of the transaction \d+ \(write\).*; SQLite gives columns "`)},
 		// The refusal at another offset, and not a select that runs.
 		"refusalShifted": {`"), and the rule is "SELECT `: regexp.MustCompile(`the engine gives not supported \("`)},
 		// The rows of a transaction that wrote the time.

@@ -26,10 +26,11 @@
 9	3	deletes with subqueries that succeeded of their own
 15	5	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
 9	3	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-13	4	deletes with subqueries with SQLite's error
+12	4	deletes with subqueries with SQLite's error
 95	31	drop index: 1/1: no such index: …
 6	2	drop index: 8/8: attempt to write a readonly database
 22	7	drop index: ok
+4	1	evaluation errors that SQLite's result of their operator justifies
 126	42	failed: no lease
 365	121	failed: timeout
 2	-	fault: broken read
@@ -108,23 +109,23 @@
 23	7	selects with WHERE of their own that give rows, compared with SQLite
 18	6	selects with arithmetic that succeeded in a transaction
 16	5	selects with arithmetic that succeeded of their own
-12	4	selects with subqueries that failed with ErrSubqueryRows
+10	3	selects with subqueries that failed with ErrSubqueryRows
 2	-	selects with subqueries that gave rows
-83	27	selects with subqueries that succeeded
+82	27	selects with subqueries that succeeded
 49	16	selects with subqueries that succeeded in a transaction
-34	11	selects with subqueries that succeeded of their own
+33	11	selects with subqueries that succeeded of their own
 48	16	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-32	10	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+31	10	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 6	2	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-71	23	selects with subqueries with SQLite's error
+72	24	selects with subqueries with SQLite's error
 985	328	skipped
 3916	1305	statements in a transaction
 43	14	statements of IF NOT EXISTS or IF EXISTS that did nothing
 19	6	statements of IF NOT EXISTS or IF EXISTS that did their work
 6	2	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-167	55	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
-57	19	statements of the select list judged by the rules, listed: EXISTS failed before any row
-380	126	statements of the select list judged by the rules, listed: EXISTS gave 0
+169	56	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
+53	17	statements of the select list judged by the rules, listed: EXISTS failed before any row
+383	127	statements of the select list judged by the rules, listed: EXISTS gave 0
 299	99	statements of the select list judged by the rules, listed: EXISTS gave 1
 11	3	statements of the select list judged by the rules, listed: a failure at a later row
 41	13	statements of the select list judged by the rules, listed: a failure at the first row
@@ -133,13 +134,13 @@
 33	11	statements of the select list judged by the rules, listed: a select of LIMIT 0
 84	28	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
 82	27	statements of the select list judged by the rules, listed: a select without FROM
-256	85	statements of the select list judged by the rules, listed: no row
+257	85	statements of the select list judged by the rules, listed: no row
 113	37	statements of the select list judged by the rules, listed: rows
 290	96	statements of the select list judged by the rules, refused by the rules
-341	113	statements of the select list judged by the rules, select read by the access that the model chooses
+342	114	statements of the select list judged by the rules, select read by the access that the model chooses
 11	3	statements of the select list of their own in the log, checked by the rules
-156	52	statements of the select list of their own refused or failed, checked by the rules
-259	86	statements of the select list refused or failed in a transaction, checked by the rules
+150	50	statements of the select list of their own refused or failed, checked by the rules
+261	87	statements of the select list refused or failed in a transaction, checked by the rules
 20	6	statements that do nothing in a transaction, compared with SQLite
 23	7	statements that do nothing, compared with SQLite
 10	3	statements with a subquery of another type than its column, refused
@@ -150,29 +151,29 @@
 236	78	statements with arithmetic
 17	5	statements with arithmetic refused for its types in a transaction
 11	3	statements with arithmetic refused for its types of their own
-11	3	statements with arithmetic that failed: s4ql: division by zero in a transaction
-13	4	statements with arithmetic that failed: s4ql: division by zero of their own
+12	4	statements with arithmetic that failed: s4ql: division by zero in a transaction
+12	4	statements with arithmetic that failed: s4ql: division by zero of their own
 15	5	statements with arithmetic that failed: s4ql: integer overflow in a transaction
 13	4	statements with arithmetic that failed: s4ql: integer overflow of their own
 5	1	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
 2	-	statements with arithmetic that failed: s4ql: real result that is not finite of their own
 74	24	statements with arithmetic with SQLite's error
-323	107	statements with subqueries
+325	108	statements with subqueries
 8	2	statements with subqueries and an argument of LIMIT that s4ql refuses
-69	23	statements with subqueries in a transaction whose values are checked against SQLite's
+68	22	statements with subqueries in a transaction whose values are checked against SQLite's
 8	2	statements with subqueries of the log whose values are checked against SQLite's
-27	9	statements with subqueries of their own whose values are checked against SQLite's
+25	8	statements with subqueries of their own whose values are checked against SQLite's
 3	1	statements with subqueries that failed: no lease
-10	3	statements with subqueries that failed: timeout
+12	4	statements with subqueries that failed: timeout
 3	1	statements with subqueries that succeeded, whose subqueries the engine did not compute
-23	7	statements with two subqueries or more that succeeded
-13	4	subqueries in a transaction: subquery that gave ErrSubqueryRows
-41	13	subqueries in a transaction: subquery whose value was NULL
+20	6	statements with two subqueries or more that succeeded
+11	3	subqueries in a transaction: subquery that gave ErrSubqueryRows
+39	13	subqueries in a transaction: subquery whose value was NULL
 40	13	subqueries in a transaction: subquery whose value was that of its one row
 3	1	subqueries of the log: subquery whose value was NULL
 6	2	subqueries of the log: subquery whose value was that of its one row
-9	3	subqueries of their own: subquery that gave ErrSubqueryRows
-28	9	subqueries of their own: subquery whose value was NULL
+11	3	subqueries of their own: subquery that gave ErrSubqueryRows
+24	8	subqueries of their own: subquery whose value was NULL
 6	2	subqueries of their own: subquery whose value was that of its one row
 2376	792	succeeded
 37	12	texts of several statements in a transaction
@@ -201,12 +202,12 @@
 2	-	updates read by an index
 6	2	updates with arithmetic that succeeded in a transaction
 3	1	updates with arithmetic that succeeded of their own
-7	2	updates with subqueries that failed with ErrSubqueryRows
-21	7	updates with subqueries that succeeded
-13	4	updates with subqueries that succeeded in a transaction
-8	2	updates with subqueries that succeeded of their own
-13	4	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-8	2	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+9	3	updates with subqueries that failed with ErrSubqueryRows
+19	6	updates with subqueries that succeeded
+12	4	updates with subqueries that succeeded in a transaction
+7	2	updates with subqueries that succeeded of their own
+12	4	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+7	2	updates with subqueries that succeeded, whose subqueries the engine computed of their own
 34	11	updates with subqueries with SQLite's error
 480	160	upserts
 178	59	upserts in a transaction whose count of changes is compared with SQLite

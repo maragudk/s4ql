@@ -284,9 +284,18 @@ func bodyColumns(b *stmt.Body, args []any, columnsOf func(name string) (string, 
 		}
 		all = append(all, TableColumn{Name: name, Type: map[string]string{"integer": "INTEGER", "real": "REAL", "text": "TEXT", "blob": "BLOB"}[class]})
 	}
-	if q.Results == nil {
+	if q.Results == nil && q.Columns == nil {
 		for _, c := range from {
 			add(c.Name, ColumnClass(c.Type))
+		}
+	}
+	if q.Results == nil {
+		for _, n := range q.Columns {
+			class := ""
+			if at := ColumnOf(from, stmt.Name{Value: n.Value}); at >= 0 {
+				class = ColumnClass(from[at].Type)
+			}
+			add(n.Value, class)
 		}
 	}
 	for _, r := range q.Results {

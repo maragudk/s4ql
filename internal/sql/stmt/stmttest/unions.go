@@ -577,9 +577,8 @@ func (d *unionDraw) over(body joinTerm, columns []unionColumn) joinTerm {
 	return text
 }
 
-// alike draws a select over the compound from whose rows all show the same, as a column that the WHERE pins does. So it needs no
-// ORDER BY, and a UNION ALL gives its rows to the statement as the arms give them, where an ORDER BY sorts them first. where are
-// other conditions.
+// alike draws a select over the compound in from that shows the same in every row: constants, or a column that its WHERE pins. So
+// its rows have one order without an ORDER BY. where are other conditions.
 func (d *unionDraw) alike(from unionFrom, where []joinTerm) joinTerm {
 	list := d.pick("5 as n", "'a' as t, 1 as n", "null as n")
 	// A zero of a real column can have either sign, which = does not tell apart.

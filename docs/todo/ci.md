@@ -9,8 +9,8 @@ The branch of the join cursors reported that only 224 generated queries have a `
 
 | Bug | Before | After | What the generator draws more of |
 | --- | --- | --- | --- |
-| `cursorArmTwice` | 55, 25 own | 371, 212 own | One select in five of `union` shows the same in every row, a constant or a column that its WHERE pins. It needs no ORDER BY, and only then do the rows come straight from the arms. With an order, the sort reads them, and an arm read twice shows there too, by other violations. |
-| `subqueriesReversed` | 47, 37 own | 218, 211 own | The statements of `ties` put the WHERE that fails where the check judges its error. |
+| `cursorArmTwice` | 55, 25 own | 371, 212 own | One in five of the selects over a compound shows the same in every row, constants or a column that its WHERE pins. It needs no ORDER BY, so its rows come straight from the arms of a `union all`. With an order, a sort reads them first. |
+| `subqueriesReversed` | 47, 37 own | 186, 175 own | Four in five of the statements of `ties` with two subqueries that fail put the WHERE that divides by zero where the check judges its error. |
 | `sequenceSideNull` | 66, 42 own | 212, 144 own | An OR in `roworder` has a side `is null` more often. |
 | `schemaBoundOpen` | 91, 22 own | 208, 125 own | Half of the reads of `sqlite_master` in the order of the names have a name as their bound alone. |
 | `lateralOutward` | 128, 34 own | 569, 169 own | One subquery in four called `q` names its own columns without the table. The own violation is now the select with other rows, which shows it most often. The event, which was it before, shows in 24. |
@@ -18,13 +18,13 @@ The branch of the join cursors reported that only 224 generated queries have a `
 | `differenceUnsigned` | 21, 21 own | 240, 240 own | A DISTINCT of a zero over a body with a difference. |
 | `limitZeroHeld` | 41, 41 own | 155, 155 own | The first of the zeros that tie, under a LIMIT, over a body. |
 | `limitZeroFirst` | 94, 94 own | 282, 282 own | The same. |
-| `keepTooBig` | 41, 40 own | 109, 107 own | An update that fails with a text too long only after it has changed two rows. |
+| `keepTooBig` | 41, 40 own | 110, 107 own | An update that fails with a text too long only after it has changed two rows. |
 
 - **No bug of the seven profiles is under one seed in twenty by its own violation.** We ran all 95. The lowest is `existsReadsOn` with 56. Where a rate in [the results](../../internal/engine/README.md#results) fell much, such as `schemaOutside` from 281 to 97, the own violation had another text when we measured it before: with that of today, the code before this change gives 106.
 - **`wider` has one bug left,** `chainOrderCrossed`. `orderFirstNamed`, `subqueriesReversed`, `differenceUnsigned`, and `schemaBoundOpen` run on the ordinary 100 seeds.
 - **What it costs:** the three tests of the seven profiles took 308 s of CPU before and 315 after on the Mac Mini, the least of two to five runs of each, and `crossed` alone 36.6 and 39.2. Their planted bugs took 184 and 191. The files of costs are not measured again: that takes runs of CI.
 - **Pinned examples keep 27 rare kinds** that the new draws moved below three or below their floor: 23 seeds for 21 kinds in the engine, and 8 seeds for 6 in the driver check. No floor is lower. `or: side with NOT IN` is in `shared.kinds`, since `roworder` reaches it too.
-- **Fixed in the checks: the model of merged bodies read a name of a joined body in the body of the first item.** Seed 4611686018436988626 of hammer, whose ORDER BY holds integers alone, was refused by the rules and not by the engine.
+- **Fixed in the checks: the model of merged bodies read a name of a joined body in the body of the first item,** and gave the columns of a CTE with a list of names the types of the first columns of its table. Seed 4611686018436988626 of hammer, whose ORDER BY holds integers alone, was refused by the rules and not by the engine, for the first of the two.
 - **No fault in the engine was found.**
 
 ### What is still rare
@@ -32,9 +32,10 @@ The branch of the join cursors reported that only 224 generated queries have a `
 Forms that fewer than 500 statements run, and the planted bugs that fewer than one seed in ten finds by its own violation. We left them: each profile whose draws change costs its recount and a run of all of its bugs, and the operators of these forms run in thousands of other statements.
 
 - **A `union all` in an insert** (9 without an ORDER BY, 83 with one and a LIMIT, 221 with one), with an arm of a window function (116), or of four arms (425). So for a `union`: in an insert 6, 25, and 383, with an arm of a window function 340, of four arms 292. A `union` beside a `union all` is rare everywhere but in an arm.
+- **Other places of a `union all`:** read straight from the arms (324, and 40 before), and with an ORDER BY and a LIMIT in a CTE (315) or a subquery in FROM (455).
 - **Over a compound:** `count(*) over ()` (178).
 - **Joins** of five items (175), with three bodies (478), and with a compound on the right of a left join (254).
-- **Bodies:** an aggregate under an aggregate (44), DISTINCT (94), GROUP BY (172), or a plain select (431), a window under a window (30), DISTINCT (211), or GROUP BY (352), and DISTINCT under DISTINCT (368) or a window (461).
+- **Bodies:** an aggregate under an aggregate (44), DISTINCT (94), GROUP BY (172), or a plain select (431), a window under a window (30), DISTINCT (211), or GROUP BY (352), DISTINCT under DISTINCT (368) or a window (461), and GROUP BY under a window (450).
 - **Window functions** in an insert (68 and 74), in an arm (456), and in a CTE or a subquery in FROM with a LIMIT (12 and 25).
 - **Inserts of a select** with DISTINCT (38 to 148), GROUP BY (89 to 382), or an aggregate (176).
 - **A statement whose rows come from `heldLookup`** (22). Most of its work is inside a join, where it reads a held body for each outer row.

@@ -495,7 +495,7 @@ func (d *crossedDraw) write() Call {
 	set := d.pick("h = h + 1", "g = h", "r = r * 2.0", "h = 6 / h", "s = s || 'a'", "b = x'01'", "k = k + 100")
 	if d.r.IntN(3) == 0 {
 		if d.r.IntN(2) == 0 {
-			// The rows with the keys 1 and 2 change before the one that fails, which leaves no long text behind.
+			// The rows with the keys 1 and 2, where they are there, change before the one that fails, which leaves no long text behind.
 			long := strings.Repeat("y", d.s.long)
 			return d.call("update goods set s = case when k > 2 then coalesce(s, 'a') || "+d.arg(long)+" || "+d.arg(long)+" else s end, h = h + 1", false)
 		}

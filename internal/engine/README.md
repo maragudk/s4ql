@@ -3080,14 +3080,14 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `descAscends` | 286 of 1,000, 265 of them by its own violation, "and the rules, in their order" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `listBeforeLimit` | 127 of 1,000, 80 of them by its own violation, "before its failure, and the rules" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `keyFailsLate` | 108 of 1,000, 78 of them by its own violation, "before a key of the sort fails" (on 2027-01-01) | none, a bug of the select list | 0 |
-| `nullComparesZero` | 221 of 1,000, 213 of them by its own violation, "and the rules, in their order" (on 2027-01-01) | none, a bug of the select list | 0 |
-| `notNullIsNull` | 352 of 1,000, 334 of them by its own violation, "and the rules, in their order" (on 2027-01-01) | none, a bug of the select list | 0 |
+| `nullComparesZero` | 220 of 1,000, 212 of them by its own violation, "and the rules, in their order" (on 2027-01-01) | none, a bug of the select list | 0 |
+| `notNullIsNull` | 353 of 1,000, 335 of them by its own violation, "and the rules, in their order" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `existsAlways` | 938 of 1,000, 881 of them by its own violation, "and the model chooses no row" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `existsComputesList` | 229 of 1,000, 122 of them by its own violation, "the engine reports no access of a query that failed on no subquery" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `existsReadsOn` | 117 of 1,000, 56 of them by its own violation, "the engine reports no access of a query that failed on no subquery" (on 2027-01-01) | none, a bug of the select list | 0 |
-| `limitZeroComputes` | 198 of 1,000, 192 of them by its own violation, "a select of LIMIT 0 computes nothing" (on 2027-01-01) | none, a bug of the select list | 0 |
-| `subqueriesReversed` | 218 of 1,000, 211 of them by its own violation, "by the rules of order subquery" (on 2027-01-01) | none, a bug of the select list | 0 |
-| `existsAgain` | 370 of 1,000, 356 of them by its own violation, "rows in SQLite, and its caller was told" (on 2027-01-01) | none, a bug of the select list | 0 |
+| `limitZeroComputes` | 197 of 1,000, 191 of them by its own violation, "a select of LIMIT 0 computes nothing" (on 2027-01-01) | none, a bug of the select list | 0 |
+| `subqueriesReversed` | 186 of 1,000, 175 of them by its own violation, "by the rules of order subquery" (on 2027-01-01) | none, a bug of the select list | 0 |
+| `existsAgain` | 371 of 1,000, 356 of them by its own violation, "rows in SQLite, and its caller was told" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `noFromTwice` | 705 of 1,000, each by its own violation, "and the rules, in their order" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `aliasLost` | 995 of 1,000, each by its own violation, "and the columns are" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `nullTakesDefault` | 357 of 1,000, 234 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the defaults | 0 |
@@ -3574,7 +3574,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `limitZeroHeld` | 155 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the zeros | 0 |
 | `numbersZeroFirst` | 231 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the zeros | 0 |
 | `groupTiesZeroFirst` | 501 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the zeros | 0 |
-| `keepTooBig` | 109 of 1,000, 107 of them by its own violation, "the replay of the log holds" (on 2027-01-01) | none, a bug of two features in one statement | 0 |
+| `keepTooBig` | 110 of 1,000, 107 of them by its own violation, "the replay of the log holds" (on 2027-01-01) | none, a bug of two features in one statement | 0 |
 | `keysForgotten` | 981 of 1,000, 978 of them by its own violation, "the replay of the log holds" | none, a bug of foreign keys | 0 |
 | `dropKept` | 126 of 1,000, 87 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
 | `dropForgotten` | 893 of 1,000, 606 of them by its own violation, "the log is broken: it adds the column" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
