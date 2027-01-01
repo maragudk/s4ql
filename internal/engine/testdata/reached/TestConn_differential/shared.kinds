@@ -40,6 +40,7 @@
 2	reached: insert that leaves out a column with a default of integer ok in a write transaction
 1	reached: insert that leaves out the key with a default UNIQUE constraint failed in a write transaction
 2	reached: insert that leaves out the key with a default ok in a write transaction
+103	reached: or: side with NOT IN
 146	reached: read both ways
 32	reached: read both ways in a read-only transaction
 2	reached: roll back of a transaction whose update or delete changed rows

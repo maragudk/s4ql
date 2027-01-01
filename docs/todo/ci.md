@@ -1,5 +1,185 @@
 # CI
 
+## Forms that the generated checks reach too rarely, 2027-01-01
+
+The branch of the join cursors reported that only 224 generated queries have a `union all`, and that 25 of 1,000 seeds find `cursorArmTwice` by its own violation. We counted every form at CI's size, and drew the rare ones more often where a planted bug showed that they were too rare.
+
+- **`union all` itself is not rare:** about 15,000 statements with one run. What is rare is one whose rows a cursor takes straight from the arms, 40 statements in all. s4ql refuses a select of several rows without a total order, and an ORDER BY sorts the rows of the compound first. Only where all rows show the same is no order needed.
+- **Ten planted bugs are found more often,** by weights inside seven profiles. No sample is larger. Each number is of 1,000 seeds.
+
+| Bug | Before | After | What the generator draws more of |
+| --- | --- | --- | --- |
+| `cursorArmTwice` | 55, 25 own | 371, 212 own | One in five of the selects over a compound shows the same in every row, constants or a column that its WHERE pins. It needs no ORDER BY, so its rows come straight from the arms of a `union all`. With an order, a sort reads them first. |
+| `subqueriesReversed` | 47, 37 own | 186, 175 own | Four in five of the statements of `ties` with two subqueries that fail put the WHERE that divides by zero where the check judges its error. |
+| `sequenceSideNull` | 66, 42 own | 212, 144 own | An OR in `roworder` has a side `is null` more often. |
+| `schemaBoundOpen` | 91, 22 own | 208, 125 own | Half of the reads of `sqlite_master` in the order of the names have a name as their bound alone. |
+| `lateralOutward` | 128, 34 own | 569, 169 own | One subquery in four called `q` names its own columns without the table. The own violation is now the select with other rows, which shows it most often. The event, which was it before, shows in 24. |
+| `orderFirstNamed` | 31, 31 own | 101, 101 own | More windows and bodies over joins in an order with a unique set of each table. |
+| `differenceUnsigned` | 21, 21 own | 240, 240 own | A DISTINCT of a zero over a body with a difference. |
+| `limitZeroHeld` | 41, 41 own | 155, 155 own | The first of the zeros that tie, under a LIMIT, over a body. |
+| `limitZeroFirst` | 94, 94 own | 282, 282 own | The same. |
+| `keepTooBig` | 41, 40 own | 110, 107 own | An update that fails with a text too long only after it has changed two rows. |
+
+- **No bug of the seven profiles is under one seed in twenty by its own violation.** We ran all 95. The lowest is `existsReadsOn` with 56. Where a rate in [the results](../../internal/engine/README.md#results) fell much, such as `schemaOutside` from 281 to 97, the own violation had another text when we measured it before: with that of today, the code before this change gives 106.
+- **`wider` has one bug left,** `chainOrderCrossed`. `orderFirstNamed`, `subqueriesReversed`, `differenceUnsigned`, and `schemaBoundOpen` run on the ordinary 100 seeds.
+- **What it costs:** the three tests of the seven profiles took 308 s of CPU before and 315 after on the Mac Mini, the least of two to five runs of each, and `crossed` alone 36.6 and 39.2. Their planted bugs took 184 and 191. The files of costs are not measured again: that takes runs of CI.
+- **Pinned examples keep 27 rare kinds** that the new draws moved below three or below their floor: 23 seeds for 21 kinds in the engine, and 8 seeds for 6 in the driver check. No floor is lower. `or: side with NOT IN` is in `shared.kinds`, since `roworder` reaches it too.
+- **Fixed in the checks: the model of merged bodies read a name of a joined body in the body of the first item,** and gave the columns of a CTE with a list of names the types of the first columns of its table. Seed 4611686018436988626 of hammer, whose ORDER BY holds integers alone, was refused by the rules and not by the engine, for the first of the two.
+- **No fault in the engine was found.**
+
+### What is still rare
+
+Forms that fewer than 500 statements run, and the planted bugs that fewer than one seed in ten finds by its own violation. We left them: each profile whose draws change costs its recount and a run of all of its bugs, and the operators of these forms run in thousands of other statements.
+
+- **A `union all` in an insert** (9 without an ORDER BY, 83 with one and a LIMIT, 221 with one), with an arm of a window function (116), or of four arms (425). So for a `union`: in an insert 6, 25, and 383, with an arm of a window function 340, of four arms 292. A `union` beside a `union all` is rare everywhere but in an arm.
+- **Other places of a `union all`:** read straight from the arms (324, and 40 before), and with an ORDER BY and a LIMIT in a CTE (315) or a subquery in FROM (455).
+- **Over a compound:** `count(*) over ()` (178).
+- **Joins** of five items (175), with three bodies (478), and with a compound on the right of a left join (254).
+- **Bodies:** an aggregate under an aggregate (44), DISTINCT (94), GROUP BY (172), or a plain select (431), a window under a window (30), DISTINCT (211), or GROUP BY (352), DISTINCT under DISTINCT (368) or a window (461), and GROUP BY under a window (450).
+- **Window functions** in an insert (68 and 74), in an arm (456), and in a CTE or a subquery in FROM with a LIMIT (12 and 25).
+- **Inserts of a select** with DISTINCT (38 to 148), GROUP BY (89 to 382), or an aggregate (176).
+- **A statement whose rows come from `heldLookup`** (22). Most of its work is inside a join, where it reads a held body for each outer row.
+- **No planted bug is aimed at** a window under a window, an arm with a window function, or a `union` beside a `union all` in an insert. Bugs of the operators run on them.
+- **Bugs of the seven profiles:** `existsReadsOn` 56, `carriedItemsLost` 65, `sequenceRedrawn` 72, `keyFailsLate` 78, `callsTaken` 80, `listBeforeLimit` 80, `lateralNullMatches` 81, `distinctShowsLast` 84, `bodyTurned` 93, `schemaOutside` 97, `orderDistinctAny` 98.
+- **Bugs of other profiles,** by the results as they stand: `excludedNoDefault` 50, `pointsOneRow` 58, `sequenceLeftFree` 60, `likeByte` 63, `meetsUnmoved` 63, `paramOuterCollides` 63, `spoolSeparateSorter` 65, `maxByLength` 66, `uniqueFirst` 67, `valuesDefaultForNull` 67, `keyFirstFinds` 71, `negativeUpserted` 71, `returnedByIndex` 73, `cursorBodyErrorLost` 74, `renamedEntryKept` 74, `copyAcross` 78, `orErrorLost` 78, `pinInOr` 80, `chainMiddleBackward` 83, `dropIndexStale` 83, `joinedLimitLate` 83, `minTakesNull` 84, `returningWholeReal` 85, `dropKept` 87, `joinOuterDirection` 87, `likeNullFalse` 87, `spoolHeldBits` 87, `jsonWide` 88, `chainLaterOnFirst` 89, `chainOrderCrossed` 89, `cursorInnerLate` 90, `uniqueKeyOrder` 90, `bodyLimitLate` 91, `dropsReversed` 92, `orOuterLoop` 94, `groupKeyLate` 95, `selectedPartial` 98, `subqueryBlobEmpty` 98, `pinLeftOn` 99, `selectedByName` 99.
+
+### What the statements of CI reach
+
+`TestDifferential` and `TestConn_differential` at CI's size, pinned seeds included. A statement counts once in each sequence. "Generated" is how many texts have the form, and "ran" how many the engine ran: the others fail before they read, or are refused. "By cursor" and "by loop" are those whose rows a cursor or a loop read: the instance without cursors runs two statements in three. "Before" is `main` at c3549db34. The simulation is not counted.
+
+| `union all` | Ran, before | Generated | Ran | By cursor | By loop | Profiles that ran most |
+| --- | --- | --- | --- | --- | --- | --- |
+| **read straight from the arms** | 40 | – | 324 | 324 | 221 | `union` 324 |
+| every `union all` | 14,883 | 20,365 | 15,016 | 14,078 | 9,345 | `unionorder` 5391, `union` 4769, `bodychains` 1924 |
+| the statement, with ORDER BY | 2,571 | 3,294 | 2,577 | 2,541 | 1,694 | `union` 1224, `unionorder` 645, `bodychains` 150 |
+| the statement, with ORDER BY and LIMIT | 904 | 1,084 | 913 | 908 | 634 | `union` 743, `forward` 104, `roworder` 30 |
+| a CTE, with ORDER BY and LIMIT | 310 | 368 | 315 | 312 | 232 | `union` 249, `bodychains` 66 |
+| a CTE, without an ORDER BY | 3,545 | 4,426 | 3,577 | 3,412 | 2,205 | `unionorder` 1854, `union` 969, `bodychains` 320 |
+| a subquery in FROM, with ORDER BY and LIMIT | 450 | 559 | 455 | 440 | 305 | `union` 233, `bodychains` 222 |
+| a subquery in FROM, without an ORDER BY | 7,714 | 10,014 | 7,799 | 7,267 | 4,825 | `unionorder` 3488, `union` 1580, `bodychains` 1230 |
+| an insert, with ORDER BY | 221 | 594 | 221 | 74 | 32 | `insertorder` 112, `insertselect` 89, `bodychains` 20 |
+| an insert, with ORDER BY and LIMIT | 83 | 143 | 83 | 41 | 23 | `insertselect` 83 |
+| an insert, without an ORDER BY | 9 | 116 | 9 | 0 | 0 | `insertselect` 9 |
+| of 2 arms | 11,808 | 16,348 | 11,929 | 11,086 | 7,360 | `unionorder` 3979, `union` 3433, `bodychains` 1757 |
+| of 3 arms | 3,273 | 4,176 | 3,284 | 3,177 | 2,089 | `unionorder` 1838, `union` 1057, `bodychains` 203 |
+| of 4 arms | 422 | 564 | 425 | 422 | 294 | `union` 425 |
+| with an arm of a join | 2,271 | 2,879 | 2,301 | 2,221 | 1,473 | `union` 1087, `unionorder` 1021, `forward` 74 |
+| with an arm over a body | 3,227 | 4,309 | 3,248 | 2,736 | 1,852 | `union` 1479, `bodychains` 1340, `unionorder` 151 |
+| with an arm without a table | 4,829 | 6,328 | 4,838 | 4,185 | 2,731 | `unionorder` 2643, `bodychains` 1315, `union` 627 |
+| with an arm with DISTINCT | 1,045 | 1,318 | 1,055 | 1,048 | 734 | `union` 886, `forward` 169 |
+| with an arm with GROUP BY | 2,707 | 3,348 | 2,715 | 2,672 | 1,783 | `unionorder` 1266, `union` 1125, `bodychains` 247 |
+| with an arm with an aggregate alone | 567 | 833 | 566 | 541 | 373 | `union` 546, `bodychains` 20 |
+| with an arm with a window function | 116 | 120 | 116 | 114 | 79 | `bodychains` 116 |
+| with an arm that is a compound | 3,714 | 4,670 | 3,727 | 3,607 | 2,296 | `unionorder` 3370, `union` 160, `bodychains` 86 |
+
+| `union`, and what reads a compound | Ran, before | Generated | Ran | By cursor | By loop | Profiles that ran most |
+| --- | --- | --- | --- | --- | --- | --- |
+| every `union` | 10,187 | 14,035 | 10,216 | 9,729 | 6,563 | `union` 3184, `unionorder` 2280, `forward` 2072 |
+| `union` beside `union all` | 1,587 | 1,974 | 1,591 | 1,545 | 1,025 | `unionorder` 1139, `union` 230, `bodychains` 111 |
+| either, under a plain select | 5,005 | 7,128 | 5,357 | 4,827 | 3,285 | `union` 3165, `unionorder` 828, `bodychains` 695 |
+| either, under DISTINCT | 1,150 | 1,343 | 1,107 | 1,088 | 736 | `unionorder` 466, `union` 357, `forward` 204 |
+| either, under GROUP BY | 3,146 | 3,521 | 2,963 | 2,889 | 1,960 | `unionorder` 927, `union` 815, `forward` 581 |
+| either, under an aggregate | 3,580 | 4,023 | 3,494 | 3,432 | 2,261 | `unionorder` 1574, `bodychains` 615, `union` 541 |
+| either, under a window function | 702 | 903 | 703 | 693 | 473 | `forward` 408, `unionorder` 102, `roworder` 94 |
+| either, under a join | 3,560 | 4,546 | 3,641 | 3,537 | 2,335 | `unionorder` 2021, `bodyjoins` 640, `bodychains` 566 |
+| either, as the right side of a left join | 234 | 320 | 254 | 251 | 163 | `bodyjoins` 194, `crossed` 60 |
+
+| Joins | Ran, before | Generated | Ran | By cursor | By loop | Profiles that ran most |
+| --- | --- | --- | --- | --- | --- | --- |
+| inner | 20,317 | 29,416 | 20,357 | 19,759 | 13,956 | `bodyjoins` 3530, `unionorder` 2021, `joins` 1769 |
+| left | 17,385 | 25,248 | 17,663 | 17,304 | 12,340 | `bodyjoins` 2320, `joins` 2097, `bodychains` 1075 |
+| left and inner | 3,879 | 5,818 | 3,896 | 3,865 | 2,691 | `joins3` 1279, `bodyjoins` 1152, `union` 596 |
+| of 2 items | 34,188 | 49,183 | 34,493 | 33,573 | 23,836 | `bodyjoins` 4883, `joins` 3866, `unionorder` 2021 |
+| of 3 items | 5,910 | 8,613 | 5,920 | 5,865 | 4,113 | `joins3` 1630, `bodyjoins` 1413, `union` 894 |
+| of 4 items | 1,015 | 1,677 | 1,015 | 1,012 | 709 | `bodyjoins` 634, `joins3` 381 |
+| of 5 items | 175 | 362 | 175 | 174 | 123 | `joins3` 175 |
+| with 1 bodies | 9,022 | 11,921 | 9,093 | 8,910 | 6,067 | `bodyjoins` 4356, `unionorder` 2021, `bodychains` 1902 |
+| with 2 bodies | 2,608 | 3,668 | 2,743 | 2,705 | 1,861 | `bodyjoins` 2139, `crossed` 572, `cte` 29 |
+| with 3 bodies | 478 | 606 | 478 | 476 | 342 | `bodyjoins` 473, `cte` 5 |
+| under DISTINCT | 2,203 | 2,967 | 2,203 | 2,116 | 1,496 | `distinct` 770, `nested` 247, `bodyjoins` 225 |
+| under GROUP BY | 6,233 | 8,734 | 6,225 | 6,105 | 4,303 | `bodychains` 1239, `joins` 956, `bodyjoins` 736 |
+| under aggregate | 3,094 | 3,875 | 3,092 | 3,054 | 2,205 | `forward` 485, `bodyjoins` 422, `orderedsums` 366 |
+| under window | 1,502 | 2,574 | 1,745 | 1,699 | 1,125 | `crossed` 819, `windows` 549, `bodyjoins` 194 |
+
+| Bodies, by what they hold and what reads them | Ran, before | Generated | Ran | By cursor | By loop | Profiles that ran most |
+| --- | --- | --- | --- | --- | --- | --- |
+| DISTINCT under DISTINCT | 369 | 446 | 368 | 354 | 257 | `forward` 145, `cte` 108, `bodychains` 46 |
+| DISTINCT under GROUP BY | 1,153 | 1,396 | 1,153 | 1,121 | 762 | `forward` 511, `cte` 248, `bodychains` 197 |
+| DISTINCT under aggregate | 1,154 | 1,303 | 1,153 | 1,133 | 781 | `forward` 458, `bodychains` 308, `insertorder` 115 |
+| DISTINCT under join | 745 | 964 | 745 | 739 | 529 | `bodyjoins` 725, `bodychains` 19, `cte` 1 |
+| DISTINCT under plain | 1,971 | 2,474 | 1,995 | 1,908 | 1,308 | `forward` 650, `cte` 537, `bodychains` 361 |
+| DISTINCT under window | 466 | 508 | 461 | 443 | 313 | `forward` 356, `bodychains` 90, `uniqueorder` 9 |
+| GROUP BY under DISTINCT | 595 | 722 | 596 | 562 | 364 | `cte` 250, `bodychains` 182, `union` 60 |
+| GROUP BY under GROUP BY | 1,553 | 1,934 | 1,554 | 1,465 | 960 | `bodychains` 684, `cte` 474, `forward` 206 |
+| GROUP BY under aggregate | 3,431 | 4,043 | 3,432 | 3,357 | 2,327 | `bodychains` 2014, `insertorder` 706, `forward` 433 |
+| GROUP BY under join | 2,193 | 3,024 | 2,193 | 2,164 | 1,515 | `bodyjoins` 2129, `bodychains` 47, `roworder` 13 |
+| GROUP BY under plain | 3,030 | 4,078 | 3,037 | 2,784 | 1,903 | `bodychains` 1123, `cte` 1123, `roworder` 269 |
+| GROUP BY under window | 450 | 596 | 450 | 429 | 309 | `bodychains` 262, `windows` 170, `bodyjoins` 15 |
+| aggregate under DISTINCT | 94 | 102 | 94 | 94 | 66 | `cte` 67, `union` 14, `bodyjoins` 13 |
+| aggregate under GROUP BY | 171 | 189 | 172 | 171 | 111 | `cte` 116, `union` 30, `bodyjoins` 26 |
+| aggregate under aggregate | 44 | 53 | 44 | 42 | 25 | `cte` 26, `bodyjoins` 9, `union` 9 |
+| aggregate under join | 720 | 883 | 720 | 711 | 512 | `bodyjoins` 715, `cte` 5 |
+| aggregate under plain | 429 | 497 | 431 | 428 | 284 | `cte` 301, `union` 70, `bodyjoins` 60 |
+| plain under DISTINCT | 1,491 | 2,011 | 1,600 | 1,541 | 1,069 | `cte` 612, `bodychains` 211, `union` 209 |
+| plain under GROUP BY | 6,840 | 8,653 | 6,862 | 6,513 | 4,366 | `bodychains` 2260, `cte` 1237, `unionorder` 996 |
+| plain under aggregate | 3,054 | 3,929 | 3,052 | 2,962 | 1,921 | `unionorder` 786, `bodyanswers` 750, `bodychains` 455 |
+| plain under join | 5,662 | 7,807 | 5,803 | 5,719 | 3,933 | `bodyjoins` 3453, `bodychains` 1304, `crossed` 649 |
+| plain under plain | 13,237 | 17,101 | 13,374 | 12,313 | 8,341 | `bodychains` 3615, `cte` 2383, `bodyanswers` 1888 |
+| plain under window | 6,913 | 8,614 | 6,951 | 6,846 | 4,783 | `bodyanswers` 5891, `bodychains` 473, `crossed` 220 |
+| window under DISTINCT | 201 | 259 | 211 | 209 | 146 | `windows` 48, `crossed` 44, `forward` 39 |
+| window under GROUP BY | 339 | 428 | 352 | 347 | 247 | `insertorder` 104, `windows` 55, `forward` 49 |
+| window under aggregate | 1,001 | 1,218 | 1,012 | 990 | 645 | `forward` 351, `unionorder` 210, `insertorder` 160 |
+| window under join | 969 | 1,208 | 969 | 960 | 680 | `bodyjoins` 936, `roworder` 33 |
+| window under plain | 2,505 | 3,678 | 2,527 | 2,340 | 1,570 | `bodychains` 824, `windows` 734, `roworder` 475 |
+| window under window | 33 | 37 | 30 | 30 | 20 | `windows` 17, `uniqueorder` 9, `bodyjoins` 4 |
+
+| Window functions | Ran, before | Generated | Ran | By cursor | By loop | Profiles that ran most |
+| --- | --- | --- | --- | --- | --- | --- |
+| `count(*) over ()` | 9,926 | 12,697 | 10,116 | 9,850 | 6,761 | `bodyanswers` 5008, `windows` 1331, `bodychains` 1140 |
+| `count(*) over ()` as CTE | 579 | 713 | 582 | 575 | 382 | `windows` 157, `bodyanswers` 91, `bodyjoins` 82 |
+| `count(*) over ()` as arm | 456 | 476 | 456 | 445 | 308 | `bodychains` 456 |
+| `count(*) over ()` as insert | 68 | 142 | 68 | 29 | 14 | `insertselect` 68 |
+| `count(*) over ()` as statement | 7,078 | 9,077 | 7,234 | 7,146 | 4,944 | `bodyanswers` 4831, `windows` 1009, `crossed` 753 |
+| `count(*) over ()` as subquery in FROM | 1,810 | 2,361 | 1,841 | 1,719 | 1,157 | `bodychains` 744, `unionorder` 210, `forward` 170 |
+| `count(*) over ()` over a body | 6,166 | 7,539 | 6,214 | 6,090 | 4,247 | `bodyanswers` 4831, `bodychains` 802, `crossed` 220 |
+| `count(*) over ()` over a compound | 178 | 213 | 178 | 174 | 111 | `unionorder` 102, `bodychains` 74, `bodyjoins` 2 |
+| `count(*) over ()` over a join | 720 | 1,256 | 862 | 836 | 540 | `crossed` 619, `windows` 213, `uniqueorder` 17 |
+| `count(*) over ()` over a table | 2,968 | 3,832 | 2,968 | 2,847 | 1,936 | `windows` 1010, `orderedsums` 578, `bodychains` 365 |
+| `count(*) over ()` over groups | 3,892 | 5,216 | 3,977 | 3,857 | 2,634 | `bodyanswers` 1866, `bodychains` 926, `orderedsums` 462 |
+| `row_number()` as CTE | 1,386 | 1,909 | 1,386 | 1,365 | 945 | `bodyjoins` 665, `windows` 336, `roworder` 226 |
+| `row_number()` as insert | 74 | 216 | 74 | 39 | 17 | `insertselect` 68, `insertorder` 6 |
+| `row_number()` as statement | 5,220 | 7,018 | 5,268 | 5,219 | 3,656 | `windows` 1873, `bodyanswers` 1686, `crossed` 443 |
+| `row_number()` as subquery in FROM | 1,554 | 2,158 | 1,573 | 1,490 | 1,001 | `forward` 405, `windows` 327, `roworder` 282 |
+| `row_number()` order by | 3,955 | 5,528 | 4,016 | 3,879 | 2,637 | `windows` 885, `forward` 752, `bodyjoins` 540 |
+| `row_number()` over a body | 2,393 | 3,120 | 2,375 | 2,351 | 1,675 | `bodyanswers` 1686, `windows` 330, `forward` 243 |
+| `row_number()` over a compound | 524 | 690 | 525 | 519 | 362 | `forward` 408, `roworder` 94, `crossed` 12 |
+| `row_number()` over a join | 922 | 1,510 | 1,042 | 1,018 | 678 | `windows` 391, `crossed` 304, `bodyjoins` 194 |
+| `row_number()` over a table | 4,391 | 5,978 | 4,355 | 4,221 | 2,903 | `windows` 1815, `bodyjoins` 828, `roworder` 476 |
+| `row_number()` partition by order by | 4,558 | 6,121 | 4,564 | 4,511 | 3,181 | `windows` 1843, `bodyanswers` 1297, `bodyjoins` 542 |
+
+| Cursors | Ran, before | Generated | Ran | By cursor | By loop | Profiles that ran most |
+| --- | --- | --- | --- | --- | --- | --- |
+| passes `aggregate` | 43,643 | – | 43,612 | 43,136 | 30,273 | `aggregates` 11003, `distinct` 3512, `forward` 2979 |
+| ends at `groupCounts` | 2,705 | – | 2,788 | 2,750 | 1,906 | `bodyanswers` 1725, `orderedsums` 428, `crossed` 373 |
+| ends at `heldLookup` | 22 | – | 22 | 22 | 16 | `bodyjoins` 22 |
+| ends at `inputCursor` | 15,014 | – | 14,875 | 14,703 | 10,150 | `aggregates` 3081, `forward` 1641, `unionorder` 1112 |
+| ends at `returnedCursor` | 21,029 | – | 21,050 | 19,733 | 9,307 | `returningexprs` 3398, `time` 1393, `insertselect` 1368 |
+| ends at `scanCursor` | 85,093 | – | 85,199 | 84,384 | 60,703 | `aggregates` 11255, `access` 4865, `json` 4570 |
+| ends at `spoolCursor` | 58,933 | – | 58,946 | 58,015 | 40,018 | `union` 5540, `aggregates` 5118, `bodyjoins` 4651 |
+| ends at `aggregate` (held whole) | 29,748 | – | 29,640 | 29,288 | 20,212 | `aggregates` 6384, `bodychains` 3326, `access` 3058 |
+| ends at `oneRow` (held whole) | 1,955 | – | 1,959 | 1,944 | 1,366 | `json` 560, `textfns` 532, `time` 278 |
+| passes `distinctRows` | 2,647 | – | 2,647 | 2,588 | 1,786 | `distinct` 1200, `access` 447, `schema` 188 |
+| passes `filter` | 43,058 | – | 43,713 | 43,334 | 31,037 | `access` 3358, `json` 2899, `schema` 2813 |
+| passes `limit` | 35,523 | – | 35,633 | 35,321 | 25,117 | `aggregates` 3933, `limittext` 2494, `cte` 2378 |
+| passes `nestedLoop` | 7,189 | – | 7,148 | 6,984 | 5,004 | `joins` 1020, `bodyjoins` 995, `schema` 498 |
+| passes `openTies` | 2,665 | – | 2,711 | 2,678 | 1,820 | `roworder` 871, `unionorder` 507, `union` 435 |
+| passes `project` | 33,032 | – | 33,074 | 32,822 | 23,864 | `access` 3260, `aggregates` 2066, `or` 1388 |
+| passes `resultRows` | 123,977 | – | 124,766 | 123,419 | 86,738 | `aggregates` 18969, `bodyanswers` 7936, `forward` 6704 |
+| scan of a body | 769 | – | 1,094 | 1,088 | 730 | `cte` 523, `union` 468, `limittext` 45 |
+| scan of union all | 40 | – | 324 | 324 | 221 | `union` 324 |
+| passes `shortened` | 877 | – | 877 | 869 | 615 | `bodyanswers` 726, `roworder` 75, `cte` 51 |
+| passes `windowTotals` | 8,247 | – | 8,346 | 8,267 | 5,791 | `bodyanswers` 3968, `windows` 2256, `crossed` 697 |
+
 ## Shards by what each test takes, 2026-12-29
 
 - **Built: the shards of CI, of `Premerge`, and of the nightly's planted bugs are made from measured seconds.** Each of the three packages has a file `testdata/costs.tsv` with the seconds of every planted bug, profile, and long test, in one column for each kind of run: under the race detector, under the sanitizer, plain, in the browser, and at night. The heaviest goes to the shard with the least so far. `internal/testshard/shardtest` has the list of CI's jobs in shards, and replaces the groups that were written by hand in the Makefile.

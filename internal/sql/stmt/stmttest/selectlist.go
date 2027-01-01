@@ -1103,13 +1103,17 @@ func tieSequence(r Rand) []Call {
 	for _, term := range []string{"a + 1", "b * 2", "s is null", "a > 1"} {
 		add("select k, " + term + " as x from ties" + pick("", " where k > 0", " where b >= 0") + " order by x" + pick("", " desc"))
 	}
-	divides, several := "(select k from ties where k = 1 and 6 / (k - 1) > 0)", "(select "+pick("k", "a")+" from ties)"
+	several := "b = (select " + pick("k", "a") + " from ties)"
 	for _, head := range []string{"select k from ties", "update ties set b = 3", "delete from ties"} {
-		first, second := divides, several
-		if r.IntN(2) == 0 {
-			first, second = second, first
+		divides := "a = (select k from ties where k = 1 and 6 / (k - 1) > 0)"
+		switch r.IntN(5) {
+		case 0, 1:
+			add(head + " where exists (select 1 from ties where 6 / (k - 1) > 0) and " + several)
+		case 2, 3:
+			add(head + " where " + several + " and " + divides)
+		default:
+			add(head + " where " + divides + " and " + several)
 		}
-		add(head + " where a = " + first + " and b = " + second)
 	}
 	shuffle(r, queries)
 	calls = append(calls, again)

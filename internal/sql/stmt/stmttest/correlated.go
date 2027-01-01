@@ -136,10 +136,19 @@ func (d *correlatedDraw) tied(q, s joinSide) joinTerm {
 	return t
 }
 
+// bare leaves the table out of the names of the WHERE t that are of the subquery q alone in its FROM, in one of four. The
+// statement can have columns of those names too, which the names then hide.
+func (d *correlatedDraw) bare(t joinTerm, q joinSide) joinTerm {
+	if q.ref == "q" && d.r.IntN(4) == 0 {
+		t.text = strings.ReplaceAll(t.text, "q.", "")
+	}
+	return t
+}
+
 // exists draws EXISTS or NOT EXISTS.
 func (d *correlatedDraw) exists(s joinSide) joinTerm {
 	q := d.inner(s)
-	t := d.tied(q, s)
+	t := d.bare(d.tied(q, s), q)
 	t.text = d.pick("exists (select ", "not exists (select ") + d.pick("1", "*", q.column("k"), "1") + " from " + q.from() + t.text + ")"
 	return t
 }
@@ -150,7 +159,7 @@ func (d *correlatedDraw) scalar(s joinSide) joinTerm {
 	n, calm := d.r.IntN(16), d.calm
 	// The groups after the first one are not computed, and the model computes them.
 	d.calm = calm || n == 9
-	t := d.tied(q, s)
+	t := d.bare(d.tied(q, s), q)
 	d.calm = calm
 	c := func() string { return d.column(q, "k", "g", "h") }
 	list, tail := "", ""
@@ -188,7 +197,7 @@ func (d *correlatedDraw) scalar(s joinSide) joinTerm {
 // text draws a subquery of one value of text.
 func (d *correlatedDraw) text(s joinSide) joinTerm {
 	q := d.inner(s)
-	t := d.tied(q, s)
+	t := d.bare(d.tied(q, s), q)
 	list, tail := q.column("s"), " order by "+q.column("k")+d.down()+" limit 1"
 	if d.r.IntN(3) == 0 {
 		list, tail = d.pick("max(", "min(")+q.column("s")+")", ""
@@ -222,6 +231,9 @@ func (d *correlatedDraw) in(s joinSide) joinTerm {
 		if d.calm {
 			list = q.column("k") + " - 1"
 		}
+	}
+	if from == "" {
+		t = d.bare(t, q)
 	}
 	left := d.column(s, "k", "g", "h", "g")
 	if d.r.IntN(12) == 0 {

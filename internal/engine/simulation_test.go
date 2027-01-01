@@ -8037,6 +8037,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 	const longBeforeSum = ": the engine gives 18/18: string or blob too big () and SQLite 1/1: integer overflow" + noDifference
 	// longRead is of a statement that reads a row whose text is too long, which none of SQLite's rows shows.
 	const longRead = `: the engine gives "18/18: string or blob too big"` + invented
+	// decidedByKept is of a group whose max takes another row for the numbers that an update has raised, and whose column fails for it.
+	const decidedByKept = `: the engine gives "1/1: integer overflow"` + invented
 	// operatorJSON is what the text of a select shows of a -> or ->> with another value or error, whichever it is: rows
 	// that SQLite does not have, before an error or without one, an error of the engine or of the text alone, or one
 	// that only DO UPDATE could hide. The first is the one that the bugs must show in two seeds.
@@ -8952,7 +8954,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"lateralNullMatches", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with rows too many", "with other rows", "without some rows")},
 		{"lateralNullExists", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("without some rows", "with other rows", "with rows too many")},
 		{"lateralTurned", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
-		{"lateralOutward", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{`the event of the join has statement.access "`, `the engine refuses the join with "ON of a left join that names `, oneByModel}, lateralFinds("with other rows", "with rows too many", "without some rows")...)},
+		// A select of one table whose subquery names a column of both without a table gives other rows, as that of seed 4611686018427387943 with
+		// (g = x.p or k = x.k). The event of a join that reads by another access shows it in fewer seeds.
+		{"lateralOutward", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{"select of one table in sorted order with other rows: the engine gives", `the event of the join has statement.access "`, `the engine refuses the join with "ON of a left join that names `, oneByModel}, lateralFinds("with other rows", "with rows too many", "without some rows")...)},
 		{"lateralCommitted", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
 		{"lateralUncharged", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, []string{"spools of a run of a subquery and of the statement exceeded "}},
 		{"lateralKeepsCharge", hammerWorkload, "hammer", stmttest.CorrelatedSubqueries, []string{"the sort of each run of a subquery fits but was refused: "}},
@@ -9427,7 +9431,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"`}},
 		{"nestedAscending", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n", " in order, and SQLite "}},
 		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
-		// Seed 4611686018427405874 shows longBeforeSum for both: the long text of a row whose first condition is false.
+		// Both show longBeforeSum by the long text of a row whose first condition is false.
 		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost, `: SQLite does not have the row "`, longBeforeSum}},
 		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented, longBeforeSum}},
 		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite ", noDifference, invented}},
@@ -9478,10 +9482,11 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// An insert with RETURNING of the rows of a select that no order states.
 		{"selectedReturningOpen", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with "}},
 		{"windowBodyScanned", defaultWorkload, "default", stmttest.Crossed, firstRow},
-		// The rows that stay are in the commit too, as in seed 4611686018427415698.
-		// A later select of the transaction can count or add it too, or make a text of it that is too long, as in seed
-		// 4611686018427393586 after an update that lengthens a text.
-		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit", `, and SQLite columns "`, longRead}},
+		// The rows that stay are in the commit too, as in seed 4611686018427388338.
+		// A later select of the transaction can count or add it too, or make a text of it that is too long after an
+		// update that lengthens a text.
+		// A max can also take another row of a group, whose abs fails, as in seed 4611686018427390450.
+		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit", `, and SQLite columns "`, longRead, decidedByKept}},
 		{"selectedCascaded", defaultWorkload, "default", stmttest.BodyChain, []string{", and the rules refuse it with ", ": it upserts the row "}},
 		// The bugs of the two zeros: a -0.0 that a write stores, and a zero that is given though the order of the rows decides its sign.
 		{"negativeInserted", defaultWorkload, "default", stmttest.ReturningExprs, storedZero},
@@ -9604,7 +9609,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"conditionsAll":    {longBeforeSum: laterLong},
 		// A select in a write transaction, which can hold the rows of the failed write, that makes a text and that
 		// SQLite answers without the length limit.
-		"keepTooBig": {longRead: regexp.MustCompile(`"select .*\|\|.*, of the transaction \d+ \(write\).*; SQLite gives columns "`)},
+		"keepTooBig": {longRead: regexp.MustCompile(`"select .*\|\|.*, of the transaction \d+ \(write\).*; SQLite gives columns "`),
+			decidedByKept: regexp.MustCompile(`"select .*\babs\(k - 9223372036854775807 - 2\).* group by .*, of the transaction \d+ \(write\).*; SQLite gives columns "`)},
 		// The refusal at another offset, and not a select that runs.
 		"refusalShifted": {`"), and the rule is "SELECT `: regexp.MustCompile(`the engine gives not supported \("`)},
 		// The rows of a transaction that wrote the time.
@@ -9623,11 +9629,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"pointsWrongColumn": {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
 	}
 	// wider raises the seed limit for bugs the first 100 seeds rarely find.
-	// Of 1,000 seeds, 23 find differenceUnsigned by its own violation, 31 orderFirstNamed, 37 subqueriesReversed, and
-	// 22 schemaBoundOpen, which needs a name at the bound. s4ql refuses most of the selects that would show orderFirstNamed, since
-	// their rows can tie.
 	// chainOrderCrossed is found by its own violation in 10 to 22 of each 200 of the first 1,000.
-	wider := map[string]uint64{"orderFirstNamed": 200, "chainOrderCrossed": 200, "subqueriesReversed": 200, "differenceUnsigned": 400, "schemaBoundOpen": 300}
+	wider := map[string]uint64{"chainOrderCrossed": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{

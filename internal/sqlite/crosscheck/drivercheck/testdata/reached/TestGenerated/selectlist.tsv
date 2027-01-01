@@ -16,7 +16,7 @@
 321	107	call query row
 151	50	call query row with arguments
 256	85	call query with arguments
-5436	1812	compared with SQLite
+5481	1827	compared with SQLite
 37	12	createindex already exists
 16	5	createindex attempt to write a readonly database
 1	-	createindex no such column
@@ -32,7 +32,7 @@
 9	3	dropindex ok
 39	13	droptable no such table
 43	14	droptable ok
-287	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+286	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
 4	=	excused: a LIMIT whose ORDER BY can tie, checked against s4ql's rule
 23	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
 56	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
@@ -42,9 +42,9 @@
 145	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
 1	=	excused: a statement with a subquery with a name in double quotes that is no column, which mattn's SQLite reads as a string, checked to fail on its names
 1	=	excused: a subquery of a column of another type than the column that it is compared with, checked against s4ql's rule
-64	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
+42	=	excused: a subquery that found a second row, which s4ql fails, checked against SQLite's rows of the subquery
 60	=	excused: a value of another type than its column, checked against s4ql's rule
-50	16	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
+27	9	excused: an evaluation error of arithmetic, which SQLite's result of its operator justifies
 77	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 65	21	insert UNIQUE constraint failed
 4	1	insert has no column named
@@ -99,7 +99,7 @@
 3	1	reached: SET with a value of another type a value of another type
 2	-	reached: SET with argument nil ok, no row found
 78	26	reached: WHERE that gives every row of a table with rows
-26	8	reached: WHERE that gives no row of a table with rows
+25	8	reached: WHERE that gives no row of a table with rows
 10	3	reached: WHERE that gives some rows of a table
 10	3	reached: WHERE that reads a get of one key ok
 8	2	reached: WHERE that reads a scan between two bounds ok
@@ -152,18 +152,18 @@
 1	-	reached: delete WHERE that reads a scan to an upper bound ok, rows changed
 4	1	reached: delete WHERE with a column in double quotes that the table does not have no such column
 2	-	reached: delete WHERE with a value of another type a value of another type
-24	8	reached: delete whose subquery gave ErrSubqueryRows
-20	6	reached: delete with WHERE attempt to write a readonly database
+15	5	reached: delete whose subquery gave ErrSubqueryRows
+14	4	reached: delete with WHERE attempt to write a readonly database
 48	16	reached: delete with WHERE ok, no row found
 11	3	reached: delete with WHERE ok, rows changed
 7	2	reached: delete with a subquery through exec ok
 3	1	reached: delete with a subquery through prepare, exec several times ok
 6	2	reached: delete with a subquery with two subqueries ok
-39	13	reached: delete with a subquery: subquery of several rows
+21	7	reached: delete with a subquery: subquery of several rows
 19	6	reached: delete with a subquery: subquery that finds no row
 8	2	reached: delete without WHERE ok, no row found
 7	2	reached: delete without WHERE ok, rows changed
-65	21	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
+33	11	reached: evaluation error justified by SQLite's result of its operator: s4ql: division by zero
 8	2	reached: groups: HAVING keeps all
 1	-	reached: groups: HAVING keeps some
 1	-	reached: groups: NULL key
@@ -232,24 +232,24 @@
 529	176	reached: insert without a list ok
 2	-	reached: joins: error before any row: s4ql: subquery used as a value gave more than one row
 14	4	reached: joins: refused: a term of GROUP BY twice
-23	7	reached: listed: EXISTS failed before any row
-388	129	reached: listed: EXISTS gave 0
-276	92	reached: listed: EXISTS gave 1
-568	189	reached: listed: SQLite's error when it prepares the text
+78	26	reached: listed: EXISTS failed before any row
+391	130	reached: listed: EXISTS gave 0
+278	92	reached: listed: EXISTS gave 1
+570	190	reached: listed: SQLite's error when it prepares the text
 10	3	reached: listed: a failure at a later row
 35	11	reached: listed: a failure at the first row
 8	2	reached: listed: a key of the sort failed
-121	40	reached: listed: a prepared statement run again
-4	1	reached: listed: a scalar subquery failed before any row
+135	45	reached: listed: a prepared statement run again
+5	1	reached: listed: a scalar subquery failed before any row
 26	8	reached: listed: a select of LIMIT 0
 246	82	reached: listed: a select sorted by an alias of an expression
 47	15	reached: listed: a select through Exec
 78	26	reached: listed: a select without FROM
-269	89	reached: listed: a write as SQLite runs it
-42	14	reached: listed: a write in a read-only transaction
-266	88	reached: listed: in a read-only transaction
-471	157	reached: listed: in a write transaction
-217	72	reached: listed: no row
+270	90	reached: listed: a write as SQLite runs it
+51	17	reached: listed: a write in a read-only transaction
+276	92	reached: listed: in a read-only transaction
+491	163	reached: listed: in a write transaction
+220	73	reached: listed: no row
 144	48	reached: listed: refused by the rules
 261	87	reached: listed: rows
 259	86	reached: literal blob
@@ -274,16 +274,16 @@
 3	1	reached: order: random: ok
 291	97	reached: select * of 3 columns ok
 21	7	reached: select * with NULL ok
-64	21	reached: select of names ok
+62	20	reached: select of names ok
 3	1	reached: select of names with NULL ok
-24	8	reached: select whose subquery gave ErrSubqueryRows
+15	5	reached: select whose subquery gave ErrSubqueryRows
 6	2	reached: select with a subquery through prepare, exec several times ok
 11	3	reached: select with a subquery through prepare, query ok
-22	7	reached: select with a subquery through query ok
-6	2	reached: select with a subquery through query row no rows
+20	6	reached: select with a subquery through query ok
+5	1	reached: select with a subquery through query row no rows
 10	3	reached: select with a subquery through query, rows left open ok
-13	4	reached: select with a subquery with two subqueries ok
-63	21	reached: select with a subquery: subquery of several rows
+11	3	reached: select with a subquery with two subqueries ok
+45	15	reached: select with a subquery: subquery of several rows
 16	5	reached: several statements through prepare, exec not supported
 12	4	reached: several statements through prepare, exec several times not supported
 34	11	reached: several statements: 5 statements failed
@@ -294,38 +294,38 @@
 930	310	reached: several statements: insert that ran
 155	51	reached: several statements: ok
 189	63	reached: several statements: statements that depend on each other first
-81	27	reached: statement whose subqueries each found one row or none, judged
+77	25	reached: statement whose subqueries each found one row or none, judged
 9	3	reached: subquery compared by != on either side ok
 9	3	reached: subquery compared by < on either side ok
 11	3	reached: subquery compared by <= on either side ok
-72	24	reached: subquery compared by = on either side ok
+66	22	reached: subquery compared by = on either side ok
 22	7	reached: subquery compared by = with its value on the left ok
 9	3	reached: subquery compared by > on either side ok
 9	3	reached: subquery compared by >= on either side ok
 16	5	reached: subquery of LIMIT 0
 4	1	reached: subquery of LIMIT 1 whose first two rows tie under its ORDER BY but for the key
 3	1	reached: subquery of another table ok
-116	38	reached: subquery of the table of its statement ok
-70	23	reached: subquery that finds no row
-72	24	reached: subquery that gave ErrSubqueryRows
+110	36	reached: subquery of the table of its statement ok
+67	22	reached: subquery that finds no row
+48	16	reached: subquery that gave ErrSubqueryRows
 10	3	reached: subquery whose first row has NULL
-182	60	reached: subquery whose first row has a value
+128	42	reached: subquery whose first row has a value
 25	8	reached: table read back after an evaluation error of an update or a delete, in a transaction
 53	17	reached: table read back after an evaluation error of an update or a delete, outside a transaction
 841	280	reached: table read back after an update or a delete
 5	1	reached: update WHERE that reads a get of one key ok, rows changed
 1	-	reached: update WHERE that reads a scan of every row ok, rows changed
 9	3	reached: update WHERE with a value of another type a value of another type
-24	8	reached: update whose subquery gave ErrSubqueryRows
-24	8	reached: update with WHERE attempt to write a readonly database
-67	22	reached: update with WHERE ok, no row found
+18	6	reached: update whose subquery gave ErrSubqueryRows
+21	7	reached: update with WHERE attempt to write a readonly database
+66	22	reached: update with WHERE ok, no row found
 13	4	reached: update with WHERE ok, rows changed
-6	2	reached: update with a subquery through exec attempt to write a readonly database
-10	3	reached: update with a subquery through exec ok
+4	1	reached: update with a subquery through exec attempt to write a readonly database
+9	3	reached: update with a subquery through exec ok
 5	1	reached: update with a subquery through prepare, exec several times ok
-6	2	reached: update with a subquery with two subqueries ok
-53	17	reached: update with a subquery: subquery of several rows
-11	3	reached: update with a subquery: subquery that finds no row
+5	1	reached: update with a subquery with two subqueries ok
+36	12	reached: update with a subquery: subquery of several rows
+10	3	reached: update with a subquery: subquery that finds no row
 10	3	reached: update without WHERE ok, no row found
 10	3	reached: update without WHERE ok, rows changed
 269	89	reached: upsert do update without a conflict ok

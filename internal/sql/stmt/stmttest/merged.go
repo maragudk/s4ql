@@ -85,12 +85,12 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 	}
 	_, isSelect := s.(*stmt.Select)
 	merge = func(q stmt.Select, around []scoped) stmt.Select {
-		body := q.Body
+		first, joins := q.Body, q.Joins
 		q.Body = nil
 		// A refusal has the name of the only table of a select as the table stores it, or its alias where the text has
 		// that before the column, and in a subquery what the text writes.
 		var own, outer []scoped
-		add := func(table, alias stmt.Name) {
+		add := func(table, alias stmt.Name, body *stmt.Body) {
 			t := scopeOf(table, alias, columnsOf)
 			if body != nil {
 				// A common table expression has its own name in a refusal, and a subquery its alias.
@@ -103,7 +103,7 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 				own, outer = append(own, t), append(outer, t)
 				return
 			}
-			if around != nil || !isSelect || q.Joins != nil {
+			if around != nil || !isSelect || joins != nil {
 				own, outer = append(own, t), append(outer, t)
 				return
 			}
@@ -116,10 +116,10 @@ func mergedRefusals(s stmt.Statement, args []any, readOnly bool, columnsOf func(
 			t.shown = stored(table, columnsOf)
 			own = append([]scoped{t}, own...)
 		}
-		add(q.Table, q.Alias)
+		add(q.Table, q.Alias, first)
 		q.Where = append(q.On(), q.Where...)
-		for _, j := range q.Joins {
-			add(j.Table, j.Alias)
+		for _, j := range joins {
+			add(j.Table, j.Alias, j.Body)
 		}
 		scopes := append(own, around...)
 		q.Joins, q.Alias = nil, stmt.Name{}
@@ -284,9 +284,18 @@ func bodyColumns(b *stmt.Body, args []any, columnsOf func(name string) (string, 
 		}
 		all = append(all, TableColumn{Name: name, Type: map[string]string{"integer": "INTEGER", "real": "REAL", "text": "TEXT", "blob": "BLOB"}[class]})
 	}
-	if q.Results == nil {
+	if q.Results == nil && q.Columns == nil {
 		for _, c := range from {
 			add(c.Name, ColumnClass(c.Type))
+		}
+	}
+	if q.Results == nil {
+		for _, n := range q.Columns {
+			class := ""
+			if at := ColumnOf(from, stmt.Name{Value: n.Value}); at >= 0 {
+				class = ColumnClass(from[at].Type)
+			}
+			add(n.Value, class)
 		}
 	}
 	for _, r := range q.Results {

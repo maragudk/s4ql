@@ -1,4 +1,11 @@
 # Test	Run	Seed	At least	Kind
+TestConn_differential	correlated	4611686018491398695	1	reached: correlated: beside an error: 1/1: integer overflow
+TestConn_differential	correlated	4611686018491400679	1	reached: correlated: NOT IN in an OR of ON of an inner join
+TestConn_differential	crossed	4611686018491397746	1	reached: crossed: groups: too big
+TestConn_differential	crossed	4611686018491397778	1	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+TestConn_differential	crossed	4611686018491397778	1	reached: crossed: groups: s4ql: integer overflow
+TestConn_differential	crossed	4611686018491397970	1	reached: crossed: groups: s4ql: integer overflow
+TestConn_differential	crossed	4611686018491398194	1	reached: crossed: groups: s4ql: integer overflow
 TestConn_differential	forward	4611686018491393075	3	reached: forward: LIMIT that cuts a compound
 TestConn_differential	forward	4611686018491393075	3	reached: forward: compound with ORDER BY and LIMIT
 TestConn_differential	forward	4611686018491393139	1	reached: forward: UNION ALL and UNION as a body
@@ -19,9 +26,14 @@ TestConn_differential	forward	4611686018491393779	2	reached: forward: LIMIT that
 TestConn_differential	forward	4611686018491393779	2	reached: forward: compound with ORDER BY and LIMIT
 TestConn_differential	uniqueorder	4611686018491387979	1	reached: uniqueorder: refused by the rules: LIMIT without ORDER BY
 TestConn_differential	uniqueorder	4611686018491389003	1	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
-TestConn_differential	uniqueorder	4611686018491390187	1	reached: in: refused: subquery: add the primary key to the order
-TestConn_differential	uniqueorder	4611686018491391211	1	reached: distinct: follows a refusal: distinct: add the primary key after a unique column that takes NULL
-TestConn_differential	uniqueorder	4611686018491391211	1	reached: distinct: refused: distinct: add the primary key after a unique column that takes NULL
+TestConn_differential	uniqueorder	4611686018491397611	1	reached: distinct: follows a refusal: distinct: add the primary key after a unique column that takes NULL
+TestConn_differential	uniqueorder	4611686018491397611	1	reached: distinct: refused: distinct: add the primary key after a unique column that takes NULL
+TestConn_differential	uniqueorder	4611686018491399147	1	reached: in: follows a refusal: subquery: add the primary key to the order
+TestDifferential	correlated	4611686018427397191	1	reached: correlated: NOT EXISTS in an OR of ON of an inner join
+TestDifferential	crossed	4611686018427394386	1	reached: crossed: join of bodies: too big
+TestDifferential	crossed	4611686018427395090	1	reached: crossed: window: s4ql: real result that is not finite
+TestDifferential	crossed	4611686018427397074	1	reached: crossed: distinct: too big
+TestDifferential	crossed	4611686018427397074	1	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
 TestDifferential	forward	4611686018427391763	1	reached: forward: error of a streamed body: 1/1: integer overflow
 TestDifferential	forward	4611686018427391859	1	reached: forward: UNION ALL and UNION as a body
 TestDifferential	forward	4611686018427391891	1	reached: forward: UNION ALL and UNION as a body
@@ -54,7 +66,21 @@ TestDifferential	limittext	4611687117939019267	1	reached: limittext: follows a r
 TestDifferential	limittext	4611687117939019267	1	reached: limittext: refused: body: compare with = in place of IN
 TestDifferential	limittext	4611687117939019267	1	reached: limittext: refused: window: pin outside of an OR
 TestDifferential	limittext	4611687117939022979	1	reached: limittext: refused: body: compare with a value in place of a column
+TestDifferential	schema	4611686018427396464	1	reached: schema: like with a LIMIT that ends it
+TestDifferential	schema	4611686018427396880	1	reached: schema: like with a LIMIT that ends it
+TestDifferential	schema	4611686018427397616	1	reached: schema: like with a LIMIT that ends it
+TestDifferential	uniqueorder	4611686018427394763	1	reached: uniqueorder: inner join that is empty before it reads
+TestDifferential	uniqueorder	4611686018427395211	1	reached: uniqueorder: refused by the rules: row_number over a body whose rows can tie
+TestDifferential	uniqueorder	4611686018427395787	1	reached: uniqueorder: inner join that is empty before it reads
+TestDifferential	uniqueorder	4611686018427395915	1	reached: uniqueorder: inner join that is empty before it reads
+TestDifferential	uniqueorder	4611686018427396523	2	reached: in: follows a refusal: subquery: add the primary key to the order
 TestSimulation	default/bodyanswers	4611686018430589791	1	answers: computed columns: one in the ORDER BY of each row: s4ql: integer overflow
+TestSimulation	default/crossed	4611686018430591954	1	crossed: left join: refused
+TestSimulation	default/crossed	4611686018430593074	2	crossed: aggregate: 1/1: no such table: parts
+TestSimulation	default/crossed	4611686018430593074	5	crossed: subquery: 1/1: no such table: parts
+TestSimulation	default/crossed	4611686018430594834	1	crossed: distinct: 1/1: no such table: parts
+TestSimulation	default/crossed	4611686018430594834	2	crossed: aggregate: 1/1: no such table: parts
+TestSimulation	default/crossed	4611686018430594834	5	crossed: subquery: 1/1: no such table: parts
 TestSimulation	hammer/addcolumn	4611686018436988100	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 TestSimulation	hammer/addcolumn	4611686018436988164	1	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
 TestSimulation	hammer/addcolumn	4611686018436988452	1	addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column

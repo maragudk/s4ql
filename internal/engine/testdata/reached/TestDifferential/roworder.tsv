@@ -1,57 +1,56 @@
 # What roworder of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-7497	2499	compared with SQLite
-463	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-30	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-24	=	excused: a value of another type than its column, checked against s4ql's rule
-1	=	excused: arithmetic refused by the rule of exact types
-2	-	reached: != on another column ok
-36	12	reached: = on another column ok
-3	1	reached: > on another column ok
-1	-	reached: IS NOT NULL on another column ok
-4	1	reached: LIMIT above the number of rows
+7512	2504	compared with SQLite
+470	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+27	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+27	=	excused: a value of another type than its column, checked against s4ql's rule
+3	1	reached: != on another column ok
+28	9	reached: = on another column ok
+4	1	reached: > on another column ok
+2	-	reached: IS NOT NULL on another column ok
+1	-	reached: LIMIT above the number of rows
 1	-	reached: LIMIT of the number of rows
-28	9	reached: LIMIT run by every path
-36	12	reached: LIMIT that cuts
-29	9	reached: LIMIT under an ORDER BY that can tie not supported
-41	13	reached: LIMIT under an ORDER BY that holds the key ok
-4	1	reached: LIMIT without ORDER BY not supported
-84	28	reached: ORDER BY ascending ok
-26	8	reached: ORDER BY descending ok
-53	17	reached: ORDER BY of 1 columns ok
-60	20	reached: ORDER BY of 2 columns ok
-36	12	reached: ORDER BY of 3 columns ok
-232	77	reached: ORDER BY of a column of type INT ok
-4	1	reached: ORDER BY of a column of type REAL ok
-45	15	reached: ORDER BY of a column of type TEXT ok
-70	23	reached: ORDER BY of a column that takes NULL ok
-2	-	reached: ORDER BY of a column that the WHERE pins ok
-39	13	reached: ORDER BY of mixed directions ok
-1	-	reached: ORDER BY of the key of an index with a gap, over rows that the gap orders
-59	19	reached: ORDER BY over rows with NULL in its columns
-314	104	reached: ORDER BY run by every path
-107	35	reached: ORDER BY without WHERE ok
+20	6	reached: LIMIT run by every path
+27	9	reached: LIMIT that cuts
+28	9	reached: LIMIT under an ORDER BY that can tie not supported
+29	9	reached: LIMIT under an ORDER BY that holds the key ok
+5	1	reached: LIMIT without ORDER BY not supported
+77	25	reached: ORDER BY ascending ok
+21	7	reached: ORDER BY descending ok
+54	18	reached: ORDER BY of 1 columns ok
+41	13	reached: ORDER BY of 2 columns ok
+28	9	reached: ORDER BY of 3 columns ok
+184	61	reached: ORDER BY of a column of type INT ok
+3	1	reached: ORDER BY of a column of type REAL ok
+33	11	reached: ORDER BY of a column of type TEXT ok
+62	20	reached: ORDER BY of a column that takes NULL ok
+1	-	reached: ORDER BY of a column that the WHERE pins ok
+25	8	reached: ORDER BY of mixed directions ok
+44	14	reached: ORDER BY over rows with NULL in its columns
+300	100	reached: ORDER BY run by every path
+82	27	reached: ORDER BY without WHERE ok
 39	13	reached: SET with literal integer ok, rows changed
 18	6	reached: SET with literal null ok, rows changed
 57	19	reached: SET with literal real ok, rows changed
-214	71	reached: WHERE run by a sample of its paths
-244	81	reached: WHERE run by every path
-221	73	reached: WHERE run by every path on a table with an index
-42	14	reached: WHERE that gives some rows of a table
-42	14	reached: WHERE that reads a scan of every row ok
+222	74	reached: WHERE run by a sample of its paths
+245	81	reached: WHERE run by every path
+222	74	reached: WHERE run by every path on a table with an index
+41	13	reached: WHERE that gives some rows of a table
+41	13	reached: WHERE that reads a scan of every row ok
 1	-	reached: arithmetic of a select whose due errors the model's access decides
 209	69	reached: changed both ways
 74	24	reached: chosen a get
 90	30	reached: chosen a get of a table of several indexes
-6	2	reached: chosen an index with 0 pinned of a table of several indexes, delivered forward
-4	1	reached: chosen an index with 0 pinned, delivered forward
+2	-	reached: chosen an index with 0 pinned of a table of several indexes, delivered backward
+5	1	reached: chosen an index with 0 pinned of a table of several indexes, delivered forward
+6	2	reached: chosen an index with 0 pinned, delivered forward
 9	3	reached: chosen an index with 1 pinned
 13	4	reached: chosen an index with 2 pinned
-12	4	reached: chosen every row
-36	12	reached: chosen every row of a table of several indexes, sorted
+13	4	reached: chosen every row
+22	7	reached: chosen every row of a table of several indexes, sorted
 8	2	reached: chosen every row, delivered backward
-11	3	reached: chosen every row, delivered forward
-39	13	reached: chosen every row, sorted
-41	13	reached: comparison with literal integer ok
+14	4	reached: chosen every row, delivered forward
+31	10	reached: chosen every row, sorted
+35	11	reached: comparison with literal integer ok
 122	40	reached: create index if not exists did its work
 143	47	reached: create index if not exists did nothing: an index of the name exists
 93	31	reached: create index of 1 columns ok
@@ -89,46 +88,49 @@
 38	12	reached: joins: refused by the rules: LIMIT
 36	12	reached: joins: refused by the rules: join without a lookup
 16	5	reached: joins: refused by the rules: left join without a lookup
-90	30	reached: listed: rows
-4	1	reached: or: and in an or
-1	-	reached: or: or beside the access full_scan
-6	2	reached: or: or beside the access index
-7	2	reached: or: or in WHERE
-7	2	reached: or: or in a select of one table
-5	1	reached: or: or in delivered order
-2	-	reached: or: or in sorted order
-2	-	reached: or: or with a LIMIT that ends it
-3	1	reached: or: row that a later side alone lets through
-2	-	reached: or: row that a later side lets through beside a NULL of the first
-4	1	reached: or: row that no side lets through, in WHERE
-5	1	reached: or: row that the first side lets through
-1	-	reached: or: side with IS NOT NULL
-1	-	reached: or: side with IS NULL
-155	51	reached: order: open: SELECT of more than one row without ORDER BY
-748	249	reached: order: open: SELECT with an ORDER BY that can tie
-49	16	reached: order: random: ok
-14	4	reached: order: random: ok, with a LIMIT
-405	135	reached: path backward
-821	273	reached: path forward
-115	38	reached: path of an index of a descending column
-567	189	reached: path of an index with 0 pinned
-5	1	reached: path of an index with 0 pinned and a range
-43	14	reached: path of an index with 1 pinned
-8	2	reached: path of an index with 2 pinned
-489	163	reached: path of every row
-114	38	reached: path of the primary key with 1 pinned
-367	122	reached: path that delivers the order
-859	286	reached: path that sorts
-327	109	reached: plan of the cache checked
-47	15	reached: read both ways
+2	-	reached: listed: a select sorted by an alias of an expression
+64	21	reached: listed: rows
+9	3	reached: or: and in an or
+8	2	reached: or: or beside the access full_scan
+11	3	reached: or: or beside the access index
+19	6	reached: or: or in WHERE
+19	6	reached: or: or in a select of one table
+10	3	reached: or: or in delivered order
+9	3	reached: or: or in sorted order
+3	1	reached: or: or with a LIMIT that ends it
+13	4	reached: or: row that a later side alone lets through
+9	3	reached: or: row that a later side lets through beside a NULL of the first
+11	3	reached: or: row that no side lets through, in WHERE
+16	5	reached: or: row that the first side lets through
+1	-	reached: or: side with IN
+2	-	reached: or: side with IS NOT NULL
+6	2	reached: or: side with IS NULL
+6	2	reached: or: side with NOT IN
+158	52	reached: order: open: SELECT of more than one row without ORDER BY
+753	251	reached: order: open: SELECT with an ORDER BY that can tie
+42	14	reached: order: random: ok
+12	4	reached: order: random: ok, with a LIMIT
+399	133	reached: path backward
+773	257	reached: path forward
+103	34	reached: path of an index of a descending column
+549	183	reached: path of an index with 0 pinned
+7	2	reached: path of an index with 0 pinned and a range
+37	12	reached: path of an index with 1 pinned
+10	3	reached: path of an index with 2 pinned
+460	153	reached: path of every row
+107	35	reached: path of the primary key with 1 pinned
+360	120	reached: path that delivers the order
+812	270	reached: path that sorts
+312	104	reached: plan of the cache checked
+46	15	reached: read both ways
 148	49	reached: replay of indexes into an empty cache
 150	50	reached: restart with indexes in the cache
-45	15	reached: select * with NULL ok
-32	10	reached: select of names in another order ok
-82	27	reached: select of names ok
-35	11	reached: select of names with NULL ok
-193	64	reached: select read by the access that the model chooses
-5	1	reached: select with arithmetic read by the access that the model chooses
+32	10	reached: select * with NULL ok
+25	8	reached: select of names in another order ok
+76	25	reached: select of names ok
+26	8	reached: select of names with NULL ok
+155	51	reached: select read by the access that the model chooses
+4	1	reached: select with arithmetic read by the access that the model chooses
 1	-	reached: several statements: a commit of each of two statements or more of a text outside a transaction
 2567	855	reached: several statements: a statement that ran on a table that an earlier statement of the text created
 31	10	reached: several statements: a statement that ran on a table whose rows an earlier statement of the text changed
