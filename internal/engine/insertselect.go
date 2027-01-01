@@ -88,12 +88,6 @@ func buildInsertSelect(ctx context.Context, w writer, p *Insert, args []*s4qlpb.
 		return nil, err
 	}
 	reads := how
-	if how.e != nil && !lookups {
-		reads = how.e.reading()
-		reads.usage, reads.sets, reads.ordered, reads.names = how.usage, how.sets, how.ordered, how.names
-		reads.outside, reads.aggSubOutside = how.outside, how.aggSubOutside
-	}
-	reads.kept = how.kept
 	// The rows of RETURNING come in the order of the select, which then has to be stated as for a statement.
 	reads.returns, reads.stores = p.Returning != nil && !how.bugs.selectedReturningOpen, true
 	from := build{r: r, args: args, limit: limit, env: env, how: reads, at: q.At}

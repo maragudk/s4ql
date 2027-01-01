@@ -1696,3 +1696,46 @@ internal/core/snapshot.go PlantSnapshot swap cases: case "snapshotNoIndex": b.no
 	Two planted bugs trade their names, and the tests find each by either.
 internal/core/cache.go conn.checkEncoding condition: encoding == "" => false
 	Only a build of SQLite without UTF-16, that of the browser, gives no encoding.
+
+# The survivors of the sample of 2026-12-31.
+#
+# The storage core, internal/core.
+internal/core/cache.go openConn element: schema: unknownSchema, =>
+	The version is then 0, that of a cache without a table, which has nothing that a new connection could have looked up.
+internal/core/replay.go displaced.upsert condition: err != nil => true #2
+	Only the planted bug replayIndexKept comes here. It then leaves out the whole row and not only the keys of its indexes, another wrong state.
+internal/core/snapshot.go ReadTx.writeSnapshot remove statement: return format.Name{}, s, err => #3
+	Only the planted bug snapshotUnpinned comes here, which ends the transaction and begins another. Where one of the two fails, the snapshot then fails at its next read, or reads on in the open transaction, another snapshot of the bug.
+internal/core/snapshot_open.go snapshotStart.attrs swap arguments: append(attrs, slog.Int(attrSnapshotRows, s.rows), slog.Int(attrSnapshotParts, s.parts), slog.Int64(attrSnapshotBytes, s.last.size)) => append(attrs, slog.Int(attrSnapshotRows, s.rows), slog.Int64(attrSnapshotBytes, s.last.size), slog.Int(attrSnapshotParts, s.parts))
+	The attributes of an event are named, and their order means nothing.
+# The engine, internal/engine: code of planted bugs.
+internal/engine/spool.go spooledGroups.put operator: i < g.explicit => i <= g.explicit
+	The planted bug groupRankNull then also takes the largest real for a NULL in the first key that breaks ties, another wrong order.
+internal/engine/body.go build.prepare condition: err != nil => false
+	Only the planted bug bodyShadowIgnored looks a table up here. It then reads the body where the lookup of its name fails.
+internal/engine/insertselect.go insert.selectRows condition: q.given > 0 => true
+	The planted bug selectedPartial then also drops the error of a select that gave no row, another wrong answer.
+internal/engine/join.go joining.lookup condition: j.before.leftJoin => true
+	The planted bug chainMatchShared then also shares the match of an inner join, another wrong answer.
+internal/engine/join.go joining.row constant: w.read == 2 => w.read == 1
+	The planted bug keyLookupUnique then gives no row of a lookup by a part of a key, in place of one, another wrong answer.
+internal/engine/operator.go buildSinkOf condition: exprs[n][position] != nil => true
+	The planted bug nullTakesDefault asks a value whether it is NULL. That of a column that the statement leaves out is nil, which is no NULL, where its default is an expression, and the conditions after this one pass over the other columns.
+internal/engine/window.go build.windowRows operator: len(r.carried) > 0 => len(r.carried) >= 0
+	Only the planted bug carriedUnfiltered reads the scan that the case sets, for the values that the list carries.
+internal/engine/window.go build.windowRows constant: len(r.carried) > 0 => len(r.carried) > 1
+	The planted bug carriedUnfiltered then spares a list that carries one value; the lists that carry more find it.
+# The engine, internal/engine: errors that no test can reach, since the check of the types refuses a comparison of values of two kinds before.
+internal/engine/kept.go accessPlan.access remove statement: return access{}, err =>
+	fit fails for a comparison of values of two kinds alone.
+internal/engine/ranges.go keyRange.has condition: err != nil => false
+	The value of a pin and the bound of the same column have one kind, for which compare never fails.
+# The engine, internal/engine: work that changes no answer.
+internal/engine/body.go build.check condition: at == stagePlanned => false
+	The joins of a body are then planned again in each run of a kept statement, from the same tables, and so in the same way.
+internal/engine/ranges.go servingSides condition: !slices.ContainsFunc(conditions, func(c condition) bool { return c.sides != nil }) => false
+	The conditions are then copied, though none of them is an OR.
+internal/engine/spool.go spooledGroups.put swap arguments: append(fields, slices.Repeat(key[i:i+1], k.copies(r.repeatedTerms))...) => append(slices.Repeat(key[i:i+1], k.copies(r.repeatedTerms)), fields...)
+	The fields are there for their length alone, which sorterLength adds up in any order.
+internal/engine/upsert.go build.namedConflict condition: c.Where != nil => true
+	A DO UPDATE without a WHERE then has a filter of no conditions, which every row passes.

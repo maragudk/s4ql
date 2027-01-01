@@ -191,6 +191,20 @@ func TestWriteSnapshot(t *testing.T) {
 		is.NotError(t, d.Err())
 	})
 
+	t.Run("should fail with the error of the stop when the instance is closed before a table with a unique set", func(t *testing.T) {
+		w := newWorld(t)
+		h := &onceHook{Host: w.host}
+		d := w.openWith(t, "a", h, w.client(), core.Options{})
+		is.NotError(t, d.Wait(t.Context()))
+		transact(t, d, createWith(withUnique(tableOf("t", 1, "k", "v"), 0, []uint32{1})), upsert("t", 1, 1))
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		h.on("core: a snapshot before a table", func() { is.NotError(t, d.Close(t.Context())) })
+		_, err = coretest.SnapshotObjects{}.Write(t.Context(), r, 100)
+		is.Error(t, core.ErrStopped, err)
+		is.Error(t, core.ErrClosed, err)
+	})
+
 	t.Run("should hand nothing over after the context has ended", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})

@@ -891,6 +891,9 @@ func TestEngine_joinedBodyRefusals(t *testing.T) {
 		// The groups of i tell which row of q comes first.
 		d.refused(what, "c", "select coalesce(q.g, q.bad) as c, count(*) over () from (select k, max(g) as g from "+last+" group by k) as i cross join (select k, g, abs(v) as bad from t) as q on q.k = i.k group by c")
 		d.run(over("select distinct k, g, v from "+last) + " order by c").is("1/1: integer overflow")
+		// An aggregate without a GROUP BY gives one row, also over rows in an order of their own.
+		d.run(over("select max(g) as g, max(v) as v from t") + " order by c").ok()
+		d.run(over("select max(g) as g, max(v) as v from "+last) + " order by c").ok()
 		for _, src := range []string{
 			over("select distinct k, g, v from t") + " order by c",
 			over("select distinct v, g from t") + " order by c",

@@ -142,7 +142,6 @@ func rangesOf(t *s4qlpb.CreateTable, key []int, conditions []condition, or condi
 		}
 		if a.points == nil {
 			ranges = append(ranges, keyRange{equal: a.equal, lower: a.lower, upper: a.upper})
-			continue
 		}
 		for i := range a.points {
 			ranges = append(ranges, keyRange{equal: slices.Concat(a.equal, a.points[i:i+1], a.after), lower: a.lower, upper: a.upper})
