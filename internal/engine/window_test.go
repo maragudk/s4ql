@@ -230,6 +230,26 @@ func TestEngine_window(t *testing.T) {
 		}
 	})
 
+	t.Run("should refuse the rows of a body from the length on from which it refuses those of the select alone", func(t *testing.T) {
+		d := newDuo(t, 1000, "create table t (k int primary key, v text) strict, without rowid", "insert into t values (1, '')")
+		const numbered = "select v, v as w, row_number() over (order by k) as n from t"
+		// from gives the length of v from which the engine refuses src. Every shorter one has SQLite's answer.
+		from := func(src string) int {
+			for n := 400; n < 600; n++ {
+				d.run("update t set v = ?", strings.Repeat("x", n)).ok()
+				if got := d.run(src); got.got.err != "" {
+					is.Equal(t, "not supported", got.got.err, src)
+					return n
+				}
+			}
+			t.Fatal("no length is refused:", src)
+			return 0
+		}
+		alone := from(numbered + " where k = 1")
+		is.Equal(t, 489, alone)
+		is.Equal(t, alone, from("select v, w, n from ("+numbered+") order by n"))
+	})
+
 	t.Run("should refuse a row whose record in a sort of SQLite can be over the length limit, and run without the long column", func(t *testing.T) {
 		d := newDuo(t, 1000, "create table t (k int primary key, s text) strict, without rowid",
 			"insert into t values (1, '"+strings.Repeat("x", 600)+"')", "insert into t values (2, 'y')")

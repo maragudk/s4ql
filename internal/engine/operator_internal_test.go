@@ -32,6 +32,8 @@ type fake struct {
 	tables map[string]*fakeTable
 	// scanFails makes a scan fail before the row of that index, if it is not negative.
 	scanFails int
+	// scanFailing is the number, from 1, of the scan that fails before its first row, or 0 for none.
+	scanFailing int
 	// insertFails, annotateFails, and commitFails are the errors of those calls. insertFails is the
 	// error of an insert of a row also when the table has its key, as the core's too big is.
 	insertFails, annotateFails, commitFails, beginFails, readFails error
@@ -295,6 +297,10 @@ func (x fakeTx) scan(_ context.Context, name string, s core.IndexScan) cursor {
 			x.f.crossed = x.f.crossed || x.f.stack[last] != number
 			x.f.stack = x.f.stack[:last]
 		}()
+		if number == x.f.scanFailing {
+			yield(nil, errors.New("the scan fails"))
+			return
+		}
 		rows := slices.Clone(t.rows)
 		slices.SortFunc(rows, func(a, b []*s4qlpb.Value) int {
 			for _, position := range key {

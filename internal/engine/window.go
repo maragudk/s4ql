@@ -391,8 +391,8 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: keep, ties: ties, how: charge(), check: func(key, row []*s4qlpb.Value) error {
 		var repeated []*s4qlpb.Value
 		if within {
-			// SQLite has no sort of its own for it.
-			return length.results(key[len(key)-1:], nil, columns(row), row, 0)
+			// SQLite has no sort of its own for it, and the length counts the number of the row.
+			return length.results(nil, nil, columns(row), row, 0)
 		}
 		for i, k := range last {
 			repeated = append(repeated, slices.Repeat(key[i:i+1], k.repeated)...)

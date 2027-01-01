@@ -501,10 +501,8 @@ func (b build) signedItem(s *scan, it *resultItem) bool {
 		return false
 	case b.agg == nil:
 		return b.signedAt(s, it.position)
-	case it.position < len(b.agg.Aggregates):
-		a := b.agg.Aggregates[it.position]
-		return (a.Aggregate == stmt.AggMin || a.Aggregate == stmt.AggMax) && b.signed(s, a.Argument)
 	}
+	// An aggregate is an expression, so the item is a term of GROUP BY.
 	return b.signed(s, b.agg.GroupBy[it.position-len(b.agg.Aggregates)])
 }
 

@@ -62,4 +62,17 @@ func TestEngine_ends(t *testing.T) {
 			{"select max(v) from t where g in (1, 4)", nil, "t search t_gv covering: 7"},
 		})
 	})
+
+	t.Run("should take a key that looks up every condition before one that leaves a <> to the rows, and the first of two that both leave it", func(t *testing.T) {
+		d, h := readDuo(t,
+			"create table t (k int primary key, a int not null, b int not null) strict, without rowid",
+			"create index t_ab on t (a, b)",
+			"create index t_a on t (a)",
+			"insert into t values (1, 1, 1), (2, 1, 2), (3, 1, 3), (4, 2, 4)",
+		)
+		checkReads(t, d, h, []readCase{
+			{"select min(a) from t where a = 1 and k > 1", nil, "t end t_a covering: 1"},
+			{"select min(a) from t where a = 1 and k <> 1", nil, "t end t_ab covering: 2"},
+		})
+	})
 }
