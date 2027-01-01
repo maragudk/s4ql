@@ -391,8 +391,8 @@ func (b build) windowRows(src source, s *scan, keys []sortKey, total, limited bo
 	totals := &windowTotals{source: &spooledRows{source: src, keys: last, dirs: dirs, n: keep, ties: ties, how: charge(), check: func(key, row []*s4qlpb.Value) error {
 		var repeated []*s4qlpb.Value
 		if within {
-			// SQLite has no sort of its own for it.
-			return length.results(key[len(key)-1:], nil, columns(row), row, 0)
+			// SQLite has no sort of its own for it, and the length counts the number of the row.
+			return length.results(nil, nil, columns(row), row, 0)
 		}
 		for i, k := range last {
 			repeated = append(repeated, slices.Repeat(key[i:i+1], k.repeated)...)
@@ -509,7 +509,7 @@ func (l *windowLength) results(key, repeated, columns, row []*s4qlpb.Value, unkn
 		return err
 	}
 	size := l.size(slices.Concat(key, key, repeated), columns)
-	if size+l.growth.of(size)+unknown <= l.limit {
+	if size+l.growth.of(size)+l.subqueries()+unknown <= l.limit {
 		return nil
 	}
 	key = slices.Concat(key, repeated)
@@ -539,6 +539,17 @@ func (l *windowLength) results(key, repeated, columns, row []*s4qlpb.Value, unkn
 		}
 	}
 	return nil
+}
+
+// subqueries gives the most bytes of the values of the subqueries of the list that run once, whose length no column tells.
+func (l *windowLength) subqueries() int64 {
+	var n int64
+	for _, it := range l.list.items {
+		if it.subquery != nil && it.lateral() == nil {
+			n += longest([]*s4qlpb.Value{it.value})
+		}
+	}
+	return n
 }
 
 // longest gives the length of a record of the longest of the values alone.

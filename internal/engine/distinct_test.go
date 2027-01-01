@@ -193,6 +193,12 @@ func TestEngine_distinct(t *testing.T) {
 			}
 			a.ok()
 		}
+		// SQLite's sort has the value of each term beside the row: here that of the first column of the table, the second of the list.
+		d.run("create table two (a text not null, k int primary key, v text not null) strict, without rowid").ok()
+		d.run("insert into two values (?, 1, 'y'), ('b', 2, 'z')", longer).ok()
+		d.run("select distinct v, a from two order by a, v").is("18/18: string or blob too big")
+		d.run("update two set a = 'a', v = ? where k = 1", long).ok()
+		d.run("select distinct v, a from two order by a, v").ok()
 		// SQLite keeps the columns that an expression reads beside its value only where it groups.
 		d.run("insert into p values (8, 1, 1.5, ?, null)", longer).ok()
 		d.run("insert into c values (8, 8, ?)", longer).ok()

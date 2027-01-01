@@ -1804,6 +1804,9 @@ func TestEngine_aggregateSubquery(t *testing.T) {
 			got := d.run(src).got
 			is.True(t, strings.HasPrefix(got.err, "1/1:"), src+" "+got.message)
 		}
+		// The select around the subquery reads no table.
+		d.run("select (select max(k) from t where max(k) > 1)").is("1/1: misuse of aggregate: max()")
+		d.run("select (select sum(k) from t where sum(i) > 1) union select 1").is("1/1: misuse of aggregate: sum()")
 		for _, src := range []string{
 			"select k from t where i = (select max(i) from u)",
 			"select k from t where i = (select max(a) from u where count(*) > 0) and k = (select max(a) from u where min(a) > 0)",
