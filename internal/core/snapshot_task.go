@@ -312,12 +312,9 @@ func (w *snapshotWork) begin(ctx context.Context, size *logSize) (_ *Reader, _ *
 	return nil, nil, outcome, errors.Join(err, reader.Close(ctx))
 }
 
-// readHead of the snapshot with the given name, or nothing for none, as [DB.fetchObject] fetches it. A head that
-// cannot be used gives its name alone.
+// readHead of the snapshot with the given name, as [DB.fetchObject] fetches it. A head that cannot be used gives its
+// name alone.
 func (w *snapshotWork) readHead(ctx context.Context, name format.Name) (last lastSnapshot, err error) {
-	if name == (format.Name{}) {
-		return lastSnapshot{}, nil
-	}
 	err = w.d.fetchObject(ctx, name, &w.attempts, func(body io.Reader) error {
 		s, err := format.ReadSnapshot(body, name)
 		if err == nil {
@@ -416,12 +413,13 @@ func (w *snapshotWork) renew(ctx context.Context, name format.Name, first bool) 
 	d.mu.Unlock()
 	for {
 		d.mu.Lock()
-		stopped, serving, named, waits := d.stopped, d.holder && d.serving, d.snapshots.named, d.snapshots.waiting != nil
+		stopped, serving, named, waits := d.stopped, d.serving, d.snapshots.named, d.snapshots.waiting != nil
 		d.mu.Unlock()
 		switch {
 		case named == name:
 			return 0, nil
 		case stopped != nil:
+			// The release of the lease at a stop leaves serving as it was, so this comes before it is asked.
 			return 0, stopped
 		case !waits:
 			return 0, errLeaseLost
