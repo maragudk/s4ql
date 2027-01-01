@@ -159,7 +159,7 @@ The first full run at the night's sizes, on 2026-12-29, failed in 54 planted bug
 
 - Most show in the rows of an `order by random()` too, which are compared as a multiset, or in a refusal, since a bug that hides a key leaves the order open.
 - `bodyTurned` moved from `cte`, where 7 of 1,000 seeds still found it, to `bodychains`. There the order of a body decides the zero that a group shows, as in SQLite.
-- `orderFirstNamed` is found by 31 of 1,000 seeds, where it was 173, and runs on 200 seeds in CI in place of 100.
+- `orderFirstNamed` is found by 31 of 1,000 seeds, where it was 173, and runs on 200 seeds in CI in place of 100. Since 2027-01-01 it is found by 101 again, and runs on 100.
 - For 15 others, the violation that a run must see twice is now the most common one of the bug's own.
 - The probe of a spare instance reads by `order by random()`. It ordered by the first column, which is not the key in half of the tables, so the statement was refused before the lease was asked.
 

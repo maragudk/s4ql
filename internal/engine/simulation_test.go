@@ -9418,7 +9418,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"`}},
 		{"nestedAscending", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n", " in order, and SQLite "}},
 		// The bugs of what fails, and of what SQLite cannot show, in statements that cross the forms.
-		// Seed 4611686018427405874 shows longBeforeSum for both: the long text of a row whose first condition is false.
+		// Both show longBeforeSum by the long text of a row whose first condition is false. A seed is among the replays.
 		{"conditionsTurned", defaultWorkload, "default", stmttest.Crossed, []string{invented, lost, `: SQLite does not have the row "`, longBeforeSum}},
 		{"conditionsAll", defaultWorkload, "default", stmttest.Crossed, []string{invented, longBeforeSum}},
 		{"tooLongIsFalse", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite ", noDifference, invented}},
@@ -9466,9 +9466,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// An insert with RETURNING of the rows of a select that no order states.
 		{"selectedReturningOpen", defaultWorkload, "default", stmttest.InsertOrder, []string{", and the rules refuse it with "}},
 		{"windowBodyScanned", defaultWorkload, "default", stmttest.Crossed, firstRow},
-		// The rows that stay are in the commit too, as in seed 4611686018427415698.
-		// A later select of the transaction can count or add it too, or make a text of it that is too long, as in seed
-		// 4611686018427393586 after an update that lengthens a text.
+		// The rows that stay are in the commit too, as in seed 4611686018427388338.
+		// A later select of the transaction can count or add it too, or make a text of it that is too long after an
+		// update that lengthens a text, for which a seed is among the replays.
 		// It can also add one more to a number that the failed update has raised to the greatest, as in seed 4611686018427390450.
 		{"keepTooBig", defaultWorkload, "default", stmttest.Crossed, []string{"the replay of the log holds", " for its key after the statements of the commit", `, and SQLite columns "`, longRead, raisedTwice}},
 		{"selectedCascaded", defaultWorkload, "default", stmttest.BodyChain, []string{", and the rules refuse it with ", ": it upserts the row "}},
