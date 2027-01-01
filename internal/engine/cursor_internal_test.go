@@ -23,6 +23,7 @@ import (
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/core/coretest"
+	"maragu.dev/s4ql/internal/ctxtest"
 	"maragu.dev/s4ql/internal/host"
 	"maragu.dev/s4ql/internal/s4qlpb"
 	"maragu.dev/s4ql/internal/sim"
@@ -362,6 +363,47 @@ func (p *stepped) read(src string, calls int, between map[int]func(*stepped)) []
 	guarded("stop", func() ([]*s4qlpb.Value, error) { stop(); return nil, nil })
 	guarded("close", func() ([]*s4qlpb.Value, error) { return nil, rows.Close() })
 	return ms
+}
+
+func TestScanCursor_cancellation(t *testing.T) {
+	tx := fakeTx{f: newFake().with("t", []string{"k"}, []int64{1}, []int64{2}, []int64{3})}
+	table, err := tx.table(t.Context(), "t")
+	is.NotError(t, err)
+	s := &scan{r: tx, table: table}
+	t.Run("should see cancellation on the second row through a spool context", func(t *testing.T) {
+		// Check at start, before the lookup, then once for each row.
+		ending := ctxtest.EndAtErr(t.Context(), 4)
+		c := s.cursor(new(core.SpoolUsage).Context(ending))
+		defer c.close(false)
+		row, err := c.next()
+		is.NotError(t, err)
+		is.Equal(t, int64(1), row[0].GetInteger())
+		row, err = c.next()
+		is.Error(t, context.Canceled, err)
+		is.True(t, row == nil)
+		is.Equal(t, 4, ending.Calls())
+	})
+	t.Run("should stop checking a context that cannot end after opening the scan", func(t *testing.T) {
+		ctx := &countChecks{Context: context.WithoutCancel(t.Context())}
+		c := s.cursor(new(core.SpoolUsage).Context(ctx))
+		defer c.close(false)
+		for i := range 3 {
+			row, err := c.next()
+			is.NotError(t, err)
+			is.Equal(t, int64(i+1), row[0].GetInteger())
+		}
+		is.Equal(t, 2, ctx.checks)
+	})
+}
+
+type countChecks struct {
+	context.Context
+	checks int
+}
+
+func (c *countChecks) Err() error {
+	c.checks++
+	return c.Context.Err()
 }
 
 func TestRows_Next(t *testing.T) {

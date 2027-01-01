@@ -790,6 +790,10 @@ func (w *windowNumbers) pass(context.Context) (passing, error) {
 			partition[i] = row[computed]
 			computed++
 		}
+		if w.bugs.aliasPartition {
+			// The planted bug overwrites the preceding partition key before comparing it.
+			copy(before, partition)
+		}
 		same := before != nil && !w.bugs.windowRestartAlways
 		for i := 0; same && i < len(partition); i++ {
 			c, err := compareKey(before[i], partition[i])

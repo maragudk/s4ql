@@ -2180,6 +2180,32 @@ func TestCursor(t *testing.T) {
 		return row[0].GetInteger()
 	}
 
+	t.Run("should overwrite a projected row only on request", func(t *testing.T) {
+		r, err := startRead(t, serve(t))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		for _, reuse := range []bool{false, true} {
+			c := r.IndexCursor(t.Context(), "t", core.IndexScan{Columns: []int{1}})
+			if reuse {
+				c.ReuseRow()
+			}
+			first, err := c.Next()
+			is.NotError(t, err)
+			v := first[1]
+			is.Equal(t, int64(9), v.GetInteger())
+			second, err := c.Next()
+			is.NotError(t, err)
+			is.Nil(t, second[0])
+			is.Equal(t, int64(8), second[1].GetInteger())
+			is.Equal(t, reuse, &first[0] == &second[0])
+			is.Equal(t, reuse, v == second[1])
+			if !reuse {
+				is.Equal(t, int64(9), v.GetInteger())
+			}
+			c.Close()
+		}
+	})
+
 	t.Run("should give the rows one for each call, and nil after the last, again and again", func(t *testing.T) {
 		d := serve(t)
 		r, err := startRead(t, d)

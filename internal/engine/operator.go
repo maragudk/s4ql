@@ -94,6 +94,9 @@ type replayer interface {
 type scan struct {
 	join     *nestedLoop
 	distinct *distinct
+	// reuse allows the table cursor to overwrite a row on its next step. The
+	// consumer must copy any value that it keeps beyond that step.
+	reuse bool
 	// streams is whether the rows are those of a body, which body gives unless the names of the scan
 	// are only checked. The scan has no access then but one of no row.
 	streams bool
@@ -644,7 +647,12 @@ func (g *grouping) row(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
 			if err := asked(keyRow[pos], pos); err != nil {
 				return nil, goOn, err
 			}
-			g.key = append(g.key, cloneValue(keyRow[pos]))
+			if a.bugs.aliasGroup {
+				// The planted bug holds a key from the scan buffer.
+				g.key = append(g.key, keyRow[pos])
+			} else {
+				g.key = append(g.key, cloneValue(keyRow[pos]))
+			}
 		}
 		if a.inputs != nil {
 			g.failure = keyRow[len(keyRow)-1].GetInteger()
