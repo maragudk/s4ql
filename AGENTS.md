@@ -232,3 +232,19 @@ A performance baseline or comparison is captured on this machine when no builder
 ### Outside code and specifications are used only as their licenses allow
 
 s4ql is open source under the MIT license, so anything taken from elsewhere, such as a benchmark's code, its statements, its data generator, or its name, is used only as its license and its owner's rules allow. Markus on 2026-12-27, about OLTP benchmarks: "Remember the project is open source, we need to adhere to licenses. An option may be to create separate repo(s) with just the benchmark(s), adapted to s4ql flavor? They don't necessarily need to be in this repo." Before a builder copies or adapts outside material, the lead has its license read and says in the brief what may be copied with which notice, what may only be written anew from a public description (GPL code is not copied into this repository), and which names need permission (the TPC's). Material whose license does not fit this repository goes in a repository of its own, which Markus creates or approves. The brief's rules on licenses are the lead's reading of his sentence.
+
+### Every wait on a builder or a sub-agent has a time limit
+
+The lead never waits without a limit: the wait on a builder's tab ends after two hours at most (`rex-agent-wait -t 7200`), and a sub-agent gets a watchdog beside it, a background `sleep` that reports after the longest the task should take. When a wait ends without a result, the lead looks at what the agent is doing and stops it if it hangs. On 2027-01-01 a sub-agent that took measurements hung on one shell command from about 10:00; the lead held all builders back for its idle machine and sat for 11.5 hours, through the weekly reset with 44 % of the week unused, until Markus asked: "Did you get stuck?" The brief of a sub-agent that runs long commands says that every command must end by itself and is stopped by its process id after a stated time.
+
+### Work that looks for faults goes to Claude builders, not codex
+
+A codex builder builds features well, and stops on its content filter ("This content can't be shown") when the task is to find faults: planted bugs, a hunt, an adversarial review. On 2026-12-31 that stopped an adversarial review three times, and a builder of a feature once, which went on after the task was restated as ordinary maintenance of correctness tests. Give such tasks to a Claude builder, and word a codex reviewer's prompt plainly, as a check of correctness. Before a stopped tab is closed, look in its worktree for uncommitted files, not only for commits: the lead lost two test files that way.
+
+### Builders that run side by side run one test process each
+
+Each of several builders at work runs one test process at a time, with `GOMAXPROCS=4`, and holds its runs when the lead asks for a window to measure in; the lead says so in every brief. Since 2026-12-31, when it kept the machine's load and swap in bounds with five builders on twelve cores and 32 GB. The numbers are the lead's choice. The benchmark suite refuses to start with untracked files in its checkout, so it runs in a clean clone in scratch when the main checkout has any.
+
+### The session's scratchpad is emptied at midnight
+
+A cleanup removes older files from the lead's scratchpad at night, also scripts and the briefs of handoffs (2027-01-01: `ci.sh` and `merge.sh` were gone, and a merge failed harmlessly on the missing script). Write them again when a command does not find them, and keep nothing there that is the only copy of something worth keeping.
