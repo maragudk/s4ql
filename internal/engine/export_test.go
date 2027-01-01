@@ -1663,3 +1663,88 @@ func (e *Engine) WithoutTexts(f func()) {
 
 // StatementSets counts the sets that wait for the statement to close.
 func (r *Rows) StatementSets() int { return len(r.report.sets) }
+
+// PoisonRows overwrites every borrowed row of the open write transaction before the next
+// step and at close. An optional fault names the keeper that wrongly shares a buffer.
+// The connection must have exclusive use of the engine.
+func (c *Conn) PoisonRows(count *int, fault string) func() {
+	before, keeps, tx := c.e.bugs, c.e.keepsTexts, c.tx.write
+	if fault != "" {
+		c.e.keepsTexts = false
+	}
+	c.e.bugs.aliasGroup = fault == "group"
+	c.e.bugs.aliasSpool = fault == "spool"
+	c.e.bugs.aliasBody = fault == "body"
+	c.e.bugs.aliasPartition = fault == "window"
+	c.tx.write = poisonReader{writeTx: tx, count: count, force: fault == "cursor" || fault == "sort"}
+	return func() { c.e.bugs, c.e.keepsTexts, c.tx.write = before, keeps, tx }
+}
+
+type poisonReader struct {
+	writeTx
+	count *int
+	force bool
+}
+
+func (r poisonReader) scan(ctx context.Context, name string, s core.IndexScan) cursor {
+	c := &poisonCursor{cursor: r.writeTx.scan(ctx, name, s), count: r.count}
+	if r.force {
+		c.reuseRow()
+	}
+	return c
+}
+
+type poisonCursor struct {
+	cursor
+	count *int
+	reuse bool
+	last  []*s4qlpb.Value
+}
+
+func (c *poisonCursor) reuseRow() {
+	if r, ok := c.cursor.(coreCursor); ok {
+		r.reuseRow()
+		c.reuse = true
+	}
+}
+
+func (c *poisonCursor) next() ([]*s4qlpb.Value, error) {
+	c.poison()
+	row, err := c.cursor.next()
+	if c.reuse {
+		c.last = row
+	}
+	return row, err
+}
+
+func (c *poisonCursor) close(panicked bool) {
+	c.poison()
+	c.cursor.close(panicked)
+}
+
+func (c *poisonCursor) poison() {
+	if c.last == nil {
+		return
+	}
+	*c.count++
+	for _, v := range c.last {
+		switch {
+		case v == nil:
+		case v.HasBlob():
+			clear(v.GetBlob())
+			v.SetBlob([]byte{0xde, 0xad})
+		case v.HasText():
+			v.SetText("poison")
+		case v.HasReal():
+			v.SetReal(-1.5)
+		default:
+			v.SetInteger(-1)
+		}
+	}
+	c.last = nil
+}
+
+// ReuseReturnedColumn makes a RETURNING cursor overwrite the first column of its preceding row.
+func (r *Rows) ReuseReturnedColumn() {
+	r.cursor = &reusedColumn{cursor: r.cursor.(*returnedCursor)}
+}

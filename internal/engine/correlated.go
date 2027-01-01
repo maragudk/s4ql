@@ -803,7 +803,7 @@ func (l *lateral) value(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 		if !read.found && l.last != nil {
 			v = l.last
 		}
-		l.last = v
+		l.last = cloneValue(v)
 	}
 	return v, err
 }

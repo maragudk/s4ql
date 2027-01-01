@@ -171,7 +171,7 @@ func TestEngine_scanColumns_plantedBugs(t *testing.T) {
 		{"point", "t", 4, "select r from t where k = ?"},
 		{"condition", "t", 4, "select k from t where k >= ? and r is null order by k"},
 		{"order", "t", 4, "select v + 1 as x from t where k >= ? order by r, x, k"},
-		{"aggregate order", "t", 4, "select sum(v order by r) from t where k >= ?"},
+		{"aggregate order", "t", 4, "select sum(v order by r, k) from t where k >= ?"},
 		{"group", "t", 4, "select r, count(*) from t where k >= ? group by r order by r"},
 		{"window", "t", 4, "select row_number() over (order by r, k) as n from t where k >= ? order by k"},
 		{"join probe", "t", 1, "select t.k, u.a from t join u on t.g = u.g where t.k >= ? order by t.k"},
@@ -283,7 +283,7 @@ func TestEngine_scanColumns_cursors(t *testing.T) {
 		{"groups in the order of an aggregate", "select s from wide group by s order by sum(z) desc, s", "s z"},
 		{"groups under conditions", "select g, count(*) from wide where f < 2.0 group by g having min(z) < 9 order by g", "g f z"},
 		{"groups with a count of distinct values", "select g, count(distinct s) from wide group by g order by g", "g s"},
-		{"groups with a sum in an order", "select g, sum(z order by r) from wide group by g order by g", "g z r"},
+		{"groups with a sum in an order", "select g, sum(z order by r, k) from wide group by g order by g", "g z r k"},
 		{"one group", "select max(y), count(x) from wide", "y x"},
 		{"distinct rows in the order of an index", "select distinct a from wide order by a", "a"},
 		{"distinct rows under a condition", "select distinct g from wide where s = 'q' order by g limit 2", "g s"},
@@ -374,6 +374,179 @@ func TestEngine_scanColumns_cursors(t *testing.T) {
 					}
 					is.True(t, named, err.Error())
 				}
+			}
+		})
+	}
+}
+
+// TestEngine_reusedRows_plantedBugs keeps every result until its cursor is closed. A scan that
+// lends its row has that row poisoned also after the final step. Each fault lets one keeper
+// observe the next use of a buffer.
+func TestEngine_reusedRows_plantedBugs(t *testing.T) {
+	n := simSeeds(t, 50)
+	for _, test := range []struct{ keeper, sql string }{
+		{"group", "select g, max(b) from t where k >= ? group by g order by g"},
+		{"spool", "select k / 2 as x, max(b) from t where k >= ? group by k / 2 order by x"},
+		{"sort", "select b, -k as x from t where k >= ? order by x, k"},
+		{"cursor", "select b from t where k >= ? order by k"},
+		{"returning", "update t set g = g where k >= ? returning b"},
+		{"body", "select t.k, x.b from t join (select k, g, max(b) as b from t group by k, g) as x on x.g = t.g where t.k >= ? order by t.k, x.k"},
+		{"window", "select k, row_number() over (partition by g order by k) as n from t where k >= ? order by g, k"},
+	} {
+		t.Run(test.keeper, func(t *testing.T) {
+			d := newDuo(t, 0,
+				"create table t (k int primary key, g int, b blob) strict, without rowid",
+				"insert into t values (1, 1, x'01'), (2, 1, x'02'), (3, 2, x'03'), (4, 2, x'04'), (5, 3, x'05')",
+				"create index groups_of_t on t (g, k)")
+			d.i.e.SetSortBuffer(1 << 20)
+			d.i.forms.Force(new(false))
+			var found uint64
+			var controlRows, faultRows int
+			for seed := range n {
+				rnd := rand.New(rand.NewPCG(seed, 1))
+				k := int64(1 + rnd.IntN(7))
+				payload := []byte{byte(rnd.Uint32()), 0, byte(rnd.Uint32())}
+				run := func(fault string, poisoned *int) ([]string, []string) {
+					d.begin()
+					defer d.end(false)
+					d.run("update t set b = ? where k = ?", payload, k).ok()
+					defer d.i.c.PoisonRows(poisoned, fault)()
+					rows, err := d.i.c.Query(t.Context(), test.sql, values([]any{k})...)
+					is.NotError(t, err, test.sql)
+					if fault == "returning" {
+						rows.ReuseReturnedColumn()
+					}
+					var held [][]*s4qlpb.Value
+					for row, err := range rows.All() {
+						is.NotError(t, err, test.sql)
+						held = append(held, row)
+					}
+					is.NotError(t, rows.Close())
+					var result []string
+					for _, row := range held {
+						var texts []string
+						for _, v := range row {
+							texts = append(texts, valueText(t, v))
+						}
+						result = append(result, strings.Join(texts, ","))
+					}
+					want := d.o.run(t, test.sql, k)
+					is.Equal(t, "", want.err)
+					return result, want.rows
+				}
+				control, want := run("", &controlRows)
+				is.EqualSlice(t, want, control, test.sql)
+				got, oracle := run(test.keeper, &faultRows)
+				is.EqualSlice(t, want, oracle, test.sql)
+				if !slices.Equal(want, got) {
+					found++
+				}
+			}
+			t.Logf("%d of %d seeds found the bug, %d control and %d faulty rows poisoned", found, n, controlRows, faultRows)
+			switch test.keeper {
+			case "group", "spool", "body":
+				if n >= 50 && controlRows == 0 {
+					t.Fatal("no borrowed rows in the control")
+				}
+			case "cursor", "sort", "returning", "window":
+				is.Equal(t, 0, controlRows)
+			}
+			if n >= 50 && found*20 <= n {
+				t.Fatal("at most one in twenty seeds found the bug")
+			}
+		})
+	}
+}
+
+// A correlated filter's planted bugs must keep the previous input even if the scan
+// overwrites its row. The matching outer keys are 1 and 3.
+func TestEngine_reusedRows_correlated(t *testing.T) {
+	for _, test := range []struct{ bug, where, sum string }{
+		{"lateralOnce", "exists (select 1 from u where u.k = t.k)", "6"},
+		{"lateralPrevious", "exists (select 1 from u where u.k = t.k)", "3"},
+		{"lateralRowKept", "(select t.k from u where u.k = t.k) = 1", "3"},
+	} {
+		t.Run(test.bug, func(t *testing.T) {
+			var opts engine.Options
+			opts.Plant(test.bug)
+			i := newInstance(t, opts)
+			i.e.SetPath(engine.Path{Forward: true})
+			for _, src := range []string{
+				"create table t(k int primary key) strict, without rowid",
+				"create table u(k int primary key) strict, without rowid",
+				"insert into t values(1), (2), (3)",
+				"insert into u values(1), (3)",
+			} {
+				is.Equal(t, "", i.exec(src).err, src)
+			}
+			got := i.query("select sum(k) from t where " + test.where)
+			is.Equal(t, "", got.err, got.message)
+			is.EqualSlice(t, []string{test.sum}, got.rows)
+		})
+	}
+}
+
+func TestEngine_reusedRows_aggregates(t *testing.T) {
+	d := newDuo(t, 0,
+		"create table t(k int primary key, s text, b blob, r real) strict, without rowid",
+		"insert into t values(1, 'a', x'01', 1.25), (2, null, x'', null), (3, 'a', x'02', 3.5), (4, 'b', x'01', 0.5)")
+	d.begin()
+	defer d.end(false)
+	var poisoned int
+	defer d.i.c.PoisonRows(&poisoned, "")()
+	for _, src := range []string{
+		"select min(b), max(r), min(s), count(distinct b), count(distinct s) from t",
+		"select avg(r order by k desc), sum(k order by k), total(r order by k desc) from t where s is not null",
+		"select s, max(b), min(r) from t group by s order by s",
+	} {
+		poisoned = 0
+		d.run(src).ok()
+		is.Equal(t, 4, poisoned, src)
+	}
+}
+
+// TestEngine_reusedRows_kept poisons every row that a scan lends once it goes on, and requires that what a sum with an order, a
+// DISTINCT, a UNION, and a body keep of the rows is their own, in Go and in a database.
+func TestEngine_reusedRows_kept(t *testing.T) {
+	// lends is whether the scan lends its rows. force makes it do so for a consumer that copies what it keeps without asking for that.
+	for _, test := range []struct {
+		src          string
+		lends, force bool
+	}{
+		{"select sum(r order by s desc, k) from t", true, false},
+		{"select avg(r order by b desc, k), total(r order by r desc, k desc), sum(k order by b, k desc) from t where k > 1", true, false},
+		{"select s, sum(r order by b, k), sum(r order by k desc) from t group by s order by s", true, false},
+		{"select b, sum(r order by s, k desc) from t group by b order by b", true, false},
+		{"select k / 2 as x, sum(r order by s desc, k) from t group by k / 2 order by x", true, false},
+		{"select distinct s from t order by s", false, true},
+		{"select distinct b, s from t order by s desc, b", false, true},
+		{"select distinct r + 0.25 as x, s from t order by s, x", false, true},
+		{"select distinct b from t order by b desc limit 3", false, true},
+		{"select b from t union select b from u order by 1", false, true},
+		{"select count(*), max(b) from (select distinct b, s from t) as x", false, true},
+		{"select sum(r order by b, k) from (select b, k, r from t where k > 1) as x", true, false},
+		{"select t.k, x.b, x.n from t join (select b, s, count(*) as n from t group by b, s) as x on x.s = t.s order by t.k, x.b", true, false},
+		{"select t.k, x.b from t join (select distinct b, s from t) as x on x.s = t.s order by t.k, x.b", false, false},
+	} {
+		t.Run(test.src, func(t *testing.T) {
+			for _, buffer := range sortBuffers {
+				d := newDuo(t, 0,
+					"create table t(k int primary key, s text, b blob, r real) strict, without rowid",
+					"create table u(k int primary key, b blob) strict, without rowid",
+					"insert into t values(1, 'a', x'01', 1e16), (2, null, x'', null), (3, 'a', x'02', 3.5), (4, 'b', x'01', -1e16), (5, 'b', x'01', 0.1), (6, 'c', null, -0.5)",
+					"insert into u values(1, x'02'), (2, x'03'), (3, null)")
+				d.i.e.SetSortBuffer(buffer)
+				d.begin()
+				var poisoned int
+				fault := ""
+				if test.force {
+					fault = "sort"
+				}
+				restore := d.i.c.PoisonRows(&poisoned, fault)
+				d.run(test.src).ok()
+				restore()
+				is.Equal(t, test.lends || test.force, poisoned > 0, fmt.Sprint(poisoned, " rows poisoned with ", buffer))
+				d.end(false)
 			}
 		})
 	}
