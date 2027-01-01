@@ -6349,4 +6349,10 @@ func TestCheck_competingActions(t *testing.T) {
 			check(fmt.Sprintf(form, expr))
 		}
 	}
+	// SQLite fails at the words of a join that it does not know together, before it looks at the name of the view.
+	for _, join := range []string{"", "left", "outer", "left outer", "outer left", "full", "right outer", "inner", "left inner", "inner left", "inner outer", "outer cross", "cross", "natural", "natural left", "natural inner", "natural outer", "natural left inner"} {
+		for _, form := range []string{"create view aux.v as select * from a %s join b", "create view sqlite_v as select 1 from a join (c %s join d)"} {
+			check(fmt.Sprintf(form, join))
+		}
+	}
 }
