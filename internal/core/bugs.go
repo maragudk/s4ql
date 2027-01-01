@@ -61,6 +61,16 @@ type bugs struct {
 	valueSetKept bool
 	// valueSetForgotten drops the values of a [ValueSet] that are in Go when it moves to its database.
 	valueSetForgotten bool
+	// spoolHeldBits has a read spool with its rows in Go tell two numbers apart that are equal: 1 and 1.0, or the two zeros.
+	spoolHeldBits bool
+	// spoolHeldHash has it take two keys for equal by a short hash of them.
+	spoolHeldHash bool
+	// spoolSpillLoses loses the first row of a read spool when its rows move from Go to the database.
+	spoolSpillLoses bool
+	// spoolSpillTwice moves that row twice.
+	spoolSpillTwice bool
+	// numbersSpillLoses loses the last number of a [NumberSpool] in Go when its numbers move to the database.
+	numbersSpillLoses bool
 	// snapshot are the bugs of writing and loading a snapshot.
 	snapshot snapshotBugs
 	// loadThenAll applies the whole log after a snapshot is loaded, whose load leaves the position at the start
@@ -754,6 +764,16 @@ func PlantReadSpool(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.valueSetKept = true
 	case "valueSetForgotten":
 		o.bugs.valueSetForgotten = true
+	case "spoolHeldBits":
+		o.bugs.spoolHeldBits = true
+	case "spoolHeldHash":
+		o.bugs.spoolHeldHash = true
+	case "spoolSpillLoses":
+		o.bugs.spoolSpillLoses = true
+	case "spoolSpillTwice":
+		o.bugs.spoolSpillTwice = true
+	case "numbersSpillLoses":
+		o.bugs.numbersSpillLoses = true
 	default:
 		return false
 	}

@@ -69,8 +69,15 @@ For LIMIT N with N positive, call `ReadSpool.Candidate` before each row and `Put
 
 In the database of a RETURNING, the insertion number alone forms the primary key. `ReadSpool.SealReturning` ends the inserts. It commits the private database and prepares its scan, and `Next` gives the rows in the order of their `Put`s. Call it before `Tx.Commit`, so that a failure of the spool can still fail the write. A refusal on the private connection leaves the writer's TEMP tables intact for `Tx.Rollback`. Once sealed, `Next` reads the spool independently of the cache, so a later stop or close of the instance still lets the caller read the rows of a committed statement. The owner must close the spool even if the caller reads no rows.
 
+`ReadSpool.Held` tells whether a row has an equal key, and `ReadSpool.Replace` works on that row. In Go both look the key up in a map, which the first `Held` builds and every insert and eviction keeps up. Two keys are equal there as in the database: NULL equals NULL, 1 equals 1.0, both signs of zero are one value, and text and blobs compare byte for byte and never equal each other. A key of more than 64 bytes is in the map by its SHA-256. `TestBufferedReadSpool_Held` asks spools with different limits for the same keys and compares every answer, also with the planted bugs of the map and of the move to the database.
+
 After the last insert into the database, `ReadSpool.Next` walks the table's only B-tree forward, one row at a time. SQLite can match at most 63 ordering terms to an index. For more than 31 pairs, the scan asks for the first 31 pairs in order to set the direction and reads the remaining terms in key order.
 
+### The numbers of a sum
+
+`DB.NewNumberSpool` makes a `NumberSpool`, a read spool for rows that are each one integer or real, which a sum adds in the order of their keys. In Go a row is its number and its key as plain values, without a message of protobuf for either, and the spool sorts them at the first `Next`. It takes the bytes that a read spool of the same rows takes, moves to a temporary database at the same row, and gives the same order there. `Reset` empties it and keeps its room for the next group, up to 4,096 numbers and as many terms of keys. `TestNumberSpool` compares it with a read spool under different limits.
+
+### The bytes of a row
 
 Each row counts its encoded bytes and eight bytes for its insertion number against the [statement's limit](#temporary-space-per-statement). Each key term adds one byte for presence and the length of the text or blob, or eight bytes for a number or NULL. SQLite's page overhead can make the file larger. Closing a spool leaves its rows and bytes in the totals, even when a scalar subquery finishes before the outer query starts.
 

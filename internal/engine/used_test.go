@@ -171,7 +171,7 @@ func TestEngine_scanColumns_plantedBugs(t *testing.T) {
 		{"point", "t", 4, "select r from t where k = ?"},
 		{"condition", "t", 4, "select k from t where k >= ? and r is null order by k"},
 		{"order", "t", 4, "select v + 1 as x from t where k >= ? order by r, x, k"},
-		{"aggregate order", "t", 4, "select sum(v order by r) from t where k >= ?"},
+		{"aggregate order", "t", 4, "select sum(v order by r, k) from t where k >= ?"},
 		{"group", "t", 4, "select r, count(*) from t where k >= ? group by r order by r"},
 		{"window", "t", 4, "select row_number() over (order by r, k) as n from t where k >= ? order by k"},
 		{"join probe", "t", 1, "select t.k, u.a from t join u on t.g = u.g where t.k >= ? order by t.k"},
@@ -283,7 +283,7 @@ func TestEngine_scanColumns_cursors(t *testing.T) {
 		{"groups in the order of an aggregate", "select s from wide group by s order by sum(z) desc, s", "s z"},
 		{"groups under conditions", "select g, count(*) from wide where f < 2.0 group by g having min(z) < 9 order by g", "g f z"},
 		{"groups with a count of distinct values", "select g, count(distinct s) from wide group by g order by g", "g s"},
-		{"groups with a sum in an order", "select g, sum(z order by r) from wide group by g order by g", "g z r"},
+		{"groups with a sum in an order", "select g, sum(z order by r, k) from wide group by g order by g", "g z r k"},
 		{"one group", "select max(y), count(x) from wide", "y x"},
 		{"distinct rows in the order of an index", "select distinct a from wide order by a", "a"},
 		{"distinct rows under a condition", "select distinct g from wide where s = 'q' order by g limit 2", "g s"},
@@ -502,5 +502,52 @@ func TestEngine_reusedRows_aggregates(t *testing.T) {
 		poisoned = 0
 		d.run(src).ok()
 		is.Equal(t, 4, poisoned, src)
+	}
+}
+
+// TestEngine_reusedRows_kept poisons every row that a scan lends once it goes on, and requires that what a sum with an order, a
+// DISTINCT, a UNION, and a body keep of the rows is their own, in Go and in a database.
+func TestEngine_reusedRows_kept(t *testing.T) {
+	// lends is whether the scan lends its rows. force makes it do so for a consumer that copies what it keeps without asking for that.
+	for _, test := range []struct {
+		src          string
+		lends, force bool
+	}{
+		{"select sum(r order by s desc, k) from t", true, false},
+		{"select avg(r order by b desc, k), total(r order by r desc, k desc), sum(k order by b, k desc) from t where k > 1", true, false},
+		{"select s, sum(r order by b, k), sum(r order by k desc) from t group by s order by s", true, false},
+		{"select b, sum(r order by s, k desc) from t group by b order by b", true, false},
+		{"select k / 2 as x, sum(r order by s desc, k) from t group by k / 2 order by x", true, false},
+		{"select distinct s from t order by s", false, true},
+		{"select distinct b, s from t order by s desc, b", false, true},
+		{"select distinct r + 0.25 as x, s from t order by s, x", false, true},
+		{"select distinct b from t order by b desc limit 3", false, true},
+		{"select b from t union select b from u order by 1", false, true},
+		{"select count(*), max(b) from (select distinct b, s from t) as x", false, true},
+		{"select sum(r order by b, k) from (select b, k, r from t where k > 1) as x", true, false},
+		{"select t.k, x.b, x.n from t join (select b, s, count(*) as n from t group by b, s) as x on x.s = t.s order by t.k, x.b", true, false},
+		{"select t.k, x.b from t join (select distinct b, s from t) as x on x.s = t.s order by t.k, x.b", false, false},
+	} {
+		t.Run(test.src, func(t *testing.T) {
+			for _, buffer := range sortBuffers {
+				d := newDuo(t, 0,
+					"create table t(k int primary key, s text, b blob, r real) strict, without rowid",
+					"create table u(k int primary key, b blob) strict, without rowid",
+					"insert into t values(1, 'a', x'01', 1e16), (2, null, x'', null), (3, 'a', x'02', 3.5), (4, 'b', x'01', -1e16), (5, 'b', x'01', 0.1), (6, 'c', null, -0.5)",
+					"insert into u values(1, x'02'), (2, x'03'), (3, null)")
+				d.i.e.SetSortBuffer(buffer)
+				d.begin()
+				var poisoned int
+				fault := ""
+				if test.force {
+					fault = "sort"
+				}
+				restore := d.i.c.PoisonRows(&poisoned, fault)
+				d.run(test.src).ok()
+				restore()
+				is.Equal(t, test.lends || test.force, poisoned > 0, fmt.Sprint(poisoned, " rows poisoned with ", buffer))
+				d.end(false)
+			}
+		})
 	}
 }

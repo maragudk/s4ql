@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	"maragu.dev/s4ql/internal/s4qlpb"
@@ -270,8 +271,8 @@ func (s *ReadSpool) Rows() int64 { return s.rows }
 func (s *ReadSpool) Bytes() int64 { return s.bytes }
 
 // rowSize is what [ReadSpool.Bytes] counts for a row.
-func rowSize(key []*s4qlpb.Value, body *s4qlpb.Row) int64 {
-	n := int64(8 + proto.Size(body))
+func rowSize(key, row []*s4qlpb.Value) int64 {
+	n := 8 + encodedSize(row)
 	for _, v := range key {
 		n++
 		switch {
@@ -282,6 +283,33 @@ func rowSize(key []*s4qlpb.Value, body *s4qlpb.Row) int64 {
 		default:
 			n += 8
 		}
+	}
+	return n
+}
+
+// encodedSize is the size of the encoded [s4qlpb.Row] of the values. It reads them alone, since the size that the
+// message computes of itself takes longer than to keep a row of numbers.
+func encodedSize(row []*s4qlpb.Value) int64 {
+	var n int64
+	for _, v := range row {
+		size := 0
+		// The number of each field takes one byte.
+		switch v.WhichKind() {
+		case s4qlpb.Value_Integer_case:
+			size = 1 + protowire.SizeVarint(protowire.EncodeZigZag(v.GetInteger()))
+		case s4qlpb.Value_Real_case:
+			if size = 9; v.GetReal() == 0 {
+				// The encoding keeps the fields that the message does not know, which no value but a zero may have.
+				size += len(v.ProtoReflect().GetUnknown())
+			}
+		case s4qlpb.Value_Text_case:
+			size = 1 + protowire.SizeBytes(len(v.GetText()))
+		case s4qlpb.Value_Blob_case:
+			size = 1 + protowire.SizeBytes(len(v.GetBlob()))
+		case s4qlpb.Value_Null_case:
+			size = 2
+		}
+		n += int64(1 + protowire.SizeBytes(size))
 	}
 	return n
 }
@@ -442,16 +470,20 @@ func (s *ReadSpool) Last(ctx context.Context) ([]*s4qlpb.Value, error) {
 }
 
 // Held reports whether the spool holds a row of the key. Two NULLs are equal, and so are an integer and
-// a real of one value and the two zeros. A spool with its rows in Go does not take it.
+// a real of one value and the two zeros.
 func (s *ReadSpool) Held(ctx context.Context, key []*s4qlpb.Value) (bool, error) {
 	if err := s.d.Err(); err != nil {
 		return false, err
 	}
-	if len(key) != s.keys || s.put == nil {
+	if s.returning || len(key) != s.keys || !s.writable() {
 		return false, invalidf("invalid read spool lookup")
 	}
 	if s.keys == 0 || s.rows == 0 {
 		return s.rows > 0, nil
+	}
+	if s.buffer != nil {
+		_, ok := s.buffer.find(key)
+		return ok, nil
 	}
 	if s.held == nil {
 		var err error
@@ -504,8 +536,11 @@ func (s *ReadSpool) Replace(ctx context.Context, key []*s4qlpb.Value, by func(he
 	if err := s.d.Err(); err != nil {
 		return err
 	}
-	if len(key) != s.keys || s.keys == 0 || s.put == nil {
+	if s.returning || len(key) != s.keys || s.keys == 0 || !s.writable() {
 		return invalidf("invalid read spool lookup")
+	}
+	if s.buffer != nil {
+		return s.replaceBuffered(ctx, key, by)
 	}
 	if s.body == nil {
 		var err error
@@ -540,22 +575,11 @@ func (s *ReadSpool) Replace(ctx context.Context, key []*s4qlpb.Value, by func(he
 	if !found {
 		return invalidf("no row of the read spool to replace")
 	}
-	size := rowSize(nil, s4qlpb.Row_builder{Values: held}.Build())
-	row := by(held)
-	if row == nil {
-		return nil
-	}
-	body := s4qlpb.Row_builder{Values: row}.Build()
-	more := rowSize(nil, body) - size
-	if more < 0 {
-		return invalidf("a row of %v bytes for one of %v in the read spool", size+more, size)
-	}
-	if err := s.checkSize(ctx, more); err != nil {
+	row, err := s.replacement(ctx, held, by)
+	if err != nil || row == nil {
 		return err
 	}
-	s.bytes += more
-	s.usage.Bytes += more
-	data, err := proto.Marshal(body)
+	data, err := proto.Marshal(s4qlpb.Row_builder{Values: row}.Build())
 	if err != nil {
 		return s.fail(ctx, err)
 	}
@@ -574,6 +598,25 @@ func (s *ReadSpool) Replace(ctx context.Context, key []*s4qlpb.Value, by func(he
 	return nil
 }
 
+// replacement gives the row that by gives for the row held, or nil, and counts the bytes that it has more.
+func (s *ReadSpool) replacement(ctx context.Context, held []*s4qlpb.Value, by func(held []*s4qlpb.Value) []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
+	size := rowSize(nil, held)
+	row := by(held)
+	if row == nil {
+		return nil, nil
+	}
+	more := rowSize(nil, row) - size
+	if more < 0 {
+		return nil, invalidf("a row of %v bytes for one of %v in the read spool", size+more, size)
+	}
+	if err := s.checkSize(ctx, more); err != nil {
+		return nil, err
+	}
+	s.bytes += more
+	s.usage.Bytes += more
+	return row, nil
+}
+
 // writable reports whether the spool takes rows: until the first Next or [ReadSpool.SealReturning],
 // and until it is closed.
 func (s *ReadSpool) writable() bool {
@@ -589,14 +632,13 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 	if len(key) != s.keys || !s.writable() {
 		return invalidf("invalid read spool insert")
 	}
-	body := s4qlpb.Row_builder{Values: row}.Build()
-	n := rowSize(key, body)
+	n := rowSize(key, row)
 	if err := s.checkSize(ctx, n); err != nil {
 		return err
 	}
-	buffered, err := s.putBuffered(ctx, key, body, n)
+	buffered, err := s.putBuffered(ctx, key, row, n)
 	if err == nil && !buffered {
-		err = s.insert(ctx, key, body)
+		err = s.insert(ctx, key, row)
 	}
 	if err != nil {
 		s.usage.budget.Reserve(-n)
@@ -610,8 +652,8 @@ func (s *ReadSpool) Put(ctx context.Context, key, row []*s4qlpb.Value) error {
 }
 
 // insert a row into the database, after every row before it.
-func (s *ReadSpool) insert(ctx context.Context, key []*s4qlpb.Value, body *s4qlpb.Row) error {
-	data, err := proto.Marshal(body)
+func (s *ReadSpool) insert(ctx context.Context, key, row []*s4qlpb.Value) error {
+	data, err := proto.Marshal(s4qlpb.Row_builder{Values: row}.Build())
 	if err != nil {
 		return s.fail(ctx, err)
 	}

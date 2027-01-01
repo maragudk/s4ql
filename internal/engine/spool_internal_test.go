@@ -26,9 +26,11 @@ func TestBuild_groupedRows(t *testing.T) {
 		list:  &resultList{inputs: &groupInputs{}},
 		order: orderBy{columns: []core.KeyColumn{{Descending: true}}, explicit: 1},
 	}
-	b.groupedRows(&scan{})
+	_, err := b.groupedRows(t.Context(), &scan{})
+	is.NotError(t, err)
 	b.order.columns[0].Descending = false
-	b.groupedRows(&scan{})
+	_, err = b.groupedRows(t.Context(), &scan{})
+	is.NotError(t, err)
 	is.EqualSlice(t, []bool{false}, b.list.inputs.dirs)
 }
 

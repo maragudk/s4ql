@@ -711,6 +711,8 @@ type bugs struct {
 type callOrderBugs struct {
 	// callOrderIgnored adds the values in the order in which the rows come, and not in that of the call.
 	callOrderIgnored bool
+	// callOrderTurned takes rows that come in the reverse of the order of the call for rows in the order.
+	callOrderTurned bool
 	// callOrderTied takes an ORDER BY in the call that leaves rows tied.
 	callOrderTied bool
 	// callOrderMixed takes the argument of a sum that mixes integers and reals for one of integers.

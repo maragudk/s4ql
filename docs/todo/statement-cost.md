@@ -136,10 +136,38 @@ Every query gives its rows at `Next`, on the goroutine of the caller: [Cursors](
 
 **Rows that are never closed** hold what they held: the read transaction, the connection, the statement of SQLite, and the spools, until the context of the query ends or the database is closed. They hold no goroutine.
 
+## The sums and the spools (built 2027-01-01)
+
+No cut changes an answer. On main, `orderedSums.add` took 36.6 % of the CPU of `aggregates/totals` and 20.9 % of that of `by-pier-and-weather`. It cloned the key and the value of each row, computed the size of their encoding, and put both in a read spool, which cost 14 objects and about 560 bytes a row.
+
+- **A sum whose rows come in the order of its call holds nothing.** In `avg(late order by day, number)` the primary key of the scan is that order. `build.comesInOrder` decides it from the key and the direction of the scan, as an ORDER BY is delivered. In both operations the share of `orderedSums.add` is gone.
+- **Every other sum holds plain numbers and keys,** in `core.NumberSpool`. A value and its key take no object of their own. The size of the encoding is computed without the encoding, so a statement still meets `SpoolLimit` at the same row. Integers whose sum no order can make overflow are not sorted.
+- **A `distinct`, a `union`, and the rows of a body in the order of their arrival stay in Go up to 1 MiB.** They opened a temporary database for each statement, since only its index could find an equal row. The buffer now has an index too, a map by the values of the key, and the database opens at the row that passes the limit.
+- **What the event says:** `statement.spool_rows` and `statement.spool_bytes` count held rows, in Go and in a database alike. A sum whose rows come in its order holds none, so it no longer counts its values there, and cannot fail with `ErrSpoolLimit`.
+
+Each operation of the suite over 391 rows or fewer, in the Linux profile at the scale medium, before (c3549db3) and after, both without the lent rows of #480:
+
+| Operation | Objects | KB | Calls into C |
+|---|---|---|---|
+| `totals` | 4,521, 1,305 | 269, 110 | 573, 573 |
+| `by-pier-and-weather` | 7,299, 3,721 | 393, 224 | 1,687, 1,688 |
+| `fullest-days` | 2,092, 2,076 | 133, 133 | 551, 551 |
+
+The suite has no operation with a `distinct`, so these statements ran on macOS over 391 rows of the same table, 300 times each after a warm-up:
+
+| Statement | Objects | KB | Calls into C | Statements prepared |
+|---|---|---|---|---|
+| a `distinct` with 9 different rows | 4,177, 3,707 | 156, 137 | 2,513, 808 | 10, 0 |
+| a `distinct` with 391 different rows | 14,906, 12,247 | 544, 511 | 9,839, 808 | 10, 0 |
+| a `union` of two arms of 23 rows | 1,202, 1,009 | 90, 89 | 600, 121 | 10, 0 |
+| a `count` over a body with a `distinct` | 5,847, 5,233 | 263, 230 | 3,662, 808 | 10, 0 |
+| an `avg` in another order than that of the rows | 10,290, 3,658 | 417, 332 | 808, 808 | 0, 0 |
+
+**How it was checked.** The generated checks draw the size of the buffers: 1 MiB, nothing, or 150 bytes. In 60 sequences of each profile, 42 % of the groups with a held sum and 49 % of the spools that looked for an equal row went to a database, and every profile that often has either form had both sides. Six new planted bugs are in [the engine's README](../../internal/engine/README.md#results). A search of its own, not committed, ran 300,000 statements with sums, `distinct`, `union`, bodies, and writes of them, under random indexes, paths, and buffers of six sizes. None differed from SQLite, and the 300,000 answers and errors were the same as before the change, byte for byte.
+
 ## Open
 
 - **The sets of columns that a transaction reads, fixed on 2026-12-31.** A scan and a read by key ask the cache for the columns that the statement uses, and each set of columns is a text of its own, which the transaction keeps prepared until it ends. 1,000 sets of a table in one transaction prepared 1,002 statements, about 4 KB each: 4 MB, and 34 MB for 8,192. No statement was evicted, and a read took 0.9 µs with 1,000 at rest, against 0.7 with 16. The reads of a transaction now ask for 16 different sets of a table as they are (`conn.readColumns` in the core). After those, a read by an index whose key holds the columns asks for every column of the key, so the index still answers alone, and any other asks for the whole row. The values that were not asked for are left out. A scan that sorts still asks for its columns alone, since its sorter counts against the statement's limit. That left the texts themselves without a bound: 20,000 different texts of a sorted scan held 74 MB in SQLite and 12 MB in Go at the end of the transaction, and 0.8 MB outside one, where 128 statements stay. A connection now keeps fewer than 256 at rest inside a transaction too, those that it used last, at most eight of them longer than 8 KiB (`conn.trim`), which is 2 MB for the same texts. The next transaction starts anew.
-- **A `distinct`, and the rows of a body in the order of their arrival, still open a temporary SQLite database for each statement,** about 60 µs. `ReadSpool.Held` and `ReadSpool.Replace` find an equal row by the index of that database, and the buffer in Go has no such index.
 - **The commit of the cache is over a third of what is left of a small write,** about 25 µs, and is SQLite's: the write-ahead log and its sync.
 
 ### From the profiles of 2026-12-29

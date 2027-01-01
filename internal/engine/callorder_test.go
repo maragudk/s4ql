@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"fmt"
+	"log/slog"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/engine"
 	"maragu.dev/s4ql/internal/sql/stmt"
 	"maragu.dev/s4ql/internal/sql/stmt/stmttest"
@@ -77,6 +79,13 @@ func TestEngine_callOrder(t *testing.T) {
 			"select total(i), total(k), sum(i), avg(i) from t",
 			"select sum(i order by k), avg(i order by r), total(i order by r desc) from t",
 			"select sum(r order by k) as v from t order by v",
+			// The columns of the second table, and those of a body.
+			"select sum(w.t order by w.f) from t join w on w.t = t.k",
+			"select avg(w.t order by w.f, t.r) from t join w on w.t = t.k",
+			"select total(1.5 order by w.f) from t join w on w.t = t.k",
+			"select sum(w.f order by w.f) from t join w on w.t = t.k",
+			"select sum(w.f order by w.f desc, t.k), sum(t.r order by t.s, t.r) from t left join w on w.t = t.k",
+			"select sum(f order by f), avg(t order by t, f) from (select f, t from w)",
 		} {
 			d.paths(src)
 			d.i.e.SetPath(engine.Path{})
@@ -84,6 +93,77 @@ func TestEngine_callOrder(t *testing.T) {
 		for _, src := range []string{"select sum(r + ? order by k + ?, k) from t", "select sum(r + ? order by k * ?, k desc) from t"} {
 			d.run(src, 0.5, int64(-1)).ok()
 			d.run(src, 1e99, int64(2)).ok()
+		}
+	})
+
+	t.Run("should hold no value where the rows come in the order of the call, and those that are not NULL elsewhere", func(t *testing.T) {
+		h := &events{}
+		d := addingDuo(t)
+		d.i.close()
+		d.i.open(true, engine.Options{Logger: slog.New(h)})
+		d.run("create index t_gr on t (g, r desc, k)").ok()
+		for _, c := range []struct{ src, held string }{
+			{"select sum(r order by k), avg(r order by k) from t", ""},
+			{"select sum(r order by k desc), avg(r order by k) from t", "11"},
+			{"select sum(r order by k desc), avg(r order by k desc) from t", "22"},
+			{"select sum(r order by k) from t where k > 3 and k < 9", ""},
+			{"select sum(r order by k) from t where k in (7, 2, 5)", ""},
+			{"select sum(r order by k desc) from t where k in (7, 2, 5)", "3"},
+			{"select sum(r order by k) from t where k < 3 or k > 8 and k < 11", ""},
+			{"select sum(r order by k) from t where k = 3", ""},
+			{"select sum(r order by k desc) from t where k = 3", ""},
+			// The rows of an index come in its order, and those of a sort in that of the primary key.
+			{"select sum(r order by n) from t where h = 1", ""},
+			{"select sum(r order by n desc) from t where h = 1", "6"},
+			{"select sum(r order by k) from t where h = 1", "6"},
+			{"select h, sum(r order by n) from t group by h order by h", ""},
+			{"select h, sum(r order by k) from t group by h order by h", "6"},
+			{"select sum(r order by r desc) from t where g = 1", ""},
+			{"select sum(r order by r) from t where g = 1", "5"},
+			{"select sum(r order by r desc) from t where r > 0.5", ""},
+			{"select i, sum(r order by k) from t group by i order by i", ""},
+			{"select i, sum(r order by k desc) from t group by i order by i", "4"},
+			{"select i, sum(r order by i, k) from t group by i order by i desc", ""},
+			{"select i + 1, sum(r order by k) from t group by i + 1 order by i + 1", "12"},
+			{"select i + 1, sum(r order by k desc) from t group by i + 1 order by i + 1", "16"},
+			// A term that is no column, and the rows of a join. A body can be merged with its table.
+			{"select sum(r order by -k, k) from t", "11"},
+			{"select sum(r order by k) from (select k, r from t where k > 2)", ""},
+			{"select sum(t.r order by t.k, w.id) from t join w on w.t = t.k", "23"},
+			{"select (select sum(r order by k) from t) as a, (select sum(r order by k desc) from t) as b", "11"},
+		} {
+			d.run(c.src).ok()
+			ev, _ := h.last(t)
+			is.Equal(t, c.held, ev["statement.spool_rows"], c.src)
+		}
+	})
+
+	t.Run("should give a sum in the order of the rows where the held values of all of them pass the limit", func(t *testing.T) {
+		d := newDuo(t, 0, "create table t (k int primary key, r real not null) strict, without rowid")
+		d.i.close()
+		d.i.spoolLimit = 200
+		d.i.open(true, engine.Options{})
+		for k := range 20 {
+			d.run("insert into t values (?, ?)", int64(k), []float64{1e60, 1, -1e60, 0.1}[k%4]).ok()
+		}
+		d.run("select sum(r order by k) from t").ok()
+		_, err := givenRows(t, d.i, "select sum(r order by k desc) from t")
+		is.Error(t, core.ErrSpoolLimit, err)
+	})
+
+	t.Run("should give the bytes of the values back before it computes the rest of the group", func(t *testing.T) {
+		for _, buffer := range sortBuffers {
+			d := newDuo(t, 0, "create table t (k int primary key, r real not null) strict, without rowid", "insert into t values (1, 0.5), (2, 1.5)")
+			d.i.close()
+			// The values of the sum take 42 bytes, and those of the subquery 52.
+			d.i.spoolLimit = 60
+			d.i.open(true, engine.Options{})
+			d.i.e.SetSortBuffer(buffer)
+			for _, x := range []string{"k", "r"} {
+				_, err := givenRows(t, d.i, "select sum("+x+" order by k desc) from t having count(*) = 0 or count(*) in (select k from t)")
+				is.NotError(t, err, fmt.Sprint(x, " with ", buffer))
+				d.run("select sum(" + x + " order by k desc) from t having count(*) = 0 or count(*) in (select k from t)").ok()
+			}
 		}
 	})
 

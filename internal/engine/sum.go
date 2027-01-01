@@ -21,22 +21,31 @@ type sum struct {
 }
 
 func (s *sum) add(v *s4qlpb.Value) {
-	if v.HasNull() {
-		return
+	switch {
+	case v.HasNull():
+	case v.HasReal():
+		s.addRealValue(v.GetReal())
+	default:
+		s.addInteger(v.GetInteger())
 	}
+}
+
+// addRealValue is [sum.add] of the real r.
+func (s *sum) addRealValue(r float64) {
 	s.count++
-	if v.HasReal() {
-		if s.approx {
-			// SQLite forgets an integer overflow at a real after it.
-			s.overflow = false
-		} else {
-			s.approx = true
-			s.total, s.correction = splitInteger(s.integer)
-		}
-		s.addReal(v.GetReal())
-		return
+	if s.approx {
+		// SQLite forgets an integer overflow at a real after it.
+		s.overflow = false
+	} else {
+		s.approx = true
+		s.total, s.correction = splitInteger(s.integer)
 	}
-	x := v.GetInteger()
+	s.addReal(r)
+}
+
+// addInteger is [sum.add] of the integer x.
+func (s *sum) addInteger(x int64) {
+	s.count++
 	if !s.approx {
 		next := s.integer + x
 		if (s.integer^next)&(x^next) >= 0 {

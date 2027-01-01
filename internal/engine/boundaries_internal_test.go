@@ -119,7 +119,7 @@ func TestReadSpool(t *testing.T) {
 	t.Run("should give an internal error once without an engine, and with one that has no spool", func(t *testing.T) {
 		for _, e := range []*Engine{nil, {}} {
 			var errs []error
-			for row, err := range cursorRows(readSpool(t.Context(), &reusingSource{}, e, nil, nil, nil)) {
+			for row, err := range cursorRows(bufferedSpool(t.Context(), &reusingSource{}, e, nil, nil, nil)) {
 				is.True(t, row == nil)
 				errs = append(errs, err)
 			}

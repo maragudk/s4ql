@@ -63,14 +63,20 @@ func (d *DB) NewRowTable(usage *SpoolUsage, limit int64) (*RowTable, error) {
 // the value of an integer is that integer, and so are both signs of zero. It is false for a NULL, which
 // equals nothing. A long key is its hash.
 func rowKey(values []*s4qlpb.Value) (string, bool) {
-	var key []byte
+	if slices.ContainsFunc(values, (*s4qlpb.Value).HasNull) {
+		return "", false
+	}
+	return string(shortened(appendKey(nil, values))), true
+}
+
+// appendKey appends the key of the values to key: two have the same one if they are equal as in [rowKey], and a NULL
+// has that of every other.
+func appendKey(key []byte, values []*s4qlpb.Value) []byte {
 	for _, v := range values {
-		if v.HasNull() {
-			return "", false
-		}
 		k := setValueOf(0, v)
 		key = append(key, byte(k.kind))
 		switch k.kind {
+		case setNull:
 		case setText:
 			key = binary.AppendUvarint(key, uint64(len(k.data)))
 			key = append(key, k.data...)
@@ -81,11 +87,16 @@ func rowKey(values []*s4qlpb.Value) (string, bool) {
 			key = binary.BigEndian.AppendUint64(key, k.bits)
 		}
 	}
-	if len(key) > 64 {
-		sum := sha256.Sum256(key)
-		return "#" + string(sum[:]), true
+	return key
+}
+
+// shortened gives the key of [appendKey], or for one over 64 bytes its hash, in its place.
+func shortened(key []byte) []byte {
+	if len(key) <= 64 {
+		return key
 	}
-	return string(key), true
+	sum := sha256.Sum256(key)
+	return append(append(key[:0], '#'), sum[:]...)
 }
 
 // keyOf the row in the lookup, or false if a value of it is NULL.
@@ -117,8 +128,7 @@ func (t *RowTable) Put(ctx context.Context, row []*s4qlpb.Value) error {
 	if t.closed || t.readers != nil {
 		return invalidf("a row for a row table that is read or closed")
 	}
-	body := s4qlpb.Row_builder{Values: row}.Build()
-	n := rowSize(nil, body)
+	n := rowSize(nil, row)
 	const header = 16
 	if n > maxLength-header {
 		return fmt.Errorf("%w (single record exceeds %d bytes)", ErrSpoolLimit, maxLength)
@@ -132,7 +142,7 @@ func (t *RowTable) Put(ctx context.Context, row []*s4qlpb.Value) error {
 		}
 	}
 	if t.spilled {
-		if err := t.insert(ctx, t.count, body); err != nil {
+		if err := t.insert(ctx, t.count, row); err != nil {
 			return err
 		}
 	} else {
@@ -190,7 +200,7 @@ func (t *RowTable) spill(ctx context.Context) error {
 	rows := t.rows
 	t.rows = nil
 	for at, row := range rows {
-		if err := t.insert(ctx, int64(at), s4qlpb.Row_builder{Values: row}.Build()); err != nil {
+		if err := t.insert(ctx, int64(at), row); err != nil {
 			return err
 		}
 		rows[at] = nil
@@ -199,8 +209,8 @@ func (t *RowTable) spill(ctx context.Context) error {
 }
 
 // insert the row at the place into the database.
-func (t *RowTable) insert(ctx context.Context, at int64, body *s4qlpb.Row) error {
-	data, err := proto.Marshal(body)
+func (t *RowTable) insert(ctx context.Context, at int64, row []*s4qlpb.Value) error {
+	data, err := proto.Marshal(s4qlpb.Row_builder{Values: row}.Build())
 	if err == nil {
 		err = t.put.BindInt64(1, at)
 	}
