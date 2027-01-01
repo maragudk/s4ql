@@ -769,6 +769,7 @@ func TestSpans(t *testing.T) {
 			is.Equal(t, "store.create store.create store.create s4ql.lease", children(spans, second))
 			is.Equal[any](t, int64(2), attrsOf(second)["snapshot.parts_reused"])
 			is.Equal[any](t, int64(4), attrsOf(second)["snapshot.parts"])
+			is.Equal[any](t, int64(2), attrsOf(second)["snapshot.commits_since"])
 			is.True(t, attrsOf(second)["snapshot.uploaded_bytes"].(int64) < attrsOf(second)["snapshot.bytes"].(int64), "the reused parts count as uploaded")
 			written := events.with(core.EventSnapshot, core.AttrOutcome, "written")
 			is.Equal(t, 2, len(written))
@@ -783,6 +784,7 @@ func TestSpans(t *testing.T) {
 			is.NotError(t, d.WaitSnapshot(t.Context()))
 			looked := last(t, spansNamed(spans, core.SpanSnapshot, core.AttrOutcome, "not_due"))
 			is.Equal(t, "store.get", children(spans, looked))
+			is.Equal[any](t, int64(1), attrsOf(looked)["attempts"])
 			is.Equal(t, 2, len(events.named(core.EventSnapshot)))
 
 			// One that fails is an event at Warn, and its span has failed.

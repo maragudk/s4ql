@@ -315,6 +315,22 @@ func (r *ReadTx) FailRollback() {
 	r.c.rollbackSQL = "rollback to"
 }
 
+// FailReaderRollbacks makes SQLite fail to prepare the next rollback of every reader that is open, such as the one
+// of a snapshot. No other goroutine may use a reader meanwhile.
+func (d *DB) FailReaderRollbacks() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, c := range d.readers {
+		c.rollbackSQL = "rollback to"
+	}
+}
+
+// ForgetPages makes the write connection keep hardly a page of the cache in memory, so that it reads the files again
+// where it otherwise would not. It requires that no call uses the instance.
+func (d *DB) ForgetPages() error {
+	return d.w.c.Exec("pragma main.cache_size = 1")
+}
+
 // WrapReplayRollbacks makes the instance roll back the transaction of the cache of each replay that
 // fails through wrap, which is given the context of the catch-up, the instance, and the rollback,
 // and calls the rollback once.
