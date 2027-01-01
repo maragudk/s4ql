@@ -311,6 +311,32 @@ func TestPair_changedError(t *testing.T) {
 	}
 }
 
+// SQLite writes each row of the select before it computes the next one, and s4ql computes them all first.
+func TestJudgeText_selectBeforeWrite(t *testing.T) {
+	o := newOracle(t)
+	for _, src := range []string{"create table d (k int primary key, n real) strict, without rowid", "create table g (k int primary key, h int not null, n int not null) strict, without rowid",
+		"insert into d values (1, 1.0)", "insert into g values (1, 1, 1), (2, 2, 9223372036854775807), (3, 2, 1)"} {
+		is.Equal(t, "", o.run(t, src).err)
+	}
+	const overflow = "1/1: integer overflow"
+	for _, c := range []struct {
+		name, src string
+		wrong     bool
+	}{
+		{"should take the overflow of a later group than the one whose key is there", "insert into d select h, total(n) from g where true group by h", false},
+		{"should not take one that no group has", "insert into d select h, total(n) from g where h = 1 group by h", true},
+		{"should not take one of an insert of values", "insert into d values (1, 2.0)", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, err := stmt.Check(c.src)
+			is.NotError(t, err)
+			is.Equal(t, "19/1555: UNIQUE constraint failed: d.k", o.trial(t, c.src, nil, false).err)
+			failure := judgeText(t, o, stmttest.Call{Src: c.src, Supported: true}, s, answer{err: overflow, message: overflow, offset: -1})
+			is.Equal(t, c.wrong, failure != "", failure)
+		})
+	}
+}
+
 // A difference that no entry holds is kept until the end of the step, whatever the next instance gives.
 func TestOracle_disagrees(t *testing.T) {
 	for _, src := range []string{"select k from t", "select count(*) from t"} {
@@ -629,6 +655,10 @@ func judgeText(t testing.TB, o *oracle, c stmttest.Call, s stmt.Statement, got a
 				return given()
 			}
 		}
+	}
+	// SQLite computes every row of the select before it writes the first if the insert has a RETURNING.
+	if inserts && strings.HasPrefix(want.err, "19/") && !stmttest.ReturningOf(s).Present() && o.trial(t, c.Src+" returning 1", args, false).err == message {
+		return given()
 	}
 	return fail("the engine gives %q, which no operator of the text has for a row that SQLite reaches; SQLite gives %v", message, want)
 }

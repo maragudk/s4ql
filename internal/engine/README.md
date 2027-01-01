@@ -3191,7 +3191,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `spoolHeldBits` | 93 of 1,000, 87 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the read spool | 0 |
 | `spoolHeldHash` | 584 of 1,000, 478 of them by its own violation, "DISTINCT over a table in sorted order without some rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
 | `spoolSpillLoses` | 297 of 1,000, 276 of them by its own violation, "DISTINCT over a table in sorted order without some rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
-| `spoolSpillTwice` | 321 of 1,000, 62 of them by its own violation, "the event of the window function has statement.spool_rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
+| `spoolSpillTwice` | 321 of 1,000, 305 of them by its own violation, "with a row given twice: the engine gives" (on 2027-01-01) | none, a bug of the read spool | 0 |
 | `timePerExpression` | 935 of 1,000, 869 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
 | `timePerRow` | 754 of 1,000, 560 of them by its own violation, "update: a moment later" | none, a bug of the time | 0 |
 | `timePerSubquery` | 774 of 1,000, 759 of them by its own violation, "for subquery 1, and the rules [" | none, a bug of the time | 0 |
@@ -3348,19 +3348,19 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `unionUncharged` | 232 of 1,000, each by its own violation, "spools of an arm and around it exceeded" (on 2027-01-01) | none, a bug of `union` and `union all` | 0 |
 | `unionAllLast` | 157 of 1,000, each by its own violation, "1/1: integer overflow" (on 2027-01-01) | none, a bug of `union` and `union all` | 0 |
 | `sumsOneOrder` | 515 of 1,000, each by its own violation, ", and SQLite " | none, a bug of `union` and `union all` | 0 |
-| `callOrderFreeInJoin` | 283 of 1,000, 267 of them by its own violation, ", and the rules refuse it with one of" (on 2026-12-29) | none, a bug of the order of a sum | 0 |
-| `callOrderFreeInOrder` | 372 of 1,000, 369 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |
-| `callOrderFreeBesideWindow` | 403 of 1,000, 397 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |
-| `sumPlain` in `orderedsums` | 573 of 1,000, 571 of them by its own violation, ", and SQLite " | none, a bug of the order of a sum | 0 |
-| `callOrderIgnored` | 287 of 1,000, 273 of them by its own violation, ", and SQLite " | none, a bug of the order of a sum | 0 |
-| `callOrderTurned` | 92 of 1,000, 79 of them by its own violation, ", and SQLite " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
-| `numbersSpillLoses` | 284 of 1,000, 283 of them by its own violation, ", and SQLite " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
-| `callOrderFreeInBody` | 613 of 1,000, 605 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |
-| `sumReverse` in `orderedsums` | 243 of 1,000, 211 of them by its own violation, ", and SQLite " | none, a bug of the order of a sum | 0 |
-| `callOrderMixed` | 552 of 1,000, 481 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |
-| `callOrderTied` | 823 of 1,000, 820 of them by its own violation, ", and the rules refuse it with one of" (on 2026-12-31) | none, a bug of the order of a sum | 0 |
-| `callOrderFreeInHaving` | 372 of 1,000, 368 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |
-| `callOrderFreeInSubquery` | 352 of 1,000, 343 of them by its own violation, ", and the rules refuse it with one of " | none, a bug of the order of a sum | 0 |
+| `callOrderFreeInJoin` | 323 of 1,000, 297 of them by its own violation, ", and the rules refuse it with one of" (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `callOrderFreeInOrder` | 410 of 1,000, 404 of them by its own violation, ", and the rules refuse it with one of " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `callOrderFreeBesideWindow` | 416 of 1,000, 404 of them by its own violation, ", and the rules refuse it with one of " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `sumPlain` in `orderedsums` | 692 of 1,000, 690 of them by its own violation, ", and SQLite " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `callOrderIgnored` | 619 of 1,000, 610 of them by its own violation, ", and SQLite " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `callOrderTurned` | 413 of 1,000, 398 of them by its own violation, ", and SQLite " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `numbersSpillLoses` | 342 of 1,000, 339 of them by its own violation, ", and SQLite " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `callOrderFreeInBody` | 672 of 1,000, 659 of them by its own violation, ", and the rules refuse it with one of " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `sumReverse` in `orderedsums` | 659 of 1,000, 646 of them by its own violation, ", and SQLite " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `callOrderMixed` | 600 of 1,000, 503 of them by its own violation, ", and the rules refuse it with one of " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `callOrderTied` | 843 of 1,000, 840 of them by its own violation, ", and the rules refuse it with one of" (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `callOrderFreeInHaving` | 397 of 1,000, 392 of them by its own violation, ", and the rules refuse it with one of " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
+| `callOrderFreeInSubquery` | 366 of 1,000, 357 of them by its own violation, ", and the rules refuse it with one of " (on 2027-01-01) | none, a bug of the order of a sum | 0 |
 | `longGroupsRefused` | 676 of 1,000, 610 of them by its own violation, "the engine refuses it after the rows" | none, a bug of the record of a group | 0 |
 | `longGroupsGiven` | 632 of 1,000, each by its own violation, ", and SQLite's record of a finished group is too long:" | none, a bug of the record of a group | 0 |
 | `meetsTaken` | 528 of 1,000, each by its own violation, ", and the rules refuse it with " (on 2026-12-31) | none, a bug of inserts of a select | 0 |

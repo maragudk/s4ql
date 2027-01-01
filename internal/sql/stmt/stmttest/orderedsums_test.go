@@ -2,6 +2,7 @@ package stmttest_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"maragu.dev/is"
@@ -42,5 +43,22 @@ func TestSequence_orderedSums(t *testing.T) {
 		}
 		is.Equal(t, 0, len(forms), fmt.Sprint(forms))
 		is.True(t, ordered > calls*3/4 && ordered < calls*19/20, fmt.Sprint(ordered, " of ", calls))
+	})
+	t.Run("should have a group of reals that add up to another sum from its last key to its first, also once the setup comes again after other writes", func(t *testing.T) {
+		for k := range uint64(20) {
+			q, err := stmttest.NewSequence(stmttest.OrderedSums.Seed(k))
+			is.NotError(t, err)
+			again := ""
+			for again == "" {
+				if c := q.Next(); c.Statements > 1 {
+					again = c.Src
+				}
+			}
+			for _, writes := range [][]string{strings.Split(again, "; "), strings.Split(again+"; update prices set g = 2, r = 1.0; "+again, "; ")} {
+				rows, err := joinQuery(t, writes...)("select sum(r order by k) <> sum(r order by k desc) from prices where g = 1 and k < 7", nil)
+				is.NotError(t, err)
+				is.EqualSlice(t, []string{"1"}, rows, again)
+			}
+		}
 	})
 }

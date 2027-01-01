@@ -443,7 +443,7 @@ To add a shape, draw it in `windowDraw` or `newWindowBody`, and make its model h
 - **`listedOut` resolves the names first,** with `Named`, and writes each `*` as its columns.
 - **`WindowModel.refuse` gives the refusal** of a window whose order can tie, and then that of a LIMIT whose order can. `WindowModel.order` decides whether an ORDER BY is total: it names each primary key, or a number and the terms of its PARTITION BY, each a plain column or an expression that ORDER BY has too.
 - **`WindowModel.outcome` gives the result.** It sorts the rows once for each window, numbers them, sorts them by ORDER BY, applies the LIMIT, and computes the select list. An error in WHERE or in a term of a window comes before every row, and one in the select list after the rows before it.
-- **`WindowModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `window function over a table with other numbers` or `window function over groups of a table with a higher count`. The symptoms of the planted bugs are these names. The refusal of a window that can tie must stand at the window.
+- **`WindowModel.Judge` compares the refusal, the error, the rows in their order, and the rows before an error.** It names a difference as `window function over a table with other numbers` or `window function over groups of a table with a higher count`. A row that comes more often than the statement without its LIMIT gives it is `a row given twice`, unless that statement fails. The symptoms of the planted bugs are these names. The refusal of a window that can tie must stand at the window.
 - **`WindowModel.judgeEvent` compares the event:** the access, the order, `statement.windows`, `statement.windows.rows`, and `statement.spool_rows`, which has the rows of the sort of each different window and those of the last spool.
 
 [`BodyModel`](#the-model-of-a-body) judges a select with a body and uses this model for its segments: `PlanWindow` for one over a table or a join, and `planWindowOver` for one over the rows of another segment, which SQLite reads as a list of values.
@@ -1112,7 +1112,11 @@ Every check compares zeros to the bit, and says when s4ql must fail for one.
 
 ### The order of a sum of reals
 
-`orderedsums` draws the calls whose rows must come in one order. `orderedSumSequence` in `orderedsums.go` writes each call as text. The reals of `prices` and `parts` are 1e100, 1e60, their negatives, 1.0, and 3.0, so that most orders of a group give another sum, beside zeros of both signs, NULLs, and integers near the limits.
+`orderedsums` draws the calls whose rows must come in one order. `orderedSumSequence` in `orderedsums.go` writes each call as text. The reals of `prices` and `parts` are 1e100, 1e60, their negatives, 1.0, and 3.0, beside zeros of both signs, NULLs, and integers near the limits.
+
+- **The reals stand in an order that shows** (`turningReals`): they add up to another sum from the last key to the first. SQLite's sum is compensated, so two thirds of the orders of the six give the same one both ways, nine in ten orders of five do, and every order of four. The six are one group of `prices`, `g = 1`, and mostly one of `parts`.
+- **One insert fills each table,** so that the calls of a caller are mostly selects. When it comes again, it undoes the writes between.
+- **An insert of sums** empties its table after a select of it. One in four runs again before that, and meets the keys of the first.
 
 - **A call** (`orderedSumDraw.call`) mostly has an ORDER BY that ends in the key or orders by the summed REAL itself. One in several leaves rows tied, or has no ORDER BY, and is refused for reals.
 - **It stands in every place that has one:** the list, HAVING, ORDER BY, a scalar subquery, a correlated one, a body, a join, a select with `count(*) over ()`, and an insert.

@@ -251,3 +251,95 @@ Nothing beyond the conflict.
 ### Future work
 
 None.
+
+## Step 6: A row given twice, in CI
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "CI failed one job: asan-engine (14) 164392668070: TestSimulation_plantedBugs/spoolSpillTwice: '11 of 63 seeds of the profile windows find the bug, 2 of them by "the event of the window function has statement.spool_rows ..."'. [...] Do not lower a floor: strengthen the check so that a row given twice at the overflow of a spool is seen by its own violation much more often [...] until spoolSpillTwice is found by its own violation by more than one in ten of 1,000 seeds and holds at CI's size in every shard it can land in (run it at 63 seeds with ten different base seeds)."
+**Interpretation:** Find the cause of the failure, and give the bug a violation of its own that most of its seeds show.
+**Inferred intent:** A planted bug that is hard to see says that a real one would be too.
+
+### What I did
+
+`WindowModel.difference` in `/internal/sql/stmt/stmttest/windowmodel.go` now names `a row given twice`: a row that comes more often than the statement without its LIMIT gives it, whatever its numbers. That is the bug's own violation now. I also let the bug show `with other rows` where the statement has a LIMIT.
+
+### Why
+
+The rows were compared before, and 303 of the 321 seeds showed `with rows too many`. I had named the rarest symptom, the count in the event, as the bug's own.
+
+### What worked
+
+305 of 1,000 seeds find it by its own violation, where 62 did. Without crashes 252 do. Of any 63 seeds in a row at least 12 do, and 10 without crashes, and none needs more than 29 to reach two.
+
+### What didn't work
+
+The floor had held: the bug had its two seeds after 63. The job failed on `seed 4611686018427388035 finds the bug by another violation: [...] window function over a table with other rows`, since a rule for the bugs of numbers left that symptom out for a statement that is not in the order of a number. Under LIMIT 2 the engine gave `1,1,6` twice in the place of two rows.
+
+My 1,000 seeds had not shown it. The simulation crashes no instance under the address sanitizer, so a seed is another run there. In mine the same seed also had a listed symptom.
+
+### What I learned
+
+With `asanEnabled` set to true for a run, `/internal/engine/noasan_test.go` gives the runs of the sanitizer's job on a Mac, which has no `-asan`. New planted bugs are worth 1,000 seeds that way too.
+
+### What was tricky
+
+Two rows can look the same. With `limit 2`, two rows of one value are wrong but not given twice if the table has both, so the model asks the statement without its LIMIT.
+
+### What warrants review
+
+`WindowModel.twice`, and the scope of `spoolSpillTwice` in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+None.
+
+## Step 7: A sum added from the last row to the first
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Your open point is mine to decide, and it is not left: at 42 of 1,000 by its own violation, callOrderTurned misses a floor of two in 100 seeds about one run in fourteen in the asan build, which is a flaky CI job, and it is under the bar of one in twenty. Strengthen its check as you did for spoolSpillTwice [...] until it is found by its own violation by more than one in ten of 1,000 seeds with crashes and without, and give the fewest finds in any 100 seeds in a row for both builds."
+**Interpretation:** Make the profile `orderedsums` draw sums that show the order in which they are added.
+**Inferred intent:** A profile about the order of a sum should see a wrong order most of the time.
+
+### What I did
+
+In `/internal/sql/stmt/stmttest/orderedsums.go` the six reals of a table stand in an order whose sum is another one from the last key to the first (`turningReals`), and are one group. One insert fills each table, where 15 did, and brings the rows back when it comes again. One insert of sums in four runs twice.
+
+The judge of a text in `/internal/engine/oracle_test.go` takes an error of the `select` of an insert where SQLite gives the constraint error of an earlier row, if SQLite gives that error too once the insert has a `returning`. The difference is `select-before-write` in `/internal/sql/stmt/stmttest/differences.go`.
+
+### Why
+
+SQLite's sum carries the error of each step along. Two thirds of the orders of the six reals gave the same sum both ways, and a group rarely had five of them. The setup took half of the calls of a seed.
+
+### What worked
+
+`callOrderTurned` has 398 finds of its own in 1,000 seeds, where it had 79, and 335 without crashes, where it had 42. Any 100 seeds in a row have at least 29, and 26 without crashes. `callOrderIgnored` went from 273 to 610, and `sumReverse` from 211 to 646.
+
+### What didn't work
+
+Without crashes the control failed: `seed 4611687117939032645 fails without a planted bug: [...] the engine gives 1/1: integer overflow () and SQLite 19/1555: UNIQUE constraint failed: sums.k`. `/docs/todo/insert-select.md` has had the difference, and the differential check counts it, but the judge of the simulation did not know it. I first widened `sum-any-order` for it, which changed nothing, since no check asks that entry.
+
+`make recount` refused the first version: `reach "orderedsums: insert, groups: 19/1555: UNIQUE constraint failed: sums.k" 2 times together in their files, and a kind that is required needs three`. Only the insert of another caller could meet a key. The insert that runs twice makes it certain.
+
+Two bugs showed in one seed each by a symptom that was not listed: `callOrderFreeInJoin` by a select in a random order, and `callOrderTied` by the log, since the caller of its insert lost the lease and never learned the outcome. Both are listed now, with the seeds in `/internal/engine/testdata/replays.tsv`. Two older records there became `miss`.
+
+### What I learned
+
+The counts had said it all along: of 116 sums of reals in `TestDifferential`, 5 had other bits in reverse. It is 49 now.
+
+### What was tricky
+
+Values that overflow to infinity would show the order with three rows, but s4ql refuses an infinite sum, so they would hide more than they show.
+
+### What warrants review
+
+The last condition of `judgeText`, and `Holds` of `select-before-write`.
+
+### Future work
+
+None.

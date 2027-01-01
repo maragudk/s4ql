@@ -8775,7 +8775,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"cursorWindowRest", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
 		{"cursorKeepsCount", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a higher count", "with other rows before its error"), around...)},
 		// The bug of the rows of a spool that leave Go.
-		{"spoolSpillTwice", defaultWorkload, "default", stmttest.Windows, slices.Concat([]string{`the event of the window function has statement.spool_rows "`}, bodyEvents("bodies.rows", "bodies.held_rows"), windowFinds(anywhere, "with a higher count", "with rows too many"), numbered)},
+		{"spoolSpillTwice", defaultWorkload, "default", stmttest.Windows, slices.Concat([]string{" with a row given twice: the engine gives"}, windowFinds(everything, "with a higher count", "with rows too many", "with other rows"), []string{`the event of the window function has statement.spool_rows "`}, bodyEvents("bodies.rows", "bodies.held_rows"), numbered)},
 		{"windowPartitionLost", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
@@ -9464,10 +9464,10 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"numbersSpillLoses", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		{"sumReverse of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		{"sumPlain of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, []string{", and SQLite ", insertedSum, ": it upserts the row "}},
-		{"callOrderTied", defaultWorkload, "default", stmttest.OrderedSums, []string{", and the rules refuse it with one of ", overflowsAlone, joinedRows, shuffledRows}},
+		{"callOrderTied", defaultWorkload, "default", stmttest.OrderedSums, []string{", and the rules refuse it with one of ", overflowsAlone, joinedRows, shuffledRows, ": it upserts the row "}},
 		{"callOrderMixed", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
 		{"callOrderFreeInSubquery", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
-		{"callOrderFreeInJoin", defaultWorkload, "default", stmttest.OrderedSums, append(append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...), joinedRows)},
+		{"callOrderFreeInJoin", defaultWorkload, "default", stmttest.OrderedSums, append(append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...), joinedRows, shuffledRows)},
 		{"callOrderFreeInBody", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
 		{"callOrderFreeBesideWindow", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
 		{"callOrderFreeInHaving", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and the rules refuse it with one of "}, addedInAnyOrder...)},
@@ -9598,6 +9598,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},
 		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder, "callOrderTurned": inAnOrder, "numbersSpillLoses": inAnOrder,
 		"maxDropLast":      {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
+		"spoolSpillTwice":  {" with other rows: ": regexp.MustCompile(`(?i)\blimit\b| over a (streamed|merged) body `)},
 		"spoolReverseTies": {"and the rules, in their order, [": regexp.MustCompile(`(?i)\b(sum|avg|total)\([^()]* order by `)},
 		"joinWholeReal":    {shuffledRows: regexp.MustCompile(` join `)},
 		"spoolFirstTerm":   {"rows limited before ranking": regexp.MustCompile(` order by [^,]+, `)},
@@ -9613,10 +9614,14 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The refusal at another offset, and not a select that runs.
 		"refusalShifted": {`"), and the rule is "SELECT `: regexp.MustCompile(`the engine gives not supported \("`)},
 		// The rows of a transaction that wrote the time.
-		"returningClock":      {"  * from notes order by ": regexp.MustCompile(`, of the transaction \d+ \(write\).*, gives columns .*, and in SQLite columns `)},
-		"callOrderFreeInJoin": {overflowsAlone: bothKinds, overflowsBeside: bothKinds, joinedRows: regexp.MustCompile(`\b(sum|avg|total)\([^)]*\br\b`)},
+		"returningClock": {"  * from notes order by ": regexp.MustCompile(`, of the transaction \d+ \(write\).*, gives columns .*, and in SQLite columns `)},
+		"callOrderFreeInJoin": {overflowsAlone: bothKinds, overflowsBeside: bothKinds, joinedRows: regexp.MustCompile(`\b(sum|avg|total)\([^)]*\br\b`),
+			// Rows that tie in a sum over a join, in seed 4611687117939038309 without crashes.
+			shuffledRows: regexp.MustCompile(`\b(sum|avg|total)\([^)]*\br\b[^)]* order by .* join `)},
 		"callOrderTied": {", and the rules refuse it with one of ": regexp.MustCompile(" under an ORDER BY in the call that can tie"), overflowsAlone: anOrder, joinedRows: regexp.MustCompile(`\b(sum|avg|total)\([^)]*\br\b[^)]* order by `),
-			shuffledRows: regexp.MustCompile(`\b(sum|avg|total)\([^)]*\br\b[^)]* order by `)},
+			shuffledRows: regexp.MustCompile(`\b(sum|avg|total)\([^)]*\br\b[^)]* order by `),
+			// An insert of such a sum whose caller does not learn its outcome, in seed 4611687117939044837.
+			": it upserts the row ": regexp.MustCompile(` of the table sums, and SQLite holds `)},
 		"callOrderMixed": ofBoth, "callOrderFreeInSubquery": ofBoth, "callOrderFreeInBody": ofBoth,
 		"callOrderFreeBesideWindow": ofBoth, "callOrderFreeInHaving": ofBoth, "callOrderFreeInOrder": ofBoth,
 		"foreignFirstChild": {" in SQLite, and its caller read columns ": regexp.MustCompile(`\bdelete `)},
@@ -9929,8 +9934,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 					return false
 				}
 			} else if b.profile == stmttest.Windows && strings.Contains(v, "window function over ") && !byNumber(v) {
-				// Another number moves a row only where the rows come in the order of the number.
-				if strings.Contains(v, " with its rows in another order: ") || strings.Contains(v, " with other rows: ") {
+				// Another number moves a row only where the rows come in the order of the number. A row that a spool gives twice
+				// takes the place of another under a LIMIT.
+				if strings.Contains(v, " with its rows in another order: ") || strings.Contains(v, " with other rows: ") && bug != "spoolSpillTwice" {
 					return false
 				}
 				// Another error comes from terms that are not computed or in another order, which takes a second

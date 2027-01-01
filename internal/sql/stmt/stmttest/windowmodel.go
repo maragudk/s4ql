@@ -747,6 +747,8 @@ func (w *WindowModel) difference(got, want [][]any, gotErr, wantErr string) stri
 	}
 	a, b := slices.Sorted(slices.Values(rowTexts(got))), slices.Sorted(slices.Values(rowTexts(want)))
 	switch {
+	case w.twice(got, want):
+		return how + " with a row given twice"
 	case slices.Equal(a, b):
 		return how + " with its rows in another order"
 	case len(a) < len(b):
@@ -755,6 +757,41 @@ func (w *WindowModel) difference(got, want [][]any, gotErr, wantErr string) stri
 		return how + " with rows too many"
 	}
 	return how + " with other rows"
+}
+
+// twice reports whether a row comes more often in got than the statement gives it without its LIMIT, whatever the numbers and
+// the counts of it. The model gives want. It is false where the statement without its LIMIT fails.
+func (w *WindowModel) twice(got, want [][]any) bool {
+	if w.limit >= 0 {
+		all := *w
+		all.limit = -1
+		if w.before != nil {
+			groups := *w.compute
+			groups.limit = -1
+			all.compute = &groups
+		}
+		o, err := all.outcome(false)
+		if err != nil || o.err != "" {
+			return false
+		}
+		want = o.rows
+	}
+	// plain are the rows without the values of the window functions.
+	plain := func(rows [][]any) []string {
+		var texts []string
+		for _, row := range rows {
+			row = slices.Clone(row)
+			for i, r := range w.q.Results {
+				if i < len(row) && r.Value.Expression.Kind == stmt.ExprWindow {
+					row[i] = nil
+				}
+			}
+			texts = append(texts, modelText(row))
+		}
+		return texts
+	}
+	a, b := plain(got), plain(want)
+	return slices.ContainsFunc(without(a, b), func(row string) bool { return slices.Contains(b, row) })
 }
 
 // places of the result columns that are the function f.
