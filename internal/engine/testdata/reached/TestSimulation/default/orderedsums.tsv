@@ -1,149 +1,159 @@
 # What default/orderedsums of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-142	47	NULL values in the log
-1124	374	SQLite's error
-255	85	adding: not supported where the order of a sum of reals is open
-58	19	close and open
-582	194	commits
-60	20	commits of more than one statement
-1418	472	committed writes
-17	5	crash, then a copy of the cache
-23	7	crash, then an empty cache
+249	83	NULL values in the log
+1184	394	SQLite's error
+308	102	adding: not supported where the order of a sum of reals is open
+54	18	close and open
+433	144	commits
+57	19	commits of more than one statement
+657	219	committed writes
+25	8	crash, then a copy of the cache
+15	5	crash, then an empty cache
 7	2	crash, then an empty cache, of a log with an index
 32	10	create index: 1/1: no such table: …
-5	1	create index: 8/8: attempt to write a readonly database
-162	54	create index: ok
-26	8	drop index: ok
-138	46	failed: no lease
-7	2	failed: stopped
-65	21	failed: timeout
-41	13	fault: broken read
-19	6	fault: conflict
-14	4	fault: cut-off
-74	24	fault: lost request
-69	23	fault: lost response
-53	17	fault: no answer
-8	2	fault: outage
-150	50	fault: slow way
-4	1	fault: write applied after a crash
-22	7	fault: write applied after its caller gave up
-41	13	fault: write stuck in the network
-26	8	indexes dropped while the rows of a query that read by them were open
+11	3	create index: 8/8: attempt to write a readonly database
+175	58	create index: ok
+1	-	drop index: 1/1: no such index: …
+25	8	drop index: ok
+150	50	failed: no lease
+2	-	failed: stopped
+51	17	failed: timeout
+45	15	fault: broken read
+4	1	fault: conflict
+20	6	fault: cut-off
+99	33	fault: lost request
+58	19	fault: lost response
+78	26	fault: no answer
+14	4	fault: outage
+148	49	fault: slow way
+8	2	fault: write applied after a crash
+14	4	fault: write applied after its caller gave up
+56	18	fault: write stuck in the network
+23	7	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
-639	213	not run
-28	9	order: open: SELECT of more than one row without ORDER BY
-9	3	order: random: ok
-35	11	orderedsums: HAVING: 1/1: no such table: prices
-53	17	orderedsums: HAVING: ran
-20	6	orderedsums: HAVING: refused
-54	18	orderedsums: HAVING: rows
-43	14	orderedsums: ORDER BY: 1/1: no such table: prices
-43	14	orderedsums: ORDER BY: ran
+121	40	not run
+34	11	order: open: SELECT of more than one row without ORDER BY
+12	4	order: random: ok
+70	23	orderedsums: HAVING: 1/1: no such table: prices
+59	19	orderedsums: HAVING: ran
+19	6	orderedsums: HAVING: refused
+61	20	orderedsums: HAVING: rows
+71	23	orderedsums: ORDER BY: 1/1: no such table: prices
+35	11	orderedsums: ORDER BY: ran
 20	6	orderedsums: ORDER BY: refused
-78	26	orderedsums: ORDER BY: rows
-3	1	orderedsums: all rows of a body: 1/1: integer overflow
-15	5	orderedsums: all rows of a body: 1/1: no such table: parts
-34	11	orderedsums: all rows of a body: 1/1: no such table: prices
+103	34	orderedsums: ORDER BY: rows
+4	1	orderedsums: all rows of a body: 1/1: integer overflow
+29	9	orderedsums: all rows of a body: 1/1: no such table: parts
+48	16	orderedsums: all rows of a body: 1/1: no such table: prices
 16	5	orderedsums: all rows of a body: ran
-80	26	orderedsums: all rows of a body: rows
-23	7	orderedsums: all rows of a join: 1/1: no such table: parts
-32	10	orderedsums: all rows of a join: 1/1: no such table: prices
-10	3	orderedsums: all rows of a join: ran
-66	22	orderedsums: all rows of a join: rows
-45	15	orderedsums: all rows: 1/1: no such table: prices
-26	8	orderedsums: all rows: ran
-104	34	orderedsums: all rows: rows
-44	14	orderedsums: beside a window function: 1/1: no such table: prices
-40	13	orderedsums: beside a window function: ran
-66	22	orderedsums: beside a window function: rows
-5	1	orderedsums: groups of a body: 1/1: no such table: parts
-15	5	orderedsums: groups of a body: 1/1: no such table: prices
-16	5	orderedsums: groups of a body: ran
-40	13	orderedsums: groups of a body: rows
-12	4	orderedsums: groups of a join: 1/1: no such table: parts
-7	2	orderedsums: groups of a join: 1/1: no such table: prices
-6	2	orderedsums: groups of a join: ran
-23	7	orderedsums: groups of a join: rows
-42	14	orderedsums: groups: 1/1: no such table: prices
-32	10	orderedsums: groups: ran
-4	1	orderedsums: groups: refused
-88	29	orderedsums: groups: rows
-7	2	orderedsums: insert, all rows: 1/1: no such table: prices
-13	4	orderedsums: insert, all rows: 1/1: no such table: sums
-7	2	orderedsums: insert, all rows: 8/8: attempt to write a readonly database
-26	8	orderedsums: insert, all rows: ran
-16	5	orderedsums: insert, groups: 1/1: no such table: prices
-24	8	orderedsums: insert, groups: 1/1: no such table: sums
-4	1	orderedsums: insert, groups: 19/1555: UNIQUE constraint failed: sums.k
-16	5	orderedsums: insert, groups: 8/8: attempt to write a readonly database
-50	16	orderedsums: insert, groups: ran
-38	12	orderedsums: subquery: 1/1: no such table: parts
-40	13	orderedsums: subquery: 1/1: no such table: prices
-30	10	orderedsums: subquery: ran
-7	2	orderedsums: subquery: refused
-61	20	orderedsums: subquery: rows
-53	17	pending
-302	100	query not read to its end
-148	49	read-only transactions
-338	112	refused for the type
-28	9	replays of a log with an index
-559	186	rows of several columns
-60	20	selects read by an index
-36	12	selects with LIMIT that succeeded
-275	91	selects with ORDER BY that gave rows
-291	97	selects with ORDER BY with SQLite's error
-32	10	selects with arithmetic that succeeded in a transaction
-22	7	selects with arithmetic that succeeded of their own
-338	112	skipped
-2896	965	statements in a transaction
-294	98	statements of IF NOT EXISTS or IF EXISTS that did nothing
-202	67	statements of IF NOT EXISTS or IF EXISTS that did their work
-47	15	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-177	59	statements that do nothing in a transaction, compared with SQLite
-117	39	statements that do nothing, compared with SQLite
-186	62	statements with arithmetic
-8	2	statements with arithmetic refused for its types in a transaction
-12	4	statements with arithmetic refused for its types of their own
-57	19	statements with arithmetic with SQLite's error
-3203	1067	succeeded
-52	17	texts of several statements in a transaction
-50	16	texts of several statements of their own
-11	3	texts of several statements that failed after a statement succeeded in a transaction
-29	9	texts of several statements that failed after a statement succeeded of their own
-11	3	texts of several statements that failed after a statement succeeded, as SQLite's error
-22	7	texts of several statements that failed after a statement succeeded, as failed
-7	2	texts of several statements that failed after a statement succeeded, as unknown
+90	30	orderedsums: all rows of a body: rows
+34	11	orderedsums: all rows of a join: 1/1: no such table: parts
+49	16	orderedsums: all rows of a join: 1/1: no such table: prices
+15	5	orderedsums: all rows of a join: ran
+59	19	orderedsums: all rows of a join: rows
+62	20	orderedsums: all rows: 1/1: no such table: prices
+24	8	orderedsums: all rows: ran
+132	44	orderedsums: all rows: rows
+70	23	orderedsums: beside a window function: 1/1: no such table: prices
+49	16	orderedsums: beside a window function: ran
+83	27	orderedsums: beside a window function: rows
+10	3	orderedsums: groups of a body: 1/1: no such table: parts
+28	9	orderedsums: groups of a body: 1/1: no such table: prices
+19	6	orderedsums: groups of a body: ran
+45	15	orderedsums: groups of a body: rows
+13	4	orderedsums: groups of a join: 1/1: no such table: parts
+18	6	orderedsums: groups of a join: 1/1: no such table: prices
+12	4	orderedsums: groups of a join: ran
+17	5	orderedsums: groups of a join: rows
+69	23	orderedsums: groups: 1/1: no such table: prices
+47	15	orderedsums: groups: ran
+5	1	orderedsums: groups: refused
+109	36	orderedsums: groups: rows
+5	1	orderedsums: insert, all rows: 1/1: no such table: prices
+20	6	orderedsums: insert, all rows: 1/1: no such table: sums
+11	3	orderedsums: insert, all rows: 8/8: attempt to write a readonly database
+34	11	orderedsums: insert, all rows: ran
+27	9	orderedsums: insert, groups: 1/1: no such table: prices
+38	12	orderedsums: insert, groups: 1/1: no such table: sums
+12	4	orderedsums: insert, groups: 19/1555: UNIQUE constraint failed: sums.k
+18	6	orderedsums: insert, groups: 8/8: attempt to write a readonly database
+74	24	orderedsums: insert, groups: ran
+55	18	orderedsums: subquery: 1/1: no such table: parts
+50	16	orderedsums: subquery: 1/1: no such table: prices
+25	8	orderedsums: subquery: ran
+11	3	orderedsums: subquery: refused
+77	25	orderedsums: subquery: rows
+38	12	pending
+365	121	query not read to its end
+157	52	read-only transactions
+404	134	refused for the type
+24	8	replays of a log with an index
+1222	407	rows of several columns
+98	32	rows: do update that changes a row
+181	60	rows: do update: ok
+5	1	rows: fails before its rows: attempt to write a readonly database
+41	13	rows: fails before its rows: no such table
+5	1	rows: insert in a read-only transaction: attempt to write a readonly database
+6	2	rows: insert in a read-only transaction: no such table
+20	6	rows: insert in a write transaction: no such table
+112	37	rows: insert in a write transaction: ok
+80	26	selects read by an index
+46	15	selects with LIMIT that succeeded
+312	104	selects with ORDER BY that gave rows
+453	151	selects with ORDER BY with SQLite's error
+28	9	selects with arithmetic that succeeded in a transaction
+32	10	selects with arithmetic that succeeded of their own
+404	134	skipped
+2503	834	statements in a transaction
+340	113	statements of IF NOT EXISTS or IF EXISTS that did nothing
+220	73	statements of IF NOT EXISTS or IF EXISTS that did their work
+52	17	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+180	60	statements that do nothing in a transaction, compared with SQLite
+160	53	statements that do nothing, compared with SQLite
+225	75	statements with arithmetic
+12	4	statements with arithmetic refused for its types in a transaction
+8	2	statements with arithmetic refused for its types of their own
+78	26	statements with arithmetic with SQLite's error
+2589	863	succeeded
+63	21	texts of several statements in a transaction
+54	18	texts of several statements of their own
+14	4	texts of several statements that failed after a statement succeeded in a transaction
+21	7	texts of several statements that failed after a statement succeeded of their own
+14	4	texts of several statements that failed after a statement succeeded, as SQLite's error
+11	3	texts of several statements that failed after a statement succeeded, as failed
+10	3	texts of several statements that failed after a statement succeeded, as unknown
 4	1	texts of several statements that failed at their first statement in a transaction
-5	1	texts of several statements that failed at their first statement of their own
-37	12	texts of several statements that ran to their end in a transaction
-15	5	texts of several statements that ran to their end of their own
-31	10	texts of several statements with a commit of each of two statements or more
-3	1	texts of several statements with one commit
-335	111	transactions committed
+4	1	texts of several statements that failed at their first statement of their own
+45	15	texts of several statements that ran to their end in a transaction
+28	9	texts of several statements that ran to their end of their own
+1	-	texts of several statements whose call did not return after a statement succeeded
+37	12	texts of several statements with a commit of each of two statements or more
+5	1	texts of several statements with one commit
+386	128	transactions committed
 9	3	transactions not committed
-121	40	transactions rolled back
-7	2	transactions unknown
-24	8	unknown
-410	136	updates and deletes
-133	44	updates and deletes in a transaction whose count of changes is compared with SQLite
-55	18	updates and deletes of their own whose count of changes is compared with SQLite
-69	23	updates and deletes that change no row, compared with SQLite
-141	47	updates and deletes that succeeded and changed rows
-133	44	updates and deletes with SQLite's error
-15	5	updates with arithmetic that changed rows in a transaction
-5	1	updates with arithmetic that changed rows of their own
-23	7	updates with arithmetic that succeeded in a transaction
+148	49	transactions rolled back
+10	3	transactions unknown
+27	9	unknown
+480	160	updates and deletes
+160	53	updates and deletes in a transaction whose count of changes is compared with SQLite
+71	23	updates and deletes of their own whose count of changes is compared with SQLite
+58	19	updates and deletes that change no row, compared with SQLite
+182	60	updates and deletes that succeeded and changed rows
+162	54	updates and deletes with SQLite's error
+23	7	updates with arithmetic that changed rows in a transaction
+16	5	updates with arithmetic that changed rows of their own
+34	11	updates with arithmetic that succeeded in a transaction
 23	7	updates with arithmetic that succeeded of their own
-2308	769	upserts
-678	226	upserts in a transaction whose count of changes is compared with SQLite
-259	86	upserts of their own in the log, checked by the rules
-254	84	upserts of their own whose count of changes is compared with SQLite
-10	3	upserts refused by s4ql's rules
-212	70	upserts that change no row, compared with SQLite
-564	188	upserts with DO NOTHING that succeeded and changed a row
-582	194	upserts with DO NOTHING that succeeded and changed no row
-41	13	upserts with DO UPDATE that succeeded and changed a row
-416	138	upserts with SQLite's error
-17	5	writes with arithmetic in the log
-2	-	zeros: -0.0 written by an upsert
+571	190	upserts
+132	44	upserts in a transaction whose count of changes is compared with SQLite
+93	31	upserts of their own in the log, checked by the rules
+88	29	upserts of their own whose count of changes is compared with SQLite
+21	7	upserts refused by s4ql's rules
+50	16	upserts with DO NOTHING that succeeded and changed a row
+21	7	upserts with DO NOTHING that succeeded and changed no row
+220	73	upserts with DO UPDATE that succeeded and changed a row
+151	50	upserts with SQLite's error
+36	12	writes with arithmetic in the log
+3	1	zeros: -0.0 written by an update
+4	1	zeros: -0.0 written by an upsert

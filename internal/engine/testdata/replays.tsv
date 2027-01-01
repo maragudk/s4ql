@@ -484,8 +484,8 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	nested	4611686018427419900	default	nestedNameArgument	once	1cdb2376ed8a78567cdf303d	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	ordered	4611686018427407354	default	joinWholeReal	once	56aeef9b9443366736a9059b	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	ordered	4611686018427412666	default	groupFailureEnds	once	29da878e64dfebbe6d90f034	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	orderedsums	4611687117939026725	default	callOrderFreeInJoin	once	bff80c3ca24a398fd12ba20e	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	orderedsums	4611687117939026725	default	callOrderTied	once	bff80c3ca24a398fd12ba20e	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	orderedsums	4611687117939026725	default	callOrderFreeInJoin	once	bff80c3ca24a398fd12ba20e	miss	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	orderedsums	4611687117939026725	default	callOrderTied	once	bff80c3ca24a398fd12ba20e	miss	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	orderedsums	4611687117939036453	default	callOrderTied	once	da002755d4a2ec43adf1b58e	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	orderedsums	4611687117939040997	default	callOrderFreeInJoin	once	7fed0ae90dbbb5a06aa81bd1	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	returning	25803	hammer	-	once	aa03e6716052d8995fc33afb	active	The check disagreed after SELECT began requiring a total order.
@@ -657,3 +657,6 @@
 2026-12-31	471	52936894854	TestSimulation_plantedBugs	joins3	249	default	chainProbeShifted	once-no-crash	bcacdf5be3e1914bb3b0de19	active	Without a crash, the shifted join probe reads an unasked column of the preceding table.
 2026-12-31	471	52936894854	TestSimulation_plantedBugs	returning	363	default	returnedByIndex	once-no-crash	-	active	Without a crash, the planted ordering of DELETE RETURNING compared missing values of the last index.
 2026-12-30	477	local	TestSimulation	crossed	4611686018436993138	hammer	-	both	7316d713012051cbef207728	active	The judge of a text took no error of a LIKE in a merged body under a LIMIT of 0, which the select checks before it reads a row.
+2027-01-01	481	local	TestSimulation_plantedBugs	orderedsums	4611687117939032645	default	callOrderTied	once-no-crash	a5181b93c81fde4ffa377c10	active	Without a crash and a planted bug, the judge of a text took no overflow of the select of an insert where SQLite gives the constraint error of an earlier row.
+2027-01-01	481	local	TestSimulation_plantedBugs	orderedsums	4611687117939038309	default	callOrderFreeInJoin	once-no-crash	dd6ef8859214cbfbbacda8c2	active	A sum over a join whose rows tie showed in a select in a random order alone.
+2027-01-01	481	local	TestSimulation_plantedBugs	orderedsums	4611687117939044837	default	callOrderTied	once	-	active	A sum whose rows tie showed in the log alone, since the caller of its insert did not learn the outcome.

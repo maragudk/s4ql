@@ -295,3 +295,51 @@ Two rows can look the same. With `limit 2`, two rows of one value are wrong but 
 ### Future work
 
 None.
+
+## Step 7: A sum added from the last row to the first
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "Your open point is mine to decide, and it is not left: at 42 of 1,000 by its own violation, callOrderTurned misses a floor of two in 100 seeds about one run in fourteen in the asan build, which is a flaky CI job, and it is under the bar of one in twenty. Strengthen its check as you did for spoolSpillTwice [...] until it is found by its own violation by more than one in ten of 1,000 seeds with crashes and without, and give the fewest finds in any 100 seeds in a row for both builds."
+**Interpretation:** Make the profile `orderedsums` draw sums that show the order in which they are added.
+**Inferred intent:** A profile about the order of a sum should see a wrong order most of the time.
+
+### What I did
+
+In `/internal/sql/stmt/stmttest/orderedsums.go` the six reals of a table stand in an order whose sum is another one from the last key to the first (`turningReals`), and are one group. One insert fills each table, where 15 did, and brings the rows back when it comes again. One insert of sums in four runs twice.
+
+The judge of a text in `/internal/engine/oracle_test.go` takes an error of the `select` of an insert where SQLite gives the constraint error of an earlier row, if SQLite gives that error too once the insert has a `returning`. The difference is `select-before-write` in `/internal/sql/stmt/stmttest/differences.go`.
+
+### Why
+
+SQLite's sum carries the error of each step along. Two thirds of the orders of the six reals gave the same sum both ways, and a group rarely had five of them. The setup took half of the calls of a seed.
+
+### What worked
+
+`callOrderTurned` has 398 finds of its own in 1,000 seeds, where it had 79, and 335 without crashes, where it had 42. Any 100 seeds in a row have at least 29, and 26 without crashes. `callOrderIgnored` went from 273 to 610, and `sumReverse` from 211 to 646.
+
+### What didn't work
+
+Without crashes the control failed: `seed 4611687117939032645 fails without a planted bug: [...] the engine gives 1/1: integer overflow () and SQLite 19/1555: UNIQUE constraint failed: sums.k`. `/docs/todo/insert-select.md` has had the difference, and the differential check counts it, but the judge of the simulation did not know it. I first widened `sum-any-order` for it, which changed nothing, since no check asks that entry.
+
+`make recount` refused the first version: `reach "orderedsums: insert, groups: 19/1555: UNIQUE constraint failed: sums.k" 2 times together in their files, and a kind that is required needs three`. Only the insert of another caller could meet a key. The insert that runs twice makes it certain.
+
+Two bugs showed in one seed each by a symptom that was not listed: `callOrderFreeInJoin` by a select in a random order, and `callOrderTied` by the log, since the caller of its insert lost the lease and never learned the outcome. Both are listed now, with the seeds in `/internal/engine/testdata/replays.tsv`. Two older records there became `miss`.
+
+### What I learned
+
+The counts had said it all along: of 116 sums of reals in `TestDifferential`, 5 had other bits in reverse. It is 49 now.
+
+### What was tricky
+
+Values that overflow to infinity would show the order with three rows, but s4ql refuses an infinite sum, so they would hide more than they show.
+
+### What warrants review
+
+The last condition of `judgeText`, and `Holds` of `select-before-write`.
+
+### Future work
+
+None.

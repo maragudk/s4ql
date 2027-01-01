@@ -1511,6 +1511,24 @@ func Differences() []Difference {
 			},
 		},
 		{
+			ID: "select-before-write", Class: OtherMessage,
+			When:   "the select of an insert has an error of a value behind a row that breaks a constraint",
+			Record: "todo/insert-select.md", Words: "An error of the `select` comes before a constraint error of an earlier row",
+			Excuses: []string{
+				"an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer",
+			},
+			Holds: func(o Observed) bool {
+				return strings.HasPrefix(o.Theirs.Err, "19/") && computesFirst("insert ")(o) && computesFirst(" select ")(o)
+			},
+			Shown: Shown{
+				Setup:  []string{"create table d (k int primary key, n int) strict, without rowid", "create table g (k int primary key, h int not null, n int not null) strict, without rowid", "insert into d values (1, 1)", "insert into g values (1, 1, 1), (2, 2, 9223372036854775807), (3, 2, 1)"},
+				Src:    "insert into d select h, sum(n) from g where true group by h",
+				Ours:   "1/1: integer overflow",
+				Theirs: "19/1555: UNIQUE constraint failed: d.k",
+				Near:   "insert into d select h, sum(n) from g where h = 1 group by h",
+			},
+		},
+		{
 			ID: "parser-limits", Class: OtherMessage,
 			When:   "an expression is deeper than SQLite's limit",
 			Record: "../internal/sql/stmt/README.md", Words: "WHERE deeper than SQLite's limit",

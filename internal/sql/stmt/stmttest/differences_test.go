@@ -27,6 +27,10 @@ func TestDifference_Holds(t *testing.T) {
 			stmttest.Observed{Src: "select 1", Ours: stmttest.Given{Err: "1/1: sub-select returns 2 columns - expected 1"}, Theirs: rows}},
 		{"an error of a document for a statement without one", "json-by-plan",
 			stmttest.Observed{Src: "select 1", Ours: stmttest.Given{Err: "1/1: malformed JSON"}, Theirs: rows}},
+		{"an overflow of the select of an insert that SQLite runs", "select-before-write",
+			stmttest.Observed{Src: "insert into t select sum(k) from t", Ours: stmttest.Given{Err: stmttest.GivenOverflow}, Theirs: stmttest.Given{}}},
+		{"a broken constraint of s4ql's for another one of SQLite's", "select-before-write",
+			stmttest.Observed{Src: "insert into t select k from t", Ours: stmttest.Given{Err: "19/1299: NOT NULL constraint failed: t.k"}, Theirs: stmttest.Given{Err: "19/1555: UNIQUE constraint failed: t.k"}}},
 	} {
 		t.Run("should not take "+test.name, func(t *testing.T) {
 			all := stmttest.Differences()

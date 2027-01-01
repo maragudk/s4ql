@@ -1109,7 +1109,11 @@ Every check compares zeros to the bit, and says when s4ql must fail for one.
 
 ### The order of a sum of reals
 
-`orderedsums` draws the calls whose rows must come in one order. `orderedSumSequence` in `orderedsums.go` writes each call as text. The reals of `prices` and `parts` are 1e100, 1e60, their negatives, 1.0, and 3.0, so that most orders of a group give another sum, beside zeros of both signs, NULLs, and integers near the limits.
+`orderedsums` draws the calls whose rows must come in one order. `orderedSumSequence` in `orderedsums.go` writes each call as text. The reals of `prices` and `parts` are 1e100, 1e60, their negatives, 1.0, and 3.0, beside zeros of both signs, NULLs, and integers near the limits.
+
+- **The reals stand in an order that shows** (`turningReals`): they add up to another sum from the last key to the first. SQLite's sum is compensated, so two thirds of the orders of the six give the same one both ways, nine in ten orders of five do, and every order of four. The six are one group of `prices`, `g = 1`, and mostly one of `parts`.
+- **One insert fills each table,** so that the calls of a caller are mostly selects. When it comes again, it undoes the writes between.
+- **An insert of sums** empties its table after a select of it. One in four runs again before that, and meets the keys of the first.
 
 - **A call** (`orderedSumDraw.call`) mostly has an ORDER BY that ends in the key or orders by the summed REAL itself. One in several leaves rows tied, or has no ORDER BY, and is refused for reals.
 - **It stands in every place that has one:** the list, HAVING, ORDER BY, a scalar subquery, a correlated one, a body, a join, a select with `count(*) over ()`, and an insert.
