@@ -853,6 +853,16 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 }
 
 func (b build) groupedRows(src source) *aggregate {
+	// A grouping copies the group key, winners, and ordered arguments. A group input
+	// spool copies its whole record. A filter may discard a row or pass it straight on.
+	// Stop at any other operator, which might keep a row or give it to another reader.
+	input := src
+	if f, ok := input.(*filter); ok && f.bugs == nil {
+		input = f.src
+	}
+	if s, ok := input.(*scan); ok && !s.streams && s.held == nil && !b.how.bugs.groupCarry {
+		s.reuse = true
+	}
 	r := b.list
 	g := r.inputs
 	if g == nil {
@@ -993,7 +1003,10 @@ func (g *groupInputs) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.
 	if g.computed != nil {
 		g.longest = max(g.longest, g.columnsLength(row))
 	}
-	body = cloneValues(body)
+	if g.engine == nil || !g.engine.bugs.aliasSpool {
+		// The planted bug leaves the borrowed values in the spool.
+		body = cloneValues(body)
+	}
 	key := make([]*s4qlpb.Value, len(g.order))
 	for i, c := range g.order {
 		key[i] = body[c.Position-g.width]

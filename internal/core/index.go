@@ -1126,17 +1126,23 @@ type indexSteps struct {
 	// s is the statement of the scan from the first call of next on, and nil once it is given back.
 	s       *cacheStmt
 	started bool
+	// buffer holds the previous row only for a cursor that called ReuseRow.
+	reuse  bool
+	buffer []*s4qlpb.Value
 }
 
 // next row of the scan, or nil after the last. It is not called again after that or after an error.
 func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
-	var ok bool
+	step := i.started
+	var row []*s4qlpb.Value
 	var err error
-	if !i.started {
+	ok := true
+	if !step {
 		i.started = true
 		ok, err = i.first()
-	} else {
-		ok, err = i.s.Step()
+	}
+	if ok {
+		row, err = readRow(i.s.Stmt, 0, len(i.t.columns), i.scan.Columns, step, i.buffer)
 	}
 	if err != nil {
 		if i.s != nil {
@@ -1145,7 +1151,7 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 		}
 		return nil, err
 	}
-	if !ok {
+	if row == nil {
 		s := i.s
 		i.s = nil
 		return nil, i.c.rest(s)
@@ -1153,12 +1159,13 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 	if i.read != nil {
 		*i.read++
 	}
-	row, err := readRow(i.s.Stmt, 0, len(i.t.columns), i.scan.Columns)
-	if err != nil {
-		i.close()
-		return nil, err
+	if i.buffer == nil {
+		row = askedOnly(row, i.scan.Columns, i.columns)
+		if i.reuse {
+			i.buffer = row
+		}
 	}
-	return askedOnly(row, i.scan.Columns, i.columns), nil
+	return row, nil
 }
 
 // first prepares the statement of the scan and steps it to its first row. A statement whose step
@@ -1441,6 +1448,7 @@ type Cursor struct {
 	// ended is set once the rows have ended, with an error or without one, and gave while the last call
 	// of Next gave a row.
 	ended, gave bool
+	reuse       bool
 	t           *table
 	ix          *index
 	scan        IndexScan
@@ -1452,6 +1460,12 @@ type Cursor struct {
 }
 
 const scanOperation = "scan"
+
+// ReuseRow lets [Cursor.Next] overwrite the previous row on each call. Call it before the
+// first row, only when nothing changes a row or keeps a value past the next call or close.
+func (c *Cursor) ReuseRow() {
+	c.reuse = true
+}
 
 // Next row of the scan, or nil after the last, and after an error, when it gives back what the cursor holds.
 func (c *Cursor) Next() ([]*s4qlpb.Value, error) {
@@ -1537,6 +1551,7 @@ func (c *Cursor) start() error {
 		c.in = int(t.scanKey(ix, conn.bugs)[scan.InAt].Position)
 	}
 	c.rows = conn.scanIndex(ctx, t, ix, scan, tx.rowsRead())
+	c.rows.reuse = c.reuse
 	return nil
 }
 

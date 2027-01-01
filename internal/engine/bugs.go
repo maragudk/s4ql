@@ -31,6 +31,8 @@ import (
 // The zero value plants nothing. A value is the field of [Options] that is not exported, and nothing
 // in this package sets it but its tests.
 type bugs struct {
+	// Keep a borrowed value in the group key, the input spool, a held body, or a window partition.
+	aliasGroup, aliasSpool, aliasBody, aliasPartition bool
 	// skipUnique makes an insert write its row without the check that the table has no row with its
 	// primary key, so that the row replaces one.
 	skipUnique bool
@@ -3805,7 +3807,7 @@ func (h *heldBody) again(ctx context.Context) error {
 
 // planted reports whether [heldBody.misfound] gives the rows of the body.
 func (h *heldBody) planted() bool {
-	return h.how.bugs.joinedNullsMatch || h.how.bugs.joinedWindowLate && h.number >= 0
+	return h.how.bugs.aliasBody || h.how.bugs.joinedNullsMatch || h.how.bugs.joinedWindowLate && h.number >= 0
 }
 
 // equalNulls puts one value of their type for the two NULLs of each equality of the lookup in row, whose first width columns are those before
@@ -3861,6 +3863,11 @@ func (h *heldBody) misfound(ctx context.Context, s *scan) ([][]*s4qlpb.Value, er
 					continue
 				}
 			}
+		}
+		if bugs.aliasBody && len(rows) > 0 {
+			// The planted bug returns all matches in the same row.
+			copy(rows[0], row)
+			row = rows[0]
 		}
 		rows = append(rows, row)
 	}

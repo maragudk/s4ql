@@ -751,6 +751,15 @@ func (s *Stmt) ColumnBlob(i int) []byte {
 	return l.goSlice(blob, n)
 }
 
+// StepRow is [Stmt.Step] followed, if it gives a row, by [Stmt.Row] from column zero into values.
+func (s *Stmt) StepRow(values []Value) (bool, error) {
+	ok, err := s.Step()
+	if ok {
+		s.Row(0, values)
+	}
+	return ok, err
+}
+
 // Row reads the values of the current row from the column at index first on into values, each as its own
 // type, with a copy of the bytes of a text or a blob. It panics without a current row, which exists only
 // while the most recent call to [Stmt.Step] returned true, and for values beyond the columns.

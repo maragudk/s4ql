@@ -378,3 +378,74 @@ func TestEngine_scanColumns_cursors(t *testing.T) {
 		})
 	}
 }
+
+// TestEngine_reusedRows_plantedBugs keeps every result until its cursor is closed. A scan that
+// lends its row has that row poisoned also after the final step. Each fault lets one keeper
+// observe the next use of a buffer.
+func TestEngine_reusedRows_plantedBugs(t *testing.T) {
+	n := simSeeds(t, 50)
+	for _, test := range []struct{ keeper, sql string }{
+		{"group", "select g, max(b) from t where k >= ? group by g order by g"},
+		{"spool", "select k / 2 as x, max(b) from t where k >= ? group by k / 2 order by x"},
+		{"sort", "select b, -k as x from t where k >= ? order by x, k"},
+		{"cursor", "select b from t where k >= ? order by k"},
+		{"returning", "update t set g = g where k >= ? returning b"},
+		{"body", "select t.k, x.b from t join (select k, g, max(b) as b from t group by k, g) as x on x.g = t.g where t.k >= ? order by t.k, x.k"},
+		{"window", "select k, row_number() over (partition by g order by k) as n from t where k >= ? order by g, k"},
+	} {
+		t.Run(test.keeper, func(t *testing.T) {
+			d := newDuo(t, 0,
+				"create table t (k int primary key, g int, b blob) strict, without rowid",
+				"insert into t values (1, 1, x'01'), (2, 1, x'02'), (3, 2, x'03'), (4, 2, x'04'), (5, 3, x'05')",
+				"create index groups_of_t on t (g, k)")
+			d.i.e.SetSortBuffer(1 << 20)
+			d.i.forms.Force(new(false))
+			var found uint64
+			var poisoned int
+			for seed := range n {
+				rnd := rand.New(rand.NewPCG(seed, 1))
+				k := int64(1 + rnd.IntN(7))
+				payload := []byte{byte(rnd.Uint32()), 0, byte(rnd.Uint32())}
+				run := func(fault string) ([]string, []string) {
+					d.begin()
+					defer d.end(false)
+					d.run("update t set b = ? where k = ?", payload, k).ok()
+					defer d.i.c.PoisonRows(&poisoned, fault)()
+					rows, err := d.i.c.Query(t.Context(), test.sql, values([]any{k})...)
+					is.NotError(t, err, test.sql)
+					if fault == "returning" {
+						rows.ReuseReturnedColumn()
+					}
+					var held [][]*s4qlpb.Value
+					for row, err := range rows.All() {
+						is.NotError(t, err, test.sql)
+						held = append(held, row)
+					}
+					is.NotError(t, rows.Close())
+					var result []string
+					for _, row := range held {
+						var texts []string
+						for _, v := range row {
+							texts = append(texts, valueText(t, v))
+						}
+						result = append(result, strings.Join(texts, ","))
+					}
+					want := d.o.run(t, test.sql, k)
+					is.Equal(t, "", want.err)
+					return result, want.rows
+				}
+				control, want := run("")
+				is.EqualSlice(t, want, control, test.sql)
+				got, oracle := run(test.keeper)
+				is.EqualSlice(t, want, oracle, test.sql)
+				if !slices.Equal(want, got) {
+					found++
+				}
+			}
+			t.Logf("%d of %d seeds found the bug, %d rows poisoned", found, n, poisoned)
+			if n >= 50 && found*20 <= n {
+				t.Fatal("at most one in twenty seeds found the bug")
+			}
+		})
+	}
+}

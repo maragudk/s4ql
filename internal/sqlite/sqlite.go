@@ -208,6 +208,20 @@ static int s4ql_row(sqlite3_stmt *stmt, int first, int n, s4ql_cell *cells) {
 	return have;
 }
 
+typedef struct {
+	int result;
+	int columns;
+} s4ql_step_result;
+
+// s4ql_step_row steps and reads in one crossing. Only SQLITE_ROW has columns to read.
+static s4ql_step_result s4ql_step_row(sqlite3_stmt *stmt, int n, s4ql_cell *cells) {
+	s4ql_step_result step = {sqlite3_step(stmt), 0};
+	if (step.result == SQLITE_ROW) {
+		step.columns = s4ql_row(stmt, 0, n, cells);
+	}
+	return step;
+}
+
 // s4ql_disable_lookaside on the connection, so that every allocation goes through malloc and free.
 static int s4ql_disable_lookaside(sqlite3 *db) {
 	return sqlite3_db_config(db, SQLITE_DBCONFIG_LOOKASIDE, (void *)0, 0, 0);
@@ -1043,6 +1057,21 @@ func (s *Stmt) ColumnBlob(i int) []byte {
 	return C.GoBytes(blob, n)
 }
 
+// StepRow is [Stmt.Step] followed, if it gives a row, by [Stmt.Row] from column zero into values.
+// It makes one call into C and leaves values alone on an error or at the end.
+func (s *Stmt) StepRow(values []Value) (bool, error) {
+	if s.stmt == nil || len(values) == 0 {
+		return s.Step()
+	}
+	s.row = false
+	step := C.s4ql_step_row(s.stmt, C.int(len(values)), s.rowCells(len(values)))
+	ok, err := s.result(step.result)
+	if ok {
+		s.copyRow(0, int(step.columns), values)
+	}
+	return ok, err
+}
+
 // Row reads the values of the current row from the column at index first on into values, each as its own
 // type, with a copy of the bytes of a text or a blob. It costs one call of SQLite's library, whatever the
 // number of values. It panics without a current row, which exists only while the most recent call to
@@ -1055,10 +1084,19 @@ func (s *Stmt) Row(first int, values []Value) {
 	if len(values) == 0 {
 		return
 	}
-	if len(s.cells) < len(values) {
-		s.cells = make([]C.s4ql_cell, len(values))
+	have := C.s4ql_row(s.stmt, C.int(first), C.int(len(values)), s.rowCells(len(values)))
+	s.copyRow(first, int(have), values)
+}
+
+func (s *Stmt) rowCells(n int) *C.s4ql_cell {
+	if len(s.cells) < n {
+		s.cells = make([]C.s4ql_cell, n)
 	}
-	if have := int(C.s4ql_row(s.stmt, C.int(first), C.int(len(values)), &s.cells[0])); first < 0 || first+len(values) > have {
+	return &s.cells[0]
+}
+
+func (s *Stmt) copyRow(first, have int, values []Value) {
+	if first < 0 || first > have-len(values) {
 		panic(fmt.Sprintf("sqlite: %v columns from the index %v on out of range for %v columns", len(values), first, have))
 	}
 	for i := range values {
