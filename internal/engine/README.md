@@ -3191,7 +3191,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `spoolHeldBits` | 93 of 1,000, 87 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the read spool | 0 |
 | `spoolHeldHash` | 584 of 1,000, 478 of them by its own violation, "DISTINCT over a table in sorted order without some rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
 | `spoolSpillLoses` | 297 of 1,000, 276 of them by its own violation, "DISTINCT over a table in sorted order without some rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
-| `spoolSpillTwice` | 321 of 1,000, 62 of them by its own violation, "the event of the window function has statement.spool_rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
+| `spoolSpillTwice` | 321 of 1,000, 305 of them by its own violation, "with a row given twice: the engine gives" (on 2027-01-01) | none, a bug of the read spool | 0 |
 | `timePerExpression` | 935 of 1,000, 869 of them by its own violation, "insert: a moment later" | none, a bug of the time | 0 |
 | `timePerRow` | 754 of 1,000, 560 of them by its own violation, "update: a moment later" | none, a bug of the time | 0 |
 | `timePerSubquery` | 774 of 1,000, 759 of them by its own violation, "for subquery 1, and the rules [" | none, a bug of the time | 0 |

@@ -8773,7 +8773,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"cursorWindowRest", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
 		{"cursorKeepsCount", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a higher count", "with other rows before its error"), around...)},
 		// The bug of the rows of a spool that leave Go.
-		{"spoolSpillTwice", defaultWorkload, "default", stmttest.Windows, slices.Concat([]string{`the event of the window function has statement.spool_rows "`}, bodyEvents("bodies.rows", "bodies.held_rows"), windowFinds(anywhere, "with a higher count", "with rows too many"), numbered)},
+		{"spoolSpillTwice", defaultWorkload, "default", stmttest.Windows, slices.Concat([]string{" with a row given twice: the engine gives"}, windowFinds(everything, "with a higher count", "with rows too many", "with other rows"), []string{`the event of the window function has statement.spool_rows "`}, bodyEvents("bodies.rows", "bodies.held_rows"), numbered)},
 		{"windowPartitionLost", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
@@ -9593,6 +9593,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},
 		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder, "callOrderTurned": inAnOrder, "numbersSpillLoses": inAnOrder,
 		"maxDropLast":      {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
+		"spoolSpillTwice":  {" with other rows: ": regexp.MustCompile(`(?i)\blimit\b| over a (streamed|merged) body `)},
 		"spoolReverseTies": {"and the rules, in their order, [": regexp.MustCompile(`(?i)\b(sum|avg|total)\([^()]* order by `)},
 		"joinWholeReal":    {shuffledRows: regexp.MustCompile(` join `)},
 		"spoolFirstTerm":   {"rows limited before ranking": regexp.MustCompile(` order by [^,]+, `)},
@@ -9926,8 +9927,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 					return false
 				}
 			} else if b.profile == stmttest.Windows && strings.Contains(v, "window function over ") && !byNumber(v) {
-				// Another number moves a row only where the rows come in the order of the number.
-				if strings.Contains(v, " with its rows in another order: ") || strings.Contains(v, " with other rows: ") {
+				// Another number moves a row only where the rows come in the order of the number. A row that a spool gives twice
+				// takes the place of another under a LIMIT.
+				if strings.Contains(v, " with its rows in another order: ") || strings.Contains(v, " with other rows: ") && bug != "spoolSpillTwice" {
 					return false
 				}
 				// Another error comes from terms that are not computed or in another order, which takes a second

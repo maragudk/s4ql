@@ -251,3 +251,47 @@ Nothing beyond the conflict.
 ### Future work
 
 None.
+
+## Step 6: A row given twice, in CI
+
+**Author:** builder
+
+### Prompt Context
+
+**Verbatim prompt:** "CI failed one job: asan-engine (14) 164392668070: TestSimulation_plantedBugs/spoolSpillTwice: '11 of 63 seeds of the profile windows find the bug, 2 of them by "the event of the window function has statement.spool_rows ..."'. [...] Do not lower a floor: strengthen the check so that a row given twice at the overflow of a spool is seen by its own violation much more often [...] until spoolSpillTwice is found by its own violation by more than one in ten of 1,000 seeds and holds at CI's size in every shard it can land in (run it at 63 seeds with ten different base seeds)."
+**Interpretation:** Find the cause of the failure, and give the bug a violation of its own that most of its seeds show.
+**Inferred intent:** A planted bug that is hard to see says that a real one would be too.
+
+### What I did
+
+`WindowModel.difference` in `/internal/sql/stmt/stmttest/windowmodel.go` now names `a row given twice`: a row that comes more often than the statement without its LIMIT gives it, whatever its numbers. That is the bug's own violation now. I also let the bug show `with other rows` where the statement has a LIMIT.
+
+### Why
+
+The rows were compared before, and 303 of the 321 seeds showed `with rows too many`. I had named the rarest symptom, the count in the event, as the bug's own.
+
+### What worked
+
+305 of 1,000 seeds find it by its own violation, where 62 did. Without crashes 252 do. Of any 63 seeds in a row at least 12 do, and 10 without crashes, and none needs more than 29 to reach two.
+
+### What didn't work
+
+The floor had held: the bug had its two seeds after 63. The job failed on `seed 4611686018427388035 finds the bug by another violation: [...] window function over a table with other rows`, since a rule for the bugs of numbers left that symptom out for a statement that is not in the order of a number. Under LIMIT 2 the engine gave `1,1,6` twice in the place of two rows.
+
+My 1,000 seeds had not shown it. The simulation crashes no instance under the address sanitizer, so a seed is another run there. In mine the same seed also had a listed symptom.
+
+### What I learned
+
+With `asanEnabled` set to true for a run, `/internal/engine/noasan_test.go` gives the runs of the sanitizer's job on a Mac, which has no `-asan`. New planted bugs are worth 1,000 seeds that way too.
+
+### What was tricky
+
+Two rows can look the same. With `limit 2`, two rows of one value are wrong but not given twice if the table has both, so the model asks the statement without its LIMIT.
+
+### What warrants review
+
+`WindowModel.twice`, and the scope of `spoolSpillTwice` in `/internal/engine/simulation_test.go`.
+
+### Future work
+
+None.

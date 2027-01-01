@@ -46,6 +46,8 @@ func TestWindowModel_Judge(t *testing.T) {
 		seen, held int
 		// wrong is an outcome with a value of the window function changed, and difference what the model says of it.
 		wrong, difference string
+		// unsure is whether the model does not say of a row that comes again that it is given twice.
+		unsure bool
 	}{
 		{name: "should count the rows that WHERE leaves, and not those of the LIMIT", src: "select k, count(*) over () from a where g = 1 or g is null order by k limit 2", rows: "1,4 3,4", seen: 4, held: 2,
 			wrong: "1,2 3,2", difference: "window function over a table with a lower count"},
@@ -59,14 +61,20 @@ func TestWindowModel_Judge(t *testing.T) {
 			wrong: "1,1,1,1", difference: "window function over a table with other numbers"},
 		{name: "should order by a number", src: "select k, row_number() over (order by h, k) as n from a order by n limit 3", rows: "5,1 2,2 1,3", seen: 6, held: 9,
 			wrong: "2,1 5,2 1,3", difference: "window function over a table with other rows"},
+		{name: "should find a row that comes twice in the place of one that LIMIT takes", src: "select k, row_number() over (order by k desc) from a order by k limit 2", rows: "1,6 2,5", seen: 6, held: 8,
+			wrong: "1,7 1,6", difference: "window function over a table with a row given twice"},
+		{name: "should not take two rows that look the same for one", src: "select g, row_number() over (order by k) from a order by k limit 2", rows: "1,1 7,2", seen: 6, held: 8,
+			wrong: "1,1 1,4", difference: "window function over a table with other rows", unsure: true},
 		{name: "should give the rows that tie by the key", src: "select k, row_number() over (order by k) from a where g = 1 or g is null order by g", rows: "3,2 5,4 1,1 4,3", seen: 4, held: 8,
 			wrong: "5,4 3,2 4,3 1,1", difference: "window function over a table with its rows in another order"},
 		{name: "should count the groups that HAVING leaves", src: "select g, count(*) over (), sum(h) from a group by g having count(*) > 1 order by g limit 1", rows: "null,3,1", seen: 3, held: 3,
 			wrong: "null,6,1", difference: "window function over groups of a table with a higher count"},
+		{name: "should find a group that comes twice in the place of one that LIMIT takes", src: "select g, count(*) over (), sum(h) from a group by g order by g limit 2", rows: "null,3,1 1,3,4", seen: 3, held: 3,
+			wrong: "null,4,1 null,4,1", difference: "window function over groups of a table with a row given twice"},
 		{name: "should compute the terms of a window for the rows that LIMIT leaves out", src: "select k, row_number() over (order by 6 / h, k) from a order by k limit 1", err: "s4ql: division by zero in / (at offset 38)",
 			wrong: "1,1", difference: "window function over a table with other rows before its error"},
 		{name: "should compute the select list for the rows alone that LIMIT leaves", src: "select 6 / h, count(*) over () from a order by k limit 1", rows: "6,6", seen: 6, held: 1,
-			wrong: "6,1", difference: "window function over a table with a lower count"},
+			wrong: "6,1", difference: "window function over a table with a lower count", unsure: true},
 		{name: "should give the rows before an error of the select list", src: "select 6 / h, count(*) over () from a order by k", rows: "6,6", err: "s4ql: division by zero in / (at offset 7)",
 			wrong: "6,1", difference: "window function over a table with other rows before its error"},
 		{name: "should read nothing for LIMIT 0", src: "select k, row_number() over (order by 6 / h, k) from a order by k limit 0"},
@@ -98,7 +106,11 @@ func TestWindowModel_Judge(t *testing.T) {
 			if test.err != "" || test.held == 0 {
 				return
 			}
-			is.True(t, strings.Contains(judge(test.rows+" "+strings.Fields(test.rows)[0], "", nil), " with rows too many: "))
+			twice := " with a row given twice: "
+			if test.unsure {
+				twice = " with rows too many: "
+			}
+			is.True(t, strings.Contains(judge(test.rows+" "+strings.Fields(test.rows)[0], "", nil), twice))
 			for _, k := range []string{"statement.windows", "statement.windows.rows", "statement.spool_rows", "statement.access"} {
 				is.True(t, strings.HasPrefix(judge(test.rows, "", map[string]string{k: "77"}), "the event of the window function has "+k+" "), k)
 			}
