@@ -1704,7 +1704,7 @@ internal/core/cache.go openConn element: schema: unknownSchema, =>
 	The version is then 0, that of a cache without a table, which has nothing that a new connection could have looked up.
 internal/core/replay.go displaced.upsert condition: err != nil => true #2
 	Only the planted bug replayIndexKept comes here. It then leaves out the whole row and not only the keys of its indexes, another wrong state.
-internal/core/snapshot.go ReadTx.writeSnapshot remove statement: return format.Name{}, s, err => #2
+internal/core/snapshot.go ReadTx.writeSnapshot remove statement: return format.Name{}, s, err => #3
 	Only the planted bug snapshotUnpinned comes here, which ends the transaction and begins another. Where one of the two fails, the snapshot then fails at its next read, or reads on in the open transaction, another snapshot of the bug.
 internal/core/snapshot_open.go snapshotStart.attrs swap arguments: append(attrs, slog.Int(attrSnapshotRows, s.rows), slog.Int(attrSnapshotParts, s.parts), slog.Int64(attrSnapshotBytes, s.last.size)) => append(attrs, slog.Int(attrSnapshotRows, s.rows), slog.Int64(attrSnapshotBytes, s.last.size), slog.Int(attrSnapshotParts, s.parts))
 	The attributes of an event are named, and their order means nothing.
@@ -1752,7 +1752,7 @@ internal/core/snapshot.go ReadTx.writeSnapshot constant: len(cts) > 0 => len(cts
 internal/core/snapshot.go ReadTx.writeSnapshot condition: err != nil => false #3
 	Only the planted bug snapshotUnpinned comes here, as for the return under it.
 internal/core/snapshot.go snapshotLoad.tables remove statement: parts = slices.Clone(parts) =>
-	Only the planted bug loadReversed comes here. It then reverses the parts in the head itself, which a second attempt of the load turns back, another wrong order.
+	Only the planted bug loadReversed comes here. It then reverses the parts in the head itself, so that a second attempt loads them in the right order. The seeds that find the bug do so in the first.
 internal/core/snapshot.go snapshotLoad.tables condition: err != nil => false #4
 	Only the planted bug loadCommitsEarly comes here. Where its commit fails, the load then fails at its next statement or commits at its end.
 internal/core/snapshot.go snapshotLoad.tables remove statement: return err => #3
@@ -1784,8 +1784,6 @@ internal/core/snapshot.go snapshotLoad.part remove statement: return releaseErr 
 # Work and orders that change nothing.
 internal/core/snapshot.go LoadSnapshot swap arguments: errors.Join(err, s.d.w.close(classify(err) == kindLocal)) => errors.Join(s.d.w.close(classify(err) == kindLocal), err)
 	The close still runs after the load, and a caller finds either error in the two. Only their order in the message changes.
-internal/core/snapshot.go ReadTx.beginSnapshot swap arguments: errors.Join(sizeErr, err) => errors.Join(err, sizeErr)
-	A caller finds either error in the two. Only their order in the message changes, and both come from the same failure of the cache.
 internal/core/snapshot.go snapshotLoad.run condition: err == nil => false
 	After a commit, no transaction is open. The rollback then gives the error that says so, which mustStop leaves alone.
 internal/core/snapshot.go snapshotLoad.run remove statement: return =>

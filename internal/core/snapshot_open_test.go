@@ -361,6 +361,27 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 		})
 	})
 
+	t.Run("should not start the load when the lease is lost while the head is on its way", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			want := w.seedSnapshot(t, 0)
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: hold, times: 1, delay: 10 * time.Minute})
+			a := w.openOn(t, "a", s, core.Options{Logger: events.logger(), ObjectTimeout: time.Hour})
+			synctest.Wait()
+			s.on("swap", "", drop, -1)
+			s.on("get", "manifest", drop, -1)
+			b := w.serve(t, "b", core.Options{})
+			s.clear()
+			elapse(15 * time.Minute)
+			is.Equal(t, 1, len(events.with(core.EventCatchUp, core.AttrOutcome, "failed")))
+			is.Equal(t, 1, s.count("get", "/snapshots/"))
+			is.NotError(t, b.Close(t.Context()))
+			is.NotError(t, waitLong(t, a))
+			is.Equal(t, want, read(t, a))
+		})
+	})
+
 	t.Run("should end the load at the next batch or index once the lease is lost, whichever that is", func(t *testing.T) {
 		// A batch of each of the three parts, the index, and the commit.
 		const steps = 5
@@ -587,7 +608,7 @@ func TestDB_catchUp_snapshot_faults(t *testing.T) {
 		}
 	})
 
-	t.Run("should stop with the error of SQLite when the cache fails within a part, whatever becomes of the rest of the part", func(t *testing.T) {
+	t.Run("should stop with the error of SQLite when the cache fails within a part, and not with that of its download, which breaks off after it", func(t *testing.T) {
 		for _, code := range []int{0, 13} {
 			bubble(t, func(t *testing.T, w *world) {
 				d := w.serve(t, "seed", core.Options{})
@@ -673,7 +694,7 @@ func TestDB_catchUp_snapshot_faults(t *testing.T) {
 		{"read", faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.AnyFile, Times: 1}},
 	} {
 		t.Run("should stop when a "+fault.name+" of the cache fails during the load, and serve the state after a reopen", func(t *testing.T) {
-			failures := 0
+			failures, loads := 0, 0
 			for n := 0; ; n++ {
 				var failed bool
 				bubble(t, func(t *testing.T, w *world) {
@@ -703,6 +724,9 @@ func TestDB_catchUp_snapshot_faults(t *testing.T) {
 					if failed {
 						failures++
 						is.Error(t, core.ErrLocal, err)
+						if strings.Contains(err.Error(), ": load a snapshot: ") {
+							loads++
+						}
 					} else {
 						is.NotError(t, err)
 						is.Equal(t, want, read(t, d))
@@ -714,8 +738,8 @@ func TestDB_catchUp_snapshot_faults(t *testing.T) {
 					break
 				}
 			}
-			is.True(t, failures > 1, fmt.Sprint(failures, " operations failed"))
-			t.Logf("%v operations of the load and the commits after it failed, each in a run of its own", failures)
+			is.True(t, loads > 0 && failures > loads, fmt.Sprintf("%v of the %v operations that failed were of the load", loads, failures))
+			t.Logf("%v operations of the load and %v after it failed, each in a run of its own", loads, failures-loads)
 		})
 	}
 }

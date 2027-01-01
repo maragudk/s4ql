@@ -48,20 +48,20 @@ The mutants of `/internal/core/snapshot.go` and `/internal/core/snapshot_open.go
 | `LoadSnapshot` drops the write-ahead log after a local failure, keeps it after another, or goes on after an open that failed | 3 | killed: each write, sync, read, and open of the cache fails once, and the files left behind are looked at |
 | A busy or failing cache at the start of a load is taken for another position | 4 | killed: a read fails while another connection has changed the cache, and a busy event does not name the snapshot |
 | A failed read of the schema after the rows or the index is taken for a broken snapshot, or panics | 4 | killed: a database whose rows and schema do not fit in SQLite's memory |
-| A lost lease does not end the load at the next batch or index | 4 | killed: the lease is lost at each point where the load looks |
-| A failure of the cache within a part is taken for damage of the part, or the other way round | 8 | killed: the cache fails in the middle of a part, whose rest is whole or damaged; and the sub-journal cannot be read at the rollback to the savepoint |
+| A lost lease does not end the load at the next batch or index, or lets it start | 6 | killed: the lease is lost at each point where the load looks, and while the head is on its way |
+| A failure of the cache within a part is taken for damage of the part, or the other way round | 8 | killed: the cache fails in the middle of a part, whose download breaks off after it; and the sub-journal cannot be read at the rollback to the savepoint |
 | A rollback that leaves its transaction open does not stop the instance | 6 | killed: the writer's rollback fails once |
 | A snapshot with a value above the limit of the cache is tried again for ever | 2 | killed: the open ends as the replay of the log does |
 | Others with no result: a stale schema after a failed load, a position that is not set, no reason in the event | 3 | killed |
-| The second checks of the lease, the error, the empty log, the schema, and the end of the transaction | 22 | the code is gone |
+| The second checks of the error, the empty log, the schema, and the end of the transaction | 20 | the code is gone |
 | Code of planted bugs | 9 | equivalent |
 | Errors of SQLite that come only for want of memory | 10 | equivalent |
 | The order of the attributes of an event | 6 | equivalent |
 | Work and orders that change nothing | 5 | equivalent |
 
-I planted one or more mutants of each group with `go test -overlay`, so the tree never held one, and read the failure, about 50 in all. The entries are at the end of `/internal/sql/mutation/equivalent.txt`. The entry of the return under `snapshotUnpinned` moved from `#3` to `#2`, since a return before it is gone; under the old number it would have named the check of `Indexes`.
+I planted one or more mutants of each group with `go test -overlay`, so the tree never held one, and read the failure, about 50 in all. The entries are at the end of `/internal/sql/mutation/equivalent.txt`.
 
-**Dead code removed.** In `snapshotStart.load`, the check of the lease before the load (its first tick does that) and of `unusable` before `cacheError` (which passes such an error on). In `snapshotLoad.run`, two of three `c.forget()`. In `snapshotLoad.part`, the case for a transaction that SQLite has ended: the rollback to the savepoint fails then, and its error is now `errTxEnded`. In the write, the refusal of an empty log that `format.WriteSnapshot` gives too, and `snapshotHeader` and `snapshotTables` are one function, `beginSnapshot`, with one check. In `setLoaded`, an error that the reader of the head has excluded.
+**Dead code removed.** In `snapshotStart.load`, the check of `unusable` before `cacheError`, which passes such an error on. In `snapshotLoad.run`, two of three `c.forget()`: every transaction of an instance reads the schema again when its version is another. `Scratch.Read` did not, so it forgets the tables itself now. In `snapshotLoad.part`, the case for a transaction that SQLite has ended: the rollback to the savepoint fails then, and its error is now `errTxEnded`. In the write, the refusal of an empty log that `format.WriteSnapshot` gives too, and `snapshotHeader` and `snapshotTables` are one function, `beginSnapshot`, with one check of the transaction. In `setLoaded`, an error that the reader of the head has excluded.
 
 ### Why
 
@@ -83,11 +83,22 @@ A retry in a `synctest` bubble has no end that a clock bounds: a mutant that mak
 
 ### What was tricky
 
-Two joined conditions hid each other. `stillHolds` and the first tick both ended a load without the lease, so neither could be killed, and the same held for `unusable` before and within `cacheError`. Removing one made the other testable.
+Two conditions one after the other hide each other, as `unusable` before and within `cacheError` did, and it is easy to remove one that is needed. Two of my removals were wrong, and the tests passed with both. The review found them; each has a test now.
+
+- I took the check of the lease before the load for a copy of the load's first tick. The first tick comes after the download of a part, and the head can be on its way while the lease is lost. The instance then made one request more, and took the write lock of a cache that another instance may serve from.
+- I took the `c.forget()` of a failed load for needless, because the next transaction of an instance looks at the version of the schema. A read of a `Scratch` did not, and found the tables of the load that had failed.
+
+The other findings that led to a change:
+
+- `beginSnapshot` read the tables after the size of the log had failed, when SQLite may have ended the transaction, and dropped the head when the tables failed, from which the event of a failed snapshot takes its commits. Both are as before the change again.
+- The tests of faults did not show that every kind of fault had hit, that a read failed in the load and not only after it, and that no head was handed over. They do now.
+- An entry of `equivalent.txt` gave a wrong reason.
+
+Left: a `Scratch` at an empty log gets its refusal from the format now. It is `ErrInvalid` still, with another text, and the check of a log never asks for it. The comments of the tests that say what SQLite keeps in memory stay, since they say why the sizes are what they are.
 
 ### What warrants review
 
-The removals in `snapshotLoad.run` and `snapshotStart.load`, and the order of `errTxEnded` and the error of the rollback in `snapshotLoad.part`. To check a test, plant a mutant of its group.
+The removals in `snapshotLoad.run` and `snapshotStart.load`, the `forget` in `Scratch.Read`, and the order of `errTxEnded` and the error of the rollback in `snapshotLoad.part`. To check a test, plant a mutant of its group.
 
 ### Future work
 

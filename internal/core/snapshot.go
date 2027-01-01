@@ -80,7 +80,7 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 	bugs := r.d.bugs.snapshot
 	s, cts, err := r.beginSnapshot(ctx)
 	if err != nil {
-		return format.Name{}, nil, err
+		return format.Name{}, s, err
 	}
 	if bugs.noTable && len(cts) > 0 {
 		// The planted bug.
@@ -127,7 +127,7 @@ func (r *ReadTx) writeSnapshot(ctx context.Context, partSize int, put putObject)
 
 // beginSnapshot gives the head of a snapshot of the state that the transaction sees, without its tables, and the
 // tables, in the order in which they were created, which [Tx.References] needs in a cache that starts from the
-// snapshot too.
+// snapshot too. It gives the head also where it cannot read the tables.
 func (r *ReadTx) beginSnapshot(ctx context.Context) (*s4qlpb.Snapshot, []*s4qlpb.CreateTable, error) {
 	const operation = "snapshot"
 	if err := r.check(ctx, operation); err != nil {
@@ -139,18 +139,20 @@ func (r *ReadTx) beginSnapshot(ctx context.Context) (*s4qlpb.Snapshot, []*s4qlpb
 		// The planted bug.
 		position = (*bugs.position)(position)
 	}
+	commits, logBytes, err := r.c.logSize()
+	if err != nil {
+		return nil, nil, r.fail(ctx, operation, err)
+	}
+	h := s4qlpb.SnapshotHeader_builder{Version: new(uint32(format.SnapshotVersion)), Commit: position[:], Commits: new(uint64(commits)), LogBytes: new(uint64(logBytes))}
+	s := s4qlpb.Snapshot_builder{Header: h.Build()}.Build()
+
 	list := r.c.listCreated
 	if bugs.tableOrder {
 		// The planted bug.
 		list = r.c.list
 	}
-	commits, logBytes, sizeErr := r.c.logSize()
 	tables, err := list()
-	if err := errors.Join(sizeErr, err); err != nil {
-		return nil, nil, r.fail(ctx, operation, err)
-	}
-	h := s4qlpb.SnapshotHeader_builder{Version: new(uint32(format.SnapshotVersion)), Commit: position[:], Commits: new(uint64(commits)), LogBytes: new(uint64(logBytes))}
-	return s4qlpb.Snapshot_builder{Header: h.Build()}.Build(), createTables(tables), nil
+	return s, createTables(tables), r.fail(ctx, operation, err)
 }
 
 // writeSnapshotRows of the table st in parts, which it hands to put and adds to st with the number of rows.

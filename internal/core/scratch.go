@@ -69,6 +69,8 @@ func (s *Scratch) Read(ctx context.Context) (*ReadTx, error) {
 	if err := d.w.exec("begin"); err != nil {
 		return nil, d.cacheError(ctx, "read", err)
 	}
+	// A load can have left the tables that it created, also after its transaction was rolled back.
+	d.w.forget()
 	rd := &Reader{d: d, c: d.w}
 	rd.tx = &ReadTx{d: d, rd: rd, c: d.w, position: position}
 	return rd.tx, nil

@@ -325,10 +325,38 @@ func TestWriteSnapshot(t *testing.T) {
 			is.Error(t, core.ErrLocal, err, "read ", n)
 			is.Error(t, core.ErrLocal, d.Err(), "read ", n)
 			is.Equal(t, format.Name{}, name)
+			for object, data := range objects {
+				_, err := format.ReadSnapshot(bytes.NewReader(data), object)
+				is.Error(t, format.ErrNewerVersion, err, "a head was handed over")
+			}
 			_ = d.Close(t.Context())
 		}
 		is.True(t, failed >= 10, fmt.Sprint(failed, " reads"))
 		t.Logf("%v reads failed, each in a run of its own", failed)
+	})
+
+	t.Run("should stop the instance, and hand over nothing, when it cannot read the size of the log after other reads of the transaction", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		t.Cleanup(func() { is.NotError(t, vfs.Close()) })
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{VFS: vfs.Name()})
+		// The row is longer than what SQLite keeps of the cache in memory, so the size of the log, which the start of
+		// the transaction read beside the position, is no longer there.
+		transact(t, d, createWith(typedTable("t", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)), upsert("t", 1, strings.Repeat("s4ql", 1_000_000)))
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		_, err = r.Get(t.Context(), "t", row(1))
+		is.NotError(t, err)
+		vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB | faultvfs.WAL, Times: 1})
+		objects := coretest.SnapshotObjects{}
+		name, err := objects.Write(t.Context(), r, 100)
+		is.Equal(t, 1, vfs.Failures())
+		is.Error(t, core.ErrLocal, err)
+		is.Error(t, core.ErrLocal, d.Err())
+		is.Equal(t, format.Name{}, name)
+		is.Equal(t, 0, len(objects))
+		_ = d.Close(t.Context())
 	})
 
 	t.Run("should fail without a stop when there is no room for its spool file", func(t *testing.T) {
@@ -586,8 +614,8 @@ func TestLoadSnapshot(t *testing.T) {
 	t.Run("should leave the cache empty, or whole, and its write-ahead log for the next open, when any operation on it fails", func(t *testing.T) {
 		w := newWorld(t)
 		objects, name, want := keyed(t, w, core.Options{})
-		failed := 0
 		for _, op := range []faultvfs.Op{faultvfs.Write, faultvfs.Sync, faultvfs.Read, faultvfs.Open} {
+			failed := 0
 			for n := 0; ; n++ {
 				vfs, err := faultvfs.New()
 				is.NotError(t, err)
@@ -608,7 +636,8 @@ func TestLoadSnapshot(t *testing.T) {
 					is.Error(t, os.ErrNotExist, statErr)
 					break
 				}
-				if failed++; err != nil && op&(faultvfs.Write|faultvfs.Sync) != 0 {
+				// An open that fails can come before there is a log.
+				if failed++; err != nil && !strings.HasPrefix(err.Error(), "open the cache: ") {
 					is.NotError(t, statErr, "the close took the write-ahead log away after the fault ", n, " of ", op)
 				}
 				position, state, dumpErr := cacheDump(filepath.Join(w.dir, cache+".db"))
@@ -620,8 +649,32 @@ func TestLoadSnapshot(t *testing.T) {
 					is.NotError(t, w.emptied(cache))
 				}
 			}
+			is.True(t, failed > 1, fmt.Sprint(failed, " faults of ", op))
 		}
-		is.True(t, failed >= 10, fmt.Sprint(failed, " faults"))
+	})
+
+	t.Run("should leave a scratch cache without the tables of a load that failed, also for its next read", func(t *testing.T) {
+		w := newWorld(t)
+		objects, name, _ := keyed(t, w, core.Options{})
+		cache, err := core.OpenScratch(w.host, filepath.Join(w.dir, "b.db"), core.Options{})
+		is.NotError(t, err)
+		defer func() { is.NotError(t, cache.Close()) }()
+		table := ""
+		err = cache.Load(t.Context(), name, func(ctx context.Context, n format.Name) (io.ReadCloser, error) {
+			if n != name {
+				return nil, errScripted
+			}
+			head := &s4qlpb.Snapshot{}
+			is.NotError(t, proto.Unmarshal(objects[name], head))
+			table = head.GetTables()[0].GetTable().GetTable()
+			return objects.Get(ctx, n)
+		})
+		is.Error(t, errScripted, err)
+		r, err := cache.Read(t.Context())
+		is.NotError(t, err)
+		_, err = r.Table(t.Context(), table)
+		is.Error(t, core.ErrNoTable, err)
+		is.NotError(t, r.Close(t.Context()))
 	})
 
 	t.Run("should leave the cache empty when it cannot read again what the load has written", func(t *testing.T) {

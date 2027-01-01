@@ -56,7 +56,13 @@ func (s *snapshotStart) load(ctx context.Context) (bool, error) {
 	l.fetch = func(ctx context.Context, name format.Name, use func(body io.Reader) error) error {
 		return d.fetchObject(ctx, name, &s.downloads, use)
 	}
-	err := d.again(ctx, func() error { return d.cacheError(ctx, "load a snapshot", l.run(ctx)) }, unusable)
+	err := d.again(ctx, func() error {
+		// The lease can be lost while the head is on its way.
+		if err := d.stillHolds(); err != nil {
+			return err
+		}
+		return d.cacheError(ctx, "load a snapshot", l.run(ctx))
+	}, unusable)
 	if err == nil {
 		s.loaded = true
 		for _, st := range s.head.GetTables() {
