@@ -93,12 +93,13 @@ type Options struct {
 // use, and a Conn is not: each statement is its own transaction of the database, and the database
 // runs one write transaction at a time, and the read transactions of the connections in parallel.
 type Engine struct {
-	newSpool func(context.Context, []bool, *core.SpoolUsage) (*core.ReadSpool, error)
-	// newBufferedSpool is newSpool with the rows in Go up to a limit of bytes.
+	// newBufferedSpool makes a spool of rows, in Go up to a limit of bytes.
 	newBufferedSpool func(ctx context.Context, descending []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error)
 	// newValueSet makes the set of the values that a count(distinct x) has counted, or of those of a
 	// subquery of IN, with up to limit bytes of them in Go.
 	newValueSet func(usage *core.SpoolUsage, limit int64) (*core.ValueSet, error)
+	// newNumberSpool makes the spool of the values of an ordered sum, in Go up to a limit of bytes.
+	newNumberSpool func(descending []bool, usage *core.SpoolUsage, limit int64) (*core.NumberSpool, error)
 	// newRowTable makes the table of the rows of a body that a join finds, in Go up to a limit of bytes.
 	newRowTable func(usage *core.SpoolUsage, limit int64) (*core.RowTable, error)
 	// sortBuffer is the limit of newBufferedSpool for a sort by the alias of an expression or of groups, and of
@@ -138,7 +139,7 @@ type Engine struct {
 // time from.
 func New(d *core.DB, h host.Host, options Options) *Engine {
 	e := newEngine(coreDB{d: d}, h, options)
-	e.newSpool, e.newBufferedSpool = d.NewReadSpool, d.NewBufferedReadSpool
+	e.newBufferedSpool, e.newNumberSpool = d.NewBufferedReadSpool, d.NewNumberSpool
 	e.newValueSet, e.newRowTable = d.NewValueSet, d.NewRowTable
 	e.newReturning, e.returningMemory = d.NewReturningSpool, defaultReturningMemory
 	return e

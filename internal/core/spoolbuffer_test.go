@@ -1,18 +1,22 @@
 package core_test
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"math/rand/v2"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	"maragu.dev/is"
 
 	"maragu.dev/s4ql/internal/core"
 	"maragu.dev/s4ql/internal/core/coretest"
+	"maragu.dev/s4ql/internal/expr"
 	"maragu.dev/s4ql/internal/s4qlpb"
 )
 
@@ -160,6 +164,164 @@ func bufferedReadSpools(t *testing.T, bug string) []string {
 	is.True(t, bug != "" || refused > 20 && evicted > 100 && spilled > 50 && spilledHeap > 5, fmt.Sprint(refused, evicted, spilled, spilledHeap))
 	is.NotError(t, d.Err())
 	return read
+}
+
+// TestBufferedReadSpool_Held looks for the rows of a key and replaces them in spools that differ in the bytes that they hold
+// in Go, as a DISTINCT does, and requires the same answers, counts, and rows, and other ones with each planted fault.
+func TestBufferedReadSpool_Held(t *testing.T) {
+	differences := func(t *testing.T, bug string) (differ, held, replaced, evicted, moved int) {
+		t.Helper()
+		options := core.Options{SpoolLimit: 1500}
+		is.True(t, bug == "" || coretest.PlantReadSpool(&options, bug), bug)
+		d := newWorld(t).serve(t, "a", options)
+		for seed := range uint64(400) {
+			r := rand.New(rand.NewPCG(seed, 5))
+			dirs := make([]bool, 1+r.IntN(3))
+			for i := range dirs {
+				dirs[i] = r.IntN(2) == 0
+			}
+			var n int64
+			if r.IntN(2) == 0 {
+				n = 1 + r.Int64N(6)
+			}
+			limits := []int64{0, 1 + r.Int64N(600), math.MaxInt64}
+			var logs [3]strings.Builder
+			for i, limit := range limits {
+				r := rand.New(rand.NewPCG(seed, 6))
+				u := &core.SpoolUsage{}
+				s, err := d.NewBufferedReadSpool(t.Context(), dirs, u, limit, compareKinds)
+				is.NotError(t, err)
+				log := &logs[i]
+				failed := false
+				for at := range r.IntN(40) {
+					key := make([]any, len(dirs))
+					for j := range key {
+						key[j] = []any{nil, 1, 1.0, 0, 0.0, math.Copysign(0, -1), 2, 1<<53 + 1, float64(1 << 53), "a", "a\x00", "", []byte("a"), []byte{}, strings.Repeat("x", 70), strings.Repeat("x", 71)}[r.IntN(16)]
+					}
+					again := r.IntN(8) == 0
+					ok, err := s.Held(t.Context(), row(key...))
+					is.NotError(t, err)
+					fmt.Fprintln(log, "held", ok)
+					if ok {
+						held++
+						err := s.Replace(t.Context(), row(key...), func(row []*s4qlpb.Value) []*s4qlpb.Value {
+							fmt.Fprintln(log, "replace", texts(row))
+							if at%2 == 0 {
+								return nil
+							}
+							replaced++
+							row[0].SetText(row[0].GetText() + "+")
+							return row
+						})
+						fmt.Fprintln(log, err, s.Rows(), s.Bytes(), u.Rows, u.Bytes)
+						if err != nil {
+							failed = true
+							break
+						}
+						if !again {
+							continue
+						}
+					}
+					if n > 0 {
+						full := s.Rows() == n
+						keep, err := s.Candidate(t.Context(), row(key...), n)
+						is.NotError(t, err)
+						fmt.Fprintln(log, "candidate", keep)
+						if !keep {
+							continue
+						}
+						if full {
+							evicted++
+						}
+					}
+					err = s.Put(t.Context(), row(key...), row(append([]any{fmt.Sprint(at)}, key...)...))
+					fmt.Fprintln(log, err, s.Rows(), s.Bytes(), u.Rows, u.Bytes)
+					if err != nil {
+						failed = true
+						break
+					}
+				}
+				if i == 1 && inDatabase(s) {
+					moved++
+				}
+				for !failed {
+					row, err := s.Next(t.Context())
+					is.NotError(t, err)
+					if row == nil {
+						break
+					}
+					fmt.Fprintln(log, texts(row))
+				}
+				is.NotError(t, s.Close(t.Context()))
+			}
+			for i := range limits[1:] {
+				if bug == "" {
+					is.Equal(t, logs[0].String(), logs[i+1].String(), fmt.Sprint("seed ", seed, ", limit ", limits[i+1]))
+				} else if logs[0].String() != logs[i+1].String() {
+					differ++
+				}
+			}
+		}
+		return differ, held, replaced, evicted, moved
+	}
+	_, held, replaced, evicted, moved := differences(t, "")
+	is.True(t, held > 1000 && replaced > 500 && evicted > 500 && moved > 100, fmt.Sprint(held, " ", replaced, " ", evicted, " ", moved))
+	for _, bug := range []string{"spoolHeldBits", "spoolHeldHash", "spoolSpillLoses", "spoolSpillTwice"} {
+		differ, _, _, _, _ := differences(t, bug)
+		is.True(t, differ > 20, fmt.Sprint(bug, ": ", differ))
+	}
+}
+
+// texts of the values of a row, with the sign of a zero.
+func texts(row []*s4qlpb.Value) string {
+	var b strings.Builder
+	for _, v := range row {
+		fmt.Fprintf(&b, "%v %v %x %q %x,", v.WhichKind(), v.GetInteger(), math.Float64bits(v.GetReal()), v.GetText(), v.GetBlob())
+	}
+	return b.String()
+}
+
+// compareKinds orders NULL, the numbers, the texts, and the blobs, as SQLite does for the numbers of the tests.
+func compareKinds(a, b *s4qlpb.Value) (int, error) {
+	rank := func(v *s4qlpb.Value) int {
+		switch {
+		case v.HasNull():
+			return 0
+		case v.HasText():
+			return 2
+		case v.HasBlob():
+			return 3
+		}
+		return 1
+	}
+	number := func(v *s4qlpb.Value) *big.Float {
+		if v.HasReal() {
+			return big.NewFloat(v.GetReal())
+		}
+		return new(big.Float).SetInt64(v.GetInteger())
+	}
+	return cmp.Or(cmp.Compare(rank(a), rank(b)), number(a).Cmp(number(b)), strings.Compare(a.GetText(), b.GetText()), bytes.Compare(a.GetBlob(), b.GetBlob())), nil
+}
+
+// TestReadSpool_Bytes gives a spool values of every size, and requires the bytes that their encoding takes.
+func TestReadSpool_Bytes(t *testing.T) {
+	d := newWorld(t).serve(t, "a", core.Options{})
+	s, err := d.NewBufferedReadSpool(t.Context(), nil, nil, math.MaxInt64, compareTerm)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, s.Close(t.Context())) }()
+	rows := [][]*s4qlpb.Value{nil, {}, row(nil, 0, "", []byte{}), {expr.OpenZero(), expr.OpenZero()}, row(0.0, math.Copysign(0, -1), math.Inf(1)), {nil}, {{}}}
+	for shift := range 64 {
+		n := int64(1) << shift
+		rows = append(rows, row(n, n-1, -n, -n-1, float64(n)))
+	}
+	for _, n := range []int{1, 125, 126, 127, 128, 129, 16381, 16382, 16383, 16384, 16385} {
+		rows = append(rows, row(strings.Repeat("x", n), make([]byte, n)), row(strings.Repeat("x", n)), row(make([]byte, n)))
+	}
+	for _, values := range rows {
+		before := s.Bytes()
+		is.NotError(t, s.Put(t.Context(), nil, values))
+		is.Equal(t, before+8+int64(proto.Size(s4qlpb.Row_builder{Values: values}.Build())), s.Bytes(), texts(values))
+	}
 }
 
 func TestBufferedReadSpool_limit(t *testing.T) {

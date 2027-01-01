@@ -515,3 +515,6 @@ func OrderedKey(key []*s4qlpb.Value) []byte {
 
 // Resting is the number of statements at rest on the connection of the read transaction.
 func (r *ReadTx) Resting() int { return len(r.c.stmts) }
+
+// Opened reports whether the numbers of the group are in a database.
+func (s *NumberSpool) Opened() bool { return s.spool.c != nil }

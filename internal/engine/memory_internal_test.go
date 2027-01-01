@@ -895,8 +895,8 @@ func (x *memTx) foreignKeysBroken(ctx context.Context) (bool, error) {
 func NewMemory(h host.Host, options Options, spoolDB func() *core.DB) (*Engine, func(text func(*s4qlpb.Value) string) string) {
 	m := &memory{tables: map[string]*memTable{}}
 	e := newEngine(m, h, options)
-	e.newSpool = func(ctx context.Context, dirs []bool, usage *core.SpoolUsage) (*core.ReadSpool, error) {
-		return spoolDB().NewReadSpool(ctx, dirs, usage)
+	e.newNumberSpool = func(dirs []bool, usage *core.SpoolUsage, limit int64) (*core.NumberSpool, error) {
+		return spoolDB().NewNumberSpool(dirs, usage, limit)
 	}
 	e.newBufferedSpool = func(ctx context.Context, dirs []bool, usage *core.SpoolUsage, limit int64, compare func(a, b *s4qlpb.Value) (int, error)) (*core.ReadSpool, error) {
 		return spoolDB().NewBufferedReadSpool(ctx, dirs, usage, limit, compare)

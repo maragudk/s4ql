@@ -8657,7 +8657,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The read spool also retains the earlier of two fully tied candidates.
 		// Ranked groups have a total order, so TestReadSpoolCandidates checks that case.
 		// All rows of a RETURNING tie, so the bug reverses them too, as in seed 30643.
-		{"spoolReverseTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{", matches rows reversed", ": the engine gives the rows\n"}},
+		// The rows of a group tie in the sort that groups them, and a sum in the order of the primary key adds them as they come, as in seed 595.
+		{"spoolReverseTies", hammerWorkload, "hammer", stmttest.Aggregates, []string{", matches rows reversed", ": the engine gives the rows\n", "and the rules, in their order, ["}},
 		// One seed also exposes a lost DESC in the spool of the scalar alone. In seed 10771 it also loses that
 		// of an alias sort in a database.
 		{"spoolFirstDirection", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ascending spool suffix", "scalar ascending spool suffix", "and the rules, in their order, ["}},
@@ -8737,6 +8738,11 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"distinctEvicts", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "without some rows"), spooled)},
 		// The duplicates in the spool also take the places of rows under a LIMIT.
 		{"distinctEveryRow", hammerWorkload, "hammer", stmttest.Distinct, append([]string{"repeated text of a DISTINCT fits but was refused", spooled}, distinctFinds(anywhere, inSort, "without some rows")...)},
+		// The bugs of the rows that a spool has in Go, by whose keys a DISTINCT finds them. Equal rows that it keeps come side by side, so
+		// they show in what it holds and under a LIMIT.
+		{"spoolHeldBits", defaultWorkload, "default", stmttest.Distinct, append([]string{spooled}, distinctFinds(anywhere, inSort, "without some rows")...)},
+		{"spoolHeldHash", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, inSort, "without some rows", "with other rows", "with other rows before its error"), spooled)},
+		{"spoolSpillLoses", defaultWorkload, "default", stmttest.Distinct, distinctFinds(anywhere, inSort, "without some rows", "with other rows", "with other rows before its error")},
 		{"distinctSubquery", defaultWorkload, "default", stmttest.Distinct, severalRows},
 		{"distinctOutsideTaken", defaultWorkload, "default", stmttest.Distinct, []string{tiedOther, `the engine refuses the DISTINCT with "", and the rules with "ORDER BY `}},
 		{"distinctNulls", defaultWorkload, "default", stmttest.Distinct, append(distinctFinds(anywhere, anyOrder, "with rows too many", "with other rows", "without some rows", "with other rows before its error"), spooled)},
@@ -8761,6 +8767,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The bugs of the cursor over the rows of a window function, which a loop over the same rows does not have.
 		{"cursorWindowRest", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a lower count", "with other rows before its error"), around...)},
 		{"cursorKeepsCount", defaultWorkload, "default", stmttest.Windows, append(windowFinds(anywhere, "with a higher count", "with other rows before its error"), around...)},
+		// The bug of the rows of a spool that leave Go.
+		{"spoolSpillTwice", defaultWorkload, "default", stmttest.Windows, slices.Concat(windowFinds(anywhere, "with a higher count", "with rows too many", "with other rows", "with other rows before its error"), numbered)},
 		{"windowPartitionLost", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowPartitionNull", defaultWorkload, "default", stmttest.Windows, numbered},
 		{"windowRestartAlways", defaultWorkload, "default", stmttest.Windows, numbered},
@@ -9442,6 +9450,10 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The bugs of the order of a sum: values added in another order than that of the call, or without the correction, and sums
 		// whose order is open that run.
 		{"callOrderIgnored", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
+		// The bugs of the rows that come in the order of a call, whose values nothing holds, and of those that leave Go.
+		{"callOrderTurned", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
+		{"callOrderByKey", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
+		{"numbersSpillLoses", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		{"sumReverse of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, append([]string{", and SQLite ", insertedSum, ": it upserts the row "}, addedInAnyOrder...)},
 		{"sumPlain of orderedsums", defaultWorkload, "default", stmttest.OrderedSums, []string{", and SQLite ", insertedSum, ": it upserts the row "}},
 		{"callOrderTied", defaultWorkload, "default", stmttest.OrderedSums, []string{", and the rules refuse it with one of ", overflowsAlone, joinedRows, shuffledRows}},
@@ -9574,10 +9586,11 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// has no other violation of either.
 		"countDropLast": {`, and SQLite columns "`: drawnByCount}, "aggExprFromFirst": {`, and SQLite columns "`: drawnByCount},
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},
-		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder,
-		"maxDropLast":    {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
-		"joinWholeReal":  {shuffledRows: regexp.MustCompile(` join `)},
-		"spoolFirstTerm": {"rows limited before ranking": regexp.MustCompile(` order by [^,]+, `)},
+		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder, "callOrderTurned": inAnOrder, "callOrderByKey": inAnOrder, "numbersSpillLoses": inAnOrder,
+		"maxDropLast":      {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
+		"spoolReverseTies": {"and the rules, in their order, [": regexp.MustCompile(`(?i)\b(sum|avg|total)\([^()]* order by `)},
+		"joinWholeReal":    {shuffledRows: regexp.MustCompile(` join `)},
+		"spoolFirstTerm":   {"rows limited before ranking": regexp.MustCompile(` order by [^,]+, `)},
 		// A key to the columns whose UNIQUE is lost.
 		"renamedUniqueLost": {"that are not unique together (at offset ": regexp.MustCompile(` references p \(u\).* and the rule of foreign keys gives ""`)},
 		// The long text stands after another condition.
@@ -9860,7 +9873,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 			form = regexp.MustCompile(`(?i)\b(hub|parts|crates)\b|the log is broken: |^no instance runs a write |: change\.create_index\.columns\[`)
 		}
 		// The bugs of the order of groups show in the table of an insert too.
-		grouped := b.profile != stmttest.BodyChain && (strings.HasPrefix(bug, "group") || strings.HasPrefix(bug, "spool"))
+		grouped := b.profile != stmttest.BodyChain && (strings.HasPrefix(bug, "group") || b.profile == stmttest.Aggregates && strings.HasPrefix(bug, "spool"))
 		// The probes of the spools that start in Go name no aggregate, and nor do the statements of two
 		// bugs of ORDER BY. No group shows the order of its rows but by an error, which the profile crossed has.
 		uncharged := strings.HasSuffix(bug, "Uncharged") || bug == "nameOrderColumn" || bug == "nameValuePosition" || bug == "spoolReverseTies"

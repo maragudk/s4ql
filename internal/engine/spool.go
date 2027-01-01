@@ -410,21 +410,11 @@ func (g *spooledGroups) dirs() []bool {
 	return dirs
 }
 
-// readSpool is the cursor of a spool in a temporary database, which it fills before its first row. All
-// spools share the statement budget and close on an early stop.
-func readSpool(ctx context.Context, src rowSource, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) *spoolCursor {
-	return &spoolCursor{ctx: ctx, src: src, open: func() (*core.ReadSpool, error) {
-		if engine == nil || engine.newSpool == nil {
-			return nil, internalError("missing read spool")
-		}
-		return engine.newSpool(ctx, dirs, usage)
-	}, put: put}
-}
-
-// bufferedSpool is the cursor of a spool with the rows in Go up to the limit of [Engine.sortBuffer], for a put that does
-// not look for a key that the spool holds. The spool counts the bytes of the values that put gives it, so they
+// bufferedSpool is the cursor of a spool with the rows in Go up to the limit of [Engine.sortBuffer], and in a temporary
+// database beyond it, which it fills before its first row. All spools share the budget of the statement and close on an early
+// stop. The spool counts the bytes of the values that put gives it, so they
 // must hold no more than that, as those of [cloneValues] do: a value of a row can hold the whole row.
-func bufferedSpool(ctx context.Context, src source, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) *spoolCursor {
+func bufferedSpool(ctx context.Context, src rowSource, engine *Engine, usage *core.SpoolUsage, dirs []bool, put func(context.Context, *core.ReadSpool, []*s4qlpb.Value, int64) error) *spoolCursor {
 	return &spoolCursor{ctx: ctx, src: src, open: func() (*core.ReadSpool, error) {
 		if engine == nil || engine.newBufferedSpool == nil {
 			return nil, internalError("missing read spool")
@@ -852,15 +842,18 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 	return nil
 }
 
-func (b build) groupedRows(src source) *aggregate {
+func (b build) groupedRows(ctx context.Context, src source) (*aggregate, error) {
 	r := b.list
 	g := r.inputs
 	if g == nil {
-		a := b.orderingSums(b.countingDistinct(r.aggregate(src, b.how.bugs)))
+		a, err := b.orderingSums(ctx, b.countingDistinct(r.aggregate(src, b.how.bugs)), src)
+		if err != nil {
+			return nil, err
+		}
 		if s := src.scanned(); s != nil {
 			a.one = s.access.end != nil
 		}
-		return a
+		return a, nil
 	}
 	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit
 	if b.joined && b.how.bugs.joinUncharged {
@@ -880,7 +873,11 @@ func (b build) groupedRows(src source) *aggregate {
 		// The planted bug adds a descending arrival number to the key.
 		g.dirs = append(g.dirs, true)
 	}
-	a := b.orderingSums(b.countingDistinct(r.aggregate(g, b.how.bugs)))
+	// The rows of a group leave the spool in the order in which they come.
+	a, err := b.orderingSums(ctx, b.countingDistinct(r.aggregate(g, b.how.bugs)), src)
+	if err != nil {
+		return nil, err
+	}
 	if g.carried != nil {
 		a.inputs = g
 	}
@@ -889,7 +886,7 @@ func (b build) groupedRows(src source) *aggregate {
 		a.having.group = nil
 	}
 	g.having, a.having.row = a.having.row, nil
-	return a
+	return a, nil
 }
 
 func (g *groupInputs) columns() []Column {
