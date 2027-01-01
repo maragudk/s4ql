@@ -452,7 +452,7 @@ func (w *snapshotWork) finish(ctx context.Context, clock *stopwatch, size *logSi
 		outcome, level = "superseded", slog.LevelInfo
 	case errors.Is(err, ErrNoLease):
 		outcome, level = "lease_lost", slog.LevelInfo
-	case errors.Is(d.stopped, ErrClosed):
+	case cutOff(ctx, err):
 		// The close is no failure of the snapshot.
 		outcome, level = "failed", slog.LevelInfo
 	default:

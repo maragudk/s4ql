@@ -903,6 +903,25 @@ func TestClient_endedContext(t *testing.T) {
 		}
 	})
 
+	t.Run("should log an error of the store at Warn, with its status, when the close of the caller breaks off its body", func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		d := &canned{
+			answer: func(r *http.Request) *http.Response {
+				res := answer(http.StatusServiceUnavailable, "", s3Error("SlowDown"))
+				// As net/http's read of a body fails once the context has ended.
+				res.Body = io.NopCloser(errReader{store.ErrCallerClosed})
+				return res
+			},
+			cancel: func() { cancel(store.ErrCallerClosed) },
+		}
+		c := d.client()
+		var log strings.Builder
+		c.log = slog.New(slog.NewTextHandler(&log, nil))
+		_, _, err := c.Get(ctx, "k")
+		is.True(t, errors.Is(err, context.Canceled) && !errors.Is(err, store.ErrCallerClosed), fmt.Sprint(err))
+		is.True(t, strings.Contains(log.String(), "level=WARN ") && strings.Contains(log.String(), " http.status_code=503 "), log.String())
+	})
+
 	t.Run("should report the end of a context as a timeout if it was canceled with the cause of one", func(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		errTest := errors.New("the read broke off")

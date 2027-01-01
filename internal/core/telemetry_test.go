@@ -347,7 +347,7 @@ func TestEvents(t *testing.T) {
 	// Each unit is one whose request the test holds until the close of the instance ends its context.
 	units := []struct {
 		name string
-		// start an instance on the store s, which does w to the request of the unit, and return it once the
+		// start an instance on the store s, which does what to the request of the unit, and return it once the
 		// request is held. The database holds a commit.
 		start func(t *testing.T, w *world, s *scriptStore, what what, o core.Options) *core.DB
 		// span of the unit, and the attributes that tell it from others.
@@ -445,6 +445,78 @@ func TestEvents(t *testing.T) {
 			})
 		}
 	}
+
+	for _, test := range []struct {
+		name string
+		// op and key of the request that the store holds until the close ends its context, and what it gives then.
+		op, key string
+		err     error
+		event   string
+		span    string
+		level   slog.Level
+		code    codes.Code
+	}{
+		{name: "a catch-up at Info, and as no error on its span, when a close cuts its request off",
+			op: "get", key: "/commits/", event: core.EventCatchUp, span: core.SpanCatchUp, level: slog.LevelInfo, code: codes.Unset},
+		{name: "a snapshot at Info, and as no error on its span, when a close cuts its request off",
+			op: "create", key: "/snapshots/", event: core.EventSnapshot, span: core.SpanSnapshot, level: slog.LevelInfo, code: codes.Unset},
+		{name: "a snapshot at Warn, and as an error on its span, when the store refuses its object during a close",
+			op: "create", key: "/snapshots/", err: store.ErrTooLarge, event: core.EventSnapshot, span: core.SpanSnapshot, level: slog.LevelWarn, code: codes.Error},
+	} {
+		t.Run("should report "+test.name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				first := w.serve(t, "first", core.Options{})
+				transact(t, first, create("t1", 1, "k"))
+				is.NotError(t, first.Close(t.Context()))
+
+				spans := s3test.Trace(t)
+				events := &recorder{}
+				s := &heldStore{Store: w.client(), op: test.op, key: test.key, err: test.err}
+				d := w.openOn(t, "a", s, core.Options{SnapshotCommits: 1, Logger: events.logger(), Tracer: spans.Tracer()})
+				synctest.Wait()
+				is.NotError(t, d.Close(t.Context()))
+
+				failed := events.with(test.event, core.AttrOutcome, "failed")
+				is.Equal(t, 1, len(failed), "events of the unit")
+				is.Equal(t, test.level, levelOf(failed[0]), fmt.Sprint(failed[0]))
+				found := spansNamed(spans, test.span, core.AttrOutcome, "failed")
+				is.Equal(t, 1, len(found), "spans of the unit")
+				is.Equal(t, test.code, found[0].Status().Code)
+				agree(t, failed[0], found[0])
+			})
+		})
+	}
+}
+
+// heldStore gives no answer to a request of the kind op, "get" or "create", for an object whose key contains key,
+// until the context of the request ends. The request then fails with err, or with the error of the context if err is
+// nil.
+type heldStore struct {
+	store.Store
+	op, key string
+	err     error
+}
+
+func (s *heldStore) hold(ctx context.Context) error {
+	<-ctx.Done()
+	if s.err != nil {
+		return s.err
+	}
+	return ctx.Err()
+}
+
+func (s *heldStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	if s.op == "get" && strings.Contains(key, s.key) {
+		return nil, "", s.hold(ctx)
+	}
+	return s.Store.Get(ctx, key)
+}
+
+func (s *heldStore) Create(ctx context.Context, key string, content io.ReadSeeker, sum *store.Checksum) (store.Version, error) {
+	if s.op == "create" && strings.Contains(key, s.key) {
+		return "", s.hold(ctx)
+	}
+	return s.Store.Create(ctx, key, content, sum)
 }
 
 // tracedStore starts a span for each request to the store behind it, as a child of the span of the

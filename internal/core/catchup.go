@@ -71,10 +71,9 @@ func (d *DB) catchUp(ctx context.Context) (err error) {
 		}
 		outcome, level := "caught_up", slog.LevelInfo
 		if err != nil {
-			outcome, level = "failed", slog.LevelWarn
-			if errors.Is(d.stoppedError(), ErrClosed) || errors.Is(err, errCacheMoved) {
-				// A close ended it, or another instance on the same cache committed to it, which is
-				// no failure.
+			outcome, level = "failed", failedLevel(ctx, err)
+			if errors.Is(err, errCacheMoved) {
+				// Another instance on the same cache committed to it, which is no failure.
 				level = slog.LevelInfo
 			}
 		}

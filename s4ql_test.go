@@ -808,6 +808,7 @@ func TestOptions_Logger(t *testing.T) {
 			}, "operation=get store.key=db/commits/"},
 		} {
 			t.Run(test.name, func(t *testing.T) {
+				s3test.Isolate(t)
 				w := newWorld(t)
 				server := s3test.NewServer(t)
 				// open an instance with the cache of the name on the server, with timeouts that no machine reaches.

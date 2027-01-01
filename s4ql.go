@@ -35,8 +35,9 @@
 // instance waits for that. That is correct, only slower. An instance that is not closed keeps the
 // lease for as long as its process runs.
 //
-// An instance stops for good when its cache fails or when it meets a manifest or a log in the object
-// store that it cannot read. Every statement that reaches the instance, every ping, and the commit and the
+// An instance stops for good when its cache or a temporary file of it fails, when the log in the
+// object store does not hold what its cache has, or when it meets a manifest or a log there that it
+// cannot read. Every statement that reaches the instance, every ping, and the commit and the
 // roll back of every transaction, also of one that was open at the stop, then fail with an error
 // that matches [ErrStopped] and carries the cause. So do rows whose read ends after the stop, also
 // when every row was read, and the close of rows and of a statement: [database/sql.Rows.Err],

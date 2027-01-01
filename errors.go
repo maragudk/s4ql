@@ -121,8 +121,9 @@ var (
 	// stopped for good, of every ping of it, of the commit and the roll back of a transaction on it,
 	// of the end of rows and the close of rows and of a statement, and of preparing a statement and
 	// opening a connection on it, but for a roll back and a close after the close of the database,
-	// and for the close of a connection: its cache failed, it met a manifest or a log in the object
-	// store that it cannot read, or it was closed. The message carries the cause. Nothing brings the
+	// and for the close of a connection: its cache or a temporary file failed, the log in
+	// the object store does not hold what its cache has, it met a manifest or a log there that it
+	// cannot read, or it was closed. The message carries the cause. Nothing brings the
 	// instance back: the application closes the [database/sql.DB] and opens the database again.
 	ErrStopped = errors.New("s4ql: the instance has stopped")
 
