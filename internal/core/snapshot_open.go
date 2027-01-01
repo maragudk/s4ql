@@ -56,16 +56,7 @@ func (s *snapshotStart) load(ctx context.Context) (bool, error) {
 	l.fetch = func(ctx context.Context, name format.Name, use func(body io.Reader) error) error {
 		return d.fetchObject(ctx, name, &s.downloads, use)
 	}
-	err := d.again(ctx, func() error {
-		if err := d.stillHolds(); err != nil {
-			return err
-		}
-		err := l.run(ctx)
-		if unusable(err) {
-			return err
-		}
-		return d.cacheError(ctx, "load a snapshot", err)
-	}, unusable)
+	err := d.again(ctx, func() error { return d.cacheError(ctx, "load a snapshot", l.run(ctx)) }, unusable)
 	if err == nil {
 		s.loaded = true
 		for _, st := range s.head.GetTables() {

@@ -35,6 +35,16 @@ Both runs killed the same 36 mutants. The new runner needed fewer stages for 10 
 
 After merging `main` at `c79147d32`, the selection held 96,626 mutants. At 185.024 runner-minutes per 45 mutants plus one plan, a full run would take **about 397,000 runner-minutes** with three busy workers per runner. The estimate depends heavily on just four survivors.
 
+## The round over the snapshots, 2027-01-01: `snap-format`
+
+[Run 53119684910](https://github.com/maragudk/s4ql/actions/runs/53119684910) took the declarations of `internal/core/snapshot*.go` that had changed since 1821c3a5. This is what it showed in `snapshot.go` and `snapshot_open.go`, the write and the load of a snapshot and the open from one. Of their 552 mutants, 63 survived, no test covered 24, 10 have no result, and 18 timed out. None of the 97 open ones showed a fault.
+
+- **45 are killed by a test now.** The tests were thin where the cache fails during a load: a read of it, an error in the middle of a part, a rollback that fails, and a cache that cannot be read again after the rows pushed the schema out of memory. They did not look at what the error of a load names, and ended a lost lease at one point of the load only.
+- **22 stood in code that is gone.** The load checked the lease and the kind of its error before functions that check both, forgot the schema twice where it is read anew anyway, and asked whether a transaction had ended that the rollback after it finds ended. The write refused an empty log that the format refuses too, and read its header and its tables in two steps with a check each.
+- **30 are equivalent** and listed: 9 are code of planted bugs, 10 are errors of SQLite that come only for want of memory, 6 are an order of the attributes of an event, and 5 are work or orders that change nothing. 2 of the 30 had an entry before, and the code that changed has 2 more, the order of two joined errors.
+- **Of the 18 that timed out, 6 can only hang:** they make a loop without an end of the reader of a part, or leave a mutex locked. 10 tried a load again for ever in the time of the bubble, where no clock of the machine bounds it, until the memory limit ended them: of a snapshot that cannot be used, of a cache that another instance had filled, or with a transaction left open. The hand tests of the core now wait for an hour of that time at most until an instance serves, so such a load fails them within seconds. 2 stood in code that is gone.
+- **428 mutants of the two files were not in the round,** because `-since` leaves out declarations that did not change after 1821c3a5: `writeSnapshotRows`, `loadRows`, `loaded`, `snapshotError`, `columnUsed`, and the planted bugs. No full round has run them. A run with `-run 'core/snapshot(_open)?\.go'` and without `-since` would.
+
 ## Open in the runner
 
 - **Four engine survivors from the paired run need review.** In `spool.go`, `groupResultRecord.check` changed `>` to `>=`. In `upsert.go`, a condition in `upsert.upsert` became `false`. In `correlated.go` and `telemetry.go`, conditions in `sharedName` and `report.readsBodies` (`#2`) became `true`. The spool mutant ran 9 of the 32 groups of planted bugs. Each of the others ran all 32.

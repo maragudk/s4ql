@@ -144,8 +144,17 @@ func (w *world) openWith(t *testing.T, cache string, h host.Host, s store.Store,
 func (w *world) serve(t *testing.T, cache string, options core.Options) *core.DB {
 	t.Helper()
 	d := w.open(t, cache, options)
-	is.NotError(t, d.Wait(t.Context()))
+	is.NotError(t, waitLong(t, d))
 	return d
+}
+
+// waitLong waits until the instance serves, and up to an hour. In a bubble, where that takes no time, an instance
+// that tries for ever what cannot succeed fails its test with it.
+func waitLong(t *testing.T, d *core.DB) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	return d.Wait(ctx)
 }
 
 // row of values: an int for an integer, and nil for NULL.

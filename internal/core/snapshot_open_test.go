@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -68,7 +70,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 				events := &recorder{}
 				s := newScriptStore(w.client())
 				d := w.openOn(t, "a", s, core.Options{Logger: events.logger()})
-				is.NotError(t, d.Wait(t.Context()))
+				is.NotError(t, waitLong(t, d))
 				is.Equal(t, want, read(t, d))
 				is.Equal(t, after, s.count("get", "/commits/"))
 				is.Equal(t, 4, s.count("get", "/snapshots/"))
@@ -119,7 +121,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			vfs, o := checkpointFaults(t, 1)
 			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Truncate, Files: faultvfs.WAL, Times: 1})
 			d = w.openOn(t, "b", w.client(), o)
-			is.Error(t, core.ErrLocal, d.Wait(t.Context()))
+			is.Error(t, core.ErrLocal, waitLong(t, d))
 			is.Equal(t, 1, vfs.Failures())
 			_ = d.Close(t.Context())
 			is.True(t, want == read(t, w.serve(t, "b", o)), "the state is another")
@@ -141,7 +143,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			events := &recorder{}
 			s := newScriptStore(w.client())
 			d = w.openOn(t, "a", s, core.Options{Logger: events.logger()})
-			is.NotError(t, d.Wait(t.Context()))
+			is.NotError(t, waitLong(t, d))
 			is.Equal(t, want, read(t, d))
 			is.Equal(t, 0, s.count("get", "/snapshots/"))
 			caught := events.named(core.EventCatchUp)[0]
@@ -167,7 +169,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			s := newScriptStore(w.client())
 			s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: breakOff, times: 2, skip: 1})
 			d = w.openOn(t, "a", s, core.Options{Logger: events.logger()})
-			is.NotError(t, d.Wait(t.Context()))
+			is.NotError(t, waitLong(t, d))
 			is.True(t, want == read(t, d), "the state is another")
 			is.Equal(t, 0, len(events.named(core.EventUnusable)))
 			is.Equal(t, "4", at(events.named(core.EventCatchUp)[0], "snapshot.downloads"))
@@ -189,7 +191,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 					s := newScriptStore(w.client())
 					s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: fault.what, times: fault.times, skip: n})
 					d := w.openOn(t, "a", s, core.Options{Logger: events.logger(), SnapshotCommits: 1})
-					is.NotError(t, d.Wait(t.Context()))
+					is.NotError(t, waitLong(t, d))
 					is.Equal(t, want, read(t, d))
 					is.Equal(t, 4, s.count("get", "/commits/"))
 
@@ -205,6 +207,9 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 					is.Equal(t, fault.reason, at(unusable[0], "reason"))
 					is.Equal(t, named.String(), at(unusable[0], "snapshot.name"))
 					is.Equal(t, objects[n], at(unusable[0], "snapshot.object"))
+					if n > 0 {
+						is.True(t, strings.HasPrefix(at(unusable[0], "error"), fmt.Sprintf("load the snapshot %v: the table ", named)), at(unusable[0], "error"))
+					}
 					caught := events.named(core.EventCatchUp)[0]
 					is.Equal(t, "log", at(caught, "catch_up.source"))
 					is.Equal(t, "4", at(caught, "catch_up.commits"))
@@ -281,7 +286,8 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 				l.publishBytes(data)
 
 				events := &recorder{}
-				d := w.serve(t, "a", core.Options{Logger: events.logger()})
+				d := w.open(t, "a", core.Options{Logger: events.logger()})
+				is.NotError(t, waitLong(t, d))
 				is.Equal(t, want, read(t, d))
 				unusable := events.named(core.EventUnusable)
 				is.Equal(t, 1, len(unusable))
@@ -303,7 +309,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			is.NotError(t, err)
 			l.publishBytes(data)
 			d := w.open(t, "a", core.Options{})
-			is.Error(t, core.ErrLogBroken, d.Wait(t.Context()))
+			is.Error(t, core.ErrLogBroken, waitLong(t, d))
 			is.Error(t, core.ErrLogBroken, d.Err())
 		})
 	})
@@ -316,7 +322,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			s.on("get", "/snapshots/", hold, 4, 2*time.Minute)
 			d := w.openOn(t, "a", s, core.Options{Logger: events.logger(), ObjectTimeout: 5 * time.Minute})
 			start := time.Now()
-			is.NotError(t, d.Wait(t.Context()))
+			is.NotError(t, waitLong(t, d))
 			is.True(t, time.Since(start) >= 8*time.Minute, "the parts came at once")
 			is.Equal(t, want, read(t, d))
 			is.Equal(t, 0, len(events.with(core.EventLease, core.AttrTransition, "lost")))
@@ -348,8 +354,90 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			is.Equal(t, 0, len(events.named(core.EventUnusable)))
 			is.NotError(t, w.emptied("a"))
 			is.NotError(t, b.Close(t.Context()))
-			is.NotError(t, a.Wait(t.Context()))
+			is.NotError(t, waitLong(t, a))
 			is.Equal(t, want, read(t, a))
+			// What the first load left behind is no fault of the snapshot.
+			is.Equal(t, 0, len(events.named(core.EventUnusable)))
+		})
+	})
+
+	t.Run("should end the load at the next batch or index once the lease is lost, whichever that is", func(t *testing.T) {
+		// A batch of each of the three parts, the index, and the commit.
+		const steps = 5
+		for lost := 1; lost <= steps+1; lost++ {
+			bubble(t, func(t *testing.T, w *world) {
+				want := w.seedSnapshot(t, 1)
+				s := newScriptStore(w.client())
+				h := &yieldHook{Host: w.host, site: "core: a load of a snapshot between two batches"}
+				var seen atomic.Int64
+				var other atomic.Pointer[core.DB]
+				h.f.Store(new(func() {
+					if seen.Add(1) != int64(lost) {
+						return
+					}
+					s.on("swap", "", drop, -1)
+					s.on("get", "manifest", drop, -1)
+					other.Store(w.serve(t, "b", core.Options{}))
+					s.clear()
+					// The next renewal finds the lease lost.
+					time.Sleep(5 * time.Minute)
+				}))
+				events := &recorder{}
+				d := w.openWith(t, "a", h, s, core.Options{Logger: events.logger()})
+				elapse(15 * time.Minute)
+				is.Equal(t, int64(min(lost, steps)), seen.Load())
+				if lost <= steps {
+					is.Equal(t, 1, len(events.with(core.EventCatchUp, core.AttrOutcome, "failed")))
+					is.NotError(t, w.emptied("a"))
+					is.NotError(t, other.Load().Close(t.Context()))
+				}
+				is.NotError(t, waitLong(t, d))
+				is.Equal(t, want, read(t, d))
+				is.Equal(t, 0, len(events.named(core.EventUnusable)))
+			})
+		}
+	})
+
+	t.Run("should stop when the rollback of a load leaves its transaction open, and not take the log for it", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			want := w.seedSnapshot(t, 1)
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			// The second part is not there.
+			s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: missing, times: 1, skip: 2})
+			h := &yieldHook{Host: w.host, site: "core: a load of a snapshot between two batches"}
+			opened := make(chan *core.DB, 1)
+			h.f.Store(new(func() { (<-opened).FailWriterRollback() }))
+			d := w.openWith(t, "a", h, s, core.Options{Logger: events.logger()})
+			opened <- d
+			err := waitLong(t, d)
+			is.Error(t, core.ErrLocal, err)
+			is.Error(t, core.ErrRollbackOpen, err)
+			is.True(t, !errors.Is(err, store.ErrNotFound) && strings.Contains(err.Error(), store.ErrNotFound.Error()), err.Error())
+			is.Equal(t, 0, len(events.named(core.EventUnusable)))
+			_ = d.Close(t.Context())
+			is.Equal(t, want, read(t, w.serve(t, "a", core.Options{})))
+		})
+	})
+
+	t.Run("should end as the log alone does when the cache takes no value as long as one of the snapshot", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			d := w.serve(t, "seed", core.Options{})
+			transact(t, d, createWith(typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)), upsert("t1", 1, strings.Repeat("s4ql", 1000)))
+			_, _, err := d.Snapshot(t.Context())
+			is.NotError(t, err)
+			is.NotError(t, d.Close(t.Context()))
+
+			events := &recorder{}
+			o := core.Options{Logger: events.logger(), LengthLimit: 1000}
+			logged := waitLong(t, w.openOn(t, "b", coretest.LogAlone(w.client(), "db"), o))
+			d = w.open(t, "a", o)
+			err = waitLong(t, d)
+			is.Equal(t, logged.Error(), err.Error())
+			unusable := events.named(core.EventUnusable)
+			is.Equal(t, 1, len(unusable))
+			is.Equal(t, "broken", at(unusable[0], "reason"))
+			is.NotError(t, w.emptied("a"))
 		})
 	})
 
@@ -392,7 +480,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 				is.NotError(t, coretest.LoadSnapshot(t.Context(), filepath.Join(w.dir, "a.db"), o, w.manifest(t).Snapshot, storedSnapshots(w.store).Get))
 			}}
 			d := w.openOn(t, "a", s, core.Options{Logger: events.logger()})
-			is.NotError(t, d.Wait(t.Context()))
+			is.NotError(t, waitLong(t, d))
 			is.Equal(t, want, read(t, d))
 			caught := events.named(core.EventCatchUp)
 			is.Equal(t, 2, len(caught))
@@ -420,7 +508,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			synctest.Wait()
 			is.True(t, len(events.named(core.EventBusy)) > 0, "the cache was not busy")
 			unlock()
-			is.NotError(t, d.Wait(t.Context()))
+			is.NotError(t, waitLong(t, d))
 			is.Equal(t, want, read(t, d))
 			is.Equal(t, 1, len(events.named(core.EventCatchUp)))
 		})
@@ -436,7 +524,7 @@ func TestDB_catchUp_snapshot_faults(t *testing.T) {
 		want = w.seedSnapshot(t, 2)
 		s := newScriptStore(w.client())
 		d := w.openOn(t, "a", s, core.Options{})
-		is.NotError(t, d.Wait(t.Context()))
+		is.NotError(t, waitLong(t, d))
 		requests = s.total()
 		var seen []string
 		for _, r := range s.seen {
@@ -470,7 +558,7 @@ func TestDB_catchUp_snapshot_faults(t *testing.T) {
 					s := newScriptStore(w.client())
 					s.after(n, fault.what, fault.times)
 					d := w.openOn(t, "a", s, core.Options{Logger: events.logger()})
-					is.NotError(t, d.Wait(t.Context()))
+					is.NotError(t, waitLong(t, d))
 					is.Equal(t, want, read(t, d))
 					is.Equal(t, 0, len(events.named(core.EventUnusable)))
 					caught := events.with(core.EventCatchUp, core.AttrOutcome, "caught_up")
@@ -499,6 +587,82 @@ func TestDB_catchUp_snapshot_faults(t *testing.T) {
 		}
 	})
 
+	t.Run("should stop with the error of SQLite when the cache fails within a part, whatever becomes of the rest of the part", func(t *testing.T) {
+		for _, code := range []int{0, 13} {
+			bubble(t, func(t *testing.T, w *world) {
+				d := w.serve(t, "seed", core.Options{})
+				transact(t, d, createWith(typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT)))
+				// SQLite writes to the file before the end of the transaction once this is more than its cache in memory.
+				for i := range 12 {
+					transact(t, d, upsert("t1", i, strings.Repeat(fmt.Sprint(i%10), 700_000)))
+				}
+				_, _, err := d.Snapshot(t.Context())
+				is.NotError(t, err)
+				want := read(t, d)
+				is.NotError(t, d.Close(t.Context()))
+
+				vfs, o := checkpointFaults(t, 1)
+				events := &recorder{}
+				o.Logger = events.logger()
+				s := newScriptStore(w.client())
+				s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: breakOff, times: 1, skip: 1})
+				d = w.openOn(t, "a", getStore{Store: s, before: func(key string) {
+					if strings.Contains(key, "/snapshots/") && s.count("get", "/snapshots/") == 1 {
+						vfs.Fail(faultvfs.Fault{Ops: faultvfs.Write, Files: faultvfs.AnyFile, Times: 1, Code: code})
+					}
+				}}, o)
+				err = waitLong(t, d)
+				is.Equal(t, 1, vfs.Failures())
+				is.Error(t, core.ErrLocal, err)
+				failed, ok := errors.AsType[*sqlite.Error](err)
+				is.True(t, ok && failed.Code.Primary() == sqlite.ResultCode(cmp.Or(code, 10)), err.Error())
+				is.Equal(t, 2, s.count("get", "/snapshots/"))
+				is.Equal(t, 0, len(events.named(core.EventUnusable)))
+				_ = d.Close(t.Context())
+				is.NotError(t, w.emptied("a"))
+				is.True(t, want == read(t, w.serve(t, "a", o)), "the state is another")
+			})
+		}
+	})
+
+	t.Run("should stop when the cache cannot be taken back to the start of a part whose download is damaged", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			o := core.Options{}
+			o.SnapshotPartSize(1 << 20)
+			d := w.serve(t, "seed", o)
+			// The rows of the second part go to pages of the index all over those of the first.
+			transact(t, d, createWith(withUnique(typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_TEXT), 1, []uint32{1})), func(t *testing.T, tx *core.Tx) {
+				for i := range 8000 {
+					is.NotError(t, tx.Upsert(t.Context(), "t1", row(i, fmt.Sprintf("%x%0200d", sha256.Sum256([]byte(fmt.Sprint(i))), i))))
+				}
+			})
+			_, _, err := d.Snapshot(t.Context())
+			is.NotError(t, err)
+			want := read(t, d)
+			is.NotError(t, d.Close(t.Context()))
+
+			vfs, o := checkpointFaults(t, 1)
+			events := &recorder{}
+			o.Logger = events.logger()
+			s := newScriptStore(w.client())
+			s.rules = append(s.rules, &rule{op: "get", key: "/snapshots/", what: unlike, times: 1, skip: 2})
+			d = w.openOn(t, "a", getStore{Store: s, before: func(key string) {
+				if strings.Contains(key, "/snapshots/") && s.count("get", "/snapshots/") == 2 {
+					// SQLite reads its journal of the savepoint only to roll it back.
+					vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.Temp, Times: 1})
+				}
+			}}, o)
+			err = waitLong(t, d)
+			is.Equal(t, 1, vfs.Failures())
+			is.Error(t, core.ErrLocal, err)
+			is.True(t, strings.Contains(err.Error(), ": the transaction of the cache has ended: sqlite: disk I/O error (code 266), after: scripted"), err.Error())
+			is.Equal(t, 0, len(events.named(core.EventUnusable)))
+			_ = d.Close(t.Context())
+			is.NotError(t, w.emptied("a"))
+			is.True(t, want == read(t, w.serve(t, "a", o)), "the state is another")
+		})
+	})
+
 	for _, fault := range []struct {
 		name string
 		faultvfs.Fault
@@ -506,6 +670,7 @@ func TestDB_catchUp_snapshot_faults(t *testing.T) {
 		{"write", faultvfs.Fault{Ops: faultvfs.Write, Files: faultvfs.AnyFile, Times: 1}},
 		{"write to a full disk", faultvfs.Fault{Ops: faultvfs.Write, Files: faultvfs.AnyFile, Times: 1, Code: 13}},
 		{"sync", faultvfs.Fault{Ops: faultvfs.Sync, Files: faultvfs.AnyFile, Times: 1}},
+		{"read", faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.AnyFile, Times: 1}},
 	} {
 		t.Run("should stop when a "+fault.name+" of the cache fails during the load, and serve the state after a reopen", func(t *testing.T) {
 			failures := 0
@@ -519,13 +684,20 @@ func TestDB_catchUp_snapshot_faults(t *testing.T) {
 					s := getStore{Store: w.client(), before: func(key string) {
 						if !armed && strings.Contains(key, "/snapshots/") {
 							armed = true
+							// The instance has to read the pages of the cache again after another connection has written to it,
+							// which here leaves it as it was.
+							other, err := sqlite.OpenVFS(filepath.Join(w.dir, "a.db"), "")
+							is.NotError(t, err)
+							is.NotError(t, other.Exec("update s4ql_cache set commits = 1"))
+							is.NotError(t, other.Exec("update s4ql_cache set commits = 0"))
+							is.NotError(t, other.Close())
 							f := fault.Fault
 							f.After = n
 							vfs.Fail(f)
 						}
 					}}
 					d := w.openOn(t, "a", s, o)
-					err := d.Wait(t.Context())
+					err := waitLong(t, d)
 					failed = vfs.Failures() > 0
 					vfs.Fail(faultvfs.Fault{})
 					if failed {
