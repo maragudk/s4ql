@@ -262,13 +262,13 @@ The same seeds find nothing without the bug, and nothing with the bug where no s
 
 ### What was measured
 
-`BenchmarkDB_Snapshot` with `-benchtime 5000x`: 5,000 commits, each an update of one row, over a table of 100,000 rows of 200 bytes. The counts depend on no clock. The machine was loaded, so the times are not recorded.
+`BenchmarkDB_Snapshot` with `-benchtime 5000x`: 5,000 commits, each an update of one row, over a table of 100,000 rows of 200 bytes. The counts depend on no clock. The commits a second are the lowest and the highest of three runs on an idle machine on 2027-01-01, at ac4af6a72, with a store in memory; the frames were the same in each of them.
 
-| | Most frames in the write-ahead log |
-| --- | --- |
-| No snapshot | 1,048, which is the threshold of the checkpoint and one commit |
-| One snapshot that is open for all 5,000 commits | 10,699, or 42 MiB |
-| Snapshots one after another without a pause | 10,699: the log starts again only when no reader is open at a commit |
+| | Most frames in the write-ahead log | Commits a second, idle |
+| --- | --- | --- |
+| No snapshot | 1,048, which is the threshold of the checkpoint and one commit | 18,964 to 19,380 |
+| One snapshot that is open for all 5,000 commits | 10,699, or 42 MiB | 7,542 to 13,494 |
+| Snapshots one after another without a pause | 10,699: the log starts again only when no reader is open at a commit | 11,804 to 13,205 |
 
 So the log grows by about two frames, or 8.4 KiB, for each such commit while a snapshot is written. SQLite keeps the file at its largest size until the last connection closes.
 
@@ -333,33 +333,35 @@ The core's own random logs were compared in the same way by the runs of the plan
 
 ### What an open takes
 
-Each number is one run, on a machine with other builders at work (a load of 4 to 6 on twelve cores), with syncs on. `BenchmarkDB_catchUp_snapshot` and `BenchmarkDB_catchUp_large` measure them again on an idle one.
+With syncs on. A busy number is one run, on a machine with other builders at work (a load of 4 to 6 on twelve cores). An idle one is the lowest and the highest of three runs of `BenchmarkDB_catchUp_snapshot` and `BenchmarkDB_catchUp_large` on 2027-01-01, at ac4af6a72, with nothing else of s4ql running (a load of 0.9 to 2.2).
 
 An open of 2,000 commits of one row each, with a store that takes 10 ms for a round trip:
 
-| | Time |
-| --- | --- |
-| By the log | 23.5 s |
-| From a snapshot of the last commit | 0.04 s |
-| From a snapshot and the 500 commits after it | 5.9 s |
-| From a snapshot and the 1,000 commits after it | 11.5 s |
+| | Time, busy | Time, idle |
+| --- | --- | --- |
+| By the log | 23.5 s | 23.86 to 23.93 s |
+| From a snapshot of the last commit | 0.04 s | 0.038 to 0.040 s |
+| From a snapshot and the 500 commits after it | 5.9 s | 5.99 to 6.05 s |
+| From a snapshot and the 1,000 commits after it | 11.5 s | 12.01 to 12.04 s |
 
-So an open takes a round trip and about 1.5 ms for each commit after the snapshot, and the snapshot itself hardly counts while it is small. With the default of step 6 that is about 1,000 commits, or 10 to 12 s at 10 ms, for a database of up to a GiB. A larger one waits for a MiB of commits for each MiB of its last snapshot, so 10 GiB with small commits can have 10,000 commits after its snapshot, and 100 s of walk.
+So an open takes a round trip and about 2 ms for each commit after the snapshot, and the snapshot itself hardly counts while it is small. With the default of step 6 that is about 1,000 commits, or 12 s at 10 ms, for a database of up to a GiB. The idle machine confirms the conclusion drawn from the busy one, a round trip and about 1.5 ms, or 10 to 12 s, at its upper end: it was no faster. The 2 ms include what the benchmark's sleep of 10 ms takes beyond 10 ms, which was not measured. A larger one waits for a MiB of commits for each MiB of its last snapshot, so 10 GiB with small commits can have 10,000 commits after its snapshot, and 100 s of walk.
 
 An open of a database of 1.1 GiB, 5,000,000 rows of about 200 bytes with one index, from files on the same disk behind 10 ms for each request:
 
-| | Time | Time at 100 MB a second | Most of the cache's file | Most of the write-ahead log | Most of both |
-| --- | --- | --- | --- | --- | --- |
-| By the log, 1,000 commits of 5,000 rows | 132 s | 146 s | 1,150 MiB | 23 MiB | 1,173 MiB |
-| From a snapshot in parts of 64 MiB | 42 s | 31 s | 1,145 MiB | 1,152 MiB | 2,296 MiB |
-| From a snapshot in parts of 8 MiB | 36 s | 42 s | 1,145 MiB | 1,152 MiB | 2,294 MiB |
+| | Time, busy | Time, idle | At 100 MB a second, busy | At 100 MB a second, idle | Most of the cache's file | Most of the write-ahead log | Most of both |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| By the log, 1,000 commits of 5,000 rows | 132 s | 120.5 to 122.2 s | 146 s | 143.1 to 144.9 s | 1,150 MiB | 23 MiB | 1,173 MiB |
+| From a snapshot in parts of 64 MiB | 42 s | 30.4 to 30.7 s | 31 s | 30.5 to 30.8 s | 1,145 MiB | 1,152 MiB | 2,296 MiB |
+| From a snapshot in parts of 8 MiB | 36 s | 31.8 to 32.4 s | 42 s | 32.7 to 33.4 s | 1,145 MiB | 1,152 MiB | 2,294 MiB |
 
-- **The size of a part does not show:** the differences between the rows of the snapshot are noise, since the slower store gave the faster run. SQLite is the slower side at both speeds.
+The sizes are of the busy run. The idle ones are the same, but for the most of both, which was 2,286 to 2,297 MiB from a snapshot.
+
+- **The size of a part hardly shows:** on the idle machine parts of 64 MiB were 1 to 3 s faster than parts of 8 MiB in each run, always measured in that order. The larger differences on the busy machine were noise. SQLite is the slower side at both speeds.
 - **A load takes twice the disk,** once in the write-ahead log and once in the file, until its checkpoint has ended and the next commit gives the log back. It matters for one thing: an instance whose disk holds the database but not two of it opens by the log and cannot open from a snapshot, where it stops for a full disk. That is worth a sentence in the documentation of `SnapshotCommits`, and not a second way to load.
 
 ## Open, for the lead
 
-- **An open takes a round trip for each commit after the snapshot,** since the walk downloads one commit object after another. With 1,000 commits between two snapshots that is 10 s at 10 ms, and more for a database above a GiB, whose snapshots are as many commits apart as they have MiB. That is [measured](#what-an-open-takes) on a machine that was not idle. The size of a part made no difference that can be told from the noise. A MiB for a commit stands for a round trip of 10 ms at 100 MB/s.
+- **An open takes a round trip for each commit after the snapshot,** since the walk downloads one commit object after another. With 1,000 commits between two snapshots that is 12 s at 10 ms, and more for a database above a GiB, whose snapshots are as many commits apart as they have MiB. That is [measured](#what-an-open-takes) on an idle machine. Parts of 64 MiB were 1 to 3 s faster than parts of 8 MiB, of about 30 s. A MiB for a commit stands for a round trip of 10 ms at 100 MB/s.
 - **How long the write-ahead log gets** while a large snapshot is written under many commits: about two frames for each small commit, as [measured in step 3](#what-was-measured). How many commits come while a real snapshot is written needs an idle machine and a real store. If it is too long, the remedy is a snapshot copied to disk first.
 - **Twice the disk during a load** is [measured](#what-an-open-takes), and the builder of step 5 proposes to leave it so: the peak ends with the load, and the disk is given back at the next commit. An instance needs room for two copies of the database at its first open. The alternative is a load into a file beside the cache that replaces it when it is whole, which needs a new way to switch files under open connections.
 - **A holder with a cache never reads its snapshot,** so a damaged one is found only by the next cold open or by the check of step 4. Left so: the log is the truth.
