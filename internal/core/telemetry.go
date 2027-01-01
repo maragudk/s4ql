@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -23,9 +22,10 @@ import (
 //     snapshot that the manifest names; and a call that was refused for lack of a valid lease.
 //   - Info: a change of state: the lease taken, lost, or released, a write transaction ended
 //     because the lease was lost, a catch-up, a snapshot that the manifest does not name because
-//     the lease was lost or the instance closed meanwhile, and a close.
+//     the lease was lost or the instance closed meanwhile, a renewal or a release of the lease whose request
+//     the close of the instance cut off, and a close.
 //   - Warn: a commit that failed or whose outcome is unknown, a commit whose cache then failed, a
-//     swap of unknown outcome and how it was settled, a renewal, a take, or a release of the lease
+//     swap of unknown outcome and how it was settled, any other renewal, take, or release of the lease
 //     that failed, a catch-up that failed, the roll back in the cache of a write transaction
 //     ended for the lease that failed, a checkpoint that failed, a snapshot that failed, a snapshot from
 //     which an empty cache cannot start because it needs a newer version of s4ql, and "busy" of the cache
@@ -320,12 +320,11 @@ func (d *DB) finish(ctx context.Context, s *stopwatch, level slog.Level, name st
 	s.endSpan(level, err, attrs...)
 }
 
-// failedLevel is the level at which a unit of the lease task that has no event, and whose request
-// failed, ends its span: Warn, for a failure, unless a close of the instance ended it, which is no
-// failure. A unit without a span that records needs no level, so it gets Warn without a look at the
-// stop of the instance.
-func (s *stopwatch) failedLevel() slog.Level {
-	if s.recording() && errors.Is(s.d.stoppedError(), ErrClosed) {
+// failedLevel is the level at which a unit of a task of the instance with the context ctx, whose request
+// failed with err, ends: Warn, for a failure, and Info if the close of the instance cut the request off,
+// which is none.
+func failedLevel(ctx context.Context, err error) slog.Level {
+	if cutOff(ctx, err) {
 		return slog.LevelInfo
 	}
 	return slog.LevelWarn

@@ -367,8 +367,9 @@ type DB struct {
 	waiter  uint64
 	changes uint64
 	// cancelWork ends what the lease task is doing when the instance stops, and cancelTask ends the
-	// lease task, also its one try to release the lease, when the instance is closed.
-	cancelWork, cancelTask context.CancelFunc
+	// lease task, also its one try to release the lease, when the instance is closed. Both take the cause that
+	// [endCause] gives.
+	cancelWork, cancelTask context.CancelCauseFunc
 	// closing is whether [DB.Close] has begun, which it does together with the stop: every
 	// connection that no call uses is then closed, and every other one when the last call that uses
 	// it ends. closeErrs are the errors of those closes that no Close has returned yet. closed is
@@ -621,14 +622,31 @@ func (d *DB) stopLocked(cause error) (first bool, err error) {
 		d.stopped = fmt.Errorf("%w: %w", ErrStopped, cause)
 		close(d.done)
 		if d.cancelWork != nil {
-			d.cancelWork()
+			d.cancelWork(endCause(cause))
 		}
 		if d.snapshots.cancel != nil {
-			d.snapshots.cancel()
+			d.snapshots.cancel(endCause(cause))
 		}
 		d.wakeLocked()
 	}
 	return first, d.stopped
+}
+
+// endCause is the cause with which a stop for the given cause ends the contexts of the tasks of the instance:
+// [store.ErrCallerClosed] for a close, by which the store and [cutOff] tell a request that the close cut off
+// from one that failed, and nil for any other, which leaves the cause [context.Canceled].
+func endCause(stop error) error {
+	if errors.Is(stop, ErrClosed) {
+		return store.ErrCallerClosed
+	}
+	return nil
+}
+
+// cutOff reports whether err, of a unit of work of a task of the instance with the context ctx, comes from the
+// close of the instance: it is the error of the end of ctx, which the close ended, or that of a stop by the
+// close.
+func cutOff(ctx context.Context, err error) bool {
+	return errors.Is(err, ErrClosed) || errors.Is(err, context.Canceled) && context.Cause(ctx) == store.ErrCallerClosed
 }
 
 // stopEvent logs the stop for the cause.
@@ -976,7 +994,7 @@ func (d *DB) Close(ctx context.Context) error {
 	// The stop has ended the snapshot that the instance writes, and none starts after it.
 	snapshot := d.snapshots.task
 	if d.cancelTask != nil {
-		d.cancelTask()
+		d.cancelTask(endCause(ErrClosed))
 	}
 	d.closeIdleLocked()
 	d.mu.Unlock()

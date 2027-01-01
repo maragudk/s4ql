@@ -996,6 +996,108 @@ func TestClient_events(t *testing.T) {
 		is.Equal(t, slog.LevelWarn, level)
 		is.Equal(t, "unexpected", attrs["outcome"])
 	})
+
+	// The store takes each request and answers no more than the head of a read, until the context of the
+	// call ends.
+	calls := []struct {
+		operation, outcome string
+		call               func(ctx context.Context, c *s3store.Client, held <-chan struct{}, end func()) error
+	}{
+		{"create", "unknown", func(ctx context.Context, c *s3store.Client, held <-chan struct{}, end func()) error {
+			go func() { <-held; end() }()
+			_, err := c.Create(ctx, "k", strings.NewReader("data"), nil)
+			return err
+		}},
+		{"swap", "unknown", func(ctx context.Context, c *s3store.Client, held <-chan struct{}, end func()) error {
+			go func() { <-held; end() }()
+			_, err := c.Swap(ctx, "k", `"v"`, strings.NewReader("data"), nil)
+			return err
+		}},
+		{"get", "failed", func(ctx context.Context, c *s3store.Client, held <-chan struct{}, end func()) error {
+			go func() { <-held; end() }()
+			_, _, err := c.Get(ctx, "k")
+			return err
+		}},
+		{"get", "failed", func(ctx context.Context, c *s3store.Client, held <-chan struct{}, end func()) error {
+			body, _, err := c.Get(ctx, "content")
+			if err != nil {
+				return err
+			}
+			defer func() { _ = body.Close() }()
+			<-held
+			end()
+			_, err = io.ReadAll(body)
+			return err
+		}},
+	}
+	for _, test := range []struct {
+		name  string
+		cause error
+		level slog.Level
+	}{
+		{"should log a request that the close of the caller cuts off at Info, and count it as no error on its span", store.ErrCallerClosed, slog.LevelInfo},
+		{"should log a request that ends because its caller gives up at Warn, and count it as an error on its span", nil, slog.LevelWarn},
+		{"should log a request that ends for its timeout at Warn, and count it as an error on its span", context.DeadlineExceeded, slog.LevelWarn},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, call := range calls {
+				f := newFake(t)
+				held := make(chan struct{})
+				f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+					// The server sees the end of the connection only once the body is read.
+					_, _ = io.Copy(io.Discard, r.Body)
+					if f.Key(r) == "content" {
+						w.Header().Set("ETag", `"v"`)
+						w.Header().Set("Content-Length", "100")
+						_, _ = io.WriteString(w, "part")
+						_ = http.NewResponseController(w).Flush()
+					}
+					close(held)
+					<-r.Context().Done()
+					return true
+				})
+				c, s, e := f.traced(t)
+				ctx, p := parent(t, s)
+				ctx, cancel := context.WithCancelCause(ctx)
+				err := call.call(ctx, c, held, func() { cancel(test.cause) })
+				is.True(t, isUnknown(err) && !errors.Is(err, store.ErrCallerClosed), fmt.Sprint(err))
+				level, attrs := e.last()
+				is.Equal(t, test.level, level, call.operation)
+				is.Equal(t, call.operation, attrs["operation"])
+				is.Equal(t, call.outcome, attrs["outcome"])
+				is.Equal(t, err.Error(), attrs["error"])
+				span := requestSpan(t, s, e, p)
+				if test.level < slog.LevelWarn {
+					is.Equal(t, err.Error(), spanAttributes(span.Attributes())["error"].AsString())
+				}
+			}
+		})
+	}
+
+	t.Run("should log a read whose content broke off before the close of the caller at Warn", func(t *testing.T) {
+		f := newFake(t)
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			w.Header().Set("ETag", `"v"`)
+			w.Header().Set("Content-Length", "100")
+			_, _ = io.WriteString(w, "part")
+			_ = http.NewResponseController(w).Flush()
+			s3test.Cut(w)
+			return true
+		})
+		c, s, e := f.traced(t)
+		ctx, p := parent(t, s)
+		ctx, cancel := context.WithCancelCause(ctx)
+		body, _, err := c.Get(ctx, "k")
+		is.NotError(t, err)
+		_, err = io.ReadAll(body)
+		is.True(t, err != nil)
+		cancel(store.ErrCallerClosed)
+		_ = body.Close()
+		level, attrs := e.last()
+		is.Equal(t, slog.LevelWarn, level)
+		is.Equal(t, "failed", attrs["outcome"])
+		requestSpan(t, s, e, p)
+	})
 }
 
 type fake struct {

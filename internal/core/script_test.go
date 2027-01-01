@@ -43,6 +43,9 @@ const (
 	conflict
 	// hang: the request is not applied, and the caller gets no answer until its context ends.
 	hang
+	// outlast: the request is not applied, and the caller gets no answer until its context ends, and then
+	// an error that does not come from that end, as of a request that failed just before it.
+	outlast
 	// stick: the request is not applied now, the caller gets an error without an answer, and the
 	// test applies the request later with [scriptStore.deliver].
 	stick
@@ -231,6 +234,9 @@ func (s *scriptStore) write(ctx context.Context, r rule, apply func(ctx context.
 	case hang:
 		<-ctx.Done()
 		return "", fmt.Errorf("%w: %w", errScripted, ctx.Err())
+	case outlast:
+		<-ctx.Done()
+		return "", errScripted
 	case stick:
 		s.mu.Lock()
 		s.stuck = append(s.stuck, func() error {
@@ -293,6 +299,9 @@ func (s *scriptStore) Get(ctx context.Context, key string) (io.ReadCloser, store
 	case hang:
 		<-ctx.Done()
 		return nil, "", fmt.Errorf("%w: %w", errScripted, ctx.Err())
+	case outlast:
+		<-ctx.Done()
+		return nil, "", errScripted
 	case missing:
 		return nil, "", fmt.Errorf("scripted: %w", store.ErrNotFound)
 	}

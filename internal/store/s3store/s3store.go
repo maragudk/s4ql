@@ -681,10 +681,10 @@ func (r *request) firstByte() {
 // failed records what the error of the SDK says about the answer. An error that wraps the cause of
 // the end of the context, when that cause is another error than the end's, says nothing about it:
 // the end broke the answer, and the cause, which can be any error, can hold a status or a code of
-// its own.
+// its own. [store.ErrCallerClosed] holds none, so what the answer says is kept.
 func (r *request) failed(err error) {
 	if done := r.ctx.Err(); done != nil {
-		if cause := context.Cause(r.ctx); cause != done && errors.Is(err, cause) {
+		if cause := context.Cause(r.ctx); cause != done && cause != store.ErrCallerClosed && errors.Is(err, cause) {
 			return
 		}
 	}

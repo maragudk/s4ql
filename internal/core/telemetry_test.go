@@ -343,6 +343,180 @@ func TestEvents(t *testing.T) {
 		transact(t, d, create("t1", 1, "k"))
 		is.Equal(t, "t1(k*0): ", read(t, d))
 	})
+
+	// Each unit is one whose request the test holds until the close of the instance ends its context.
+	units := []struct {
+		name string
+		// start an instance on the store s, which does what to the request of the unit, and return it once the
+		// request is held. The database holds a commit.
+		start func(t *testing.T, w *world, s *scriptStore, what what, o core.Options) *core.DB
+		// span of the unit, and the attributes that tell it from others.
+		span  string
+		attrs []string
+	}{
+		{name: "a renewal of the lease", span: core.SpanLease, attrs: []string{core.AttrTransition, "renewed", core.AttrOutcome, "unknown"},
+			start: func(t *testing.T, w *world, s *scriptStore, what what, o core.Options) *core.DB {
+				d := w.openOn(t, "a", s, o)
+				is.NotError(t, d.Wait(t.Context()))
+				s.on("swap", "manifest", what, 1)
+				elapse(21 * time.Second)
+				return d
+			}},
+		{name: "a renewal of the lease during a catch-up", span: core.SpanLease, attrs: []string{core.AttrTransition, "renewed", core.AttrOutcome, "unknown"},
+			start: func(t *testing.T, w *world, s *scriptStore, what what, o core.Options) *core.DB {
+				s.on("get", "commits", trickle, 1, 10*time.Second)
+				// The first swap takes the lease.
+				s.rules = append(s.rules, &rule{op: "swap", key: "manifest", what: what, times: 1, skip: 1})
+				d := w.openOn(t, "a", s, o)
+				elapse(21 * time.Second)
+				return d
+			}},
+		{name: "the renewal of the lease that names a snapshot", span: core.SpanLease, attrs: []string{core.AttrTransition, "renewed", core.AttrOutcome, "unknown"},
+			start: func(t *testing.T, w *world, s *scriptStore, what what, o core.Options) *core.DB {
+				o.SnapshotCommits = 1
+				s.rules = append(s.rules, &rule{op: "swap", key: "manifest", what: what, times: 1, skip: 1})
+				d := w.openOn(t, "a", s, o)
+				is.NotError(t, d.Wait(t.Context()))
+				synctest.Wait()
+				return d
+			}},
+		{name: "the release of the lease by an instance that has stopped", span: core.SpanLease, attrs: []string{core.AttrTransition, "released", core.AttrOutcome, "failed"},
+			start: func(t *testing.T, w *world, s *scriptStore, what what, o core.Options) *core.DB {
+				faults := failSpools(&o)
+				d := w.openOn(t, "a", s, o)
+				is.NotError(t, d.Wait(t.Context()))
+				s.on("swap", "manifest", what, 1)
+				faults.failReads("commit", 1)
+				tx, err := d.Begin(t.Context())
+				is.NotError(t, err)
+				create("t2", 1, "k")(t, tx)
+				is.Error(t, core.ErrStopped, tx.Commit(t.Context()))
+				synctest.Wait()
+				return d
+			}},
+		{name: "a read of the manifest", span: core.SpanWatch, attrs: []string{core.AttrOutcome, "failed"},
+			start: func(t *testing.T, w *world, s *scriptStore, what what, o core.Options) *core.DB {
+				s.on("get", "manifest", what, 1)
+				d := w.openOn(t, "a", s, o)
+				synctest.Wait()
+				return d
+			}},
+	}
+	for _, unit := range units {
+		for _, test := range []struct {
+			name  string
+			what  what
+			level slog.Level
+			code  codes.Code
+		}{
+			{name: "at Info, and as no error on its span, when a close cuts its request off", what: hang, level: slog.LevelInfo, code: codes.Unset},
+			{name: "at Warn, and as an error on its span, when its request fails for another reason during a close", what: outlast, level: slog.LevelWarn, code: codes.Error},
+		} {
+			t.Run("should report "+unit.name+" "+test.name, func(t *testing.T) {
+				bubble(t, func(t *testing.T, w *world) {
+					first := w.serve(t, "first", core.Options{})
+					transact(t, first, create("t1", 1, "k"))
+					is.NotError(t, first.Close(t.Context()))
+
+					spans := s3test.Trace(t)
+					events := &recorder{}
+					d := unit.start(t, w, newScriptStore(w.client()), test.what, core.Options{Logger: events.logger(), Tracer: spans.Tracer()})
+					before := len(events.all())
+					is.NotError(t, d.Close(t.Context()))
+
+					found := spansNamed(spans, unit.span, unit.attrs...)
+					is.Equal(t, 1, len(found), "spans of the unit")
+					is.Equal(t, test.code, found[0].Status().Code)
+					cut := 0
+					for _, event := range events.all()[before:] {
+						if unit.span == core.SpanLease && event["span"] == found[0].SpanContext().SpanID() {
+							cut++
+							is.Equal(t, test.level, levelOf(event), fmt.Sprint(event))
+							agree(t, event, found[0])
+							continue
+						}
+						is.True(t, levelOf(event) <= slog.LevelInfo, fmt.Sprint(event))
+					}
+					if unit.span == core.SpanLease {
+						is.Equal(t, 1, cut, "events of the unit")
+					}
+					is.True(t, w.manifest(t).Lease == nil, "the lease is not released")
+				})
+			})
+		}
+	}
+
+	for _, test := range []struct {
+		name string
+		// op and key of the request that the store holds until the close ends its context, and what it gives then.
+		op, key string
+		err     error
+		event   string
+		span    string
+		level   slog.Level
+		code    codes.Code
+	}{
+		{name: "a catch-up at Info, and as no error on its span, when a close cuts its request off",
+			op: "get", key: "/commits/", event: core.EventCatchUp, span: core.SpanCatchUp, level: slog.LevelInfo, code: codes.Unset},
+		{name: "a snapshot at Info, and as no error on its span, when a close cuts its request off",
+			op: "create", key: "/snapshots/", event: core.EventSnapshot, span: core.SpanSnapshot, level: slog.LevelInfo, code: codes.Unset},
+		{name: "a snapshot at Warn, and as an error on its span, when the store refuses its object during a close",
+			op: "create", key: "/snapshots/", err: store.ErrTooLarge, event: core.EventSnapshot, span: core.SpanSnapshot, level: slog.LevelWarn, code: codes.Error},
+	} {
+		t.Run("should report "+test.name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				first := w.serve(t, "first", core.Options{})
+				transact(t, first, create("t1", 1, "k"))
+				is.NotError(t, first.Close(t.Context()))
+
+				spans := s3test.Trace(t)
+				events := &recorder{}
+				s := &heldStore{Store: w.client(), op: test.op, key: test.key, err: test.err}
+				d := w.openOn(t, "a", s, core.Options{SnapshotCommits: 1, Logger: events.logger(), Tracer: spans.Tracer()})
+				synctest.Wait()
+				is.NotError(t, d.Close(t.Context()))
+
+				failed := events.with(test.event, core.AttrOutcome, "failed")
+				is.Equal(t, 1, len(failed), "events of the unit")
+				is.Equal(t, test.level, levelOf(failed[0]), fmt.Sprint(failed[0]))
+				found := spansNamed(spans, test.span, core.AttrOutcome, "failed")
+				is.Equal(t, 1, len(found), "spans of the unit")
+				is.Equal(t, test.code, found[0].Status().Code)
+				agree(t, failed[0], found[0])
+			})
+		})
+	}
+}
+
+// heldStore gives no answer to a request of the kind op, "get" or "create", for an object whose key contains key,
+// until the context of the request ends. The request then fails with err, or with the error of the context if err is
+// nil.
+type heldStore struct {
+	store.Store
+	op, key string
+	err     error
+}
+
+func (s *heldStore) hold(ctx context.Context) error {
+	<-ctx.Done()
+	if s.err != nil {
+		return s.err
+	}
+	return ctx.Err()
+}
+
+func (s *heldStore) Get(ctx context.Context, key string) (io.ReadCloser, store.Version, error) {
+	if s.op == "get" && strings.Contains(key, s.key) {
+		return nil, "", s.hold(ctx)
+	}
+	return s.Store.Get(ctx, key)
+}
+
+func (s *heldStore) Create(ctx context.Context, key string, content io.ReadSeeker, sum *store.Checksum) (store.Version, error) {
+	if s.op == "create" && strings.Contains(key, s.key) {
+		return "", s.hold(ctx)
+	}
+	return s.Store.Create(ctx, key, content, sum)
 }
 
 // tracedStore starts a span for each request to the store behind it, as a child of the span of the
