@@ -99,7 +99,8 @@ type Profile struct {
 	// slice 14, as [Sequence.returning] draws it; the area of the RETURNING is off with 0.
 	Returning int
 	// Star, if not 0, makes all but one in Star of the clauses of Returning a *, whose rows show every column, where
-	// two in three name columns otherwise.
+	// two in three name columns otherwise. Two changes in three by a value of the key are then by a range from it,
+	// where one in three is otherwise, and two deletes in five have no WHERE, where one in five has none otherwise.
 	Star int
 	// ByKey, if not 0, makes one update in ByKey change the row of a key: a WHERE of the key alone,
 	// equal to a value that an insert gave it, and a SET of columns outside the key only, as goqite's
@@ -390,7 +391,7 @@ var (
 	// and the columns of an index, and that fail on a constraint, also part-way through their rows,
 	// and in transactions, which its test begins more often.
 	Returning = &Profile{Name: "returning", Faults: []string{areaReturning}, Aim: 3, Weights: weights(2, 12, 4, 1, 14, 12, 3, 1), Where: 2, Indexes: 1,
-		Columns: 2, Defaults: 1, Parameters: 3, Transactions: 2, Keys: 2, Returning: 2, Star: 4, ByKey: 2, KeyLeftOut: 3, NewKey: 2, EveryRow: 2, DefaultFirst: 2}
+		Columns: 2, Defaults: 1, Parameters: 3, Transactions: 2, Keys: 2, Returning: 2, Star: 8, ByKey: 2, KeyLeftOut: 3, NewKey: 2, EveryRow: 2, DefaultFirst: 2}
 	// Subquery weighs the scalar subquery of slice 15 in the WHERE of a select, an update, and a
 	// delete: of no row, one row, and several rows, whose ORDER BY decides the first or leaves rows
 	// that tie, or of no ORDER BY, with NULL first, of the table of the statement and of another, by an
