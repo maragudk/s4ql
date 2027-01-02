@@ -63,6 +63,8 @@ With a default of 3, every cell of the core's simulation wrote snapshots and ope
 - With the default, the suite in `/bench` failed on `Expected "        "prepared": 35,", but got "        "prepared": 36,"`: the read of the counts is one statement more. The suite writes no snapshots, so its count stays.
 - The engine's tests ran into the timeout of 10 minutes of `go test` at the first try, on a loaded machine: `FAIL	maragu.dev/s4ql/internal/engine	600.456s`. With `-timeout 50m` they passed in 849 s.
 
+- `TestCursor` failed once under the race detector, in the last shard that I ran. Its message was filtered out of the log, and with the pause below it was `index_test.go:2303: Expected "true", but got "false" (type bool)`: the scan never saw the fault that was set for it. 60 runs of it alone passed. A pause of 100 µs in the lease task, between the moment when the instance serves and the read of the counts for a snapshot, made it fail every time. So the default had brought a read of the cache into every open, after `Wait` had returned. The counts are read before that now, and a test fails each read of an open in turn and requires that an instance that served goes on.
+
 ### What I learned
 
 The rule bounds what an open fetches, and not what the bucket keeps. For a database of a GiB or more whose rows change anywhere, it stores about a MiB for each commit, where the commit itself is 300 bytes.

@@ -2215,8 +2215,16 @@ func (tx *Tx) Commit(ctx context.Context) (err error) {
 		}
 		// The transaction is committed in the log and in the cache, so a checkpoint that fails stops
 		// the instance and still leaves the commit acknowledged. The phase of the cache includes it.
-		if outcome == "committed" && (d.checkpoint(ctx) != nil || d.considerSnapshot(ctx) != nil) {
-			outcome = "committed_and_stopped"
+		if outcome == "committed" {
+			var size *logSize
+			err := d.checkpoint(ctx)
+			if err == nil {
+				size, err = d.countLog(ctx)
+			}
+			if err != nil {
+				outcome = "committed_and_stopped"
+			}
+			d.considerSnapshot(size)
 		}
 		report.phase(clock.phase(attrDurationCache))
 		return nil

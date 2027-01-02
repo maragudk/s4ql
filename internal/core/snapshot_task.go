@@ -85,27 +85,35 @@ func leastWeight(least int) int64 {
 	return min(int64(least), 1<<40) << 20
 }
 
-// considerSnapshot starts the task that writes a snapshot, if one is due or can be, by the commits that
-// the cache counts. It is for the moments after a commit to the cache and when the instance starts to
-// serve. It does nothing if [Options.SnapshotCommits] is negative, and requires the writer lock, and that the
-// caller uses the write connection. It fails with the error of the stop if a failure of the cache stops the
-// instance.
-func (d *DB) considerSnapshot(ctx context.Context) error {
-	least := d.options.SnapshotCommits
-	if least < 0 {
-		return nil
+// countLog gives what the cache counts at its position, for [DB.considerSnapshot], or nil if
+// [Options.SnapshotCommits] is negative. It requires the writer lock, and that the caller uses the write
+// connection. It fails with the error of the stop if a failure of the cache stops the instance.
+func (d *DB) countLog(ctx context.Context) (*logSize, error) {
+	if d.options.SnapshotCommits < 0 {
+		return nil, nil
 	}
-	commits, logBytes, err := d.w.logSize()
+	commits, bytes, err := d.w.logSize()
 	if err != nil {
 		_ = d.cacheError(ctx, "snapshot", err)
-		return d.stoppedError()
+		return nil, d.stoppedError()
 	}
+	return &logSize{commits: commits, bytes: bytes}, nil
+}
+
+// considerSnapshot starts the task that writes a snapshot, if one is due or can be when the log has the given
+// size, which is what [DB.countLog] gave. It is for the moments after a commit to the cache and when the
+// instance starts to serve, and requires the writer lock. It does nothing for a nil size.
+func (d *DB) considerSnapshot(size *logSize) {
+	if size == nil {
+		return
+	}
+	least, commits, logBytes := d.options.SnapshotCommits, size.commits, size.bytes
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &d.snapshots
 	if d.stopped != nil || !d.serving || s.running || s.off || logWeight(commits, logBytes) < s.notBefore {
-		return nil
+		return
 	}
 	// The head of a snapshot that the instance does not know yet says what the log has grown by since, and
 	// is read by the task, once the whole log reaches the option.
@@ -114,12 +122,11 @@ func (d *DB) considerSnapshot(ctx context.Context) error {
 		since = s.last
 	}
 	if !snapshotDue(least, commits-since.commits, logBytes-since.logBytes, since.size) {
-		return nil
+		return
 	}
 	d.startSnapshotLocked(func(ctx context.Context) {
-		_, _ = d.snapshot(ctx, &logSize{commits: commits, bytes: logBytes})
+		_, _ = d.snapshot(ctx, size)
 	})
-	return nil
 }
 
 // logSize is what the cache counts at its position: the commit objects of the log, and their bytes.

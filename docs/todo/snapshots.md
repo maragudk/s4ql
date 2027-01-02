@@ -403,6 +403,8 @@ The sizes are of the busy run. The idle ones are the same, but for the most of b
 - **An instance whose log stays below 1,000 commits and MiB together writes none,** and has neither an event nor a span for it. The log counts, and not what the instance does: one that starts to serve on a longer log, with a cache of its own, reads the head of the newest snapshot once, which takes one request and a span, and writes a snapshot if one is due. So the first open of a longer log that has none writes one, also in an application that only reads.
 - **A commit takes about 1.5 µs longer,** for the read of the counts that says whether a snapshot is due: 34.2 µs for a commit of one row where it was 32.7, without syncs and with a store in memory. While a snapshot is written, commits go on at 40 to 70 % of their speed on an idle machine, the write-ahead log of the cache grows by about 8.4 KiB for each, and a part is on the disk, of up to about 65 MiB, or 64 MiB and its last row if that is larger than a MiB: see [what was measured](#what-was-measured).
 
+**The counts are read before the instance says that it serves.** The lease task read them right after, so an instance could serve, and then stop for a cache that failed in the same open. It also took faults that a test of a scan had set for the scan, in one run of `TestCursor` of two on a loaded machine, which is how it was found. `DB.countLog` reads them now, before, and `DB.considerSnapshot` starts the task after.
+
 ### What the tests do with it
 
 **The tests keep the default, and only these turn snapshots off:**
@@ -416,7 +418,7 @@ The sizes are of the busy run. The idle ones are the same, but for the most of b
 | The instances that replay the log at the end of a run, in both simulations and in `TestRealLog` | They only read, and must come to the state without a snapshot of their own. |
 | The site's simulator | Its pages show the log, and nothing of snapshots. |
 
-**No count moved,** neither a floor of a simulation nor a file of `testdata/reached`, because a run of a simulation makes some ten commits, and no sequence of the generated checks reaches 1,000. So the default is never due there, and the cells and the profile that ask for snapshots write one every few commits, as before. Three hand tests of the engine make more than 1,000 commits on one instance and write snapshots now: `TestEngine_namesOfTheCore`, `TestEngine_orWrites`, and `TestEngine_delete`.
+**No count moved,** neither a floor of a simulation nor a file of `testdata/reached`, because a run of a simulation makes some ten commits, and no sequence of the generated checks reaches 1,000. So the default is never due there, and the cells and the profile that ask for snapshots write one every few commits, as before. Three hand tests of the engine make more than 1,000 commits on one instance and write snapshots now: `TestEngine_namesOfTheCore`, `TestEngine_orWrites`, and `TestEngine_delete`. The seeds of two cells of the core's simulation give other traces, those with a disk that fails and no snapshots: the read of the counts can meet a fault of the disk. The traces of the other nine are as before.
 
 **For what the default itself would do there, the whole simulation of the core ran once with a default of 3 in place of 1,000,** at CI's size, with which instances of every cell write snapshots, and start from them on an empty cache:
 

@@ -611,14 +611,19 @@ func (d *DB) resumeLocked(ctx context.Context) time.Duration {
 		return backOff
 	}
 
+	// This is read before the instance serves, so that a cache that fails here stops an instance that has not said
+	// that it serves. The stop then ends the task.
+	size, err := d.countLog(ctx)
+	if err != nil {
+		return 0
+	}
 	d.mu.Lock()
 	if d.stopped == nil {
 		d.serving, d.unresolved = true, false
 		d.wakeLocked()
 	}
 	d.mu.Unlock()
-	// A failure of the cache has stopped the instance.
-	_ = d.considerSnapshot(ctx)
+	d.considerSnapshot(size)
 	return 0
 }
 
