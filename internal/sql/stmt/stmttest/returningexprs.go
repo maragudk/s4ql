@@ -494,11 +494,19 @@ func (s *returningSequence) insert(d *returningDraw) string {
 	return "insert into " + d.table + columns + " values " + strings.Join(values, ", ") + conflict
 }
 
+// negated gives an upsert of a row that the table mostly has, whose DO UPDATE stores a zero times a negative number.
+func (d *returningDraw) negated() string {
+	return "insert into notes (k, n, r) values (" + d.param(int64(1+d.r.IntN(5))) + ", " + d.pick("0", "1", "2") + ", 0.0) on conflict (k) do update set r = " +
+		d.pick("excluded.r * -2", "excluded.n * -0.0", "excluded.r * -0.5", "excluded.r * 2") + d.pick("", " returning k", " returning k, r")
+}
+
 func (s *returningSequence) draw(d *returningDraw) Call {
 	if d.r.IntN(5) == 0 {
 		d.table = "tags"
 	}
-	switch d.r.IntN(32) {
+	switch d.r.IntN(34) {
+	case 32, 33:
+		return d.call(d.negated())
 	case 0, 1:
 		// The tables first, since every other call fails without them.
 		return d.call(s.setup[[]int{0, 0, 0, 1, 1, 2, len(s.setup) - 1}[d.r.IntN(7)]])

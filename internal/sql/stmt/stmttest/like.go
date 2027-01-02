@@ -93,6 +93,8 @@ func (s *likeSequence) next(r Rand) Call {
 		return d.change()
 	case 11, 12, 13, 14:
 		return d.grouped()
+	case 15:
+		return d.ofOneCharacter()
 	}
 	return d.one()
 }
@@ -347,6 +349,16 @@ func (d *likeDraw) one() Call {
 		return d.bare(c)
 	}
 	return c
+}
+
+// ofOneCharacter draws a select of one table in the order of its key whose pattern has a _ for a letter of two bytes.
+func (d *likeDraw) ofOneCharacter() Call {
+	d.table()
+	k := d.a.column("k")
+	c := Call{Query: true, Supported: true}
+	t := spaced(joinTerm{text: d.a.column("s")}, joinTerm{text: "like"}, d.literal(d.pick("_ble", "_ble", "_ble", "_", "%_ble", "_bl%")))
+	c.Src, c.Args = "select "+k+", "+d.a.column("s")+" from "+d.a.table+" where "+t.text+d.pick("", "", " and "+k+" < 9")+" order by "+k+d.down(), t.args
+	return d.bare(c)
 }
 
 // grouped draws a select with aggregates of one table, with a LIKE in WHERE, in HAVING, or in GROUP BY.

@@ -321,6 +321,22 @@ func (d valuesDraw) insert() string {
 	return src + d.pick("", "", "", " returning *", " returning "+strings.Join(columns, ", "))
 }
 
+// nulled is an insert into v whose expressions for columns with a default give NULL.
+func (d valuesDraw) nulled() string {
+	// A parameter counts as soon as it is drawn.
+	operand := func() string {
+		switch d.r.IntN(3) {
+		case 0:
+			return " + " + d.param(int64(3))
+		case 1:
+			return " * 2"
+		}
+		return " + 1"
+	}
+	src := "insert into v (k, n, r) values (" + d.key() + ", " + d.param(nil) + operand() + ", " + d.param(nil) + d.pick(" + 0.5", " * 0.5") + ")"
+	return src + d.pick("", " on conflict (k) do update set n = excluded.n, r = excluded.r") + d.pick("", " returning *", " returning k, n, r")
+}
+
 func (s *valuesSequence) draw(d valuesDraw) Call {
 	r := d.r
 	switch r.IntN(24) {
@@ -350,6 +366,9 @@ func (s *valuesSequence) draw(d valuesDraw) Call {
 		return d.call("select " + d.pick("*", "k, b, r", "count(*), max(n), min(s)") + " from v")
 	case 9:
 		return d.call("select * from w")
+	}
+	if r.IntN(8) == 0 {
+		return d.call(d.nulled())
 	}
 	return d.call(d.insert())
 }

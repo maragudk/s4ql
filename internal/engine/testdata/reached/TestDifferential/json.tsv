@@ -1,80 +1,76 @@
 # What json of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-3593	1197	compared with SQLite
-539	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-198	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
-209	=	excused: evaluation error that SQLite's result of its operator justifies
-137	45	reached: = on the key ok
-76	25	reached: LIMIT that cuts
-103	34	reached: LIMIT under an ORDER BY that holds the key ok
-253	84	reached: ORDER BY ascending ok
-115	38	reached: ORDER BY descending ok
-331	110	reached: ORDER BY of 1 columns ok
-57	19	reached: ORDER BY of 2 columns ok
-445	148	reached: ORDER BY of a column of type INT ok
-57	19	reached: ORDER BY of a column that takes NULL ok
+3470	1156	compared with SQLite
+516	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+182	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+199	=	excused: evaluation error that SQLite's result of its operator justifies
+130	43	reached: = on the key ok
+77	25	reached: LIMIT that cuts
+101	33	reached: LIMIT under an ORDER BY that holds the key ok
+258	86	reached: ORDER BY ascending ok
+121	40	reached: ORDER BY descending ok
+344	114	reached: ORDER BY of 1 columns ok
+55	18	reached: ORDER BY of 2 columns ok
+454	151	reached: ORDER BY of a column of type INT ok
+55	18	reached: ORDER BY of a column that takes NULL ok
 20	6	reached: ORDER BY of mixed directions ok
 3	1	reached: ORDER BY of the key of an index with a gap, over rows that the gap orders
-40	13	reached: ORDER BY over rows with NULL in its columns
-37	12	reached: ORDER BY run by every path
-371	123	reached: ORDER BY without WHERE ok
-17	5	reached: SET with literal text ok, rows changed
-15	5	reached: WHERE run by a sample of its paths
-37	12	reached: WHERE run by every path
-15	5	reached: WHERE run by every path on a table with an index
-32	10	reached: WHERE that gives no row of a table with rows
-162	54	reached: WHERE that gives some rows of a table
-137	45	reached: WHERE that reads a get of one key ok
+39	13	reached: ORDER BY over rows with NULL in its columns
+38	12	reached: ORDER BY run by every path
+382	127	reached: ORDER BY without WHERE ok
+18	6	reached: SET with literal text ok, rows changed
+16	5	reached: WHERE run by a sample of its paths
+38	12	reached: WHERE run by every path
+16	5	reached: WHERE run by every path on a table with an index
+29	9	reached: WHERE that gives no row of a table with rows
+156	52	reached: WHERE that gives some rows of a table
+130	43	reached: WHERE that reads a get of one key ok
 17	5	reached: WHERE that reads a scan of every row ok
-4	1	reached: aggregates: count(x) all NULL
-2	-	reached: aggregates: count(x) no rows
-4	1	reached: aggregates: count(x) text
-3	1	reached: aggregates: count(x) with NULL left out
+3	1	reached: aggregates: count(x) all NULL
+4	1	reached: aggregates: count(x) no rows
 12	4	reached: aggregates: expression over results
 2	-	reached: aggregates: max(x) no rows
-1	-	reached: aggregates: max(x) real
 6	2	reached: aggregates: max(x) text
-4	1	reached: aggregates: max(x) with NULL left out
+5	1	reached: aggregates: max(x) with NULL left out
 2	-	reached: aggregates: min(x) no rows
 2	-	reached: aggregates: min(x) real
-5	1	reached: aggregates: min(x) text
-6	2	reached: aggregates: min(x) with NULL left out
+4	1	reached: aggregates: min(x) text
+4	1	reached: aggregates: min(x) with NULL left out
 1	-	reached: aggregates: min/max tie at winner
-4	1	reached: aggregates: min/max winner first
-4	1	reached: aggregates: min/max winner in the middle
+2	-	reached: aggregates: min/max winner first
+5	1	reached: aggregates: min/max winner in the middle
 2	-	reached: aggregates: min/max winner last
-40	13	reached: aggregates: subquery in SELECT
-9	3	reached: aggregates: sum by full table scan
-1	-	reached: aggregates: sum by primary key get
-1	-	reached: aggregates: sum by primary key range
-8	2	reached: aggregates: sum integer
-3	1	reached: aggregates: sum no rows
+1	-	reached: aggregates: repeated aggregate
+38	12	reached: aggregates: subquery in SELECT
+10	3	reached: aggregates: sum by full table scan
+2	-	reached: aggregates: sum by primary key range
+6	2	reached: aggregates: sum integer
+6	2	reached: aggregates: sum no rows
 5	1	reached: aggregates: sum with NULL left out
-332	110	reached: arithmetic of a select whose due errors the model's access decides
-18	6	reached: arithmetic with a column in SET of a update, ok
-3	1	reached: arithmetic without a column in SET of a update, ok
-339	113	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-337	112	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
-558	186	reached: arithmetic: expression compared with a plain value, ok
-53	17	reached: arithmetic: select with LIMIT that failed on a row
-43	14	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
-6	2	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
-19	6	reached: arithmetic: update that sets a column from itself that changed rows
-437	145	reached: changed both ways
-167	55	reached: chosen a get
+321	107	reached: arithmetic of a select whose due errors the model's access decides
+15	5	reached: arithmetic with a column in SET of a update, ok
+2	-	reached: arithmetic without a column in SET of a update, ok
+319	106	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
+319	106	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+526	175	reached: arithmetic: expression compared with a plain value, ok
+55	18	reached: arithmetic: select with LIMIT that failed on a row
+39	13	reached: arithmetic: select with LIMIT that gave fewer rows than its LIMIT, whose due errors its access decides
+7	2	reached: arithmetic: select with LIMIT that gave rows where a row that it did not read fails
+18	6	reached: arithmetic: update that sets a column from itself that changed rows
+421	140	reached: changed both ways
+159	53	reached: chosen a get
 4	1	reached: chosen an index with 0 pinned, delivered backward
-10	3	reached: chosen an index with 0 pinned, delivered forward
-162	54	reached: chosen every row, delivered backward
-343	114	reached: chosen every row, delivered forward
-77	25	reached: chosen every row, sorted
-137	45	reached: comparison with literal integer ok
-21	7	reached: count(*): by full table scan
-1	-	reached: count(*): by primary key get
-1	-	reached: count(*): by primary key range
-23	7	reached: count(*): ok with alias
-23	7	reached: count(*): ok with multiple count(*) columns
-23	7	reached: count(*): ok without alias
+9	3	reached: chosen an index with 0 pinned, delivered forward
+224	74	reached: chosen every row, delivered backward
+463	154	reached: chosen every row, delivered forward
+74	24	reached: chosen every row, sorted
+130	43	reached: comparison with literal integer ok
+20	6	reached: count(*): by full table scan
+2	-	reached: count(*): by primary key range
+22	7	reached: count(*): ok with alias
+22	7	reached: count(*): ok with multiple count(*) columns
+22	7	reached: count(*): ok without alias
 184	61	reached: create index if not exists did its work
-197	65	reached: create index if not exists did nothing: an index of the name exists
+185	61	reached: create index if not exists did nothing: an index of the name exists
 168	56	reached: create index of 1 columns ok
 16	5	reached: create index of 2 columns ok
 172	57	reached: create index of a column of type INT ok
@@ -83,175 +79,176 @@
 15	5	reached: create index of a descending column ok
 184	61	reached: create index ok
 240	80	reached: create table if not exists did its work
-248	82	reached: create table if not exists did nothing: a table of the name exists
+234	78	reached: create table if not exists did nothing: a table of the name exists
 120	40	reached: create table of 3 columns ok
 240	80	reached: create table of mixed types ok
 120	40	reached: create table of which every column outside the key takes NULL ok
 120	40	reached: create table of which some columns outside the key take NULL ok
 240	80	reached: create table with the key at 0 ok
 240	80	reached: create table with two columns of a type ok
-444	148	reached: exact write errors: an update or a delete judged by the rules of order
-73	24	reached: exact write errors: the first failure by the rules of order, due and given
-1	-	reached: groups: HAVING keeps some
-5	1	reached: groups: NULL aggregate HAVING rejects a group
-19	6	reached: groups: NULL expression key
-2	-	reached: groups: NULL key
-7	2	reached: groups: aggregate HAVING on expression groups
-7	2	reached: groups: aggregate HAVING rejects a group
+423	141	reached: exact write errors: an update or a delete judged by the rules of order
+70	23	reached: exact write errors: the first failure by the rules of order, due and given
+2	-	reached: groups: HAVING keeps some
+3	1	reached: groups: NULL aggregate HAVING rejects a group
+20	6	reached: groups: NULL expression key
+1	-	reached: groups: NULL key
+5	1	reached: groups: aggregate HAVING on expression groups
+5	1	reached: groups: aggregate HAVING rejects a group
 7	2	reached: groups: aggregate and key order
-7	2	reached: groups: aggregate ascending
-3	1	reached: groups: aggregate descending
+8	2	reached: groups: aggregate ascending
+2	-	reached: groups: aggregate descending
 10	3	reached: groups: aggregate order without LIMIT
 8	2	reached: groups: expression ordered by aggregate
-22	7	reached: groups: expression total order
-26	8	reached: groups: one expression
+21	7	reached: groups: expression total order
+25	8	reached: groups: one expression
+1	-	reached: groups: one result
 10	3	reached: groups: order by aggregate alias
-4	1	reached: groups: order by expression alias
-15	5	reached: groups: order by expression key
+5	1	reached: groups: order by expression alias
+13	4	reached: groups: order by expression key
 2	-	reached: groups: result alias
-2	-	reached: groups: several results
+1	-	reached: groups: several results
 1	-	reached: groups: shared NULL key
-1995	665	reached: json: ->
-1122	374	reached: json: ->> in a cast as INTEGER
-582	194	reached: json: ->> in a cast as REAL
-1357	452	reached: json: ->> in a cast as TEXT
-386	128	reached: json: ->> tested for NULL
-346	115	reached: json: a document within a string of another
-111	37	reached: json: an operator in DO UPDATE
-61	20	reached: json: an operator in GROUP BY
-12	4	reached: json: an operator in HAVING
-199	66	reached: json: an operator in ON
-428	142	reached: json: an operator in ORDER BY
-373	124	reached: json: an operator in SET
-157	52	reached: json: an operator in VALUES
-1397	465	reached: json: an operator in WHERE
-268	89	reached: json: an operator in an aggregate
-2436	812	reached: json: an operator in the select list
-247	82	reached: json: error of ->
-85	28	reached: json: error of ->> in a cast as INTEGER
-64	21	reached: json: error of ->> in a cast as REAL
-211	70	reached: json: error of ->> in a cast as TEXT
-445	148	reached: json: error of the document of ->>
-244	81	reached: json: error: JSON value of another type than its CAST
-293	97	reached: json: error: document that is JSON5 and no JSON
-136	45	reached: json: error: document with a name twice in one object
-119	39	reached: json: error: document with an unpaired surrogate
-75	25	reached: json: error: document with the character NUL in a name
+1817	605	reached: json: ->
+1143	381	reached: json: ->> in a cast as INTEGER
+537	179	reached: json: ->> in a cast as REAL
+1295	431	reached: json: ->> in a cast as TEXT
+366	122	reached: json: ->> tested for NULL
+325	108	reached: json: a document within a string of another
+112	37	reached: json: an operator in DO UPDATE
+52	17	reached: json: an operator in GROUP BY
+11	3	reached: json: an operator in HAVING
+184	61	reached: json: an operator in ON
+407	135	reached: json: an operator in ORDER BY
+358	119	reached: json: an operator in SET
+144	48	reached: json: an operator in VALUES
+1332	444	reached: json: an operator in WHERE
+215	71	reached: json: an operator in an aggregate
+2343	781	reached: json: an operator in the select list
+249	83	reached: json: error of ->
+241	80	reached: json: error of ->> in a cast as INTEGER
+59	19	reached: json: error of ->> in a cast as REAL
+200	66	reached: json: error of ->> in a cast as TEXT
+430	143	reached: json: error of the document of ->>
+387	129	reached: json: error: JSON value of another type than its CAST
+307	102	reached: json: error: document that is JSON5 and no JSON
+127	42	reached: json: error: document with a name twice in one object
+114	38	reached: json: error: document with an unpaired surrogate
+67	22	reached: json: error: document with the character NUL in a name
 4	1	reached: json: error: real result that is not finite
-6	2	reached: json: error: text that is not valid UTF-8 or has the character NUL
+5	1	reached: json: error: text that is not valid UTF-8 or has the character NUL
 16	5	reached: json: follows a refusal: -> after ->
 10	3	reached: json: follows a refusal: -> after ->>
-16	5	reached: json: follows a refusal: -> as a condition
+15	5	reached: json: follows a refusal: -> as a condition
 16	5	reached: json: follows a refusal: -> compared by its order
 15	5	reached: json: follows a refusal: -> compared with a number
-11	3	reached: json: follows a refusal: -> compared with a value that is no JSON
+10	3	reached: json: follows a refusal: -> compared with a value that is no JSON
 20	6	reached: json: follows a refusal: -> in arithmetic
 19	6	reached: json: follows a refusal: ->> after ->
-15	5	reached: json: follows a refusal: ->> as a condition
-18	6	reached: json: follows a refusal: ->> without a CAST
-17	5	reached: json: follows a refusal: ->> without a CAST in SET
-16	5	reached: json: follows a refusal: ->> without a CAST in WHERE
+14	4	reached: json: follows a refusal: ->> as a condition
+17	5	reached: json: follows a refusal: ->> without a CAST
+16	5	reached: json: follows a refusal: ->> without a CAST in SET
+15	5	reached: json: follows a refusal: ->> without a CAST in WHERE
 24	8	reached: json: follows a refusal: a CAST of -> to INTEGER
-16	5	reached: json: follows a refusal: a CAST of -> to TEXT
-16	5	reached: json: follows a refusal: a CAST of ->> tested for NULL
-24	8	reached: json: follows a refusal: a CAST of ->> to BLOB
+17	5	reached: json: follows a refusal: a CAST of -> to TEXT
+14	4	reached: json: follows a refusal: a CAST of ->> tested for NULL
+21	7	reached: json: follows a refusal: a CAST of ->> to BLOB
 11	3	reached: json: follows a refusal: a path that is a parameter
-19	6	reached: json: follows a refusal: a path that is an index
-16	5	reached: json: follows a refusal: a path with a name that needs quotes
+18	6	reached: json: follows a refusal: a path that is an index
+14	4	reached: json: follows a refusal: a path with a name that needs quotes
 17	5	reached: json: follows a refusal: a path without $
-16	5	reached: json: follows a refusal: json
+13	4	reached: json: follows a refusal: json
 17	5	reached: json: follows a refusal: json_array_length
 18	6	reached: json: follows a refusal: json_each
-16	5	reached: json: follows a refusal: json_extract
-16	5	reached: json: follows a refusal: json_extract tested for NULL
-20	6	reached: json: follows a refusal: json_set
-15	5	reached: json: follows a refusal: json_type
+12	4	reached: json: follows a refusal: json_extract
+15	5	reached: json: follows a refusal: json_extract tested for NULL
+21	7	reached: json: follows a refusal: json_set
+16	5	reached: json: follows a refusal: json_type
 21	7	reached: json: refused: -> after ->
 12	4	reached: json: refused: -> after ->>
-17	5	reached: json: refused: -> as a condition
+16	5	reached: json: refused: -> as a condition
 23	7	reached: json: refused: -> compared by its order
 17	5	reached: json: refused: -> compared with a number
-14	4	reached: json: refused: -> compared with a value that is no JSON
+13	4	reached: json: refused: -> compared with a value that is no JSON
 23	7	reached: json: refused: -> in arithmetic
 21	7	reached: json: refused: ->> after ->
-19	6	reached: json: refused: ->> as a condition
-21	7	reached: json: refused: ->> without a CAST
-25	8	reached: json: refused: ->> without a CAST in SET
-19	6	reached: json: refused: ->> without a CAST in WHERE
+18	6	reached: json: refused: ->> as a condition
+18	6	reached: json: refused: ->> without a CAST
+23	7	reached: json: refused: ->> without a CAST in SET
+17	5	reached: json: refused: ->> without a CAST in WHERE
 26	8	reached: json: refused: a CAST of -> to INTEGER
-16	5	reached: json: refused: a CAST of -> to TEXT
-16	5	reached: json: refused: a CAST of ->> tested for NULL
-24	8	reached: json: refused: a CAST of ->> to BLOB
-16	5	reached: json: refused: a path that is a parameter
-22	7	reached: json: refused: a path that is an index
-22	7	reached: json: refused: a path with a name that needs quotes
+17	5	reached: json: refused: a CAST of -> to TEXT
+14	4	reached: json: refused: a CAST of ->> tested for NULL
+21	7	reached: json: refused: a CAST of ->> to BLOB
+17	5	reached: json: refused: a path that is a parameter
+21	7	reached: json: refused: a path that is an index
+20	6	reached: json: refused: a path with a name that needs quotes
 21	7	reached: json: refused: a path without $
-24	8	reached: json: refused: json
-21	7	reached: json: refused: json_array_length
+22	7	reached: json: refused: json
+19	6	reached: json: refused: json_array_length
 19	6	reached: json: refused: json_each
-16	5	reached: json: refused: json_extract
-20	6	reached: json: refused: json_extract tested for NULL
-22	7	reached: json: refused: json_set
-22	7	reached: json: refused: json_type
-394	131	reached: listed: a failure at a later row
-530	176	reached: listed: a failure at the first row
-136	45	reached: listed: a key of the sort failed
-318	106	reached: listed: a select sorted by an alias of an expression
-494	164	reached: listed: a select without FROM
-396	132	reached: listed: no row
-1572	524	reached: listed: rows
-167	55	reached: order: open: SELECT of more than one row without ORDER BY
-11	3	reached: order: open: SELECT with an ORDER BY that can tie
+12	4	reached: json: refused: json_extract
+19	6	reached: json: refused: json_extract tested for NULL
+23	7	reached: json: refused: json_set
+23	7	reached: json: refused: json_type
+384	128	reached: listed: a failure at a later row
+860	286	reached: listed: a failure at the first row
+128	42	reached: listed: a key of the sort failed
+304	101	reached: listed: a select sorted by an alias of an expression
+482	160	reached: listed: a select without FROM
+372	124	reached: listed: no row
+1554	518	reached: listed: rows
+164	54	reached: order: open: SELECT of more than one row without ORDER BY
+12	4	reached: order: open: SELECT with an ORDER BY that can tie
 35	11	reached: order: random: ok
 52	17	reached: path backward
-87	29	reached: path forward
+91	30	reached: path forward
 10	3	reached: path of an index of a descending column
-21	7	reached: path of an index with 0 pinned
-96	32	reached: path of every row
-16	5	reached: path of the primary key with 1 pinned
-51	17	reached: path that delivers the order
-88	29	reached: path that sorts
-35	11	reached: plan of the cache checked
-577	192	reached: read both ways
+22	7	reached: path of an index with 0 pinned
+98	32	reached: path of every row
+17	5	reached: path of the primary key with 1 pinned
+53	17	reached: path that delivers the order
+90	30	reached: path that sorts
+37	12	reached: plan of the cache checked
+554	184	reached: read both ways
 138	46	reached: replay of indexes into an empty cache
 127	42	reached: restart with indexes in the cache
 13	4	reached: rows: do nothing that writes some of its rows
-488	162	reached: rows: do nothing: ok
-451	150	reached: select * with NULL ok
-57	19	reached: select of names ok
-1963	654	reached: select read by the access that the model chooses
-1363	454	reached: select with arithmetic read by the access that the model chooses
-248	82	reached: several statements: a statement that ran on a table that an earlier statement of the text created
-51	17	reached: several statements: a text of 5 statements that ran to its end
+474	158	reached: rows: do nothing: ok
+434	144	reached: select * with NULL ok
+55	18	reached: select of names ok
+2277	759	reached: select read by the access that the model chooses
+1308	436	reached: select with arithmetic read by the access that the model chooses
+234	78	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+49	16	reached: several statements: a text of 5 statements that ran to its end
 13	4	reached: several statements: one commit of a text outside a transaction
-242	80	reached: text with a column in SET of a update, ok
-78	26	reached: text with a column in WHERE of a delete, ok
-784	261	reached: text with a column in WHERE of a select, ok
-37	12	reached: text with a column in WHERE of a update, ok
+233	77	reached: text with a column in SET of a update, ok
+73	24	reached: text with a column in WHERE of a delete, ok
+744	248	reached: text with a column in WHERE of a select, ok
+36	12	reached: text with a column in WHERE of a update, ok
 30	10	reached: text without a column in SET of a update, ok
-6	2	reached: text without a column in WHERE of a select, ok
-7	2	reached: text: NULL as an argument in a text, ok
+7	2	reached: text without a column in WHERE of a select, ok
+6	2	reached: text: NULL as an argument in a text, ok
 17	5	reached: text: a text that is not ASCII in a text, ok
-2	-	reached: text: constant text that makes the access read no row
-85	28	reached: text: text beside arithmetic in one statement, ok
+3	1	reached: text: constant text that makes the access read no row
+76	25	reached: text: text beside arithmetic in one statement, ok
 8	2	reached: text: the key compared with a text, ok
-17	5	reached: update WHERE that reads a get of one key ok, rows changed
+18	6	reached: update WHERE that reads a get of one key ok, rows changed
 3	1	reached: update that changes no row of a table with rows
-17	5	reached: update that changes some rows of a table
+18	6	reached: update that changes some rows of a table
 3	1	reached: update with WHERE ok, no row found
-17	5	reached: update with WHERE ok, rows changed
-152	50	reached: upsert do update on a conflict ok
+18	6	reached: update with WHERE ok, rows changed
+157	52	reached: upsert do update on a conflict ok
 11	3	reached: upsert do update on a conflict whose WHERE is false
 17	5	reached: upsert do update with WHERE on a conflict ok
 6	2	reached: upsert do update with WHERE without a conflict ok
-78	26	reached: upsert do update without a conflict ok
+83	27	reached: upsert do update without a conflict ok
 5	1	reached: upsert with a parameter in DO UPDATE ok
 2	-	reached: upsert with arithmetic in DO UPDATE ok
-140	46	reached: upsert with excluded.c in DO UPDATE ok
-56	18	reached: upsert with text in DO UPDATE ok
-49	16	reached: values: NULL of an expression for a column without a default
-118	39	reached: values: computed: a parameter in an expression
-43	14	reached: values: do nothing of one row: evaluation error
-105	35	reached: values: do nothing of one row: ok
-3	1	reached: zeros: -0.0 written by an update
+143	47	reached: upsert with excluded.c in DO UPDATE ok
+60	20	reached: upsert with text in DO UPDATE ok
+48	16	reached: values: NULL of an expression for a column without a default
+109	36	reached: values: computed: a parameter in an expression
+42	14	reached: values: do nothing of one row: evaluation error
+96	32	reached: values: do nothing of one row: ok
+2	-	reached: zeros: -0.0 written by an update
 4	1	reached: zeros: -0.0 written by an upsert

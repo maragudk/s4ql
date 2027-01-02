@@ -1,8 +1,8 @@
 # What like of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-9742	3247	compared with SQLite
+9749	3249	compared with SQLite
 23	7	delete attempt to write a readonly database
 233	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-16	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+15	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 2	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 1	-	reached: ORDER BY that gives rows in a write transaction after a change of rows
 248	82	reached: WHERE run by every path on a table with an index
@@ -22,18 +22,18 @@
 127	42	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 21	7	reached: like: NULL that like leaves out, in ON of a left join
 13	4	reached: like: NULL that like leaves out, in ON of an inner join
-242	80	reached: like: NULL that like leaves out, in WHERE
+351	117	reached: like: NULL that like leaves out, in WHERE
 12	4	reached: like: NULL that not like leaves out, in ON of a left join
 10	3	reached: like: NULL that not like leaves out, in ON of an inner join
-117	39	reached: like: NULL that not like leaves out, in WHERE
+108	36	reached: like: NULL that not like leaves out, in WHERE
 23	7	reached: like: delete with like
 7	2	reached: like: delete with like and RETURNING
 142	47	reached: like: delete with like that changes no row
-50	16	reached: like: escape as a literal: NULL
-6	2	reached: like: escape as a literal: number
-631	210	reached: like: escape as a literal: text
-77	25	reached: like: escape as an argument: text
-170	56	reached: like: escape of a column of text
+47	15	reached: like: escape as a literal: NULL
+5	1	reached: like: escape as a literal: number
+598	199	reached: like: escape as a literal: text
+71	23	reached: like: escape as an argument: text
+157	52	reached: like: escape of a column of text
 12	4	reached: like: follows a refusal: give the value of a subquery as an argument
 17	5	reached: like: follows a refusal: leave COLLATE out
 20	6	reached: like: follows a refusal: write LIKE as a condition of its own
@@ -42,42 +42,42 @@
 16	5	reached: like: follows a refusal: write the operator for the function
 24	8	reached: like: follows a refusal: write the range of a prefix
 628	209	reached: like: like below an aggregate or GROUP BY
-24	8	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
-1102	367	reached: like: like beside the access full_scan
-559	186	reached: like: like beside the access index
-187	62	reached: like: like beside the access none
-346	115	reached: like: like beside the access primary_key
+23	7	reached: like: like beside an error: 1/1: ESCAPE expression must be a single character
+1132	377	reached: like: like beside the access full_scan
+526	175	reached: like: like beside the access index
+179	59	reached: like: like beside the access none
+367	122	reached: like: like beside the access primary_key
 12	4	reached: like: like between values that is NULL
-118	39	reached: like: like between values that is false
-133	44	reached: like: like between values that is true
+113	37	reached: like: like between values that is false
+122	40	reached: like: like between values that is true
 82	27	reached: like: like in GROUP BY
 271	90	reached: like: like in HAVING
 191	63	reached: like: like in ON of a left join
 134	44	reached: like: like in ON of an inner join
-1645	548	reached: like: like in WHERE
+1682	560	reached: like: like in WHERE
 290	96	reached: like: like in a select of a left join
 206	68	reached: like: like in a select of an inner join
-1723	574	reached: like: like in a select of one table
-287	95	reached: like: like in a subquery
-474	158	reached: like: like in an or
-229	76	reached: like: like in delivered order
-235	78	reached: like: like in sorted order
-369	123	reached: like: like in the select list
+1732	577	reached: like: like in a select of one table
+272	90	reached: like: like in a subquery
+439	146	reached: like: like in an or
+235	78	reached: like: like in delivered order
+211	70	reached: like: like in sorted order
+328	109	reached: like: like in the select list
 61	20	reached: like: like over both tables
-126	42	reached: like: like with a LIMIT that ends it
-1063	354	reached: like: not like
-65	21	reached: like: pattern as a literal: NULL
-32	10	reached: like: pattern as a literal: number
-1459	486	reached: like: pattern as a literal: text
-39	13	reached: like: pattern as an argument: NULL
-35	11	reached: like: pattern as an argument: blob
-84	28	reached: like: pattern as an argument: number
-510	170	reached: like: pattern as an argument: text
+119	39	reached: like: like with a LIMIT that ends it
+994	331	reached: like: not like
+63	21	reached: like: pattern as a literal: NULL
+30	10	reached: like: pattern as a literal: number
+1491	497	reached: like: pattern as a literal: text
+36	12	reached: like: pattern as an argument: NULL
+33	11	reached: like: pattern as an argument: blob
+76	25	reached: like: pattern as an argument: number
+518	172	reached: like: pattern as an argument: text
 22	7	reached: like: pattern of a column of blob
-25	8	reached: like: pattern of a column of int
-26	8	reached: like: pattern of a column of real
-707	235	reached: like: pattern of a column of text
-162	54	reached: like: pattern that is computed
+24	8	reached: like: pattern of a column of int
+25	8	reached: like: pattern of a column of real
+653	217	reached: like: pattern of a column of text
+156	52	reached: like: pattern that is computed
 19	6	reached: like: refused by the rules: join without a lookup
 20	6	reached: like: refused by the rules: left join without a lookup
 17	5	reached: like: refused: give the value of a subquery as an argument
@@ -89,39 +89,39 @@
 25	8	reached: like: refused: write the range of a prefix
 31	10	reached: like: row that like alone leaves out, in ON of a left join
 26	8	reached: like: row that like alone leaves out, in ON of an inner join
-439	146	reached: like: row that like alone leaves out, in WHERE
+547	182	reached: like: row that like alone leaves out, in WHERE
 12	4	reached: like: row that like lets through, in ON of a left join
 15	5	reached: like: row that like lets through, in ON of an inner join
-183	61	reached: like: row that like lets through, in WHERE
+257	85	reached: like: row that like lets through, in WHERE
 15	5	reached: like: row that not like alone leaves out, in ON of a left join
 13	4	reached: like: row that not like alone leaves out, in ON of an inner join
-157	52	reached: like: row that not like alone leaves out, in WHERE
+145	48	reached: like: row that not like alone leaves out, in WHERE
 23	7	reached: like: row that not like lets through, in ON of a left join
 12	4	reached: like: row that not like lets through, in ON of an inner join
-185	61	reached: like: row that not like lets through, in WHERE
-526	175	reached: like: select in a read-only transaction
-467	155	reached: like: select in a write transaction
-478	159	reached: like: select in a write transaction after a change of rows
+169	56	reached: like: row that not like lets through, in WHERE
+528	176	reached: like: select in a read-only transaction
+469	156	reached: like: select in a write transaction
+480	160	reached: like: select in a write transaction after a change of rows
 5	1	reached: like: tested value as a literal: NULL
-34	11	reached: like: tested value as a literal: number
-306	102	reached: like: tested value as a literal: text
+32	10	reached: like: tested value as a literal: number
+283	94	reached: like: tested value as a literal: text
 4	1	reached: like: tested value as an argument: NULL
 4	1	reached: like: tested value as an argument: blob
 7	2	reached: like: tested value as an argument: number
-65	21	reached: like: tested value as an argument: text
-58	19	reached: like: tested value of a column of blob
-119	39	reached: like: tested value of a column of int
-28	9	reached: like: tested value of a column of real
-2105	701	reached: like: tested value of a column of text
-431	143	reached: like: tested value that is computed
+59	19	reached: like: tested value as an argument: text
+55	18	reached: like: tested value of a column of blob
+112	37	reached: like: tested value of a column of int
+24	8	reached: like: tested value of a column of real
+2125	708	reached: like: tested value of a column of text
+417	139	reached: like: tested value that is computed
 120	40	reached: like: update with like
 37	12	reached: like: update with like and RETURNING
 213	71	reached: like: update with like that changes no row
 30	10	reached: like: update with like that computes a value
 11	3	reached: like: update with like that fails
-107	35	reached: order: open: SELECT of more than one row without ORDER BY
+101	33	reached: order: open: SELECT of more than one row without ORDER BY
 32	10	reached: order: open: SELECT with an ORDER BY that can tie
-25	8	reached: order: random: ok
+24	8	reached: order: random: ok
 468	156	reached: path that delivers the order
 636	212	reached: path that sorts
 25	8	reached: read both ways

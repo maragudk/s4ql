@@ -258,6 +258,46 @@ func (q *Sequence) upsertKey(table stmt.Name, shape []stmt.Column, list []string
 	}
 }
 
+// meetDefaults aims one insert in [Profile.MetDefaults] of those into table, whose shape is shape and which has the list
+// of columns list and the values, at a row that exists and at the columns outside the key whose default is an expression.
+// The insert leaves these columns out, which gives the list and the values that it returns, and its key, if the list has
+// it, gets a value that an insert gave the key, as [Sequence.store] keeps them. An insert that [Sequence.upsertKey] made
+// an upsert then sets one of these columns to its excluded.c, as [Sequence.conflict] does for [Sequence.proposed], so that
+// the row shows the default that the insert computed. A plain insert meets the key where a default can fail.
+func (q *Sequence) meetDefaults(table stmt.Name, shape []stmt.Column, list []string, values []stmt.Value) ([]string, []stmt.Value) {
+	r := q.rUpserts
+	q.proposed = nil
+	computed := func(c stmt.Column) bool { return !c.PrimaryKey && c.Default.Expression.Present() }
+	if list == nil || len(list) != len(values) || r.IntN(q.profile.MetDefaults) != 0 || !slices.ContainsFunc(shape, computed) {
+		return list, values
+	}
+	var names []string
+	var given []stmt.Value
+	for i, raw := range list {
+		c := columnOfShape(shape, nameOf(raw, 0).Fold())
+		switch {
+		case c != nil && computed(*c):
+			continue
+		case c != nil && c.PrimaryKey:
+			if stored := q.stored[[2]string{table.Fold(), c.Name.Value}]; len(stored) > 0 {
+				values[i] = stored[r.IntN(len(stored))]
+			}
+		}
+		names, given = append(names, raw), append(given, values[i])
+	}
+	if names == nil {
+		return list, values
+	}
+	if q.upserting {
+		for _, c := range shape {
+			if computed(c) {
+				q.proposed = append(q.proposed, c)
+			}
+		}
+	}
+	return names, given
+}
+
 // conflict gives the ON CONFLICT clause of an insert into table that [Sequence.upsertKey] made an
 // upsert, as [Generator.Conflict] gives it, and false for every other insert. Its target is the key,
 // in any of its spellings, but one time in 16 as a fault of the area another column of the shape or a
@@ -265,7 +305,8 @@ func (q *Sequence) upsertKey(table stmt.Name, shape []stmt.Column, list []string
 // where no column outside the key and the target is left to set; otherwise DO UPDATE of from one to
 // all of those columns, in any order, each with a value as [Sequence.upsertValue] draws it, and one
 // time in 24 as a fault of the area a name that the shape does not have in place of the column, and
-// one time in two a WHERE of one or two conditions, as [Sequence.upsertCondition] draws them.
+// one time in two a WHERE of one or two conditions, as [Sequence.upsertCondition] draws them. With columns in
+// [Sequence.proposed], it is DO UPDATE, and sets one of them to its excluded.c first.
 func (q *Sequence) conflict(table stmt.Name) (stmt.Conflict, bool) {
 	if !q.upserting {
 		return stmt.Conflict{}, false
@@ -291,12 +332,18 @@ func (q *Sequence) conflict(table stmt.Name) (stmt.Conflict, bool) {
 			settable = append(settable, col)
 		}
 	}
-	if len(settable) == 0 || r.IntN(3) == 0 {
+	proposed := slices.DeleteFunc(slices.Clone(q.proposed), func(col stmt.Column) bool { return col.Name.Value == target })
+	if len(settable) == 0 || len(proposed) == 0 && r.IntN(3) == 0 {
 		return c, true
 	}
 	c.Action = stmt.DoUpdate
 	shuffle(r, settable)
 	seen := map[string]bool{target: true}
+	if len(proposed) > 0 {
+		col := proposed[r.IntN(len(proposed))]
+		seen[col.Name.Value] = true
+		c.Set = append(c.Set, stmt.Assignment{Column: stmt.Name{Raw: q.spell(r, col.Name.Value)}, Value: stmt.Term{Expression: q.excludedNode(r, col.Name.Value)}})
+	}
 	for _, col := range settable[:1+r.IntN(len(settable))] {
 		raw := q.spell(r, col.Name.Value)
 		if q.fault(r, areaUpserts, 24) {

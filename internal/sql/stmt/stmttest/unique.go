@@ -150,7 +150,7 @@ func (s *uniqueSequence) next(r Rand) Call {
 		return c
 	}
 	d := &uniqueDraw{r: r, s: s, t: s.tables[[]int{0, 0, 1}[r.IntN(3)]]}
-	switch n := r.IntN(42); {
+	switch n := r.IntN(45); {
 	case n == 0:
 		return batch(s.setup)
 	case n < 2:
@@ -163,9 +163,9 @@ func (s *uniqueSequence) next(r Rand) Call {
 		return d.delete()
 	case n < 27:
 		return d.swap()
-	case n < 30:
-		return d.chain()
 	case n < 33:
+		return d.chain()
+	case n < 36:
 		return d.index()
 	}
 	return d.query()

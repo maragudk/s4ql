@@ -318,6 +318,7 @@
 18	commits of an insert that computed a default expression
 2	inserts with an evaluation error of a default: s4ql: integer overflow
 5	inserts with an evaluation error of a default: s4ql: division by zero
+2	inserts with an evaluation error of a default: s4ql: length of randomblob that is NULL or below 1
 15	inserts that compute a default judged by the rules
 8	statements with randomblob in SET that found rows
 11	statements with randomblob in SET that found no row

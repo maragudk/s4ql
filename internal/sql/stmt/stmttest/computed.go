@@ -1,6 +1,7 @@
 package stmttest
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -249,6 +250,38 @@ func (q *Sequence) defaultExpression(r Rand, t stmt.Type) stmt.Expression {
 		return randomblobNode(integerNode(int64(LengthLimit - 1 + r.IntN(3))))
 	}
 	return randomblobNode(length())
+}
+
+// draftSequence opens every other sequence of [Profile.MetDefaults] with the table drafts, whose column n has a default that
+// fails, or that is NULL where the column does not take it. The inserts after its setup leave n out and give a key that the table
+// has, so that both the default and the key are due to fail. A random table rarely has a default that fails and a row beside it.
+func draftSequence(r Rand) []Call {
+	if r.IntN(2) != 0 {
+		return nil
+	}
+	pick := func(options ...string) string { return options[r.IntN(len(options))] }
+	n := pick("n int default (6 / (2 - 2))", "n int default (9223372036854775807 + 1)", "n text default (hex(randomblob(1 - 1)))", "n text not null default (strftime('%Q'))")
+	value := "'n'"
+	if strings.HasPrefix(n, "n int") {
+		value = "1"
+	}
+	setup := []string{"create table if not exists drafts (k int primary key, " + n + ", v int) strict, without rowid"}
+	keys := []int{1, 2, 3}
+	shuffle(r, keys)
+	for _, k := range keys {
+		setup = append(setup, fmt.Sprintf("insert into drafts values (%v, %v, %v) on conflict (k) do nothing", k, value, r.IntN(3)))
+	}
+	again := Call{Src: strings.Join(setup, "; "), Statements: len(setup), Each: true}
+	var calls []Call
+	for _, src := range setup {
+		calls = append(calls, Call{Src: src, Supported: true})
+		again.Supports = append(again.Supports, true)
+	}
+	calls = append(calls, again)
+	for range 2 {
+		calls = append(calls, Call{Src: fmt.Sprintf("insert into drafts (k, v) values (%v, %v)", 1+r.IntN(3), r.IntN(3)), Supported: true})
+	}
+	return calls
 }
 
 // randomHooks wrap the hooks of the WHERE of a select, of an update, and of a delete, so that their

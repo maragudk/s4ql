@@ -2,23 +2,67 @@
 TestGenerated	correlated	4611686018427395879	1	reached: correlated: EXISTS in an OR of ON of an inner join
 TestGenerated	correlated	4611686018427395879	1	reached: correlated: NOT IN in an OR of ON of an inner join
 TestGenerated	crossed	4611686018427392946	1	reached: crossed: distinct: s4ql: division by zero
+TestGenerated	crossed	4611686018430587922	2	reached: crossed: join of a union all: ran
+TestGenerated	cte	3202236	2	reached: cte: a merged body under GROUP BY
+TestGenerated	cte	3202524	2	reached: cte: a merged body under GROUP BY
 TestGenerated	forward	4611686018427392883	1	reached: forward: select over a compound with DISTINCT
-TestGenerated	forward	4611686018427392915	1	reached: forward: compound of 3 arms
 TestGenerated	forward	4611686018427392915	2	reached: forward: UNION ALL and UNION as a body
-TestGenerated	forward	4611686018427393331	1	reached: forward: duplicates that a UNION drops: within an arm, with NULL
+TestGenerated	forward	4611686018427392915	1	reached: forward: compound of 3 arms
 TestGenerated	forward	4611686018427393331	1	reached: forward: select over a compound with DISTINCT
-TestGenerated	forward	4611686018427393715	2	reached: forward: compound of 3 arms
+TestGenerated	forward	4611686018427393715	1	reached: forward: compound of 3 arms
 TestGenerated	forward	4611686018427393843	1	reached: forward: select over a compound with DISTINCT
 TestGenerated	forward	4611686018427393843	1	reached: forward: selects in a chain: 4
-TestGenerated	forward	4611686018427394227	1	reached: forward: UNION ALL and UNION as a body
-TestGenerated	forward	4611686018427394227	1	reached: forward: select over a compound with DISTINCT
 TestGenerated	forward	4611686018427394259	1	reached: forward: select over a compound with DISTINCT
 TestGenerated	forward	4611686018427394451	1	reached: forward: duplicates that a UNION drops: within an arm, with NULL
 TestGenerated	forward	4611686018427394515	1	reached: forward: error over a merged body: s4ql: real result that is not finite
 TestGenerated	forward	4611686018427394547	1	reached: forward: select over a compound with DISTINCT
+TestGenerated	forward	4611686018430589459	2	reached: forward: a merged body under DISTINCT
+TestGenerated	forward	4611686018430590099	3	reached: forward: compound of 3 arms
+TestGenerated	forward	4611686018430590227	2	reached: forward: a merged body under DISTINCT
+TestGenerated	forward	4611686018430590227	1	reached: forward: compound of 3 arms
+TestGenerated	forward	4611686018430590835	3	reached: forward: UNION ALL and UNION as a body
+TestGenerated	forward	4611686018430590835	3	reached: forward: compound of 3 arms
+TestGenerated	insertorder	4611687117942218146	1	reached: insertorder: insert of a UNION: refused in a read-only transaction
+TestGenerated	joins3	3202521	1	reached: joins: chain that fails: 1/1: integer overflow
+TestGenerated	joins3	3204089	2	reached: joins: chain: names: ORDER BY a position after *
+TestGenerated	joins3	3207577	2	reached: joins: chain: condition between values in a later ON that is true
+TestGenerated	keys	4611686018430587905	1	reached: keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+TestGenerated	keys	4611686018430588161	1	reached: keys: join of 3 tables in delivered order
+TestGenerated	keys	4611686018430588513	2	reached: keys: inner join that looks up by 2 of 3 columns of the key and a range
+TestGenerated	keys	4611686018430588769	1	reached: keys: join of 3 tables in delivered order
+TestGenerated	keys	4611686018430588833	1	reached: keys: inner join that looks up by 2 of 3 columns of the key
+TestGenerated	keys	4611686018430588833	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+TestGenerated	keys	4611686018430589185	1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+TestGenerated	keys	4611686018430592097	1	reached: keys: join of 3 tables in delivered order backward
+TestGenerated	keys	4611686018430592193	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+TestGenerated	keys	4611686018430592513	1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+TestGenerated	keys	4611686018430594177	1	reached: keys: left join that looks up by 2 of 3 columns of the key
+TestGenerated	keys	4611686018430594177	2	reached: keys: left join that looks up by a key of one column
+TestGenerated	keys	4611686018430595457	2	reached: keys: left join that looks up by 2 of 3 columns of the key
+TestGenerated	keys	4611686018430602369	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+TestGenerated	limittext	4611687117942216227	1	reached: limittext: refused: join: compare with = in place of IN
+TestGenerated	limittext	4611687117942220387	1	reached: limittext: DISTINCT over an inner join: duplicates dropped
+TestGenerated	limittext	4611687117942220387	1	reached: limittext: refused: join: pin outside of an OR
+TestGenerated	limittext	4611687117942222371	1	reached: limittext: DISTINCT over an inner join: duplicates dropped
+TestGenerated	limittext	4611687117942227043	1	reached: limittext: DISTINCT over an inner join: duplicates dropped
 TestGenerated	schema	4611686018427393456	1	reached: schema: like with a LIMIT that ends it
 TestGenerated	schema	4611686018427396880	1	reached: schema: like with a LIMIT that ends it
 TestGenerated	schema	4611686018427397616	1	reached: schema: like with a LIMIT that ends it
-TestGenerated	uniqueorder	4611686018427391147	2	reached: uniqueorder: a subquery of an inner join
-TestGenerated	uniqueorder	4611686018427391499	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
-TestGenerated	uniqueorder	4611686018427391659	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
+TestGenerated	unique	4611686018430588933	1	reached: unique: select by a range of the first column of the key
+TestGenerated	unique	4611686018430589829	1	reached: unique: inner join in delivered order
+TestGenerated	unique	4611686018430596901	1	reached: unique: inner join: several matches of one row by an index
+TestGenerated	unique	4611686018430598469	1	reached: unique: inner join: several matches of one row by an index
+TestGenerated	unique	4611686018430601317	1	reached: unique: inner join: several matches of one row by an index
+TestGenerated	uniqueorder	4611686018430589995	1	reached: uniqueorder: window function over no row
+TestGenerated	uniqueorder	4611686018430593515	1	reached: uniqueorder: follows a refusal: distinct: add the primary key after a unique column that takes NULL
+TestGenerated	uniqueorder	4611686018433789163	1	reached: uniqueorder: inner join: several matches of one row
+TestGenerated	uniqueorder	4611686018433789739	1	reached: uniqueorder: left join with rows
+TestGenerated	uniqueorder	4611686018433791339	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
+TestGenerated	uniqueorder	4611686018433792011	1	reached: uniqueorder: inner join
+TestGenerated	uniqueorder	4611686018433792011	1	reached: uniqueorder: inner join: lookup by an index
+TestGenerated	uniqueorder	4611686018433792011	1	reached: uniqueorder: inner join: several matches of one row
+TestGenerated	uniqueorder	4611686018433792011	2	reached: uniqueorder: left join: lookup by the primary key
+TestGenerated	uniqueorder	4611686018433793515	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
+TestGenerated	uniqueorder	4611686018433794731	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
+TestGenerated	valuesexprs	3207517	1	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
+TestGenerated	valuesexprs	3207517	1	reached: values: do update with RETURNING of one row: evaluation error of a default

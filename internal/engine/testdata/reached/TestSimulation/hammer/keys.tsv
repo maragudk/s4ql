@@ -1,272 +1,273 @@
 # What hammer/keys of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-461	153	NULL values in the log
-3709	1236	SQLite's error
-595	198	commits
-93	31	commits of more than one statement
-270	90	commits with a parameter
-2091	697	committed writes
+472	157	NULL values in the log
+3579	1193	SQLite's error
+600	200	commits
+99	33	commits of more than one statement
+265	88	commits with a parameter
+2234	744	committed writes
 11	3	countdistinct: NULL that does not count
-86	28	countdistinct: count(distinct x) over a table
-27	9	countdistinct: count(distinct x) over a table: duplicate dropped
-10	3	countdistinct: duplicate apart from its like
-55	18	create index: 1/1: no such table: …
-3	1	create index: 8/8: attempt to write a readonly database
-143	47	create index: ok
+91	30	countdistinct: count(distinct x) over a table
+22	7	countdistinct: count(distinct x) over a table: duplicate dropped
+9	3	countdistinct: duplicate apart from its like
+54	18	create index: 1/1: no such table: …
+4	1	create index: 8/8: attempt to write a readonly database
+144	48	create index: ok
 4	1	deletes read by an index
-142	47	distinct: DISTINCT over a table
-22	7	distinct: DISTINCT over a table: duplicates dropped
-10	3	distinct: LIMIT 0
-11	3	distinct: delivered order
-3	1	distinct: delivered order with LIMIT
-2	-	distinct: duplicate apart from its first row
-2	-	distinct: duplicate in sorted order after as many rows as the LIMIT
-21	7	distinct: duplicate next to its first row
-3	1	distinct: duplicate with a NULL
-3	1	distinct: duplicate with a NULL beside a value
-17	5	distinct: rows that differ in the last column alone
-6	2	distinct: sorted order
+144	48	distinct: DISTINCT over a table
+55	18	distinct: DISTINCT over a table: duplicates dropped
+6	2	distinct: LIMIT 0
+47	15	distinct: delivered order
+2	-	distinct: delivered order with LIMIT
+3	1	distinct: duplicate apart from its first row
+1	-	distinct: duplicate in sorted order after as many rows as the LIMIT
+55	18	distinct: duplicate next to its first row
+1	-	distinct: duplicate with a NULL
+1	-	distinct: duplicate with a NULL beside a value
+13	4	distinct: rows that differ in the last column alone
+4	1	distinct: sorted order
 2	-	distinct: sorted order with LIMIT
-1	-	drop index: 1/1: no such index: …
 42	14	drop index: ok
-166	55	failed: no lease
-409	136	failed: timeout
-5	1	fault: broken read
-20	6	fault: conflict
-8	2	fault: cut-off
-33	11	fault: lost request
-26	8	fault: lost response
-41	13	fault: no answer
+204	68	failed: no lease
+405	135	failed: timeout
+6	2	fault: broken read
+13	4	fault: conflict
+9	3	fault: cut-off
+25	8	fault: lost request
+34	11	fault: lost response
+44	14	fault: no answer
 6	2	fault: outage
-63	21	fault: slow way
-11	3	fault: write applied after its caller gave up
+73	24	fault: slow way
+16	5	fault: write applied after its caller gave up
 68	22	fault: write stuck in the network
-15	5	indexes dropped while the rows of a query that read by them were open
-41	=	integrity checks after the replay
-41	=	integrity checks at the end
-14	4	keys: follows a refusal: add the rest of the key to the ORDER BY
+11	3	indexes dropped while the rows of a query that read by them were open
+42	=	integrity checks after the replay
+42	=	integrity checks at the end
+20	6	keys: follows a refusal: add the rest of the key to the ORDER BY
 2	-	keys: follows a refusal: create an index
-8	2	keys: follows a refusal: order by the whole key
+6	2	keys: follows a refusal: order by the whole key
 9	3	keys: follows a refusal: write the tables in the other order
-5	1	keys: groups that a key gives
-4	1	keys: groups that are sorted
-19	6	keys: inner join in delivered order
-11	3	keys: inner join in delivered order backward
+3	1	keys: groups that a key gives
+10	3	keys: groups that are sorted
+30	10	keys: inner join in delivered order
+23	7	keys: inner join in delivered order backward
 5	1	keys: inner join in delivered order with LIMIT
-42	14	keys: inner join in sorted order
+81	27	keys: inner join in sorted order
 6	2	keys: inner join in sorted order with LIMIT
-6	2	keys: inner join that is empty before it reads
-50	16	keys: inner join that looks up by 1 of 2 columns of the key
-39	13	keys: inner join that looks up by 1 of 2 columns of the key and a range
-17	5	keys: inner join that looks up by 1 of 3 columns of the key
-4	1	keys: inner join that looks up by 1 of 3 columns of the key and a range
-10	3	keys: inner join that looks up by 2 of 3 columns of the key
-5	1	keys: inner join that looks up by 2 of 3 columns of the key and a range
-37	12	keys: inner join that looks up by a key of one column
-3	1	keys: inner join that looks up by an index
-85	28	keys: inner join that looks up by every column of the key
-38	12	keys: inner join with GROUP BY
-33	11	keys: inner join with an aggregate
-30	10	keys: inner join with rows
-66	22	keys: inner join without a row
-22	7	keys: inner join: several matches of one row by 1 of 2 columns of the key
-7	2	keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
-11	3	keys: inner join: several matches of one row by 1 of 3 columns of the key
-1	-	keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
+7	2	keys: inner join that is empty before it reads
+59	19	keys: inner join that looks up by 1 of 2 columns of the key
+48	16	keys: inner join that looks up by 1 of 2 columns of the key and a range
+22	7	keys: inner join that looks up by 1 of 3 columns of the key
+8	2	keys: inner join that looks up by 1 of 3 columns of the key and a range
+11	3	keys: inner join that looks up by 2 of 3 columns of the key
+8	2	keys: inner join that looks up by 2 of 3 columns of the key and a range
+39	13	keys: inner join that looks up by a key of one column
+4	1	keys: inner join that looks up by an index
+108	36	keys: inner join that looks up by every column of the key
+35	11	keys: inner join with GROUP BY
+37	12	keys: inner join with an aggregate
+22	7	keys: inner join with rows
+65	21	keys: inner join without a row
+40	13	keys: inner join: several matches of one row by 1 of 2 columns of the key
+11	3	keys: inner join: several matches of one row by 1 of 2 columns of the key and a range
+17	5	keys: inner join: several matches of one row by 1 of 3 columns of the key
+4	1	keys: inner join: several matches of one row by 1 of 3 columns of the key and a range
 3	1	keys: inner join: several matches of one row by an index
-8	2	keys: join of 3 tables in delivered order
-6	2	keys: join of 3 tables in delivered order backward
-22	7	keys: join of 3 tables in sorted order
-4	1	keys: join of 3 tables in sorted order with LIMIT
-4	1	keys: join of 3 tables that is empty before it reads
-61	20	keys: join of 3 tables that looks up by 1 of 2 columns of the key
-61	20	keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
+4	1	keys: join of 3 tables in delivered order
+5	1	keys: join of 3 tables in delivered order backward
+33	11	keys: join of 3 tables in sorted order
+3	1	keys: join of 3 tables in sorted order with LIMIT
+3	1	keys: join of 3 tables that is empty before it reads
+56	18	keys: join of 3 tables that looks up by 1 of 2 columns of the key
+50	16	keys: join of 3 tables that looks up by 1 of 2 columns of the key and a range
 8	2	keys: join of 3 tables that looks up by 1 of 3 columns of the key
-17	5	keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
-15	5	keys: join of 3 tables that looks up by 2 of 3 columns of the key
-8	2	keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
-43	14	keys: join of 3 tables that looks up by a key of one column
-87	29	keys: join of 3 tables that looks up by every column of the key
-32	10	keys: join of 3 tables with GROUP BY
-15	5	keys: join of 3 tables with an aggregate
-6	2	keys: join of 3 tables with rows
-56	18	keys: join of 3 tables without a row
-55	18	keys: join of 3 tables: earlier rows without a match
-25	8	keys: left join in delivered order
-5	1	keys: left join in delivered order backward
-3	1	keys: left join in delivered order with LIMIT
-19	6	keys: left join in sorted order
+12	4	keys: join of 3 tables that looks up by 1 of 3 columns of the key and a range
+11	3	keys: join of 3 tables that looks up by 2 of 3 columns of the key
+14	4	keys: join of 3 tables that looks up by 2 of 3 columns of the key and a range
+33	11	keys: join of 3 tables that looks up by a key of one column
+80	26	keys: join of 3 tables that looks up by every column of the key
+11	3	keys: join of 3 tables with GROUP BY
+19	6	keys: join of 3 tables with an aggregate
+9	3	keys: join of 3 tables with rows
+46	15	keys: join of 3 tables without a row
+48	16	keys: join of 3 tables: earlier rows without a match
+20	6	keys: left join in delivered order
+4	1	keys: left join in delivered order backward
+4	1	keys: left join in delivered order with LIMIT
+27	9	keys: left join in sorted order
 3	1	keys: left join in sorted order with LIMIT
-2	-	keys: left join that is empty before it reads
-11	3	keys: left join that looks up by 1 of 2 columns of the key
-22	7	keys: left join that looks up by 1 of 2 columns of the key and a range
-3	1	keys: left join that looks up by 1 of 3 columns of the key
-6	2	keys: left join that looks up by 1 of 3 columns of the key and a range
-5	1	keys: left join that looks up by 2 of 3 columns of the key
-3	1	keys: left join that looks up by 2 of 3 columns of the key and a range
-14	4	keys: left join that looks up by a key of one column
-44	14	keys: left join that looks up by every column of the key
-13	4	keys: left join with GROUP BY
-18	6	keys: left join with an aggregate
-6	2	keys: left join with rows
-15	5	keys: left join without a row
-8	2	keys: left join: several matches of one row by 1 of 2 columns of the key
-3	1	keys: left join: several matches of one row by 1 of 2 columns of the key and a range
-66	22	keys: left row without a match
-20	6	keys: refused by the rules: LIMIT under an ORDER BY that can tie
-12	4	keys: refused by the rules: LIMIT without ORDER BY
-29	9	keys: refused by the rules: join without a lookup
-20	6	keys: refused: add the rest of the key to the ORDER BY
-8	2	keys: refused: create an index
-39	13	keys: refused: leave ASC out of a PRIMARY KEY
+3	1	keys: left join that is empty before it reads
+14	4	keys: left join that looks up by 1 of 2 columns of the key
+21	7	keys: left join that looks up by 1 of 2 columns of the key and a range
+5	1	keys: left join that looks up by 1 of 3 columns of the key
+3	1	keys: left join that looks up by 1 of 3 columns of the key and a range
+2	-	keys: left join that looks up by 2 of 3 columns of the key
+6	2	keys: left join that looks up by 2 of 3 columns of the key and a range
+15	5	keys: left join that looks up by a key of one column
+41	13	keys: left join that looks up by every column of the key
+9	3	keys: left join with GROUP BY
+19	6	keys: left join with an aggregate
+10	3	keys: left join with rows
+11	3	keys: left join without a row
+7	2	keys: left join: several matches of one row by 1 of 2 columns of the key
+8	2	keys: left join: several matches of one row by 1 of 2 columns of the key and a range
+2	-	keys: left join: several matches of one row by 1 of 3 columns of the key
+62	20	keys: left row without a match
+22	7	keys: refused by the rules: LIMIT under an ORDER BY that can tie
+14	4	keys: refused by the rules: LIMIT without ORDER BY
+33	11	keys: refused by the rules: join without a lookup
+22	7	keys: refused: add the rest of the key to the ORDER BY
+12	4	keys: refused: create an index
+41	13	keys: refused: leave ASC out of a PRIMARY KEY
 30	10	keys: refused: leave DESC out of a PRIMARY KEY
-50	16	keys: refused: leave a PRIMARY KEY unnamed
-23	7	keys: refused: name a column of a PRIMARY KEY once
-12	4	keys: refused: order by the whole key
-40	13	keys: refused: write ON CONFLICT in the INSERT
-14	4	keys: refused: write the tables in the other order
-89	29	keys: select by 1 of 2 columns of the key
-71	23	keys: select by 1 of 2 columns of the key and a range
-31	10	keys: select by 1 of 3 columns of the key
-23	7	keys: select by 1 of 3 columns of the key and a range
-15	5	keys: select by 2 of 3 columns of the key
-23	7	keys: select by 2 of 3 columns of the key and a range
-29	9	keys: select by a range of the first column of the key
-8	2	keys: select by an index
-5	1	keys: select by an index and a range
-125	41	keys: select by every column of the key
-240	80	keys: select by every row
-7	2	keys: select by no row
-55	18	keys: select in delivered order
-26	8	keys: select in delivered order backward
-12	4	keys: select in delivered order backward with LIMIT
-31	10	keys: select in delivered order with LIMIT
-47	15	keys: select in sorted order
-10	3	keys: select in sorted order with LIMIT
-12	4	keys: select that fails: s4ql: division by zero
-36	12	keys: select that is empty before it reads
-45	15	keys: select with GROUP BY
-73	24	keys: select with an aggregate
-128	42	keys: select with rows
-9	3	keys: select with rows before its error
-230	76	keys: select without a row
-2319	773	not run
+52	17	keys: refused: leave a PRIMARY KEY unnamed
+22	7	keys: refused: name a column of a PRIMARY KEY once
+14	4	keys: refused: order by the whole key
+39	13	keys: refused: write ON CONFLICT in the INSERT
+11	3	keys: refused: write the tables in the other order
+88	29	keys: select by 1 of 2 columns of the key
+65	21	keys: select by 1 of 2 columns of the key and a range
+24	8	keys: select by 1 of 3 columns of the key
+17	5	keys: select by 1 of 3 columns of the key and a range
+18	6	keys: select by 2 of 3 columns of the key
+22	7	keys: select by 2 of 3 columns of the key and a range
+30	10	keys: select by a range of the first column of the key
+12	4	keys: select by an index
+3	1	keys: select by an index and a range
+112	37	keys: select by every column of the key
+266	88	keys: select by every row
+6	2	keys: select by no row
+68	22	keys: select in delivered order
+31	10	keys: select in delivered order backward
+8	2	keys: select in delivered order backward with LIMIT
+30	10	keys: select in delivered order with LIMIT
+61	20	keys: select in sorted order
+12	4	keys: select in sorted order with LIMIT
+21	7	keys: select that fails: s4ql: division by zero
+31	10	keys: select that is empty before it reads
+51	17	keys: select with GROUP BY
+67	22	keys: select with an aggregate
+126	42	keys: select with rows
+16	5	keys: select with rows before its error
+196	65	keys: select without a row
+2036	678	not run
 29	9	order: open: SELECT of more than one row without ORDER BY
 24	8	order: open: SELECT with an ORDER BY that can tie
 2	-	order: random: ok
-574	191	query not read to its end
-328	109	read-only transactions
-114	38	refused for the type
-24	8	replays of a log with an index
-1109	369	rows of several columns
-26	8	rows: RETURNING in the order of the text
-13	4	rows: do nothing that writes some of its rows
-1	-	rows: do nothing whose row meets an earlier one
-4	1	rows: do nothing with RETURNING that writes some of its rows
-11	3	rows: do nothing with RETURNING with parameters
-11	3	rows: do nothing with RETURNING: ok
-29	9	rows: do nothing with parameters
-4	1	rows: do nothing: fails on a later row
-5	1	rows: do nothing: fails on a later row: NOT NULL constraint failed
+559	186	query not read to its end
+330	110	read-only transactions
+122	40	refused for the type
+26	8	replays of a log with an index
+1153	384	rows of several columns
+21	7	rows: RETURNING in the order of the text
+8	2	rows: do nothing that writes some of its rows
+2	-	rows: do nothing with RETURNING that writes some of its rows
+8	2	rows: do nothing with RETURNING with parameters
+8	2	rows: do nothing with RETURNING: ok
+26	8	rows: do nothing with parameters
+2	-	rows: do nothing: fails on a later row
+3	1	rows: do nothing: fails on a later row: NOT NULL constraint failed
 4	1	rows: do nothing: fails on the first row: NOT NULL constraint failed
-29	9	rows: do nothing: ok
-21	7	rows: do update that changes a row
-13	4	rows: do update with RETURNING that changes a row
-2	-	rows: do update with RETURNING that writes some of its rows
+26	8	rows: do nothing: ok
+23	7	rows: do update that changes a row
+2	-	rows: do update that writes some of its rows
+2	-	rows: do update whose row meets an earlier one
+10	3	rows: do update with RETURNING that changes a row
+1	-	rows: do update with RETURNING that writes some of its rows
 2	-	rows: do update with RETURNING whose row meets an earlier one
-25	8	rows: do update with RETURNING with parameters
-1	-	rows: do update with RETURNING: fails on a later row
-25	8	rows: do update with RETURNING: ok
-39	13	rows: do update with parameters
-5	1	rows: do update: fails on a later row
-6	2	rows: do update: fails on a later row: NOT NULL constraint failed
-5	1	rows: do update: fails on the first row
-8	2	rows: do update: fails on the first row: NOT NULL constraint failed
-39	13	rows: do update: ok
-35	11	rows: fails before its rows: attempt to write a readonly database
-187	62	rows: fails before its rows: no such table
-35	11	rows: insert in a read-only transaction: attempt to write a readonly database
-35	11	rows: insert in a read-only transaction: no such table
-12	4	rows: insert in a write transaction: NOT NULL constraint failed
-15	5	rows: insert in a write transaction: UNIQUE constraint failed
-73	24	rows: insert in a write transaction: no such table
-69	23	rows: insert in a write transaction: ok
-6	2	rows: insert with RETURNING with parameters
-4	1	rows: insert with RETURNING: fails on a later row
-4	1	rows: insert with RETURNING: fails on the first row
-6	2	rows: insert with RETURNING: ok
-19	6	rows: insert with parameters
-9	3	rows: insert: fails on a later row
-4	1	rows: insert: fails on a later row: NOT NULL constraint failed
-9	3	rows: insert: fails on a later row: UNIQUE constraint failed
-15	5	rows: insert: fails on the first row
-2	-	rows: insert: fails on the first row: NOT NULL constraint failed
-19	6	rows: insert: ok
+22	7	rows: do update with RETURNING with parameters
+4	1	rows: do update with RETURNING: fails on a later row
+22	7	rows: do update with RETURNING: ok
+42	14	rows: do update with parameters
+7	2	rows: do update: fails on a later row
+11	3	rows: do update: fails on a later row: NOT NULL constraint failed
+6	2	rows: do update: fails on the first row
+9	3	rows: do update: fails on the first row: NOT NULL constraint failed
+42	14	rows: do update: ok
+37	12	rows: fails before its rows: attempt to write a readonly database
+166	55	rows: fails before its rows: no such table
+37	12	rows: insert in a read-only transaction: attempt to write a readonly database
+33	11	rows: insert in a read-only transaction: no such table
+25	8	rows: insert in a write transaction: NOT NULL constraint failed
+14	4	rows: insert in a write transaction: UNIQUE constraint failed
+67	22	rows: insert in a write transaction: no such table
+59	19	rows: insert in a write transaction: ok
+4	1	rows: insert with RETURNING with parameters
+5	1	rows: insert with RETURNING: fails on a later row
+5	1	rows: insert with RETURNING: fails on the first row
+4	1	rows: insert with RETURNING: ok
+17	5	rows: insert with parameters
+13	4	rows: insert: fails on a later row
+2	-	rows: insert: fails on a later row: NOT NULL constraint failed
+16	5	rows: insert: fails on a later row: UNIQUE constraint failed
+13	4	rows: insert: fails on the first row
+5	1	rows: insert: fails on the first row: NOT NULL constraint failed
+17	5	rows: insert: ok
 47	15	selects read by an index
-32	10	selects refused for a LIMIT whose ORDER BY can tie
-14	4	selects with LIMIT and without ORDER BY with SQLite's error
-395	131	selects with LIMIT that succeeded
-438	146	selects with ORDER BY that gave rows
-1350	450	selects with ORDER BY with SQLite's error
-308	102	skipped
-6394	2131	statements in a transaction
-511	170	statements of IF NOT EXISTS or IF EXISTS that did nothing
-338	112	statements of IF NOT EXISTS or IF EXISTS that did their work
-99	33	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-290	96	statements that do nothing in a transaction, compared with SQLite
-221	73	statements that do nothing, compared with SQLite
-507	169	statements with RETURNING
-64	21	statements with RETURNING in a transaction whose rows are compared with SQLite
-44	14	statements with RETURNING of their own that gave rows
-7	2	statements with RETURNING of their own through Query that failed in their write transaction
-3	1	statements with RETURNING of their own through Query whose outcome is unknown
-44	14	statements with RETURNING of their own whose rows are compared with the log
+36	12	selects refused for a LIMIT whose ORDER BY can tie
+12	4	selects with LIMIT and without ORDER BY with SQLite's error
+376	125	selects with LIMIT that succeeded
+567	189	selects with ORDER BY that gave rows
+1266	422	selects with ORDER BY with SQLite's error
+327	109	skipped
+6319	2106	statements in a transaction
+508	169	statements of IF NOT EXISTS or IF EXISTS that did nothing
+320	106	statements of IF NOT EXISTS or IF EXISTS that did their work
+111	37	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+277	92	statements that do nothing in a transaction, compared with SQLite
+231	77	statements that do nothing, compared with SQLite
+505	168	statements with RETURNING
+57	19	statements with RETURNING in a transaction whose rows are compared with SQLite
+41	13	statements with RETURNING of their own that gave rows
+5	1	statements with RETURNING of their own through Query that failed in their write transaction
+8	2	statements with RETURNING of their own through Query whose outcome is unknown
+41	13	statements with RETURNING of their own whose rows are compared with the log
 26	8	statements with RETURNING that gave rows in a transaction
-15	5	statements with RETURNING that gave rows in a transaction that was rolled back
+6	2	statements with RETURNING that gave rows in a transaction that was rolled back
 265	88	statements with RETURNING with SQLite's error
-763	254	statements with a value on the left
-362	120	statements with a value on the left read by a key or an index
+727	242	statements with a value on the left
+357	119	statements with a value on the left read by a key or an index
 120	40	statements with a value on the left that found rows
-341	113	statements with a value on the left with SQLite's error
-302	100	statements with arithmetic
-159	53	statements with arithmetic with SQLite's error
-5224	1741	succeeded
-78	26	texts of several statements in a transaction
-70	23	texts of several statements of their own
-16	5	texts of several statements that failed after a statement succeeded in a transaction
-53	17	texts of several statements that failed after a statement succeeded of their own
-16	5	texts of several statements that failed after a statement succeeded, as SQLite's error
-45	15	texts of several statements that failed after a statement succeeded, as failed
-8	2	texts of several statements that failed after a statement succeeded, as unknown
-10	3	texts of several statements that failed at their first statement in a transaction
-11	3	texts of several statements that failed at their first statement of their own
-52	17	texts of several statements that ran to their end in a transaction
-6	2	texts of several statements that ran to their end of their own
-18	6	texts of several statements with a commit of each of two statements or more
-19	6	texts of several statements with one commit
-724	241	transactions committed
-20	6	transactions not committed
-274	91	transactions rolled back
-9	3	transactions unknown
-27	9	unknown
-1007	335	updates and deletes
-176	58	updates and deletes in a transaction whose count of changes is compared with SQLite
-72	24	updates and deletes of their own whose count of changes is compared with SQLite
-104	34	updates and deletes that change no row, compared with SQLite
-158	52	updates and deletes that succeeded and changed rows
-516	172	updates and deletes with SQLite's error
-8	2	updates read by an index
-29	9	updates with arithmetic that changed rows in a transaction
-21	7	updates with arithmetic that changed rows of their own
-57	19	updates with arithmetic that succeeded in a transaction
+307	102	statements with a value on the left with SQLite's error
+287	95	statements with arithmetic
+136	45	statements with arithmetic with SQLite's error
+5454	1818	succeeded
+80	26	texts of several statements in a transaction
+65	21	texts of several statements of their own
+9	3	texts of several statements that failed after a statement succeeded in a transaction
+49	16	texts of several statements that failed after a statement succeeded of their own
+9	3	texts of several statements that failed after a statement succeeded, as SQLite's error
+39	13	texts of several statements that failed after a statement succeeded, as failed
+10	3	texts of several statements that failed after a statement succeeded, as unknown
+13	4	texts of several statements that failed at their first statement in a transaction
+8	2	texts of several statements that failed at their first statement of their own
+58	19	texts of several statements that ran to their end in a transaction
+8	2	texts of several statements that ran to their end of their own
+21	7	texts of several statements with a commit of each of two statements or more
+15	5	texts of several statements with one commit
+730	243	transactions committed
+27	9	transactions not committed
+233	77	transactions rolled back
+11	3	transactions unknown
+39	13	unknown
+990	330	updates and deletes
+184	61	updates and deletes in a transaction whose count of changes is compared with SQLite
+74	24	updates and deletes of their own whose count of changes is compared with SQLite
+105	35	updates and deletes that change no row, compared with SQLite
+149	49	updates and deletes that succeeded and changed rows
+474	158	updates and deletes with SQLite's error
+11	3	updates read by an index
+21	7	updates with arithmetic that changed rows in a transaction
+29	9	updates with arithmetic that changed rows of their own
+61	20	updates with arithmetic that succeeded in a transaction
 47	15	updates with arithmetic that succeeded of their own
-5691	1897	upserts
-1534	511	upserts in a transaction whose count of changes is compared with SQLite
-170	56	upserts of their own in the log, checked by the rules
-166	55	upserts of their own whose count of changes is compared with SQLite
-256	85	upserts that change no row, compared with SQLite
-885	295	upserts with DO NOTHING that succeeded and changed a row
-945	315	upserts with DO NOTHING that succeeded and changed no row
-133	44	upserts with DO UPDATE that succeeded and changed a row
-7	2	upserts with DO UPDATE that succeeded and changed no row
-1325	441	upserts with SQLite's error
-47	15	writes with arithmetic in the log
+5638	1879	upserts
+1681	560	upserts in a transaction whose count of changes is compared with SQLite
+183	61	upserts of their own in the log, checked by the rules
+177	59	upserts of their own whose count of changes is compared with SQLite
+323	107	upserts that change no row, compared with SQLite
+838	279	upserts with DO NOTHING that succeeded and changed a row
+1218	406	upserts with DO NOTHING that succeeded and changed no row
+130	43	upserts with DO UPDATE that succeeded and changed a row
+5	1	upserts with DO UPDATE that succeeded and changed no row
+1319	439	upserts with SQLite's error
+57	19	writes with arithmetic in the log

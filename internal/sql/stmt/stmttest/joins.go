@@ -112,6 +112,9 @@ func (s *joinSequence) next(r Rand) Call {
 		return newChainDraw(r, s).statement()
 	}
 	d := newJoinDraw(r, s)
+	if r.IntN(10) == 0 {
+		return d.turned()
+	}
 	if r.IntN(3) == 0 {
 		return d.named()
 	}
@@ -394,6 +397,16 @@ func (d *joinDraw) output() {
 			}
 		}
 	}
+}
+
+// turned draws a join whose two tables are read by a key and an index in two directions, two in three with a LIMIT that ends it
+// before the rows of the inner table do.
+func (d *joinDraw) turned() Call {
+	d.a, d.b, d.op, d.where = joinSide{"posts", "x"}, joinSide{"posts", "y"}, d.pick("join", "left join"), nil
+	d.on = []joinTerm{{text: d.pick(d.equal("y.g", "x.g"), d.equal("y.p", "x.p"))}}
+	d.list = "x.k, y.k"
+	d.tail = d.pick(" order by x.k, y.k desc", " order by x.k desc, y.k") + d.pick("", " limit 2", " limit 4")
+	return d.call()
 }
 
 // withoutLookup is the form that a join of the operator op is refused as where no key and no index finds its rows.

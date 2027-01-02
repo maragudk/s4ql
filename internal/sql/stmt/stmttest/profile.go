@@ -98,6 +98,10 @@ type Profile struct {
 	// Returning, if not 0, makes one insert, update, or delete in Returning end with the RETURNING of
 	// slice 14, as [Sequence.returning] draws it; the area of the RETURNING is off with 0.
 	Returning int
+	// Star, if not 0, makes all but one in Star of the clauses of Returning a *, whose rows show every column, where
+	// two in three name columns otherwise. Two changes in three by a value of the key are then by a range from it,
+	// where one in three is otherwise, and two deletes in five have no WHERE, where one in five has none otherwise.
+	Star int
 	// ByKey, if not 0, makes one update in ByKey change the row of a key: a WHERE of the key alone,
 	// equal to a value that an insert gave it, and a SET of columns outside the key only, as goqite's
 	// receive by id does.
@@ -177,6 +181,11 @@ type Profile struct {
 	// expression in parentheses, as [Sequence.defaultExpression] draws it: arithmetic, ||, lower, hex,
 	// strftime, and randomblob, which an insert that leaves its column out computes.
 	DefaultExpressions int
+	// MetDefaults, if not 0 and with Upserts and DefaultExpressions, aims one insert in MetDefaults of those with a list at a
+	// row that exists and at the defaults that are expressions, as [Sequence.meetDefaults] does: it leaves out every column
+	// with one, and an upsert sets such a column to its excluded.c, and a plain insert gives its key a value that the table can
+	// have, so that the error of the default and that of the key meet.
+	MetDefaults int
 	// Random, if not 0, makes one comparison in Random of the WHERE of a select, an update, and a
 	// delete, and one assignment in Random of the SET of an update, call randomblob, as
 	// [Sequence.randomWhere] and [Sequence.randomSet] draw it, and one call in 8*Random a text of
@@ -381,8 +390,8 @@ var (
 	// NULL and defaults, on statements that change no row, one row, and many rows, that change the key
 	// and the columns of an index, and that fail on a constraint, also part-way through their rows,
 	// and in transactions, which its test begins more often.
-	Returning = &Profile{Name: "returning", Faults: []string{areaReturning}, Aim: 3, Weights: weights(2, 12, 5, 1, 12, 5, 2, 1), Where: 2, Indexes: 1,
-		Columns: 2, Defaults: 1, Parameters: 3, Transactions: 2, Keys: 2, Returning: 2, ByKey: 2, KeyLeftOut: 3, NewKey: 2, EveryRow: 2, DefaultFirst: 2}
+	Returning = &Profile{Name: "returning", Faults: []string{areaReturning}, Aim: 3, Weights: weights(2, 12, 4, 1, 14, 12, 3, 1), Where: 2, Indexes: 1,
+		Columns: 2, Defaults: 1, Parameters: 3, Transactions: 2, Keys: 2, Returning: 2, Star: 8, ByKey: 2, KeyLeftOut: 3, NewKey: 2, EveryRow: 2, DefaultFirst: 2}
 	// Subquery weighs the scalar subquery of slice 15 in the WHERE of a select, an update, and a
 	// delete: of no row, one row, and several rows, whose ORDER BY decides the first or leaves rows
 	// that tie, or of no ORDER BY, with NULL first, of the table of the statement and of another, by an
@@ -477,7 +486,7 @@ var (
 	// refusals of the types of randomblob and the texts of [RandomRefused]. Its tables have indexes,
 	// and its test begins transactions more often.
 	Computed = &Profile{Name: "computed", Faults: []string{areaRandom}, Aim: 3, Weights: weights(4, 16, 8, 1, 8, 3, 2, 1), Where: 3, Indexes: 1, Columns: 2,
-		Defaults: 2, DefaultExpressions: 2, Parameters: 3, Transactions: 3, Returning: 4, KeyLeftOut: 3, EveryRow: 3, Upserts: 4, Random: 2}
+		Defaults: 2, DefaultExpressions: 2, Parameters: 3, Transactions: 3, Returning: 4, KeyLeftOut: 3, EveryRow: 3, Upserts: 4, MetDefaults: 2, Random: 2}
 	// Aggregates weighs count(*), count(x), min(x), max(x), sum(x), and avg(x): over columns of every class and over
 	// generated expressions, constants, and parameters; repeated aggregates, expressions over
 	// aggregates, and values (including EXISTS) beside them; aggregate scalar subqueries in the WHERE

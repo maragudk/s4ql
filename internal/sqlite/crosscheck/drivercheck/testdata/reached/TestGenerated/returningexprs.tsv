@@ -1,356 +1,356 @@
 # What returningexprs of TestGenerated of the driver check reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-309	103	begin ok
-1	-	beside a write transaction: select ok with rows
-234	78	call begin
-20	6	call begin in a transaction
-12	4	call begin read-only in a transaction
-670	223	call exec
-222	74	call exec with arguments
-269	89	call prepare, exec
-140	46	call prepare, exec several times
-44	14	call prepare, exec several times with arguments
-99	33	call prepare, exec with arguments
+306	102	begin ok
+4	1	beside a write transaction: select ok with rows
+222	74	call begin
+18	6	call begin in a transaction
+11	3	call begin read-only in a transaction
+708	236	call exec
+269	89	call exec with arguments
+288	96	call prepare, exec
+135	45	call prepare, exec several times
+46	15	call prepare, exec several times with arguments
+114	38	call prepare, exec with arguments
 558	186	call prepare, query
-425	141	call prepare, query with arguments
-1107	369	call query
-615	205	call query row
-424	141	call query row with arguments
-793	264	call query with arguments
-3864	1288	compared with SQLite
-7	2	createindex attempt to write a readonly database
-15	5	createindex no such table
-226	75	createindex ok
-391	130	createtable ok
-27	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
-28	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
-10	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
+438	146	call prepare, query with arguments
+1110	370	call query
+613	204	call query row
+460	153	call query row with arguments
+839	279	call query with arguments
+3940	1313	compared with SQLite
+2	-	createindex attempt to write a readonly database
+13	4	createindex no such table
+212	70	createindex ok
+377	125	createtable ok
+19	=	excused: SQLite's error at prepare, s4ql's at the run of the statement
+26	=	excused: a begin on a connection whose transaction is open, refused by both with their own errors
+7	=	excused: a select whose rows can come in more than one order, checked against s4ql's rule
 2	=	excused: a statement prepared outside the transaction, whose names only the transaction has, compared as prepared in it
-134	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
-41	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
+100	=	excused: a statement while the rows of the transaction are open, checked against s4ql's rule
+39	=	excused: an isolation level that s4ql does not support, checked against s4ql's rule
 41	13	insert UNIQUE constraint failed
-1	-	insert no rows
-26	8	insert no such table
-228	76	insert ok
-112	37	insert with a parameter UNIQUE constraint failed
-105	35	insert with a parameter no such table
-748	249	insert with a parameter ok
-164	54	other not supported
-9	3	reached: = on the key ok
-27	9	reached: > on another column ok
-31	10	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
-31	10	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
+30	10	insert no such table
+211	70	insert ok
+102	34	insert with a parameter UNIQUE constraint failed
+121	40	insert with a parameter no such table
+812	270	insert with a parameter ok
+135	45	other not supported
+14	4	reached: = on the key ok
+18	6	reached: > on another column ok
+22	7	reached: NULL given for a column with a default, which does not take NULL NOT NULL constraint failed
+22	7	reached: NULL literal into a column that does not take NULL NOT NULL constraint failed
 12	4	reached: NULL literal into a column that takes NULL UNIQUE constraint failed
-44	14	reached: NULL literal into a column that takes NULL attempt to write a readonly database
-259	86	reached: NULL literal into a column that takes NULL ok
-66	22	reached: ORDER BY that gives two rows or more
-4	1	reached: SET of the key UNIQUE constraint failed
-28	9	reached: SET of the key ok, rows changed
-78	26	reached: SET with literal null ok, rows changed
+40	13	reached: NULL literal into a column that takes NULL attempt to write a readonly database
+226	75	reached: NULL literal into a column that takes NULL ok
+42	14	reached: ORDER BY that gives two rows or more
+2	-	reached: SET of the key UNIQUE constraint failed
+33	11	reached: SET of the key ok, rows changed
+81	27	reached: SET with literal null ok, rows changed
 3	1	reached: WHERE that gives no row of a table with rows
-21	7	reached: WHERE that gives some rows of a table
-9	3	reached: WHERE that reads a get of one key ok
-27	9	reached: WHERE that reads a scan of every row ok
-28	9	reached: aggregates: max(x) integer
-15	5	reached: aggregates: max(x) with NULL left out
-7	2	reached: aggregates: min/max tie at winner
-17	5	reached: aggregates: min/max winner first
-10	3	reached: aggregates: ok in a write transaction after its own writes
-3	1	reached: argument NULL as *[]uint8
-1	-	reached: argument NULL as *float64
-4	1	reached: argument NULL as *int64
-1	-	reached: argument NULL as *sql.NullString
-4	1	reached: argument NULL as *string
-1	-	reached: argument NULL as sql.NullFloat64
+13	4	reached: WHERE that gives some rows of a table
+14	4	reached: WHERE that reads a get of one key ok
+18	6	reached: WHERE that reads a scan of every row ok
+17	5	reached: aggregates: max(x) integer
+13	4	reached: aggregates: max(x) with NULL left out
+3	1	reached: aggregates: min/max tie at winner
+11	3	reached: aggregates: min/max winner first
+3	1	reached: aggregates: ok in a write transaction after its own writes
+5	1	reached: argument NULL as *[]uint8
+2	-	reached: argument NULL as *float64
+6	2	reached: argument NULL as *int64
+2	-	reached: argument NULL as *sql.NullString
+5	1	reached: argument NULL as *string
+5	1	reached: argument NULL as sql.NullFloat64
 7	2	reached: argument NULL as sql.NullInt64
 3	1	reached: argument NULL as sql.NullString
-2	-	reached: argument NULL as sql.Null[[]uint8]
-17	5	reached: argument empty string
-9	3	reached: argument float64
-3	1	reached: argument float64 -0.0
-892	297	reached: argument int64
-3	1	reached: argument nil
-281	93	reached: argument string
-27	9	reached: comparison with literal integer ok
-9	3	reached: comparison with literal text ok
-17	5	reached: count(*): by full table scan
-5	1	reached: count(*): ok in a read-only transaction
-10	3	reached: count(*): ok in a write transaction after its own writes
-1	-	reached: count(*): ok in a write transaction before writes
-32	10	reached: count(*): ok through Query
-8	2	reached: count(*): ok through QueryRow
-40	13	reached: count(*): ok without alias
-12	4	reached: count(*): ok, all rows without WHERE
-6	2	reached: create index if not exists attempt to write a readonly database
-126	42	reached: create index if not exists did its work
-49	16	reached: create index if not exists did nothing: an index of the name exists
-11	3	reached: create index if not exists no such table
-3	1	reached: create table if not exists attempt to write a readonly database
-187	62	reached: create table if not exists did its work
-131	43	reached: create table if not exists did nothing: a table of the name exists
-753	251	reached: create table with a default expression on another column ok
-318	106	reached: create table with a default expression that calls randomblob ok
-180	60	reached: create table with a default expression that calls strftime ok
-52	17	reached: delete WHERE that reads a get of one key ok, rows changed
-14	4	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
-6	2	reached: delete with RETURNING with a subquery through query ok
-55	18	reached: delete with WHERE attempt to write a readonly database
-139	46	reached: delete with WHERE ok, no row found
-230	76	reached: delete with WHERE ok, rows changed
-19	6	reached: insert into INT UNIQUE constraint failed
-84	28	reached: insert into INT attempt to write a readonly database
-444	148	reached: insert into INT ok
+1	-	reached: argument NULL as sql.Null[[]uint8]
+18	6	reached: argument empty string
+17	5	reached: argument float64
+4	1	reached: argument float64 -0.0
+1050	350	reached: argument int64
+4	1	reached: argument nil
+261	87	reached: argument string
+18	6	reached: comparison with literal integer ok
+14	4	reached: comparison with literal text ok
+28	9	reached: count(*): by full table scan
+10	3	reached: count(*): ok in a read-only transaction
+3	1	reached: count(*): ok in a write transaction after its own writes
+5	1	reached: count(*): ok in a write transaction before writes
+35	11	reached: count(*): ok through Query
+7	2	reached: count(*): ok through QueryRow
+42	14	reached: count(*): ok without alias
+1	-	reached: count(*): ok, 0 rows on an empty table
+24	8	reached: count(*): ok, all rows without WHERE
+2	-	reached: create index if not exists attempt to write a readonly database
+124	41	reached: create index if not exists did its work
+44	14	reached: create index if not exists did nothing: an index of the name exists
+12	4	reached: create index if not exists no such table
+1	-	reached: create table if not exists attempt to write a readonly database
+191	63	reached: create table if not exists did its work
+114	38	reached: create table if not exists did nothing: a table of the name exists
+736	245	reached: create table with a default expression on another column ok
+305	101	reached: create table with a default expression that calls randomblob ok
+172	57	reached: create table with a default expression that calls strftime ok
+31	10	reached: delete WHERE that reads a get of one key ok, rows changed
+15	5	reached: delete WHERE that reads a scan from a lower bound ok, rows changed
+10	3	reached: delete with RETURNING with a subquery through query ok
+74	24	reached: delete with WHERE attempt to write a readonly database
+131	43	reached: delete with WHERE ok, no row found
+220	73	reached: delete with WHERE ok, rows changed
+15	5	reached: insert into INT UNIQUE constraint failed
+107	35	reached: insert into INT attempt to write a readonly database
+480	160	reached: insert into INT ok
 12	4	reached: insert into TEXT UNIQUE constraint failed
-14	4	reached: insert into TEXT attempt to write a readonly database
-82	27	reached: insert into TEXT ok
-976	325	reached: insert that computes a default expression that calls randomblob: ok
-759	253	reached: insert that computes a default expression that calls strftime: ok
-153	51	reached: insert that computes a default expression: UNIQUE constraint failed
-82	27	reached: insert that computes a default expression: attempt to write a readonly database
-409	136	reached: insert that computes a default expression: ok
-73	24	reached: insert that leaves out a column that takes NULL ok
-82	27	reached: insert that leaves out a column with a default of blob ok
-84	28	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
-444	148	reached: insert that leaves out a column with a default of integer ok
-1043	347	reached: insert that leaves out a column with a default of text ok
-29	9	reached: insert that leaves out a column with a default that an index holds ok
-31	10	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
-31	10	reached: insert with a list UNIQUE constraint failed
-98	32	reached: insert with a list attempt to write a readonly database
-526	175	reached: insert with a list ok
-214	71	reached: listed: SQLite's error when it prepares the text
-66	22	reached: listed: a prepared statement run again
-397	132	reached: listed: in a read-only transaction
-451	150	reached: listed: in a write transaction
-40	13	reached: listed: rows
-277	92	reached: literal blob
-151	50	reached: literal empty blob
-120	40	reached: literal empty text
-807	269	reached: literal integer
-407	135	reached: literal null
-516	172	reached: literal real
-25	8	reached: literal real -0.0
-883	294	reached: literal text
-10	3	reached: order: open: SELECT of more than one row without ORDER BY
-5	1	reached: order: random: ok
-175	58	reached: returning: * beside other result columns
-37	12	reached: returning: SQLite's error: ESCAPE expression must be a single character
-90	30	reached: returning: SQLite's error: NOT NULL constraint failed
-102	34	reached: returning: SQLite's error: UNIQUE constraint failed
-687	229	reached: returning: alias
-114	38	reached: returning: call of coalesce
-24	8	reached: returning: call of date
-68	22	reached: returning: call of datetime
-137	45	reached: returning: call of hex
-21	7	reached: returning: call of if
-39	13	reached: returning: call of ifnull
-39	13	reached: returning: call of iif
-19	6	reached: returning: call of julianday
-190	63	reached: returning: call of lower
-54	18	reached: returning: call of nullif
-203	67	reached: returning: call of randomblob
-64	21	reached: returning: call of strftime
-25	8	reached: returning: call of time
-110	36	reached: returning: call of unixepoch
-606	202	reached: returning: column beside an expression
-375	125	reached: returning: column by the name of its table
-32	10	reached: returning: delete that fails
-145	48	reached: returning: delete that returns a row
-177	59	reached: returning: delete that returns no row
-98	32	reached: returning: delete that returns several rows
-20	6	reached: returning: error before the first row: division by zero
+12	4	reached: insert into TEXT attempt to write a readonly database
+83	27	reached: insert into TEXT ok
+1023	341	reached: insert that computes a default expression that calls randomblob: ok
+808	269	reached: insert that computes a default expression that calls strftime: ok
+143	47	reached: insert that computes a default expression: UNIQUE constraint failed
+71	23	reached: insert that computes a default expression: attempt to write a readonly database
+404	134	reached: insert that computes a default expression: ok
+139	46	reached: insert that leaves out a column that takes NULL ok
+83	27	reached: insert that leaves out a column with a default of blob ok
+107	35	reached: insert that leaves out a column with a default of integer attempt to write a readonly database
+480	160	reached: insert that leaves out a column with a default of integer ok
+1182	394	reached: insert that leaves out a column with a default of text ok
+59	19	reached: insert that leaves out a column with a default that an index holds ok
+22	7	reached: insert with NULL in a column that does not take it: NOT NULL constraint failed
+3	1	reached: insert with RETURNING through exec ok
+7	2	reached: insert with RETURNING through prepare, query ok
+19	6	reached: insert with RETURNING through query ok
+10	3	reached: insert with RETURNING through query row ok
+2	-	reached: insert with RETURNING through query, rows left open ok
+27	9	reached: insert with a list UNIQUE constraint failed
+119	39	reached: insert with a list attempt to write a readonly database
+563	187	reached: insert with a list ok
+253	84	reached: listed: SQLite's error when it prepares the text
+62	20	reached: listed: a prepared statement run again
+409	136	reached: listed: in a read-only transaction
+439	146	reached: listed: in a write transaction
+42	14	reached: listed: rows
+276	92	reached: literal blob
+136	45	reached: literal empty blob
+111	37	reached: literal empty text
+933	311	reached: literal integer
+381	127	reached: literal null
+693	231	reached: literal real
+21	7	reached: literal real -0.0
+861	287	reached: literal text
+7	2	reached: order: open: SELECT of more than one row without ORDER BY
+6	2	reached: order: random: ok
+165	55	reached: returning: * beside other result columns
+33	11	reached: returning: SQLite's error: ESCAPE expression must be a single character
+87	29	reached: returning: SQLite's error: NOT NULL constraint failed
+95	31	reached: returning: SQLite's error: UNIQUE constraint failed
+682	227	reached: returning: alias
+101	33	reached: returning: call of coalesce
+19	6	reached: returning: call of date
+52	17	reached: returning: call of datetime
+118	39	reached: returning: call of hex
+18	6	reached: returning: call of if
+46	15	reached: returning: call of ifnull
+35	11	reached: returning: call of iif
+12	4	reached: returning: call of julianday
+162	54	reached: returning: call of lower
+63	21	reached: returning: call of nullif
+201	67	reached: returning: call of randomblob
+68	22	reached: returning: call of strftime
+12	4	reached: returning: call of time
+102	34	reached: returning: call of unixepoch
+551	183	reached: returning: column beside an expression
+376	125	reached: returning: column by the name of its table
+37	12	reached: returning: delete that fails
+140	46	reached: returning: delete that returns a row
+153	51	reached: returning: delete that returns no row
+96	32	reached: returning: delete that returns several rows
+17	5	reached: returning: error before the first row: division by zero
 23	7	reached: returning: error before the first row: integer overflow
-58	19	reached: returning: error of a row: division by zero
-58	19	reached: returning: error of a row: integer overflow
-22	7	reached: returning: error of a row: length of randomblob that is NULL or below 1
-6	2	reached: returning: error of a row: real result that is not finite
-123	41	reached: returning: expression over a column that the update sets
-33	11	reached: returning: follows a refusal: add seconds to the time in RETURNING
-50	16	reached: returning: follows a refusal: run a subquery of RETURNING after the statement
-22	7	reached: returning: follows a refusal: run an EXISTS of RETURNING after the statement
-30	10	reached: returning: follows a refusal: write * for * of a table in RETURNING
-40	13	reached: returning: follows a refusal: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
-17	5	reached: returning: insert of several rows or nothing that fails
-20	6	reached: returning: insert of several rows or nothing that returns a row
-6	2	reached: returning: insert of several rows or nothing that returns no row
-32	10	reached: returning: insert of several rows or nothing that returns several rows
-16	5	reached: returning: insert of several rows or update that fails
-10	3	reached: returning: insert of several rows or update that returns a row
+69	23	reached: returning: error of a row: division by zero
+53	17	reached: returning: error of a row: integer overflow
+28	9	reached: returning: error of a row: length of randomblob that is NULL or below 1
+5	1	reached: returning: error of a row: real result that is not finite
+116	38	reached: returning: expression over a column that the update sets
+22	7	reached: returning: follows a refusal: add seconds to the time in RETURNING
+42	14	reached: returning: follows a refusal: run a subquery of RETURNING after the statement
+17	5	reached: returning: follows a refusal: run an EXISTS of RETURNING after the statement
+23	7	reached: returning: follows a refusal: write * for * of a table in RETURNING
+32	10	reached: returning: follows a refusal: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
+11	3	reached: returning: insert of several rows or nothing that fails
+12	4	reached: returning: insert of several rows or nothing that returns a row
+9	3	reached: returning: insert of several rows or nothing that returns no row
+33	11	reached: returning: insert of several rows or nothing that returns several rows
+13	4	reached: returning: insert of several rows or update that fails
+17	5	reached: returning: insert of several rows or update that returns a row
 117	39	reached: returning: insert of several rows or update that returns several rows
-17	5	reached: returning: insert of several rows that fails
-85	28	reached: returning: insert of several rows that returns several rows
-7	2	reached: returning: insert or nothing that fails
-55	18	reached: returning: insert or nothing that returns a row
-34	11	reached: returning: insert or nothing that returns no row
-12	4	reached: returning: insert or update that fails
-227	75	reached: returning: insert or update that returns a row
-34	11	reached: returning: insert or update that returns no row
-17	5	reached: returning: insert that fails
-151	50	reached: returning: insert that returns a row
-233	77	reached: returning: operator *
-260	86	reached: returning: operator +
-368	122	reached: returning: operator -
-235	78	reached: returning: operator /
-26	8	reached: returning: operator AND
-178	59	reached: returning: operator CASE
-266	88	reached: returning: operator ||
-32	10	reached: returning: refused: add seconds to the time in RETURNING
-64	21	reached: returning: refused: run a subquery of RETURNING after the statement
-31	10	reached: returning: refused: run an EXISTS of RETURNING after the statement
-31	10	reached: returning: refused: write * for * of a table in RETURNING
-41	13	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
-45	15	reached: returning: result of !=
-36	12	reached: returning: result of <
-42	14	reached: returning: result of <=
-45	15	reached: returning: result of =
-30	10	reached: returning: result of >
-39	13	reached: returning: result of >=
-38	12	reached: returning: result of IN
-21	7	reached: returning: result of IS NOT NULL
-22	7	reached: returning: result of IS NULL
-85	28	reached: returning: result of LIKE
-43	14	reached: returning: result of NOT IN
-42	14	reached: returning: result of NOT LIKE
-69	23	reached: returning: update that fails
-228	76	reached: returning: update that returns a row
-256	85	reached: returning: update that returns no row
-157	52	reached: returning: update that returns several rows
-1127	375	reached: returning: value
-229	76	reached: returning: value alone
-336	112	reached: returning: write in a read-only transaction
-1	-	reached: rows: do nothing whose row meets an earlier one
-11	3	reached: rows: do nothing with RETURNING whose row meets an earlier one
-68	22	reached: rows: do nothing with RETURNING: fails
-57	19	reached: rows: do nothing with RETURNING: ok
-8	2	reached: rows: do nothing: fails
-6	2	reached: rows: do nothing: ok
-1	-	reached: rows: do update whose row meets an earlier one
-20	6	reached: rows: do update with RETURNING whose row meets an earlier one
-139	46	reached: rows: do update with RETURNING: fails
-135	45	reached: rows: do update with RETURNING: ok
-12	4	reached: rows: do update: fails
-4	1	reached: rows: do update: ok
-51	17	reached: rows: fails on a later row: NOT NULL constraint failed
-49	16	reached: rows: fails on a later row: UNIQUE constraint failed
-18	6	reached: rows: fails on the first row: NOT NULL constraint failed
-190	63	reached: rows: insert with RETURNING: fails
-85	28	reached: rows: insert with RETURNING: ok
+23	7	reached: returning: insert of several rows that fails
+87	29	reached: returning: insert of several rows that returns several rows
+11	3	reached: returning: insert or nothing that fails
+53	17	reached: returning: insert or nothing that returns a row
+29	9	reached: returning: insert or nothing that returns no row
+16	5	reached: returning: insert or update that fails
+194	64	reached: returning: insert or update that returns a row
+37	12	reached: returning: insert or update that returns no row
+16	5	reached: returning: insert that fails
+140	46	reached: returning: insert that returns a row
+273	91	reached: returning: operator *
+242	80	reached: returning: operator +
+364	121	reached: returning: operator -
+225	75	reached: returning: operator /
+31	10	reached: returning: operator AND
+195	65	reached: returning: operator CASE
+256	85	reached: returning: operator ||
+33	11	reached: returning: refused: add seconds to the time in RETURNING
+57	19	reached: returning: refused: run a subquery of RETURNING after the statement
+19	6	reached: returning: refused: run an EXISTS of RETURNING after the statement
+23	7	reached: returning: refused: write * for * of a table in RETURNING
+31	10	reached: returning: refused: write r * 1.0 for a REAL column in a CASE or a function of RETURNING
+34	11	reached: returning: result of !=
+35	11	reached: returning: result of <
+39	13	reached: returning: result of <=
+43	14	reached: returning: result of =
+37	12	reached: returning: result of >
+32	10	reached: returning: result of >=
+50	16	reached: returning: result of IN
+17	5	reached: returning: result of IS NOT NULL
+30	10	reached: returning: result of IS NULL
+93	31	reached: returning: result of LIKE
+42	14	reached: returning: result of NOT IN
+49	16	reached: returning: result of NOT LIKE
+68	22	reached: returning: update that fails
+210	70	reached: returning: update that returns a row
+266	88	reached: returning: update that returns no row
+159	53	reached: returning: update that returns several rows
+1094	364	reached: returning: value
+237	79	reached: returning: value alone
+351	117	reached: returning: write in a read-only transaction
+5	1	reached: rows: do nothing with RETURNING whose row meets an earlier one
+60	20	reached: rows: do nothing with RETURNING: fails
+52	17	reached: rows: do nothing with RETURNING: ok
+4	1	reached: rows: do nothing: fails
+5	1	reached: rows: do nothing: ok
+21	7	reached: rows: do update with RETURNING whose row meets an earlier one
+114	38	reached: rows: do update with RETURNING: fails
+143	47	reached: rows: do update with RETURNING: ok
+18	6	reached: rows: do update: fails
+8	2	reached: rows: do update: ok
+41	13	reached: rows: fails on a later row: NOT NULL constraint failed
+43	14	reached: rows: fails on a later row: UNIQUE constraint failed
+26	8	reached: rows: fails on the first row: NOT NULL constraint failed
+198	66	reached: rows: insert with RETURNING: fails
+87	29	reached: rows: insert with RETURNING: ok
 70	23	reached: rows: insert: NOT NULL constraint failed
-122	40	reached: rows: insert: UNIQUE constraint failed
-89	29	reached: rows: insert: attempt to write a readonly database
-87	29	reached: rows: insert: fails
-3	1	reached: rows: insert: no such column
-72	24	reached: rows: insert: no such table
-613	204	reached: rows: insert: ok
+116	38	reached: rows: insert: UNIQUE constraint failed
+86	28	reached: rows: insert: attempt to write a readonly database
+80	26	reached: rows: insert: fails
+6	2	reached: rows: insert: no such column
+75	25	reached: rows: insert: no such table
+625	208	reached: rows: insert: ok
 10	3	reached: rows: insert: s4ql: division by zero
-25	8	reached: rows: insert: s4ql: integer overflow
-61	20	reached: rows: through exec: fails
-125	41	reached: rows: through exec: ok
-8	2	reached: rows: through prepare outside, exec in the transaction: fails
+20	6	reached: rows: insert: s4ql: integer overflow
+49	16	reached: rows: through exec: fails
+135	45	reached: rows: through exec: ok
+5	1	reached: rows: through prepare outside, exec in the transaction: fails
 10	3	reached: rows: through prepare outside, query in the transaction: fails
-72	24	reached: rows: through prepare, exec several times: fails
-29	9	reached: rows: through prepare, exec several times: ok
-24	8	reached: rows: through prepare, exec: fails
-50	16	reached: rows: through prepare, exec: ok
-70	23	reached: rows: through prepare, query: fails
-40	13	reached: rows: through prepare, query: ok
-13	4	reached: rows: through query beside the transaction: fails
-63	21	reached: rows: through query row: fails
-43	14	reached: rows: through query row: ok
-59	19	reached: rows: through query, rows left open: fails
-39	13	reached: rows: through query, rows left open: ok
-124	41	reached: rows: through query: fails
-109	36	reached: rows: through query: ok
-68	22	reached: select * with NULL ok
-36	12	reached: select of names ok
-63	21	reached: subquery compared by = on either side ok
-63	21	reached: subquery of the table of its statement ok
-19	6	reached: table read back after an evaluation error of an update or a delete, in a transaction
-81	27	reached: table read back after an evaluation error of an update or a delete, outside a transaction
-1443	481	reached: table read back after an update or a delete
+73	24	reached: rows: through prepare, exec several times: fails
+32	10	reached: rows: through prepare, exec several times: ok
+27	9	reached: rows: through prepare, exec: fails
+51	17	reached: rows: through prepare, exec: ok
+72	24	reached: rows: through prepare, query: fails
+45	15	reached: rows: through prepare, query: ok
+10	3	reached: rows: through query beside the transaction: fails
+64	21	reached: rows: through query row: fails
+48	16	reached: rows: through query row: ok
+58	19	reached: rows: through query, rows left open: fails
+17	5	reached: rows: through query, rows left open: ok
+106	35	reached: rows: through query: fails
+115	38	reached: rows: through query: ok
+48	16	reached: select * with NULL ok
+32	10	reached: select of names ok
+60	20	reached: subquery compared by = on either side ok
+60	20	reached: subquery of the table of its statement ok
+28	9	reached: table read back after an evaluation error of an update or a delete, in a transaction
+77	25	reached: table read back after an evaluation error of an update or a delete, outside a transaction
+1453	484	reached: table read back after an update or a delete
 51	17	reached: update WHERE that reads a get of one key ok, rows changed
-68	22	reached: update WHERE that reads a scan of every row ok, rows changed
-3	1	reached: update with RETURNING with a subquery through prepare, exec several times ok
-10	3	reached: update with RETURNING with a subquery through prepare, query ok
-10	3	reached: update with RETURNING with a subquery through query ok
-111	37	reached: update with WHERE attempt to write a readonly database
-208	69	reached: update with WHERE ok, no row found
-358	119	reached: update with WHERE ok, rows changed
-1	-	reached: update with randomblob in SET: evaluation error: length of randomblob that is NULL or below 1
-77	25	reached: update with randomblob in SET: ok
-28	9	reached: upsert do nothing on a conflict ok
-57	19	reached: upsert do nothing without a conflict ok
-24	8	reached: upsert do update on a conflict in a write transaction ok
-46	15	reached: upsert do update on a conflict ok
-36	12	reached: upsert do update on a conflict whose WHERE is false
-46	15	reached: upsert do update with WHERE on a conflict ok
-86	28	reached: upsert do update with WHERE without a conflict ok
-89	29	reached: upsert do update without a conflict ok
-51	17	reached: upsert in a read-only transaction attempt to write a readonly database
-2	-	reached: upsert on a conflict evaluation error: division by zero
+69	23	reached: update WHERE that reads a scan of every row ok, rows changed
+7	2	reached: update with RETURNING with a subquery through prepare, query ok
+9	3	reached: update with RETURNING with a subquery through query ok
+109	36	reached: update with WHERE attempt to write a readonly database
+207	69	reached: update with WHERE ok, no row found
+338	112	reached: update with WHERE ok, rows changed
+82	27	reached: update with randomblob in SET: ok
+26	8	reached: upsert do nothing on a conflict ok
+56	18	reached: upsert do nothing without a conflict ok
+20	6	reached: upsert do update on a conflict in a write transaction ok
+55	18	reached: upsert do update on a conflict ok
+39	13	reached: upsert do update on a conflict whose WHERE is false
+49	16	reached: upsert do update with WHERE on a conflict ok
+81	27	reached: upsert do update with WHERE without a conflict ok
+125	41	reached: upsert do update without a conflict ok
+88	29	reached: upsert in a read-only transaction attempt to write a readonly database
+3	1	reached: upsert on a conflict evaluation error: division by zero
 1	-	reached: upsert on a conflict evaluation error: integer overflow
-14	4	reached: upsert on a conflict refused for DO UPDATE
-4	1	reached: upsert prepared and run again NOT NULL constraint failed
-13	4	reached: upsert prepared and run again ok
-14	4	reached: upsert whose row SQLite refuses NOT NULL constraint failed
-148	49	reached: upsert with DO NOTHING that computes a default expression: ok
-419	139	reached: upsert with DO UPDATE that computes a default expression: ok
-113	37	reached: upsert with RETURNING on a conflict ok
-193	64	reached: upsert with RETURNING that gives a row
-63	21	reached: upsert with RETURNING that gives no row
+7	2	reached: upsert on a conflict refused for DO UPDATE
+19	6	reached: upsert prepared and run again ok
+11	3	reached: upsert whose row SQLite refuses NOT NULL constraint failed
+139	46	reached: upsert with DO NOTHING that computes a default expression: ok
+480	160	reached: upsert with DO UPDATE that computes a default expression: ok
+116	38	reached: upsert with RETURNING on a conflict ok
+204	68	reached: upsert with RETURNING that gives a row
+60	20	reached: upsert with RETURNING that gives no row
 6	2	reached: upsert without a conflict evaluation error: division by zero
-8	2	reached: upsert without a conflict evaluation error: integer overflow
-12	4	reached: upsert without a conflict refused for DO UPDATE
-111	37	reached: zeros: -0.0 written
-101	33	read-only transaction begin ok
-39	13	read-only transaction commit ok on a pinned connection
-28	9	read-only transaction commit ok through the pool
-16	5	read-only transaction rollback ok on a pinned connection
-18	6	read-only transaction rollback ok through the pool
-21	7	read-only transaction: call prepare outside, exec in the transaction
-34	11	read-only transaction: call prepare outside, query in the transaction
-13	4	read-only transaction: call prepare, exec several times with arguments
-3	1	read-only transaction: createtable attempt to write a readonly database
+12	4	reached: upsert without a conflict evaluation error: integer overflow
+22	7	reached: upsert without a conflict refused for DO UPDATE
+192	64	reached: zeros: -0.0 written
+107	35	read-only transaction begin ok
+38	12	read-only transaction commit ok on a pinned connection
+30	10	read-only transaction commit ok through the pool
+19	6	read-only transaction rollback ok on a pinned connection
+20	6	read-only transaction rollback ok through the pool
+19	6	read-only transaction: call prepare outside, exec in the transaction
+41	13	read-only transaction: call prepare outside, query in the transaction
+9	3	read-only transaction: call prepare, exec several times with arguments
+1	-	read-only transaction: createtable attempt to write a readonly database
 20	6	read-only transaction: insert attempt to write a readonly database
-7	2	read-only transaction: insert no such table
-167	55	read-only transaction: insert with a parameter attempt to write a readonly database
-4	1	read-only transaction: insert with a parameter while rows are open
-10	3	read-only transaction: rows left open
-18	6	read-only transaction: select ok with rows
-4	1	select no rows
-19	6	select no such table
-163	54	select ok
-124	41	select ok with rows
-208	69	write transaction begin ok
-15	5	write transaction commit ok after a create table
-49	16	write transaction commit ok after a failed call
-83	27	write transaction commit ok after a statement with RETURNING
-67	22	write transaction commit ok after an insert
-65	21	write transaction commit ok on a pinned connection
-56	18	write transaction commit ok through the pool
-2	-	write transaction commit ok while rows are open
-15	5	write transaction rollback ok after a create table
-48	16	write transaction rollback ok after a failed call
-67	22	write transaction rollback ok after a statement with RETURNING
-51	17	write transaction rollback ok after an insert
-43	14	write transaction rollback ok on a pinned connection
-44	14	write transaction rollback ok through the pool
-1	-	write transaction rollback ok while rows are open
+5	1	read-only transaction: insert no such table
+185	61	read-only transaction: insert with a parameter attempt to write a readonly database
+3	1	read-only transaction: insert with a parameter while rows are open
+11	3	read-only transaction: rows left open
+20	6	read-only transaction: select ok with rows
+1	-	select no rows
+12	4	select no such table
+143	47	select ok
+100	33	select ok with rows
+199	66	write transaction begin ok
+9	3	write transaction commit ok after a create table
+64	21	write transaction commit ok after a failed call
+85	28	write transaction commit ok after a statement with RETURNING
+59	19	write transaction commit ok after an insert
+66	22	write transaction commit ok on a pinned connection
+66	22	write transaction commit ok through the pool
+6	2	write transaction rollback ok after a create table
+44	14	write transaction rollback ok after a failed call
+48	16	write transaction rollback ok after a statement with RETURNING
+42	14	write transaction rollback ok after an insert
+35	11	write transaction rollback ok on a pinned connection
+32	10	write transaction rollback ok through the pool
+2	-	write transaction rollback ok while rows are open
 42	14	write transaction: call exec with arguments
-16	5	write transaction: call prepare outside, exec in the transaction with arguments
-49	16	write transaction: call prepare outside, query in the transaction with arguments
-9	3	write transaction: call prepare, exec several times with arguments
-17	5	write transaction: call prepare, exec with arguments
-53	17	write transaction: call prepare, query with arguments
-62	20	write transaction: call query beside the transaction
-45	15	write transaction: call query row with arguments
-54	18	write transaction: call query with arguments
-367	122	write transaction: call query, rows left open
-44	14	write transaction: createtable ok
+19	6	write transaction: call prepare outside, exec in the transaction with arguments
+41	13	write transaction: call prepare outside, query in the transaction with arguments
+10	3	write transaction: call prepare, exec several times with arguments
+20	6	write transaction: call prepare, exec with arguments
+54	18	write transaction: call prepare, query with arguments
+68	22	write transaction: call query beside the transaction
+40	13	write transaction: call query row with arguments
+49	16	write transaction: call query with arguments
+318	106	write transaction: call query, rows left open
+23	7	write transaction: createtable ok
 2	-	write transaction: insert UNIQUE constraint failed
-12	4	write transaction: insert no such table
-33	11	write transaction: insert ok
-188	62	write transaction: insert with a parameter ok
-13	4	write transaction: rows left open
-164	54	write transaction: rows of RETURNING left open
-15	5	write transaction: select ok with rows after a write of the transaction
-7	2	write transaction: select while rows are open
+14	4	write transaction: insert no such table
+32	10	write transaction: insert ok
+1	-	write transaction: insert while rows are open
+169	56	write transaction: insert with a parameter ok
+7	2	write transaction: rows left open
+118	39	write transaction: rows of RETURNING left open
+9	3	write transaction: select ok with rows after a write of the transaction
+11	3	write transaction: select while rows are open

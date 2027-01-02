@@ -35,9 +35,14 @@ func batchRows(r Rand, g, j int) ([]string, map[string]string) {
 	// The first two spell the same integer-valued REAL differently.
 	// Keep both text cases and a blob with and without a trailing zero.
 	n := fmt.Sprint(3 + r.IntN(3))
+	// With three rows or more, the greatest text is not the longest.
+	third := "'AB'"
+	if len(s) > len("'a'") {
+		third = "'z'"
+	}
 	for i := range 2 + r.IntN(3) {
 		real := []string{n + ".0", n + "e0", n + ".000000000000001", n + ".5"}[i]
-		text := []string{strings.ToUpper(s), s, "'A'", "'a'"}[i]
+		text := []string{strings.ToUpper(s), s, third, "'a'"}[i]
 		blob := []string{b + "00", b, b + "01", b + "ff"}[i]
 		add(fmt.Sprintf("%d, null, %s, %s, x'%s'", g+1+i, real, text, blob), fmt.Sprint(r.IntN(5)), h, -i-1)
 	}
@@ -170,6 +175,11 @@ func groupSequence(r Rand) []Call {
 	// a failing constant, and a point or empty access.
 	key := columns[0]
 	add("select g, sum(i) from batches group by g order by g")
+	// A min over NULLs, and a max of texts of which a shorter one is the greatest.
+	add("select min(i), max(i) from batches where k > 0")
+	add("select g, min(i), max(s) from batches group by g")
+	add("select j, min(s), max(s), max(b) from batches where k > 0 group by j order by j")
+	add("select max(s), max(b), min(i) from batches")
 	// The forward input of rising gives the overflow that
 	// this filter must prevent, even with every index present.
 	add("select g, sum(i) from batches group by g having g is null and count(*) > 0")
