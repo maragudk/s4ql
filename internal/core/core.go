@@ -6,7 +6,7 @@
 // A [DB] is one instance of one database. [Open] opens its cache and starts the lease task, a
 // goroutine that takes the lease, catches the cache up from the log, renews the lease, and finds out
 // what became of a manifest swap whose outcome is unknown. During a catch-up it has a second goroutine
-// renew the lease, and while it holds the lease, a commit now and then starts one that writes a snapshot:
+// renew the lease, and while it holds the lease, one that now and then writes a snapshot:
 // see [Options.SnapshotCommits]. [DB.Begin] starts a write
 // transaction, of which one runs at a time. [DB.Reader] opens a [Reader], a connection to the cache
 // that runs one read transaction at a time, and the read transactions of the readers run in

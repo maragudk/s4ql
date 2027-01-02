@@ -404,7 +404,7 @@ func (r *run) open(ctx context.Context, p *process) {
 		Lease:  p.i.lease,
 		Logger: slog.New(coreHandler{r: r, p: p}),
 		VFS:    p.i.disk.name(),
-		// A page shows the log, and nothing of snapshots.
+		// The state that is folded from the events of a run knows the log alone.
 		SnapshotCommits: -1,
 	}
 	d, err := core.Open(ctx, procHost{Instance: p.inst, r: r, p: p}, p.client, p.path, prefix, options)

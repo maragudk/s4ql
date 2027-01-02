@@ -1127,7 +1127,7 @@ func BenchmarkDB_catchUp_large(b *testing.B) {
 						}
 					}
 				}()
-				d, err := core.Open(b.Context(), h, s, path, "db", core.Options{})
+				d, err := core.Open(b.Context(), h, s, path, "db", core.Options{SnapshotCommits: -1})
 				is.NotError(b, err)
 				is.NotError(b, d.Wait(b.Context()))
 				b.StopTimer()

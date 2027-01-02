@@ -355,6 +355,7 @@ type Options struct {
 	// holds the lease writes them to the object store in the background, beside the log, which stays whole.
 	// A mebibyte of the log counts as one commit, and after a snapshot of more mebibytes than SnapshotCommits
 	// the next one waits for as many. Zero selects the default of 1000, and a negative number writes none.
+	// Writing one takes up to about 65 MiB of disk in CacheDir, and the space of the commits made meanwhile.
 	// Nothing deletes a snapshot, so a database whose rows change everywhere stores about a copy of itself for each.
 	// An instance with an empty cache starts from the newest snapshot, whatever its own options say,
 	// and applies only the commits after it. If it cannot use the snapshot, it logs the event

@@ -445,7 +445,7 @@ func TestOpen(t *testing.T) {
 			o := w.options(name)
 			o.Prefix, o.SnapshotCommits = name, test.option
 			var log lines
-			o.Logger = slog.New(slog.NewTextHandler(&log, nil))
+			o.Logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 			open := func() *sql.DB {
 				db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
 				is.NotError(t, err)
@@ -464,15 +464,19 @@ func TestOpen(t *testing.T) {
 				is.Equal(t, 0, named())
 				exec(t, db, fmt.Sprintf("insert into t1 (v1) values (%v)", i))
 			}
-			// The snapshot is in the manifest a moment after the commit, which does not wait for it.
-			for named() < test.snapshots {
+			// The snapshot is written after the commit, which does not wait for it. Its event comes last, and a close before
+			// that would cut it off.
+			for len(log.of("snapshot")) < test.snapshots {
 				is.NotError(t, w.host.Sleep(t.Context(), time.Millisecond))
 			}
 			is.NotError(t, db.Close())
 			is.Equal(t, test.snapshots, named())
 			// Nothing at the default level says that a snapshot was written.
-			is.Equal(t, 0, len(log.of("snapshot")), name)
-			log.atInfo(t)
+			is.Equal(t, test.snapshots, len(log.of("snapshot")), name)
+			for _, event := range log.of("snapshot") {
+				is.True(t, strings.HasPrefix(event, "level=DEBUG ") && strings.Contains(event, " outcome=written "), event)
+			}
+			log.calm(t)
 
 			// An instance with an empty cache starts from it, and says so in the event of its catch-up.
 			o.CacheDir += "-empty"
@@ -486,7 +490,7 @@ func TestOpen(t *testing.T) {
 			caughtUp := log.of("catch_up")
 			is.True(t, strings.Contains(caughtUp[len(caughtUp)-1], fmt.Sprintf(" catch_up.commits=%v ", applied)), fmt.Sprint(caughtUp))
 			is.True(t, strings.Contains(caughtUp[len(caughtUp)-1], fmt.Sprintf(" catch_up.source=%v ", source)), fmt.Sprint(caughtUp))
-			log.atInfo(t)
+			log.calm(t)
 		}
 	})
 
@@ -897,7 +901,7 @@ func TestOptions_Logger(t *testing.T) {
 				requests := log.of("store_request")
 				is.Equal(t, 1, len(requests), strings.Join(requests, "\n"))
 				is.True(t, strings.HasPrefix(requests[0], "level=INFO msg=store_request "+test.event), requests[0])
-				log.atInfo(t)
+				log.calm(t)
 			})
 		}
 	})
@@ -1212,13 +1216,13 @@ func (l *lines) of(event string) []string {
 	return events
 }
 
-// atInfo checks that every event is at the level Info.
-func (l *lines) atInfo(t *testing.T) {
+// calm checks that no event is above the level Info.
+func (l *lines) calm(t *testing.T) {
 	t.Helper()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for line := range strings.Lines(l.b.String()) {
-		is.True(t, strings.Contains(line, " level=INFO "), line)
+		is.True(t, strings.Contains(line, " level=INFO ") || strings.Contains(line, " level=DEBUG "), line)
 	}
 }
 

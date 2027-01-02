@@ -25,7 +25,7 @@ Status: built in `internal/core` on 2026-11-12 and 2026-11-13, and merged in pul
 
 **The question.** An instance with an empty cache downloads the whole log before it serves, and one that was away downloads what it missed. The downloads go one after another, so the time grows with the number of commits times the latency of the store. At 10 ms for each request, 2,000 commits take 20 seconds, and 100,000 take 17 minutes. Which design makes it shorter: a listing, pointers in the commit objects, or snapshots?
 
-**Decided with Markus on 2026-12-25:** A is built, D is agreed and planned in [snapshots.md](snapshots.md), and B and C are rejected. The comparison below is what was put to him.
+**Decided with Markus on 2026-12-25:** A is built, D is built too, as [snapshots.md](snapshots.md) says, and B and C are rejected. The comparison below is what was put to him.
 
 **Why the downloads cannot simply run ahead.** A commit object is named by its checksum, and its name stands only in the commit object after it and, for the newest one, in the manifest. So nobody can ask for a commit object before the one after it has arrived.
 
