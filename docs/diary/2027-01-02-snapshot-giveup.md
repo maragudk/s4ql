@@ -101,7 +101,7 @@ Before this branch, each upload ended after five minutes, and with it a snapshot
 
 ### What worked
 
-With 40 requests, the cell with stalls reached `superseded` again with its old cut-offs, so the change of step 1 to that workload went away. `namedOverOther` is found by 213 of 1,000 seeds, and `snapshotKept` by 512.
+With 40 requests, the cell with stalls reached `superseded` again with its old cut-offs, so the change of step 1 to that workload went away. `namedOverOther` is found by 214 of 1,000 seeds, and `snapshotKept` by 482.
 
 ### What didn't work
 

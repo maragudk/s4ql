@@ -391,7 +391,7 @@ After either, the read transaction ends, and the next checkpoint copies the whol
 - `TestDB_snapshots_slowLink`, in simulated time: links that take less than the timeout, more, and many times as long for an object; a stall below the timeout and one above it; the limit by frames, by the size of the database, and by its default, with the file of the log before and after; 40 uploads without an answer, and 40 that fail at once; a lease that is lost, to an instance on a cache of its own and to one on the same cache, a close, and a full disk while an upload is on its way.
 - `TestTx_Commit_unknownOutcome` has the commit on a slow link, and `TestClient_content` of `s3store` shows that the content is read only as the store takes it.
 - The core's simulation has a cell with links that take 9 seconds for ten bytes of a snapshot, a limit of 40 frames, and a check that no log has more than 200.
-- The planted bug `snapshotKept`, which gives no snapshot up, is found by 512 of 1,000 seeds of a workload of that kind, each by the check of the log. No seed finds anything without the bug, or with the bug over links that take no time. At the same size, the six planted bugs of snapshots that were there are found by 196 to 1,000 seeds.
+- The planted bug `snapshotKept`, which gives no snapshot up, is found by 482 of 1,000 seeds of a workload of that kind, each by the check of the log. No seed finds anything without the bug, or with the bug over links that take no time. At the same size, the six planted bugs of snapshots that were there are found by 196 to 1,000 seeds, `namedOverOther` by 214. The other five had that count before the fixes of the review, and ran at the size of CI after them.
 
 ### Open
 
