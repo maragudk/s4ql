@@ -1930,6 +1930,8 @@ type lazy struct {
 	// merged.
 	given  int64
 	inside int
+	// ahead is how far the source may read ahead, as [readAhead] says.
+	ahead ahead
 }
 
 func (l *lazy) scanned() *scan {
@@ -1955,6 +1957,7 @@ func (l *lazy) pass(ctx context.Context) (passing, error) {
 			return nil, err
 		}
 		l.src = src
+		readAhead(src, l.ahead)
 	}
 	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
 		l.given++

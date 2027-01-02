@@ -7,7 +7,8 @@ name: Nightly
 # more sequences and seeds of each profile, and the site's Bombadil specification for BOMBADILTIME a
 # run, ten times the 30 seconds of CI's job bombadil. The planted bugs run only on a night when
 # something that they cover has changed since their last run that passed, and at least every 14 days:
-# see the job planted-bugs. Everything else runs every night. Under the sanitizer, a heavy fuzz test such
+# see the job planted-bugs, which decides the same for the log of thousands of commits with its snapshots that
+# the job snapshot-log writes to the real bucket and checks. Everything else runs every night. Under the sanitizer, a heavy fuzz test such
 # as FuzzDifferential_core of the engine makes about 70 executions in 30 seconds, so it needs
 # minutes to do real work. A failure opens an issue with the label nightly, or comments on the one
 # that is open; it is never closed by a later run that passes, since a fuzz test may not find the
@@ -32,9 +33,16 @@ on:
         description: The time of each run of Bombadil, from each page at each size, such as 5m; the timeout of the job bombadil holds up to about 6m.
         default: 5m
       force:
-        description: Run the planted bugs even if nothing that they cover has changed since their last run that passed.
+        description: Run the planted bugs and the log of a real bucket even if nothing that they cover has changed since their last run that passed.
         type: boolean
         default: false
+      snapshotlog:
+        description: Run the job snapshot-log alone, whatever has changed.
+        type: boolean
+        default: false
+      logflags:
+        description: Flags of the job snapshot-log, such as -commits 6000 -logseed 2; empty for the size of the night.
+        default: ""
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}
@@ -60,6 +68,7 @@ jobs:
   # them rather than nothing. The whole history is fetched, so that the commit of the last run is in
   # the checkout.
   planted-bugs:
+    if: ${{ !inputs.snapshotlog }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -68,6 +77,7 @@ jobs:
     outputs:
       run: ${{ steps.decide.outputs.run }}
       full: ${{ steps.decide.outputs.full }}
+      log: ${{ steps.log.outputs.run }}
 
     steps:
       - uses: actions/checkout@v7
@@ -94,9 +104,27 @@ jobs:
           cat "$RUNNER_TEMP/planted-bugs" >>"$GITHUB_OUTPUT"
           sed -n 's/^summary=//p' "$RUNNER_TEMP/planted-bugs" >>"$GITHUB_STEP_SUMMARY"
 
+      # The size of the log is not one of seeds, and a run with flags of its own was asked for.
+      - name: Decide whether the log of a real bucket runs
+        id: log
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || inputs.logflags != '' }}
+          HEAD: ${{ github.sha }}
+          SEEDS: 1
+          FULLSEEDS: 1
+        run: |
+          sh .github/scripts/planted-bugs.sh snapshot-log >"$RUNNER_TEMP/snapshot-log"
+          cat "$RUNNER_TEMP/snapshot-log"
+          cat "$RUNNER_TEMP/snapshot-log" >>"$GITHUB_OUTPUT"
+          echo >>"$GITHUB_STEP_SUMMARY"
+          sed -n 's/^summary=//p' "$RUNNER_TEMP/snapshot-log" >>"$GITHUB_STEP_SUMMARY"
+
   # The fuzz tests that link C, under the address sanitizer, in shards, as CI's job asan-fuzz runs
   # them for 30 seconds each. Each shard takes about its fuzz tests times FUZZTIME.
   asan-fuzz:
+    if: ${{ !inputs.snapshotlog }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -127,6 +155,7 @@ jobs:
 
   # The fuzz tests that link no C, without the sanitizer.
   fuzz:
+    if: ${{ !inputs.snapshotlog }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -153,7 +182,7 @@ jobs:
   # shards by internal/testshard, from what each bug took. The job planted-bugs decides whether it runs.
   simulation-core:
     needs: planted-bugs
-    if: ${{ !cancelled() && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
+    if: ${{ !cancelled() && !inputs.snapshotlog && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -179,6 +208,7 @@ jobs:
   # these. At 1,000 seeds it took 8 minutes on a developer's machine on 2026-12-01, and 15 with the
   # machine busy, as long as its longest workload, the late writes, with the workloads in parallel.
   workloads-core:
+    if: ${{ !inputs.snapshotlog }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
@@ -204,7 +234,7 @@ jobs:
   # The job planted-bugs decides whether it runs.
   simulation-engine:
     needs: planted-bugs
-    if: ${{ !cancelled() && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
+    if: ${{ !cancelled() && !inputs.snapshotlog && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.run != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -255,6 +285,7 @@ jobs:
   # and 2 minutes with joins, and about 14 and 3 with the six profiles after it: see docs/todo/ci.md.
   # The defaults have no profile, take 2 minutes, and run in the shard with the least other work.
   generated-engine:
+    if: ${{ !inputs.snapshotlog }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -282,10 +313,51 @@ jobs:
         if: ${{ !cancelled() }}
         run: sh .github/scripts/long-runs.sh simulation ${{ matrix.shard }}/${{ strategy.job-total }}
 
+  # A log of thousands of commits with dozens of snapshots, written to the real bucket by instances that hand
+  # over, are closed, and are killed in the middle of an upload. Each snapshot is compared with the log, and an instance
+  # that opens from one with an instance that applies the log: see TestRealLog in internal/snapshotcheck. Its
+  # prefix in the bucket is deleted at the end, except when something differs: the log of the job then
+  # names it, and it is there for a day. The job planted-bugs decides whether it runs. It runs alone with
+  #
+  #	gh workflow run nightly.yml -f snapshotlog=true
+  snapshot-log:
+    needs: planted-bugs
+    if: ${{ !cancelled() && (needs.planted-bugs.result != 'success' || needs.planted-bugs.outputs.log != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/go
+        with:
+          cache: sql-engine
+
+      - name: Write a log with snapshots to the real bucket, and check it
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          LOGFLAGS: ${{ inputs.logflags }}
+        run: sh .github/scripts/long-runs.sh snapshot-log
+
+  # Marks a run in which the log of the night's size passed, for planted-bugs.sh, as planted-bugs-passed does.
+  snapshot-log-passed:
+    needs: snapshot-log
+    if: ${{ !cancelled() && needs.snapshot-log.result == 'success' && !inputs.logflags }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Say so
+        run: echo "The log of a real bucket passed at its full size." >>"$GITHUB_STEP_SUMMARY"
+
   # The site's Bombadil specification, as CI's job bombadil runs it for 30 seconds a run: eight runs,
   # from each of the site's two pages at each of four sizes, of BOMBADILTIME each. A run that fails
   # prints its violation and its last steps, and its trace is an artifact of the run.
   bombadil:
+    if: ${{ !inputs.snapshotlog }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
 
@@ -319,7 +391,7 @@ jobs:
   # is seen in the morning. A job that was skipped, as the planted bugs are on an unchanged tree, is
   # neither.
   report:
-    needs: [planted-bugs, asan-fuzz, fuzz, simulation-core, workloads-core, simulation-engine, planted-bugs-passed, generated-engine, bombadil]
+    needs: [planted-bugs, asan-fuzz, fuzz, simulation-core, workloads-core, simulation-engine, planted-bugs-passed, generated-engine, snapshot-log, snapshot-log-passed, bombadil]
     # A job that runs past its timeout-minutes can end as cancelled rather than failed, so both count.
     if: ${{ always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest

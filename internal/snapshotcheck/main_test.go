@@ -45,8 +45,10 @@ var statements = []string{
 
 // world is a store with the log of [writeLog] under the prefix "db", with a snapshot in parts of a row each.
 type world struct {
-	host  *sim.Free
-	store *simstore.Store
+	// options of the caches of the check.
+	options core.Options
+	host    *sim.Free
+	store   *simstore.Store
 }
 
 func newWorld(t *testing.T, change func(w *world, o *core.Options)) *world {
@@ -94,7 +96,7 @@ func (w *world) client() store.Store {
 func (w *world) check(t *testing.T, s getter) (string, error) {
 	t.Helper()
 	var b strings.Builder
-	err := check(t.Context(), &b, w.host, s, "db", t.TempDir())
+	err := check(t.Context(), &b, w.host, s, "db", t.TempDir(), w.options)
 	return b.String(), err
 }
 
@@ -166,6 +168,17 @@ func TestCheck(t *testing.T) {
 			if test.lacking != "" {
 				is.Equal(t, 1, strings.Count(err.Error(), test.lacking), err.Error())
 			}
+		})
+	}
+
+	for _, bug := range []string{"snapshotIndexOrder", "snapshotIntInteger", "snapshotAddedNull"} {
+		t.Run("should find the planted bug "+bug+" also when the check writes its snapshots with it", func(t *testing.T) {
+			w := newWorld(t, func(w *world, o *core.Options) {
+				is.True(t, coretest.PlantSnapshot(o, bug, nil))
+				is.True(t, coretest.PlantSnapshot(&w.options, bug, nil))
+			})
+			_, err := w.check(t, w.client())
+			is.Error(t, errDiffers, err)
 		})
 	}
 
@@ -255,7 +268,7 @@ func TestRun(t *testing.T) {
 		writeLog(t, h, func() store.Store { return client }, prefix, coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Minute}))
 		dir := t.TempDir()
 		var b strings.Builder
-		is.NotError(t, run(t.Context(), &b, o, prefix, dir))
+		is.NotError(t, run(t.Context(), &b, o, prefix, dir, ""))
 		is.True(t, strings.Contains(b.String(), "holds what the log gives: 3 tables and 8 rows\n"), b.String())
 		entries, err := os.ReadDir(dir)
 		is.NotError(t, err)
@@ -276,7 +289,7 @@ func TestRun(t *testing.T) {
 		o := s3store.Options{Bucket: "bucket", Endpoint: s.URL, Region: "auto", AccessKeyID: "id", SecretAccessKey: "secret", PathStyle: true}
 		checked(t, o, "p1/db")
 		before := s.Requests()
-		is.NotError(t, run(t.Context(), io.Discard, o, "p1/db", t.TempDir()))
+		is.NotError(t, run(t.Context(), io.Discard, o, "p1/db", t.TempDir(), ""))
 		for request, n := range s.Requests() {
 			is.True(t, n == before[request] || strings.HasPrefix(request, "GET "), "the check sent "+request)
 		}
@@ -294,7 +307,7 @@ func TestRun(t *testing.T) {
 
 	t.Run("should fail without a bucket, and leave nothing in the directory", func(t *testing.T) {
 		dir := t.TempDir()
-		is.True(t, run(t.Context(), io.Discard, s3store.Options{Region: "auto"}, "db", dir) != nil)
+		is.True(t, run(t.Context(), io.Discard, s3store.Options{Region: "auto"}, "db", dir, "") != nil)
 		entries, err := os.ReadDir(dir)
 		is.NotError(t, err)
 		is.Equal(t, 0, len(entries))

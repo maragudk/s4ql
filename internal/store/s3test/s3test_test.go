@@ -32,6 +32,8 @@ type fake struct {
 	requests []string
 	// listing, if it is not nil, gives the keys of every listing instead of the bucket's.
 	listing []string
+	// refuse is whether every deletion fails.
+	refuse bool
 }
 
 func newFake(t *testing.T, keys ...string) (*fake, *s3.Client) {
@@ -63,6 +65,8 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		prefix, delimiter := q.Get("prefix"), q.Get("delimiter")
 		f.requests = append(f.requests, fmt.Sprint("LIST ", prefix, " ", delimiter))
 		f.list(w, prefix, delimiter)
+	case r.Method == http.MethodDelete && f.refuse:
+		http.Error(w, "refused by the fake", http.StatusForbidden)
 	case r.Method == http.MethodDelete:
 		f.requests = append(f.requests, "DELETE "+key)
 		delete(f.keys, key)
@@ -153,6 +157,25 @@ func TestDeletePrefix(t *testing.T) {
 		is.EqualSlice(t, []string{"other/k", "s4ql-test/s3store/20261119T101500-ABCDEFGHI/k", "s4ql-test/s3store/x"}, f.has())
 	})
 
+	t.Run("should delete more keys than it has requests at once", func(t *testing.T) {
+		const prefix = "s4ql-test/s3store/20261119T101500-ABCDEFGH/"
+		f, client := newFake(t, "other/k")
+		for i := range 100 {
+			f.keys[fmt.Sprint(prefix, i)] = true
+		}
+		is.NotError(t, s3test.DeletePrefix(t.Context(), client, "bucket", prefix))
+		is.EqualSlice(t, []string{"other/k"}, f.has())
+	})
+
+	t.Run("should give the error of a deletion that fails", func(t *testing.T) {
+		const prefix = "s4ql-test/s3store/20261119T101500-ABCDEFGH/"
+		f, client := newFake(t, prefix+"k")
+		f.refuse = true
+		err := s3test.DeletePrefix(t.Context(), client, "bucket", prefix)
+		is.True(t, err != nil && strings.Contains(err.Error(), "delete "+prefix+"k"), fmt.Sprint(err))
+		is.Equal(t, 1, len(f.has()))
+	})
+
 	t.Run("should refuse a key of the listing that is not under the prefix, before it deletes anything", func(t *testing.T) {
 		const prefix = "s4ql-test/s3store/20261119T101500-ABCDEFGH/"
 		f, client := newFake(t, prefix+"k", "other/k")
@@ -215,7 +238,9 @@ func TestDeleteOld(t *testing.T) {
 		deleted, err := s3test.DeleteOld(t.Context(), client, "bucket", time.Now())
 		is.NotError(t, err)
 		is.EqualSlice(t, []string{prefix}, deleted)
-		is.EqualSlice(t, []string{"LIST s4ql-test/ /", "LIST s4ql-test/s3store/ /", "LIST " + prefix + " ", "DELETE " + prefix + "k", "DELETE " + prefix + "db/manifest.json"}, f.sent())
+		is.EqualSlice(t, []string{"LIST s4ql-test/ /", "LIST s4ql-test/s3store/ /", "LIST " + prefix + " "}, f.sent()[:3])
+		// The keys of a listing are deleted in no order.
+		is.EqualSlice(t, []string{"DELETE " + prefix + "db/manifest.json", "DELETE " + prefix + "k"}, slices.Sorted(slices.Values(f.sent()[3:])))
 	})
 
 	t.Run("should stop at a listing that gives a key outside a prefix, and delete none of it", func(t *testing.T) {
@@ -258,6 +283,23 @@ func TestNewPrefix(t *testing.T) {
 		deleted, err := s3test.DeleteOld(t.Context(), client, "bucket", time.Now().Add(time.Hour))
 		is.NotError(t, err)
 		is.EqualSlice(t, []string{prefix}, deleted)
+	})
+}
+
+func TestNewKeptPrefix(t *testing.T) {
+	t.Run("should leave the prefix after the test if the test says so at its end, and delete it if not", func(t *testing.T) {
+		for _, keep := range []bool{true, false} {
+			f, client := newFake(t)
+			t.Run("test", func(t *testing.T) {
+				kept := false
+				prefix := s3test.NewKeptPrefix(t, client, "bucket", "suite", func() bool { return kept })
+				kept = keep
+				f.mu.Lock()
+				f.keys[prefix+"k"] = true
+				f.mu.Unlock()
+			})
+			is.Equal(t, keep, len(f.has()) == 1)
+		}
 	})
 }
 

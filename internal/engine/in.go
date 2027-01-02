@@ -472,6 +472,7 @@ func (b build) readSet(ctx context.Context, in *inner) (subqueryRead, error) {
 	before := b.r.rowsRead()
 	s.values, read.set = &valueSet{ctx: ctx, how: b.how, limit: b.limit}, true
 	var err error
+	readAhead(s.rows, everyRow)
 	for row, failed := range s.rows.rows(ctx) {
 		if err = failed; err == nil {
 			err = s.values.add(row[0])

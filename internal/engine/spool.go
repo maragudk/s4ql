@@ -64,6 +64,7 @@ func (r *spooledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 }
 
 func (r *spooledRows) cursor(ctx context.Context) *spoolCursor {
+	readAhead(r.source, everyRow)
 	dirs := r.dirs
 	if len(dirs) > core.MaxSpoolKeys {
 		dirs = []bool{false}
@@ -400,6 +401,7 @@ func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, err
 }
 
 func (g *spooledGroups) cursor(ctx context.Context) *spoolCursor {
+	readAhead(g.source, everyRow)
 	return bufferedSpool(ctx, g.source, g.engine, g.usage, g.dirs(), g.put)
 }
 
@@ -855,15 +857,17 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 func (b build) groupedRows(ctx context.Context, src source) (*aggregate, error) {
 	// A grouping copies the group key, winners, and ordered arguments. A group input
 	// spool copies its whole record.
-	if !b.how.bugs.groupCarry {
-		ahead := core.MaxReadAhead
-		if b.order.limited {
-			// It can end after the first group.
-			ahead = 4
-		}
-		lend(src, ahead)
-	}
 	r := b.list
+	// Groups that the select does not sort or number come as their rows are read, and whoever reads them can stop at any group, until
+	// [readAhead] says more of that.
+	early := len(r.group) > 0 && r.inputs == nil && !r.spooling() && !r.windowed()
+	if !b.how.bugs.groupCarry {
+		a := everyRow
+		if early {
+			a = oneByOne
+		}
+		lend(src, a)
+	}
 	g := r.inputs
 	if g == nil {
 		a, err := b.orderingSums(ctx, b.countingDistinct(r.aggregate(src, b.how.bugs)), src)
@@ -873,6 +877,7 @@ func (b build) groupedRows(ctx context.Context, src source) (*aggregate, error) 
 		if s := src.scanned(); s != nil {
 			a.one = s.access.end != nil
 		}
+		a.early = early && !b.how.bugs.groupCarry
 		return a, nil
 	}
 	g.source, g.engine, g.usage, g.limit = src, b.how.e, b.how.usage, b.limit

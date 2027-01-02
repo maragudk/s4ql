@@ -15,12 +15,16 @@
 #	sh long-runs.sh simulation-core-rest      every other workload of it
 #	sh long-runs.sh bugs-core i/n             the planted bugs of the core
 #	sh long-runs.sh bugs-engine i/n           the planted bugs of the engine
+#	sh long-runs.sh snapshot-log              TestRealLog of internal/snapshotcheck on the real bucket
 #	sh long-runs.sh counts-<run> [i/n]        a recount of the files in testdata/reached, for the runs
 #	                                          differential, defaults, transactions, simulation, and driver;
 #	                                          all but defaults may run in shards by profile
 #
 # SEEDS, if set, is another number of seeds for the planted bugs and for simulation-core. bugs-engine passes
 # S4QL_BUG_PROFILES on, by which Premerge runs the bugs of some profiles: see TestSimulation_plantedBugs.
+#
+# LOGFLAGS, if set, are flags of the test for snapshot-log after those of the night, which they win over, such as
+# LOGFLAGS='-commits 6000 -logseed 2'. It needs the credentials of the bucket: see internal/store/s3test.
 #
 # A recount fails if it changes a file of counts: the files are then not those of the tree, as after a change of what
 # the profile of the file draws. The new files stay in place. Each profile has files of its own, so a shard
@@ -59,7 +63,7 @@ differential | simulation | bugs-core | bugs-engine)
 	[ -n "$shard" ] || usage "$what needs a shard, such as 1/4"
 	;;
 counts-differential | counts-transactions | counts-simulation | counts-driver) ;;
-defaults | simulation-core* | counts-*) [ -z "$shard" ] || usage "$what has no shards" ;;
+defaults | simulation-core* | snapshot-log | counts-*) [ -z "$shard" ] || usage "$what has no shards" ;;
 *) usage "no run is named '$what'" ;;
 esac
 
@@ -125,6 +129,10 @@ seeds=${SEEDS:-$seeds}
 case $seeds in
 *[!0-9]*) usage "SEEDS is '$seeds', and not a number" ;;
 esac
+# Any other flag, such as -short, could make a run that checks nothing.
+if [ -n "${LOGFLAGS:-}" ] && ! printf '%s\n' "$LOGFLAGS" | grep -qxE '(-(commits|chunk|snapshotcommits|part|logseed) [0-9]+ *)+'; then
+	usage "LOGFLAGS is '$LOGFLAGS', and not some of -commits, -chunk, -snapshotcommits, -part, and -logseed, each with a number"
+fi
 unset S4QL_TEST_SHARD
 parts=${S4QL_PROFILES:+S4QL_PROFILES=$S4QL_PROFILES }
 if [ -n "$shard" ]; then
@@ -151,6 +159,12 @@ bugs-core)
 bugs-engine)
 	costs engine
 	run $engine env S4QL_ENGINE_SIM_SEEDS="$seeds" go test -count=1 -run '^TestSimulation_plantedBugs$' -timeout 150m -v $engine
+	;;
+# About 3,000 commits, and 64 MiB and more in one table, for a snapshot with that table in two parts.
+snapshot-log)
+	pkg=./internal/snapshotcheck/
+	# $LOGFLAGS is split at its spaces.
+	run $pkg go test -count=1 -run '^TestRealLog$/real_bucket$' -timeout 80m -v $pkg -commits 3000 -chunk 524288 -snapshotcommits 50 -part 0 ${LOGFLAGS:-}
 	;;
 counts-differential) recount ./internal/engine TestDifferential ;;
 counts-defaults) recount ./internal/engine TestDifferential_defaults ;;
