@@ -8549,7 +8549,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// In 6963 it misses keyed, created by transaction 22.
 		// In 7027 it misses the table of a GROUP BY without a function.
 		// In 19 it misses the table read by the scalar subquery.
-		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "no matching group order: [backward true: got access a scan of every row, sorted, want ", "aggregate query in a write transaction: gives ", "aggregate query in a write transaction: with the arguments ",
+		// In 25587 it reads another least value than the transaction wrote, for groups in a random order.
+		{"countOutsideTx", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", shuffledRows, "no matching group order: [backward true: got access a scan of every row, sorted, want ", "aggregate query in a write transaction: gives ", "aggregate query in a write transaction: with the arguments ",
 			// In 20019 the committed table lacks the column that a subquery names, which is then one of the statement.
 			`the engine refuses the join with "", and the rules with "correlated subquery in the select list beside an aggregate or a GROUP BY"`, "the engine reports no access of a query that failed on no subquery", "and the model chooses ", ", and the engine computes ", "the engine computed no scalar subquery", "aggregate query in a write transaction: succeeds, and SQLite gives", "by the rules of order the select fails nowhere", "by the rules of order the first failure is", "by the rules of order subquery 1 fails first, s4ql: integer overflow in -", "aggregate finalization requires 1/1: integer overflow",
 			"grouped query reported no access", "by the rules of order subquery 2 fails first, s4ql: division by zero in /",
@@ -9390,7 +9391,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"dropActionsStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", childAccepted, orphanCommitted, "it deletes the key ["}, droppedRead...)},
 		{"dropDefaultLost", hammerWorkload, "hammer", stmttest.DropColumns, append([]string{"NOT NULL constraint failed: "}, droppedRead...)},
 		// The index can also lie on another column than the one that a GROUP BY scans, as with seed 4611686018427394265.
-		{"dropIndexStale", hammerWorkload, "hammer", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds", "no matching group order: got access a scan of "}, droppedRead...)},
+		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds", "no matching group order: got access a scan of "}, droppedRead...)},
 		{"dropsReversed", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: ", " which the log does not have there or which its key holds", " which does not take NULL"}, droppedRead...)},
 		// The wrong column is gone from a later insert, and from a later drop, and the right one is there when it is added again, as with
 		// seed 4611686018427397337 without crashes.
@@ -9537,7 +9538,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"selectedCascaded", defaultWorkload, "default", stmttest.BodyChain, []string{", and the rules refuse it with ", ": it upserts the row "}},
 		// The bugs of the two zeros: a -0.0 that a write stores, and a zero that is given though the order of the rows decides its sign.
 		{"negativeInserted", defaultWorkload, "default", stmttest.ReturningExprs, storedZero},
-		{"negativeDefault", hammerWorkload, "hammer", stmttest.ValuesExprs, storedZero},
+		{"negativeDefault", defaultWorkload, "default", stmttest.ValuesExprs, storedZero},
 		{"negativeSelected", defaultWorkload, "default", stmttest.InsertOrder, storedZero},
 		{"negativeUpdated", hammerWorkload, "hammer", stmttest.RowOrder, storedZero},
 		{"negativeUpserted", defaultWorkload, "default", stmttest.ReturningExprs, storedZero},

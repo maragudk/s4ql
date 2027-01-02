@@ -2620,7 +2620,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `dropAfterRows` | The replay drops columns after all other changes of the commit object, and so applies the rows to the table as it was. | Default, `alterdrop` |
    | `dropActionsStale` | The drop of a column with a foreign key leaves the actions of the other keys at the numbers that the keys had before. | Default, `alterdrop` |
    | `dropDefaultLost` | The column after a dropped one loses its default, or the one before where that one has none. | Hammer, `alterdrop` |
-   | `dropIndexStale` | A commit object lists an index that the transaction created with the positions that its columns had before the drops. | Hammer, `alterdrop` |
+   | `dropIndexStale` | A commit object lists an index that the transaction created with the positions that its columns had before the drops. | Default, `alterdrop` |
    | `dropsReversed` | A commit object lists the columns that were dropped from a table from the last to the first. | Default, `alterdrop` |
    | `dropByPlace` | A drop takes the column's place among the columns outside the key for its position. | Default, `alterdrop` |
    | `dropFirstHeld` | A drop sees an index only by the first of its columns. | Default, `alterdrop` |
@@ -2702,7 +2702,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `failureEnds` | The rows of a query end at the first evaluation error, without the error. | Default, `crossed` |
    | `refusalShifted` | The refusal of a type names a place one byte further on. | Default, `crossed` |
    | `keepTooBig` | A write that fails with `string or blob too big` keeps the rows that it changed before. | Hammer, `crossed` |
-   | `unionAllLast` | A body of a UNION and a UNION ALL gives the rows of the arms after the UNION last. | Default, `crossed`, where the first row of a body stands for a group, and its value can overflow |
+   | `unionAllLast` | A body of a UNION and a UNION ALL gives the rows of the arms after the UNION last. | Hammer, `crossed`, where the first row of a body stands for a group, and its value can overflow |
    | `sumsOneOrder` | A sum of integers over a join with a UNION ALL overflows in the order of its rows alone. | Default, `unionorder` |
    | `callOrderIgnored` | A sum takes its rows as they come, whatever order its call names. | Default, `orderedsums` |
    | `callOrderTurned` | A sum takes its rows as they come where the key of the scan has them in the order of its call, also where the scan goes the other way. | Default, `orderedsums` |
@@ -2725,7 +2725,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `windowBodyScanned` | A body with a `row_number()` gives its rows in the order in which it reads them. | Hammer, `crossed` |
    | `selectedCascaded` | An insert of a select runs that reads a table whose rows a cascade of its DO UPDATE changes. | Default, `bodychains` |
    | `negativeInserted` | An insert stores a `-0.0` in a REAL column. | Default, `returningexprs` |
-   | `negativeDefault` | An insert stores a default that is `-0.0`. | Hammer, `valuesexprs` |
+   | `negativeDefault` | An insert stores a default that is `-0.0`. | Default, `valuesexprs` |
    | `negativeSelected` | An insert of a select stores one. | Default, `insertorder` |
    | `negativeUpdated` | An update stores one. | Hammer, `roworder` |
    | `negativeUpserted` | A DO UPDATE stores one. | Default, `returningexprs` |
