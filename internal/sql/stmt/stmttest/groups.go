@@ -69,21 +69,18 @@ func groupSequence(r Rand) []Call {
 	for _, row := range rows {
 		setup = append(setup, "insert into batches values ("+row+") on conflict (k) do nothing")
 	}
-	// A transaction can roll back any part of the opening. Repeat it as a
-	// batch so that a later read can still meet the complete table.
-	var calls []Call
-	batch := Call{Src: strings.Join(setup, "; "), Statements: len(setup), Each: true}
-	for _, src := range setup {
-		calls = append(calls, Call{Src: src, Supported: true})
-		batch.Supports = append(batch.Supports, true)
-	}
-	calls = append(calls, batch, batch)
+	setup = gathered(setup)
+	calls := opening(setup)
 	var queries []Call
 	add := func(src string, args ...any) {
 		queries = append(queries, Call{Src: src, Args: args, Supported: true, Query: strings.HasPrefix(src, "select")})
 	}
-	const values = "count(*), count(i), min(v * 0.0), max(v * 0.0), sum(r order by k), avg(r order by i desc, k)"
 	choose := func(options ...string) string { return options[r.IntN(len(options))] }
+	// A group with both zeros refuses a min or a max of them, and with it the whole statement, so that most add 0.0.
+	values := func() string {
+		zeros := choose("min(v * 0.0), max(v * 0.0)", "min(v * 0.0) + 0.0, max(v * 0.0) + 0.0", "min(v * 0.0) + 0.0, max(v * 0.0) + 0.0", "min(v * 0.0) + 0.0, max(v * 0.0) + 0.0")
+		return "count(*), count(i), " + zeros + ", sum(r order by k), avg(r order by i desc, k)"
+	}
 	columns := []string{"g", "j", "h", "s", "b"}
 	// Draw a prefix of a physical key, then a pin or a range on
 	// its next column. A predicate on v alone has no leading key.
@@ -110,6 +107,10 @@ func groupSequence(r Rand) []Call {
 	// The pin leaves a varying suffix even though ORDER BY is constant.
 	add("select j, g, count(*) from batches where j " + choose(">= 1", "<= 8", ">= 1 and j <= 8") + " group by g, j order by j desc")
 	add("select j, g, count(*) from batches where j = ? group by j, g order by j desc", int64(j))
+	// Two blobs that differ by a zero at the end alone are neighbours among these groups, whose aggregates never fail.
+	for _, dir := range []string{"", " desc"} {
+		add("select b, count(*), max(k) from batches group by b order by b" + dir)
+	}
 	add("select b, v, count(*) from batches where b = " + sample["b"] + " and v " + choose(">= -3", "< 4", "> -5 and v <= 3") + " group by b, v order by b")
 	add("select s as part from batches group by s order by part" + choose("", " desc limit 2"))
 	add("select g, g + sum(g) as total from batches" + where() + " group by g" + choose("", " order by g", " order by g desc"))
@@ -127,7 +128,7 @@ func groupSequence(r Rand) []Call {
 	// Sample one prefix of each access. A free draw rarely matches the
 	// mixed directions of parts or includes the primary key of keyed.
 	for _, key := range []string{"k", "g", "h", "j, g", "b", "s, k"} {
-		add("select " + key + ", " + values + " from batches group by " + key + choose("", " having count(*) > 0", " having min(k) is not null"))
+		add("select " + key + ", " + values() + " from batches group by " + key + choose("", " having count(*) > 0", " having min(k) is not null"))
 	}
 	for _, prefix := range []struct{ key, next, order string }{
 		{"g", "k", "g"}, {"h", "k", "h desc"}, {"j", "g", "j desc"}, {"b", "v", "b"}, {"s", "k", "s"},
@@ -140,14 +141,14 @@ func groupSequence(r Rand) []Call {
 		if r.IntN(2) == 0 {
 			filter = where()
 		}
-		add("select " + key + ", " + values + " from batches" + filter + " group by " + key + " order by " + prefix.order)
+		add("select " + key + ", " + values() + " from batches" + filter + " group by " + key + " order by " + prefix.order)
 	}
 	// An unordered (h, j) always sorts. The order of (g, j) decides
 	// between another sort and the composite index.
 	for _, pair := range [][]string{{"h", "j"}, {"g", "j"}} {
 		shuffle(r, pair)
 		key := strings.Join(pair, ", ")
-		add("select " + key + ", " + values + " from batches group by " + key + " having count(*) > 0")
+		add("select " + key + ", " + values() + " from batches group by " + key + " having count(*) > 0")
 	}
 	for range 4 {
 		shuffle(r, columns)
@@ -169,7 +170,7 @@ func groupSequence(r Rand) []Call {
 				tail += fmt.Sprintf(" limit %d", r.IntN(5))
 			}
 		}
-		add("select " + key + ", " + values + " from batches" + tail)
+		add("select " + key + ", " + values() + " from batches" + tail)
 	}
 	// Aim at a limit before an error, a filter that prevents overflow,
 	// a failing constant, and a point or empty access.
@@ -190,7 +191,7 @@ func groupSequence(r Rand) []Call {
 	} {
 		add("select " + key + ", sum(i) from batches group by " + key + tail)
 	}
-	add("select " + key + ", " + values + " from batches group by " + key + " having " + choose("1 / (2 - 2) = 0", "1 = 0 and 1 / (2 - 2) = 0", "null = 1"))
+	add("select " + key + ", " + values() + " from batches group by " + key + " having " + choose("1 / (2 - 2) = 0", "1 = 0 and 1 / (2 - 2) = 0", "null = 1"))
 	add("select " + key + ", count(*) from batches where k " + choose("is null", fmt.Sprintf("= %d", 1+r.IntN(9))) + " group by " + key)
 	add("select " + key + ", count(*) from batches" + where() + " group by " + key + " order by " + key + choose("", " desc") + fmt.Sprintf(" limit %d", r.IntN(4)))
 	for _, outer := range []string{"select k from batches", "update batches set i = 4", "delete from batches"} {
@@ -229,10 +230,14 @@ func groupSequence(r Rand) []Call {
 		}
 		add(outer + " where d = (select max(d) from detail group by d order by d desc limit 1)")
 	}
-	calls = append(calls, queries...)
-	calls = append(calls, batch)
-	calls = append(calls, namedGroups(r)...)
-	return append(calls, spoolSequence(r, len(rows))...)
+	queries = append(queries, namedGroups(r)...)
+	queries = append(queries, spoolSequence(r, len(rows))...)
+	// A transaction can roll back any part of the opening, or read from before it. The setup comes again between the queries, so that
+	// most meet the complete table.
+	for some := range slices.Chunk(queries, 20) {
+		calls = append(append(calls, some...), batch(setup))
+	}
+	return calls
 }
 
 // groupOrder puts the explicit order first, then the remaining grouping

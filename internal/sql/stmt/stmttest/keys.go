@@ -147,6 +147,38 @@ func (s *keySequence) next(r Rand) Call {
 	return d.query()
 }
 
+// gathered gives the statements with the rows of the inserts that follow each other into one table, each an insert of one row that
+// ends in ON CONFLICT, in one insert, so that the setup of a sequence takes few of the calls of a run.
+func gathered(srcs []string) []string {
+	var together []string
+	parts := func(src string) (head, row, tail string, ok bool) {
+		head, row, ok = strings.Cut(src, " values (")
+		at := strings.LastIndex(row, ") on conflict ")
+		if !ok || at < 0 || !strings.HasPrefix(head, "insert into ") {
+			return "", "", "", false
+		}
+		return head, row[:at], row[at:], true
+	}
+	before, end := "", ""
+	for _, src := range srcs {
+		head, row, tail, ok := parts(src)
+		if last := len(together) - 1; ok && head == before && tail == end {
+			together[last] = strings.TrimSuffix(together[last], tail) + "), (" + row + tail
+		} else {
+			together = append(together, src)
+		}
+		before, end = head, tail
+	}
+	return together
+}
+
+// opening gives the calls that run the setup of a sequence, whose statements change nothing when they run again. Callers that start
+// together take the first calls of a sequence before the first of them is done, and a call can fail for want of the lease, pass its
+// time limit, or be one of a transaction that only reads or is rolled back. So each call has the whole setup, and there are several.
+func opening(setup []string) []Call {
+	return slices.Repeat([]Call{batch(setup)}, 5)
+}
+
 // batch runs the statements in one text.
 func batch(srcs []string) Call {
 	c := Call{Src: strings.Join(srcs, "; "), Statements: len(srcs), Each: true}

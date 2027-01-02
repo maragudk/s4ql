@@ -79,9 +79,10 @@ func TestSeedReplays(t *testing.T) {
 					}
 					break
 				}
+				// A bug gives the same violations in every workload, so its seed goes on in its own when the bug moves.
 				j := slices.IndexFunc(bugs, func(b simulationBug) bool {
 					name, _, _ := strings.Cut(b.name, " of ")
-					return name == r.Bug && b.profile.Name == r.Profile && b.replay == r.Workload
+					return name == r.Bug && b.profile.Name == r.Profile
 				})
 				if j < 0 {
 					t.Fatalf("no matching bug %s", r.Name())

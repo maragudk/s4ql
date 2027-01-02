@@ -22,29 +22,25 @@ func TestAggregates(t *testing.T) {
 				continue
 			}
 			sequences++
-			var setup []string
+			var setup string
 			var batches int
 			for _, c := range calls {
 				if c.Query {
 					break
 				}
-				if c.Statements == 0 {
-					setup = append(setup, c.Src)
-					continue
-				}
 				batches++
 				parts, err := stmt.Split(c.Src)
 				is.NotError(t, err)
-				is.Equal(t, len(setup), len(parts))
+				is.Equal(t, 3, len(parts))
 				is.Equal(t, len(parts), c.Statements)
 				is.Equal(t, len(parts), len(c.Supports))
 				is.True(t, c.Each && !c.Supported && !slices.Contains(c.Supports, false))
-				for i, part := range parts {
-					b := part.Statement.Bounds()
-					is.Equal(t, setup[i], strings.TrimSuffix(c.Src[b.Start:b.End], ";"))
+				if setup == "" {
+					setup = c.Src
 				}
+				is.Equal(t, setup, c.Src)
 			}
-			is.Equal(t, 2, batches)
+			is.Equal(t, 5, batches)
 		}
 		is.True(t, sequences > 0)
 	})

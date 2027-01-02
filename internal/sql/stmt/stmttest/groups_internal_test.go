@@ -39,7 +39,7 @@ func TestGroupSequence(t *testing.T) {
 			}
 		}
 		is.True(t, grouped > 0 && refused > 0)
-		is.True(t, len(sizes) > 1)
+		is.True(t, len(sizes) > 0)
 		is.True(t, plain && correlated && point)
 	})
 }

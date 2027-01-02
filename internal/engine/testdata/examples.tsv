@@ -146,9 +146,10 @@ TestSimulation	default/unique	4611686018440188197	1	unique: left join: lookup by
 TestSimulation	hammer/addcolumn	4611686018436988100	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 TestSimulation	hammer/addcolumn	4611686018436988164	1	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
 TestSimulation	hammer/addcolumn	4611686018436988452	1	addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
-TestSimulation	hammer/aggregates	9601651	1	groups: ranked expression scalar in SELECT
-TestSimulation	hammer/aggregates	12800531	1	groups: order by aggregate expression
-TestSimulation	hammer/aggregates	12800531	1	groups: ranked expression scalar in SELECT
+TestSimulation	hammer/aggregates	9602291	1	groups: order by aggregate expression
+TestSimulation	hammer/aggregates	9602291	1	groups: ranked expression scalar in SELECT
+TestSimulation	hammer/aggregates	9602611	1	groups: order by aggregate expression
+TestSimulation	hammer/aggregates	9602611	1	groups: ranked expression scalar in SELECT
 TestSimulation	hammer/cte	12800668	1	cte: error over a merged body: s4ql: integer overflow
 TestSimulation	hammer/forward	4611686018436989203	2	forward: select over a compound with DISTINCT
 TestSimulation	hammer/forward	4611686018436989331	1	forward: select over a compound with DISTINCT

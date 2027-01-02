@@ -1,7 +1,8 @@
 # Date	Fix PR	Source	Test	Profile	Seed	Workload	Bug	Mode	SQL digest	State	Reason
 # Add with go run ./internal/testshard/replay add <fix-pr> <run-or-local> <reason> [YYYY-MM-DD] < failure.log
 # miss still runs the bug and its clean control. Only a listed detection or no violation is allowed.
-# retired runs clean because the planted bug no longer runs on that profile and workload.
+# retired runs clean because the planted bug no longer runs on that profile. A bug that moved to another workload still
+# runs in that of its seed.
 # ! marks SQL absent at the last check. A dash means no failing statement was available.
 2026-11-21	155	44855847000	TestSimulation_plantedBugs	tables	769	default	replaceExisting	both	!4eff3268a77972c5acb5c017	retired	Unlisted symptom of replaceExisting.
 2026-11-22	155	44976105919	TestSimulation_plantedBugs	exists	7557	default	replaceExisting	both	!337ed04ae40bf7bd8304e69a	active	Unlisted symptom of replaceExisting.
@@ -32,7 +33,7 @@
 2026-12-25	403	51709191274	TestDifferential	insubquery	4611686018427409728	-	-	-	f24c01c5b9f5f8ead88502e7	active	The comparison missed a subquery or a list error.
 2026-12-25	403	51709191274	TestDifferential	selectlist	15473	-	-	-	-	active	The comparison missed a subquery or a list error.
 2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolEvictBest	both	!1bb14189561bc541cc269d69	miss	Unlisted symptom of spoolEvictBest. Since 2027-01-02 the profile draws other statements.
-2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolFirstDirection	both	!1bb14189561bc541cc269d69	active	Unlisted symptom of spoolFirstDirection.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolFirstDirection	both	!1bb14189561bc541cc269d69	miss	Unlisted symptom of spoolFirstDirection. Since 2027-01-02 the profile draws other statements.
 2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolFirstTerm	both	!1bb14189561bc541cc269d69	miss	Unlisted symptom of spoolFirstTerm. Since 2027-01-02 the profile draws other statements.
 2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	30643	hammer	spoolReverseTies	both	30188e0bd7e4dea24d0cbff5	active	Unlisted symptom of spoolReverseTies. It detects the bug again since returning has one order and no drawn direction can hide a reversed one, #462.
 2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	6963	hammer	countOutsideTx	both	!5a527011848a71b0547876f8	active	Unlisted symptom of countOutsideTx.
@@ -193,7 +194,7 @@
 2026-12-27	439	52044195656	TestSimulation_plantedBugs	params	4611686018427404366	default	-	both	e9606b51b2bba570ce697351	active	Rows before a grouped overflow were missing.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	aggregates	24723	hammer	aggSubqueryOutsideTx	once	!89be5bbb9888453d4f0cd315	active	Unlisted symptom of aggSubqueryOutsideTx.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	aggregates	24723	hammer	groupScalarOutside	once	!89be5bbb9888453d4f0cd315	active	Unlisted symptom of groupScalarOutside.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	aggregates	9171	hammer	sumEmptyZero	once	!9c7696bfb9a51c80e8346e80	active	Unlisted symptom of sumEmptyZero.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	aggregates	9171	hammer	sumEmptyZero	once	!9c7696bfb9a51c80e8346e80	miss	Unlisted symptom of sumEmptyZero. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	aggregates	9555	hammer	groupScalarOutside	once	!45b950ba088155cc51edcbfc	miss	Unlisted symptom of groupScalarOutside.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	alterdrop	4611686018427403321	default	dropByPlace	once	!f3e1543cfe498e39d4c04e8c	miss	Unlisted symptom of dropByPlace. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	alterdrop	4611686018427413785	default	dropByPlace	once	!23c33ca96b67ac9c5ef93ef1	active	Unlisted symptom of dropByPlace.
@@ -299,8 +300,8 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	14163	hammer	maxLastReal	once	!972b86692ac0a32d3a500958	retired	The new row order exposed an unlisted symptom. #467 removed the bug: no column holds -0.0.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	14163	hammer	sumPlain	once	!972b86692ac0a32d3a500958	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	14163	hammer	sumReverse	once	!972b86692ac0a32d3a500958	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	15667	hammer	groupScalarOutside	once	b2deea097373fe2d88702384	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	15859	hammer	spoolFirstTerm	once	!c461ba9568621d26a93ddcab	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	15667	hammer	groupScalarOutside	once	!b2deea097373fe2d88702384	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	15859	hammer	spoolFirstTerm	once	!c461ba9568621d26a93ddcab	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	18611	hammer	groupNull	once	!7b6ef54e9d1ce77dc07d6d0f	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	24755	hammer	maxDropLast	once	b50fdf2bc47d6d6903fc9fc7	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	24787	hammer	groupHavingNull	once	!b782db21f76c16d6d44af2ec	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
