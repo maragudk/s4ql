@@ -9115,7 +9115,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"keyConflictFirst", defaultWorkload, "default", stmttest.Keys, slices.Concat(miswritten, misread, []string{"the replay of the log holds"})},
 		// The old row stays in the engine and in the log. A later update meets it where SQLite meets none.
 		{"keyPartKept", defaultWorkload, "default", stmttest.Keys, slices.Concat([]string{"the replay of the log holds", exists}, misread, miswritten)},
-		{"keyLookupUnique", defaultWorkload, "default", stmttest.Keys, append([]string{"inner join in delivered order without some rows: the engine gives"}, append(keyJoins("without some rows", "with other rows", "with other rows before its error", "with another error"), append(unmatchedToo, lookups, unmatched)...)...)},
+		// A join that finds one of several rows is mostly read in an order that needs a sort, as with seed 1.
+		{"keyLookupUnique", defaultWorkload, "default", stmttest.Keys, append([]string{"inner join in sorted order without some rows: the engine gives", "inner join in delivered order without some rows: the engine gives"}, append(keyJoins("without some rows", "with other rows", "with other rows before its error", "with another error"), append(unmatchedToo, lookups, unmatched)...)...)},
 		// The NULL reaches the storage core, or the NULL of a later column is the first that fails the insert.
 		{"keyNullTaken", defaultWorkload, "default", stmttest.Keys, []string{"the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column ", "gives 19/1299: NOT NULL constraint failed: li"}},
 		{"keyDistinctPart", defaultWorkload, "default", stmttest.Keys, distinctFinds(table, []string{"delivered", "sorted"}, "with rows too many", "with other rows", "with other rows before its error")},
@@ -9178,7 +9179,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"lowerUnicode", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", otherRow, ` gives columns "`}},
 		{"hexNull", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", `the engine gives the error "19/1299: NOT NULL constraint failed: notes.`, `the engine gives the error "s4ql: integer overflow in `}},
 		{"hexLower", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther, ", and in SQLite columns "}},
-		{"concatTurned", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther}},
+		// A key that is turned meets no row that has it, or meets another, so that fewer or more rows are updated, as with seed 157. A
+		// select reads the turned text, as with seed 22269 without crashes.
+		{"concatTurned", defaultWorkload, "default", stmttest.ValuesExprs, []string{otherRow, returnedOther, eventOther, differs}},
 		{"concatNull", defaultWorkload, "default", stmttest.ValuesExprs, append([]string{otherRow, errorOther, returnedOther, countedOther, failsOther, eventOther}, stored...)},
 		{"nullArgument", defaultWorkload, "default", stmttest.TextFns, chosen},
 		{"extremeNull", defaultWorkload, "default", stmttest.TextFns, chosen},
@@ -9350,7 +9353,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
 		// The bugs of ALTER TABLE DROP COLUMN.
-		{"dropKept", defaultWorkload, "default", stmttest.DropColumns, droppedRead},
+		// A select of the column that came back shows its old values, as with seed SEEDDK, more often than the log does.
+		{"dropKept", defaultWorkload, "default", stmttest.DropColumns, append([]string{differs}, droppedRead...)},
 		{"dropForgotten", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: it adds the column ", " columns in their order", " is not in the log"}, droppedRead...)},
 		// The next column is gone, so a later statement that drops it finds none (seed 4611686018427408921).
 		{"dropNeighbour", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: ", "the engine gives 1/1: no such column: ", " is of another type than its column, ", " which does not take NULL"}, droppedRead...)},
@@ -9360,8 +9364,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The index can also lie on another column than the one that a GROUP BY scans, as with seed 4611686018427394265.
 		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds", "no matching group order: got access a scan of "}, droppedRead...)},
 		{"dropsReversed", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: ", " which the log does not have there or which its key holds", " which does not take NULL"}, droppedRead...)},
-		// The wrong column is gone from a later insert, and from a later drop.
-		{"dropByPlace", defaultWorkload, "default", stmttest.DropColumns, append([]string{"a key, a constraint, or an index holds the column: ", " has no column named ", "the engine gives 1/1: no such column: "}, droppedRead...)},
+		// The wrong column is gone from a later insert, and from a later drop, and the right one is there when it is added again, as with
+		// seed 4611686018427397337 without crashes.
+		{"dropByPlace", defaultWorkload, "default", stmttest.DropColumns, append([]string{"a key, a constraint, or an index holds the column: ", " has no column named ", "the engine gives 1/1: no such column: ", "the engine gives 1/1: duplicate column name: "}, droppedRead...)},
 		{"dropFirstHeld", defaultWorkload, "default", stmttest.DropColumns, []string{"a key, a constraint, or an index holds the column: ", "the engine gives not supported ("}},
 		// The bugs of the order of the errors of an insert, each with the errors of SQLite before which it puts another.
 		{"insertCastJoins", defaultWorkload, "default", stmttest.InsertErrors, []string{"the engine does not give the error of SQLite, 1/1: no such table: ", "the engine does not give the error of SQLite, 1/1: table ", "the engine does not give the error of SQLite, 1/1: no such column: "}},
@@ -9508,7 +9513,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"negativeUpserted", defaultWorkload, "default", stmttest.ReturningExprs, storedZero},
 		{"groupZeroFirst", defaultWorkload, "default", stmttest.UnionOrder, givenZero},
 		{"extremumZeroFirst", defaultWorkload, "default", stmttest.BodyChain, givenZero},
-		{"distinctZeroFirst", defaultWorkload, "default", stmttest.Forward, givenZero},
+		// The text that SQLite answers for its columns can read the rows in another order, so that it shows the other zero, as with seed 4611686018427393235.
+		{"distinctZeroFirst", defaultWorkload, "default", stmttest.Forward, append(slices.Clone(givenZero), otherText)},
 		{"unionZeroFirst", defaultWorkload, "default", stmttest.UnionOrder, givenZero},
 		{"tiesZeroFirst", defaultWorkload, "default", stmttest.RowOrder, givenZero},
 		{"limitZeroFirst", defaultWorkload, "default", stmttest.Crossed, givenZero},
@@ -9599,7 +9605,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 	// causes are the violations of a bug that others give too, by the text that is among its finds, with what the statement
 	// must hold for the bug to cause it.
 	causes := map[string]map[string]*regexp.Regexp{
-		"groupZeroFirst": otherZero, "extremumZeroFirst": otherZero, "distinctZeroFirst": otherZero, "unionZeroFirst": otherZero, "tiesZeroFirst": otherZero,
+		"groupZeroFirst": otherZero, "extremumZeroFirst": otherZero, "distinctZeroFirst": {givenZero[1]: otherZero[givenZero[1]], otherText: otherZero[givenZero[1]]}, "unionZeroFirst": otherZero, "tiesZeroFirst": otherZero,
 		"limitZeroFirst": otherZero, "limitZeroHeld": otherZero, "numbersZeroFirst": otherZero, "groupTiesZeroFirst": otherZero,
 		"negativeInserted": otherRowFails, "negativeDefault": otherRowFails, "negativeSelected": otherRowFails, "negativeUpdated": otherRowFails, "negativeUpserted": otherRowFails,
 		"spoolHeldBits": heldBits, "unsortedAlias": bySort, "descAscends": bySort,
@@ -9785,7 +9791,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"foreignNullsNext": remove, "foreignOneLevel": remove, "foreignFirstChild": remove,
 		"copyAcross": regexp.MustCompile(`the column .* of type \w+ for the column`), "maxByLength": regexp.MustCompile(`(?i)\bmax\b`),
 		"likeNullFalse": regexp.MustCompile(` not like | is null`), "schemaOutside": regexp.MustCompile(` \(write\), which began at commit `),
-		"orOuterLoop": regexp.MustCompile(` where .* or `), "pinInOr": regexp.MustCompile(` or `), "sequenceLeftFree": regexp.MustCompile(` left join `), "joinedLimitLate": regexp.MustCompile(` limit `),
+		"orOuterLoop": regexp.MustCompile(` where .* or `), "pinInOr": regexp.MustCompile(` or `), "sequenceLeftFree": regexp.MustCompile(` left join `), "dropKept": regexp.MustCompile(`" ?select `), "joinedLimitLate": regexp.MustCompile(` limit `),
 	}
 	// aliasSort are the ends of the selects without GROUP BY whose rows a bug of the spool can change: by
 	// the DESC of a term after the first, by a second term, or by the row that a LIMIT gives up.
@@ -9818,7 +9824,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 	// shuffled are the bugs that change the rows of a select, but have other finds than those below. A seed of the first 1,000 shows
 	// each of them by the rows of a select with ORDER BY random() alone.
 	shuffled := []string{"addedEarly", "addedNull", "aggNoCopyWinner", "distinctShowsLast", "dropKept", "groupFailureEnds", "groupHavingNull", "groupLastKey", "groupNull", "groupSignedZero", "groupTrimBlob",
-		"groupUnstable", "joinWholeReal", "maxDropLast", "openBound", "spoolReverseTies", "sumPlain", "sumReverse", "unturnedBound"}
+		"groupUnstable", "hexLower", "joinWholeReal", "maxDropLast", "openBound", "spoolReverseTies", "subqueryBlobEmpty", "sumPlain", "sumReverse", "unturnedBound"}
 	// The rows of a random order are compared without a model that names the form of the select, so a bug that
 	// changes the rows of one shows there too.
 	for i, b := range bugs {

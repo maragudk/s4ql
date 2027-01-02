@@ -196,7 +196,7 @@ func (s *dropSequence) next(r Rand) Call {
 		return c
 	}
 	d := s.drawing(r, s.tables[r.IntN(2)])
-	switch n := r.IntN(52); {
+	switch n := r.IntN(51); {
 	case n >= 48:
 		return d.dropSeveral()
 	case n < 11:

@@ -189,7 +189,7 @@ func (s *uniqueOrderSequence) next(r Rand) Call {
 		return c
 	}
 	d := &uniqueOrderDraw{r: r, s: s}
-	switch n := r.IntN(42); {
+	switch n := r.IntN(45); {
 	case n == 0:
 		return batch(s.setup)
 	case n < 4:
@@ -198,15 +198,15 @@ func (s *uniqueOrderSequence) next(r Rand) Call {
 		return d.dropped()
 	case n < 13:
 		return d.ordered(s.plain(d))
-	case n < 19:
+	case n < 18:
 		return d.ordered(s.join(d))
-	case n < 23:
+	case n < 22:
 		return d.ordered(s.subquery(d))
-	case n < 29:
+	case n < 28:
 		return d.ordered(s.body(d))
-	case n < 34:
+	case n < 36:
 		return d.ordered(s.window(d))
-	case n < 40:
+	case n < 43:
 		return d.ordered(s.distinct(d))
 	}
 	return d.compound()
@@ -710,7 +710,7 @@ func (s *uniqueOrderSequence) window(d *uniqueOrderDraw) orderedForm {
 	form := orderedForm{kind: "window"}
 	partition := ""
 	part := func(term string) {
-		if d.r.IntN(2) == 0 {
+		if d.r.IntN(3) > 0 {
 			partition, form.has = "partition by "+term, []string{term}
 		}
 	}
