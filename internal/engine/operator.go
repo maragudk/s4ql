@@ -224,7 +224,8 @@ func (p *project) pass(context.Context) (passing, error) {
 
 // lend lets the scans below src overwrite the row that they gave last once the next one is asked for, and the joins and the lists
 // their rows, as far as the operators between them and src keep no row either. Whoever reads the rows of src keeps none of their
-// values when it asks for the next one. a is how far whoever reads them lets the scans read ahead.
+// values when it asks for the next one. a is how far whoever reads them lets the scans read ahead. The rows of a body are not
+// lent, but what it reads can be read ahead.
 func lend(src source, a ahead) {
 	switch s := src.(type) {
 	case *named:
@@ -260,12 +261,53 @@ func lend(src source, a ahead) {
 		}
 		lend(s.below(), a)
 	case *aggregate:
+		readAhead(s, a)
+	case *scan:
+		if !s.streams && s.held == nil {
+			s.reuse, s.ahead = true, a
+		} else {
+			readAhead(s, a)
+		}
+	}
+}
+
+// readAhead tells the groupings below src that lent the rows which they read, also those in bodies, how far whoever reads the rows of
+// src lets them read ahead. It lends no row of src.
+func readAhead(src source, a ahead) {
+	switch s := src.(type) {
+	case *named:
+		readAhead(s.source, a)
+	case *shortened:
+		readAhead(s.source, a)
+	case *filter:
+		readAhead(s.src, a)
+	case *project:
+		readAhead(s.src, a)
+	case *resultRows:
+		readAhead(s.src, a)
+	case *limit:
+		readAhead(s.src, a.below(s))
+	case *nestedLoop:
+		if a.left == nil {
+			readAhead(s.below(), a)
+		}
+	case *aggregate:
+		// A LIMIT above counts groups, and says nothing of the rows of one.
 		if s.early && a.left == nil {
 			lend(s.src, a)
 		}
 	case *scan:
-		if !s.streams && s.held == nil {
-			s.reuse, s.ahead = true, a
+		if s.streams && s.held == nil && s.body != nil {
+			readAhead(s.body, a)
+		}
+	case *lazy:
+		// It has no source before its first row.
+		s.ahead = a
+		for _, arm := range s.arms {
+			readAhead(arm, a)
+		}
+		if s.src != nil {
+			readAhead(s.src, a)
 		}
 	}
 }
@@ -285,10 +327,6 @@ type ahead struct {
 var (
 	// everyRow is for a source of which every row is read, unless one fails.
 	everyRow = ahead{first: core.MaxReadAhead}
-	// asAsked is for a source whose reader says nothing of where it ends, and can stop at any row, as the caller of the driver. It starts
-	// with the one row that was asked for, and every call reads as many as all the calls before it and one more, so that fewer
-	// rows are dropped than were taken. A scan of 150 rows takes five calls more by it than by everyRow, of about 700 instructions each.
-	asAsked = ahead{first: 1}
 	// oneByOne is for a source whose reading ends at a row that no operator can tell before it is read.
 	oneByOne = ahead{}
 )

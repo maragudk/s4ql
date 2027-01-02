@@ -1736,10 +1736,10 @@ func (e *Engine) PoisonReads() *ReadCounts {
 	return &p.counts
 }
 
-// ReadCounts are the numbers of the rows that were poisoned, and of those that a scan read ahead and did not give, as
-// [core.Cursor.Dropped] counts them once it is closed.
+// ReadCounts are the numbers of the rows that were poisoned, of those that a scan read ahead and did not give, as
+// [core.Cursor.Dropped] counts them once it is closed, and of the scans that lent their rows and read none ahead.
 type ReadCounts struct {
-	Poisoned, Dropped atomic.Int64
+	Poisoned, Dropped, OneByOne atomic.Int64
 }
 
 type poisonDB struct {
@@ -1783,7 +1783,11 @@ func (r poisonReadTx) lookups(ctx context.Context, name string) lookups {
 }
 
 func (r poisonReadTx) poisoned(c cursor) *poisonCursor {
-	return &poisonCursor{cursor: c, add: func() { r.counts.Poisoned.Add(1) }, ended: func() {
+	return &poisonCursor{cursor: c, add: func() { r.counts.Poisoned.Add(1) }, lent: func(a ahead) {
+		if a.first == 0 {
+			r.counts.OneByOne.Add(1)
+		}
+	}, ended: func() {
 		if c, ok := c.(coreCursor); ok {
 			r.counts.Dropped.Add(c.c.Dropped())
 		}
@@ -1807,6 +1811,8 @@ func (r poisonReader) scan(ctx context.Context, name string, s core.IndexScan) c
 type poisonCursor struct {
 	cursor
 	add func()
+	// lent is called when the cursor lends its rows, or is nil.
+	lent func(a ahead)
 	// ended is called at the first close, or is nil.
 	ended func()
 	reuse bool
@@ -1817,6 +1823,9 @@ func (c *poisonCursor) lend(a ahead) {
 	if r, ok := c.cursor.(lender); ok {
 		r.lend(a)
 		c.reuse = true
+		if c.lent != nil {
+			c.lent(a)
+		}
 	}
 }
 

@@ -400,6 +400,7 @@ func (g *spooledGroups) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, err
 }
 
 func (g *spooledGroups) cursor(ctx context.Context) *spoolCursor {
+	readAhead(g.source, everyRow)
 	return bufferedSpool(ctx, g.source, g.engine, g.usage, g.dirs(), g.put)
 }
 
@@ -856,8 +857,8 @@ func (b build) groupedRows(ctx context.Context, src source) (*aggregate, error) 
 	// A grouping copies the group key, winners, and ordered arguments. A group input
 	// spool copies its whole record.
 	r := b.list
-	// Groups that no operator above sorts or counts come as their rows are read, and whoever reads them can stop at any group. Only [Rows.Lend]
-	// says more of that.
+	// Groups that the select does not sort or number come as their rows are read, and whoever reads them can stop at any group, until
+	// [readAhead] says more of that.
 	early := len(r.group) > 0 && r.inputs == nil && !r.spooling() && !r.windowed()
 	if !b.how.bugs.groupCarry {
 		a := everyRow

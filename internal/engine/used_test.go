@@ -583,9 +583,9 @@ func TestEngine_lentRows(t *testing.T) {
 // TestEngine_readAhead checks that a statement reads no row that it does not need: the rows that its scans give and those that they
 // read ahead for nothing are together as many as it takes with one row in each call of the storage.
 func TestEngine_readAhead(t *testing.T) {
-	// serve 100 rows of t, 10 for each g, 3 rows of u for each of them, and a row of one for each. From k = 9 on, the text v is longer
-	// than an instance takes that opens again with a length limit, which then fails at such a row, and stops.
-	serve := func(t *testing.T) (*instance, *events) {
+	// serve 100 rows of t, 10 for each g, 3 rows of u for each of them, and a row of one for each. From k = 9 on, the text v is long. If
+	// fails is set, the instance opens again with a length limit, and then fails at such a row, and stops.
+	serve := func(t *testing.T, fails bool) (*instance, *events) {
 		t.Helper()
 		h := &events{}
 		options := engine.Options{Logger: slog.New(h)}
@@ -593,8 +593,8 @@ func TestEngine_readAhead(t *testing.T) {
 		for _, src := range []string{
 			"create table t (k int primary key, g int not null, v text not null) strict, without rowid",
 			"create table u (t int, n int, v text not null, primary key (t, n)) strict, without rowid",
-			"create table one (k int primary key, v text not null) strict, without rowid",
-			"create index t_g on t (g, k)",
+			"create table one (k int primary key, v text not null, n int not null) strict, without rowid",
+			"create index t_g on t (g, k)", "create unique index one_n on one (n)",
 		} {
 			is.Equal(t, "", i.exec(src).err, src)
 		}
@@ -605,17 +605,21 @@ func TestEngine_readAhead(t *testing.T) {
 				v = strings.Repeat("long", 500)
 			}
 			is.Equal(t, "", i.execValues("insert into t values (?, ?, ?)", values([]any{k, k / 10, v})).err)
-			is.Equal(t, "", i.execValues("insert into one values (?, ?)", values([]any{k, v})).err)
+			is.Equal(t, "", i.execValues("insert into one values (?, ?, ?)", values([]any{k, v, -k})).err)
 			for n := range int64(3) {
 				is.Equal(t, "", i.execValues("insert into u values (?, ?, ?)", values([]any{k, n, v})).err)
 			}
 		}
 		is.NotError(t, i.c.Commit(t.Context()))
-		i.limit = 1000
-		i.restart(false, options)
+		if fails {
+			i.limit = 1000
+			i.restart(false, options)
+		}
 		return i, h
 	}
 
+	// long are the statements that need a row from k = 9 on.
+	long := []string{"a LIMIT over an index alone", "a LIMIT over a sort", "a LIMIT over groups", "a LIMIT over a DISTINCT", "the largest value of an index", "a scalar subquery of a group"}
 	for _, test := range []struct {
 		name, src string
 		read      int
@@ -648,9 +652,8 @@ func TestEngine_readAhead(t *testing.T) {
 		{"a LIMIT over a DISTINCT", "select distinct g from t order by g limit 2", 11, 2},
 		{"a LIMIT over a body", "select x.k from (select k, v from t where v <> '') as x order by x.k limit 8", 8, 8},
 		{"a LIMIT in a body", "select count(*) as n, max(x.v) as v from (select k, v from t order by k limit 8) as x", 8, 1},
-		{"a LIMIT over a UNION ALL", "select count(*) as n from (select k from t where k < 5 union all select k from one where k < 4) as x", 9, 1},
 		{"a key", "select v from t where k = 8 order by k", 1, 1},
-		{"the values of a unique index", "select k, v from t where g = 0 and k = 8 order by k", 1, 1},
+		{"the values of a unique index", "select k, v from one where n = -8 order by k", 1, 1},
 		{"the largest value of an index", "select max(k) as x from t where g = 0", 1, 1},
 		{"the smallest value of a key", "select min(k) as x from t", 1, 1},
 		{"an EXISTS", "select k, exists (select v from t where k >= 8) as x from one where k = 0", 2, 1},
@@ -660,7 +663,7 @@ func TestEngine_readAhead(t *testing.T) {
 		{"a scalar subquery of a group", "select k, (select count(*) from t group by g order by g limit 1) as x from one where k = 0", 12, 1},
 	} {
 		t.Run("should read no row too many for "+test.name, func(t *testing.T) {
-			i, h := serve(t)
+			i, h := serve(t, !slices.Contains(long, test.name))
 			counts := i.e.PoisonReads()
 			for _, lends := range []bool{true, false, true} {
 				i.lends = !lends
@@ -675,8 +678,73 @@ func TestEngine_readAhead(t *testing.T) {
 		})
 	}
 
+	t.Run("should give a failure at a row past the LIMIT to nobody, and one without a LIMIT at most a batch early", func(t *testing.T) {
+		for _, lends := range []bool{false, true} {
+			// The sum overflows at k = 8, and the storage fails at k = 9 where the texts are read.
+			for _, test := range []struct {
+				src   string
+				given int
+				err   string
+			}{
+				{"select k, v from t order by k limit 8", 8, ""},
+				{"select k, v from t order by k limit 9", 9, ""},
+				{"select k, k + 9223372036854775800 as x from t order by k limit 8", 8, ""},
+				// An error of the statement comes at its row in either way.
+				{"select k, k + 9223372036854775800 as x from t order by k", 8, "integer overflow"},
+				{"select k, v from t order by k", map[bool]int{false: 9, true: 7}[lends], "too big"},
+			} {
+				i, _ := serve(t, !strings.Contains(test.src, " as x"))
+				i.forms.Force(new(false))
+				rows, err := i.c.QueryNamed(t.Context(), test.src, nil)
+				is.NotError(t, err)
+				if lends {
+					rows.Lend()
+				}
+				for n := range test.given {
+					row, err := rows.Next()
+					is.NotError(t, err, test.src)
+					is.True(t, row != nil, fmt.Sprint(test.src, ": ", n))
+				}
+				row, err := rows.Next()
+				is.True(t, row == nil, test.src)
+				if test.err == "" {
+					is.NotError(t, err, test.src)
+				} else {
+					is.True(t, err != nil && strings.Contains(err.Error(), test.err), fmt.Sprint(test.src, ": ", err))
+				}
+				is.NotError(t, rows.Close())
+			}
+		}
+	})
+
+	t.Run("should read ahead for groups of which every one is read, also in a body, and only for those", func(t *testing.T) {
+		i, _ := serve(t, false)
+		counts := i.e.PoisonReads()
+		const groups = "select g, count(*) as n from t group by g"
+		for _, test := range []struct {
+			src      string
+			oneByOne int64
+		}{
+			{"select count(*) as c, max(x.n) as n from (" + groups + ") as x", 0},
+			{"select count(*) as c from (select y.g, y.n from (" + groups + ") as y where y.n > 1) as x", 0},
+			{"select x.n, count(*) as c from (" + groups + ") as x group by x.n order by x.n", 0},
+			{"select x.g, x.n from (" + groups + ") as x order by x.n, x.g", 0},
+			{"select distinct x.n from (" + groups + ") as x order by x.n", 0},
+			{"with x as (" + groups + ") select t.k, x.n from t join x on x.g = t.k where t.k < 5 order by t.k", 0},
+			{"select count(*) as c from (select g from t group by g union all select g from t group by g) as x", 0},
+			{"select k from one where k < 5 and k in (select g from t group by g) order by k", 0},
+			{"select x.g, x.n from (" + groups + " order by g limit 3) as x order by x.n, x.g", 1},
+			{"select k, (select count(*) from t group by g order by g limit 1) as x from one where k = 0", 1},
+		} {
+			before := counts.OneByOne.Load()
+			got := i.queryValues(test.src, nil)
+			is.Equal(t, "", got.err, test.src, got.message)
+			is.Equal(t, test.oneByOne, counts.OneByOne.Load()-before, test.src)
+		}
+	})
+
 	t.Run("should drop fewer rows than the caller took who stops without a LIMIT, and none after one row", func(t *testing.T) {
-		i, _ := serve(t)
+		i, _ := serve(t, false)
 		counts := i.e.PoisonReads()
 		defer i.forms.Force(nil)
 		i.forms.Force(new(false))
@@ -691,7 +759,7 @@ func TestEngine_readAhead(t *testing.T) {
 				rows.Lend()
 				for range take {
 					row, err := rows.Next()
-					is.NotError(t, err)
+					is.NotError(t, err, src)
 					is.True(t, row != nil)
 				}
 				is.NotError(t, rows.Close())

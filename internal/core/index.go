@@ -1118,7 +1118,7 @@ func (t *table) countSQL(q *sqlText, ix *index, scan IndexScan, bugs bugs) []any
 // then end with the error of ctx. The steps after the first read rows from the index or from the sort,
 // one or several in one call, and run to their end.
 func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64) *indexSteps {
-	return &indexSteps{ctx: ctx, c: c, t: t, ix: ix, scan: scan, read: read, columns: scan.Columns, dropped: new(int64)}
+	return &indexSteps{ctx: ctx, c: c, t: t, ix: ix, scan: scan, read: read, columns: scan.Columns}
 }
 
 // indexSteps are the rows of a scan as [conn.scanIndex] reads them, one for each call of next. Whoever makes them calls
@@ -1145,14 +1145,15 @@ type indexSteps struct {
 	of                    []int
 	// stale are the first arguments of s, for the planted bug heldValues.
 	stale []sqlite.Value
-	// ahead is the most rows that the next call of SQLite reads into batch, or 0 for one row without a batch, left the bound of
-	// [Cursor.ReadAhead], and more whether the statement can have rows after those in batch.
+	// ahead and left are those of [Cursor.ReadAhead], given is the number of the rows that the steps have given, in all their scans, and
+	// more is whether the statement can have rows after those in batch. Without ahead, each call of SQLite reads one row, and no batch.
 	ahead int
 	left  *int64
+	given int
 	batch *sqlite.Batch
 	more  bool
 	// dropped counts the rows that were read into batch and not given.
-	dropped *int64
+	dropped int64
 }
 
 // scanShape is what the text of the statement of a scan depends on, beside the table. Only scans of a shape that is set have the
@@ -1230,6 +1231,7 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 		i.s = nil
 		return nil, i.c.keep(s)
 	}
+	i.given++
 	if i.read != nil {
 		*i.read++
 	}
@@ -1269,11 +1271,11 @@ func (i *indexSteps) step(few *fewValues) ([]sqlite.Value, bool, error) {
 	return read, true, nil
 }
 
-// most rows that the call of SQLite which follows reads, no more than the caller still takes where that is known. The call after it
-// reads twice as many: a scan that goes on reads more at a time.
+// most rows that the next call of SQLite reads: no more than the caller still takes, where that is known, and otherwise one more than
+// it has taken, if that is more than it asked for. So what is read for nothing is less than what was taken, and a scan that goes
+// on reads more at a time.
 func (i *indexSteps) most() int {
-	n := i.ahead
-	i.ahead = min(2*i.ahead, sqlite.MaxBatch)
+	n := min(max(i.ahead, i.given+1), MaxReadAhead)
 	if i.left != nil {
 		n = int(max(1, min(int64(n), *i.left)))
 	}
@@ -1361,7 +1363,7 @@ func (i *indexSteps) close() {
 // giveBatch gives the batch back, if there is one.
 func (i *indexSteps) giveBatch() {
 	if i.batch != nil {
-		*i.dropped += int64(i.batch.Left())
+		i.dropped += int64(i.batch.Left())
 		i.batch.Clear()
 		i.c.batches = append(i.c.batches, i.batch)
 		i.batch = nil
@@ -1649,7 +1651,7 @@ type Cursor struct {
 	reads, holds bool
 	ahead        int
 	left         *int64
-	// dropped is what [Cursor.Dropped] gives.
+	// dropped counts the rows that [Cursor.Dropped] gives, but for those of rows.
 	dropped int64
 
 	started bool
@@ -1684,21 +1686,21 @@ func (c *Cursor) ReuseRow() {
 const MaxReadAhead = sqlite.MaxBatch
 
 // ReadAhead lets the cursor of a transaction that only reads take the first rows, up to the given number, from the cache at once, and
-// twice as many each time after that, up to [MaxReadAhead]. Call it before the first row. The rows, and what
-// [ReadTx.RowsRead] counts, stay the same, but a failure of the cache at a row comes before the rows that were read with it.
+// then each time as many as it has given and one more, if that is more, up to [MaxReadAhead]. Call it before the first row of a scan.
+// The rows, and what [ReadTx.RowsRead] counts, stay the same, but a failure of the cache at a row comes before the rows that
+// were read with it.
 //
 // If left is not nil, the caller keeps in it how many more rows it takes of each scan that has as many, and at least one. The
 // cursor then never reads a row that the caller does not ask for, so no failure of the cache comes at such a row. Without left,
-// a caller that closes the cursor early can have made it read up to one row less than its last call took at once: see
-// [Cursor.Dropped].
+// and with rows at 1, a cursor that is closed early has read ahead fewer rows than it gave: see [Cursor.Dropped].
 func (c *Cursor) ReadAhead(rows int, left *int64) {
 	if c.reads {
 		c.ahead, c.left = min(rows, MaxReadAhead), left
 	}
 }
 
-// Dropped is the number of rows that the cursor has read ahead and not given, in the scans that it has ended. [ReadTx.RowsRead]
-// does not count them.
+// Dropped is the number of rows that the closed cursor read ahead and did not give. [ReadTx.RowsRead] does not count them, but for
+// those of a scan with [IndexScan.Order], which reads every row before it gives one.
 func (c *Cursor) Dropped() int64 { return c.dropped }
 
 // Hold makes the cursor of a transaction that only reads keep the connection of the transaction, its table, and its statement after
@@ -1823,10 +1825,10 @@ func (c *Cursor) start() error {
 	if c.rows != nil {
 		c.rows.again(c.ix, c.scan)
 	} else {
-		c.steps = indexSteps{ctx: ctx, c: conn, t: t, ix: c.ix, scan: c.scan, read: tx.rowsRead(), columns: c.scan.Columns, reuse: c.reuse, holds: c.holds, left: c.left, dropped: &c.dropped}
+		c.steps = indexSteps{ctx: ctx, c: conn, t: t, ix: c.ix, scan: c.scan, read: tx.rowsRead(), columns: c.scan.Columns, reuse: c.reuse, holds: c.holds}
 		c.rows = &c.steps
 	}
-	c.rows.ahead = c.ahead
+	c.rows.ahead, c.rows.left = c.ahead, c.left
 	return nil
 }
 
@@ -1871,6 +1873,7 @@ func (c *Cursor) release() {
 	if rows := c.rows; rows != nil {
 		c.rows = nil
 		rows.close()
+		c.dropped += rows.dropped
 	}
 }
 

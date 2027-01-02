@@ -2361,6 +2361,13 @@ func TestCursor(t *testing.T) {
 			// The batch of some calls is full of bytes before it is full of rows.
 			steps = append(steps, upsert("t", k, strings.Repeat("a", k%7*400)))
 		}
+		// Rows that each fill a batch alone, and then many that fit in one.
+		wide := tableOf("w", 1, "k", "v")
+		wide.GetColumns()[1].SetType(s4qlpb.Type_TYPE_TEXT)
+		steps = append(steps, createWith(wide))
+		for k := 1; k <= 100; k++ {
+			steps = append(steps, upsert("w", k, strings.Repeat("a", map[bool]int{true: 5000}[k >= 2 && k <= 5])))
+		}
 		transact(t, d, steps...)
 		r, err := startRead(t, d)
 		is.NotError(t, err)
@@ -2385,16 +2392,39 @@ func TestCursor(t *testing.T) {
 				}
 			}
 		}
-		// Without it, the cursor reads at most one row less at a time than it has given.
-		for take := 1; take <= 100; take++ {
-			c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
-			c.ReadAhead(1, nil)
-			for range take {
-				is.True(t, next(t, c) > 0)
+		// Without it, the cursor has read fewer rows for nothing than it has given, also over several scans.
+		for _, table := range []string{"t", "w"} {
+			for _, before := range []int{0, 1, 5} {
+				for take := 1; take <= 100; take++ {
+					c := r.IndexCursor(t.Context(), table, core.IndexScan{})
+					c.ReadAhead(1, nil)
+					c.Hold()
+					for k := range before {
+						c.Again(core.IndexScan{Equal: row(k + 1)})
+						is.Equal(t, k+1, int(next(t, c)))
+						is.Equal(t, 0, int(next(t, c)))
+					}
+					if before > 0 {
+						c.Again(core.IndexScan{})
+					}
+					for range take {
+						is.True(t, next(t, c) > 0)
+					}
+					c.Close()
+					is.True(t, c.Dropped() < int64(min(before+take, core.MaxReadAhead)), fmt.Sprint(table, ", ", before, ", ", take, ": ", c.Dropped()))
+				}
 			}
-			c.Close()
-			is.True(t, c.Dropped() < int64(min(take, core.MaxReadAhead)), fmt.Sprint(take, ": ", c.Dropped()))
 		}
+		// A cursor that starts over takes a new bound.
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{Equal: row(1000)})
+		c.ReadAhead(4, nil)
+		c.Hold()
+		is.Equal(t, 0, int(next(t, c)))
+		c.Again(core.IndexScan{})
+		c.ReadAhead(4, new(int64(1)))
+		is.Equal(t, 1, int(next(t, c)))
+		c.Close()
+		is.Equal(t, int64(0), c.Dropped())
 	})
 
 	t.Run("should hold nothing after an error, and start over", func(t *testing.T) {
