@@ -363,22 +363,26 @@ The first run of a select, insert, update, or delete can leave a plan. The secon
 - **Each part has its own choice.** A subquery has its number in the text. A body or an arm has its position and the stage of the build, so checking the original levels, planning the merged levels, and reading their rows stay separate. Argument types can determine the types of a body's columns, so the choice also holds the select resolved for those types. A body can first choose its access as it reads rows. The run publishes its choices together when it ends.
 - **Each run owns what it changes.** It copies the scans, conditions, and result lists, including the items that DISTINCT and windows use. It checks argument lengths, binds the values, computes constants and scan bounds, and builds the sets of IN. For example, `k = nullif(?, 1)` can read no rows for one integer and look up a key for another. A correlated subquery uses its choice only if the outer row supplies the types it checked. A NULL can change them.
 - **A checked expression still binds at each run.** The program matches the expression and its place in the text, the table, and whether it reads a group. Binding uses the run's clock and source of randomness, checks the types of IN against the new sets, and checks literal lengths again under a tighter limit. It binds aggregate inputs in their original order so that the same error comes first.
+- **A select of stored columns with simple conditions is kept whole.** `directPlan` in [`direct.go`](direct.go) is a part of the choice of a select of one table that shows columns alone, and whose every condition compares a column with a literal or an argument or tests it for NULL, with or without an ORDER BY that the access delivers or the cache sorts, and a LIMIT. A run of it checks what depends on the values, in the order of `buildQuery`: the lengths of the arguments, and the count of the LIMIT. Then it puts the values in the access and the conditions. Its rows come from `directRows`, a `project`, a `filter`, and a `scan` in one. A stored column is never -0.0, so the values of such a select cannot decide whether rows that tie have both zeros. `TestEngine_direct` compares its answers with SQLite's, and with those of the text read anew, between changes of the schema and with arguments of every type.
 
 At the end of each differential sequence and simulation, `Engine.CheckTexts` rebuilds the plans and resolutions and compares what both builds reached. Empty tables can leave a body unopened. `TestEngine_kept` counts resolutions. `TestEngine_keptProfiles` samples generated reads and writes by checksum, changes the arguments, and compares each answer with a fresh build of the same text, including after adding a column, creating and dropping an index, and rolling back. Each trial starts from the same rows.
 
-`TestEngine_keptState` compares runs on three connections with SQLite and with the text read anew. Only the bugs of `TestEngine_keptState_plantedBugs` and `TestEngine_keptParts_plantedBugs` leave the cache of plans on. The latter ran the same trials with each bug and found no failures in the control run without one. The counts are seeds that exposed each bug out of 1,000 per test (`S4QL_ENGINE_SIM_SEEDS=1000`).
+`TestEngine_keptState` compares runs on three connections with SQLite and with the text read anew. Only the bugs of `TestEngine_keptState_plantedBugs`, `TestEngine_keptParts_plantedBugs`, and `TestEngine_direct_plantedBugs` leave the cache of plans on. The second ran the same trials with each bug and found no failures in the control run without one. The counts are seeds that exposed each bug out of 1,000 per test (`S4QL_ENGINE_SIM_SEEDS=1000`).
 
-| Bug | What the test sees | `keptState` | `keptParts` |
-| --- | --- | ---: | ---: |
-| `resolvedIndexKept` | A scan by a dropped index, or an order accepted after it can tie | 69 | 156 |
-| `resolvedTableKept` | Rows without an added column, or an insert of too few values | 120 | 156 |
-| `resolvedRolledBack` | An answer for the schema before rollback | 328 | |
-| `resolvedRefusal` | A refusal after a unique index made the order total | 210 | |
-| `resolvedDrop` | A query accepted after its table was dropped | | 135 |
-| `resolvedPartIndex` | A subquery misses a new index | | 148 |
-| `resolvedTypes` | Arithmetic accepts text after an integer | | 130 |
-| `resolvedCheck` | A comparison accepts text for an integer column | | 135 |
-| `resolvedItems` | Open rows use the arguments of another connection | | 140 |
+| Bug | What the test sees | `keptState` | `keptParts` | `direct` |
+| --- | --- | ---: | ---: | ---: |
+| `resolvedIndexKept` | A scan by a dropped index, or an order accepted after it can tie | 69 | 156 | 131 |
+| `resolvedTableKept` | Rows without an added column, or an insert of too few values | 120 | 156 | 443 |
+| `resolvedRolledBack` | An answer for the schema before rollback | 328 | | 297 |
+| `resolvedRefusal` | A refusal after a unique index made the order total | 210 | | |
+| `resolvedDrop` | A query accepted after its table was dropped | | 135 | |
+| `resolvedPartIndex` | A subquery misses a new index | | 148 | |
+| `resolvedTypes` | Arithmetic, or a condition of a `directPlan`, accepts text after an integer | | 130 | 1,000 |
+| `resolvedCheck` | A comparison accepts text for an integer column | | 135 | |
+| `resolvedItems` | Open rows use the arguments of another connection | | 140 | |
+| `resolvedValues` | A `directPlan` gives the rows of the values of its first run | | | 1,000 |
+| `resolvedLimit` | It gives as many rows as the LIMIT of its first run | | | 990 |
+| `resolvedLengths` | It takes an argument that is longer than the limit | | | 382 |
 
 ## The storage interface
 
@@ -426,6 +430,7 @@ Operators are of two kinds. A source gives rows to the operator above it. A sink
 | --- | --- | --- |
 | `scan` | source | Gives the rows of a table as its `access` reads them: no row, the row of one primary key by a `get`, or a scan by the primary key or by an index, in the order of that key or in its reverse, or, for an access whose rows are sorted, in the order of the ORDER BY. The zero `access` reads every row in the order of the primary key. It checks the context before each row, and ends with the error of the context when the context has ended. The cache stops a sort of the rows of the access when the context ends during it, and the scan then ends with the error of the context too. |
 | `filter` | source | Gives the rows of its source for which every one of its conditions is true, in the order of the source. |
+| `directRows` | source | Gives the columns at its positions of the rows of its `scan` for which every one of its conditions is true: a `project`, a `filter`, and a `scan` in one, for a [select that is kept whole](#what-the-runs-of-a-text-share). |
 | `aggregate` | source | Holds one group, finishes its aggregates, and tests HAVING before yielding a row. Without GROUP BY even an empty input forms one group. See [Aggregates](#aggregates). |
 | `groupInputs` | source | Orders input rows by computed grouping terms in a [read spool](../core/README.md#a-read-spool). Ties keep their arrival order. |
 | `spooledRows` | source | Orders rows by [expression aliases](#the-select-list) in Go, and in a read spool once they pass 1 MiB. Each row carries its computed sort keys into the projection. |
@@ -471,7 +476,7 @@ Operators are of two kinds. A source gives rows to the operator above it. A sink
 
 `database/sql` asks for one row at a time. A loop can only answer that from a goroutine of its own, which waits in the loop between two rows. So the rows of every query come from a `cursor`: `next` gives a row for each call, and `close` gives back what the cursor holds. The driver reads them by `Rows.Next` on the goroutine of the caller, and starts no goroutine for a query. What that saved is in the to-do file, under [No query has a goroutine](../../docs/todo/statement-cost.md#no-query-has-a-goroutine-built-2026-12-31).
 
-**The rule,** which `cursorOf` in [`cursor.go`](cursor.go) decides by the operators alone: from the top, a query is made of operators that give their rows as they read, and hold a part of them at most (`project`, `resultRows`, `filter`, `limit`, `named`, `shortened`, an `aggregate` with GROUP BY, the `distinctRows` of a delivered order and the `aggregate` with `firstRow` over them, `openTies`, a join (`nestedLoop`), a body whose rows run through (`lazy`), and the window functions over a spool), down to one of these:
+**The rule,** which `cursorOf` in [`cursor.go`](cursor.go) decides by the operators alone: from the top, a query is made of operators that give their rows as they read, and hold a part of them at most (`project`, `resultRows`, `filter`, `directRows`, `limit`, `named`, `shortened`, an `aggregate` with GROUP BY, the `distinctRows` of a delivered order and the `aggregate` with `firstRow` over them, `openTies`, a join (`nestedLoop`), a body whose rows run through (`lazy`), and the window functions over a spool), down to one of these:
 
 - a `scan` of a table, the lookup of the rows that a body holds, or an access that gives no row;
 - the arms of a UNION ALL (`arms`), whose cursors come one after the other;

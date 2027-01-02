@@ -175,13 +175,9 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 	}
 
 	for {
-		if err := c.exec("begin"); err != nil {
-			return nil, d.cacheError(ctx, operation, err)
-		}
-		begun = true
 		d.host.Yield(ctx, "core: a read before the state of the cache is fixed")
-		// SQLite fixes the state that a transaction sees at its first read, not when it begins.
-		if r.position, err = c.position(); err != nil {
+		var schema int64
+		if r.position, schema, begun, err = c.snapshot(); err != nil {
 			return nil, d.cacheError(ctx, operation, err)
 		}
 		d.host.Yield(ctx, "core: a read before the check of the lease")
@@ -205,7 +201,7 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 			if !before.holds(r.position) && !now.holds(r.position) {
 				return nil, d.stop(ctx, fmt.Errorf("%w: %v: the cache is at %v, where this instance has it at %v or %v, so the file at its path is not the one that the instance writes to, as after the files of the cache were deleted or replaced", ErrLocal, operation, r.position, now.at, now.next))
 			}
-			if err := c.refresh(); err != nil {
+			if err := c.refreshTo(schema); err != nil {
 				return nil, d.cacheError(ctx, operation, err)
 			}
 			return r, nil

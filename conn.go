@@ -558,27 +558,38 @@ func arguments(query string, args []driver.NamedValue, judge func(string, []stri
 // as a bool or a time.Time. The message names the argument by its name or, without one, by its position, and
 // the type, never the value.
 func argument(a driver.NamedValue) (*s4qlpb.Value, error) {
+	value := &s4qlpb.Value{}
+	switch v := a.Value.(type) {
+	case int64:
+		value.SetInteger(v)
+		return value, nil
+	case float64:
+		value.SetReal(v)
+		return value, nil
+	case string:
+		value.SetText(v)
+		return value, nil
+	case nil:
+		value.SetNull(&s4qlpb.Null{})
+		return value, nil
+	case []byte:
+		if v == nil {
+			break
+		}
+		// The bytes are the caller's again once the call returns, and the engine can read the value
+		// later, such as the rows of a query or of a RETURNING when they are read, so the value
+		// holds a copy.
+		value.SetBlob(bytes.Clone(v))
+		return value, nil
+	}
+
 	which := fmt.Sprint("argument ", a.Ordinal)
 	if a.Name != "" {
 		which = fmt.Sprintf("the argument named %q", a.Name)
 	}
 	switch v := a.Value.(type) {
-	case int64:
-		return s4qlpb.Value_builder{Integer: new(v)}.Build(), nil
-	case float64:
-		return s4qlpb.Value_builder{Real: new(v)}.Build(), nil
-	case string:
-		return s4qlpb.Value_builder{Text: new(v)}.Build(), nil
 	case []byte:
-		if v == nil {
-			return nil, notSupported(which + " of type []byte, which is nil")
-		}
-		// The bytes are the caller's again once the call returns, and the engine can read the value
-		// later, such as the rows of a query or of a RETURNING when they are read, so the value
-		// holds a copy.
-		return s4qlpb.Value_builder{Blob: bytes.Clone(v)}.Build(), nil
-	case nil:
-		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build(), nil
+		return nil, notSupported(which + " of type []byte, which is nil")
 	case unconverted:
 		// The error of the conversion is the cause, and not in the message: the error of a
 		// [driver.Valuer] is the application's, and can hold a value.

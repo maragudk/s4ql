@@ -228,7 +228,7 @@ func stepSort(t *testing.T) func(ctx context.Context, fault faultvfs.Fault) erro
 		s, err := c.prepare("select k, +v, b from t order by +v")
 		is.NotError(t, err)
 		vfs.Fail(fault)
-		_, err = c.step(ctx, s.Stmt, true)
+		_, err = c.start(ctx, s.Stmt, nil, true, make([]sqlite.Value, 3))
 		vfs.Fail(faultvfs.Fault{})
 		_ = s.Finalize()
 		is.True(t, isTooBig(tooLong()), "the limit of the connection is back")
@@ -236,7 +236,7 @@ func stepSort(t *testing.T) func(ctx context.Context, fault faultvfs.Fault) erro
 	}
 }
 
-func TestConn_step(t *testing.T) {
+func TestConn_start(t *testing.T) {
 	t.Run("should put the length limit of the connection back after the step of a sort, when it gives a row, and when SQLite cannot write the files of the sort", func(t *testing.T) {
 		step := stepSort(t)
 		is.NotError(t, step(t.Context(), faultvfs.Fault{}))

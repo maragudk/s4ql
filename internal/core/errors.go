@@ -211,6 +211,9 @@ func classify(err error) errorKind {
 
 // classify an error from the cache as [classify] does, with the planted bugs b.
 func (b bugs) classify(err error) errorKind {
+	if err == nil {
+		return kindOther
+	}
 	var sqliteErr *sqlite.Error
 	if !errors.As(err, &sqliteErr) {
 		return kindOther
@@ -247,7 +250,7 @@ func mustStop(rollbackErr error) bool {
 }
 
 // ended reports whether err is the error of ctx, which has ended, as a step of the cache that SQLite
-// stopped for ctx fails: see [conn.step].
+// stopped for ctx fails: see [conn.start].
 func ended(ctx context.Context, err error) bool {
 	ctxErr := ctx.Err()
 	return ctxErr != nil && errors.Is(err, ctxErr)

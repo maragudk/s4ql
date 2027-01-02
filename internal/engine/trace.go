@@ -47,12 +47,19 @@ const maxQueryText = 1000
 // monotonic clock of the host, and give the context that carries it, and the time on the wall clock
 // that start is. It reads the host's wall clock for each span, also of a statement without strftime;
 // the time of the statement is its [moment], which is read apart.
-func (e *Engine) startSpan(ctx context.Context, name string, kind trace.SpanKind, start time.Duration) (context.Context, trace.Span, time.Time) {
+func (e *Engine) startSpan(ctx context.Context, name string, kind trace.SpanStartOption, start time.Duration) (context.Context, trace.Span, time.Time) {
 	wall := e.host.Wall().Add(start - e.host.Monotonic())
-	ctx, span := e.tracer.Start(ctx, name, trace.WithSpanKind(kind), trace.WithTimestamp(wall),
-		trace.WithAttributes(semconv.DBSystemNameKey.String("s4ql")))
+	ctx, span := e.tracer.Start(ctx, name, kind, trace.WithTimestamp(wall), ofSystem)
 	return ctx, span, wall
 }
+
+// The kinds of the spans, and the attribute that every span has at its start, made once, since each allocates and a
+// statement has one span at least.
+var (
+	kindClient   = trace.WithSpanKind(trace.SpanKindClient)
+	kindInternal = trace.WithSpanKind(trace.SpanKindInternal)
+	ofSystem     = trace.WithAttributes(semconv.DBSystemNameKey.String("s4ql"))
+)
 
 // eventAttrs gives the attributes of an event of a unit of work that ended with err, with its
 // outcome, at its level, at the time now on the monotonic clock of the host.

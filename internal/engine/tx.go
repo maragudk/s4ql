@@ -41,7 +41,7 @@ type transaction struct {
 // a tracer.
 func (t *transaction) trace(ctx context.Context) {
 	if t.e.tracer != nil {
-		_, t.span, t.wall = t.e.startSpan(ctx, spanTransaction, trace.SpanKindInternal, t.start)
+		_, t.span, t.wall = t.e.startSpan(ctx, spanTransaction, kindInternal, t.start)
 	}
 }
 

@@ -209,15 +209,21 @@ func (p *project) below() source { return p.src }
 
 func (p *project) pass(context.Context) (passing, error) {
 	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
-		out := make([]*s4qlpb.Value, len(p.positions))
-		for i, position := range p.positions {
-			if err := asked(row[position], position); err != nil {
-				return nil, goOn, err
-			}
-			out[i] = row[position]
-		}
-		return out, goOn, nil
+		out, err := picked(row, p.positions)
+		return out, goOn, err
 	}), nil
+}
+
+// picked gives the values of the row at the positions, in their order.
+func picked(row []*s4qlpb.Value, positions []int) ([]*s4qlpb.Value, error) {
+	out := make([]*s4qlpb.Value, len(positions))
+	for i, position := range positions {
+		if err := asked(row[position], position); err != nil {
+			return nil, err
+		}
+		out[i] = row[position]
+	}
+	return out, nil
 }
 
 // aggInput is one bound aggregate term computed by an [aggregate] operator: count(*), count(x),
@@ -261,22 +267,25 @@ func (a aggInput) eval(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 // too: a source may give each row in the same values. A value that holds a blob never holds nil, so a
 // blob of no bytes stays a blob.
 func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
+	c := &s4qlpb.Value{}
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case:
-		return s4qlpb.Value_builder{Integer: new(v.GetInteger())}.Build()
+		c.SetInteger(v.GetInteger())
 	case s4qlpb.Value_Real_case:
 		if expr.IsOpenZero(v) {
 			return proto.CloneOf(v)
 		}
-		return s4qlpb.Value_builder{Real: new(v.GetReal())}.Build()
+		c.SetReal(v.GetReal())
 	case s4qlpb.Value_Text_case:
-		return s4qlpb.Value_builder{Text: new(strings.Clone(v.GetText()))}.Build()
+		c.SetText(strings.Clone(v.GetText()))
 	case s4qlpb.Value_Blob_case:
-		return s4qlpb.Value_builder{Blob: bytes.Clone(v.GetBlob())}.Build()
+		c.SetBlob(bytes.Clone(v.GetBlob()))
 	case s4qlpb.Value_Null_case:
-		return s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
+		c.SetNull(&s4qlpb.Null{})
+	default:
+		return v
 	}
-	return v
+	return c
 }
 
 // cloneValues gives [cloneValue] of each of the values, in a slice that holds nothing else.
@@ -2681,6 +2690,9 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	if q.WithError != nil {
 		return nil, q.WithError
 	}
+	if src, err := how.kept.directly(r, args, limit, how.ordered); src != nil || err != nil {
+		return src, err
+	}
 	res := how.kept.taken()
 	var err error
 	if res.query != nil {
@@ -2706,6 +2718,7 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 		src, err = b.node(ctx, q.Root)
 	}
 	if err == nil {
+		b.keepDirect(q, src)
 		how.kept.keep()
 	}
 	if err == nil && q.Random {
