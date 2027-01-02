@@ -98,10 +98,10 @@ func (k *keptRun) directly(r reader, args []*s4qlpb.Value, max int, ordered *[]s
 }
 
 // keepDirect keeps the select of q that the run built as src as a [directPlan], if it is one.
-func (b build) keepDirect(ctx context.Context, q *Query, src source) error {
+func (b build) keepDirect(q *Query, src source) {
 	k := b.how.kept
 	if k == nil || k.planned == nil || q.Random {
-		return nil
+		return
 	}
 	res, c := k.named, k.made
 	if res == nil {
@@ -111,15 +111,15 @@ func (b build) keepDirect(ctx context.Context, q *Query, src source) error {
 		c = k.of
 	}
 	if res == nil || c == nil || c.direct != nil || !c.ordered || c.access == nil || res.subs != nil {
-		return nil
+		return
 	}
 	sel := res.sel
 	if sel == nil || sel.one || sel.filter == nil || sel.drawn != nil || sel.agg != nil || sel.by.distinct != nil || sel.by.end != nil || sel.keys != nil ||
 		sel.scan.join != nil || sel.scan.streams || sel.scan.shuffled {
-		return nil
+		return
 	}
 	if !slices.EqualFunc(sel.conditions, sel.filter.Conditions, direct) {
-		return nil
+		return
 	}
 	plan := &directPlan{scan: sel.scan, filter: sel.filter, limit: sel.limit, conditions: sel.conditions, unread: q.Unread, access: c.access, needs: c.needs}
 	// What the run built is the work of the plan, and nothing else.
@@ -131,26 +131,16 @@ func (b build) keepDirect(ctx context.Context, q *Query, src source) error {
 		rows, plan.positions, plan.named = src.src, sel.list.stored(), sel.list.columns
 	}
 	if plan.positions == nil {
-		return nil
+		return
 	}
 	if l, ok := rows.(*limit); ok && sel.limit != nil {
 		rows = l.src
 	}
 	f, ok := rows.(*filter)
 	if !ok || f.src != source(f.scanned()) {
-		return nil
-	}
-	b.shown, b.list = sel.shown, sel.list
-	if !c.access.point && b.tieValues(sel.scan) != nil {
-		// Whether rows tie, and can have 0.0 and -0.0 then, depends on the values, as [build.ties] says, unless the order
-		// tells all rows apart.
-		b.pins = b.how.bugs.pinsOf(sel.conditions)
-		if _, ok, err := b.tells(ctx, sel.scan, positionsIn(sel.total)); err != nil || !ok {
-			return err
-		}
+		return
 	}
 	k.add(func(c *choice) { c.direct = plan })
-	return nil
 }
 
 // stored gives the positions of the columns of the table that the list shows, or nil if it shows anything else.

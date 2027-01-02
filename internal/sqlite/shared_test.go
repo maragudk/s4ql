@@ -384,7 +384,7 @@ func TestStmt_Run(t *testing.T) {
 	for i := range many {
 		many[i], places[i] = text(strings.Repeat("x", i)), "?"
 	}
-	// The bytes of a call fit in 4,096.
+	// Texts of 4 KiB together, and of one byte more.
 	half, most, more := strings.Repeat("a", 2048), strings.Repeat("b", 4096), strings.Repeat("c", 4097)
 	const all = "select ?1, ?2, ?3"
 	tests := []struct {
@@ -630,24 +630,4 @@ func TestStmt_Run_failures(t *testing.T) {
 			is.NotError(t, s.Finalize())
 		})
 	}
-
-	t.Run("should stop the start of a statement once its context has ended", func(t *testing.T) {
-		c, err := sqlite.Open(":memory:")
-		is.NotError(t, err)
-		defer func() { is.NotError(t, c.Close()) }()
-		c.SetProgressPeriod(1)
-		s, err := c.Prepare("with recursive n(i) as (select 1 union all select i + 1 from n where i < ?1) select count(*) from n")
-		is.NotError(t, err)
-		ctx, cancel := context.WithCancel(t.Context())
-		args, row := []sqlite.Value{{Type: sqlite.TypeInteger, Integer: 1000}}, make([]sqlite.Value, 1)
-		ok, err := s.Start(ctx, args, row)
-		is.NotError(t, err)
-		is.True(t, ok)
-		is.Equal(t, int64(1000), row[0].Integer)
-		is.NotError(t, s.Reset())
-		cancel()
-		_, err = s.Start(ctx, args, row)
-		is.Error(t, context.Canceled, err)
-		_ = s.Finalize()
-	})
 }

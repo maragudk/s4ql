@@ -2955,3 +2955,25 @@ func TestTempBudgetThreaded(t *testing.T) {
 	is.True(t, b.Reserve(limit))
 	is.NotError(t, c.Exec("select count(*) from t"))
 }
+
+func TestStmt_Start(t *testing.T) {
+	t.Run("should stop the start of a statement once its context has ended", func(t *testing.T) {
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, c.Close()) }()
+		c.SetProgressPeriod(1)
+		s, err := c.Prepare("with recursive n(i) as (select 1 union all select i + 1 from n where i < ?1) select count(*) from n")
+		is.NotError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		args, row := []sqlite.Value{{Type: sqlite.TypeInteger, Integer: 1000}}, make([]sqlite.Value, 1)
+		ok, err := s.Start(ctx, args, row)
+		is.NotError(t, err)
+		is.True(t, ok)
+		is.Equal(t, int64(1000), row[0].Integer)
+		is.NotError(t, s.Reset())
+		cancel()
+		_, err = s.Start(ctx, args, row)
+		is.Error(t, context.Canceled, err)
+		_ = s.Finalize()
+	})
+}

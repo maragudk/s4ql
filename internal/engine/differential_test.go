@@ -1210,7 +1210,7 @@ func (h startHandler) Handle(_ context.Context, rec slog.Record) error {
 // test runs on an instance that is closed.
 func (i *instance) close() {
 	if i.e != nil && !i.planted {
-		// With a planted bug, a choice can be one of another schema than its resolution.
+		// A planted bug can keep what the check refuses.
 		is.NotError(i.t, i.e.CheckTexts())
 	}
 	if i.d == nil {

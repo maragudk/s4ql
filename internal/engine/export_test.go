@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -178,16 +179,21 @@ func (e *Engine) TextsHaveResolution(src string) bool {
 	return p != nil && p.resolution.Load() != nil
 }
 
-// TextsAreDirect reports whether the engine keeps a [directPlan] of the text for some types of arguments.
-func (e *Engine) TextsAreDirect(src string) bool {
+// DirectPlanOf gives the [directPlan] that the engine keeps of the text for arguments of the types of args, or nil. A run uses
+// it if it is the same before and after the run.
+func (e *Engine) DirectPlanOf(src string, args []*s4qlpb.Value) any {
 	e.texts.mu.Lock()
 	defer e.texts.mu.Unlock()
 	p := e.texts.byKey[plannedKey{src: src}]
-	if p == nil {
-		return false
+	if p == nil || p.resolution.Load() == nil {
+		return nil
 	}
-	res := p.resolution.Load()
-	return res != nil && slices.ContainsFunc(res.choices, func(c *choice) bool { return c.direct != nil })
+	for _, c := range p.resolution.Load().choices {
+		if c.direct != nil && bytes.Equal(c.types, typesOf(args)) {
+			return c.direct
+		}
+	}
+	return nil
 }
 
 // checkResolution gives an error for a resolution of the text that is not what its tables give when its statement is built on

@@ -58,7 +58,7 @@ func TestEngine_direct(t *testing.T) {
 				is.EqualSlice(t, expected, got, test.sql)
 				is.NotError(t, i.e.CheckTexts(), test.sql)
 			}
-			is.Equal(t, test.direct, i.e.TextsAreDirect(test.sql), test.sql)
+			is.Equal(t, test.direct, i.e.DirectPlanOf(test.sql, values(test.args)) != nil, test.sql)
 		}
 	})
 
@@ -168,7 +168,8 @@ func runDirect(t *testing.T, seed uint64, options engine.Options, reached map[st
 		}
 		return err, violation
 	}
-	// read runs so many reads, each of which has to give SQLite's answer, or the refusal of its text read anew.
+	// read runs so many reads, each of which has to give the answer of its text read anew, and SQLite's unless that is refused.
+	again := 0
 	read := func(n int) string {
 		for range n {
 			src := reads[r.IntN(len(reads))]
@@ -179,33 +180,31 @@ func runDirect(t *testing.T, seed uint64, options engine.Options, reached map[st
 			if strings.Contains(src, "limit ?") && r.IntN(4) > 0 {
 				args[1] = integer()
 			}
+			plan := i.e.DirectPlanOf(src, values(args))
 			got, expected := i.queryValues(src, values(args)), o.run(t, src, args...)
-			if i.e.TextsAreDirect(src) {
+			if plan != nil && plan == i.e.DirectPlanOf(src, values(args)) {
 				reached["direct"]++
 			}
-			if got.err == "not supported" || got.err != expected.err {
-				// SQLite does not look at an argument that it does not need, and has no select that can tie.
-				anew := i.queryValues(fmt.Sprint(src, " -- anew"), values(args))
-				if got.String() != anew.String() || got.message != anew.message {
-					kind := "another error"
-					switch {
-					case got.err == "":
-						kind = "no error"
-					case anew.err == "":
-						kind = "an error"
-					}
-					return fmt.Sprintf("%v: %v with %.60v gives %v (%v), and its text read anew %v (%v)", kind, src, args, got, got.message, anew, anew.message)
+			// Where s4ql is stricter than SQLite, only the text read anew shows what a run has to refuse.
+			again++
+			if anew := i.queryValues(fmt.Sprint(src, " -- ", again), values(args)); got.String() != anew.String() || got.message != anew.message {
+				kind := "another error"
+				switch {
+				case got.err == "" && anew.err == "":
+					kind = "other rows"
+				case got.err == "":
+					kind = "no error"
+				case anew.err == "":
+					kind = "an error"
 				}
-				if got.err == "not supported" {
-					reached["refused"]++
-					continue
-				}
+				return fmt.Sprintf("%v: %v with %.60v gives %v (%v), and its text read anew %v (%v)", kind, src, args, got, got.message, anew, anew.message)
 			}
-			if got.String() != expected.String() && !i.planted {
-				return fmt.Sprintf("other rows: %v with %.60v gives %v (%v), and SQLite %v (%v)", src, args, got, got.message, expected, expected.message)
+			if got.err == "not supported" {
+				reached["refused"]++
+				continue
 			}
 			if got.String() != expected.String() {
-				return fmt.Sprintf("other rows: %v with %.60v gives %v, and SQLite %v", src, args, got, expected)
+				return fmt.Sprintf("other than SQLite: %v with %.60v gives %v (%v), and SQLite %v (%v)", src, args, got, got.message, expected, expected.message)
 			}
 			switch {
 			case strings.Contains(got.message, "too big"):
@@ -270,8 +269,8 @@ func runDirect(t *testing.T, seed uint64, options engine.Options, reached map[st
 	return ""
 }
 
-// TestEngine_direct_plantedBugs runs the seeds of [TestEngine_direct] with each planted bug of what a [engine.TextsAreDirect] text
-// keeps, until two of them have found it by its own violation. With S4QL_ENGINE_SIM_SEEDS, it runs that many seeds of each, and logs how
+// TestEngine_direct_plantedBugs runs the seeds of [TestEngine_direct] with each planted bug of what the runs of a select that is
+// kept whole share, until two of them have found it by its own violation. With S4QL_ENGINE_SIM_SEEDS, it runs that many seeds of each, and logs how
 // many find it and the fewest that do of 100 in a row.
 func TestEngine_direct_plantedBugs(t *testing.T) {
 	seeds, night := simSeeds(t, 100), os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""

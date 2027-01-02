@@ -53,7 +53,8 @@ func (e *Engine) startSpan(ctx context.Context, name string, kind trace.SpanStar
 	return ctx, span, wall
 }
 
-// The kinds of the spans, and the attribute that every span has at its start.
+// The kinds of the spans, and the attribute that every span has at its start, made once, since each allocates and a
+// statement has one span at least.
 var (
 	kindClient   = trace.WithSpanKind(trace.SpanKindClient)
 	kindInternal = trace.WithSpanKind(trace.SpanKindInternal)

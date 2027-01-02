@@ -2718,9 +2718,7 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 		src, err = b.node(ctx, q.Root)
 	}
 	if err == nil {
-		err = b.keepDirect(ctx, q, src)
-	}
-	if err == nil {
+		b.keepDirect(q, src)
 		how.kept.keep()
 	}
 	if err == nil && q.Random {

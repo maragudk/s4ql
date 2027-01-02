@@ -1168,8 +1168,8 @@ func (s *Stmt) ColumnDeclType(i int) string {
 // ColumnType of the value at index i of the current row, which counts from 0. Call it before
 // [Stmt.ColumnInt64] and the other functions that read a value, because reading a value as another
 // type can convert it, and then its type is undefined. It panics without a current row, which exists
-// only while the last step ([Stmt.Step], [Stmt.StepContext] or [Stmt.StepRow]) gave a row, and
-// for an index out of range.
+// only while the last step ([Stmt.Step], [Stmt.StepContext], [Stmt.StepRow] or [Stmt.Start]) gave a
+// row, and for an index out of range.
 func (s *Stmt) ColumnType(i int) Type {
 	s.mustHaveRow(i)
 	return Type(C.sqlite3_column_type(s.stmt, C.int(i)))
@@ -1402,12 +1402,17 @@ func (s *Stmt) ran(r C.s4ql_ran, values []Value) (bool, error) {
 // all or none, and the others. It binds them itself if their bytes do not fit in the scratch.
 func (s *Stmt) arguments(args []Value) (bound int, in *C.s4ql_cell, err error) {
 	b := s.scratch
-	if len(b.args) < len(args) {
-		b.args = make([]C.s4ql_cell, len(args))
+	cells := b.args
+	if len(cells) < len(args) {
+		cells = make([]C.s4ql_cell, len(args))
+		if len(args) <= 1024 {
+			// The connection keeps them for the next statement, but not those of an IN of very many values.
+			b.args = cells
+		}
 	}
 	at := 0
 	for i, v := range args {
-		c := &b.args[i]
+		c := &cells[i]
 		c._type = C.int(v.Type)
 		switch v.Type {
 		case TypeInteger:
@@ -1420,7 +1425,7 @@ func (s *Stmt) arguments(args []Value) (bound int, in *C.s4ql_cell, err error) {
 				n = len(v.Blob)
 			}
 			if n > len(b.bytes)-at {
-				return len(args), &b.args[0], s.Bind(args)
+				return len(args), &cells[0], s.Bind(args)
 			}
 			if v.Type == TypeText {
 				copy(b.bytes[at:], v.Text)
@@ -1431,7 +1436,7 @@ func (s *Stmt) arguments(args []Value) (bound int, in *C.s4ql_cell, err error) {
 			at += n
 		}
 	}
-	return 0, &b.args[0], nil
+	return 0, &cells[0], nil
 }
 
 // scratch is the memory of a connection through which its statements hand values to C and get them back, for one
@@ -1501,14 +1506,14 @@ func (s *Stmt) copyRow(first, have int, values []Value) {
 	for i := range values {
 		c := &s.scratch.cells[i]
 		v := Value{Type: Type(c._type)}
-		// The bytes are at an address of SQLite's memory, which Go's garbage collector does not look at.
-		bytes := *(*unsafe.Pointer)(unsafe.Pointer(&c.bytes))
 		switch v.Type {
 		case TypeInteger:
 			v.Integer = int64(c.integer)
 		case TypeFloat:
 			v.Real = float64(c.real)
 		case TypeText, TypeBlob:
+			// The bytes are at an address of SQLite's memory, which Go's garbage collector does not look at.
+			bytes := *(*unsafe.Pointer)(unsafe.Pointer(&c.bytes))
 			// SQLite gives no pointer for a blob of no bytes, and none when memory runs out.
 			if bytes == nil && (c.size > 0 || v.Type == TypeText) {
 				panic("sqlite: out of memory")

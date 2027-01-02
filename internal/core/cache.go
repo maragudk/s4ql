@@ -153,7 +153,7 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 }
 
 // prepare the statement sql, or take it from those at rest. The caller hands it back with
-// [conn.rest].
+// [conn.rest], or with [conn.keep] where it is at rest already.
 func (c *conn) prepare(sql string) (*cacheStmt, error) {
 	if s, ok := c.stmts[sql]; ok {
 		delete(c.stmts, sql)
@@ -226,8 +226,8 @@ func (c *conn) forget() {
 }
 
 // refresh forgets the tables that were looked up, and the statements at rest, unless the schema of the
-// cache is still the one that they are of. Every transaction calls it first, once the state that it
-// sees is fixed. The version is in the file of the cache, and SQLite counts it up with every change of
+// cache is still the one that they are of. A transaction calls it first, once the state that it
+// sees is fixed, or [conn.refreshTo] with the version that [conn.snapshot] gives. The version is in the file of the cache, and SQLite counts it up with every change of
 // the schema, whichever connection or process makes it, so a table that stays is what the transaction
 // would read. A change of the schema that the connection makes itself forgets them all at once, with
 // [conn.forget].
@@ -300,7 +300,7 @@ func (c *conn) trim(count, longer int) {
 // settle at the end of a transaction. The statements at rest and the tables that were looked up stay for
 // the next one, but for the statements that came to rest first, beyond maxResting, those with a text
 // longer than maxRestingLength, and all tables beyond maxTables. The memory in which texts are built stays up
-// to maxRestingLength.
+// to maxRestingLength, and that of the arguments of a statement up to 1,024 of them.
 func (c *conn) settle() {
 	c.settled++
 	c.trim(0, maxRestingLength)
@@ -310,6 +310,9 @@ func (c *conn) settle() {
 	}
 	if cap(c.built.b) > maxRestingLength {
 		c.built.b = nil
+	}
+	if cap(c.args) > 1024 {
+		c.args = nil
 	}
 }
 

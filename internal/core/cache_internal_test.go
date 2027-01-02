@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -189,6 +190,19 @@ func TestConn_settle(t *testing.T) {
 		c.settle()
 		is.Equal(t, 0, cap(c.built.b))
 		is.Equal(t, 1, len(c.stmts))
+	})
+
+	t.Run("should keep the memory of the arguments of most statements, but not that of many", func(t *testing.T) {
+		c := open(t)
+		is.NotError(t, c.exec("select ?1, ?2", "a", "b"))
+		kept := cap(c.args)
+		is.True(t, kept >= 2)
+		c.settle()
+		is.Equal(t, kept, cap(c.args))
+		is.NotError(t, c.execText(c.text().add("select 1 where 1 in (").parameters(maxScanValues).add(")"), slices.Repeat([]any{"a"}, maxScanValues)...))
+		is.True(t, cap(c.args) >= maxScanValues)
+		c.settle()
+		is.Equal(t, 0, cap(c.args))
 	})
 
 	t.Run("should let go of the values that were bound to a statement at rest", func(t *testing.T) {
