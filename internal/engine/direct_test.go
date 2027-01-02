@@ -180,6 +180,7 @@ func runDirect(t *testing.T, seed uint64, options engine.Options, reached map[st
 			if strings.Contains(src, "limit ?") && r.IntN(4) > 0 {
 				args[1] = integer()
 			}
+			reached["reads"]++
 			plan := i.e.DirectPlanOf(src, values(args))
 			got, expected := i.queryValues(src, values(args)), o.run(t, src, args...)
 			if plan != nil && plan == i.e.DirectPlanOf(src, values(args)) {
