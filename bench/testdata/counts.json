@@ -141,7 +141,7 @@
         "store_requests": 276,
         "store_bytes": 0,
         "prepared": 54,
-        "c_calls": 16936
+        "c_calls": 9652
       }
     },
     "results": [
@@ -186,7 +186,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 5,
-          "c_calls": 809
+          "c_calls": 556
         }
       },
       {
@@ -208,7 +208,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 17,
-          "c_calls": 1695
+          "c_calls": 1123
         }
       },
       {
@@ -230,7 +230,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 2,
-          "c_calls": 8503
+          "c_calls": 2044
         }
       },
       {
@@ -347,7 +347,7 @@
         "store_requests": 102,
         "store_bytes": 0,
         "prepared": 45,
-        "c_calls": 3779
+        "c_calls": 3690
       }
     },
     "results": [
@@ -414,7 +414,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 13,
-          "c_calls": 366
+          "c_calls": 277
         }
       }
     ]
@@ -561,7 +561,7 @@
         "store_requests": 0,
         "store_bytes": 0,
         "prepared": 26,
-        "c_calls": 15432
+        "c_calls": 3371
       }
     },
     "results": [
@@ -584,7 +584,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 4,
-          "c_calls": 3228
+          "c_calls": 560
         }
       },
       {
@@ -606,7 +606,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 14,
-          "c_calls": 1790
+          "c_calls": 1187
         }
       },
       {
@@ -628,7 +628,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 2,
-          "c_calls": 458
+          "c_calls": 287
         }
       },
       {
@@ -650,7 +650,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 8413
+          "c_calls": 515
         }
       },
       {
@@ -672,7 +672,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 2,
-          "c_calls": 152
+          "c_calls": 27
         }
       },
       {
@@ -694,7 +694,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 889
+          "c_calls": 445
         }
       },
       {
@@ -738,7 +738,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 381
+          "c_calls": 229
         }
       }
     ]
@@ -767,7 +767,7 @@
         "store_requests": 0,
         "store_bytes": 0,
         "prepared": 18,
-        "c_calls": 12293
+        "c_calls": 721
       }
     },
     "results": [
@@ -790,7 +790,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 4,
-          "c_calls": 3723
+          "c_calls": 153
         }
       },
       {
@@ -812,7 +812,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 12,
-          "c_calls": 4765
+          "c_calls": 385
         }
       },
       {
@@ -834,7 +834,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 2760
+          "c_calls": 136
         }
       },
       {
@@ -856,7 +856,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 1045
+          "c_calls": 47
         }
       }
     ]
