@@ -129,9 +129,10 @@ seeds=${SEEDS:-$seeds}
 case $seeds in
 *[!0-9]*) usage "SEEDS is '$seeds', and not a number" ;;
 esac
-case ${LOGFLAGS:-} in
-*[!0-9a-z\ =-]*) usage "LOGFLAGS is '$LOGFLAGS', and not flags with numbers" ;;
-esac
+# Any other flag, such as -short, could make a run that checks nothing.
+if [ -n "${LOGFLAGS:-}" ] && ! printf '%s\n' "$LOGFLAGS" | grep -qxE '(-(commits|chunk|snapshotcommits|part|logseed) [0-9]+ *)+'; then
+	usage "LOGFLAGS is '$LOGFLAGS', and not some of -commits, -chunk, -snapshotcommits, -part, and -logseed, each with a number"
+fi
 unset S4QL_TEST_SHARD
 parts=${S4QL_PROFILES:+S4QL_PROFILES=$S4QL_PROFILES }
 if [ -n "$shard" ]; then

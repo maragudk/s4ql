@@ -36,8 +36,18 @@ type instance struct {
 	// patient is whether a statement that fails for want of the lease waits for it, for an instance whose lease is
 	// so short that a slow machine can run out of it. Such a statement did nothing, and is not run again.
 	patient bool
-	// stopped is called when the instance turns out to have stopped for good, if it is not nil.
-	stopped func()
+	// evidence is called before the instance fails the test, if it is not nil: what it met may come from a snapshot that
+	// differs from the log.
+	evidence func()
+}
+
+// fatal fails the test for what the instance met.
+func (i *instance) fatal(t testing.TB, format string, args ...any) {
+	t.Helper()
+	if i.evidence != nil {
+		i.evidence()
+	}
+	t.Fatalf(format, args...)
 }
 
 // open an instance on the cache in the directory dir, without waiting until it serves. Its engine draws its random
@@ -106,7 +116,8 @@ func (i *instance) answer(t testing.TB, src string, args ...*s4qlpb.Value) strin
 			}
 			b.WriteString("\n")
 			for _, v := range row {
-				b.WriteString(text(v) + "|")
+				// An integer and a real can have one text.
+				fmt.Fprintf(&b, "%v %v|", v.WhichKind(), text(v))
 			}
 		}
 	}
@@ -129,12 +140,9 @@ func (i *instance) judge(t testing.TB, src string, err error) {
 		i.wait(t)
 		return
 	}
-	if errors.Is(err, core.ErrStopped) && i.stopped != nil {
-		i.stopped()
-	}
 	for _, fault := range []error{engine.ErrInternal, core.ErrStopped, core.ErrLocal, core.ErrNoLease, core.ErrTooLarge, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, fault) {
-			t.Fatalf("%.300q: %v", src, err)
+			i.fatal(t, "%.300q: %v", src, err)
 		}
 	}
 }
@@ -199,7 +207,7 @@ func (s state) sameTables(other state) bool {
 // workload writes statements of every kind that change a database, each a commit of its own or a part of one, from a
 // seed alone. It has two parts that take turns:
 //
-//   - The sequences of the generator of the engine's tests, [stmttest.Sequence], of the profiles that write. They
+//   - The sequences of the generator [stmttest.Sequence], of the profiles that write. They
 //     hold every form of a schema and of a write that s4ql supports, on tables of a few rows. After each sequence, its
 //     tables are dropped or get a name of their own, so that the next one finds the names free and the
 //     database keeps tables of every form.
@@ -222,14 +230,6 @@ type workload struct {
 	differs error
 	// steps is how many calls of [workload.own] there were.
 	steps int
-}
-
-// writing are the profiles whose statements mostly write.
-var writing = []*stmttest.Profile{
-	stmttest.Snapshots, stmttest.ForeignKeys, stmttest.AddColumns, stmttest.AlterRename, stmttest.DropColumns, stmttest.Unique, stmttest.Indexes,
-	stmttest.Computed, stmttest.Changes, stmttest.KeyUpdates, stmttest.Upserts, stmttest.Several, stmttest.Inserts, stmttest.Returning,
-	stmttest.ReturningExprs, stmttest.ValuesExprs, stmttest.InsertSelect, stmttest.Exists, stmttest.Defaults, stmttest.Keys, stmttest.Tables,
-	stmttest.InsertOrder, stmttest.Transactions, stmttest.Mixed, stmttest.JSON, stmttest.Schema,
 }
 
 func newWorkload(seed uint64, bytes int, on ...*instance) *workload {
@@ -267,7 +267,7 @@ func (w *workload) must(t testing.TB, src string, args ...*s4qlpb.Value) {
 	}
 	w.changed[strings.Fields(src)[0]] += n
 	if !strings.HasSuffix(a, "\n<nil>: <nil>") && !w.on[0].patient {
-		t.Fatalf("%.300q: %.1000v", src, a)
+		w.on[0].fatal(t, "%.300q: %.1000v", src, a)
 	}
 }
 
@@ -281,6 +281,13 @@ func (w *workload) transaction(t testing.TB, what string) {
 func (w *workload) until(t testing.TB, done func() bool) {
 	t.Helper()
 	w.create(t)
+	// The profiles whose statements mostly write.
+	writing := []*stmttest.Profile{
+		stmttest.Snapshots, stmttest.ForeignKeys, stmttest.AddColumns, stmttest.AlterRename, stmttest.DropColumns, stmttest.Unique, stmttest.Indexes,
+		stmttest.Computed, stmttest.Changes, stmttest.KeyUpdates, stmttest.Upserts, stmttest.Several, stmttest.Inserts, stmttest.Returning,
+		stmttest.ReturningExprs, stmttest.ValuesExprs, stmttest.InsertSelect, stmttest.Exists, stmttest.Defaults, stmttest.Keys, stmttest.Tables,
+		stmttest.InsertOrder, stmttest.Transactions, stmttest.Mixed, stmttest.JSON, stmttest.Schema,
+	}
 	// A run that never comes to its end, as when no snapshot can be written, fails.
 	for k := range uint64(300) {
 		q, err := stmttest.NewSequence(writing[(w.seed+k)%uint64(len(writing))].Seed(w.seed<<20 + k))
@@ -313,7 +320,7 @@ func (w *workload) until(t testing.TB, done func() bool) {
 		}
 		w.leave(t, k)
 	}
-	t.Fatal("the workload did not come to what it waits for")
+	w.on[0].fatal(t, "the workload did not come to what it waits for, such as a snapshot")
 }
 
 // several runs a text of several statements.
@@ -329,8 +336,8 @@ func (w *workload) names(t testing.TB) (kept, left []string) {
 	t.Helper()
 	a := w.run(t, `select name from sqlite_master where type = 'table' order by name`)
 	for line := range strings.Lines(a) {
-		name, ok := strings.CutSuffix(strings.TrimSpace(line), `"|`)
-		if name = strings.TrimPrefix(name, `"`); !ok || strings.HasPrefix(name, "own_") {
+		_, name, ok := strings.Cut(strings.TrimSpace(line), ` "`)
+		if name = strings.TrimSuffix(name, `"|`); !ok || strings.HasPrefix(name, "own_") {
 			continue
 		}
 		if strings.HasPrefix(name, "kept_") {
@@ -432,8 +439,8 @@ func (w *workload) own(t testing.TB) {
 	case 21:
 		w.must(t, `insert into own_tags (tag, body) select 'tag', id from own_bodies where id > ? on conflict do nothing`, integer(id-1000))
 	case 20:
-		// A value of more than one part of the small size, and of more than a batch of rows of the large one.
-		w.must(t, `update own_bodies set body = ? where id = (select id from own_bodies where id <= ? order by id desc limit 1)`, w.blob(3*w.bytes), integer(around))
+		// A value of more than a part of 16 KiB when an insert has 4 KiB, and of more than a batch of rows when it has 512.
+		w.must(t, `update own_bodies set body = ? where id = (select id from own_bodies where id <= ? order by id desc limit 1)`, w.blob(5*w.bytes), integer(around))
 	default:
 		w.bodies(t, id)
 	}

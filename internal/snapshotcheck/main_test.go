@@ -45,8 +45,10 @@ var statements = []string{
 
 // world is a store with the log of [writeLog] under the prefix "db", with a snapshot in parts of a row each.
 type world struct {
-	host  *sim.Free
-	store *simstore.Store
+	// options of the caches of the check.
+	options core.Options
+	host    *sim.Free
+	store   *simstore.Store
 }
 
 func newWorld(t *testing.T, change func(w *world, o *core.Options)) *world {
@@ -94,7 +96,7 @@ func (w *world) client() store.Store {
 func (w *world) check(t *testing.T, s getter) (string, error) {
 	t.Helper()
 	var b strings.Builder
-	err := check(t.Context(), &b, w.host, s, "db", t.TempDir())
+	err := check(t.Context(), &b, w.host, s, "db", t.TempDir(), w.options)
 	return b.String(), err
 }
 
@@ -166,6 +168,17 @@ func TestCheck(t *testing.T) {
 			if test.lacking != "" {
 				is.Equal(t, 1, strings.Count(err.Error(), test.lacking), err.Error())
 			}
+		})
+	}
+
+	for _, bug := range []string{"snapshotIndexOrder", "snapshotIntInteger", "snapshotAddedNull"} {
+		t.Run("should find the planted bug "+bug+" also when the check writes its snapshots with it", func(t *testing.T) {
+			w := newWorld(t, func(w *world, o *core.Options) {
+				is.True(t, coretest.PlantSnapshot(o, bug, nil))
+				is.True(t, coretest.PlantSnapshot(&w.options, bug, nil))
+			})
+			_, err := w.check(t, w.client())
+			is.Error(t, errDiffers, err)
 		})
 	}
 

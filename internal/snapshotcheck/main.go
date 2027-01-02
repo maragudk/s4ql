@@ -88,7 +88,7 @@ func run(ctx context.Context, w io.Writer, options s3store.Options, prefix, dir,
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
-	return check(ctx, w, host.New(), client, prefix, scratch, names...)
+	return check(ctx, w, host.New(), client, prefix, scratch, core.Options{}, names...)
 }
 
 // getter is the part of a [store.Store] that reads.
@@ -100,10 +100,10 @@ type getter interface {
 var errDiffers = errors.New("the snapshot differs from the log")
 
 // check the snapshots with the names, or the one that the manifest names if none is given, of the database under the
-// prefix, with scratch files in the empty directory dir, and write what it finds to w. It replays the log once. A
+// prefix, with scratch files in the empty directory dir, in caches with the options, and write what it finds to w. It replays the log once. A
 // snapshot that differs from the log is an error that wraps [errDiffers], and ends the check.
-func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir string, names ...format.Name) (err error) {
-	c := &checker{h: h, s: s, prefix: prefix, out: log.New(w, "", 0)}
+func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir string, o core.Options, names ...format.Name) (err error) {
+	c := &checker{h: h, s: s, prefix: prefix, out: log.New(w, "", 0), options: o}
 	var man format.Manifest
 	if err := c.fetch(ctx, core.ManifestKey(prefix), func(body io.Reader) error {
 		b, err := io.ReadAll(body)
@@ -130,7 +130,7 @@ func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir 
 		of[commit] = append(of[commit], name)
 	}
 
-	replayed, err := core.OpenScratch(h, filepath.Join(dir, "replayed.db"), core.Options{})
+	replayed, err := core.OpenScratch(h, filepath.Join(dir, "replayed.db"), o)
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func (c *checker) commitOf(ctx context.Context, name format.Name) (commit format
 // compare the snapshot with the given name, which it loads into a new cache at path, with the cache of the log that is
 // replayed up to its commit. The new cache is gone at its end.
 func (c *checker) compare(ctx context.Context, replayed *core.Scratch, name format.Name, path string) (err error) {
-	loaded, err := core.OpenScratch(c.h, path, core.Options{})
+	loaded, err := core.OpenScratch(c.h, path, c.options)
 	if err != nil {
 		return err
 	}
@@ -179,11 +179,16 @@ func (c *checker) compare(ctx context.Context, replayed *core.Scratch, name form
 	if err != nil {
 		return fmt.Errorf("the snapshot of the loaded cache: %w", err)
 	}
+	where, err := readDifference(ctx, replayed, loaded)
+	if err != nil {
+		return err
+	}
 	if got != want {
-		where, err := difference(ctx, replayed, loaded, wantHead, gotHead)
-		if err != nil {
+		if where, err = difference(ctx, replayed, loaded, wantHead, gotHead); err != nil {
 			return err
 		}
+	}
+	if where != "" {
 		return fmt.Errorf("%w: the snapshot %v: %v", errDiffers, name, where)
 	}
 	var rows uint64
@@ -203,6 +208,8 @@ type checker struct {
 	s      getter
 	prefix string
 	out    *log.Logger
+	// options of the scratch caches.
+	options core.Options
 }
 
 // retry f, with a longer wait after each failure, five times in all. An object that is not there, or that was read
@@ -373,6 +380,54 @@ func difference(ctx context.Context, replayed, loaded reader, wantHead, gotHead 
 		}
 	}
 	return fmt.Sprintf("its header is {%v}, and {%v} by the log", gotHead.GetHeader(), wantHead.GetHeader()), nil
+}
+
+// readDifference says where two caches first differ as a transaction reads them, or is empty if they are the same. It
+// does without snapshots of the two, which come from one encoder: what that leaves out of both, or writes wrongly of
+// both, makes no difference between them. The order in which the tables were created is in those alone.
+func readDifference(ctx context.Context, replayed, loaded reader) (string, error) {
+	want, wantIndexes, err := schemaOf(ctx, replayed)
+	if err != nil {
+		return "", err
+	}
+	got, gotIndexes, err := schemaOf(ctx, loaded)
+	if err != nil {
+		return "", err
+	}
+	same := func(a, b *s4qlpb.CreateIndex) bool { return proto.Equal(a, b) }
+	for i := range max(len(want), len(got)) {
+		if i >= len(want) || i >= len(got) || !proto.Equal(want[i], got[i]) {
+			return fmt.Sprintf("the tables read as %v, and as %v by the log", got[min(i, len(got)):], want[min(i, len(want)):]), nil
+		}
+		if !slices.EqualFunc(wantIndexes[i], gotIndexes[i], same) {
+			return fmt.Sprintf("the indexes of the table %q read as %v, and as %v by the log", want[i].GetTable(), gotIndexes[i], wantIndexes[i]), nil
+		}
+		if where, err := rowDifference(ctx, replayed, loaded, want[i]); where != "" || err != nil {
+			return where, err
+		}
+	}
+	return "", nil
+}
+
+// schemaOf a cache: its tables in the order of their names, and the indexes of each.
+func schemaOf(ctx context.Context, rd reader) (tables []*s4qlpb.CreateTable, indexes [][]*s4qlpb.CreateIndex, err error) {
+	r, err := rd.Read(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { err = errors.Join(err, r.Close(ctx)) }()
+	tables, err = r.Tables(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, t := range tables {
+		of, err := r.Indexes(ctx, t.GetTable())
+		if err != nil {
+			return nil, nil, err
+		}
+		indexes = append(indexes, of)
+	}
+	return tables, indexes, nil
 }
 
 // rowDifference is [difference] of the rows of the table ct, which both caches have, or empty if they are the same.

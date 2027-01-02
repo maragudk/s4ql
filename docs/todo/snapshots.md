@@ -173,7 +173,7 @@ The bugs of what a snapshot says and of the load are built: `snapshotBugs` in `i
 
 ### On a real log
 
-`internal/snapshotcheck`, a small program run with `go run` and a target in the Makefile, takes a bucket and a prefix. It only reads: it takes no lease and opens no instance. It replays the log from the first commit to the commit C of the newest snapshot in a scratch cache, loads the snapshot in another, writes the snapshot of each to nowhere, and compares the two names. So it holds also for a snapshot that an older build encoded in another way. It then compares with the name in the manifest, and says without failing if only the encoding differs. On a difference it names the first table, and the first key that differs. With `-snapshots` it checks the snapshots that are named, all in one replay. Run it by hand on real logs, and before a release.
+`internal/snapshotcheck`, a small program run with `go run` and a target in the Makefile, takes a bucket and a prefix. It only reads: it takes no lease and opens no instance. It replays the log from the first commit to the commit C of the newest snapshot in a scratch cache, loads the snapshot in another, writes the snapshot of each to nowhere, and compares the two names. So it holds also for a snapshot that an older build encoded in another way. It then compares with the name in the manifest, and says without failing if only the encoding differs. On a difference it names the first table, and the first key that differs. It also compares the two caches as a transaction reads them, since the two snapshots come from one encoder, and a fault in it could be in both. With `-snapshots` it checks the snapshots that are named, all in one replay. Run it by hand on real logs, and before a release.
 
 `TestRealLog` writes such a log itself, to the bucket of the tests: see [the log of a real bucket](#step-4-on-a-log-in-the-real-bucket-2027-01-02).
 
@@ -377,11 +377,11 @@ The sizes are of the busy run. The idle ones are the same, but for the most of b
 | | Size | Where |
 | --- | --- | --- |
 | Every CI run | 200 commits, parts of 16 KiB | the job `test`, on the fake server and on the real bucket |
-| On demand, and on a night after a change to what it covers | 3,000 commits, 150 MB, parts of 64 MiB | the job `snapshot-log` of the workflow `Nightly`, on the real bucket: see [ci.md](ci.md) |
+| On demand, and on a night after a change to what it covers | 3,000 commits, 190 MB, parts of 64 MiB | the job `snapshot-log` of the workflow `Nightly`, on the real bucket: see [ci.md](ci.md) |
 
 `go test ./internal/snapshotcheck -run TestRealLog -v` runs the small size, and the flags `-commits`, `-chunk`, `-snapshotcommits`, `-part`, and `-logseed` choose another.
 
-**The prefix is deleted at the end,** also after a failure, except when something may differ: then the test says where it is, and the sweep of a later run deletes it after a day.
+**The prefix is deleted at the end,** also after a failure, except when what failed may come from a difference, such as a check, or an instance that stopped. Then the test says where it is, and the sweep of a later run deletes it after a day.
 
 **The planted bugs:** `TestRealLog_plantedBugs` runs the check on a log that instances with each planted bug of a snapshot's content wrote to the fake server, and it fails for all 14 of them. With `snapshotIntInteger` no snapshot of this log can be written, since the format refuses it. With `snapshotNoColumn` the next instance cannot replay the commit after the snapshot. `loadPosition` is found by the comparison of the two instances. `snapshotPartOrder` and `loadReversed` give the same rows, and are accepted.
 

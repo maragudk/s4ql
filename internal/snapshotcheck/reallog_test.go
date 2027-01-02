@@ -82,7 +82,7 @@ type recorder struct {
 	mu sync.Mutex
 	// commits counts the commit objects that were created.
 	commits int
-	// named are the snapshots that a manifest was written with, in their order, each once. Every object of them was in
+	// named are the snapshots that a manifest was sent with, in their order, each once. Every object of them was in
 	// the store before, whether that write succeeded or not.
 	named []named
 	// tell is told of each of them, if it is not nil.
@@ -92,8 +92,12 @@ type recorder struct {
 	least int64
 }
 
-// named is a snapshot, and the head of the log when the manifest came to name it.
-type named struct{ Snapshot, Head format.Name }
+// named is a snapshot, and the head of the log in the manifest that came to name it.
+type named struct {
+	Snapshot, Head format.Name
+	// Swapped is whether that write of the manifest is known to have succeeded.
+	Swapped bool
+}
 
 func (r *recorder) count() int {
 	r.mu.Lock()
@@ -125,9 +129,16 @@ func (r *recorder) Create(ctx context.Context, key string, content io.ReadSeeker
 		}
 		r.mu.Lock()
 		if r.gate != nil && size >= r.least {
-			gate := r.gate
-			r.gate = nil
-			content = &halfway{ReadSeeker: content, half: size / 2, at: func() { gate(ctx, key) }}
+			content = &halfway{ReadSeeker: content, half: size / 2, at: func() {
+				// An upload that fails before this leaves the gate to the next one.
+				r.mu.Lock()
+				gate := r.gate
+				r.gate = nil
+				r.mu.Unlock()
+				if gate != nil {
+					gate(ctx, key)
+				}
+			}}
 		}
 		r.mu.Unlock()
 	}
@@ -159,7 +170,13 @@ func (r *recorder) Swap(ctx context.Context, key string, from store.Version, con
 	if isNew && r.tell != nil {
 		r.tell(n)
 	}
-	return r.Store.Swap(ctx, key, from, bytes.NewReader(data), checksum)
+	version, err := r.Store.Swap(ctx, key, from, bytes.NewReader(data), checksum)
+	if err == nil && isNew {
+		r.mu.Lock()
+		r.named[slices.IndexFunc(r.named, func(o named) bool { return o.Snapshot == n.Snapshot })].Swapped = true
+		r.mu.Unlock()
+	}
+	return version, err
 }
 
 // halfway is content that calls at, once, when half of it is read.
@@ -381,13 +398,6 @@ func count(data []byte, name format.Name) *counted {
 	}
 }
 
-// wanted are the kinds of a [counted] that every log of [TestRealLog] has between two of its snapshots.
-var wanted = []string{
-	"create_table", "drop_table", "upsert_rows", "delete_rows", "create_index", "drop_index", "add_column", "drop_column", "rename_column", "rename_table",
-	"column TYPE_INT", "column TYPE_INTEGER", "column TYPE_REAL", "column TYPE_TEXT", "column TYPE_BLOB",
-	"unique set", "unique index", "foreign key, DELETE_ACTION_CASCADE", "NULL", "empty value", "large value",
-}
-
 // report says what the log holds, and fails the test if it lacks what it is for.
 func (c *census) report(t testing.TB, snapshots []named) {
 	t.Helper()
@@ -407,7 +417,7 @@ func (c *census) report(t testing.TB, snapshots []named) {
 	for _, n := range snapshots {
 		commit := at[format.Name(c.heads[n.Snapshot].GetHeader().GetCommit())]
 		of = append(of, commit)
-		if at[n.Head] > commit {
+		if n.Swapped && at[n.Head] > commit {
 			behind++
 		}
 		var bytes uint64
@@ -448,7 +458,11 @@ func (c *census) report(t testing.TB, snapshots []named) {
 	for _, kind := range slices.Sorted(maps.Keys(totals)) {
 		t.Logf("between two snapshots: %v, %v times, between %v of %v", kind, totals[kind], intervals[kind], len(of)-1)
 	}
-	for _, kind := range wanted {
+	for _, kind := range []string{
+		"create_table", "drop_table", "upsert_rows", "delete_rows", "create_index", "drop_index", "add_column", "drop_column", "rename_column", "rename_table",
+		"column TYPE_INT", "column TYPE_INTEGER", "column TYPE_REAL", "column TYPE_TEXT", "column TYPE_BLOB",
+		"unique set", "unique index", "foreign key, DELETE_ACTION_CASCADE", "NULL", "empty value", "large value",
+	} {
 		is.True(t, totals[kind] > 0, "no "+kind+" between two snapshots")
 	}
 }
@@ -462,7 +476,7 @@ func checkAll(t testing.TB, h host.Host, s getter, z size, snapshots []named) (*
 		names = append(names, n.Snapshot)
 	}
 	var out strings.Builder
-	err := check(t.Context(), &out, h, c, "db", t.TempDir(), names...)
+	err := check(t.Context(), &out, h, c, "db", t.TempDir(), core.Options{}, names...)
 	if err == nil {
 		is.Equal(t, len(names), strings.Count(out.String(), "the snapshot holds what the log gives"))
 		if z.Part == 0 {
@@ -498,6 +512,12 @@ func (c *catchUps) Handle(_ context.Context, rec slog.Record) error {
 	return nil
 }
 
+func (c *catchUps) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return fmt.Sprint(c.sources)
+}
+
 // forked opens one instance on an empty cache that starts from the newest snapshot and one that applies the whole log,
 // each on a fork of its own of the database in s, and compares what they hold. Both then run the same statements, until
 // there are commits more of them and the first has written a snapshot. Each statement must give the same answer. They are
@@ -516,10 +536,10 @@ func forked(t testing.TB, h host.Host, s store.Store, z size, commits int) error
 		o.Logger = slog.New(&events[n])
 		on[n] = open(t, h, view, t.TempDir(), z.Seed, o)
 		if err := on[n].d.Wait(t.Context()); err != nil {
-			return fmt.Errorf("%w: an instance with an empty cache does not open, after %v: %w", errDiffers, events[n].sources, err)
+			return fmt.Errorf("%w: an instance with an empty cache does not open, after %v: %w", errDiffers, &events[n], err)
 		}
 	}
-	if got := fmt.Sprint(events[0].sources, events[1].sources); got != "[snapshot] [log]" {
+	if got := fmt.Sprint(&events[0], &events[1]); got != "[snapshot] [log]" {
 		return fmt.Errorf("%w: the instances opened from %v, and not from the snapshot and the log", errDiffers, got)
 	}
 	compare := func(when string, sameLog bool) error {
@@ -532,11 +552,14 @@ func forked(t testing.TB, h host.Host, s store.Store, z size, commits int) error
 		if err != nil {
 			return fmt.Errorf("%w: %v, the instance from the snapshot has stopped: %w", errDiffers, when, err)
 		}
-		if got.sameTables(want) && got.head.GetHeader().GetCommits() == want.head.GetHeader().GetCommits() && (!sameLog || got.position == want.position) {
-			return nil
-		}
 		loaded, replayed := readerOf(t, on[0]), readerOf(t, on[1])
-		where, err := difference(t.Context(), replayed, loaded, want.head, got.head)
+		where, err := readDifference(t.Context(), replayed, loaded)
+		if where == "" && got.sameTables(want) && got.head.GetHeader().GetCommits() == want.head.GetHeader().GetCommits() && (!sameLog || got.position == want.position) {
+			return errors.Join(err, loaded.Close(t.Context()), replayed.Close(t.Context()))
+		}
+		if where == "" && err == nil {
+			where, err = difference(t.Context(), replayed, loaded, want.head, got.head)
+		}
 		if err := errors.Join(err, loaded.Close(t.Context()), replayed.Close(t.Context())); err != nil {
 			return err
 		}
@@ -600,16 +623,15 @@ func realLog(t testing.TB, o s3store.Options, prefix string, z size, differs *bo
 
 	first, second := &recorder{Store: s}, &recorder{Store: s}
 	a := open(t, h, first, t.TempDir(), z.Seed, z.options())
-	// An instance that stops may have met what another one wrote wrongly.
-	a.stopped = func() { *differs = true }
+	a.evidence = func() { *differs = true }
 	a.wait(t)
 	b := open(t, h, second, t.TempDir(), z.Seed+1, z.options())
-	b.stopped = a.stopped
+	b.evidence = a.evidence
 	w := newWorkload(z.Seed, z.Chunk, a)
 	// An upload of this size or more has rows of the largest table, which each snapshot after an insert into it sends.
 	part := int64(z.Chunk / 4)
 	held, release := make(chan struct{}), make(chan struct{})
-	heldAt, released := 0, false
+	heldAt, released, before := 0, false, 0
 	w.after = func() {
 		n := first.count()
 		switch {
@@ -634,11 +656,11 @@ func realLog(t testing.TB, o s3store.Options, prefix string, z size, differs *bo
 			default:
 			}
 		case heldAt > 0 && !released && n >= heldAt+3:
-			released = true
+			released, before = true, len(first.snapshots())
 			close(release)
 		}
 	}
-	w.until(t, func() bool { return released && first.count() >= z.Commits*2/5 })
+	w.until(t, func() bool { return released && len(first.snapshots()) > before && first.count() >= z.Commits*2/5 })
 	a.close(t)
 	maps.Copy(changed, w.changed)
 	phase("the first instance is closed")
@@ -648,13 +670,14 @@ func realLog(t testing.TB, o s3store.Options, prefix string, z size, differs *bo
 	w.until(t, func() bool { return second.count() >= z.Commits/5 })
 	// A whole snapshot first, so that the next one is that of the call.
 	_, _, err = b.d.Snapshot(t.Context())
+	b.judge(t, "the snapshot", err)
 	is.NotError(t, err)
-	w.bodies(t, int64(z.Seed+3)<<32)
 	half := make(chan struct{})
 	second.arm(part, func(ctx context.Context, _ string) {
 		close(half)
 		<-ctx.Done()
 	})
+	w.bodies(t, int64(z.Seed+3)<<32)
 	failed := make(chan error, 1)
 	go func() {
 		_, _, err := b.d.Snapshot(t.Context())
@@ -678,7 +701,7 @@ func realLog(t testing.TB, o s3store.Options, prefix string, z size, differs *bo
 
 	last := &recorder{Store: s}
 	d := open(t, h, last, dir, z.Seed+4, z.options())
-	d.stopped = a.stopped
+	d.evidence = a.evidence
 	d.wait(t)
 	w = newWorkload(z.Seed+5, z.Chunk, d)
 	w.until(t, func() bool { return last.count() >= z.Commits*3/10 && len(last.snapshots()) > 1 })
@@ -692,11 +715,13 @@ func realLog(t testing.TB, o s3store.Options, prefix string, z size, differs *bo
 			snapshots = append(snapshots, n)
 		}
 	}
+	// Whatever fails in the check, such as the load of a snapshot, may come from a difference.
+	*differs = true
 	c, err := checkAll(t, h, s, z, snapshots)
 	if err != nil {
-		*differs = errors.Is(err, errDiffers)
 		return err
 	}
+	*differs = false
 	phase("every snapshot is checked")
 	c.report(t, snapshots)
 	t.Logf("rows that the first instance changed in tables of the workload's own: %v", changed)
@@ -898,12 +923,12 @@ func TestRealLog_plantedBugs(t *testing.T) {
 		{"snapshotNoColumn", "it upserts column 4 of the table"},
 		{"snapshotTableOrder", "in the order of their creation"},
 		{"snapshotIndexOrder", "has the indexes"},
-		{"snapshotSwapped", "by the log"},
+		{"snapshotSwapped", " the value "},
 		{"snapshotAddedNull", "the value null"},
 		{"snapshotPartCut", `the table "own_bodies"`},
-		{"snapshotStale", "the log"},
+		{"snapshotStale", "a row with the key"},
 		{"commitsMiscounted", "its header is"},
-		{"loadPosition", "the instance"},
+		{"loadPosition", "an instance with an empty cache does not open, after [snapshot]"},
 	} {
 		t.Run("should find the planted bug "+test.bug, func(t *testing.T) {
 			err := found(t, test.bug)

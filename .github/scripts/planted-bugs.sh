@@ -55,7 +55,7 @@ snapshot-log)
 	names='^snapshot-log$'
 	mark=snapshot-log-passed
 	# What writes, stores, and loads a log and its snapshots, and the check itself.
-	covered='^(internal/(core|format|s4qlpb|store|snapshotcheck|sqlite|host)/|proto/|go\.(mod|sum)$|\.github/(workflows/nightly\.yml|scripts/(long-runs|planted-bugs)\.sh)$)'
+	covered='^(internal/(core|format|s4qlpb|store|snapshotcheck|sqlite|host)/|proto/|go\.(mod|sum)$|\.env\.test$|\.github/(workflows/nightly\.yml|scripts/(long-runs|planted-bugs)\.sh)$)'
 	uncovered='^internal/(core|format|s4qlpb|store|sqlite|host)/(.*/)?(testdata/.*|[^/]*_test\.go)$'
 	;;
 *)
