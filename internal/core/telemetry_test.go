@@ -817,7 +817,7 @@ func TestSpans(t *testing.T) {
 			o := core.Options{Logger: events.logger(), Tracer: tracer}
 			serve := func(name string) string {
 				d := w.openIn(t, t.Context(), name, &tracedStore{Store: s, tracer: tracer}, o)
-				is.NotError(t, d.Wait(t.Context()))
+				is.NotError(t, waitLong(t, d))
 				is.NotError(t, d.Close(t.Context()))
 				return d.ID()
 			}

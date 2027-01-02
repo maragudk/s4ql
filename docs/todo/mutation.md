@@ -43,23 +43,28 @@ After merging `main` at `c79147d32`, the selection held 96,626 mutants. At 185.0
 - **20 stood in code that is gone.** The load checked the kind of its error before a function that checks it, forgot the schema twice where the next transaction reads it anew, and asked whether a transaction had ended that the rollback after it finds ended. The write refused an empty log that the format refuses too, and read its header and its tables in two steps with a check each.
 - **30 are equivalent** and listed: 9 are code of planted bugs, 10 are errors of SQLite that come only for want of memory, 6 are an order of the attributes of an event, and 5 are work or orders that change nothing. 2 of the 30 had an entry before, and the code that changed has 1 more, the order of two joined errors.
 - **Of the 18 that timed out, 6 can only hang:** they make a loop without an end of the reader of a part, or leave a mutex locked. 10 tried a load again for ever in the time of the bubble, where no clock of the machine bounds it, until the memory limit ended them: of a snapshot that cannot be used, of a cache that another instance had filled, or with a transaction left open. The hand tests of the core now wait for an hour of that time at most until an instance serves, so such a load fails them within seconds. 2 skipped the load and called it done, which fails at once now too.
-- **428 mutants of `snapshot.go` were not in the round,** because `-since` leaves out declarations that did not change after 1821c3a5, and no round has run them in full. They are the next ones to run. Every declaration of `snapshot_open.go` and `snapshot_task.go` was in the round. The merge of `snapshotHeader` and `snapshotTables` into `beginSnapshot` took 10 of the 428 away. The other 418:
+- **428 mutants of `snapshot.go` were not in the round,** because `-since` leaves out declarations that did not change after 1821c3a5. The merge of `snapshotHeader` and `snapshotTables` into `beginSnapshot` took 10 of them away, and [the next round](#the-round-over-every-declaration-of-the-snapshots-2027-01-02-snap-rows) took up the other 418, but for one that `equivalent.txt` listed.
 
-  | Declarations | Mutants |
-  | --- | ---: |
-  | `ReadTx.writeSnapshotRows` | 104 |
-  | `columnUsed` | 34 |
-  | `snapshotError` | 25 |
-  | `conn.loaded` | 14 |
-  | `conn.loadRows` | 13 |
-  | `conn.loadChange` | 3 |
-  | `snapshotBugs.schema` and `PlantSnapshot`, code of planted bugs | 225 |
+## The round over every declaration of the snapshots, 2027-01-02: `snap-rows`
 
-  The first six, 193 mutants, are the code that writes and loads. This selects them, with `since` at `all`, `pkgs` at `internal/core`, and `skip` at `bugs\.`:
+[Run 53213368321](https://github.com/maragudk/s4ql/actions/runs/53213368321) took every declaration of `internal/core/snapshot*.go` at 72f46163, without the 61 mutants that `equivalent.txt` lists and the 68 whose key names a field of the planted bugs, among them the write and the load of the rows, which no round had run. Of 1,436 mutants, 1,068 were killed, 51 timed out, 267 did not compile, 44 survived, no test covered 4, and 2 have no result. None of the 50 open ones showed a fault.
 
-  ```
-  ^internal/core/snapshot\.go (ReadTx\.writeSnapshotRows|columnUsed|snapshotError|conn\.loaded|conn\.loadRows|conn\.loadChange)
-  ```
+| What they would break | Mutants | A test | Gone | Equivalent |
+| --- | ---: | ---: | ---: | ---: |
+| A part that cannot be written: a refusal of its writer, a spool file that fails or cannot be created | 12 | 8 | | 4 |
+| The number of rows in the head, for a table without rows | 2 | | 2 | |
+| A table that is gone in the middle of the load that created it | 6 | | 6 | |
+| A load into a cache that something else has changed | 2 | 2 | | |
+| A second snapshot while one is being written | 1 | 1 | | |
+| Code of planted bugs | 27 | 1 | 2 | 24 |
+| Together | 50 | 12 | 10 | 28 |
+
+- **Two checks were dead and are gone.** The load asked whether a table that it had created was still there, within one transaction. `considerSnapshot` asked twice whether a snapshot runs. It asks once now, after it has read what the log holds, and asks there too whether any is still tried, which it did only before. So a commit that is made while a snapshot is written, or after the store has refused one as too large, reads one more row of the cache.
+- **The head of a snapshot now always says how many rows a table has.** It left the field out for a table without rows, which a reader takes for 0 too. Such a snapshot gets another name from this build than from one before it.
+- **An entry of the list was wrong.** It called the swap of `snapshotNoIndex` and `snapshotNoUnique` in `PlantSnapshot` equivalent, and `internal/snapshotcheck` tells the two apart. It now tells `snapshotNoDefault` and `snapshotNoForeignKey` apart too.
+- **The round says nothing about the 61 entries of these files,** because it left the listed mutants out (`listed` was false). A run would with `run` at `^internal/core/snapshot`, `listed` on, `since` at `all`, and `sample` at 1.
+- **Of the 51 that timed out, 8 are in the declarations that are new, and a hang is right for them.** 5 write the same row of `writeSnapshotRows` again for ever. 3 leave a planted bug out, so that its test runs every seed in vain until the limit. 5 others, of `snapshotLoad.run`, should have failed after #485 and did not: one test of `TestSpans` still waited without the limit of an hour for an instance that tries a load for ever, and it has the limit now.
+- **A new test compares an instance that opened from a snapshot with one that applied the log,** at the limits of every type, with rows that fill a batch or a part up to a byte under its size, to the byte, and to a byte over, with a table without rows, and with a hundred tables. No survivor needed it.
 
 ## Open in the runner
 
