@@ -8318,9 +8318,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// of another row, or NULL, as in seed 22797, whose comparison "x.y" + ? overflows for the
 		// largest integer, and which finds nothing without the bug.
 		{"errorSkipsRow", hammerWorkload, "hammer", stmttest.Arithmetic, append(arithmeticFinds(", and in SQLite"), "gives the subquery")},
-		// A copy of a column alone into a column of another class: 171 seeds (171), 78 (70) of them by the
-		// storage core, which refuses the value of another kind than its column; the rules of the types refuse
-		// the update that succeeded in a transaction, or whose commit the log holds; and a copy into
+		// A copy of a column alone into a column of another class: 245 seeds, 177 of them by the
+		// rules of the types, which refuse the update that succeeded in a transaction, or whose commit the log holds;
+		// the storage core refuses the value of another kind than its column; and a copy into
 		// the key compares the new key of another kind with the old one, as in seed 11085, which fails as
 		// an internal error.
 		{"copyAcross", hammerWorkload, "hammer", stmttest.Arithmetic, []string{"the rules of the types of arithmetic refuse it",
@@ -8451,7 +8451,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// violation, by a statement that fails where the rules fail nowhere or later, at a subquery that
 		// EXISTS precedes.
 		{"existsComputesList", hammerWorkload, "hammer", stmttest.SelectList, existsFinds},
-		// EXISTS that reads past the first row that passes: 121 seeds, 60 of them by its own violation, as
+		// EXISTS that reads past the first row that passes: 74 of the first 300 seeds by its own violation, as
 		// existsComputesList.
 		{"existsReadsOn", hammerWorkload, "hammer", stmttest.SelectList, append(slices.Clone(existsFinds), "by the rules of order a key of the sort fails first")},
 		// A select of LIMIT 0 that computes its subqueries: 174 seeds, 164 of them by its own violation.
@@ -8496,7 +8496,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"operandsReversed", hammerWorkload, "hammer", stmttest.Computed, []string{"for its key after the statements of the commit", ", and in SQLite", "the replay of the log holds",
 			"and by the rules the default of the column", "rows in SQLite, and its caller was told", "fails in SQLite", "gives the rows of RETURNING", "is in no commit, and changes",
 			"for it after the statements of the commit", "which SQLite's result of its operator justifies"}},
-		// excluded.c of a column whose default the insert computed read as NULL by DO UPDATE: 82 seeds, 50
+		// excluded.c of a column whose default the insert computed read as NULL by DO UPDATE: 194 seeds, 129
 		// of them by their own violation, the rows of a statement in a transaction or of a select after it.
 		{"excludedNoDefault", hammerWorkload, "hammer", stmttest.Computed, []string{", and in SQLite", "for its key after the statements of the commit", "rows in SQLite, and its caller was told",
 			"is in no commit, and changes", "the replay of the log holds", "gives the rows of RETURNING", "fails in SQLite", "for it after the statements of the commit"}},
@@ -9149,7 +9149,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"likeCase", defaultWorkload, "default", stmttest.Like, likeFinds},
 		// This one, likeByte, and likeNullFalse run in the hammer environment, as turnMixed does. In the
 		// default one, without crashes, as under the address sanitizer, one of the first 100 seeds at most
-		// found each by its own violation. In this one, 126, 54, and 87 of 1000 seeds do.
+		// found each by its own violation. In this one, two of three of the first 300 seeds find each of the last two.
 		{"likeFoldsAll", hammerWorkload, "hammer", stmttest.Like, likeFinds},
 		// The bug makes a constant escape character of two bytes an error before any row, where another
 		// escape character gives the same error at a row: then only the access of the event differs.
@@ -9353,7 +9353,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"foreignTakenFails", defaultWorkload, "default", stmttest.ForeignKeys, []string{"internal error: the row of a key that a delete found is gone"}},
 		{"keysForgotten", defaultWorkload, "default", stmttest.ForeignKeys, []string{"the replay of the log holds", "it upserts the row ", orphanCommitted, childAccepted, toldOther}},
 		// The bugs of ALTER TABLE DROP COLUMN.
-		// A select of the column that came back shows its old values, as with seed SEEDDK, more often than the log does.
+		// A select of the column that came back shows its old values, as with seed 8, more often than the log does.
 		{"dropKept", defaultWorkload, "default", stmttest.DropColumns, append([]string{differs}, droppedRead...)},
 		{"dropForgotten", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: it adds the column ", " columns in their order", " is not in the log"}, droppedRead...)},
 		// The next column is gone, so a later statement that drops it finds none (seed 4611686018427408921).

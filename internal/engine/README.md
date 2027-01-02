@@ -3055,9 +3055,9 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `turnMixed` | 238 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
 | `limitFirst` | 394 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
 | `ascendLast` | 464 of 1,000, each by its own violation, ", and in SQLite" | none, a bug of slice 13 | 0 |
-| `rowsOfFailed` | 375 of 1,000, each by its own violation, "is not in the log" | none, a bug of slice 14 | 0 |
-| `oldValues` | 808 of 1,000, 321 of them by its own violation, "gives the rows of RETURNING" | none, a bug of slice 14 | 0 |
-| `dropLast` | 735 of 1,000, 658 of them by its own violation, ", and in SQLite" | none, a bug of slice 14 | 0 |
+| `rowsOfFailed` | 336 of 1,000, each by its own violation, "is not in the log" (on 2027-01-02) | none, a bug of slice 14 | 0 |
+| `oldValues` | 677 of 1,000, 254 of them by its own violation, "gives the rows of RETURNING" (on 2027-01-02) | none, a bug of slice 14 | 0 |
+| `dropLast` | 726 of 1,000, 652 of them by its own violation, ", and in SQLite" (on 2027-01-02) | none, a bug of slice 14 | 0 |
 | `lastRow` | 970 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
 | `firstNotNull` | 527 of 1,000, each by its own violation, "gives the subquery" | none, a bug of slice 15 | 0 |
 | `ownChanges` | 909 of 1,000, 674 of them by its own violation, "rows in SQLite, and its caller was told" | none, a bug of slice 15 | 0 |
@@ -3072,7 +3072,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `nullCompares` | 499 of 1,000, 426 of them by its own violation, ", and in SQLite" | none, a bug of arithmetic | 0 |
 | `evalStops` | 184 of 1,000, 160 of them by its own violation, ", and in SQLite" | none, a bug of arithmetic | 0 |
 | `errorSkipsRow` | 299 of 1,000, 286 of them by its own violation, ", and in SQLite" | none, a bug of arithmetic | 0 |
-| `copyAcross` | 171 of 1,000, 78 of them by its own violation, "the storage core refused a call that the engine had checked" | none, a bug of arithmetic | 0 |
+| `copyAcross` | 245 of 1,000, 177 of them by its own violation, "the rules of the types of arithmetic refuse it" (on 2027-01-02) | none, a bug of arithmetic | 0 |
 | `copySelf` | 164 of 1,000, 103 of them by its own violation, ", and in SQLite" | none, a bug of arithmetic | 0 |
 | `oneCommit` | 997 of 1,000, 977 of them by its own violation, "is a statement of its own" (on 2026-12-29) | none, a bug of several statements | 0 |
 | `goOn` | 999 of 1,000, each by its own violation, "which failed" (on 2026-12-29) | none, a bug of several statements | 0 |
@@ -3102,13 +3102,13 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `existsAgain` | 371 of 1,000, 356 of them by its own violation, "rows in SQLite, and its caller was told" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `noFromTwice` | 705 of 1,000, each by its own violation, "and the rules, in their order" (on 2027-01-01) | none, a bug of the select list | 0 |
 | `aliasLost` | 995 of 1,000, each by its own violation, "and the columns are" (on 2027-01-01) | none, a bug of the select list | 0 |
-| `nullTakesDefault` | 357 of 1,000, 234 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the defaults | 0 |
-| `uniqueFirst` | 77 of 1,000, 67 of them by its own violation, "and by the rules the default of the column" | none, a bug of the defaults | 0 |
-| `defaultErrorNull` | 208 of 1,000, each by its own violation, "and by the rules the default of the column" | none, a bug of the defaults | 0 |
-| `operandsReversed` | 348 of 1,000, 318 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the defaults | 0 |
-| `excludedNoDefault` | 82 of 1,000, 50 of them by its own violation, ", and in SQLite" | none, a bug of the defaults | 0 |
-| `randomOnce` | 180 of 1,000, each by its own violation, "which SQLite's result of its operator justifies it for no row" | none, a bug of `randomblob` | 0 |
-| `randomServes` | 273 of 1,000, 249 of them by its own violation, "which SQLite's result of its operator justifies it for no row" (on 2026-12-29) | none, a bug of `randomblob` | 0 |
+| `nullTakesDefault` | 327 of 1,000, 205 of them by its own violation, "for its key after the statements of the commit" (on 2027-01-02) | none, a bug of the defaults | 0 |
+| `uniqueFirst` | 220 of 1,000, 162 of them by its own violation, "and by the rules the default of the column" (on 2027-01-02) | none, a bug of the defaults | 0 |
+| `defaultErrorNull` | 357 of 1,000, each by its own violation, "and by the rules the default of the column" (on 2027-01-02) | none, a bug of the defaults | 0 |
+| `operandsReversed` | 374 of 1,000, 322 of them by its own violation, "for its key after the statements of the commit" (on 2027-01-02) | none, a bug of the defaults | 0 |
+| `excludedNoDefault` | 194 of 1,000, 129 of them by its own violation, ", and in SQLite" (on 2027-01-02) | none, a bug of the defaults | 0 |
+| `randomOnce` | 175 of 1,000, each by its own violation, "which SQLite's result of its operator justifies it for no row" (on 2027-01-02) | none, a bug of `randomblob` | 0 |
+| `randomServes` | 280 of 1,000, 253 of them by its own violation, "which SQLite's result of its operator justifies it for no row" (on 2027-01-02) | none, a bug of `randomblob` | 0 |
 | `countBeforeFilter` | 749 of 1,000, 627 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
 | `countDropLast` | 695 of 1,000, 654 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
 | `countNoEmptyRow` | 928 of 1,000, 912 of them by its own violation, "and the rules, in their order" | none, a bug of `count(*)` | 0 |
@@ -3193,7 +3193,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `distinctSubquery` | 742 of 1,000, 732 of them by its own violation, `with another error: the engine gives the error "s4ql: subquery used as a value gave more than one row` | none, a bug of DISTINCT | 0 |
 | `distinctOutsideTaken` | 286 of 1,000, 250 of them by its own violation, "SELECT with an ORDER BY that can tie (at offset" (on 2026-12-29) | none, a bug of DISTINCT | 0 |
 | `distinctNulls` | 683 of 1,000, 572 of them by its own violation, "DISTINCT over a table in sorted order with rows too many" | none, a bug of DISTINCT | 0 |
-| `spoolHeldBits` | 93 of 1,000, 87 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the read spool | 0 |
+| `spoolHeldBits` | 393 of 1,000, 381 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-02) | none, a bug of the read spool | 0 |
 | `spoolHeldHash` | 584 of 1,000, 478 of them by its own violation, "DISTINCT over a table in sorted order without some rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
 | `spoolSpillLoses` | 297 of 1,000, 276 of them by its own violation, "DISTINCT over a table in sorted order without some rows" (on 2027-01-01) | none, a bug of the read spool | 0 |
 | `spoolSpillTwice` | 321 of 1,000, 305 of them by its own violation, "with a row given twice: the engine gives" (on 2027-01-01) | none, a bug of the read spool | 0 |
@@ -3286,9 +3286,9 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `instrBytes` | 247 of 1,000, 171 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
 | `lowerUnicode` | 201 of 1,000, 170 of them by its own violation, "the engine gives the rows" | none, a bug of the functions of text | 0 |
 | `hexNull` | 238 of 1,000, 105 of them by its own violation, "the engine gives the rows" | none, a bug of the functions of text | 0 |
-| `hexLower` | 776 of 1,000, 762 of them by its own violation, "for its key after the statements of the commit" (on 2026-12-29) | none, a bug of the functions of text | 0 |
-| `concatTurned` | 992 of 1,000, each by its own violation, "for its key after the statements of the commit" | none, a bug of the functions of text | 0 |
-| `concatNull` | 460 of 1,000, 369 of them by its own violation, "for its key after the statements of the commit" | none, a bug of the functions of text | 0 |
+| `hexLower` | 687 of 1,000, 669 of them by its own violation, "for its key after the statements of the commit" (on 2027-01-02) | none, a bug of the functions of text | 0 |
+| `concatTurned` | 980 of 1,000, 977 of them by its own violation, "for its key after the statements of the commit" (on 2027-01-02) | none, a bug of the functions of text | 0 |
+| `concatNull` | 397 of 1,000, 295 of them by its own violation, "for its key after the statements of the commit" (on 2027-01-02) | none, a bug of the functions of text | 0 |
 | `nullArgument` | 887 of 1,000, 858 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
 | `extremeNull` | 608 of 1,000, 517 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
 | `roundEven` | 377 of 1,000, 222 of them by its own violation, "and the rules, in their order" | none, a bug of the functions of text and numbers | 0 |
@@ -3378,7 +3378,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `joinedPerRow` | 820 of 1,000, 820 of them by its own violation, "the event of the join has statement.rows_read" | none, a bug of a body as a table of a join | 0 |
 | `joinedTwice` | 750 of 1,000, 728 of them by its own violation, `` the event of the select over a body has statement.bodies.held_rows " `` | none, a bug of a body as a table of a join | 0 |
 | `joinedTwoStates` | 724 of 1,000, 195 of them by its own violation, "join of a held body without some rows: the engine gives" | none, a bug of a body as a table of a join | 0 |
-| `joinedLimitLate` | 542 of 1,000, 83 of them by its own violation, "join of a held body with rows too many: the engine gives" | none, a bug of a body as a table of a join | 0 |
+| `joinedLimitLate` | 553 of 1,000, 279 of them by its own violation, "the event of the select over a body has statement.bodies.held_rows " (on 2027-01-02) | none, a bug of a body as a table of a join | 0 |
 | `joinedUnmatchedLost` | 848 of 1,000, 742 of them by its own violation, "join of a held body without some rows: the engine gives" | none, a bug of a body as a table of a join | 0 |
 | `joinedUnmatchedTwice` | 834 of 1,000, 725 of them by its own violation, "join of a held body with rows too many: the engine gives" | none, a bug of a body as a table of a join | 0 |
 | `joinedAcross` | 522 of 1,000, 350 of them by its own violation, "join of merged bodies without some rows: the engine gives" | none, a bug of a body as a table of a join | 0 |
@@ -3398,28 +3398,28 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `paramMixed` | 935 of 1,000, 935 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
 | `paramPrefixes` | 747 of 1,000, 571 of them by its own violation, ", whose parameters the rule refuses with \"parameters of two kinds, " | none, a bug of parameters | 0 |
 | `paramOuterCollides` | 129 of 1,000, 63 of them by its own violation, "s4ql: not supported: argument " | none, a bug of parameters | 0 |
-| `selectedReadsOwn` | 757 of 1,000, 721 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
-| `selectedPartial` | 101 of 1,000, 98 of them by its own violation, "and the select fails with" | none, a bug of `insert ... select` | 0 |
-| `selectedByName` | 450 of 1,000, 99 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
-| `selectedReversed` | 661 of 1,000, 517 of them by its own violation, "the event of the insert has statement.insert." | none, a bug of `insert ... select` | 0 |
+| `selectedReadsOwn` | 753 of 1,000, 728 of them by its own violation, "the event of the insert has statement.insert." (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
+| `selectedPartial` | 529 of 1,000, 526 of them by its own violation, "and the select fails with" (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
+| `selectedByName` | 400 of 1,000, 239 of them by its own violation, ", the insert gives the error" (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
+| `selectedReversed` | 640 of 1,000, 467 of them by its own violation, "the event of the insert has statement.insert." (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
 | `selectedReturningOpen` | 233 of 1,000, each by its own violation, ", and the rules refuse it with " (on 2026-12-31) | none, a bug of `insert ... select` | 0 |
-| `selectedDefaultNull` | 657 of 1,000, 275 of them by its own violation, "the insert gives the rows [" | none, a bug of `insert ... select` | 0 |
-| `selectedUnchecked` | 233 of 1,000, each by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the" | none, a bug of `insert ... select` | 0 |
-| `selectedDeduplicated` | 350 of 1,000, 212 of them by its own violation, "the insert gives the error "" | none, a bug of `insert ... select` | 0 |
-| `selectedCounted` | 520 of 1,000, 429 of them by its own violation, "the insert counts" | none, a bug of `insert ... select` | 0 |
-| `selectedUnordered` | 905 of 1,000, 881 of them by its own violation, "the insert gives "s4ql: not supported: SELECT of more than one row without ORDER BY" | none, a bug of `insert ... select` | 0 |
-| `selectedUncharged` | 265 of 1,000, each by its own violation, "rows of the select of an insert and its groups exceeded" | none, a bug of `insert ... select` | 0 |
-| `valuesTimePerRow` | 818 of 1,000, 629 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
-| `valuesTimeApart` | 748 of 1,000, 526 of them by its own violation, "insert: a moment later" | none, a bug of expressions in `values` | 0 |
-| `valuesRandomOnce` | 593 of 1,000, 262 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
-| `valuesAllFirst` | 323 of 1,000, 322 of them by its own violation, "the insert gives the error" | none, a bug of expressions in `values` | 0 |
-| `valuesUnchecked` | 784 of 1,000, 486 of them by its own violation, "and the rules refuse it with" | none, a bug of expressions in `values` | 0 |
-| `valuesExcludedNull` | 894 of 1,000, 765 of them by its own violation, "the insert gives the error" | none, a bug of expressions in `values` | 0 |
-| `valuesArgumentsOfFirst` | 992 of 1,000, 374 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
-| `valuesErrorNull` | 959 of 1,000, 958 of them by its own violation, ", and by the rules an expression fails with one of" | none, a bug of expressions in `values` | 0 |
-| `valuesKeptOnError` | 560 of 1,000, 467 of them by its own violation, ", and by the rules an expression fails with one of" (on 2026-12-31) | none, a bug of expressions in `values` | 0 |
-| `valuesDefaultForNull` | 176 of 1,000, 67 of them by its own violation, "the insert gives the rows [" | none, a bug of expressions in `values` | 0 |
-| `valuesRecomputed` | 309 of 1,000, 287 of them by its own violation, "the replay of the log holds" | none, a bug of expressions in `values` | 0 |
+| `selectedDefaultNull` | 616 of 1,000, 253 of them by its own violation, "the insert gives the rows [" (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
+| `selectedUnchecked` | 220 of 1,000, each by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the" (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
+| `selectedDeduplicated` | 334 of 1,000, 203 of them by its own violation, "the insert gives the error "" (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
+| `selectedCounted` | 483 of 1,000, 394 of them by its own violation, "the insert counts" (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
+| `selectedUnordered` | 890 of 1,000, 869 of them by its own violation, "the insert gives "s4ql: not supported: SELECT of more than one row without ORDER BY" (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
+| `selectedUncharged` | 265 of 1,000, each by its own violation, "rows of the select of an insert and its groups exceeded" (on 2027-01-02) | none, a bug of `insert ... select` | 0 |
+| `valuesTimePerRow` | 742 of 1,000, 551 of them by its own violation, "insert: a moment later" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesTimeApart` | 674 of 1,000, 451 of them by its own violation, "insert: a moment later" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesRandomOnce` | 515 of 1,000, 211 of them by its own violation, "the insert gives the rows [" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesAllFirst` | 259 of 1,000, 258 of them by its own violation, "the insert gives the error" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesUnchecked` | 739 of 1,000, 458 of them by its own violation, "and the rules refuse it with" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesExcludedNull` | 838 of 1,000, 694 of them by its own violation, "the insert gives the error" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesArgumentsOfFirst` | 993 of 1,000, 281 of them by its own violation, "the insert gives the rows [" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesErrorNull` | 918 of 1,000, 916 of them by its own violation, ", and by the rules an expression fails with one of" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesKeptOnError` | 485 of 1,000, 380 of them by its own violation, ", and by the rules an expression fails with one of" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesDefaultForNull` | 528 of 1,000, 433 of them by its own violation, "the insert gives the rows [" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
+| `valuesRecomputed` | 282 of 1,000, 262 of them by its own violation, "the replay of the log holds" (on 2027-01-02) | none, a bug of expressions in `values` | 0 |
 | `inNullForgotten` | 529 of 1,000, 207 of them by its own violation, "select of one table in the order of its loops with rows too many" | none, a bug of IN of a subquery | 0 |
 | `inNullFound` | 611 of 1,000, 371 of them by its own violation, "select of one table in the order of its loops with rows too many" | none, a bug of IN of a subquery | 0 |
 | `inEmptyNull` | 467 of 1,000, 130 of them by its own violation, "select of one table in the order of its loops without some rows" | none, a bug of IN of a subquery | 0 |
@@ -3434,7 +3434,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `inHavingEarly` | 240 of 1,000, 238 of them by its own violation, "select of one table with aggregates with another error" | none, a bug of IN of a subquery | 0 |
 | `lateralOnce` | 842 of 1,000, 603 of them by its own violation, "select of one table in sorted order with other rows: the engine gives" (on 2027-01-01) | none, a bug of correlated subqueries | 0 |
 | `lateralPrevious` | 844 of 1,000, 646 of them by its own violation, "select of one table in sorted order with other rows: the engine gives" (on 2027-01-01) | none, a bug of correlated subqueries | 0 |
-| `lateralNullMatches` | 659 of 1,000, 81 of them by its own violation, "select of one table in sorted order with rows too many: the engine gives" (on 2027-01-01) | none, a bug of correlated subqueries | 0 |
+| `lateralNullMatches` | 659 of 1,000, 244 of them by its own violation, "select of one table in delivered order with other rows: the engine gives" (on 2027-01-02) | none, a bug of correlated subqueries | 0 |
 | `lateralNullExists` | 472 of 1,000, 115 of them by its own violation, "select of one table in sorted order without some rows: the engine gives" (on 2027-01-01) | none, a bug of correlated subqueries | 0 |
 | `lateralTurned` | 535 of 1,000, 217 of them by its own violation, "select of one table in sorted order with other rows: the engine gives" (on 2027-01-01) | none, a bug of correlated subqueries | 0 |
 | `lateralOutward` | 569 of 1,000, 169 of them by its own violation, "select of one table in sorted order with other rows: the engine gives" (on 2027-01-01) | none, a bug of correlated subqueries | 0 |
@@ -3450,7 +3450,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `schemaAutomaticMissing` | 999 of 1,000, 658 of them by its own violation, "select of one table in sorted order without some rows: the engine gives" (on 2027-01-01) | none, a bug of reading the schema | 0 |
 | `schemaAutomaticNumbered` | 855 of 1,000, 492 of them by its own violation, "select of one table in sorted order with other rows: the engine gives" (on 2027-01-01) | none, a bug of reading the schema | 0 |
 | `schemaKeyListed` | 1000 of 1,000, 653 of them by its own violation, "select of one table in sorted order with rows too many: the engine gives" (on 2027-01-01) | none, a bug of reading the schema | 0 |
-| `schemaOutside` | 716 of 1,000, 97 of them by its own violation, "select of one table in sorted order without some rows: the engine gives" (on 2027-01-01) | none, a bug of reading the schema | 0 |
+| `schemaOutside` | 716 of 1,000, 346 of them by its own violation, "select of one table in delivered order without some rows: the engine gives" (on 2027-01-02) | none, a bug of reading the schema | 0 |
 | `schemaRolledBack` | 294 of 1,000, 110 of them by its own violation, "select of one table in delivered order with rows too many: the engine gives" (on 2027-01-01) | none, a bug of reading the schema | 0 |
 | `schemaStale` | 498 of 1,000, 150 of them by its own violation, "select of one table in delivered order with other rows: the engine gives" (on 2027-01-01) | none, a bug of reading the schema | 0 |
 | `schemaBoundOpen` | 208 of 1,000, 125 of them by its own violation, "select of one table in delivered order without some rows: the engine gives" (on 2027-01-01) | none, a bug of reading the schema | 0 |
@@ -3461,15 +3461,15 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `zeroSignLost` in `aggregates` | 491 of 1,000, 477 of them by its own violation, "and the rules, in their order" (on 2026-12-29) | none, a bug of the order of rows | 0 |
 | `sumPlain` in `forward` | 412 of 1,000, 406 of them by its own violation, " with other rows: the engine gives" | none, a bug of the order of rows | 0 |
 | `sumReverse` in `forward` | 279 of 1,000, 231 of them by its own violation, " with another error: the engine gives" | none, a bug of the order of rows | 0 |
-| `keyTableOrder` | 469 of 1,000, 365 of them by its own violation, "the event of the join has statement.access" | none, a bug of keys of several columns | 0 |
-| `keyFirstFinds` | 376 of 1,000, 71 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |
-| `keyRangePast` | 401 of 1,000, 186 of them by its own violation, "select of one table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
-| `keyConflictFirst` | 761 of 1,000, 701 of them by its own violation, "changes no row, is in no commit, and changes" | none, a bug of keys of several columns | 0 |
-| `keyPartKept` | 154 of 1,000, 130 of them by its own violation, "the replay of the log holds" | none, a bug of keys of several columns | 0 |
-| `keyLookupUnique` | 496 of 1,000, 129 of them by its own violation, "inner join in delivered order without some rows" | none, a bug of keys of several columns | 0 |
-| `keyNullTaken` | 165 of 1,000, 163 of them by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column" | none, a bug of keys of several columns | 0 |
-| `keyDistinctPart` | 187 of 1,000, 111 of them by its own violation, "DISTINCT over a table in delivered order with rows too many" | none, a bug of keys of several columns | 0 |
-| `replayFirstColumn` | 828 of 1,000, 490 of them by its own violation, "the replay of the log holds" | none, a bug of keys of several columns | 0 |
+| `keyTableOrder` | 487 of 1,000, 384 of them by its own violation, "the event of the join has statement.access" (on 2027-01-02) | none, a bug of keys of several columns | 0 |
+| `keyFirstFinds` | 437 of 1,000, 229 of them by its own violation, "inner join in delivered order without some rows" (on 2027-01-02) | none, a bug of keys of several columns | 0 |
+| `keyRangePast` | 393 of 1,000, 234 of them by its own violation, "select of one table in delivered order with rows too many" (on 2027-01-02) | none, a bug of keys of several columns | 0 |
+| `keyConflictFirst` | 767 of 1,000, 703 of them by its own violation, "changes no row, is in no commit, and changes" (on 2027-01-02) | none, a bug of keys of several columns | 0 |
+| `keyPartKept` | 184 of 1,000, 163 of them by its own violation, "the replay of the log holds" (on 2027-01-02) | none, a bug of keys of several columns | 0 |
+| `keyLookupUnique` | 558 of 1,000, 381 of them by its own violation, "inner join in sorted order without some rows" (on 2027-01-02) | none, a bug of keys of several columns | 0 |
+| `keyNullTaken` | 174 of 1,000, 173 of them by its own violation, "the storage core refused a call that the engine had checked: invalid: NULL in the primary-key column" (on 2027-01-02) | none, a bug of keys of several columns | 0 |
+| `keyDistinctPart` | 375 of 1,000, 338 of them by its own violation, "DISTINCT over a table in delivered order with rows too many" (on 2027-01-02) | none, a bug of keys of several columns | 0 |
+| `replayFirstColumn` | 823 of 1,000, 560 of them by its own violation, "the replay of the log holds" (on 2027-01-02) | none, a bug of keys of several columns | 0 |
 | `likeCase` | 819 of 1,000, 338 of them by its own violation, "select of one table in the order of its loops without some rows: the engine gives" | none, a bug of `like` | 0 |
 | `likeFoldsAll` | 695 of 1,000, 126 of them by its own violation, "select of one table in the order of its loops without some rows: the engine gives" | none, a bug of `like` | 0 |
 | `likeByte` | 868 of 1,000, 63 of them by its own violation, "select of one table in delivered order without some rows: the engine gives" (on 2026-12-29) | none, a bug of `like` | 0 |
@@ -3493,7 +3493,7 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `schemaPerTable` | 175 of 1,000, 165 of them by its own violation, "the log is broken: it renames the table" | none, a bug of ALTER TABLE RENAME | 0 |
 | `renameForgotten` | 960 of 1,000, 852 of them by its own violation, ", is not in the log" | none, a bug of ALTER TABLE RENAME | 0 |
 | `renamesReversed` | 210 of 1,000, 177 of them by its own violation, "the log is broken: it renames the column" | none, a bug of ALTER TABLE RENAME | 0 |
-| `renamedEntryKept` | 484 of 1,000, 74 of them by its own violation, "that the transaction changed is gone" (on 2026-12-29) | none, a bug of ALTER TABLE RENAME | 0 |
+| `renamedEntryKept` | 484 of 1,000, 410 of them by its own violation, "that the transaction created is gone" (on 2027-01-02) | none, a bug of ALTER TABLE RENAME | 0 |
 | `renameLegacy` | 658 of 1,000, each by its own violation, "its record of foreign key" | none, a bug of ALTER TABLE RENAME | 0 |
 | `parentKept` | 746 of 1,000, each by its own violation, "its record of foreign key" | none, a bug of ALTER TABLE RENAME | 0 |
 | `renamedTwice` | 156 of 1,000, 147 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE RENAME | 0 |
@@ -3501,30 +3501,30 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `renamedIndexLost` | 536 of 1,000, 528 of them by its own violation, "the event of the join has statement.access" | none, a bug of ALTER TABLE RENAME | 0 |
 | `renamedUniqueLost` | 628 of 1,000, 568 of them by its own violation, "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint" (on 2026-12-29) | none, a bug of ALTER TABLE RENAME | 0 |
 | `renamedDefaultLost` | 750 of 1,000, 155 of them by its own violation, "gives 19/1299: NOT NULL constraint failed:" | none, a bug of ALTER TABLE RENAME | 0 |
-| `uniquePlain` | 547 of 1,000, 326 of them by its own violation, "fails in SQLite: 19/2067: UNIQUE constraint failed:" (on 2026-12-29) | none, a bug of uniqueness | 0 |
-| `uniqueBuildBlind` | 201 of 1,000, each by its own violation, "fails in SQLite: 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
-| `uniqueInsertReplaces` | 582 of 1,000, 378 of them by its own violation, "it deletes the key [" | none, a bug of uniqueness | 0 |
-| `uniqueUpdateReplaces` | 476 of 1,000, 232 of them by its own violation, "it deletes the key [" | none, a bug of uniqueness | 0 |
+| `uniquePlain` | 555 of 1,000, 352 of them by its own violation, "fails in SQLite: 19/2067: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueBuildBlind` | 190 of 1,000, each by its own violation, "fails in SQLite: 19/2067: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueInsertReplaces` | 568 of 1,000, 355 of them by its own violation, "it deletes the key [" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueUpdateReplaces` | 572 of 1,000, 218 of them by its own violation, "it deletes the key [" (on 2027-01-02) | none, a bug of uniqueness | 0 |
 | `uniqueStatementBlind` | 254 of 1,000, 252 of them by its own violation, `` the insert of several rows " `` | none, a bug of uniqueness | 0 |
-| `uniqueNullsEqual` | 667 of 1,000, 584 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
-| `uniqueFirstColumn` | 733 of 1,000, 676 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
-| `uniqueSelfCollides` | 562 of 1,000, each by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
-| `uniqueAsKey` | 721 of 1,000, each by its own violation, "gives 19/1555: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
-| `uniqueOldestFirst` | 326 of 1,000, 324 of them by its own violation, ", and in SQLite 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
-| `uniqueKeyOrder` | 153 of 1,000, 90 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
-| `uniqueTargetIsKey` | 210 of 1,000, 199 of them by its own violation, ") do update set" | none, a bug of uniqueness | 0 |
-| `uniqueAnyIsKey` | 505 of 1,000, each by its own violation, "gives 19/2067: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
+| `uniqueNullsEqual` | 677 of 1,000, 589 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueFirstColumn` | 744 of 1,000, 664 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueSelfCollides` | 569 of 1,000, each by its own violation, "gives 19/2067: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueAsKey` | 745 of 1,000, each by its own violation, "gives 19/1555: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueOldestFirst` | 355 of 1,000, 352 of them by its own violation, ", and in SQLite 19/2067: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueKeyOrder` | 248 of 1,000, 162 of them by its own violation, "gives 19/2067: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueTargetIsKey` | 225 of 1,000, 217 of them by its own violation, ") do update set" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueAnyIsKey` | 522 of 1,000, each by its own violation, "gives 19/2067: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
 | `uniqueOrderTotal` | 227 of 1,000, 126 of them by its own violation, `` the event of the join has statement.access " `` | none, a bug of uniqueness | 0 |
-| `orderNullable` | 532 of 1,000, 155 of them by its own violation, " with "", and the rules with "" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
-| `orderFirstColumn` | 655 of 1,000, 152 of them by its own violation, " with "", and the rules with "" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
-| `orderPlainIndex` | 216 of 1,000, 118 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
-| `orderDropped` | 239 of 1,000, 195 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
-| `orderAnyTable` | 531 of 1,000, 314 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
-| `orderFirstTable` | 423 of 1,000, 195 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
-| `orderPartShown` | 192 of 1,000, 142 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
-| `orderDistinctAny` | 144 of 1,000, 98 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
-| `orderPartitionLeft` | 159 of 1,000, 101 of them by its own violation, "row_number under an ORDER BY that can tie" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
-| `orderFirstNamed` | 101 of 1,000, each by its own violation, "has statement.order.unique "" (on 2027-01-01) | none, a bug of the rule of total orders | 0 |
+| `orderNullable` | 494 of 1,000, 184 of them by its own violation, " with "", and the rules with "" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
+| `orderFirstColumn` | 634 of 1,000, 197 of them by its own violation, " with "", and the rules with "" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
+| `orderPlainIndex` | 202 of 1,000, 121 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
+| `orderDropped` | 234 of 1,000, 189 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
+| `orderAnyTable` | 443 of 1,000, 246 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
+| `orderFirstTable` | 355 of 1,000, 127 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
+| `orderPartShown` | 187 of 1,000, 137 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
+| `orderDistinctAny` | 195 of 1,000, 136 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
+| `orderPartitionLeft` | 225 of 1,000, 140 of them by its own violation, "row_number under an ORDER BY that can tie" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
+| `orderFirstNamed` | 92 of 1,000, each by its own violation, "has statement.order.unique "" (on 2027-01-02) | none, a bug of the rule of total orders | 0 |
 | `pinInOr` | 601 of 1,000, 80 of them by its own violation, "with "", and the rules with \" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
 | `pinLeftOn` | 130 of 1,000, 99 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
 | `pinIsNull` | 148 of 1,000, 111 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
@@ -3535,9 +3535,9 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `pinNullable` | 199 of 1,000, 148 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
 | `tiedExpression` | 518 of 1,000, 403 of them by its own violation, ", and by the model the rows under the LIMIT can tie" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
 | `tiedStandIn` | 147 of 1,000, each by its own violation, ")", and the rules with "" (on 2026-12-31) | none, a bug of the rules of a limit that the text decides | 0 |
-| `deletesLast` | 395 of 1,000, each by its own violation, ": the log is broken: it deletes a row of the table" | none, a bug of uniqueness | 0 |
-| `swapRefused` | 209 of 1,000, each by its own violation, ": the log is broken: UNIQUE constraint failed:" | none, a bug of uniqueness | 0 |
-| `uniqueForgotten` | 897 of 1,000, 894 of them by its own violation, "the replay of the log holds" | none, a bug of uniqueness | 0 |
+| `deletesLast` | 383 of 1,000, each by its own violation, ": the log is broken: it deletes a row of the table" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `swapRefused` | 238 of 1,000, each by its own violation, ": the log is broken: UNIQUE constraint failed:" (on 2027-01-02) | none, a bug of uniqueness | 0 |
+| `uniqueForgotten` | 897 of 1,000, 896 of them by its own violation, "the replay of the log holds" (on 2027-01-02) | none, a bug of uniqueness | 0 |
 | `foreignInsertBlind` | 904 of 1,000, 812 of them by its own violation, "SQLite 19/787: FOREIGN KEY constraint failed" | none, a bug of foreign keys | 0 |
 | `foreignChildBlind` | 409 of 1,000, 269 of them by its own violation, "SQLite 19/787: FOREIGN KEY constraint failed" | none, a bug of foreign keys | 0 |
 | `foreignParentBlind` | 405 of 1,000, 258 of them by its own violation, "SQLite 19/787: FOREIGN KEY constraint failed" | none, a bug of foreign keys | 0 |
@@ -3578,32 +3578,32 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `unionsJoined` | 286 of 1,000, each by its own violation, "1/1: integer overflow" (on 2027-01-01) | none, a bug of the order of a body | 0 |
 | `extremumZeroFirst` | 722 of 1,000, 720 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `storedSigned` | 661 of 1,000, 622 of them by its own violation, "the engine refuses the join with "LIMIT" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `distinctZeroFirst` | 319 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
+| `distinctZeroFirst` | 274 of 1,000, 273 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-02) | none, a bug of the zeros | 0 |
 | `openZeroEager` | 285 of 1,000, each by its own violation, ", and no order of the rows shows two signs" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `negativeUpserted` | 76 of 1,000, 71 of them by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `unionZeroFirst` | 424 of 1,000, 422 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `groupZeroFirst` | 361 of 1,000, 359 of them by its own violation, ", and the order of the rows decides the sign of a zero" (on 2026-12-31) | none, a bug of the zeros | 0 |
 | `negativeInserted` | 349 of 1,000, 348 of them by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `negativeDefault` | 115 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-30) | none, a bug of the zeros | 0 |
+| `negativeDefault` | 117 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2027-01-02) | none, a bug of the zeros | 0 |
 | `negativeSelected` | 208 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2026-12-31) | none, a bug of the zeros | 0 |
-| `negativeUpdated` | 165 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2027-01-01) | none, a bug of the zeros | 0 |
-| `tiesZeroFirst` | 571 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the zeros | 0 |
+| `negativeUpdated` | 163 of 1,000, each by its own violation, "s4ql: negative zero for the REAL column" (on 2027-01-02) | none, a bug of the zeros | 0 |
+| `tiesZeroFirst` | 565 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-02) | none, a bug of the zeros | 0 |
 | `limitZeroFirst` | 282 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the zeros | 0 |
 | `limitZeroHeld` | 155 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the zeros | 0 |
 | `numbersZeroFirst` | 231 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the zeros | 0 |
-| `groupTiesZeroFirst` | 501 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-01) | none, a bug of the zeros | 0 |
+| `groupTiesZeroFirst` | 488 of 1,000, each by its own violation, ", and the order of the rows decides the sign of a zero" (on 2027-01-02) | none, a bug of the zeros | 0 |
 | `keepTooBig` | 110 of 1,000, 107 of them by its own violation, "the replay of the log holds" (on 2027-01-01) | none, a bug of two features in one statement | 0 |
 | `keysForgotten` | 981 of 1,000, 978 of them by its own violation, "the replay of the log holds" | none, a bug of foreign keys | 0 |
-| `dropKept` | 126 of 1,000, 87 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
-| `dropForgotten` | 893 of 1,000, 606 of them by its own violation, "the log is broken: it adds the column" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
-| `dropNeighbour` | 864 of 1,000, 761 of them by its own violation, "the log is broken" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
-| `dropAfterRows` | 622 of 1,000, 609 of them by its own violation, "the log is broken" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
-| `dropActionsStale` | 175 of 1,000, 171 of them by its own violation, "the replay of the log holds" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
-| `dropDefaultLost` | 190 of 1,000, 143 of them by its own violation, "NOT NULL constraint failed" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
-| `dropIndexStale` | 143 of 1,000, 83 of them by its own violation, "the replay of the log holds" (on 2026-12-29) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
-| `dropsReversed` | 103 of 1,000, 92 of them by its own violation, "the log is broken" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
-| `dropByPlace` | 875 of 1,000, 845 of them by its own violation, "a key, a constraint, or an index holds the column" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
-| `dropFirstHeld` | 441 of 1,000, 390 of them by its own violation, "a key, a constraint, or an index holds the column" | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropKept` | 222 of 1,000, 183 of them by its own violation, ", and in SQLite columns " (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropForgotten` | 875 of 1,000, 650 of them by its own violation, "the log is broken: it adds the column" (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropNeighbour` | 838 of 1,000, 772 of them by its own violation, "the log is broken" (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropAfterRows` | 711 of 1,000, 679 of them by its own violation, "the log is broken" (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropActionsStale` | 188 of 1,000, 186 of them by its own violation, "the replay of the log holds" (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropDefaultLost` | 154 of 1,000, 105 of them by its own violation, "NOT NULL constraint failed" (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropIndexStale` | 240 of 1,000, 135 of them by its own violation, "the replay of the log holds" (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropsReversed` | 286 of 1,000, 265 of them by its own violation, "the log is broken" (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropByPlace` | 866 of 1,000, 841 of them by its own violation, "a key, a constraint, or an index holds the column" (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
+| `dropFirstHeld` | 367 of 1,000, each by its own violation, "a key, a constraint, or an index holds the column" (on 2027-01-02) | none, a bug of ALTER TABLE DROP COLUMN | 0 |
 | `insertCastJoins` | 665 of 1,000, 487 of them by its own violation, "the engine does not give the error of SQLite, 1/1: no such table: " | none, a bug of the errors of an insert | 0 |
 | `insertCastInside` | 435 of 1,000, each by its own violation, "the engine does not give the error of SQLite, 1/1: all VALUES must have the same number of terms" | none, a bug of the errors of an insert | 0 |
 | `insertWidthsFirst` | 890 of 1,000, 583 of them by its own violation, "the engine does not give the error of SQLite, 1/1: no such table: " | none, a bug of the errors of an insert | 0 |
@@ -3673,39 +3673,39 @@ The counts are from when each bug was planted. Since 2026-12-29 [a `select` that
 | `carriedGroupWritten` | 143 of 1,000, each by its own violation, "a select over a merged body with another error: the engine gives" | none, a bug of the columns of a body | 0 |
 | `carriedGroupEvery` | 394 of 1,000, each by its own violation, "a select over a merged body with another error: the engine gives" | none, a bug of the columns of a body | 0 |
 | `carriedBeforeHaving` | 202 of 1,000, each by its own violation, "a select over a merged body with another error: the engine gives" | none, a bug of the columns of a body | 0 |
-| `returningFilterSwaps` | 321 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `returningNestedSwaps` | 259 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `returningInsertSwaps` | 564 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returningFilterSwaps` | 313 of 1,000, each by its own violation, "and SQLite, in the order of its writes," (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returningNestedSwaps` | 249 of 1,000, each by its own violation, "and SQLite, in the order of its writes," (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returningInsertSwaps` | 562 of 1,000, each by its own violation, "and SQLite, in the order of its writes," (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedByKey` | 569 of 1,000, each by its own violation, "], and its rows in the order of the text " (on 2026-12-31) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `returnedByNewKey` | 147 of 1,000, each by its own violation, "and SQLite, in the order of its writes," | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `returnedByIndex` | 149 of 1,000, 73 of them by its own violation, "and SQLite, in the order of its writes," (on 2026-12-31) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returnedByNewKey` | 138 of 1,000, each by its own violation, "and SQLite, in the order of its writes," (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `returnedByIndex` | 182 of 1,000, 152 of them by its own violation, "and SQLite, in the order of its writes," (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `returnedBeside` | 135 of 1,000, each by its own violation, "], and its rows in the order of the text " | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `failureAhead` | 414 of 1,000, each by its own violation, "with other rows before its error:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `groupFailureEnds` | 569 of 1,000, 567 of them by its own violation, "by the rules of order the first failure is" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `groupFailureAlone` | 266 of 1,000, each by its own violation, "got [], and the rules, in their order, [" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `joinWholeReal` | 315 of 1,000, 314 of them by its own violation, "with other rows:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
-| `subqueryBlobEmpty` | 98 of 1,000, each by its own violation, "with other rows:" | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `failureAhead` | 413 of 1,000, each by its own violation, "with other rows before its error:" (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `groupFailureEnds` | 566 of 1,000, 564 of them by its own violation, "by the rules of order the first failure is" (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `groupFailureAlone` | 274 of 1,000, each by its own violation, "got [], and the rules, in their order, [" (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `joinWholeReal` | 295 of 1,000, each by its own violation, "with other rows:" (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
+| `subqueryBlobEmpty` | 262 of 1,000, each by its own violation, "with other rows:" (on 2027-01-02) | none, a bug of the order of rows, of the rows before an error, or of REAL and BLOB | 0 |
 | `openTable` | 307 of 1,000, 279 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openBody` | 436 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openJoin` | 480 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openGroup` | 290 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openDistinct` | 607 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `openCompound` | 858 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2027-01-01) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceCompared` | 221 of 1,000, 110 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-01) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceCompared` | 217 of 1,000, 110 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-02) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceLeftFree` | 60 of 1,000, each by its own violation, "(""), and the rule is "SELECT" (on 2026-12-29) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceGroupPart` | 214 of 1,000, 201 of them by its own violation, "(""), and the rule is "SELECT" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceRedrawn` | 98 of 1,000, 72 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-01) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceSideNull` | 212 of 1,000, 144 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-01) | none, a bug of the order of the rows of a select | 0 |
-| `sequenceTwice` | 201 of 1,000, 159 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-01) | none, a bug of the order of the rows of a select | 0 |
-| `numberAlone` | 371 of 1,000, 294 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-01) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceRedrawn` | 770 of 1,000, 766 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-02) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceSideNull` | 183 of 1,000, 119 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-02) | none, a bug of the order of the rows of a select | 0 |
+| `sequenceTwice` | 701 of 1,000, 692 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-02) | none, a bug of the order of the rows of a select | 0 |
+| `numberAlone` | 343 of 1,000, 277 of them by its own violation, "(""), and the rule is "SELECT" (on 2027-01-02) | none, a bug of the order of the rows of a select | 0 |
 | `sequenceTurned` | 819 of 1,000, each by its own violation, ", and in SQLite columns" (on 2026-12-31) | none, a bug of the order of the rows of a select | 0 |
-| `randomSettled` | 467 of 1,000, each by its own violation, "runs give one order in place of a random one" (on 2027-01-01) | none, a bug of the order of the rows of a select | 0 |
-| `randomRepeats` | 302 of 1,000, each by its own violation, " in a random order, and SQLite" (on 2027-01-01) | none, a bug of the order of the rows of a select | 0 |
+| `randomSettled` | 431 of 1,000, each by its own violation, "runs give one order in place of a random one" (on 2027-01-02) | none, a bug of the order of the rows of a select | 0 |
+| `randomRepeats` | 273 of 1,000, each by its own violation, " in a random order, and SQLite" (on 2027-01-02) | none, a bug of the order of the rows of a select | 0 |
 | `cursorDropsLast` | 777 of 1,000, 777 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorErrorEarly` | 365 of 1,000, 345 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorKeepsRead` | 401 of 1,000, 368 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorLimitMore` | 466 of 1,000, 466 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
-| `cursorSortStops` | 841 of 1,000, 839 of them by its own violation, ", and SQLite" (on 2027-01-01) | none, a bug of the cursors | 0 |
+| `cursorSortStops` | 836 of 1,000, 830 of them by its own violation, ", and SQLite" (on 2027-01-02) | none, a bug of the cursors | 0 |
 | `cursorGroupEarly` | 287 of 1,000, 287 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorGroupSkips` | 289 of 1,000, 289 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
 | `cursorKeepsGroup` | 236 of 1,000, 235 of them by its own violation (on 2026-12-31) | none, a bug of the cursors | 0 |
