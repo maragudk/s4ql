@@ -237,9 +237,7 @@ func (r *ReadTx) writeSnapshotRows(ctx context.Context, st *s4qlpb.SnapshotTable
 	if err := end(); err != nil {
 		return err
 	}
-	if rows > 0 {
-		st.SetRows(rows)
-	}
+	st.SetRows(rows)
 	if d.bugs.snapshot.partOrder {
 		// The planted bug.
 		slices.Reverse(st.GetParts())
@@ -359,7 +357,7 @@ func (l *snapshotLoad) tables(ctx context.Context) error {
 		}
 	}
 	for _, st := range s.GetTables() {
-		t, err := c.loaded(st)
+		t, err := c.lookUp(st.GetTable().GetTable())
 		if err != nil {
 			return err
 		}
@@ -392,7 +390,7 @@ func (l *snapshotLoad) tables(ctx context.Context) error {
 		}
 	}
 	for _, st := range s.GetTables() {
-		t, err := c.loaded(st)
+		t, err := c.lookUp(st.GetTable().GetTable())
 		if err != nil {
 			return err
 		}
@@ -401,15 +399,6 @@ func (l *snapshotLoad) tables(ctx context.Context) error {
 		}
 	}
 	return c.setLoaded(s.GetHeader())
-}
-
-// loaded is the table of st, which the load has created.
-func (c *conn) loaded(st *s4qlpb.SnapshotTable) (*table, error) {
-	t, err := c.lookUp(st.GetTable().GetTable())
-	if err == nil && t == nil {
-		err = fmt.Errorf("%w: the table %q that the load created is gone", ErrCacheVersion, st.GetTable().GetTable())
-	}
-	return t, err
 }
 
 // loadChange applies the change of the schema as [replay] does.
@@ -584,14 +573,12 @@ func (b snapshotBugs) schema(st *s4qlpb.SnapshotTable) (change func([]*s4qlpb.Va
 		return func(row []*s4qlpb.Value) []*s4qlpb.Value { return row[:last] }
 	case b.swapped && last > 0 && columns[last].GetType() == columns[last-1].GetType() && columns[last].GetNullable() == columns[last-1].GetNullable():
 		return func(row []*s4qlpb.Value) []*s4qlpb.Value {
-			row = slices.Clone(row)
 			row[last], row[last-1] = row[last-1], row[last]
 			return row
 		}
 	case b.addedNull && columns[last].GetNullable() && columns[last].GetDefault().HasLiteral():
 		return func(row []*s4qlpb.Value) []*s4qlpb.Value {
 			if proto.Equal(row[last], columns[last].GetDefault().GetLiteral()) {
-				row = slices.Clone(row)
 				row[last] = s4qlpb.Value_builder{Null: &s4qlpb.Null{}}.Build()
 			}
 			return row
