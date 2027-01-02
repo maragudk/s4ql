@@ -2291,8 +2291,12 @@ func TestCursor(t *testing.T) {
 			defer c.Close()
 			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.AnyFile, After: after, Times: 1})
 			defer vfs.Fail(faultvfs.Fault{})
+			failures := vfs.Failures()
 			for n := 0; ; n++ {
-				if row, err := c.Next(); err != nil || row == nil {
+				row, err := c.Next()
+				// No row comes after the failure, which can have ended the transaction in SQLite.
+				is.Equal(t, vfs.Failures() > failures, err != nil, fmt.Sprint(after, ", ", ahead, ", ", n))
+				if err != nil || row == nil {
 					return n, r.RowsRead(), err
 				}
 			}
