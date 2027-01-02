@@ -9242,7 +9242,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// In seed 4611686018427410001 a CAST to REAL in DO UPDATE takes a boolean, and the upsert succeeds.
 		// In seed 4611686018427390769 it is an expression without a column, and in seed 4611686018427394705 one of a
 		// WHERE that no row passes. In seed 4611686018427397521 the rows before an error have the number of a boolean.
-		{"jsonTrueAny", defaultWorkload, "default", stmttest.JSON, operatorJSON},
+		{"jsonTrueAny", hammerWorkload, "hammer", stmttest.JSON, operatorJSON},
 		{"jsonWide", defaultWorkload, "default", stmttest.JSON, operatorJSON},
 		// The bugs of ALTER TABLE ADD COLUMN. A wrong value of a row that is older than the column shows in
 		// a read first, and then in the rows that a later write takes, changes, and gives back.
@@ -9442,7 +9442,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The second time comes after the statement has given up the set of the keys that it changed, and the cascade
 		// of a row of its own table looks for a key there (seed 4611686018427388823).
 		{"updateTwice", hammerWorkload, "hammer", stmttest.KeyUpdates, append(slices.Clone(leftBehind), "a key looked for in a set that is gone")},
-		{"updateCollides", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{childRefused, " fails in SQLite: 19/"}, leftBehind...)},
+		{"updateCollides", hammerWorkload, "hammer", stmttest.KeyUpdates, append([]string{childRefused, " fails in SQLite: 19/"}, leftBehind...)},
 		// A later statement of the transaction can also return the rows that this one keeps, or create a table where
 		// they break a key.
 		{"updateKept", defaultWorkload, "default", stmttest.KeyUpdates, append([]string{"a commit with a row whose foreign key has no parent", `, gives columns "`, "internal error: a statement of type *engine.createTable broke a foreign key"}, leftBehind...)},
@@ -9472,7 +9472,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"nestedScalarOrder", defaultWorkload, "default", stmttest.Nested, []string{"invalid: invalid read spool candidate"}},
 		{"nestedBranchEarly", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives evaluation error (s4ql: division by zero in /", "the engine counts 0 changes, and SQLite "}},
 		// The subquery of the NOT EXISTS can be of a table that is dropped.
-		{"nestedNotGoesOn", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n1/1: no such column: nada", ": the engine gives\n1/1: no such table: "}},
+		{"nestedNotGoesOn", hammerWorkload, "hammer", stmttest.Nested, []string{": the engine gives\n1/1: no such column: nada", ": the engine gives\n1/1: no such table: "}},
 		{"nestedSpellings", defaultWorkload, "default", stmttest.Nested, []string{"the engine refuses it: s4ql: not supported: LIMIT on SELECT DISTINCT under an ORDER BY that can tie", "the engine refuses it: s4ql: not supported: ORDER BY ", oneByModel}},
 		{"nestedOrderDropped", defaultWorkload, "default", stmttest.Nested, []string{`the engine refuses the statement with "", and the form is "ORDER BY outside the list of SELECT DISTINCT"`}},
 		{"nestedAscending", defaultWorkload, "default", stmttest.Nested, []string{": the engine gives\n", " in order, and SQLite "}},
@@ -9497,11 +9497,11 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The value that the window does not carry fails in SQLite for a row that passes, and the engine gives the rows, as in seed 1.
 		{"carriedItemsLost", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite fails on every path: ", lost}},
 		{"differenceUnsigned", defaultWorkload, "default", stmttest.Crossed, givenZero},
-		{"callsTaken", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite fails on every path: ", invented}},
+		{"callsTaken", hammerWorkload, "hammer", stmttest.Crossed, []string{", and SQLite fails on every path: ", invented}},
 		{"callsRefused", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
 		{"unionsJoined", defaultWorkload, "default", stmttest.Crossed, firstRow},
 		// The bugs of the orders of a UNION beside a UNION ALL, and of the record of the groups.
-		{"unionAllLast", defaultWorkload, "default", stmttest.Crossed, firstRow},
+		{"unionAllLast", hammerWorkload, "hammer", stmttest.Crossed, firstRow},
 		{"sumsOneOrder", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite "}},
 		// The bugs of the order of a sum: values added in another order than that of the call, or without the correction, and sums
 		// whose order is open that run.
@@ -9579,7 +9579,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"returningInsertSwaps", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
 		// Rows of RETURNING in another order than that in which the statement names them.
 		{"returnedByKey", defaultWorkload, "default", stmttest.Inserts, []string{"], and its rows in the order of the text "}},
-		{"returnedByNewKey", defaultWorkload, "default", stmttest.Ordered, []string{writesOrder}},
+		{"returnedByNewKey", hammerWorkload, "hammer", stmttest.Ordered, []string{writesOrder}},
 		// In seed 1067 the last index orders a delete by a column absent from the statement.
 		{"returnedByIndex", hammerWorkload, "hammer", stmttest.Returning, []string{writesOrder, ", which the scan did not ask for"}},
 		{"returnedBeside", hammerWorkload, "hammer", stmttest.Inserts, []string{"], and its rows in the order of the text "}},

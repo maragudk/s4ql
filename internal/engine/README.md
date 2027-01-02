@@ -2525,7 +2525,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `jsonCanonical` | `->` writes numbers and strings in their shortest spelling, and sorts the members. | Default, `json` |
    | `jsonEscaped` | `->>` leaves the escapes in a string. | Default, `json` |
    | `jsonNullText` | `->>` of a JSON null in a cast to a text gives the text `null`. | Default, `json` |
-   | `jsonTrueAny` | `->>` of a boolean gives 1 or 0 in a cast to a text or a real too, as in SQLite. | Default, `json` |
+   | `jsonTrueAny` | `->>` of a boolean gives 1 or 0 in a cast to a text or a real too, as in SQLite. | Hammer, `json` |
    | `jsonWide` | `->>` of a number that is no integer of 64 bits gives SQLite's integer for it in a cast to an integer. | Default, `json` |
    | `bodyRandomTwice` | Two aggregates of `randomblob` over one value of a body under two names draw twice, where SQLite draws once. | Default, `bodyanswers` |
    | `bodyRandomWritten` | An aggregate of `randomblob` over an expression is refused beside one over the value of a body with the same text. | Hammer, `bodyanswers` |
@@ -2678,7 +2678,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `updateFirstChild` | A cascade changes the first of the rows that reference a changed one, and no other. | Default, `fkupdate` |
    | `updateLost` | The engine runs no cascade, and the cache runs them, so no commit object holds what they change. | Default, `fkupdate` |
    | `updateTwice` | After its last row, an update cascades from each of its rows again. | Hammer, `fkupdate` |
-   | `updateCollides` | A cascade that gives a row the unique values of another leaves the row as it is, and the statement goes on. | Default, `fkupdate` |
+   | `updateCollides` | A cascade that gives a row the unique values of another leaves the row as it is, and the statement goes on. | Hammer, `fkupdate` |
    | `updateKept` | An update that fails after a cascade in a transaction keeps what it did. | Default, `fkupdate` |
    | `updateLoops` | A cascade goes on from a row that references its own table, also where no referenced column gets another value. | Default, `fkupdate` |
    | `updateDeletes` | An update that gives a row another primary key runs the actions of a delete of the row. | Default, `fkupdate` |
@@ -2689,7 +2689,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `nestedColumnEnds` | A column of the statement ends the lookup after a missing name in a test for NULL, as a parameter does. | Default, `nested` |
    | `nestedScalarOrder` | A scalar subquery with GROUP BY in a statement without FROM keeps its ORDER BY. | Default, `nested` |
    | `nestedBranchEarly` | Every branch of a `case` in a list of IN in RETURNING is computed before the change. | Default, `nested` |
-   | `nestedNotGoesOn` | The lookup goes on into a NOT EXISTS after a missing name in a test for NULL. | Default, `nested` |
+   | `nestedNotGoesOn` | The lookup goes on into a NOT EXISTS after a missing name in a test for NULL. | Hammer, `nested` |
    | `nestedSpellings` | `t.g + 1` and `g + 1` are two terms of a DISTINCT. | Default, `nested` |
    | `nestedOrderDropped` | The ORDER BY of a DISTINCT in IN is dropped also where it is outside the list. | Default, `nested` |
    | `nestedAscending` | A DESC in the ORDER BY of a DISTINCT without LIMIT is taken for ASC. | Default, `nested` |
@@ -2743,14 +2743,14 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `unionsJoined` | A GROUP BY that shows the order of a join with a `union all` runs. | Default, `crossed` |
    | `carriedItemsLost` | A window function carries nothing out of the bodies of a join. | Default, `crossed` |
    | `differenceUnsigned` | No difference counts as one that can be `-0.0`. | Default, `crossed`, where a DISTINCT meets both zeros of one |
-   | `callsTaken` | Two `min` or `max` of one value from the right of a left join run although another call between them decides on the row. | Default, `crossed` |
+   | `callsTaken` | Two `min` or `max` of one value from the right of a left join run although another call between them decides on the row. | Hammer, `crossed` |
    | `callsRefused` | They are refused also without another call between them. | Default, `crossed` |
    | `groupRepeatedOnce` | Two names of one value in a `group by` count once for the length of a record. | Hammer, `crossed` |
    | `returningFilterSwaps` | The first two rows of the RETURNING of an update or a delete with an OR or a LIKE come in each other's place. | Default, `ordered` |
    | `returningNestedSwaps` | So do those of an update or a delete with a subquery. | Default, `ordered` |
    | `returningInsertSwaps` | So do those of an insert, also of an upsert. | Default, `ordered` |
    | `returnedByKey` | The rows of RETURNING of an insert of VALUES come in the order of the primary key. | Default, `inserts` |
-   | `returnedByNewKey` | Those of an update come in the order of the key that the update gives them. | Default, `ordered` |
+   | `returnedByNewKey` | Those of an update come in the order of the key that the update gives them. | Hammer, `ordered` |
    | `returnedByIndex` | Those of a delete come in the order of the key of the last index of the table. | Hammer, `returning` |
    | `returnedBeside` | A row of an upsert that an earlier row of the statement wrote or changed comes right after that one. | Hammer, `inserts` |
    | `failureAhead` | A select without groups gives an evaluation error one row too early. | Default, `ordered` |
