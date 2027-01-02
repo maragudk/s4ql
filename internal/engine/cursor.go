@@ -59,6 +59,8 @@ func cursorOf(ctx context.Context, src source) cursor {
 		return passCursorOf(ctx, s)
 	case *project:
 		return passCursorOf(ctx, s)
+	case *directRows:
+		return s.cursor(ctx)
 	case *resultRows:
 		return passCursorOf(ctx, s)
 	case *limit:

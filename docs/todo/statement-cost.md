@@ -165,6 +165,38 @@ The suite has no operation with a `distinct`, so these statements ran on macOS o
 
 **How it was checked.** The generated checks draw the size of the buffers: 1 MiB, nothing, or 150 bytes. In 60 sequences of each profile, 42 % of the groups with a held sum and 49 % of the spools that looked for an equal row went to a database, and every profile that often has either form had both sides. Six new planted bugs are in [the engine's README](../../internal/engine/README.md#results). A search of its own, not committed, ran 300,000 statements with sums, `distinct`, `union`, bodies, and writes of them, under random indexes, paths, and buffers of six sizes. None differed from SQLite, and the 300,000 answers and errors were the same as before the change, byte for byte.
 
+## Reads by key and of short ranges (built 2027-01-02)
+
+A read by key took 3.4 to 4.0 times as long as on SQLite. No cut changes an answer, a count of rows, or a read. Shares are of the CPU time of `cloakroom/find` in the Linux profile at the scale medium, before (03cd7664) and after:
+
+| Cost | Before | After | What was done |
+|---|---|---|---|
+| The calls into C: `conn.getColumns`, `conn.rest`, `bind`, `sqlite3_step` | 28 calls | 3 calls | `sqlite.Stmt.Run` binds, steps, reads, and resets in one call, and `Stmt.Start` and `Stmt.StepRow` do so for a scan |
+| `begin`, `conn.position`, and the version of the schema | 3 statements | 1 call | `conn.snapshot` runs the three by `sqlite.Conn.RunAll`. The position is still read inside the transaction. |
+| `engine.buildQuery` | 16.8 % | 4.6 % | A select of stored columns with simple conditions is [kept whole](../../internal/engine/README.md#what-the-runs-of-a-text-share) (`directPlan`) |
+| `runtime.mallocgc` | 7.4 % | 5.6 % | The report of a text is kept with its plan, and the key of a scan with its table. An argument, its error, and the options of a span are made only where they are needed. |
+
+Instructions and objects for each operation at the scale small, on macOS, with the driver:
+
+| Operation | Instructions, before and after | Objects |
+|---|---|---|
+| `cloakroom/find` | 114,498, 80,759 | 78, 56 |
+| `trails/post` | 110,986, 79,282 | 74, 54 |
+| `ladders/player` | 102,580, 67,682 | 70, 50 |
+| `ladders/around` | 178,521, 146,292 | 155, 125 |
+| `ranges/by-song` | 144,753, 109,522 | 112, 83 |
+| `ranges/latest-of-microphone` | 201,272, 174,451 | 157, 131 |
+| `ranges/rest-of-night` | 467,866, 405,602 | 426, 398 |
+| `trails/trails-at-post` (a join) | 200,663, 180,784 | 187, 158 |
+| `trails/open-faults` (a join) | 1,827,237, 1,706,133 | 2,368, 1,973 |
+| `trails/mend-post` (a write) | 453,850, 452,131 | 350, 334 |
+
+SQLite itself, through its driver, takes 34,289 instructions and 18 objects for `find`. In the runs of the profiles, which alternate s4ql and SQLite but were not made on an idle machine, `find` went from 3.4 to 2.6 times SQLite's time, `post` from 3.9 to 3.0, and `player` from 4.0 to 3.2.
+
+**What is left of `find`, and why.** Half of its time is now in `sqlite3_step`. SQLite reads 4.33 pages for it where the same read on a connection that wrote last takes 1.00, which is the first open item below. Starting the snapshot takes 14 %, `rollback` 7 %, and what is kept is looked up and checked in 3 %. The read inside a small write was 18 % of `mend-post`, nearly all of it SQLite's scan, and the commit takes the rest, so a write gained little beside its calls into C, which halved.
+
+**How it was checked.** `TestEngine_direct` compares each read with SQLite and with the same text read anew. A run of 3,000 of its seeds gave 1,079,000 reads by key and of short ranges, of which 261,000 ran on a kept select and 539,000 were refused for the type of an argument, between 7,400 changes of the schema that stayed and 7,400 that were rolled back. None differed. The seven planted bugs of what is kept are in [the engine's README](../../internal/engine/README.md#what-the-runs-of-a-text-share).
+
 ## Open
 
 - **The sets of columns that a transaction reads, fixed on 2026-12-31.** A scan and a read by key ask the cache for the columns that the statement uses, and each set of columns is a text of its own, which the transaction keeps prepared until it ends. 1,000 sets of a table in one transaction prepared 1,002 statements, about 4 KB each: 4 MB, and 34 MB for 8,192. No statement was evicted, and a read took 0.9 µs with 1,000 at rest, against 0.7 with 16. The reads of a transaction now ask for 16 different sets of a table as they are (`conn.readColumns` in the core). After those, a read by an index whose key holds the columns asks for every column of the key, so the index still answers alone, and any other asks for the whole row. The values that were not asked for are left out. A scan that sorts still asks for its columns alone, since its sorter counts against the statement's limit. That left the texts themselves without a bound: 20,000 different texts of a sorted scan held 74 MB in SQLite and 12 MB in Go at the end of the transaction, and 0.8 MB outside one, where 128 statements stay. A connection now keeps fewer than 256 at rest inside a transaction too, those that it used last, at most eight of them longer than 8 KiB (`conn.trim`), which is 2 MB for the same texts. The next transaction starts anew.
@@ -183,3 +215,5 @@ On 2026-12-30, with the reads on the write connection, the misses of SQLite's pa
 In a separate build, a 256 MiB mapping served all the database reads except those of page one. Writes to key 10 left 200 misses, 100 reads of page one and 100 from the WAL. Writes to key 5,000 left 300 misses, 100 reads of page one and 200 from the WAL. [The binding](../../internal/sqlite/options.h) disables memory mapping of the database because an error reading a mapped page can kill the process with a signal.
 
 One option is to lend the connection that wrote last to a reader and keep another connection available to write. Whether to do so is open.
+
+**Can a reader know that its position still holds without reading it?** After the cuts of 2027-01-02, starting the snapshot and reading the position and the version of the schema take 26 % of `cloakroom/find`, of which the start is 14 % and stays. The rest is two statements and the page of `s4ql_cache`, 12 % at most. SQLite counts a data version for each connection ([`SQLITE_FCNTL_DATA_VERSION`](https://www.sqlite.org/c3ref/c_fcntl_begin_atomic_write.html#sqlitefcntldataversion)), which it raises when a read transaction begins and another connection has committed since the last one. Read inside the transaction, after its first read has fixed the snapshot, an unchanged number says that the snapshot is the state in which the connection read its position last, since a reader writes nothing itself. So the position and the version of the schema that it holds from then are those of the snapshot, by construction. Any other number has it read both as now. Every commit raises the number, so only reads with no commit between them gain. The planted bug would trust the position without comparing the number, and the simulation would find a read at an older position than an acknowledged commit. Whether to do this is open.

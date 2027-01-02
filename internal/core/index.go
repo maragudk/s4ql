@@ -32,6 +32,8 @@ type index struct {
 	unique bool
 	// columns of the index, in the order of the index.
 	columns []KeyColumn
+	// key is that of [table.scanKey], or nil before it is asked for.
+	key []KeyColumn
 }
 
 // KeyColumn is one column of the key of an index or of a primary key: the position of the column in
@@ -77,12 +79,19 @@ func indexKey(primaryKey []int, columns []KeyColumn, bugs bugs) []KeyColumn {
 }
 
 // scanKey is the key that a scan by the index ix of the table reads in the order of, as
-// [IndexKey] says, with the planted bugs. The key of no index is the primary key.
+// [IndexKey] says, with the planted bugs. The key of no index is the primary key. The table keeps it, and nobody changes it.
 func (t *table) scanKey(ix *index, bugs bugs) []KeyColumn {
-	if ix == nil {
-		return indexKey(t.key, nil, bugs)
+	kept, columns := &t.scanned, []KeyColumn(nil)
+	if ix != nil {
+		kept, columns = &ix.key, ix.columns
 	}
-	return indexKey(t.key, ix.columns, bugs)
+	if bugs.shortKey {
+		return indexKey(t.key, columns, bugs)
+	}
+	if *kept == nil {
+		*kept = slices.Clip(indexKey(t.key, columns, bugs))
+	}
+	return *kept
 }
 
 // index of the table with the given name, compared as SQLite compares names, or nil if the table
@@ -1105,7 +1114,7 @@ func (t *table) countSQL(q *sqlText, ix *index, scan IndexScan, bugs bugs) []any
 // when a panic or [runtime.Goexit] ends the reading of the rows: a statement that stays stepped
 // would hold its transaction's snapshot and locks, and the connection could not close.
 //
-// SQLite stops the first step of the scan once ctx has ended, as [conn.step] says, and the rows
+// SQLite stops the first step of the scan once ctx has ended, as [conn.start] says, and the rows
 // then end with the error of ctx. The steps after the first each read one row, from the index or
 // from the sort, and run to their end.
 func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64) *indexSteps {
@@ -1133,16 +1142,20 @@ type indexSteps struct {
 
 // next row of the scan, or nil after the last. It is not called again after that or after an error.
 func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
-	step := i.started
-	var row []*s4qlpb.Value
+	var few fewValues
+	var read []sqlite.Value
+	var ok bool
 	var err error
-	ok := true
-	if !step {
+	if i.started {
+		read = few.take(widthOf(len(i.t.columns), i.scan.Columns))
+		ok, err = i.s.StepRow(read)
+	} else {
 		i.started = true
-		ok, err = i.first()
+		read, ok, err = i.first(&few)
 	}
+	var row []*s4qlpb.Value
 	if ok {
-		row, err = readRow(i.s.Stmt, 0, len(i.t.columns), i.scan.Columns, step, i.buffer)
+		row, err = rowOf(read, len(i.t.columns), i.scan.Columns, i.buffer)
 	}
 	if err != nil {
 		if i.s != nil {
@@ -1154,7 +1167,7 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 	if row == nil {
 		s := i.s
 		i.s = nil
-		return nil, i.c.rest(s)
+		return nil, i.c.keep(s)
 	}
 	if i.read != nil {
 		*i.read++
@@ -1168,25 +1181,29 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 	return row, nil
 }
 
-// first prepares the statement of the scan and steps it to its first row. A statement whose step
+// first prepares the statement of the scan and steps it to its first row, whose values it gives, in few if they fit. A statement whose step
 // fails stays in s.
-func (i *indexSteps) first() (bool, error) {
+func (i *indexSteps) first(few *fewValues) ([]sqlite.Value, bool, error) {
 	i.scan.Columns = i.c.readColumns(i.t, i.ix, i.columns, i.scan.sorts(i.t.scanKey(i.ix, i.c.bugs)))
 	q := i.c.text()
 	args, sorting, err := i.t.scanSQL(q, i.ix, i.scan, i.c.bugs)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	s, err := i.c.prepareText(q)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	i.s = s
-	if err := bind(s.Stmt, args...); err != nil {
+	values, err := i.c.bound(args)
+	if err != nil {
 		i.close()
-		return false, err
+		return nil, false, err
 	}
-	return i.c.step(i.ctx, s.Stmt, sorting)
+	read := few.take(widthOf(len(i.t.columns), i.scan.Columns))
+	ok, err := i.c.start(i.ctx, s.Stmt, values, sorting, read)
+	clear(values)
+	return read, ok, err
 }
 
 // close gives the statement of the scan back, unless next has.
@@ -1197,23 +1214,26 @@ func (i *indexSteps) close() {
 	}
 }
 
-// step the statement s of a scan for the first time, and report whether it has a row. It is the step
+// start the statement s of a scan with args, and report whether it has a row, whose values are in row then. It is the step
 // that reads the most: SQLite reads and sorts every row of the scan in it if the scan is sorting,
 // with Order, or if its key has more than [maxOrderedTerms] columns that the scan does not pin. So SQLite stops it
-// once ctx has ended, with [sqlite.Stmt.StepContext], and it then fails with the error of ctx. The
+// once ctx has ended, with [sqlite.Stmt.Start], and it then fails with the error of ctx. The
 // statement only reads, so the transaction of the connection and its writes stay: SQLite rolls
 // nothing back for a read that it stops.
 //
 // The step of a scan that sorts, for which sorting is set, runs under SQLite's largest length
-// limit, as [conn.unlimited] says.
-func (c *conn) step(ctx context.Context, s *sqlite.Stmt, sorting bool) (bool, error) {
+// limit, as [conn.unlimited] says. The limit of the connection holds for args.
+func (c *conn) start(ctx context.Context, s *sqlite.Stmt, args []sqlite.Value, sorting bool, row []sqlite.Value) (bool, error) {
 	if !sorting {
-		return s.StepContext(ctx)
+		return s.Start(ctx, args, row)
+	}
+	if err := s.Bind(args); err != nil {
+		return false, err
 	}
 	var ok bool
 	err := c.unlimited(func() error {
 		var err error
-		ok, err = s.StepContext(ctx)
+		ok, err = s.Start(ctx, nil, row)
 		return err
 	})
 	return ok, err
@@ -1225,7 +1245,7 @@ func (c *conn) step(ctx context.Context, s *sqlite.Stmt, sorting bool) (bool, er
 // and for every other scan none. The cache read them all to sort them, and does not say how many
 // they were, and to step through the rest would cost a call for each. The statement of the scan is
 // at rest when it is called. A count that fails gives its error, and no rows. SQLite stops the count
-// once ctx has ended, and it then fails with the error of ctx, as [conn.step] says.
+// once ctx has ended, and it then fails with the error of ctx, as [conn.start] says.
 func (c *conn) unread(ctx context.Context, t *table, ix *index, scan IndexScan, given int64) (int64, error) {
 	if len(scan.Order) == 0 {
 		return 0, nil

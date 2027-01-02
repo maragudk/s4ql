@@ -66,6 +66,10 @@ type conn struct {
 	definitions *definitions
 	// limit is SQLite's limit on the connection for the length of a text, a blob, and a row.
 	limit int
+	// opening are the statements that begin each read, or nil before the first: see [conn.snapshot].
+	opening *opening
+	// args is the memory of [conn.bound].
+	args []sqlite.Value
 	// readSets is the most sets of columns of a table that the reads of a transaction ask for as they are, 16 but in tests: each
 	// makes statements of its own. settled counts the calls of [conn.settle], of
 	// which the end of a transaction has at least one. See [conn.readColumns].
@@ -149,7 +153,7 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 }
 
 // prepare the statement sql, or take it from those at rest. The caller hands it back with
-// [conn.rest].
+// [conn.rest], or with [conn.keep] where it is at rest already.
 func (c *conn) prepare(sql string) (*cacheStmt, error) {
 	if s, ok := c.stmts[sql]; ok {
 		delete(c.stmts, sql)
@@ -185,10 +189,16 @@ func (c *conn) rest(s *cacheStmt) error {
 		_ = s.Finalize()
 		return err
 	}
+	s.ClearBindings()
+	return c.keep(s)
+}
+
+// keep the statement s for the next [conn.prepare], as [conn.rest] does, where it is at rest already, as
+// [sqlite.Stmt.Run] leaves it.
+func (c *conn) keep(s *cacheStmt) error {
 	if _, ok := c.stmts[s.sql]; ok {
 		return s.Finalize()
 	}
-	s.ClearBindings()
 	c.rested++
 	s.at = c.rested
 	c.stmts[s.sql] = s
@@ -208,6 +218,7 @@ func (c *conn) forget() {
 		_ = s.Finalize()
 		delete(c.stmts, sql)
 	}
+	c.forgetOpening()
 	clear(c.tables)
 	// A table that is looked up later in the transaction is of a schema that the transaction can still
 	// roll back, whose version SQLite then gives to another schema.
@@ -215,8 +226,8 @@ func (c *conn) forget() {
 }
 
 // refresh forgets the tables that were looked up, and the statements at rest, unless the schema of the
-// cache is still the one that they are of. Every transaction calls it first, once the state that it
-// sees is fixed. The version is in the file of the cache, and SQLite counts it up with every change of
+// cache is still the one that they are of. A transaction calls it first, once the state that it
+// sees is fixed, or [conn.refreshTo] with the version that [conn.snapshot] gives. The version is in the file of the cache, and SQLite counts it up with every change of
 // the schema, whichever connection or process makes it, so a table that stays is what the transaction
 // would read. A change of the schema that the connection makes itself forgets them all at once, with
 // [conn.forget].
@@ -225,12 +236,17 @@ func (c *conn) forget() {
 // prepares a statement at rest again when its schema has changed.
 func (c *conn) refresh() error {
 	var version int64
-	if err := c.query("pragma main.schema_version", func(s *sqlite.Stmt) error {
+	if err := c.query(schemaSQL, func(s *sqlite.Stmt) error {
 		version = s.ColumnInt64(0)
 		return nil
 	}); err != nil {
 		return err
 	}
+	return c.refreshTo(version)
+}
+
+// refreshTo is [conn.refresh] where the version of the schema is known, in the state that the transaction sees.
+func (c *conn) refreshTo(version int64) error {
 	if version != c.schema {
 		stale := maps.Clone(c.tables)
 		c.forget()
@@ -284,7 +300,7 @@ func (c *conn) trim(count, longer int) {
 // settle at the end of a transaction. The statements at rest and the tables that were looked up stay for
 // the next one, but for the statements that came to rest first, beyond maxResting, those with a text
 // longer than maxRestingLength, and all tables beyond maxTables. The memory in which texts are built stays up
-// to maxRestingLength.
+// to maxRestingLength, and that of the arguments of a statement up to 1,024 of them.
 func (c *conn) settle() {
 	c.settled++
 	c.trim(0, maxRestingLength)
@@ -294,6 +310,9 @@ func (c *conn) settle() {
 	}
 	if cap(c.built.b) > maxRestingLength {
 		c.built.b = nil
+	}
+	if cap(c.args) > 1024 {
+		c.args = nil
 	}
 }
 
@@ -327,42 +346,96 @@ func (c *conn) close(keepLog bool) error {
 	return c.c.Close()
 }
 
-// bind args to the parameters of s, from the first on: an int64, a string, or a [*s4qlpb.Value]. A
-// real is bound with its bits as they are, since a REAL column keeps the sign of -0.0.
+// argument gives the value of a parameter for arg: an int64, a string, or a [*s4qlpb.Value]. A real keeps its bits as
+// they are, since a REAL column keeps the sign of -0.0.
+func argument(arg any) (sqlite.Value, error) {
+	switch arg := arg.(type) {
+	case int64:
+		return sqlite.Value{Type: sqlite.TypeInteger, Integer: arg}, nil
+	case string:
+		return sqlite.Value{Type: sqlite.TypeText, Text: arg}, nil
+	case *s4qlpb.Value:
+		return boundValue(arg)
+	default:
+		return sqlite.Value{}, fmt.Errorf("cannot bind a %T", arg)
+	}
+}
+
+// bind args to the parameters of s, from the first on, as [argument] takes them.
 func bind(s *sqlite.Stmt, args ...any) error {
+	var few fewValues
+	values := few.take(len(args))
 	for i, arg := range args {
 		var err error
-		switch arg := arg.(type) {
-		case int64:
-			err = s.BindInt64(i+1, arg)
-		case string:
-			err = s.BindText(i+1, arg)
-		case *s4qlpb.Value:
-			switch arg.WhichKind() {
-			case s4qlpb.Value_Integer_case:
-				err = s.BindInt64(i+1, arg.GetInteger())
-			case s4qlpb.Value_Real_case:
-				err = s.BindDouble(i+1, arg.GetReal())
-			case s4qlpb.Value_Text_case:
-				err = s.BindText(i+1, arg.GetText())
-			case s4qlpb.Value_Blob_case:
-				err = s.BindBlob(i+1, arg.GetBlob())
-			case s4qlpb.Value_Null_case:
-				err = s.BindNull(i + 1)
-			default:
-				err = invalidf("a value of kind %v cannot be stored", arg.WhichKind())
-			}
-		default:
-			err = fmt.Errorf("cannot bind a %T", arg)
-		}
-		if err != nil {
+		if values[i], err = argument(arg); err != nil {
 			return err
 		}
 	}
-	return nil
+	return s.Bind(values)
 }
 
-// exec the statement sql with args as [bind] takes them, and discard its rows.
+// bound gives args as the values of the parameters of a statement, from the first on, as [argument] takes them, in
+// memory of the connection, which the next call of bound or [conn.boundValues] uses again.
+func (c *conn) bound(args []any) ([]sqlite.Value, error) {
+	c.args = c.args[:0]
+	for _, arg := range args {
+		v, err := argument(arg)
+		if err != nil {
+			return nil, err
+		}
+		c.args = append(c.args, v)
+	}
+	return c.args, nil
+}
+
+// boundValues is [conn.bound] of values alone.
+func (c *conn) boundValues(values []*s4qlpb.Value) ([]sqlite.Value, error) {
+	c.args = c.args[:0]
+	for _, value := range values {
+		v, err := boundValue(value)
+		if err != nil {
+			return nil, err
+		}
+		c.args = append(c.args, v)
+	}
+	return c.args, nil
+}
+
+func boundValue(value *s4qlpb.Value) (sqlite.Value, error) {
+	switch value.WhichKind() {
+	case s4qlpb.Value_Integer_case:
+		return sqlite.Value{Type: sqlite.TypeInteger, Integer: value.GetInteger()}, nil
+	case s4qlpb.Value_Real_case:
+		return sqlite.Value{Type: sqlite.TypeFloat, Real: value.GetReal()}, nil
+	case s4qlpb.Value_Text_case:
+		return sqlite.Value{Type: sqlite.TypeText, Text: value.GetText()}, nil
+	case s4qlpb.Value_Blob_case:
+		return sqlite.Value{Type: sqlite.TypeBlob, Blob: value.GetBlob()}, nil
+	case s4qlpb.Value_Null_case:
+		return sqlite.Value{Type: sqlite.TypeNull}, nil
+	default:
+		return sqlite.Value{}, invalidf("a value of kind %v cannot be stored", value.WhichKind())
+	}
+}
+
+// run the statement s, which it hands back, to its end with args as [conn.bound] gives them, and give the number of its rows, with
+// the values of the first in first. An error of bound comes with them.
+func (c *conn) run(s *cacheStmt, args []sqlite.Value, err error, first []sqlite.Value) (int, error) {
+	if err != nil {
+		_ = c.keep(s)
+		return 0, err
+	}
+	n, err := s.Run(args, first)
+	// The bytes of a large value do not stay for the connection.
+	clear(args)
+	if err != nil {
+		_ = s.Finalize()
+		return 0, err
+	}
+	return n, c.keep(s)
+}
+
+// exec the statement sql with args as [argument] takes them, and discard its rows.
 func (c *conn) exec(sql string, args ...any) error {
 	_, err := c.count(sql, args...)
 	return err
@@ -374,7 +447,7 @@ func (c *conn) execText(q *sqlText, args ...any) error {
 	return err
 }
 
-// count the rows that the statement sql returns, with args as [bind] takes them.
+// count the rows that the statement sql returns, with args as [argument] takes them.
 func (c *conn) count(sql string, args ...any) (int, error) {
 	s, err := c.prepare(sql)
 	if err != nil {
@@ -392,33 +465,19 @@ func (c *conn) countText(q *sqlText, args ...any) (int, error) {
 	return c.countRows(s, args)
 }
 
-// countRows of the statement s, which it hands back, with args as [bind] takes them.
+// countRows of the statement s, which it hands back, with args as [argument] takes them.
 func (c *conn) countRows(s *cacheStmt, args []any) (int, error) {
-	if err := bind(s.Stmt, args...); err != nil {
-		_ = c.rest(s)
-		return 0, err
-	}
-	var n int
-	for {
-		ok, err := s.Step()
-		if err != nil {
-			_ = s.Finalize()
-			return 0, err
-		}
-		if !ok {
-			return n, c.rest(s)
-		}
-		n++
-	}
+	values, err := c.bound(args)
+	return c.run(s, values, err, nil)
 }
 
-// query the statement sql with args as [bind] takes them, and call row for each of its rows.
+// query the statement sql with args as [argument] takes them, and call row for each of its rows.
 func (c *conn) query(sql string, row func(s *sqlite.Stmt) error, args ...any) error {
 	s, err := c.prepare(sql)
 	if err != nil {
 		return err
 	}
-	return c.queryRows((*sqlite.Stmt).Step, s, row, args)
+	return c.queryRows(unstopped, s, row, args)
 }
 
 // queryText is [conn.query] of a text of [conn.text].
@@ -427,7 +486,7 @@ func (c *conn) queryText(q *sqlText, row func(s *sqlite.Stmt) error, args ...any
 	if err != nil {
 		return err
 	}
-	return c.queryRows((*sqlite.Stmt).Step, s, row, args)
+	return c.queryRows(unstopped, s, row, args)
 }
 
 // queryContext is [conn.queryText] of a statement that only reads, each of whose steps SQLite stops once
@@ -437,7 +496,7 @@ func (c *conn) queryContext(ctx context.Context, q *sqlText, row func(s *sqlite.
 	if err != nil {
 		return err
 	}
-	return c.queryRows(func(s *sqlite.Stmt) (bool, error) { return s.StepContext(ctx) }, s, row, args)
+	return c.queryRows(ctx, s, row, args)
 }
 
 // queryUnlimited is [conn.query] of a statement that SQLite may sort, under SQLite's largest length
@@ -473,25 +532,33 @@ func (c *conn) unlimited(f func() error) error {
 	return err
 }
 
-// queryRows calls row for each row of the statement s, which it steps with step and hands back, with args as
-// [bind] takes them.
-func (c *conn) queryRows(step func(s *sqlite.Stmt) (bool, error), s *cacheStmt, row func(s *sqlite.Stmt) error, args []any) error {
-	if err := bind(s.Stmt, args...); err != nil {
-		_ = c.rest(s)
+// unstopped is the context of a statement that nothing stops, for [conn.queryRows]: none.
+var unstopped context.Context
+
+// queryRows calls row for each row of the statement s, which it steps for ctx, as [sqlite.Stmt.StepContext] does, or
+// for [unstopped], and hands back, with args as [argument] takes them.
+func (c *conn) queryRows(ctx context.Context, s *cacheStmt, row func(s *sqlite.Stmt) error, args []any) error {
+	values, err := c.bound(args)
+	if err != nil {
+		_ = c.keep(s)
 		return err
 	}
+	ok, err := s.Start(ctx, values, nil)
+	clear(values)
 	for {
-		ok, err := step(s.Stmt)
 		if err != nil {
 			_ = s.Finalize()
 			return err
 		}
 		if !ok {
-			return c.rest(s)
+			return c.keep(s)
 		}
 		if err := row(s.Stmt); err != nil {
 			_ = c.rest(s)
 			return err
+		}
+		if ok, err = s.StepContext(ctx); !ok && err == nil {
+			return c.rest(s)
 		}
 	}
 }
@@ -803,6 +870,11 @@ func (c *conn) position() (format.Name, error) {
 	if err != nil {
 		return format.Name{}, err
 	}
+	return r.current()
+}
+
+// current gives the position of the record of a cache of [cacheVersion], and refuses another version.
+func (r record) current() (format.Name, error) {
 	if r.version != cacheVersion {
 		return format.Name{}, r.versionError()
 	}
@@ -841,22 +913,104 @@ func (c *conn) record() (record, error) {
 func (c *conn) head() (record, error) {
 	var r record
 	var rows int
-	if err := c.query("select version, head from main.s4ql_cache", func(s *sqlite.Stmt) error {
+	if err := c.query(headSQL, func(s *sqlite.Stmt) error {
 		rows++
 		r = record{version: s.ColumnInt64(0), head: s.ColumnText(1)}
 		return nil
 	}); err != nil {
-		if classify(err) == kindOther {
-			if made, madeErr := c.made(); madeErr == nil && !made {
-				return record{}, fmt.Errorf("%w: it has no table s4ql_cache: %v", ErrCacheVersion, err)
-			}
+		return record{}, c.headError(err)
+	}
+	return r, checkHeads(rows)
+}
+
+// headError is the error of [conn.head] where its statement failed with err.
+func (c *conn) headError(err error) error {
+	if classify(err) == kindOther {
+		if made, madeErr := c.made(); madeErr == nil && !made {
+			return fmt.Errorf("%w: it has no table s4ql_cache: %v", ErrCacheVersion, err)
 		}
-		return record{}, err
 	}
+	return err
+}
+
+// checkHeads refuses a cache that records so many positions, unless it is one.
+func checkHeads(rows int) error {
 	if rows != 1 {
-		return record{}, fmt.Errorf("%w: it records %v positions", ErrCacheVersion, rows)
+		return fmt.Errorf("%w: it records %v positions", ErrCacheVersion, rows)
 	}
-	return r, nil
+	return nil
+}
+
+// headSQL reads what [conn.head] gives, and schemaSQL the version of the schema of the cache.
+const (
+	headSQL   = "select version, head from main.s4ql_cache"
+	schemaSQL = "pragma main.schema_version"
+)
+
+// snapshot begins a transaction and fixes the state that it sees, and gives the position of the cache in that state, as
+// [conn.position] does, and the version of its schema, which [conn.refreshTo] takes. All of it is one call into SQLite. SQLite
+// fixes the state at the first read of the transaction, which is that of the position, so the version is of the same state.
+// It reports whether the transaction has begun, also with an error, and must be rolled back.
+func (c *conn) snapshot() (position format.Name, schema int64, begun bool, err error) {
+	if c.opening == nil {
+		if err := c.prepareOpening(); err != nil {
+			return format.Name{}, 0, false, err
+		}
+	}
+	ran, err := c.c.RunAll(c.opening.runs[:])
+	if err != nil {
+		// A statement that failed is not run again.
+		c.forgetOpening()
+		if ran == 1 {
+			err = c.headError(err)
+		}
+		return format.Name{}, 0, ran > 0, err
+	}
+	if err := checkHeads(c.opening.runs[1].Rows); err != nil {
+		return format.Name{}, 0, true, err
+	}
+	head := c.opening.head
+	position, err = record{version: head[0].Integer, head: head[1].Text}.current()
+	return position, c.opening.schema[0].Integer, true, err
+}
+
+// opening are the statements of [conn.snapshot] in their order, with the memory of their rows.
+type opening struct {
+	runs   [3]sqlite.Run
+	head   [2]sqlite.Value
+	schema [1]sqlite.Value
+}
+
+func (c *conn) prepareOpening() error {
+	o := &opening{}
+	o.runs[1].First, o.runs[2].First = o.head[:], o.schema[:]
+	c.opening = o
+	for i, sql := range []string{"begin", headSQL, schemaSQL} {
+		s, err := c.c.Prepare(sql)
+		if err != nil {
+			c.forgetOpening()
+			if i == 1 {
+				err = c.headError(err)
+			}
+			return err
+		}
+		c.prepared++
+		o.runs[i].Stmt = s
+	}
+	return nil
+}
+
+// forgetOpening finalizes the statements of [conn.snapshot], which prepares them again.
+func (c *conn) forgetOpening() {
+	if c.opening == nil {
+		return
+	}
+	for _, run := range c.opening.runs {
+		if run.Stmt != nil {
+			_ = run.Stmt.Finalize()
+		}
+	}
+	c.opening = nil
 }
 
 // check that the record is of a cache that this code opens for the database with the given
@@ -917,6 +1071,8 @@ type table struct {
 	columns []column
 	// key holds the positions in columns of the primary-key columns, in key order.
 	key []int
+	// scanned is the key of [table.scanKey] for no index, or nil before it is asked for.
+	scanned []KeyColumn
 	// inKey reports for each column whether it is a primary-key column.
 	inKey []bool
 	// unique holds the constraints of uniqueness beside the primary key, each as the positions in
@@ -1348,7 +1504,7 @@ func (t *table) keyOf(row []*s4qlpb.Value) []*s4qlpb.Value {
 	return key
 }
 
-// values as the arguments of [bind].
+// values as the arguments of [conn.bound].
 func values(vs []*s4qlpb.Value) []any {
 	args := make([]any, len(vs))
 	for i, v := range vs {
@@ -1359,34 +1515,43 @@ func values(vs []*s4qlpb.Value) []any {
 
 // readValues from first on, in the order of the statement.
 func readValues(s *sqlite.Stmt, first, n int) ([]*s4qlpb.Value, error) {
-	return readRow(s, first, n, nil, false, nil)
+	return readRow(s, first, n)
 }
 
-// readRow from first on into a row of width columns. The statement gives the columns at positions,
-// or every column for nil. With step, advance to the next row first, from column zero, giving nil
-// at the end. With reuse, overwrite the previous row of the same scan, leaving out any columns
+// readRow from first on into a row of width columns, all of them.
+func readRow(s *sqlite.Stmt, first, width int) ([]*s4qlpb.Value, error) {
+	var few fewValues
+	read := few.take(width)
+	s.Row(first, read)
+	return rowOf(read, width, nil, nil)
+}
+
+// fewValues is the memory of the values of a row as SQLite gives them, for most rows.
+type fewValues [16]sqlite.Value
+
+// take the memory of n values.
+func (f *fewValues) take(n int) []sqlite.Value {
+	if n > len(f) {
+		return make([]sqlite.Value, n)
+	}
+	return f[:n]
+}
+
+// widthOf a row of width columns of which a statement gives those at positions, or every one for nil.
+func widthOf(width int, positions []int) int {
+	if positions == nil {
+		return width
+	}
+	return len(positions)
+}
+
+// rowOf the values read makes a row of width columns. They are of the columns at positions,
+// or of every column for nil. With reuse, overwrite the previous row of the same scan, leaving out any columns
 // that [askedOnly] cleared. Otherwise the row owns its values.
 //
 // In an owned row up to eight numbers and NULLs share one allocation. Texts and blobs stand
 // alone so that nothing else holds their bytes after the row is gone.
-func readRow(s *sqlite.Stmt, first, width int, positions []int, step bool, reuse []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
-	n := width
-	if positions != nil {
-		n = len(positions)
-	}
-	var few [16]sqlite.Value
-	read := few[:]
-	if n > len(few) {
-		read = make([]sqlite.Value, n)
-	}
-	read = read[:n]
-	if step {
-		if ok, err := s.StepRow(read); !ok {
-			return nil, err
-		}
-	} else {
-		s.Row(first, read)
-	}
+func rowOf(read []sqlite.Value, width int, positions []int, reuse []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	row := reuse
 	if row == nil {
 		row = make([]*s4qlpb.Value, width)
@@ -1667,16 +1832,22 @@ func (c *conn) get(t *table, key []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 
 // getColumns is [conn.get] with the projection of [IndexScan.Columns].
 func (c *conn) getColumns(t *table, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
-	var row []*s4qlpb.Value
 	read := c.readColumns(t, nil, columns, false)
 	q := c.text().add("select ")
 	t.sortColumns(q, IndexScan{Columns: read}, nil)
 	q.add(" from main.").name(t.name).add(" as t where ").keyIs(t)
-	err := c.queryText(q, func(s *sqlite.Stmt) error {
-		var err error
-		row, err = readRow(s, 0, len(t.columns), read, false, nil)
-		return err
-	}, values(key)...)
+	s, err := c.prepareText(q)
+	if err != nil {
+		return nil, err
+	}
+	var few fewValues
+	first := few.take(widthOf(len(t.columns), read))
+	args, err := c.boundValues(key)
+	n, err := c.run(s, args, err, first)
+	if err != nil || n == 0 {
+		return nil, err
+	}
+	row, err := rowOf(first, len(t.columns), read, nil)
 	return askedOnly(row, read, columns), err
 }
 

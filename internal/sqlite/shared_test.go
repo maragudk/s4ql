@@ -1,8 +1,10 @@
 package sqlite_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -311,4 +313,321 @@ func TestConn_KeepPlans(t *testing.T) {
 		var e *sqlite.Error
 		is.True(t, errors.As(c.KeepPlans(), &e) && e.Code == 21)
 	})
+}
+
+// slowRun is what [sqlite.Stmt.Run] says that it is, by a call for each of its parts.
+func slowRun(s *sqlite.Stmt, args, first []sqlite.Value) (rows int, err error) {
+	if err := bindAll(s, args); err != nil {
+		return 0, err
+	}
+	for {
+		ok, err := s.Step()
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			break
+		}
+		if rows++; rows == 1 {
+			s.Row(0, first)
+		}
+	}
+	err = s.Reset()
+	s.ClearBindings()
+	return rows, err
+}
+
+func bindAll(s *sqlite.Stmt, args []sqlite.Value) error {
+	for i, v := range args {
+		var err error
+		switch v.Type {
+		case sqlite.TypeInteger:
+			err = s.BindInt64(i+1, v.Integer)
+		case sqlite.TypeFloat:
+			err = s.BindDouble(i+1, v.Real)
+		case sqlite.TypeText:
+			err = s.BindText(i+1, v.Text)
+		case sqlite.TypeBlob:
+			err = s.BindBlob(i+1, v.Blob)
+		case sqlite.TypeNull:
+			err = s.BindNull(i + 1)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// slowStart is what [sqlite.Stmt.Start] says that it is.
+func slowStart(ctx context.Context, s *sqlite.Stmt, args, row []sqlite.Value) (bool, error) {
+	if err := bindAll(s, args); err != nil {
+		return false, err
+	}
+	ok, err := s.StepContext(ctx)
+	if ok {
+		s.Row(0, row)
+	}
+	if !ok && err == nil {
+		err = s.Reset()
+		s.ClearBindings()
+	}
+	return ok, err
+}
+
+func TestStmt_Run(t *testing.T) {
+	integer := func(n int64) sqlite.Value { return sqlite.Value{Type: sqlite.TypeInteger, Integer: n} }
+	text := func(s string) sqlite.Value { return sqlite.Value{Type: sqlite.TypeText, Text: s} }
+	blob := func(b []byte) sqlite.Value { return sqlite.Value{Type: sqlite.TypeBlob, Blob: b} }
+	many := make([]sqlite.Value, 40)
+	places := make([]string, len(many))
+	for i := range many {
+		many[i], places[i] = text(strings.Repeat("x", i)), "?"
+	}
+	// Texts of 4 KiB together, and of one byte more.
+	half, most, more := strings.Repeat("a", 2048), strings.Repeat("b", 4096), strings.Repeat("c", 4097)
+	const all = "select ?1, ?2, ?3"
+	tests := []struct {
+		name, sql string
+		args      []sqlite.Value
+		columns   int
+	}{
+		{"every type", "select ?1, ?2, ?3, ?4, ?5", []sqlite.Value{integer(math.MinInt64), {Type: sqlite.TypeFloat, Real: math.Copysign(0, -1)}, text("a\x00å"), blob([]byte{0, 255}), {Type: sqlite.TypeNull}}, 5},
+		{"empty values", all, []sqlite.Value{text(""), blob(nil), blob([]byte{})}, 3},
+		{"only some of the columns", all, []sqlite.Value{text("a"), integer(1), text("b")}, 2},
+		{"no value of the row", all, []sqlite.Value{text("a")}, 0},
+		{"no row", "select ?1 where ?2", []sqlite.Value{integer(1), integer(0)}, 1},
+		{"several rows", "select ?1 union all select 2 union all select 3", []sqlite.Value{text("first")}, 1},
+		{"bytes that fill the room", all, []sqlite.Value{text(half), blob([]byte(half)), text("")}, 3},
+		{"bytes of arguments beyond the room", all, []sqlite.Value{text(most), blob([]byte("x")), integer(7)}, 3},
+		{"one long argument", all, []sqlite.Value{integer(7), text(more), blob([]byte(more))}, 3},
+		{"bytes of a row beyond the room", "select ?1, ?1 || 'x', ?1 union all select 1, 2, 3", []sqlite.Value{text(half)}, 3},
+		{"a row that just does not fit", "select ?1, 'x'", []sqlite.Value{text(most)}, 2},
+		{"more than sixteen values", "select " + strings.Join(places, ", "), many, len(many)},
+		{"a number that is no number", "select ?1", []sqlite.Value{{Type: sqlite.TypeFloat, Real: math.NaN()}}, 1},
+		{"an argument beyond the parameters", "select ?1", []sqlite.Value{integer(1), integer(2)}, 1},
+		{"a text beyond the limit", all, []sqlite.Value{integer(1), text(strings.Repeat("d", 20_001))}, 1},
+		{"a failure of the first step", "select abs(?1)", []sqlite.Value{integer(math.MinInt64)}, 1},
+		{"a failure of a later step", "select 1 union all select abs(?1)", []sqlite.Value{integer(math.MinInt64)}, 1},
+		{"a constraint", "insert into t values (?1)", []sqlite.Value{integer(1)}, 0},
+		{"a write", "insert into t values (?1) returning a, a + 1", []sqlite.Value{integer(2)}, 2},
+	}
+
+	// connect gives a connection with a table of one row, and the statement.
+	connect := func(t *testing.T, sql string) *sqlite.Stmt {
+		t.Helper()
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		is.NotError(t, c.SetLengthLimit(20_000))
+		is.NotError(t, c.Exec("create table t (a int primary key) strict, without rowid"))
+		is.NotError(t, c.Exec("insert into t values (1)"))
+		s, err := c.Prepare(sql)
+		is.NotError(t, err)
+		t.Cleanup(func() {
+			_ = s.Finalize()
+			is.NotError(t, c.Close())
+		})
+		return s
+	}
+	say := func(values []sqlite.Value, rest ...any) string { return fmt.Sprintf("%#v %v", values, rest) }
+
+	for _, test := range tests {
+		t.Run("should give what the single calls give for "+test.name, func(t *testing.T) {
+			a, b := connect(t, test.sql), connect(t, test.sql)
+			for run := range 2 {
+				// A row that is not there leaves what was in its place, and the second run finds no value of the first.
+				got, expected := make([]sqlite.Value, test.columns), make([]sqlite.Value, test.columns)
+				args := test.args
+				if run == 1 {
+					args = args[:len(args)-1]
+				}
+				rows, err := a.Run(args, got)
+				expectedRows, expectedErr := slowRun(b, args, expected)
+				if err != nil {
+					// What is in place of the row then is not said.
+					is.Equal(t, fmt.Sprint(expectedRows, expectedErr), fmt.Sprint(rows, err))
+					is.Equal(t, fmt.Sprint(b.Finalize()), fmt.Sprint(a.Finalize()))
+					return
+				}
+				is.Equal(t, say(expected, expectedRows, expectedErr), say(got, rows, err))
+			}
+		})
+
+		t.Run("should start and go on as the single calls do for "+test.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			for _, ctx := range []context.Context{context.Background(), ctx} {
+				a, b := connect(t, test.sql), connect(t, test.sql)
+				for run := range 2 {
+					args := test.args
+					if run == 1 {
+						args = args[:len(args)-1]
+					}
+					for step := 0; ; step++ {
+						got, expected := make([]sqlite.Value, test.columns), make([]sqlite.Value, test.columns)
+						var ok, expectedOK bool
+						var err, expectedErr error
+						if step == 0 {
+							ok, err = a.Start(ctx, args, got)
+							expectedOK, expectedErr = slowStart(ctx, b, args, expected)
+						} else {
+							ok, err = a.StepRow(got)
+							if expectedOK, expectedErr = b.Step(); expectedOK {
+								b.Row(0, expected)
+							}
+						}
+						is.Equal(t, say(expected, expectedOK, expectedErr), say(got, ok, err))
+						if err != nil {
+							return
+						}
+						if !ok {
+							break
+						}
+					}
+					is.NotError(t, b.Reset())
+					b.ClearBindings()
+				}
+			}
+		})
+	}
+
+	t.Run("should refuse a finalized statement", func(t *testing.T) {
+		s := connect(t, "select 1")
+		is.NotError(t, s.Finalize())
+		var e *sqlite.Error
+		_, err := s.Run(nil, nil)
+		is.True(t, errors.As(err, &e) && e.Code == 21, fmt.Sprint(err))
+		_, err = s.Start(t.Context(), nil, nil)
+		is.True(t, errors.As(err, &e) && e.Code == 21, fmt.Sprint(err))
+	})
+}
+
+func TestConn_RunAll(t *testing.T) {
+	long := strings.Repeat("x", 3000)
+	tests := []struct {
+		name    string
+		sql     []string
+		columns []int
+	}{
+		{"no statement", nil, nil},
+		{"a transaction", []string{"begin", "select 7, 'seven', x'07' from t", "pragma schema_version", "rollback"}, []int{0, 3, 1, 0}},
+		{"texts of several rows", []string{"select 'a', 'bb'", "select 'ccc' union all select 'd'", "select null, '', 'e'"}, []int{2, 1, 3}},
+		{"a row that is not there", []string{"select 1", "select 2 where 0", "select 3"}, []int{1, 1, 1}},
+		{"texts that fit only one by one", []string{"select '" + long + "', 1", "select '" + long + "', 2", "select 'x', 3"}, []int{2, 2, 2}},
+		{"a text that fits nowhere", []string{"select 1", "select '" + long + long + "' union all select 2", "select 'x'"}, []int{1, 1, 1}},
+		{"a failure in the middle", []string{"begin", "insert into t values (1)", "insert into t values (2)"}, []int{0, 0, 0}},
+		{"a failure of a later row", []string{"select 1", "select 1 union all select abs(-9223372036854775808)", "insert into t values (2)"}, []int{1, 1, 0}},
+		{"many statements", []string{"select 1", "select 2", "select 3", "select 4", "select 5", "select 6"}, []int{1, 1, 1, 1, 1, 1}},
+	}
+	for _, test := range tests {
+		t.Run("should give what the runs one by one give for "+test.name, func(t *testing.T) {
+			var all [2]string
+			for i := range all {
+				c, err := sqlite.Open(":memory:")
+				is.NotError(t, err)
+				is.NotError(t, c.Exec("create table t (a int primary key) strict, without rowid"))
+				is.NotError(t, c.Exec("insert into t values (1)"))
+				runs := make([]sqlite.Run, len(test.sql))
+				for j, sql := range test.sql {
+					runs[j].First = make([]sqlite.Value, test.columns[j])
+					runs[j].Stmt, err = c.Prepare(sql)
+					is.NotError(t, err)
+				}
+				var n int
+				if i == 0 {
+					n, err = c.RunAll(runs)
+				} else {
+					for n = range runs {
+						if runs[n].Rows, err = slowRun(runs[n].Stmt, nil, runs[n].First); err != nil {
+							break
+						}
+					}
+					if err == nil {
+						n = len(runs)
+					}
+				}
+				var b strings.Builder
+				_, _ = fmt.Fprintln(&b, n, err, c.Autocommit())
+				for _, run := range runs[:n] {
+					_, _ = fmt.Fprintf(&b, "%v %#v\n", run.Rows, run.First)
+				}
+				for _, run := range runs {
+					_, _ = fmt.Fprintln(&b, run.Stmt.Finalize())
+				}
+				s, err := c.Prepare("select count(*) from t")
+				is.NotError(t, err)
+				row := make([]sqlite.Value, 1)
+				_, err = s.Run(nil, row)
+				is.NotError(t, err)
+				_, _ = fmt.Fprintln(&b, row[0].Integer)
+				is.NotError(t, s.Finalize())
+				is.NotError(t, c.Close())
+				all[i] = b.String()
+			}
+			is.Equal(t, all[1], all[0])
+		})
+	}
+
+	t.Run("should run the statements before a finalized one and refuse that", func(t *testing.T) {
+		c, err := sqlite.Open(":memory:")
+		is.NotError(t, err)
+		defer func() { is.NotError(t, c.Close()) }()
+		begin, err := c.Prepare("begin")
+		is.NotError(t, err)
+		gone, err := c.Prepare("select 1")
+		is.NotError(t, err)
+		is.NotError(t, gone.Finalize())
+		n, err := c.RunAll([]sqlite.Run{{Stmt: begin}, {Stmt: gone}})
+		var e *sqlite.Error
+		is.True(t, errors.As(err, &e) && e.Code == 21, fmt.Sprint(err))
+		is.Equal(t, 1, n)
+		is.True(t, !c.Autocommit())
+		is.NotError(t, begin.Finalize())
+	})
+}
+
+func TestStmt_Run_failures(t *testing.T) {
+	// A check of the older rows of a new column reads the file, and SQLite does not report a read of it that fails.
+	for name, run := range map[string]func(c *sqlite.Conn, s *sqlite.Stmt) error{
+		"run":  func(_ *sqlite.Conn, s *sqlite.Stmt) error { _, err := s.Run(nil, nil); return err },
+		"all":  func(c *sqlite.Conn, s *sqlite.Stmt) error { _, err := c.RunAll([]sqlite.Run{{Stmt: s}}); return err },
+		"step": func(_ *sqlite.Conn, s *sqlite.Stmt) error { _, err := s.StepRow(nil); return err },
+		"start": func(_ *sqlite.Conn, s *sqlite.Stmt) error {
+			_, err := s.Start(context.Background(), nil, nil)
+			return err
+		},
+		"start with a context": func(_ *sqlite.Conn, s *sqlite.Stmt) error {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			_, err := s.Start(ctx, nil, nil)
+			return err
+		},
+	} {
+		t.Run("should give a failure of the disk that SQLite did not report, by "+name, func(t *testing.T) {
+			v, err := faultvfs.New()
+			is.NotError(t, err)
+			defer func() { is.NotError(t, v.Close()) }()
+			path := filepath.Join(t.TempDir(), "test.db")
+			c, err := sqlite.OpenVFS(path, v.Name())
+			is.NotError(t, err)
+			for _, sql := range []string{
+				"create table t1 (k int primary key, v text not null) strict",
+				"insert into t1 with recursive n(i) as (select 1 union all select i + 1 from n where i < 100) select i, printf('%01024d', i) from n",
+				"pragma wal_checkpoint(truncate)",
+			} {
+				is.NotError(t, c.Exec(sql))
+			}
+			is.NotError(t, c.Close())
+			c, err = sqlite.OpenVFS(path, v.Name())
+			is.NotError(t, err)
+			defer func() { is.NotError(t, c.Close()) }()
+			s, err := c.Prepare("alter table t1 add column w int not null default 7 check (w > 0)")
+			is.NotError(t, err)
+			v.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.MainDB, After: 8, Times: 1})
+			err = run(c, s)
+			is.Equal(t, 1, v.Failures())
+			is.True(t, err != nil && strings.Contains(err.Error(), "which SQLite did not report"), fmt.Sprint(err))
+			is.NotError(t, s.Finalize())
+		})
+	}
 }

@@ -51,6 +51,8 @@ type planned struct {
 	unkept     atomic.Bool
 	// words are the names of the text.
 	words *textNames
+	// described is what a report says of the statement, for a text with a plan.
+	described described
 }
 
 // unkept is the text src of a statement that no run finds kept, with its names alone.
@@ -262,6 +264,7 @@ func (e *Engine) checked(src string) (*planned, error) {
 		return p, nil
 	}
 	p.plan, p.text = planOf(s, src)
+	p.described = describe(s)
 	e.texts.keep(key, p)
 	return p, nil
 }
@@ -283,6 +286,7 @@ func (e *Engine) keepOne(src string, part stmt.Part) *planned {
 	}
 	p := &planned{statement: part.Statement, part: part, words: namesInText(src)}
 	p.plan, p.text = planOf(part.Statement, src)
+	p.described = describe(part.Statement)
 	e.texts.keep(plannedKey{src: src, split: true}, p)
 	return p
 }

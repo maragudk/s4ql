@@ -85,6 +85,8 @@ type choice struct {
 	sel      *namedSelect
 	subs     *subqueries
 	programs []checkedExpression
+	// direct is the whole plan of the statement, or nil.
+	direct *directPlan
 }
 
 // lookupPlan is what [nestedLoop.plan] gives a loop.

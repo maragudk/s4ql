@@ -1097,11 +1097,16 @@ func (r reading) ofBody() reading {
 // unreadLengths gives SQLite's `string or blob too big` for an argument of [build.unread], which
 // SQLite binds as any other.
 func (b build) unreadLengths() error {
-	for _, n := range b.unread {
-		if n < 1 || n > len(b.args) {
-			return internalError("the parameter %v of a statement with %v arguments", n, len(b.args))
+	return unreadLengths(b.unread, b.args, b.limit)
+}
+
+// unreadLengths is [build.unreadLengths] of the parameters unread.
+func unreadLengths(unread []int, args []*s4qlpb.Value, limit int) error {
+	for _, n := range unread {
+		if n < 1 || n > len(args) {
+			return internalError("the parameter %v of a statement with %v arguments", n, len(args))
 		}
-		if err := checkLength(b.args[n-1], b.limit); err != nil {
+		if err := checkLength(args[n-1], limit); err != nil {
 			return err
 		}
 	}

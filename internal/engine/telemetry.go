@@ -306,10 +306,11 @@ const eventTransaction = "transaction"
 
 // outcomeOf a statement that ended with err, in a word, and the level of its event.
 func outcomeOf(err error) (string, slog.Level) {
+	if err == nil {
+		return "ok", slog.LevelDebug
+	}
 	var se *sqlerr.Error
 	switch {
-	case err == nil:
-		return "ok", slog.LevelDebug
 	case errors.As(err, &se):
 		return "sqlite_error", slog.LevelDebug
 	case errors.Is(err, stmt.ErrNotSupported), errors.Is(err, core.ErrReaderBusy), errors.Is(err, ErrRowsOpen):
@@ -354,13 +355,12 @@ type report struct {
 	join *nestedLoop
 	// distinct is the DISTINCT of a select.
 	distinct *distinct
-	// windows counts the rows that the window functions of the select that gives the rows see, or is nil.
-	// functions is the number of those of the statement, in its bodies too, and seen the rows of its bodies.
-	windows   *windowCounts
-	functions int
-	seen      int64
-	// names of the parameters, for [ofNames].
-	names []string
+	// windows counts the rows that the window functions of the select that gives the rows see, or is nil, and seen is the
+	// number of the rows of its bodies.
+	windows *windowCounts
+	seen    int64
+	// What the text says of the statement.
+	described
 	// carried is the number of the values that the selects of the bodies carry, as [attrWindowCarried] says.
 	carried int
 	// bodies says how each body of a select ran, as [attrBodies] says, and source is the scan of the
@@ -385,32 +385,18 @@ type report struct {
 	// report. It is no attribute of the span or of the event.
 	moment moment
 	sql    string
-	kind   string
-	table  string
 	// position is set once the statement has a transaction, and write once it is a write.
 	position *format.Name
 	write    bool
 	// tx is the kind of the transaction that spans statements in which the statement runs, or empty.
 	tx   string
 	rows int64
-	// given is the number of rows of the VALUES or of the select of an insert, or 0 for another statement, upserts
-	// whether it has ON CONFLICT, and insert what its sink counted, once that has ended.
-	given   int
-	upserts bool
-	// selects is whether an insert inserts the rows of a select, whose first table is from.
-	selects bool
-	from    string
-	insert  insertCounts
+	// insert is what the sink of an insert counted, once that has ended.
+	insert insertCounts
 	// acts holds what the actions of foreign keys did for a delete, or is nil where none can act.
 	acts *actions
 	// cascades holds what ON UPDATE CASCADE did for an update or an upsert, or is nil where none can act.
 	cascades *cascades
-	// target holds the columns of the conflict target of an insert, as [attrInsertConflict] gives them, and
-	// unique is whether a create index makes a unique one.
-	target string
-	unique bool
-	// index is the name of the index that a create index or a drop index names, or of the access.
-	index string
 	// access is how the statement reads the rows of its table, once that is chosen, and reader is the
 	// transaction that it reads them in, which had read before rows when it was chosen.
 	access string
@@ -420,18 +406,11 @@ type report struct {
 	before  int64
 	// order is how the rows or groups came in order, as [attrOrder] says.
 	order string
-	// subqueries is the number of subqueries, scalar or of EXISTS, of the statement, and read what each read, once
-	// they are computed.
-	subqueries int
-	read       []subqueryRead
-	// ors, likes, and jsonReads are the numbers of ORs, of LIKEs, and of -> and ->> in the conditions of the
-	// statement, as [attrOrs], [attrLikes], and [attrJSONReads] say.
-	ors, likes, jsonReads int
-	// renamed is the new name of a rename.
-	renamed string
-	// clause is set for a statement of IF NOT EXISTS or IF EXISTS, looked once its sink is built, and
-	// nothing if that sink does nothing.
-	clause, looked, nothing bool
+	// read is what each subquery of the statement, scalar or of EXISTS, read, once they are computed.
+	read []subqueryRead
+	// looked is set for a statement of IF NOT EXISTS or IF EXISTS once its sink is built, and nothing if that sink does
+	// nothing.
+	looked, nothing bool
 	// ended is set once the event is logged.
 	ended bool
 	// span of the statement, once [report.trace] has started it, and wall the time on the wall clock
@@ -440,15 +419,45 @@ type report struct {
 	wall time.Time
 }
 
+// described is what the text of a statement says of it, for its report. The engine keeps it with the plan of the text.
+type described struct {
+	// names of the parameters, for [ofNames].
+	names       []string
+	kind, table string
+	// index is the name of the index that a create index or a drop index names, or that of the access, once a report has it.
+	index string
+	// given is the number of rows of the VALUES or of the select of an insert, or 0 for another statement, and upserts
+	// whether it has ON CONFLICT.
+	given   int
+	upserts bool
+	// selects is whether an insert inserts the rows of a select, whose first table is from.
+	selects bool
+	from    string
+	// target holds the columns of the conflict target of an insert, as [attrInsertConflict] gives them, and
+	// unique is whether a create index makes a unique one.
+	target string
+	unique bool
+	// functions is the number of the window functions of the statement, in its bodies too, and subqueries that of its
+	// subqueries, scalar or of EXISTS.
+	functions, subqueries int
+	// ors, likes, and jsonReads are the numbers of ORs, of LIKEs, and of -> and ->> in the conditions of the
+	// statement, as [attrOrs], [attrLikes], and [attrJSONReads] say.
+	ors, likes, jsonReads int
+	// renamed is the new name of a rename.
+	renamed string
+	// clause is set for a statement of IF NOT EXISTS or IF EXISTS.
+	clause bool
+}
+
 // newReportFrom of a statement of the text sql that started at start, on the monotonic clock of the
 // host.
 func (e *Engine) newReportFrom(sql string, start time.Duration) *report {
 	return &report{e: e, start: start, sql: sql, moment: e.newMoment()}
 }
 
-// of the statement s, whose kind and table it records.
-func (r *report) of(s stmt.Statement) {
-	r.names = s.ParameterNames()
+// describe the statement s.
+func describe(s stmt.Statement) described {
+	r := described{names: s.ParameterNames()}
 	switch s := s.(type) {
 	case *stmt.CreateTable:
 		r.kind, r.table, r.clause = "create_table", s.Table.Value, s.IfNotExists
@@ -486,11 +495,12 @@ func (r *report) of(s stmt.Statement) {
 		r.kind = "select"
 		r.table = r.ofSelect(s, map[*stmt.Body]bool{})
 	}
+	return r
 }
 
 // ofSelect counts the clauses of the select s, and those of its bodies, but for those in counted, which another
 // arm reads too, and to which it adds them. It gives the name of the first table.
-func (r *report) ofSelect(s *stmt.Select, counted map[*stmt.Body]bool) string {
+func (r *described) ofSelect(s *stmt.Select, counted map[*stmt.Body]bool) string {
 	r.subqueries += len(s.Subqueries)
 	r.count(s.On(), nil, nil)
 	r.count(s.Where, s.Having, s.Subqueries)
@@ -518,7 +528,7 @@ func (r *report) ofSelect(s *stmt.Select, counted map[*stmt.Body]bool) string {
 
 // count adds the ORs, the LIKEs, and the reads of JSON of the conditions, those inside another OR too, of the expressions of a
 // HAVING, and of the subqueries.
-func (r *report) count(conditions []stmt.Condition, having []stmt.Expression, subqueries []stmt.Select) {
+func (r *described) count(conditions []stmt.Condition, having []stmt.Expression, subqueries []stmt.Select) {
 	for _, c := range conditions {
 		switch {
 		case c.Sides != nil:
@@ -1093,7 +1103,7 @@ func (r *report) trace(ctx context.Context) context.Context {
 	case r.span != nil:
 		return trace.ContextWithSpan(ctx, r.span)
 	}
-	ctx, r.span, r.wall = r.e.startSpan(ctx, spanStatement, trace.SpanKindClient, r.start)
+	ctx, r.span, r.wall = r.e.startSpan(ctx, spanStatement, kindClient, r.start)
 	return ctx
 }
 
@@ -1115,8 +1125,11 @@ func (r *report) end(ctx context.Context, err error) {
 	}
 	r.sets = nil
 	ctx = r.trace(ctx)
-	if r.span == nil {
-		// The engine has no tracer: the event alone, with nothing built for a span.
+	if r.span == nil || !r.span.IsRecording() {
+		// The event alone, with nothing built for a span.
+		if r.span != nil {
+			defer r.span.End()
+		}
 		outcome, level := outcomeOf(err)
 		if r.e.log.Enabled(ctx, level) {
 			r.e.log.LogAttrs(ctx, level, eventStatement, r.attrs(level, outcome, err, r.e.host.Monotonic())...)

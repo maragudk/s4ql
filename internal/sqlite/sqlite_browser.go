@@ -751,13 +751,64 @@ func (s *Stmt) ColumnBlob(i int) []byte {
 	return l.goSlice(blob, n)
 }
 
-// StepRow is [Stmt.Step] followed, if it gives a row, by [Stmt.Row] from column zero into values.
+// StepRow is [Stmt.Step] followed, if it gives a row, by [Stmt.Row] from column zero into values. After the last row it puts the statement at
+// rest, as [Stmt.Reset] and [Stmt.ClearBindings] do.
 func (s *Stmt) StepRow(values []Value) (bool, error) {
 	ok, err := s.Step()
-	if ok {
-		s.Row(0, values)
+	if err != nil {
+		return false, err
 	}
-	return ok, err
+	if !ok {
+		return false, s.rest()
+	}
+	s.Row(0, values)
+	return true, nil
+}
+
+// Run is that of the cgo binding, by a call for each of the calls that it stands for.
+func (s *Stmt) Run(args, first []Value) (int, error) {
+	if err := s.Bind(args); err != nil {
+		return 0, err
+	}
+	for rows := 0; ; rows++ {
+		ok, err := s.Step()
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			return rows, s.rest()
+		}
+		if rows == 0 && len(first) > 0 {
+			s.Row(0, first)
+		}
+	}
+}
+
+// RunAll is that of the cgo binding, by a [Stmt.Run] for each statement.
+func (c *Conn) RunAll(runs []Run) (int, error) {
+	for i := range runs {
+		var err error
+		if runs[i].Rows, err = runs[i].Stmt.Run(nil, runs[i].First); err != nil {
+			return i, err
+		}
+	}
+	return len(runs), nil
+}
+
+// Start is that of the cgo binding, by a call for each of the calls that it stands for.
+func (s *Stmt) Start(ctx context.Context, args, row []Value) (bool, error) {
+	if err := s.Bind(args); err != nil {
+		return false, err
+	}
+	ok, err := s.StepContext(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return false, s.rest()
+	}
+	s.Row(0, row)
+	return true, nil
 }
 
 // Row reads the values of the current row from the column at index first on into values, each as its own
