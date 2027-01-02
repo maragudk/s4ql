@@ -138,27 +138,34 @@ func TestCheck(t *testing.T) {
 		is.NotError(t, err)
 	})
 
-	for _, test := range []struct{ bug, want string }{
-		{"snapshotNoTable", `it lacks the table "t3"`},
-		{"snapshotNoIndex", `the table "t1" has the indexes`},
-		{"snapshotNoUnique", `the table "t1" is defined as`},
-		{"snapshotNoDefault", `the table "t3" is defined as`},
-		{"snapshotNoForeignKey", `the table "t3" is defined as`},
-		{"snapshotNoColumn", `the table "t2" is defined as`},
-		{"snapshotIntInteger", `the table "t1" is defined as`},
-		{"snapshotTableOrder", `table 1 in the order of their creation is "t1", and "t2" by the log`},
-		{"snapshotIndexOrder", `the table "t1" has the indexes`},
-		{"snapshotSwapped", `the table "t1" has at the key ("a") the value 3 in the column "v3", and 2 by the log`},
-		{"snapshotAddedNull", `the table "t3" has at the key (1) the value null in the column "v3", and 7 by the log`},
-		{"snapshotPartCut", `the table "t2" has a row with the key (3) where the log gives the key (2)`},
-		{"snapshotStale", `the table "t2" has a row with the key (1), which the log does not give`},
-		{"commitsMiscounted", `its header is`},
+	for _, test := range []struct {
+		bug, want string
+		// lacking is the field of a table that the error has for the log alone, if there is one.
+		lacking string
+	}{
+		{"snapshotNoTable", `it lacks the table "t3"`, ""},
+		{"snapshotNoIndex", `the table "t1" has the indexes`, ""},
+		{"snapshotNoUnique", `the table "t1" is defined as`, "unique:"},
+		{"snapshotNoDefault", `the table "t3" is defined as`, "default:"},
+		{"snapshotNoForeignKey", `the table "t3" is defined as`, "foreign_keys:"},
+		{"snapshotNoColumn", `the table "t2" is defined as`, ""},
+		{"snapshotIntInteger", `the table "t1" is defined as`, ""},
+		{"snapshotTableOrder", `table 1 in the order of their creation is "t1", and "t2" by the log`, ""},
+		{"snapshotIndexOrder", `the table "t1" has the indexes`, ""},
+		{"snapshotSwapped", `the table "t1" has at the key ("a") the value 3 in the column "v3", and 2 by the log`, ""},
+		{"snapshotAddedNull", `the table "t3" has at the key (1) the value null in the column "v3", and 7 by the log`, ""},
+		{"snapshotPartCut", `the table "t2" has a row with the key (3) where the log gives the key (2)`, ""},
+		{"snapshotStale", `the table "t2" has a row with the key (1), which the log does not give`, ""},
+		{"commitsMiscounted", `its header is`, ""},
 	} {
 		t.Run("should find the difference of a snapshot with the planted bug "+test.bug, func(t *testing.T) {
 			w := newWorld(t, func(w *world, o *core.Options) { is.True(t, coretest.PlantSnapshot(o, test.bug, w.parent)) })
 			_, err := w.check(t, w.client())
 			is.Error(t, errDiffers, err)
 			is.True(t, strings.Contains(err.Error(), test.want), err.Error())
+			if test.lacking != "" {
+				is.Equal(t, 1, strings.Count(err.Error(), test.lacking), err.Error())
+			}
 		})
 	}
 

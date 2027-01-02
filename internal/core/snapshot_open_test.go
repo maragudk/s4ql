@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"maragu.dev/is"
 
@@ -90,6 +93,124 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 				want = read(t, d)
 				is.NotError(t, d.Close(t.Context()))
 				is.Equal(t, want, read(t, w.serve(t, "b", core.Options{})))
+			})
+		}
+	})
+
+	t.Run("should have the rows, types, and order of a cache that applied the log, at the limits of the values, a batch, and a part", func(t *testing.T) {
+		const mib = 1 << 20
+		types := []s4qlpb.Type{s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_INT, s4qlpb.Type_TYPE_REAL, s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB}
+		steps := []step{createWith(nullableTable(typedTable("values", types...), 1, 2, 3, 4))}
+		for _, vs := range [][]any{
+			{int64(math.MinInt64), int64(math.MinInt64), -math.MaxFloat64, "", []byte{}},
+			{-1, 0, math.Copysign(0, -1), " ", []byte{0}},
+			{0, nil, nil, nil, nil},
+			{1, 1, 1.0, "1", []byte("1")},
+			{2, 1 << 53, float64(1 << 53), "1.0", []byte{0xff}},
+			{3, -128, 5e-324, "\U0010ffff", []byte("é")},
+			{int64(math.MaxInt64), int64(math.MaxInt64), math.MaxFloat64, "é", nil},
+		} {
+			steps = append(steps, upsert("values", vs...))
+		}
+		// A table by each type of key, in the order of SQLite and not in that of their writes, and one without rows
+		// between them.
+		steps = append(steps,
+			createWith(typedTable("reals", s4qlpb.Type_TYPE_REAL)), upsert("reals", 2.0), upsert("reals", -1.0), upsert("reals", 10.0), upsert("reals", 0.5),
+			createWith(typedTable("empty", types...)), createIndex("empty_i", "empty", 1),
+			createWith(typedTable("texts", s4qlpb.Type_TYPE_TEXT)), upsert("texts", "b"), upsert("texts", ""), upsert("texts", "é"), upsert("texts", "B"), upsert("texts", "a"),
+			createWith(typedTable("blobs", s4qlpb.Type_TYPE_BLOB)), upsert("blobs", []byte{1}), upsert("blobs", []byte{}), upsert("blobs", []byte{0xff}), upsert("blobs", []byte{0, 1}))
+		for i := range 100 {
+			steps = append(steps, create(fmt.Sprint("many", 99-i), 1, "k"), upsert(fmt.Sprint("many", 99-i), i))
+		}
+		// encoded is the size of a row in a batch.
+		encoded := func(values []*s4qlpb.Value) int {
+			return 1 + protowire.SizeBytes(proto.Size(s4qlpb.Row_builder{Values: values}.Build()))
+		}
+		// batches are the rows of each batch of a table whose rows take the sizes in a batch.
+		batches := map[string][]int{}
+		sized := func(table string, typ s4qlpb.Type, want []int, sizes ...int) {
+			batches[table] = want
+			steps = append(steps, createWith(typedTable(table, s4qlpb.Type_TYPE_INTEGER, typ)))
+			for i, size := range sizes {
+				value := func(n int) any {
+					if typ == s4qlpb.Type_TYPE_TEXT {
+						return strings.Repeat("s", n)
+					}
+					return bytes.Repeat([]byte{byte(i)}, n)
+				}
+				// What is around the value takes a few bytes, which the first value is too long by.
+				vs := row(i+1, value(2*size-encoded(row(i+1, value(size)))))
+				is.Equal(t, size, encoded(vs))
+				steps = append(steps, func(t *testing.T, tx *core.Tx) {
+					t.Helper()
+					is.NotError(t, tx.Upsert(t.Context(), table, vs))
+				})
+			}
+		}
+		for _, typ := range []s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB} {
+			name := strings.ToLower(strings.TrimPrefix(typ.String(), "TYPE_"))
+			sized(name+"_under", typ, []int{2}, mib/2, mib/2-1)
+			sized(name+"_full", typ, []int{2}, mib/2, mib/2)
+			sized(name+"_over", typ, []int{1, 1}, mib/2, mib/2+1)
+			sized(name+"_alone", typ, []int{1, 1, 1, 1}, mib/2, mib, 3*mib, mib/2)
+		}
+
+		for _, partSize := range []int{1, mib, format.SnapshotPartSize} {
+			bubble(t, func(t *testing.T, w *world) {
+				o := core.Options{}
+				o.SnapshotPartSize(partSize)
+				d := w.serve(t, "a", o)
+				transact(t, d, steps...)
+				_, _, err := d.Snapshot(t.Context())
+				is.NotError(t, err)
+				want := read(t, d)
+				objects := storedSnapshots(w.store)
+				head := &s4qlpb.Snapshot{}
+				is.NotError(t, proto.Unmarshal(objects[w.manifest(t).Snapshot], head))
+				checked := 0
+				for _, st := range head.GetTables() {
+					rows, ok := batches[st.GetTable().GetTable()]
+					if !ok {
+						continue
+					}
+					checked++
+					var got []int
+					for _, ref := range st.GetParts() {
+						part := &s4qlpb.SnapshotPart{}
+						is.NotError(t, proto.Unmarshal(objects[format.Name(ref.GetName())], part))
+						for _, batch := range part.GetBatches() {
+							got = append(got, len(batch.GetRows()))
+						}
+					}
+					if partSize == 1 {
+						rows = slices.Repeat([]int{1}, int(st.GetRows()))
+					}
+					is.EqualSlice(t, rows, got)
+				}
+				is.Equal(t, len(batches), checked)
+				is.NotError(t, d.Close(t.Context()))
+
+				// state of an instance with an empty cache: where it started, every value, and the name of a snapshot of it,
+				// which also covers the order of the rows, the tables, and the indexes.
+				state := func(cache string, s store.Store) (source, rows string, name format.Name) {
+					events := &recorder{}
+					d := w.openOn(t, cache, s, core.Options{Logger: events.logger()})
+					is.NotError(t, waitLong(t, d))
+					name, err := snapshotOf(t, d, coretest.SnapshotObjects{}, 1000)
+					is.NotError(t, err)
+					rows = read(t, d)
+					is.NotError(t, d.Close(t.Context()))
+					caught := events.named(core.EventCatchUp)
+					is.Equal(t, 1, len(caught))
+					return at(caught[0], "catch_up.source"), rows, name
+				}
+				source, logRows, logName := state("log", coretest.LogAlone(w.client(), "db"))
+				is.Equal(t, "log", source)
+				source, snapRows, snapName := state("snapshot", w.client())
+				is.Equal(t, "snapshot", source)
+				is.True(t, want == logRows, "the log gives other rows than were written")
+				is.True(t, want == snapRows, "the snapshot gives other rows than were written")
+				is.Equal(t, logName, snapName)
 			})
 		}
 	})
@@ -438,6 +559,30 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			is.Equal(t, 0, len(events.named(core.EventUnusable)))
 			_ = d.Close(t.Context())
 			is.Equal(t, want, read(t, w.serve(t, "a", core.Options{})))
+		})
+	})
+
+	t.Run("should stop, and not blame the snapshot, when another process adds a table to the cache before the load", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			w.seedSnapshot(t, 0)
+			named, added := w.manifest(t).Snapshot, 0
+			events := &recorder{}
+			d := w.openOn(t, "a", getStore{w.client(), func(key string) {
+				if key != core.SnapshotKey("db", named) {
+					return
+				}
+				added++
+				c, err := sqlite.Open(filepath.Join(w.dir, "a.db"))
+				is.NotError(t, err)
+				is.NotError(t, c.Exec("create table t1 (k any primary key) strict, without rowid"))
+				is.NotError(t, c.Close())
+			}}, core.Options{Logger: events.logger()})
+			err := waitLong(t, d)
+			is.Equal(t, 1, added)
+			is.Error(t, core.ErrStopped, err)
+			is.Error(t, core.ErrCacheVersion, err)
+			is.True(t, !errors.Is(err, core.ErrSnapshotBroken), err.Error())
+			is.Equal(t, 0, len(events.named(core.EventUnusable)))
 		})
 	})
 

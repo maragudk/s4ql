@@ -147,6 +147,21 @@ func TestWriteSnapshot(t *testing.T) {
 		is.Error(t, core.ErrInvalid, err)
 	})
 
+	t.Run("should refuse a size that no part can have, and not stop the instance", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, create("t", 1, "k"), upsert("t", 1))
+		objects := coretest.SnapshotObjects{}
+		name, err := snapshotOf(t, d, objects, 0)
+		is.Error(t, core.ErrInvalid, err)
+		is.Error(t, format.ErrMalformed, err)
+		is.True(t, strings.Contains(err.Error(), `a part of the table "t": `), err.Error())
+		is.Equal(t, format.Name{}, name)
+		is.Equal(t, 0, len(objects))
+		is.NotError(t, d.Err())
+		transact(t, d, upsert("t", 2))
+	})
+
 	t.Run("should hand the head over last, and stop at an error of the sink", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})
@@ -394,6 +409,37 @@ func TestWriteSnapshot(t *testing.T) {
 			_, err := snapshotOf(t, d, coretest.SnapshotObjects{}, 100)
 			is.Error(t, core.ErrLocal, err, failing)
 			is.Error(t, core.ErrLocal, d.Err(), failing)
+		}
+	})
+
+	t.Run("should stop the instance when it cannot create the spool file of any part", func(t *testing.T) {
+		for parts := range 3 {
+			w := newWorld(t)
+			d := w.serve(t, "a", core.Options{})
+			transact(t, d, create("t", 1, "k"), upsert("t", 1), upsert("t", 2), upsert("t", 3))
+			r, err := startRead(t, d)
+			is.NotError(t, err)
+			// The spool files are next to the cache, whose files are open already.
+			moved := w.dir + "-moved"
+			move := func() { is.NotError(t, os.Rename(w.dir, moved)) }
+			if parts == 0 {
+				move()
+			}
+			puts := 0
+			name, err := coretest.WriteSnapshot(t.Context(), r, 1, func(format.Name, int64, io.Reader) error {
+				if puts++; puts == parts {
+					move()
+				}
+				return nil
+			})
+			is.NotError(t, os.Rename(moved, w.dir))
+			is.Error(t, core.ErrLocal, err)
+			is.Error(t, os.ErrNotExist, err)
+			is.Error(t, core.ErrLocal, d.Err())
+			is.Equal(t, format.Name{}, name)
+			is.Equal(t, parts, puts)
+			_ = r.Close(t.Context())
+			_ = d.Close(t.Context())
 		}
 	})
 }

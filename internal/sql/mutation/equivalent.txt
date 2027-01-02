@@ -1690,8 +1690,6 @@ internal/engine/tx.go Conn.queryIn remove statement: r.end(ctx, err) => #6
 	Only the planted bugs aggSubqueryOutsideTx and groupScalarOutside come here.
 internal/core/tx.go Tx.Commit condition: err != nil => true #8
 	Only the planted bug cacheFirst comes here, and the cache is then committed before the log all the same.
-internal/core/snapshot.go PlantSnapshot swap cases: case "snapshotNoIndex": b.noIndex = true case "snapshotNoUnique": b.noUnique = true => case "snapshotNoIndex": b.noUnique = true case "snapshotNoUnique": b.noIndex = true
-	Two planted bugs trade their names, and the tests find each by either.
 internal/core/cache.go conn.checkEncoding condition: encoding == "" => false
 	Only a build of SQLite without UTF-16, that of the browser, gives no encoding.
 
@@ -1834,8 +1832,6 @@ internal/core/snapshot_task.go snapshotWork.finish swap arguments: append(attrs,
 internal/core/snapshot_task.go snapshotWork.begin swap arguments: errors.Join(err, reader.Close(ctx)) => errors.Join(reader.Close(ctx), err)
 	The joined error wraps both in any order. Only when both calls fail does its text name them the other way round.
 # The storage core, internal/core: the task that writes a snapshot. What no log and no caller can show.
-internal/core/snapshot_task.go DB.considerSnapshot condition: d.snapshots.running => false
-	The same is asked again once the cache has said what the log holds, so a commit while a snapshot is written only reads one row for nothing.
 internal/core/snapshot_task.go DB.startSnapshotLocked remove statement: cancel(nil) =>
 	The background context of the instance never ends, so nothing is registered with it that the cancel would free, and nothing waits for the context once f has returned.
 internal/core/snapshot_task.go DB.snapshot boolean: true => false
@@ -1862,3 +1858,63 @@ internal/core/snapshot_task.go snapshotWork.finish condition: !clock.wanted(ctx,
 	It saves the building of the attributes only: the logger drops an event at a level that it does not take, and a span that does not record drops its attributes.
 internal/core/snapshot_task.go snapshotWork.finish remove statement: clock.endSpan(level, err) =>
 	The attributes are not wanted only when the span does not record, and the end of such a span does nothing.
+# The survivors of the round of 2027-01-02 over every declaration of the snapshots, internal/core/snapshot*.go.
+#
+# An error of the write of a part that the next step gives again.
+internal/core/snapshot.go ReadTx.writeSnapshotRows condition: err != nil => false #8
+	The writer of the part gives its error again from its Close, and end returns that through the same fail.
+internal/core/snapshot.go ReadTx.writeSnapshotRows remove statement: return fail(err) => #4
+	The writer of the part gives its error again from its Close, and end returns that through the same fail.
+internal/core/snapshot.go ReadTx.writeSnapshotRows condition: err != nil => false
+	Close gives only the error of a write to the spool, and the spool's buffer gives that one again from the rewind, which returns it through the same fail.
+internal/core/snapshot.go ReadTx.writeSnapshotRows remove statement: return fail(err) =>
+	Close gives only the error of a write to the spool, and the spool's buffer gives that one again from the rewind, which returns it through the same fail.
+# Code of planted bugs, which only tests run. Each of these leaves the planted bug another wrong snapshot, or spares a table that the seeds that find it have beside others.
+internal/core/snapshot.go snapshotBugs.schema constant: len(st.GetIndexes()) > 0 => len(st.GetIndexes()) > 1
+	The planted bug noIndex then spares a table of one index.
+internal/core/snapshot.go snapshotBugs.schema condition: ct.GetUniqueBeforePrimaryKey() > uint32(len(ct.GetUnique())) => false
+	The planted bug noUnique then leaves a table whose constraints all came before the key with a count that is one too many, which the format refuses, so that the snapshot fails.
+internal/core/snapshot.go snapshotBugs.schema remove statement: ct.ClearUniqueBeforePrimaryKey() =>
+	The planted bug noUnique then leaves a table whose constraints all came before the key with a count that is one too many, which the format refuses, so that the snapshot fails.
+internal/core/snapshot.go snapshotBugs.schema condition: ct.GetUniqueBeforePrimaryKey() > uint32(len(ct.GetUnique())) => true
+	The planted bug noUnique then also puts constraints that came before the key after it.
+internal/core/snapshot.go snapshotBugs.schema operator: ct.GetUniqueBeforePrimaryKey() > uint32(len(ct.GetUnique())) => ct.GetUniqueBeforePrimaryKey() >= uint32(len(ct.GetUnique()))
+	The planted bug noUnique then also puts constraints that came before the key after it.
+internal/core/snapshot.go snapshotBugs.schema operator: ct.GetUniqueBeforePrimaryKey() > uint32(len(ct.GetUnique())) => ct.GetUniqueBeforePrimaryKey() <= uint32(len(ct.GetUnique()))
+	The planted bug noUnique then puts constraints that came before the key after it, or leaves a count that is one too many, which the format refuses.
+internal/core/snapshot.go snapshotBugs.schema condition: c.HasDefault() => true
+	The planted bug noDefault then only takes a default from a table whose last column has one.
+internal/core/snapshot.go snapshotBugs.schema remove statement: break =>
+	The planted bug noDefault then takes every default of the table.
+internal/core/snapshot.go snapshotBugs.schema condition: columns[last].GetNullable() == columns[last-1].GetNullable() => true
+	The planted bug swapped then also swaps the values of two columns of which one takes NULL.
+internal/core/snapshot.go snapshotBugs.schema constant: last-1 => last-0 #2
+	The planted bug swapped then also swaps the values of two columns of which one takes NULL.
+internal/core/snapshot.go snapshotBugs.schema constant: last-1 => last-2 #2
+	The planted bug swapped then goes by whether another column takes NULL, and panics for a table of two columns of one type.
+internal/core/snapshot.go snapshotBugs.schema condition: last > 0 => true
+	The planted bug swapped then panics for a table of one column.
+internal/core/snapshot.go snapshotBugs.schema operator: last > 0 => last >= 0
+	The planted bug swapped then panics for a table of one column.
+internal/core/snapshot.go snapshotBugs.schema constant: last > 0 => last > 1
+	The planted bug swapped then spares a table of two columns.
+internal/core/snapshot.go snapshotBugs.schema constant: last-1 => last-2 #4
+	The planted bug swapped then writes the values of two other columns in the last two.
+internal/core/snapshot.go snapshotBugs.schema constant: last-1 => last-0 #4
+	The planted bug swapped then writes the value of the last column in the last two.
+internal/core/snapshot.go snapshotBugs.schema condition: columns[last].GetNullable() => true
+	The planted bug addedNull then also writes NULL in a column that takes none.
+internal/core/snapshot.go snapshotBugs.schema condition: columns[last].GetDefault().HasLiteral() => true
+	Without a literal, GetLiteral gives nil, which no value equals, so the change of the planted bug addedNull leaves every row as it is.
+internal/core/snapshot.go snapshotBugs.schema swap arguments: proto.Equal(row[last], columns[last].GetDefault().GetLiteral()) => proto.Equal(columns[last].GetDefault().GetLiteral(), row[last])
+	Equal gives the same in any order.
+internal/core/snapshot.go columnUsed condition: slices.Contains(ct.GetPrimaryKey(), column) || slices.ContainsFunc(ct.GetUnique(), func(u *s4qlpb.UniqueConstraint) bool { return slices.Contains(u.GetColumn... => false #2
+	The planted bug noColumn then also drops a column of the key or of a constraint of uniqueness, and the format refuses the snapshot.
+internal/core/snapshot.go columnUsed operator: slices.Contains(ct.GetPrimaryKey(), column) || slices.ContainsFunc(ct.GetUnique(), func(u *s4qlpb.UniqueConstraint) bool { return slices.Contains(u.GetColumn... => slices.Contains(ct.GetPrimaryKey(), column) && slices.ContainsFunc(ct.GetUnique(), func(u *s4qlpb.UniqueConstraint) bool { return slices.Contains(u.GetColumn...
+	The planted bug noColumn then also drops a column of the key or of a constraint of uniqueness, and the format refuses the snapshot.
+internal/core/snapshot.go columnUsed condition: slices.Contains(ct.GetPrimaryKey(), column) => false
+	The planted bug noColumn then also drops a column of the key or of a constraint of uniqueness, and the format refuses the snapshot.
+internal/core/snapshot.go columnUsed condition: slices.ContainsFunc(ct.GetUnique(), func(u *s4qlpb.UniqueConstraint) bool { return slices.Contains(u.GetColumns(), column) }) => false
+	The planted bug noColumn then also drops a column of the key or of a constraint of uniqueness, and the format refuses the snapshot.
+internal/core/snapshot.go columnUsed operator: c.GetColumn() == column => c.GetColumn() != column
+	The planted bug noColumn then spares a table with an index on another column, and drops a column that is all of an index, which the format refuses.
