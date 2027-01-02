@@ -2278,14 +2278,15 @@ func TestCursor(t *testing.T) {
 		transact(t, d, steps...)
 		is.NotError(t, d.Close(t.Context()))
 		shrunk := shrinkPageCache(t, filepath.Join(w.dir, "a.db"))
-		// scan gives how many rows come before the error, how many were counted, and the error, if the read after so many fails.
-		scan := func(after, ahead int) (int, int64, error) {
+		// scan from the key gives how many rows come before the error, how many were counted, and the error, if the read after so many
+		// fails.
+		scan := func(from, after, ahead int) (int, int64, error) {
 			d := w.serve(t, "a", core.Options{VFS: vfs.Name()})
 			defer func() { _ = d.Close(t.Context()) }()
 			r, err := startRead(t, d)
 			is.NotError(t, err)
 			defer func() { _ = r.Close(t.Context()) }()
-			c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
+			c := r.IndexCursor(t.Context(), "t", core.IndexScan{Lower: core.Bound{Value: row(from)[0]}})
 			c.ReadAhead(ahead)
 			c.Hold()
 			defer c.Close()
@@ -2293,33 +2294,42 @@ func TestCursor(t *testing.T) {
 			defer vfs.Fail(faultvfs.Fault{})
 			failures := vfs.Failures()
 			for n := 0; ; n++ {
-				row, err := c.Next()
+				got, err := c.Next()
 				// No row comes after the failure, which can have ended the transaction in SQLite.
-				is.Equal(t, vfs.Failures() > failures, err != nil, fmt.Sprint(after, ", ", ahead, ", ", n))
-				if err != nil || row == nil {
+				is.Equal(t, vfs.Failures() > failures, err != nil, fmt.Sprint(from, ", ", after, ", ", ahead, ", ", n))
+				is.True(t, err == nil || got == nil)
+				if err != nil || got == nil {
 					return n, r.RowsRead(), err
 				}
 			}
 		}
-		between := 0
-		for at := 0; ; at++ {
-			rows, count, expected := scan(at, 0)
-			is.Equal(t, int64(rows), count)
-			for _, ahead := range []int{1, core.MaxReadAhead} {
-				n, counted, err := scan(at, ahead)
-				is.True(t, n <= rows && n > rows-core.MaxReadAhead && (err != nil || n == rows), fmt.Sprint(at, ": ", n, " of ", rows))
-				is.Equal(t, int64(n), counted, fmt.Sprint(at))
-				is.Equal(t, fmt.Sprint(expected), fmt.Sprint(err), fmt.Sprint(at))
-			}
-			if expected == nil {
-				break
-			}
-			if rows > 0 && rows < 60 {
-				between++
+		// first and later count the scans whose first call, and a later one, fails at a row after others that it has read. The first does so
+		// only from a key whose page ends within the batch.
+		first, later := 0, 0
+		for from := range 5 {
+			for at := 0; ; at++ {
+				rows, count, expected := scan(from, at, 0)
+				is.Equal(t, int64(rows), count)
+				for _, ahead := range []int{1, core.MaxReadAhead} {
+					n, counted, err := scan(from, at, ahead)
+					is.True(t, n <= rows && n > rows-core.MaxReadAhead && (err != nil || n == rows), fmt.Sprint(from, ", ", at, ": ", n, " of ", rows))
+					is.Equal(t, int64(n), counted, fmt.Sprint(from, ", ", at))
+					is.Equal(t, fmt.Sprint(expected), fmt.Sprint(err), fmt.Sprint(from, ", ", at))
+					if err != nil && n < rows {
+						if n == 0 {
+							first++
+						} else {
+							later++
+						}
+					}
+				}
+				if expected == nil {
+					break
+				}
 			}
 		}
 		// Without the small page cache, as in a browser, no read of the scan has to fail.
-		is.True(t, between > 0 || !shrunk)
+		is.True(t, first > 0 && later > 0 || !shrunk, fmt.Sprint(first, ", ", later))
 	})
 
 	t.Run("should hold nothing after an error, and start over", func(t *testing.T) {
