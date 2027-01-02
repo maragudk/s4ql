@@ -185,19 +185,14 @@ func (b build) joinConditions(sel *namedSelect) []condition {
 	conditions := slices.Clone(sel.conditions)
 	for i, fc := range sel.filter.Conditions {
 		c := &conditions[i]
-		if fc.On {
-			c.on, c.match = fc.Join, loops[fc.Join-1].leftJoin
-			fc.On = false
-		}
-		if a, ok := fc.Value.(*Arithmetic); ok && a.Expression.Kind == stmt.ExprColumn && !fc.Expression.Present() {
-			pair, ok := b.positions(sel.scan.table)[a.Expression.Column.Fold()]
-			if !ok {
-				return nil
-			}
-			c.paired, c.pair, c.nullCompares = true, pair, b.how.bugs.nullCompares
+		c.ofJoin(fc, sel.scan)
+		if paired, err := b.pair(fc, sel.scan, c); err != nil {
+			return nil
+		} else if paired {
+			// It is direct as the comparison with a literal is.
 			fc.Value = &Integer{}
 		}
-		if !direct(*c, fc) {
+		if fc.On = false; !direct(*c, fc) {
 			return nil
 		}
 	}

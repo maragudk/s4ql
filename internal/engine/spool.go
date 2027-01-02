@@ -856,7 +856,12 @@ func (b build) groupedRows(ctx context.Context, src source) (*aggregate, error) 
 	// A grouping copies the group key, winners, and ordered arguments. A group input
 	// spool copies its whole record.
 	if !b.how.bugs.groupCarry {
-		lend(src, core.MaxReadAhead)
+		ahead := core.MaxReadAhead
+		if b.order.limited {
+			// It can end after the first group.
+			ahead = 4
+		}
+		lend(src, ahead)
 	}
 	r := b.list
 	g := r.inputs

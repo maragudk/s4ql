@@ -497,7 +497,7 @@ func TestStmt_Run(t *testing.T) {
 		args    []sqlite.Value
 		columns int
 	}{
-		{"no column", "select 1 union all select 2", []sqlite.Value{integer(1)}, 0},
+		{"no column", "select ?1 union all select 2", []sqlite.Value{integer(1)}, 0},
 		{"rows of more bytes than the room together", "with recursive n(i) as (select 1 union all select i + 1 from n where i < 90) select i, printf('%0*d', i * 37 % 700, i), ?1 from n", []sqlite.Value{text("same")}, 3},
 		{"long rows among short ones", "with recursive n(i) as (select 1 union all select i + 1 from n where i < 40) select i, iif(i % 7 in (0, 1), printf('%05000d', i), 'short') from n where i > ?1", []sqlite.Value{integer(6)}, 2},
 		{"a failure after many rows", "with recursive n(i) as (select 1 union all select i + 1 from n where i < 50) select abs(iif(i = ?1, -9223372036854775808, i)) from n", []sqlite.Value{integer(20)}, 1},
@@ -552,20 +552,20 @@ func TestStmt_Run(t *testing.T) {
 		})
 	}
 
-	t.Run("should keep the rows of a batch while another statement runs", func(t *testing.T) {
-		s := connect(t, "select 1, 'one' union all select 2, 'two' union all select 3, 'three'")
+	t.Run("should keep the rows of a batch while its statement starts again with another", func(t *testing.T) {
+		s := connect(t, "select 1, 'one' union all select 2, 'two'")
 		batch := sqlite.NewBatch()
-		more, err := s.StartRows(t.Context(), nil, batch, 2, 2)
+		more, err := s.StartRows(t.Context(), nil, batch, 2, 1)
 		is.NotError(t, err)
 		is.True(t, more)
-		row := make([]sqlite.Value, 2)
-		is.True(t, batch.Next(row))
-		// It starts again, with another batch.
 		is.NotError(t, s.Reset())
-		_, err = s.StartRows(t.Context(), nil, sqlite.NewBatch(), 2, 1)
+		other, row := sqlite.NewBatch(), make([]sqlite.Value, 2)
+		_, err = s.StartRows(t.Context(), nil, other, 2, 1)
+		is.NotError(t, err)
+		_, err = s.StepRows(other, 2, 1)
 		is.NotError(t, err)
 		is.True(t, batch.Next(row))
-		is.Equal(t, "two", row[1].Text)
+		is.Equal(t, "one", row[1].Text)
 		is.True(t, !batch.Next(row))
 	})
 
@@ -578,17 +578,17 @@ func TestStmt_Run(t *testing.T) {
 		// The second row, which does not fit in the batch, is still to be read.
 		batch.Clear()
 		s, row := connect(t, "select 1 union all select 2 union all select 3"), make([]sqlite.Value, 1)
-		ok, err := s.Start(t.Context(), nil, row)
+		more, err = s.Start(t.Context(), nil, row)
 		is.NotError(t, err)
-		is.True(t, ok)
-		more, err = s.StepRows(batch, 1, 4)
-		is.NotError(t, err)
-		is.True(t, !more)
-		for want := range int64(2) {
-			is.True(t, batch.Next(row))
-			is.Equal(t, want+2, row[0].Integer)
+		var got []int64
+		for more {
+			more, err = s.StepRows(batch, 1, 4)
+			is.NotError(t, err)
+			for batch.Next(row) {
+				got = append(got, row[0].Integer)
+			}
 		}
-		is.True(t, !batch.Next(row))
+		is.EqualSlice(t, []int64{2, 3}, got)
 	})
 
 	t.Run("should refuse a finalized statement", func(t *testing.T) {

@@ -1115,13 +1115,13 @@ func (t *table) countSQL(q *sqlText, ix *index, scan IndexScan, bugs bugs) []any
 // would hold its transaction's snapshot and locks, and the connection could not close.
 //
 // SQLite stops the first step of the scan once ctx has ended, as [conn.start] says, and the rows
-// then end with the error of ctx. The steps after the first each read one row, from the index or
-// from the sort, and run to their end.
+// then end with the error of ctx. The steps after the first read rows from the index or from the sort,
+// one or several in one call, and run to their end.
 func (c *conn) scanIndex(ctx context.Context, t *table, ix *index, scan IndexScan, read *int64) *indexSteps {
 	return &indexSteps{ctx: ctx, c: c, t: t, ix: ix, scan: scan, read: read, columns: scan.Columns}
 }
 
-// indexSteps are the rows of [conn.scanIndex], one for each call of next. Whoever makes them calls
+// indexSteps are the rows of a scan as [conn.scanIndex] reads them, one for each call of next. Whoever makes them calls
 // close, also after the end and after an error.
 type indexSteps struct {
 	ctx  context.Context
@@ -1150,6 +1150,8 @@ type indexSteps struct {
 	ahead int
 	batch *sqlite.Batch
 	more  bool
+	// failure is the error of that call, which comes after the rows in batch.
+	failure error
 }
 
 // scanShape is what the text of the statement of a scan depends on, beside the table. Only scans of a shape that is set have the
@@ -1188,15 +1190,20 @@ func (s scanShape) alike(o scanShape, bugs bugs) bool {
 		o.lower[1], o.upper[1], o.backward = s.lower[1], s.upper[1], s.backward
 	}
 	return s.set && o.set && s.ix == o.ix && s.backward == o.backward && s.equal == o.equal && s.nulls == o.nulls && s.lower == o.lower && s.upper == o.upper &&
-		(s.columns == nil) == (o.columns == nil) && slices.Equal(s.columns, o.columns)
+		sameColumns(s.columns, o.columns)
+}
+
+// sameColumns reports whether [IndexScan.Columns] a and b ask for the same columns: nil for all of them, and an empty one for none.
+func sameColumns(a, b []int) bool {
+	return (a == nil) == (b == nil) && slices.Equal(a, b)
 }
 
 // again makes the steps, whose rows have ended, those of another scan of the table.
 func (i *indexSteps) again(ix *index, scan IndexScan) {
-	if !slices.Equal(i.columns, scan.Columns) {
+	if !sameColumns(i.columns, scan.Columns) {
 		i.buffer = nil
 	}
-	i.ix, i.scan, i.columns, i.started, i.more = ix, scan, scan.Columns, false, false
+	i.ix, i.scan, i.columns, i.started, i.more, i.failure = ix, scan, scan.Columns, false, false, nil
 }
 
 // next row of the scan, or nil after the last. It is not called again after that or after an error.
@@ -1247,17 +1254,13 @@ func (i *indexSteps) step(few *fewValues) ([]sqlite.Value, bool, error) {
 		return read, ok, err
 	}
 	for !i.batch.Next(read) {
-		if !i.more {
-			return nil, false, nil
+		if i.failure != nil || !i.more {
+			return nil, false, i.failure
 		}
 		// A scan that goes on reads more at a time.
 		i.ahead = min(2*i.ahead, sqlite.MaxBatch)
-		var err error
-		// The error of a row comes before the rows that were read ahead of it: it is a failure of the cache.
-		if i.more, err = i.s.StepRows(i.batch, width, i.ahead); err != nil {
-			return nil, false, err
-		}
-		i.rests = !i.more
+		i.more, i.failure = i.s.StepRows(i.batch, width, i.ahead)
+		i.rests = i.failure == nil && !i.more
 	}
 	return read, true, nil
 }
@@ -1278,10 +1281,13 @@ func (i *indexSteps) first(few *fewValues) ([]sqlite.Value, bool, error) {
 		i.batch = i.c.takeBatch()
 	}
 	if i.ahead > 0 && !sorting {
-		i.more, err = i.s.StartRows(i.ctx, args, i.batch, width, i.ahead)
+		i.more, i.failure = i.s.StartRows(i.ctx, args, i.batch, width, i.ahead)
 		clear(args)
-		i.rests = err == nil && !i.more
-		return read, err == nil && i.batch.Next(read), err
+		i.rests = i.failure == nil && !i.more
+		if i.batch.Next(read) {
+			return read, true, nil
+		}
+		return nil, false, i.failure
 	}
 	// SQLite reads every row in the first step of a scan that it sorts, which [conn.start] takes alone, and the batch has those after it.
 	ok, err := i.c.start(i.ctx, i.s.Stmt, args, sorting, read)
@@ -1378,7 +1384,8 @@ func (c *conn) boundScan(scan IndexScan) ([]sqlite.Value, error) {
 	if err := add(scan.Lower.Value); err != nil {
 		return nil, err
 	}
-	return c.args, add(scan.Upper.Value)
+	err := add(scan.Upper.Value)
+	return c.args, err
 }
 
 // start the statement s of a scan with args, and report whether it has a row, whose values are in row then. It is the step
@@ -1525,7 +1532,7 @@ func (r *ReadTx) ScanPlan(ctx context.Context, name string, scan IndexScan) (str
 // each row that [ReadTx.Get] found, and one for each object of [ReadTx.Objects]. It depends only on the
 // rows of the database and on the calls, so a test can pin how many rows a query reads.
 //
-// It counts the rows that SQLite gave, and not the entries of an index that SQLite looked at to
+// It counts the rows that SQLite gave, but for those that a [Cursor] read ahead and did not give, and not the entries of an index that SQLite looked at to
 // find them. The two are the same while SQLite seeks every bound of a scan, which the statement of
 // [table.scanSQL] is written for and which the tests check with SQLite's plan of it.
 //
@@ -1617,7 +1624,8 @@ func loop(from *Cursor) iter.Seq2[[]*s4qlpb.Value, error] {
 // From the first call of Next to [Cursor.Close], to the end of its rows, or to the call of Next after
 // an error, it uses the connection of the transaction as a loop over the sequence does while its body
 // runs: the transaction can be closed meanwhile, and its reader stays busy. The cursors of a transaction
-// are closed in the reverse order of their first calls of Next. A Cursor is not safe for concurrent use.
+// are closed in the reverse order of their first calls of Next, but for those of one statement, which share
+// its [SpoolUsage] and are closed in any order. A Cursor is not safe for concurrent use.
 type Cursor struct {
 	ctx  context.Context
 	tx   readTx
@@ -1634,12 +1642,14 @@ type Cursor struct {
 	// ended is set once the rows have ended, with an error or without one, and gave while the last call
 	// of Next gave a row.
 	ended, gave bool
-	reuse       bool
-	t           *table
-	ix          *index
-	scan        IndexScan
-	rows        *indexSteps
-	steps       indexSteps
+	// failed is whether the rows ended with an error.
+	failed bool
+	reuse  bool
+	t      *table
+	ix     *index
+	scan   IndexScan
+	rows   *indexSteps
+	steps  indexSteps
 	// in is the position of the column of a scan for more values than its statement binds, or -1, and
 	// given the number of the rows that the statement gave.
 	in    int
@@ -1658,8 +1668,8 @@ func (c *Cursor) ReuseRow() {
 const MaxReadAhead = sqlite.MaxBatch
 
 // ReadAhead lets the cursor of a transaction that only reads take the first rows, up to the given number, from the cache at once, and
-// twice as many each time after that, up to [MaxReadAhead]. Call it before the first row. The rows, and what
-// [ReadTx.RowsRead] counts, stay the same, but a failure of the cache at a row comes before the rows that were read with it.
+// twice as many each time after that, up to [MaxReadAhead]. Call it before the first row. The rows, what
+// [ReadTx.RowsRead] counts, and the row at which the cache fails stay the same.
 func (c *Cursor) ReadAhead(rows int) {
 	if c.reads {
 		c.ahead = min(rows, MaxReadAhead)
@@ -1667,7 +1677,8 @@ func (c *Cursor) ReadAhead(rows int) {
 }
 
 // Hold makes the cursor of a transaction that only reads keep the connection of the transaction, its table, and its statement after
-// its last row, until it is closed, for the scans of [Cursor.Again]. Call it before the first row.
+// its last row, until it is closed, for the scans of [Cursor.Again], whose Columns stay as they are until then. Call it before the
+// first row. After an error it holds nothing for them.
 func (c *Cursor) Hold() {
 	c.holds = c.reads
 }
@@ -1677,12 +1688,12 @@ func (c *Cursor) Again(scan IndexScan) {
 	if !c.waits() {
 		c.Close()
 	}
-	c.scan, c.started, c.ended, c.gave, c.given = scan, false, false, false, 0
+	c.scan, c.started, c.ended, c.failed, c.gave, c.given = scan, false, false, false, false, 0
 }
 
 // waits reports whether the rows of a cursor that holds have ended without an error, so that it still holds its statement.
 func (c *Cursor) waits() bool {
-	return c.holds && c.ended && c.rows != nil && c.rows.s != nil
+	return c.holds && c.ended && !c.failed && c.rows != nil && c.rows.s != nil
 }
 
 // Next row of the scan, or nil after the last, and after an error, when it gives back what the cursor holds.
@@ -1698,7 +1709,7 @@ func (c *Cursor) Next() ([]*s4qlpb.Value, error) {
 	row, err := c.next(gave)
 	c.gave = row != nil
 	if row == nil {
-		c.ended = true
+		c.ended, c.failed = true, err != nil
 	}
 	if row == nil && err == nil && !c.waits() {
 		c.release()

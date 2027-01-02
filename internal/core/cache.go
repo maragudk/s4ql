@@ -302,7 +302,7 @@ func (c *conn) trim(count, longer int) {
 // settle at the end of a transaction. The statements at rest and the tables that were looked up stay for
 // the next one, but for the statements that came to rest first, beyond maxResting, those with a text
 // longer than maxRestingLength, and all tables beyond maxTables. The memory in which texts are built stays up
-// to maxRestingLength, and that of the arguments of a statement up to 1,024 of them.
+// to maxRestingLength, that of the arguments of a statement up to 1,024 of them, and up to 4 batches.
 func (c *conn) settle() {
 	c.settled++
 	c.trim(0, maxRestingLength)

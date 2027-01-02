@@ -2013,19 +2013,18 @@ func checkIndexScans(t *testing.T, in *choices, every bool) scanStats {
 		want, read = want[:len(want)-min(len(want), stats.scans%3%2)], r.RowsRead()
 		held.Again(scan)
 		for i := 0; i <= len(want); i++ {
+			if i == len(want) && stats.scans%3 == 1 {
+				break
+			}
 			values, err := held.Next()
 			is.NotError(t, err, what)
 			if i == len(want) {
-				if stats.scans%3 != 1 {
-					is.True(t, values == nil, what)
-				}
+				is.True(t, values == nil, what)
 				break
 			}
 			is.Equal(t, want[i], text(values), what)
 		}
-		if stats.scans%3 != 1 {
-			is.Equal(t, int64(len(want)), r.RowsRead()-read, what)
-		}
+		is.Equal(t, int64(len(want)), r.RowsRead()-read, what)
 		sql, plan, err := r.ScanPlan(t.Context(), table.GetTable(), scan)
 		is.NotError(t, err, what)
 		is.EqualSlice(t, []string{wantPlan(table, ci, scan)}, plan, what+" "+sql)
@@ -2262,6 +2261,97 @@ func TestCursor(t *testing.T) {
 			is.Equal(t, want, next(t, c))
 		}
 		is.Equal(t, int64(7), r.RowsRead())
+	})
+
+	t.Run("should fail at the row that it cannot read, and not before, when it reads ahead", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		defer func() { is.NotError(t, vfs.Close()) }()
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		ct := tableOf("t", 1, "k", "v")
+		ct.GetColumns()[1].SetType(s4qlpb.Type_TYPE_TEXT)
+		steps := []step{createWith(ct)}
+		for k := range 60 {
+			steps = append(steps, upsert("t", k, strings.Repeat("a", 900)))
+		}
+		transact(t, d, steps...)
+		is.NotError(t, d.Close(t.Context()))
+		shrunk := shrinkPageCache(t, filepath.Join(w.dir, "a.db"))
+		// scan gives how many rows come before the error, how many were counted, and the error, if the read after so many fails.
+		scan := func(after, ahead int) (int, int64, error) {
+			d := w.serve(t, "a", core.Options{VFS: vfs.Name()})
+			defer func() { _ = d.Close(t.Context()) }()
+			r, err := startRead(t, d)
+			is.NotError(t, err)
+			defer func() { _ = r.Close(t.Context()) }()
+			c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
+			c.ReadAhead(ahead)
+			c.Hold()
+			defer c.Close()
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.AnyFile, After: after, Times: 1})
+			defer vfs.Fail(faultvfs.Fault{})
+			for n := 0; ; n++ {
+				if row, err := c.Next(); err != nil || row == nil {
+					return n, r.RowsRead(), err
+				}
+			}
+		}
+		between := 0
+		for at := 0; ; at++ {
+			rows, count, expected := scan(at, 0)
+			for _, ahead := range []int{1, core.MaxReadAhead} {
+				n, counted, err := scan(at, ahead)
+				is.Equal(t, rows, n, fmt.Sprint(at))
+				is.Equal(t, count, counted, fmt.Sprint(at))
+				is.Equal(t, fmt.Sprint(expected), fmt.Sprint(err), fmt.Sprint(at))
+			}
+			if expected == nil {
+				break
+			}
+			if rows > 0 && rows < 60 {
+				between++
+			}
+		}
+		// Without the small page cache, as in a browser, a scan reads nothing from the file.
+		is.True(t, between > 0 || !shrunk)
+	})
+
+	t.Run("should hold nothing after an error, and start over", func(t *testing.T) {
+		d := serve(t)
+		rd := newReader(t, d)
+		r, err := rd.Read(t.Context())
+		is.NotError(t, err)
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
+		c.Hold()
+		is.Equal(t, int64(1), next(t, c))
+		is.NotError(t, r.Close(t.Context()))
+		_, err = c.Next()
+		is.Error(t, core.ErrTxDone, err)
+		row, err := c.Next()
+		is.NotError(t, err)
+		is.True(t, row == nil)
+		// The reader is free for its next transaction, though the cursor is not closed.
+		r, err = rd.Read(t.Context())
+		is.NotError(t, err)
+		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should give every column after a scan for none that it held", func(t *testing.T) {
+		r, err := startRead(t, serve(t))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{Columns: []int{}})
+		defer c.Close()
+		c.Hold()
+		c.ReuseRow()
+		for _, columns := range [][]int{{}, nil, {}, nil} {
+			c.Again(core.IndexScan{Equal: row(2), Columns: columns})
+			got, err := c.Next()
+			is.NotError(t, err)
+			is.Equal(t, columns == nil, got[0].GetInteger() == 2)
+			is.Equal(t, int64(0), next(t, c))
+		}
 	})
 
 	t.Run("should read the rows of a sort ahead after its first", func(t *testing.T) {

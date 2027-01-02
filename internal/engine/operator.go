@@ -4191,6 +4191,37 @@ func (b build) plainValue(e Expr) (*s4qlpb.Value, error) {
 	return v, checkValueLength(e, v, b.args, b.limit)
 }
 
+// ofJoin puts in c the join of the scan s whose ON has the condition fc, if one has it.
+func (c *condition) ofJoin(fc Condition, s *scan) {
+	if fc.On {
+		c.on = fc.Join
+		c.match = s.join.loops()[fc.Join-1].leftJoin
+	}
+}
+
+// pair puts in c the column that the condition fc compares another column of the scan s with, where it compares the two alone, and
+// reports whether it does. Two of the same class compare as in SQLite, with no conversion and no evaluator.
+func (b build) pair(fc Condition, s *scan, c *condition) (bool, error) {
+	arithmetic, _ := fc.Value.(*Arithmetic)
+	if arithmetic == nil || arithmetic.Expression.Kind != stmt.ExprColumn || fc.Expression.Present() {
+		return false, nil
+	}
+	pair, ok := b.positions(s.table)[arithmetic.Expression.Column.Fold()]
+	if !ok {
+		return false, internalError("a condition of the column %v, which the table %v does not have", arithmetic.Expression.Column.Value, s.table.GetTable())
+	}
+	if c.position < 0 {
+		return false, internalError("a comparison with the column %v of a condition of no column", arithmetic.Expression.Column.Value)
+	}
+	columns := s.table.GetColumns()
+	value, tested := columnClass(columns[pair].GetType()), columnClass(columns[c.position].GetType())
+	if value != tested || value.several() {
+		return false, unmet(fmt.Sprintf("%v compared with %v", columnName(s.table, pair), columnName(s.table, c.position)))
+	}
+	c.paired, c.pair, c.nullCompares = true, pair, b.how.bugs.nullCompares
+	return true, nil
+}
+
 // types of the values of the conditions of the filter f of the scan s: "not supported" for the first
 // value, in the order of the text, that is of another type than its column. A subquery is checked
 // where it is, as [subqueries.types] says.
@@ -4204,10 +4235,7 @@ func (b build) plainValue(e Expr) (*s4qlpb.Value, error) {
 func (b build) types(f *Filter, s *scan, conditions []condition) error {
 	for i := range conditions {
 		c, fc := &conditions[i], f.Conditions[i]
-		if fc.On {
-			c.on = fc.Join
-			c.match = s.join.loops()[fc.Join-1].leftJoin
-		}
+		c.ofJoin(fc, s)
 		if fc.Sides != nil {
 			if err := b.orTypes(fc, s, c); err != nil {
 				return err
@@ -4236,22 +4264,9 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 			continue
 		}
 		arithmetic, _ := fc.Value.(*Arithmetic)
-		if arithmetic != nil && arithmetic.Expression.Kind == stmt.ExprColumn && !fc.Expression.Present() {
-			// A column compared with a column alone, of the same class, compares them as SQLite does,
-			// with no conversion and no evaluator.
-			pair, ok := b.positions(s.table)[arithmetic.Expression.Column.Fold()]
-			if !ok {
-				return internalError("a condition of the column %v, which the table %v does not have", arithmetic.Expression.Column.Value, s.table.GetTable())
-			}
-			if c.position < 0 {
-				return internalError("a comparison with the column %v of a condition of no column", arithmetic.Expression.Column.Value)
-			}
-			columns := s.table.GetColumns()
-			value, tested := columnClass(columns[pair].GetType()), columnClass(columns[c.position].GetType())
-			if value != tested || value.several() {
-				return unmet(fmt.Sprintf("%v compared with %v", columnName(s.table, pair), columnName(s.table, c.position)))
-			}
-			c.paired, c.pair, c.nullCompares = true, pair, b.how.bugs.nullCompares
+		if paired, err := b.pair(fc, s, c); err != nil {
+			return err
+		} else if paired {
 			continue
 		}
 		if fc.Expression.Present() || arithmetic != nil {

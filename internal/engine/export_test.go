@@ -508,6 +508,16 @@ func (r *orderedReader) scan(ctx context.Context, name string, s core.IndexScan)
 	return &orderedCursor{cursor: r.reader.scan(ctx, name, s), r: r}
 }
 
+// lookups of the scans of a join are of one cursor, which the join closes at its end, in no order with the others: see [core.Cursor].
+func (r *orderedReader) lookups(ctx context.Context, name string) lookups {
+	if l, ok := r.reader.(interface {
+		lookups(ctx context.Context, name string) lookups
+	}); ok {
+		return l.lookups(ctx, name)
+	}
+	return nil
+}
+
 type orderedCursor struct {
 	cursor
 	r *orderedReader
@@ -522,6 +532,12 @@ func (c *orderedCursor) next() ([]*s4qlpb.Value, error) {
 		c.r.open = append(c.r.open, c.number)
 	}
 	return c.cursor.next()
+}
+
+func (c *orderedCursor) lend(ahead int) {
+	if l, ok := c.cursor.(lender); ok {
+		l.lend(ahead)
+	}
 }
 
 func (c *orderedCursor) close(panicked bool) {
