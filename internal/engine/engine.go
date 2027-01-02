@@ -554,7 +554,7 @@ func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan,
 	r.e.bugs.timeFormsOf(s)
 	if values, ok := r.e.bugs.place(src, s, names, args); ok {
 		args = values
-	} else if names != nil || len(args) != r.described.parameters {
+	} else if names != nil || len(args) != r.parameters {
 		args, err = placed(s, names, args)
 	}
 	if err == nil {
