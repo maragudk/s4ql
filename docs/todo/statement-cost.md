@@ -246,7 +246,7 @@ Two Linux profiles at the scale medium, from before the round (d610793a) and aft
 
 - **A failure of the cache comes up to 31 rows earlier.** An I/O error at a row now comes before the rows that were read with it, where it came after them. SQLite can have rolled the read transaction back at the failure, and a lookup made while those rows are given would read a newer state. Such a failure stops the instance. A first fix after the review gave the rows first, and the second review found that fault.
 - **A scan that SQLite sorts gives its temporary files back when its last batch is read,** and not when its last row is given. So a statement can need less temporary space than before, and never more.
-- **A scan that ends early has read up to a batch more in SQLite than it gave,** below a LIMIT or where the caller stops. `RowsRead` counts only the rows given, as before.
+- **A scan that ends early had read up to a batch more in SQLite than it gave,** below a LIMIT or where the caller stops. [The next section](#a-batch-reads-no-row-past-a-limit-built-2027-01-02) ends that below a LIMIT.
 
 **How it was checked.** The runs below, on the final code, found no difference.
 
@@ -256,6 +256,53 @@ Two Linux profiles at the scale medium, from before the round (d610793a) and aft
 - **Five planted bugs are new:** [three in the engine](../../internal/engine/README.md#cursors) and [two in the core](../../internal/core/README.md#the-interface).
 
 Two faults came up on the way. `TestEngine_lentRows` found at once that a batch given back to its connection still said that its statement stood at a row, so the first row of a sorted scan came twice; `Batch.Clear` forgets it now. The codex reviewer found that `orderedReader`, through which the tests read, hid the held lookups of joins whose rows stream; it passes them on now.
+
+### A batch reads no row past a LIMIT (built 2027-01-02)
+
+On the idle benchmark at ba42f644, `ranges/latest-of-microphone` was slower than before the batches, at the scale medium. It is a `limit 8` over an index, and each row takes a lookup in the table. The LIMIT bounded only the first batch. The first call read 4 rows and the second 8, so SQLite read 12 rows for the 8 given. The 4 rows that nobody took cost 2.9 pages that were not in SQLite's page cache, about as many as the 8 before them. `rest-of-night`, a `limit 45`, read 9.4 rows too many.
+
+**What is bounded now.** No scan reads a row that it would not read one row at a time, wherever the statement says where it ends: a LIMIT, a key, a unique index, an EXISTS, an IN, the inner side of a join that needs one row, a group under a LIMIT, or the one entry at the end of a key. [The engine's README](../../internal/engine/README.md#cursors) says how each operator passes the bound on. The LIMIT counts down the rows that it takes yet, and every call into SQLite looks at that number.
+
+**The first batch where no bound is known** is one row, and each later one is as many rows as the scan has given and one more, up to 32. So a caller of the driver who stops early has made a scan read fewer rows for nothing than it gave, and none after the first row. What each way costs, in the runs of the operations:
+
+| First batch | Rows read for nothing | Instructions |
+|---|---|---|
+| 1 row, and then as many as were given and one more | up to 31 after 32 rows, none after 1 | within 3 % of batches of 32 |
+| 32 rows | up to 31 after 1 row | the fewest |
+| 1 row in every call | none | about 700 more for each row, 13 % of `totals` |
+
+Where every row is read, such as below a sort or an aggregate without GROUP BY, each call reads 32 rows, as before. Rows one at a time remain below a LIMIT over groups, and for the outer rows of a join below a LIMIT whose lookup can find several rows.
+
+Rows read, pages that were not in SQLite's page cache, and instructions for each operation at the scale medium, on macOS: before the batches (2d1336b2), with them (ba42f644), and now. Instructions are the lowest of two or more runs on a machine that did other work. The rows are all that SQLite gave in the operation, about one of them from outside its tables.
+
+| Operation | Rows | Pages | Instructions |
+|---|---|---|---|
+| `ranges/latest-of-microphone` | 9, 13, 9 | 2.85, 5.79, 2.85 | 178,235, 200,187, 165,907 |
+| `ranges/rest-of-night` | 38.5, 47.9, 38.5 | 1.67, 1.85, 1.67 | 444,358, 390,538, 358,177 |
+| `ranges/loudest-of-night` | 14, 15, 14 | 3.97, 3.97, 3.97 | 559,552, 533,340, 536,635 |
+| `ranges/last-night` | 2, 2, 2 | 0.56, 0.58, 0.56 | 111,555, 110,892, 111,290 |
+| `trails/trails-at-post` | 4.9, 4.9, 4.9 | 0.53, 0.53, 0.53 | 157,404, 141,237, 141,546 |
+| `trails/stretch` | 19, 19, 19 | 1.42, 1.42, 1.42 | 369,699, 348,812, 349,083 |
+| `trails/open-faults` | 111, 111, 111 | 15.63, 15.60, 15.60 | 1,631,764, 1,208,518, 1,224,382 |
+| `cloakroom/find` | 1.9, 1.9, 1.9 | 1.05, 1.05, 1.05 | 86,601, 85,313, 85,561 |
+
+Of the other operations of these workloads, `loudest-of-nights` read 15 rows for 14 and reads 14 again, and no other read a row too many.
+
+**What a caller sees of a row that fails.** The case is a `limit 8` whose ninth row the cache fails to read, by an I/O error or by a value over a length limit, which only tests can set.
+
+- **Below the LIMIT** the statement failed with the batches, and the failure stopped the instance. Now the eight rows come, and no error.
+- **Without a LIMIT** the failure still comes up to a batch early, and so also to a caller who would have closed the rows before. The statement asked for the row. To give the rows before it first is not safe, as said above: SQLite can have rolled the read transaction back.
+- **An overflow in a computed column** of the ninth row never came early. The engine computes a row when it gives it.
+
+**`statement.rows_read` means what it meant before the batches:** the rows that the scans gave. Below a LIMIT it was too low by the rows read for nothing while there were any. It is now what SQLite stepped to. Only the rows that a caller dropped by stopping early without a LIMIT are not in it, and `Cursor.Dropped` counts those for the tests.
+
+**How it was checked.**
+
+- **`TestEngine_readAhead`** pins the rows read for 36 bounded statements, over rows that the cache fails to read right after the last one that is needed. With the batches as they were, 21 of them fail.
+- **`TestEngine_lentRows`** fails where a generated query whose rows are all taken has read a row ahead for nothing. Its planted bug `readsPastLimit` is found by 291 of 1,000 seeds, at least 16 of any 100 in a row, each time by that violation.
+- **A search against SQLite,** not committed: SEARCHNUMBERS
+
+The review found that the first form of this, which doubled the batch, could still drop more rows than it gave where long rows end a batch early, and that a grouping in a body read one row at a time also where every group is read. Both are as described above now.
 
 ## The position of a read (built 2027-01-02)
 

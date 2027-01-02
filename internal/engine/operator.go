@@ -279,6 +279,8 @@ func readAhead(src source, a ahead) {
 		readAhead(s.source, a)
 	case *shortened:
 		readAhead(s.source, a)
+	case *windowInput:
+		readAhead(s.source, a)
 	case *filter:
 		readAhead(s.src, a)
 	case *project:

@@ -44,6 +44,7 @@ func (r *shuffledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, erro
 }
 
 func (r *shuffledRows) cursor(ctx context.Context) *spoolCursor {
+	readAhead(r.source, everyRow)
 	put := func(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, _ int64) error {
 		n := r.random()
 		if r.how.bugs.randomSettled {

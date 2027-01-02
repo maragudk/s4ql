@@ -64,6 +64,7 @@ func (r *spooledRows) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error
 }
 
 func (r *spooledRows) cursor(ctx context.Context) *spoolCursor {
+	readAhead(r.source, everyRow)
 	dirs := r.dirs
 	if len(dirs) > core.MaxSpoolKeys {
 		dirs = []bool{false}
