@@ -219,7 +219,17 @@ The reverse, asking before anything has fixed the state, would pair an old numbe
 | `ladders/player` | 81,290, 75,328 (−7 %) | 110,721, 112,337 (+1.5 %) |
 | `ladders/around` | 180,323, 172,897 (−4 %) | 220,308, 221,796 (+0.7 %) |
 
-SQLite itself takes 38,681 and 47,593 for `find`. PROFILES
+SQLite itself takes 38,681 and 47,593 for `find`.
+
+In the Linux profile at the scale medium, the share of `conn.snapshot` in the CPU time of a read, before and after. Its samples are 2 ms of CPU time each, and other work ran on the machine, so only shares are given, and those of `ladders/player` without a commit, of 55 samples, say nothing:
+
+| Operation | No commit since the last read | After a commit |
+|---|---|---|
+| `cloakroom/find` | 13.9 %, 10.4 % | 29.2 %, 26.1 % |
+| `trails/post` | 17.0 %, 8.0 % | 28.9 %, 36.2 % |
+| `ladders/player` | 12.7 %, 15.8 % | 35.3 %, 33.5 % |
+
+What is left of it without a commit is the start of the transaction. In the mix of these workloads about half of the reads come after a commit, so the gain over all of them is 2 to 3 % in instructions, which is below the noise of a profile.
 
 **What is unchanged.** The comparison with the position of the write connection, the two checks of the lease, and the use of the schema version are as they were. The write connection and the reads inside a write transaction read both each time: the number does not change for a connection's own commits, so the argument does not hold there as it stands.
 
