@@ -9526,7 +9526,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"openCompound", defaultWorkload, "default", stmttest.Union, openRuns},
 		// Each step of the rule taken too far.
 		{"sequenceCompared", defaultWorkload, "default", stmttest.RowOrder, append(slices.Clone(openRuns), `refuses the join with "join without a lookup on marks`)},
-		{"sequenceLeftFree", defaultWorkload, "default", stmttest.Joins3, openRuns},
+		// The rows before the left join are not told apart, mostly under a LIMIT, as with seed 5 of the profile.
+		{"sequenceLeftFree", defaultWorkload, "default", stmttest.Joins3, []string{openRuns[1], openRuns[0], openRuns[2]}},
 		{"sequenceGroupPart", defaultWorkload, "default", stmttest.Aggregates, append(slices.Clone(openRuns), `, and the rules ["s4ql: not supported: LIMIT without ORDER BY on every GROUP BY column`)},
 		{"sequenceTwice", defaultWorkload, "default", stmttest.RowOrder, openRuns},
 		{"sequenceRedrawn", defaultWorkload, "default", stmttest.RowOrder, openRuns},
@@ -9784,7 +9785,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"foreignNullsNext": remove, "foreignOneLevel": remove, "foreignFirstChild": remove,
 		"copyAcross": regexp.MustCompile(`the column .* of type \w+ for the column`), "maxByLength": regexp.MustCompile(`(?i)\bmax\b`),
 		"likeNullFalse": regexp.MustCompile(` not like | is null`), "schemaOutside": regexp.MustCompile(` \(write\), which began at commit `),
-		"orOuterLoop": regexp.MustCompile(` where .* or `), "pinInOr": regexp.MustCompile(` or `), "joinedLimitLate": regexp.MustCompile(` limit `),
+		"orOuterLoop": regexp.MustCompile(` where .* or `), "pinInOr": regexp.MustCompile(` or `), "sequenceLeftFree": regexp.MustCompile(` left join `), "joinedLimitLate": regexp.MustCompile(` limit `),
 	}
 	// aliasSort are the ends of the selects without GROUP BY whose rows a bug of the spool can change: by
 	// the DESC of a term after the first, by a second term, or by the row that a LIMIT gives up.

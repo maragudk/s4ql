@@ -1,181 +1,174 @@
 # What valuesexprs of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-6735	2245	compared with SQLite
-234	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-1	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+6791	2263	compared with SQLite
+237	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 4	=	excused: arithmetic refused by the rule of exact types
 6	=	excused: evaluation error that SQLite's result of its operator justifies
 1	=	excused: insert that computes a default, checked against s4ql's rule
 20	=	excused: the wrong number of arguments, checked against s4ql's rule
-74	24	reached: ORDER BY that gives rows in a write transaction after a change of rows
-291	97	reached: WHERE run by every path on a table with an index
-1	-	reached: aggregates: max(x) all NULL
+66	22	reached: ORDER BY that gives rows in a write transaction after a change of rows
+294	98	reached: WHERE run by every path on a table with an index
+3	1	reached: aggregates: max(x) all NULL
 93	31	reached: aggregates: max(x) integer
 6	2	reached: aggregates: max(x) no rows
-18	6	reached: aggregates: max(x) with NULL left out
-4	1	reached: aggregates: min(x) all NULL
-3	1	reached: aggregates: min(x) no rows
+42	14	reached: aggregates: max(x) with NULL left out
+5	1	reached: aggregates: min(x) all NULL
+4	1	reached: aggregates: min(x) no rows
 64	21	reached: aggregates: min(x) text
-23	7	reached: aggregates: min(x) with NULL left out
-13	4	reached: aggregates: min/max tie at winner
-32	10	reached: aggregates: min/max winner first
-45	15	reached: aggregates: min/max winner in the middle
-23	7	reached: aggregates: min/max winner last
-27	9	reached: aggregates: ok in a write transaction after its own writes
+29	9	reached: aggregates: min(x) with NULL left out
+20	6	reached: aggregates: min/max tie at winner
+33	11	reached: aggregates: min/max winner first
+40	13	reached: aggregates: min/max winner in the middle
+15	5	reached: aggregates: min/max winner last
+28	9	reached: aggregates: ok in a write transaction after its own writes
 2	-	reached: arithmetic: evaluation error in a write transaction
 1	-	reached: arithmetic: s4ql: division by zero in SET
 5	1	reached: arithmetic: s4ql: integer overflow in SET
 5	1	reached: arithmetic: s4ql: integer overflow in SET of an expression without a column
 2	-	reached: arithmetic: table read back after an evaluation error in a write transaction
-36	12	reached: arithmetic: update that sets a column from itself that changed rows
-673	224	reached: changed both ways
-182	60	reached: changed both ways in a read-only transaction
+37	12	reached: arithmetic: update that sets a column from itself that changed rows
+682	227	reached: changed both ways
+183	61	reached: changed both ways in a read-only transaction
 18	6	reached: chosen every row, sorted
-85	28	reached: commit of a transaction whose statement with RETURNING gave rows
-61	20	reached: commit of a transaction whose update or delete changed rows
-67	22	reached: commit of a transaction with a create index or a drop index
-83	27	reached: commit of a transaction with an evaluation error
-71	23	reached: count(*): by full table scan
+103	34	reached: commit of a transaction whose statement with RETURNING gave rows
+59	19	reached: commit of a transaction whose update or delete changed rows
+68	22	reached: commit of a transaction with a create index or a drop index
+68	22	reached: commit of a transaction with an evaluation error
+73	24	reached: count(*): by full table scan
 29	9	reached: count(*): by primary key range
-22	7	reached: count(*): ok in a read-only transaction
-27	9	reached: count(*): ok in a write transaction after its own writes
+23	7	reached: count(*): ok in a read-only transaction
+28	9	reached: count(*): ok in a write transaction after its own writes
 10	3	reached: count(*): ok in a write transaction before writes
-3	1	reached: count(*): ok, 0 rows on an empty table
-68	22	reached: count(*): ok, all rows without WHERE
+4	1	reached: count(*): ok, 0 rows on an empty table
+69	23	reached: count(*): ok, all rows without WHERE
 24	8	reached: create index attempt to write a readonly database
 24	8	reached: create index if not exists attempt to write a readonly database in a read-only transaction
-102	34	reached: create index if not exists did its work in a write transaction
+104	34	reached: create index if not exists did its work in a write transaction
 25	8	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
 38	12	reached: create index if not exists did nothing: an index of the name exists in a write transaction
 80	26	reached: create table if not exists attempt to write a readonly database in a read-only transaction
-76	25	reached: create table if not exists did its work in a write transaction
+78	26	reached: create table if not exists did its work in a write transaction
 155	51	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
-351	117	reached: create table if not exists did nothing: a table of the name exists in a write transaction
-140	46	reached: exact write errors: an update or a delete judged by the rules of order
+354	118	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+144	48	reached: exact write errors: an update or a delete judged by the rules of order
 7	2	reached: exact write errors: the first failure by the rules of order, due and given
-59	19	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
-71	23	reached: insert that computes a default expression in a write transaction: ok
-6	2	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
-1	-	reached: insert that leaves out a column with a default of integer ok in a write transaction
-1	-	reached: insert that leaves out a column with a default that an index holds ok
-4	1	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+53	17	reached: insert that computes a default expression in a read-only transaction: fails with attempt to write a readonly database
+66	22	reached: insert that computes a default expression in a write transaction: ok
+2	-	reached: insert that leaves out a column with a default of integer ok in a write transaction
+1	-	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
 75	25	reached: order: open: SELECT of more than one row without ORDER BY
 19	6	reached: order: random: ok
-797	265	reached: path that delivers the order
-2152	717	reached: path that sorts
-192	64	reached: read both ways
+806	268	reached: path that delivers the order
+2170	723	reached: path that sorts
+194	64	reached: read both ways
 49	16	reached: read both ways in a read-only transaction
-43	14	reached: roll back of a transaction whose statement with RETURNING gave rows
+54	18	reached: roll back of a transaction whose statement with RETURNING gave rows
 31	10	reached: roll back of a transaction whose update or delete changed rows
 33	11	reached: roll back of a transaction with a create index or a drop index
-35	11	reached: roll back of a transaction with an evaluation error
-1	-	reached: rows: do update that changes a row
-1	-	reached: rows: do update with parameters
-1	-	reached: rows: do update: ok
-1	-	reached: rows: fails before its rows: attempt to write a readonly database
-1	-	reached: rows: insert in a read-only transaction: attempt to write a readonly database
-1	-	reached: rows: insert in a write transaction: ok
-1	-	reached: rows: insert with parameters
-1	-	reached: rows: insert: ok
-632	210	reached: select read by the access that the model chooses
+38	12	reached: roll back of a transaction with an evaluation error
+2	-	reached: rows: fails before its rows: attempt to write a readonly database
+2	-	reached: rows: fails before its rows: no such table
+2	-	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+1	-	reached: rows: insert in a write transaction: no such table
+640	213	reached: select read by the access that the model chooses
 2	-	reached: statement that succeeded in a write transaction after an evaluation error in it
-431	143	reached: time: statement of a write transaction that reads another time than an earlier one
+462	154	reached: time: statement of a write transaction that reads another time than an earlier one
 1	-	reached: upsert do update on a conflict in a write transaction ok
-53	17	reached: upsert in a read-only transaction attempt to write a readonly database
-9	3	reached: upsert on a conflict ok
-123	41	reached: upsert without a conflict ok
-54	18	reached: values: NULL of an expression for a column with a default
-30	10	reached: values: NULL of an expression for a column without a default
-109	36	reached: values: a later row fails: NOT NULL constraint failed
-77	25	reached: values: a later row fails: UNIQUE constraint failed
+51	17	reached: upsert in a read-only transaction attempt to write a readonly database
+10	3	reached: upsert on a conflict ok
+115	38	reached: upsert without a conflict ok
+359	119	reached: values: NULL of an expression for a column with a default
+170	56	reached: values: NULL of an expression for a column without a default
+80	26	reached: values: a later row fails: NOT NULL constraint failed
+64	21	reached: values: a later row fails: UNIQUE constraint failed
 81	27	reached: values: a later row fails: evaluation error
-834	278	reached: values: a read-only transaction
-30	10	reached: values: a row that meets an earlier row of its statement
-40	13	reached: values: a row without an expression beside one with one
-1362	454	reached: values: computed key
-924	308	reached: values: computed: *
-1023	341	reached: values: computed: +
-912	304	reached: values: computed: -
-125	41	reached: values: computed: /
-4717	1572	reached: values: computed: a parameter in an expression
-189	63	reached: values: computed: hex
-330	110	reached: values: computed: lower
-394	131	reached: values: computed: randomblob
-28	9	reached: values: computed: strftime
-443	147	reached: values: computed: the current time
-1113	371	reached: values: computed: ||
-62	20	reached: values: do nothing of one row: NOT NULL constraint failed
-5	1	reached: values: do nothing of one row: evaluation error
-4	1	reached: values: do nothing of one row: evaluation error of a default
-401	133	reached: values: do nothing of one row: ok
-32	10	reached: values: do nothing of several rows: NOT NULL constraint failed
-21	7	reached: values: do nothing of several rows: evaluation error
-9	3	reached: values: do nothing of several rows: evaluation error of a default
-71	23	reached: values: do nothing of several rows: ok
-25	8	reached: values: do nothing of several rows: refused
+859	286	reached: values: a read-only transaction
+25	8	reached: values: a row that meets an earlier row of its statement
+34	11	reached: values: a row without an expression beside one with one
+1343	447	reached: values: computed key
+1064	354	reached: values: computed: *
+1220	406	reached: values: computed: +
+871	290	reached: values: computed: -
+99	33	reached: values: computed: /
+4840	1613	reached: values: computed: a parameter in an expression
+125	41	reached: values: computed: hex
+278	92	reached: values: computed: lower
+397	132	reached: values: computed: randomblob
+25	8	reached: values: computed: strftime
+390	130	reached: values: computed: the current time
+977	325	reached: values: computed: ||
+68	22	reached: values: do nothing of one row: NOT NULL constraint failed
+10	3	reached: values: do nothing of one row: evaluation error
+8	2	reached: values: do nothing of one row: evaluation error of a default
+380	126	reached: values: do nothing of one row: ok
+34	11	reached: values: do nothing of several rows: NOT NULL constraint failed
+19	6	reached: values: do nothing of several rows: evaluation error
+8	2	reached: values: do nothing of several rows: evaluation error of a default
+67	22	reached: values: do nothing of several rows: ok
+15	5	reached: values: do nothing of several rows: refused
 11	3	reached: values: do nothing with RETURNING of one row: NOT NULL constraint failed
-43	14	reached: values: do nothing with RETURNING of one row: ok
+40	13	reached: values: do nothing with RETURNING of one row: ok
 4	1	reached: values: do nothing with RETURNING of one row: refused
-25	8	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
-17	5	reached: values: do nothing with RETURNING of several rows: evaluation error
-7	2	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
-50	16	reached: values: do nothing with RETURNING of several rows: ok
-12	4	reached: values: do nothing with RETURNING of several rows: refused
-34	11	reached: values: do update of one row: NOT NULL constraint failed
-13	4	reached: values: do update of one row: evaluation error
-7	2	reached: values: do update of one row: evaluation error of a default
-165	55	reached: values: do update of one row: ok
-23	7	reached: values: do update of one row: refused
-76	25	reached: values: do update of several rows: NOT NULL constraint failed
-37	12	reached: values: do update of several rows: evaluation error
-9	3	reached: values: do update of several rows: evaluation error of a default
-142	47	reached: values: do update of several rows: ok
-38	12	reached: values: do update of several rows: refused
-20	6	reached: values: do update with RETURNING of one row: NOT NULL constraint failed
-10	3	reached: values: do update with RETURNING of one row: evaluation error
-8	2	reached: values: do update with RETURNING of one row: evaluation error of a default
-114	38	reached: values: do update with RETURNING of one row: ok
-6	2	reached: values: do update with RETURNING of one row: refused
-49	16	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
+16	5	reached: values: do nothing with RETURNING of several rows: NOT NULL constraint failed
+10	3	reached: values: do nothing with RETURNING of several rows: evaluation error
+3	1	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
+41	13	reached: values: do nothing with RETURNING of several rows: ok
+8	2	reached: values: do nothing with RETURNING of several rows: refused
+25	8	reached: values: do update of one row: NOT NULL constraint failed
+9	3	reached: values: do update of one row: evaluation error
+9	3	reached: values: do update of one row: evaluation error of a default
+208	69	reached: values: do update of one row: ok
+14	4	reached: values: do update of one row: refused
+69	23	reached: values: do update of several rows: NOT NULL constraint failed
+42	14	reached: values: do update of several rows: evaluation error
+12	4	reached: values: do update of several rows: evaluation error of a default
+125	41	reached: values: do update of several rows: ok
+52	17	reached: values: do update of several rows: refused
+19	6	reached: values: do update with RETURNING of one row: NOT NULL constraint failed
+11	3	reached: values: do update with RETURNING of one row: evaluation error
+6	2	reached: values: do update with RETURNING of one row: evaluation error of a default
+166	55	reached: values: do update with RETURNING of one row: ok
+8	2	reached: values: do update with RETURNING of one row: refused
+47	15	reached: values: do update with RETURNING of several rows: NOT NULL constraint failed
 31	10	reached: values: do update with RETURNING of several rows: evaluation error
-7	2	reached: values: do update with RETURNING of several rows: evaluation error of a default
-105	35	reached: values: do update with RETURNING of several rows: ok
-32	10	reached: values: do update with RETURNING of several rows: refused
-42	14	reached: values: evaluation error: division by zero
-128	42	reached: values: evaluation error: integer overflow
-21	7	reached: values: evaluation error: length of randomblob that is NULL or below 1
-27	9	reached: values: evaluation error: real result that is not finite
-284	94	reached: values: excluded.c of a computed value
-374	124	reached: values: insert in a write transaction: fails
-736	245	reached: values: insert in a write transaction: ok
-34	11	reached: values: insert of one row: NOT NULL constraint failed
-41	13	reached: values: insert of one row: UNIQUE constraint failed
-15	5	reached: values: insert of one row: evaluation error
-11	3	reached: values: insert of one row: evaluation error of a default
-96	32	reached: values: insert of one row: ok
-7	2	reached: values: insert of one row: refused
-38	12	reached: values: insert of several rows: NOT NULL constraint failed
-108	36	reached: values: insert of several rows: UNIQUE constraint failed
-36	12	reached: values: insert of several rows: evaluation error
-16	5	reached: values: insert of several rows: evaluation error of a default
-54	18	reached: values: insert of several rows: ok
-35	11	reached: values: insert of several rows: refused
+3	1	reached: values: do update with RETURNING of several rows: evaluation error of a default
+77	25	reached: values: do update with RETURNING of several rows: ok
+15	5	reached: values: do update with RETURNING of several rows: refused
+38	12	reached: values: evaluation error: division by zero
+107	35	reached: values: evaluation error: integer overflow
+30	10	reached: values: evaluation error: length of randomblob that is NULL or below 1
+34	11	reached: values: evaluation error: real result that is not finite
+350	116	reached: values: excluded.c of a computed value
+385	128	reached: values: insert in a write transaction: fails
+762	254	reached: values: insert in a write transaction: ok
+47	15	reached: values: insert of one row: NOT NULL constraint failed
+64	21	reached: values: insert of one row: UNIQUE constraint failed
+14	4	reached: values: insert of one row: evaluation error
+6	2	reached: values: insert of one row: evaluation error of a default
+111	37	reached: values: insert of one row: ok
+9	3	reached: values: insert of one row: refused
+51	17	reached: values: insert of several rows: NOT NULL constraint failed
+87	29	reached: values: insert of several rows: UNIQUE constraint failed
+25	8	reached: values: insert of several rows: evaluation error
+11	3	reached: values: insert of several rows: evaluation error of a default
+56	18	reached: values: insert of several rows: ok
+32	10	reached: values: insert of several rows: refused
 21	7	reached: values: insert with RETURNING of one row: NOT NULL constraint failed
-46	15	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
-7	2	reached: values: insert with RETURNING of one row: evaluation error
+58	19	reached: values: insert with RETURNING of one row: UNIQUE constraint failed
+11	3	reached: values: insert with RETURNING of one row: evaluation error
 7	2	reached: values: insert with RETURNING of one row: evaluation error of a default
-65	21	reached: values: insert with RETURNING of one row: ok
-9	3	reached: values: insert with RETURNING of one row: refused
-31	10	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
-57	19	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
-24	8	reached: values: insert with RETURNING of several rows: evaluation error
-5	1	reached: values: insert with RETURNING of several rows: evaluation error of a default
-27	9	reached: values: insert with RETURNING of several rows: ok
-31	10	reached: values: insert with RETURNING of several rows: refused
+121	40	reached: values: insert with RETURNING of one row: ok
+7	2	reached: values: insert with RETURNING of one row: refused
+30	10	reached: values: insert with RETURNING of several rows: NOT NULL constraint failed
+49	16	reached: values: insert with RETURNING of several rows: UNIQUE constraint failed
+23	7	reached: values: insert with RETURNING of several rows: evaluation error
+6	2	reached: values: insert with RETURNING of several rows: evaluation error of a default
+22	7	reached: values: insert with RETURNING of several rows: ok
+30	10	reached: values: insert with RETURNING of several rows: refused
 26	8	reached: values: names:  values for 
 44	14	reached: values: names: 1/1: all VALUES must have the same number of terms
 21	7	reached: values: names: has no column named
 110	36	reached: values: names: no such column
-270	90	reached: values: names: no such table
+249	83	reached: values: names: no such table
 24	8	reached: values: refused: compute a function in the application
 34	11	reached: values: refused: compute an operator in the application
 28	9	reached: values: refused: compute an or in the application
@@ -184,11 +177,11 @@
 18	6	reached: values: refused: name a column in place of DEFAULT VALUES
 30	10	reached: values: refused: run the subquery of a value on its own
 26	8	reached: values: refused: write 1 for true
-26	8	reached: values: refused: write a hex literal as a decimal
-142	47	reached: values: the first row fails: NOT NULL constraint failed
-88	29	reached: values: the first row fails: UNIQUE constraint failed
-51	17	reached: values: the first row fails: evaluation error
-47	15	reached: zeros: -0.0 written by an insert
+29	9	reached: values: refused: write a hex literal as a decimal
+167	55	reached: values: the first row fails: NOT NULL constraint failed
+72	24	reached: values: the first row fails: UNIQUE constraint failed
+41	13	reached: values: the first row fails: evaluation error
+51	17	reached: zeros: -0.0 written by an insert
 1	-	reached: zeros: -0.0 written by an update
-139	46	reached: zeros: -0.0 written by an upsert
-47	15	update with a parameter attempt to write a readonly database
+136	45	reached: zeros: -0.0 written by an upsert
+48	16	update with a parameter attempt to write a readonly database

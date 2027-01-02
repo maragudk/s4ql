@@ -1,4 +1,5 @@
 # Test	Run	Seed	At least	Kind
+TestConn_differential	alterdrop	4611686018494588313	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
 TestConn_differential	correlated	4611686018491398695	1	reached: correlated: beside an error: 1/1: integer overflow
 TestConn_differential	correlated	4611686018491400679	1	reached: correlated: NOT IN in an OR of ON of an inner join
 TestConn_differential	crossed	4611686018491397746	1	reached: crossed: groups: too big
@@ -6,34 +7,61 @@ TestConn_differential	crossed	4611686018491397778	1	reached: crossed: groups: 1/
 TestConn_differential	crossed	4611686018491397778	1	reached: crossed: groups: s4ql: integer overflow
 TestConn_differential	crossed	4611686018491397970	1	reached: crossed: groups: s4ql: integer overflow
 TestConn_differential	crossed	4611686018491398194	1	reached: crossed: groups: s4ql: integer overflow
+TestConn_differential	cte	67200028	1	reached: cte: bodies of both kinds under no clause
+TestConn_differential	cte	67202332	2	reached: cte: bodies of both kinds under no clause
+TestConn_differential	cte	67202908	2	reached: cte: bodies of both kinds under no clause
 TestConn_differential	forward	4611686018491393075	3	reached: forward: LIMIT that cuts a compound
 TestConn_differential	forward	4611686018491393075	3	reached: forward: compound with ORDER BY and LIMIT
 TestConn_differential	forward	4611686018491393139	1	reached: forward: UNION ALL and UNION as a body
-TestConn_differential	forward	4611686018491393139	2	reached: forward: LIMIT that cuts a compound
-TestConn_differential	forward	4611686018491393139	2	reached: forward: compound with ORDER BY and LIMIT
-TestConn_differential	forward	4611686018491393235	3	reached: forward: LIMIT that cuts a compound
-TestConn_differential	forward	4611686018491393235	3	reached: forward: compound with ORDER BY and LIMIT
-TestConn_differential	forward	4611686018491393267	1	reached: forward: UNION ALL and UNION as a body
+TestConn_differential	forward	4611686018491393139	1	reached: forward: compound with ORDER BY and LIMIT
+TestConn_differential	forward	4611686018491393235	2	reached: forward: LIMIT that cuts a compound
+TestConn_differential	forward	4611686018491393235	2	reached: forward: compound with ORDER BY and LIMIT
 TestConn_differential	forward	4611686018491393267	4	reached: forward: LIMIT that cuts a compound
 TestConn_differential	forward	4611686018491393267	4	reached: forward: compound with ORDER BY and LIMIT
 TestConn_differential	forward	4611686018491393331	2	reached: forward: LIMIT that cuts a compound
 TestConn_differential	forward	4611686018491393331	2	reached: forward: compound with ORDER BY and LIMIT
-TestConn_differential	forward	4611686018491393491	1	reached: forward: condition over a merged body: full scan
-TestConn_differential	forward	4611686018491393587	1	reached: forward: UNION ALL and UNION as a body
 TestConn_differential	forward	4611686018491393587	2	reached: forward: LIMIT that cuts a compound
+TestConn_differential	forward	4611686018491393587	1	reached: forward: UNION ALL and UNION as a body
 TestConn_differential	forward	4611686018491393587	2	reached: forward: compound with ORDER BY and LIMIT
 TestConn_differential	forward	4611686018491393779	2	reached: forward: LIMIT that cuts a compound
 TestConn_differential	forward	4611686018491393779	2	reached: forward: compound with ORDER BY and LIMIT
+TestConn_differential	forward	4611686018494588659	1	reached: forward: refused by the rules: join without a lookup on rates
+TestConn_differential	forward	4611686018494590899	1	reached: forward: condition over a merged body: full scan
+TestConn_differential	forward	4611686018494593203	1	reached: forward: condition over a merged body: full scan
+TestConn_differential	forward	4611686018497788339	1	reached: forward: refused by the rules: join without a lookup on rates
+TestConn_differential	keys	4611686018494587937	1	reached: keys: left join that looks up by 2 of 3 columns of the key
+TestConn_differential	keys	4611686018494587969	1	reached: keys: left join that is empty before it reads
+TestConn_differential	keys	4611686018494588129	1	reached: keys: join of 3 tables in delivered order with LIMIT
+TestConn_differential	keys	4611686018494588257	1	reached: keys: join of 3 tables that is empty before it reads
+TestConn_differential	keys	4611686018494588257	1	reached: keys: left join that looks up by 1 of 2 columns of the key
+TestConn_differential	keys	4611686018494588257	1	reached: keys: left join: several matches of one row by 1 of 2 columns of the key
+TestConn_differential	keys	4611686018494590113	1	reached: keys: left join that is empty before it reads
+TestConn_differential	keys	4611686018494591041	1	reached: keys: left join that looks up by 2 of 3 columns of the key
+TestConn_differential	keys	4611686018494591041	1	reached: keys: left join with rows
+TestConn_differential	keys	4611686018494592353	1	reached: keys: join of 3 tables in delivered order with LIMIT
+TestConn_differential	keys	4611686018494592353	1	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
+TestConn_differential	keys	4611686018494593153	1	reached: keys: join of 3 tables that is empty before it reads
+TestConn_differential	keys	4611686018494593153	1	reached: keys: left join in delivered order with LIMIT
+TestConn_differential	keys	4611686018494593153	1	reached: keys: left join that looks up by 1 of 3 columns of the key and a range
 TestConn_differential	uniqueorder	4611686018491387979	1	reached: uniqueorder: refused by the rules: LIMIT without ORDER BY
 TestConn_differential	uniqueorder	4611686018491389003	1	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
 TestConn_differential	uniqueorder	4611686018491397611	1	reached: distinct: follows a refusal: distinct: add the primary key after a unique column that takes NULL
 TestConn_differential	uniqueorder	4611686018491397611	1	reached: distinct: refused: distinct: add the primary key after a unique column that takes NULL
 TestConn_differential	uniqueorder	4611686018491399147	1	reached: in: follows a refusal: subquery: add the primary key to the order
+TestConn_differential	uniqueorder	4611686018494590507	2	reached: uniqueorder: follows a refusal: window: add the columns of a unique set without NULL to the order
+TestConn_differential	uniqueorder	4611686018494590507	2	reached: uniqueorder: refused: window: add the columns of a unique set without NULL to the order
+TestConn_differential	valuesexprs	67200541	1	reached: values: do update with RETURNING of several rows: evaluation error of a default
+TestDifferential	alterdrop	4611686018430588249	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
+TestDifferential	alterdrop	4611686018430588377	1	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
+TestDifferential	alterdrop	4611686018430591769	1	reached: alterdrop: dropped: the only column besides the key, with its foreign key, on a table with rows
+TestDifferential	alterdrop	4611686018430594873	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
+TestDifferential	alterdrop	4611686018430594873	1	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
 TestDifferential	correlated	4611686018427397191	1	reached: correlated: NOT EXISTS in an OR of ON of an inner join
 TestDifferential	crossed	4611686018427394386	1	reached: crossed: join of bodies: too big
 TestDifferential	crossed	4611686018427395090	1	reached: crossed: window: s4ql: real result that is not finite
 TestDifferential	crossed	4611686018427397074	1	reached: crossed: distinct: too big
 TestDifferential	crossed	4611686018427397074	1	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
+TestDifferential	cte	3200412	1	reached: cte: a merged body under GROUP BY
 TestDifferential	forward	4611686018427391763	1	reached: forward: error of a streamed body: 1/1: integer overflow
 TestDifferential	forward	4611686018427391859	1	reached: forward: UNION ALL and UNION as a body
 TestDifferential	forward	4611686018427391891	1	reached: forward: UNION ALL and UNION as a body
@@ -45,9 +73,33 @@ TestDifferential	forward	4611686018427392435	2	reached: forward: UNION ALL and U
 TestDifferential	forward	4611686018427392563	1	reached: forward: join of three tables or more in bodies of both kinds
 TestDifferential	forward	4611686018427392755	1	reached: forward: select over a compound with DISTINCT
 TestDifferential	forward	4611686018427392883	1	reached: forward: select over a compound with DISTINCT
-TestDifferential	forward	4611686018427392947	1	reached: forward: select over a compound with DISTINCT
-TestDifferential	limittext	4611687117939015875	1	reached: limittext: an order of a join that needs several unique indexes
-TestDifferential	limittext	4611687117939015875	1	reached: limittext: follows a refusal: join: compare with = in place of IS NULL
+TestDifferential	forward	4611686018430587923	2	reached: forward: compound of 3 arms
+TestDifferential	forward	4611686018430587923	2	reached: forward: select over a compound with no clause
+TestDifferential	forward	4611686018430587955	1	reached: forward: compound of 3 arms
+TestDifferential	forward	4611686018430587955	1	reached: forward: select over a compound with no clause
+TestDifferential	forward	4611686018430589235	2	reached: forward: compound of 3 arms
+TestDifferential	forward	4611686018430589235	2	reached: forward: select over a compound with no clause
+TestDifferential	inlookup	4611686018430587957	1	reached: inlookup: select in sorted order with LIMIT
+TestDifferential	inlookup	4611686018430588437	1	reached: inlookup: select by several values of the primary key that fails
+TestDifferential	inlookup	4611686018430588885	1	reached: inlookup: select in sorted order with LIMIT
+TestDifferential	inserts	3204567	1	reached: upsert with DO NOTHING that computes a default expression: evaluation error: real result that is not finite
+TestDifferential	joins3	3360281	1	reached: joins: chain: rows before its error
+TestDifferential	joins3	3360633	1	reached: joins: chain: rows before its error
+TestDifferential	joins3	3362681	1	reached: joins: chain: rows before its error
+TestDifferential	joins3	3366617	2	reached: joins: chain: rows before its error
+TestDifferential	keys	4611686018430588577	1	reached: keys: join of 3 tables in delivered order with LIMIT
+TestDifferential	keys	4611686018430588833	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+TestDifferential	keys	4611686018430589185	1	reached: keys: left join that looks up by 2 of 3 columns of the key and a range
+TestDifferential	keys	4611686018430589185	1	reached: keys: left join with an aggregate
+TestDifferential	keys	4611686018430590241	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
+TestDifferential	keys	4611686018430590753	1	reached: keys: left join without a row
+TestDifferential	keys	4611686018430590817	1	reached: keys: join of 3 tables in delivered order with LIMIT
+TestDifferential	keys	4611686018430591233	1	reached: keys: inner join in delivered order with LIMIT
+TestDifferential	keys	4611686018430591233	1	reached: keys: inner join that looks up by 2 of 3 columns of the key
+TestDifferential	keys	4611686018430591233	1	reached: keys: left join in sorted order with LIMIT
+TestDifferential	keys	4611686018430591233	1	reached: keys: left join with rows
+TestDifferential	keys	4611686018430591457	1	reached: keys: join of 3 tables in delivered order with LIMIT
+TestDifferential	keys	4611686018430592193	1	reached: keys: inner join: several matches of one row by 2 of 3 columns of the key
 TestDifferential	limittext	4611687117939015875	1	reached: limittext: subquery of IN: a pin of a key
 TestDifferential	limittext	4611687117939015907	1	reached: limittext: follows a refusal: select: compare with = in place of IS NULL
 TestDifferential	limittext	4611687117939015907	1	reached: limittext: refused: select: compare with = in place of IS NULL
@@ -69,42 +121,59 @@ TestDifferential	limittext	4611687117939022979	1	reached: limittext: refused: bo
 TestDifferential	schema	4611686018427396464	1	reached: schema: like with a LIMIT that ends it
 TestDifferential	schema	4611686018427396880	1	reached: schema: like with a LIMIT that ends it
 TestDifferential	schema	4611686018427397616	1	reached: schema: like with a LIMIT that ends it
+TestDifferential	unique	4611686018430588133	1	reached: unique: do nothing on the columns of the key of several rows that changes rows
 TestDifferential	uniqueorder	4611686018427394763	1	reached: uniqueorder: inner join that is empty before it reads
-TestDifferential	uniqueorder	4611686018427395211	1	reached: uniqueorder: refused by the rules: row_number over a body whose rows can tie
 TestDifferential	uniqueorder	4611686018427395787	1	reached: uniqueorder: inner join that is empty before it reads
 TestDifferential	uniqueorder	4611686018427395915	1	reached: uniqueorder: inner join that is empty before it reads
-TestDifferential	uniqueorder	4611686018427396523	2	reached: in: follows a refusal: subquery: add the primary key to the order
+TestDifferential	uniqueorder	4611686018430587979	1	reached: in: follows a refusal: subquery: add the primary key to the order
+TestDifferential	valuesexprs	3200765	1	reached: values: do update of one row: string or blob too big
+TestDifferential	valuesexprs	3201629	1	reached: values: insert with RETURNING of one row: evaluation error of a default
+TestDifferential	valuesexprs	3204221	1	reached: values: do update of one row: string or blob too big
+TestDifferential	valuesexprs	3204221	1	reached: values: insert of one row: string or blob too big
+TestDifferential	valuesexprs	3204573	1	reached: values: do nothing with RETURNING of one row: evaluation error
+TestDifferential	valuesexprs	3204573	1	reached: values: do update with RETURNING of one row: evaluation error of a default
 TestSimulation	default/bodyanswers	4611686018430589791	1	answers: computed columns: one in the ORDER BY of each row: s4ql: integer overflow
 TestSimulation	default/crossed	4611686018430591954	1	crossed: left join: refused
 TestSimulation	default/crossed	4611686018430593074	2	crossed: aggregate: 1/1: no such table: parts
 TestSimulation	default/crossed	4611686018430593074	5	crossed: subquery: 1/1: no such table: parts
-TestSimulation	default/crossed	4611686018430594834	1	crossed: distinct: 1/1: no such table: parts
 TestSimulation	default/crossed	4611686018430594834	2	crossed: aggregate: 1/1: no such table: parts
+TestSimulation	default/crossed	4611686018430594834	1	crossed: distinct: 1/1: no such table: parts
 TestSimulation	default/crossed	4611686018430594834	5	crossed: subquery: 1/1: no such table: parts
+TestSimulation	default/joins3	12800313	1	joins: chain: names: error: an ambiguous name in GROUP BY
+TestSimulation	default/unique	4611686018440188197	1	unique: left join: lookup by the primary key
 TestSimulation	hammer/addcolumn	4611686018436988100	1	addcolumn: column with DEFAULT NULL and NOT NULL, on a table without rows: Cannot add a PRIMARY KEY column
 TestSimulation	hammer/addcolumn	4611686018436988164	1	addcolumn: column with a default of blob, on a table without rows: Cannot add a PRIMARY KEY column
 TestSimulation	hammer/addcolumn	4611686018436988452	1	addcolumn: column with a default of integer, on a table with rows: Cannot add a PRIMARY KEY column
 TestSimulation	hammer/aggregates	9601651	1	groups: ranked expression scalar in SELECT
+TestSimulation	hammer/aggregates	12800531	1	groups: order by aggregate expression
+TestSimulation	hammer/aggregates	12800531	1	groups: ranked expression scalar in SELECT
+TestSimulation	hammer/cte	12800668	1	cte: error over a merged body: s4ql: integer overflow
 TestSimulation	hammer/forward	4611686018436989203	2	forward: select over a compound with DISTINCT
 TestSimulation	hammer/forward	4611686018436989331	1	forward: select over a compound with DISTINCT
-TestSimulation	hammer/forward	4611686018436989395	1	forward: select over a compound with DISTINCT
 TestSimulation	hammer/forward	4611686018436989555	1	forward: select over a compound with DISTINCT
 TestSimulation	hammer/forward	4611686018436989587	1	forward: select over a compound with DISTINCT
-TestSimulation	hammer/forward	4611686018436989939	2	forward: select over a compound with DISTINCT
-TestSimulation	hammer/forward	4611686018436990323	2	forward: select over a compound with DISTINCT
-TestSimulation	hammer/keys	4611686018436989185	1	keys: left join that looks up by 2 of 3 columns of the key and a range
+TestSimulation	hammer/forward	4611686018436989939	1	forward: select over a compound with DISTINCT
+TestSimulation	hammer/forward	4611686018436990323	1	forward: select over a compound with DISTINCT
+TestSimulation	hammer/forward	4611686018440189651	1	forward: error of a streamed body: 1/1: integer overflow
+TestSimulation	hammer/keys	4611686018440188289	1	keys: join of 3 tables with GROUP BY
+TestSimulation	hammer/keys	4611686018440191169	1	keys: groups that a key gives
+TestSimulation	hammer/keys	4611686018440191169	1	keys: join of 3 tables with GROUP BY
+TestSimulation	hammer/keys	4611686018440191169	1	keys: left join that is empty before it reads
+TestSimulation	hammer/keys	4611686018440191169	1	keys: left join that looks up by 2 of 3 columns of the key
+TestSimulation	hammer/keys	4611686018440191169	1	keys: left join: several matches of one row by 1 of 3 columns of the key
 TestSimulation	hammer/limittext	4611687117948617155	1	limittext: refused: correlated subquery: compare with = in place of IN
 TestSimulation	hammer/limittext	4611687117948617347	1	limittext: refused: correlated subquery: list what the order or a condition decides
 TestSimulation	hammer/limittext	4611687117948617763	1	limittext: refused: correlated subquery: list what the order or a condition decides
-TestSimulation	hammer/limittext	4611687117948617763	1	limittext: refused: join: pin in WHERE in place of the ON of a left join
 TestSimulation	hammer/limittext	4611687117948617763	1	limittext: refused: window: compare with a value in place of a column
-TestSimulation	hammer/limittext	4611687117948618211	1	limittext: refused: join: compare with a value in place of a column
 TestSimulation	hammer/limittext	4611687117948618211	1	limittext: refused: window: compare with = in place of a range
 TestSimulation	hammer/limittext	4611687117948622083	1	limittext: NOT EXISTS in WHERE
 TestSimulation	hammer/limittext	4611687117948622083	1	limittext: refused: window: compare with = in place of a range
 TestSimulation	hammer/limittext	4611687117948623267	1	limittext: subquery with a NULL
 TestSimulation	hammer/limittext	4611687117948624579	1	limittext: follows a refusal: join: compare with = in place of IS NULL
 TestSimulation	hammer/limittext	4611687117948624579	1	limittext: refused: window: compare with a value in place of a column
+TestSimulation	hammer/limittext	4611687117951816259	1	limittext: delivered order with LIMIT
+TestSimulation	hammer/limittext	4611687117951816259	1	limittext: inner join that looks up by 1 of 3 columns of the key
+TestSimulation	hammer/limittext	4611687117951816963	1	limittext: delivered order with LIMIT
 TestSimulation	hammer/windows	4611686018436989859	1	windows: error over a merged body: s4ql: integer overflow
 TestSimulation	hammer/windows	4611686018436989859	1	windows: window function that fails: 1/1: integer overflow
 TestSimulation	hammer/windows	4611686018436990659	2	windows: error over a merged body: s4ql: integer overflow

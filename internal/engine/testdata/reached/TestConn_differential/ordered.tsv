@@ -1,7 +1,7 @@
 # What ordered of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-6480	2160	compared with SQLite
+6459	2153	compared with SQLite
 69	23	delete attempt to write a readonly database
-312	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+315	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
 226	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 170	=	excused: evaluation error that SQLite's result of its operator justifies
 110	36	reached: WHERE run by every path on a table with an index
@@ -84,33 +84,33 @@
 3	1	reached: in: subquery with a value twice
 14	4	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
 35	11	reached: insert with RETURNING through Query ok in a write transaction
-39	13	reached: joins: delivered order
-41	13	reached: joins: delivered order with LIMIT
+34	11	reached: joins: delivered order
+34	11	reached: joins: delivered order with LIMIT
 21	7	reached: joins: follows a refusal: pin the first column of a key
 23	7	reached: joins: follows a refusal: write the tables in the other order
-122	40	reached: joins: inner join
-10	3	reached: joins: inner join: a NULL that supplies the lookup
-55	18	reached: joins: inner join: lookup by an index
-67	22	reached: joins: inner join: lookup by the primary key
+112	37	reached: joins: inner join
+7	2	reached: joins: inner join: a NULL that supplies the lookup
+50	16	reached: joins: inner join: lookup by an index
+62	20	reached: joins: inner join: lookup by the primary key
 12	4	reached: joins: inner join: several matches of one row
-111	37	reached: joins: join in a read-only transaction
-53	17	reached: joins: join in a write transaction
-93	31	reached: joins: join in a write transaction after a change of rows
-63	21	reached: joins: left join
-17	5	reached: joins: left join: a NULL that supplies the lookup
-28	9	reached: joins: left join: lookup by an index
-35	11	reached: joins: left join: lookup by the primary key
+113	37	reached: joins: join in a read-only transaction
+52	17	reached: joins: join in a write transaction
+95	31	reached: joins: join in a write transaction after a change of rows
+56	18	reached: joins: left join
+16	5	reached: joins: left join: a NULL that supplies the lookup
+25	8	reached: joins: left join: lookup by an index
+31	10	reached: joins: left join: lookup by the primary key
 11	3	reached: joins: left join: several matches of one row
-31	10	reached: joins: left row with a match
-36	12	reached: joins: left row without a match
+28	9	reached: joins: left row with a match
+33	11	reached: joins: left row without a match
 21	7	reached: joins: lookup with a bound from the outer row
 39	13	reached: joins: refused by the rules: LIMIT
 54	18	reached: joins: refused by the rules: join without a lookup
-6	2	reached: joins: refused by the rules: left join without a lookup
+7	2	reached: joins: refused by the rules: left join without a lookup
 21	7	reached: joins: refused: pin the first column of a key
 23	7	reached: joins: refused: write the tables in the other order
 32	10	reached: joins: sorted order
-3	1	reached: joins: sorted order with LIMIT
+2	-	reached: joins: sorted order with LIMIT
 1	-	reached: like: NULL that like leaves out, in WHERE
 1	-	reached: like: NULL that not like leaves out, in WHERE
 5	1	reached: like: like beside the access full_scan
@@ -138,9 +138,9 @@
 2	-	reached: or: rows before the error of a select with or
 3	1	reached: or: select in a write transaction
 3	1	reached: or: select in a write transaction after a change of rows
-37	12	reached: order: open: SELECT of more than one row without ORDER BY
-4	1	reached: order: open: SELECT with an ORDER BY that can tie
-7	2	reached: order: random: ok
+34	11	reached: order: open: SELECT of more than one row without ORDER BY
+3	1	reached: order: open: SELECT with an ORDER BY that can tie
+6	2	reached: order: random: ok
 10	3	reached: ordered: delete by a value: several rows
 9	3	reached: ordered: delete with LIKE: several rows
 9	3	reached: ordered: delete with OR: no row
@@ -164,21 +164,21 @@
 174	58	reached: ordered: groups: several rows
 14	4	reached: ordered: insert: 8/8: attempt to write a readonly database
 73	24	reached: ordered: insert: several rows
-51	17	reached: ordered: join: no row
-19	6	reached: ordered: join: one row
-16	5	reached: ordered: join: refused without its index
-104	34	reached: ordered: join: rows with a real
-115	38	reached: ordered: join: several rows
+49	16	reached: ordered: join: no row
+17	5	reached: ordered: join: one row
+17	5	reached: ordered: join: refused without its index
+92	30	reached: ordered: join: rows with a real
+102	34	reached: ordered: join: several rows
 20	6	reached: ordered: refused: order by an order
 19	6	reached: ordered: refused: order by both primary keys
 15	5	reached: ordered: refused: order by the primary key
 21	7	reached: ordered: refused: pin the first column of a key
 23	7	reached: ordered: refused: write the tables in the other order
-62	20	reached: ordered: select with a subquery: no row
-28	9	reached: ordered: select with a subquery: one row
-100	33	reached: ordered: select with a subquery: rows with a real
+59	19	reached: ordered: select with a subquery: no row
+27	9	reached: ordered: select with a subquery: one row
+84	28	reached: ordered: select with a subquery: rows with a real
 9	3	reached: ordered: select with a subquery: s4ql: division by zero after no row
-120	40	reached: ordered: select with a subquery: several rows
+145	48	reached: ordered: select with a subquery: several rows
 105	35	reached: ordered: select: no row
 38	12	reached: ordered: select: one row
 31	10	reached: ordered: select: rows with a real

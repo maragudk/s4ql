@@ -282,8 +282,8 @@ A sequence of `joins3` is a `joinSequence` too, with `chained` set. `chains.go` 
 - **Three forms that the draws above rarely give,** each of `authors`, `posts`, and `notes`:
   - `chainDraw.delivered` finds several rows in each table after the first by an index, and orders by the three keys, mostly with two directions among the inner ones, so that the loops can give the order.
   - `chainDraw.guarded` has in the last ON a condition on an earlier table that fails for some of its rows, which a condition of the ON before it leaves out.
-  - `chainDraw.untold` orders by the column that a left join looks up alone, and a WHERE ties the first key to the row that it finds. s4ql refuses it unless the sequence adds more terms.
-- **Refusals.** One of the other joins in seven becomes one that s4ql refuses (`chainDraw.refused`), as in [Joins](#joins). Before the fault goes in, the first table finds every other one by its primary key, so that the tables after it can change places. The names of these refusals start with `chain: `.
+  - `chainDraw.untold` orders by the column that a left join looks up alone, under a LIMIT, and a WHERE ties the first key to the row that it finds. s4ql refuses it unless the sequence adds more terms.
+- **Refusals.** One of the other joins in five becomes one that s4ql refuses (`chainDraw.refused`), as in [Joins](#joins). Before the fault goes in, the first table finds every other one by its primary key, so that the tables after it can change places. The names of these refusals start with `chain: `.
 
   | `Refusal` | The join | The calls that follow |
   | --- | --- | --- |
@@ -876,7 +876,8 @@ A sequence of `keys` does not go through the `Generator` either. `keySequence` i
 - **The values are few,** 1 to 4 for an integer and six texts, so that rows share the first columns of a key, and an insert meets a key that exists.
 - **`keyDraw.conditions` draws the shapes of an access:** every column of the key, the first of them, those with a range on the next, a later column alone, and `in`.
 - **`keyDraw.join` joins two of the tables, or all three one time in three.** It looks up each table after the first by every column of its key or by the first ones, from columns of the tables before it and from values.
-- **`keyDraw.twins` is one join in four:** a table with itself by every column of its key, in the order of the key, so that a lookup that takes the first row with the first column of the key loses a row.
+- **`keyDraw.twins` is one join in eight:** a table with itself in the order of its key. A third are by every column of the key, so that a lookup that takes the first row with the first column of the key loses a row. The others are by the first column, so that a row finds several.
+- **A third of the selects with a DISTINCT** are of the first column of the key over every row, in its order.
 - **`keyDraw.refused` draws a form that s4ql refuses** and queues a statement in a form that runs.
 
 `JoinModel` judges each query, also one of a single table, but one with DISTINCT or `count(distinct x)`, which have models of their own. The checks compare the writes with SQLite as they do for every profile.

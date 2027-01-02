@@ -1,222 +1,222 @@
 # What default/like of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-876	292	NULL values in the log
-1335	445	SQLite's error
+882	294	NULL values in the log
+1345	448	SQLite's error
 54	18	close and open
-619	206	commits
-75	25	commits of more than one statement
-138	46	commits with a parameter
-1699	566	committed writes
-19	6	crash, then a copy of the cache
-21	7	crash, then an empty cache
+608	202	commits
+85	28	commits of more than one statement
+144	48	commits with a parameter
+1703	567	committed writes
+18	6	crash, then a copy of the cache
+22	7	crash, then an empty cache
 11	3	crash, then an empty cache, of a log with an index
 53	17	create index: 1/1: no such table: …
-10	3	create index: 8/8: attempt to write a readonly database
-317	105	create index: ok
-17	5	deletes read by an index
+9	3	create index: 8/8: attempt to write a readonly database
+307	102	create index: ok
+16	5	deletes read by an index
 1	-	deletes with arithmetic that changed rows in a transaction
 2	-	deletes with arithmetic that changed rows of their own
-26	8	deletes with arithmetic that succeeded in a transaction
-16	5	deletes with arithmetic that succeeded of their own
-3	1	drop index: 1/1: no such index: …
-66	22	drop index: ok
-155	51	failed: no lease
+27	9	deletes with arithmetic that succeeded in a transaction
+15	5	deletes with arithmetic that succeeded of their own
+4	1	drop index: 1/1: no such index: …
+59	19	drop index: ok
+154	51	failed: no lease
 8	2	failed: stopped
-84	28	failed: timeout
-33	11	fault: broken read
-21	7	fault: conflict
+90	30	failed: timeout
+38	12	fault: broken read
+16	5	fault: conflict
 15	5	fault: cut-off
-70	23	fault: lost request
-68	22	fault: lost response
-66	22	fault: no answer
-13	4	fault: outage
+69	23	fault: lost request
+79	26	fault: lost response
+59	19	fault: no answer
+14	4	fault: outage
 160	53	fault: slow way
 3	1	fault: write applied after a crash
-24	8	fault: write applied after its caller gave up
-55	18	fault: write stuck in the network
-65	21	indexes dropped while the rows of a query that read by them were open
+21	7	fault: write applied after its caller gave up
+41	13	fault: write stuck in the network
+58	19	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
 230	76	joins in a read-only transaction compared with SQLite
-602	200	joins in a write transaction compared with SQLite
-580	193	joins of their own compared with SQLite
+594	198	joins in a write transaction compared with SQLite
+600	200	joins of their own compared with SQLite
 27	9	joins of their own refused or failed, checked by the rules
 8	2	like: NULL that like leaves out, in ON of a left join
-15	5	like: NULL that like leaves out, in ON of an inner join
-86	28	like: NULL that like leaves out, in WHERE
+14	4	like: NULL that like leaves out, in ON of an inner join
+120	40	like: NULL that like leaves out, in WHERE
 3	1	like: NULL that not like leaves out, in ON of a left join
 7	2	like: NULL that not like leaves out, in ON of an inner join
-37	12	like: NULL that not like leaves out, in WHERE
-80	26	like: delete with like
+35	11	like: NULL that not like leaves out, in WHERE
+79	26	like: delete with like
 37	12	like: delete with like and RETURNING
-149	49	like: delete with like that changes no row
-10	3	like: error before any row: 1/1: ESCAPE expression must be a single character
-21	7	like: escape as a literal: NULL
-1	-	like: escape as a literal: number
-231	77	like: escape as a literal: text
-33	11	like: escape as an argument: text
-71	23	like: escape of a column of text
-6	2	like: follows a refusal: give the value of a subquery as an argument
+170	56	like: delete with like that changes no row
+12	4	like: error before any row: 1/1: ESCAPE expression must be a single character
+20	6	like: escape as a literal: NULL
+2	-	like: escape as a literal: number
+218	72	like: escape as a literal: text
+32	10	like: escape as an argument: text
+66	22	like: escape of a column of text
+7	2	like: follows a refusal: give the value of a subquery as an argument
 9	3	like: follows a refusal: leave COLLATE out
 4	1	like: follows a refusal: write LIKE as a condition of its own
-9	3	like: follows a refusal: write LIKE for GLOB
-9	3	like: follows a refusal: write NOT LIKE
-10	3	like: follows a refusal: write the operator for the function
-220	73	like: like below an aggregate or GROUP BY
-9	3	like: like beside an error: 1/1: ESCAPE expression must be a single character
-489	163	like: like beside the access full_scan
-147	49	like: like beside the access index
-69	23	like: like beside the access none
-114	38	like: like beside the access primary_key
-4	1	like: like between values that is NULL
-54	18	like: like between values that is false
-41	13	like: like between values that is true
-34	11	like: like in GROUP BY
+11	3	like: follows a refusal: write LIKE for GLOB
+6	2	like: follows a refusal: write NOT LIKE
+8	2	like: follows a refusal: write the operator for the function
+229	76	like: like below an aggregate or GROUP BY
+8	2	like: like beside an error: 1/1: ESCAPE expression must be a single character
+511	170	like: like beside the access full_scan
+138	46	like: like beside the access index
+64	21	like: like beside the access none
+122	40	like: like beside the access primary_key
+5	1	like: like between values that is NULL
+51	17	like: like between values that is false
+45	15	like: like between values that is true
+31	10	like: like in GROUP BY
 97	32	like: like in HAVING
-56	18	like: like in ON of a left join
-57	19	like: like in ON of an inner join
-571	190	like: like in WHERE
-90	30	like: like in a select of a left join
-92	30	like: like in a select of an inner join
-647	215	like: like in a select of one table
-95	31	like: like in a subquery
-191	63	like: like in an or
-80	26	like: like in delivered order
-74	24	like: like in sorted order
-136	45	like: like in the select list
-19	6	like: like over both tables
-39	13	like: like with a LIMIT that ends it
-370	123	like: not like
+61	20	like: like in ON of a left join
+56	18	like: like in ON of an inner join
+589	196	like: like in WHERE
+95	31	like: like in a select of a left join
+94	31	like: like in a select of an inner join
+654	218	like: like in a select of one table
+89	29	like: like in a subquery
+182	60	like: like in an or
+76	25	like: like in delivered order
+72	24	like: like in sorted order
+127	42	like: like in the select list
+20	6	like: like over both tables
+36	12	like: like with a LIMIT that ends it
+358	119	like: not like
 27	9	like: pattern as a literal: NULL
-19	6	like: pattern as a literal: number
-522	174	like: pattern as a literal: text
-9	3	like: pattern as an argument: NULL
-12	4	like: pattern as an argument: blob
-23	7	like: pattern as an argument: number
-189	63	like: pattern as an argument: text
-7	2	like: pattern of a column of blob
+17	5	like: pattern as a literal: number
+508	169	like: pattern as a literal: text
+8	2	like: pattern as an argument: NULL
+13	4	like: pattern as an argument: blob
+21	7	like: pattern as an argument: number
+221	73	like: pattern as an argument: text
+8	2	like: pattern of a column of blob
 10	3	like: pattern of a column of int
-7	2	like: pattern of a column of real
-266	88	like: pattern of a column of text
-51	17	like: pattern that is computed
-30	10	like: refused by the rules: join without a lookup
-42	14	like: refused by the rules: left join without a lookup
+5	1	like: pattern of a column of real
+256	85	like: pattern of a column of text
+49	16	like: pattern that is computed
+27	9	like: refused by the rules: join without a lookup
+38	12	like: refused by the rules: left join without a lookup
 12	4	like: refused: give the value of a subquery as an argument
-15	5	like: refused: leave COLLATE out
+14	4	like: refused: leave COLLATE out
 15	5	like: refused: write LIKE as a condition of its own
-21	7	like: refused: write LIKE for GLOB
+22	7	like: refused: write LIKE for GLOB
 20	6	like: refused: write NOT LIKE
 15	5	like: refused: write the operator for the function
 15	5	like: refused: write the range of a prefix
-14	4	like: row that like alone leaves out, in ON of a left join
-17	5	like: row that like alone leaves out, in ON of an inner join
-148	49	like: row that like alone leaves out, in WHERE
+15	5	like: row that like alone leaves out, in ON of a left join
+16	5	like: row that like alone leaves out, in ON of an inner join
+184	61	like: row that like alone leaves out, in WHERE
 4	1	like: row that like lets through, in ON of a left join
 9	3	like: row that like lets through, in ON of an inner join
-72	24	like: row that like lets through, in WHERE
+91	30	like: row that like lets through, in WHERE
 4	1	like: row that not like alone leaves out, in ON of a left join
-9	3	like: row that not like alone leaves out, in ON of an inner join
-47	15	like: row that not like alone leaves out, in WHERE
+8	2	like: row that not like alone leaves out, in ON of an inner join
+44	14	like: row that not like alone leaves out, in WHERE
 4	1	like: row that not like lets through, in ON of a left join
 7	2	like: row that not like lets through, in ON of an inner join
-58	19	like: row that not like lets through, in WHERE
-1	-	like: rows before the error of a select with like
-2	-	like: tested value as a literal: NULL
-6	2	like: tested value as a literal: number
+53	17	like: row that not like lets through, in WHERE
+3	1	like: tested value as a literal: NULL
+8	2	like: tested value as a literal: number
 113	37	like: tested value as a literal: text
-1	-	like: tested value as an argument: number
 28	9	like: tested value as an argument: text
 17	5	like: tested value of a column of blob
-48	16	like: tested value of a column of int
-10	3	like: tested value of a column of real
-760	253	like: tested value of a column of text
-156	52	like: tested value that is computed
-333	111	like: update with like
-106	35	like: update with like and RETURNING
-204	68	like: update with like that changes no row
-89	29	like: update with like that computes a value
-6	2	like: update with like that fails
-170	56	like: write in a write transaction
-97	32	like: write of its own that changes nothing
-101	33	like: write of the log
-407	135	like: write of the log before a transaction
-764	254	not run
-40	13	order: open: SELECT of more than one row without ORDER BY
-19	6	order: open: SELECT with an ORDER BY that can tie
+44	14	like: tested value of a column of int
+9	3	like: tested value of a column of real
+771	257	like: tested value of a column of text
+148	49	like: tested value that is computed
+375	125	like: update with like
+134	44	like: update with like and RETURNING
+214	71	like: update with like that changes no row
+109	36	like: update with like that computes a value
+7	2	like: update with like that fails
+176	58	like: write in a write transaction
+89	29	like: write of its own that changes nothing
+115	38	like: write of the log
+467	155	like: write of the log before a transaction
+732	244	not run
+36	12	order: open: SELECT of more than one row without ORDER BY
+18	6	order: open: SELECT with an ORDER BY that can tie
 12	4	order: random: ok
-57	19	pending
-300	100	query not read to its end
-161	53	read-only transactions
-133	44	refused for the type
-28	9	replays of a log with an index
-698	232	rows of several columns
-228	76	selects read by an index
-196	65	selects with LIMIT that succeeded
-208	69	selects with ORDER BY that gave rows
-470	156	selects with ORDER BY with SQLite's error
-3	1	selects with WHERE in a transaction compared with SQLite
-1	-	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+74	24	pending
+284	94	query not read to its end
+157	52	read-only transactions
+121	40	refused for the type
+30	10	replays of a log with an index
+700	233	rows of several columns
+210	70	selects read by an index
+181	60	selects with LIMIT that succeeded
+200	66	selects with ORDER BY that gave rows
+476	158	selects with ORDER BY with SQLite's error
+6	2	selects with WHERE in a transaction compared with SQLite
+2	-	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
+1	-	selects with WHERE in a transaction compared with SQLite, read by an index
 1	-	selects with WHERE in a transaction that give rows, compared with SQLite
-8	2	selects with WHERE of their own compared with SQLite
+7	2	selects with WHERE of their own compared with SQLite
 3	1	selects with WHERE of their own compared with SQLite, on an engine that forces an index path
 2	-	selects with WHERE of their own compared with SQLite, on an engine that reads every row
-2	-	selects with WHERE of their own compared with SQLite, read by an index
-166	55	selects with arithmetic that succeeded in a transaction
-103	34	selects with arithmetic that succeeded of their own
-247	82	skipped
-3393	1131	statements in a transaction
-323	107	statements of IF NOT EXISTS or IF EXISTS that did nothing
-253	84	statements of IF NOT EXISTS or IF EXISTS that did their work
-75	25	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-1085	361	statements on an engine that forces an index path
-79	26	statements read by the index that their engine forces
-189	63	statements that do nothing in a transaction, compared with SQLite
-134	44	statements that do nothing, compared with SQLite
-166	55	statements with RETURNING
-8	2	statements with RETURNING of their own that gave rows
+1	-	selects with WHERE of their own compared with SQLite, read by an index
+162	54	selects with arithmetic that succeeded in a transaction
+98	32	selects with arithmetic that succeeded of their own
+234	78	skipped
+3322	1107	statements in a transaction
+312	104	statements of IF NOT EXISTS or IF EXISTS that did nothing
+250	83	statements of IF NOT EXISTS or IF EXISTS that did their work
+74	24	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+916	305	statements on an engine that forces an index path
+66	22	statements read by the index that their engine forces
+169	56	statements that do nothing in a transaction, compared with SQLite
+143	47	statements that do nothing, compared with SQLite
+167	55	statements with RETURNING
+11	3	statements with RETURNING of their own that gave rows
 3	1	statements with RETURNING of their own through Query whose outcome is unknown
-12	4	statements with RETURNING that gave rows in a transaction
+10	3	statements with RETURNING that gave rows in a transaction
 1	-	statements with RETURNING that gave rows in a transaction that was rolled back
-59	19	statements with RETURNING with SQLite's error
-719	239	statements with arithmetic
-26	8	statements with arithmetic refused for its types in a transaction
-19	6	statements with arithmetic refused for its types of their own
-226	75	statements with arithmetic with SQLite's error
-3595	1198	succeeded
-63	21	texts of several statements in a transaction
-53	17	texts of several statements of their own
-15	5	texts of several statements that failed after a statement succeeded in a transaction
+61	20	statements with RETURNING with SQLite's error
+699	233	statements with arithmetic
+21	7	statements with arithmetic refused for its types in a transaction
+17	5	statements with arithmetic refused for its types of their own
+225	75	statements with arithmetic with SQLite's error
+3566	1188	succeeded
+60	20	texts of several statements in a transaction
+54	18	texts of several statements of their own
+12	4	texts of several statements that failed after a statement succeeded in a transaction
 35	11	texts of several statements that failed after a statement succeeded of their own
-15	5	texts of several statements that failed after a statement succeeded, as SQLite's error
+12	4	texts of several statements that failed after a statement succeeded, as SQLite's error
 24	8	texts of several statements that failed after a statement succeeded, as failed
 11	3	texts of several statements that failed after a statement succeeded, as unknown
 2	-	texts of several statements that failed at their first statement in a transaction
 1	-	texts of several statements that failed at their first statement of their own
 46	15	texts of several statements that ran to their end in a transaction
 16	5	texts of several statements that ran to their end of their own
-32	10	texts of several statements with a commit of each of two statements or more
-8	2	texts of several statements with one commit
-367	122	transactions committed
-9	3	transactions not committed
-139	46	transactions rolled back
-5	1	transactions unknown
-43	14	unknown
-665	221	updates and deletes
-54	18	updates and deletes in a transaction whose count of changes is compared with SQLite
-14	4	updates and deletes of their own whose count of changes is compared with SQLite
-27	9	updates and deletes that change no row, compared with SQLite
-122	40	updates and deletes that succeeded and changed rows
-247	82	updates and deletes with SQLite's error
-53	17	updates read by an index
-21	7	updates with arithmetic that changed rows in a transaction
-12	4	updates with arithmetic that changed rows of their own
+1	-	texts of several statements whose call did not return after a statement succeeded
+31	10	texts of several statements with a commit of each of two statements or more
+10	3	texts of several statements with one commit
+382	127	transactions committed
+7	2	transactions not committed
+125	41	transactions rolled back
+3	1	transactions unknown
+39	13	unknown
+670	223	updates and deletes
+51	17	updates and deletes in a transaction whose count of changes is compared with SQLite
+18	6	updates and deletes of their own whose count of changes is compared with SQLite
+24	8	updates and deletes that change no row, compared with SQLite
+123	41	updates and deletes that succeeded and changed rows
+255	85	updates and deletes with SQLite's error
+50	16	updates read by an index
+23	7	updates with arithmetic that changed rows in a transaction
+13	4	updates with arithmetic that changed rows of their own
 58	19	updates with arithmetic that succeeded in a transaction
 39	13	updates with arithmetic that succeeded of their own
-2745	915	upserts
-919	306	upserts in a transaction whose count of changes is compared with SQLite
-274	91	upserts of their own in the log, checked by the rules
-262	87	upserts of their own whose count of changes is compared with SQLite
-274	91	upserts that change no row, compared with SQLite
-725	241	upserts with DO NOTHING that succeeded and changed a row
-730	243	upserts with DO NOTHING that succeeded and changed no row
-459	153	upserts with SQLite's error
+2713	904	upserts
+914	304	upserts in a transaction whose count of changes is compared with SQLite
+262	87	upserts of their own in the log, checked by the rules
+252	84	upserts of their own whose count of changes is compared with SQLite
+279	93	upserts that change no row, compared with SQLite
+730	243	upserts with DO NOTHING that succeeded and changed a row
+715	238	upserts with DO NOTHING that succeeded and changed no row
+457	152	upserts with SQLite's error

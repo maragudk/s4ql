@@ -1,245 +1,248 @@
 # What hammer/alterdrop of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-405	135	NULL values in the log
-8621	2873	SQLite's error
-4	1	addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
-4	1	addcolumn: column with a default of blob and NOT NULL, on a table with rows: attempt to write a readonly database
-28	9	addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
-3	1	addcolumn: column with a default of blob and NOT NULL, on a table without rows: attempt to write a readonly database
-21	7	addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
-33	11	addcolumn: column with a default of blob and NOT NULL, on no table: no such table
+346	115	NULL values in the log
+9768	3256	SQLite's error
+2	-	addcolumn: column with a default of blob and NOT NULL, on a table with rows: added
+2	-	addcolumn: column with a default of blob and NOT NULL, on a table with rows: attempt to write a readonly database
+19	6	addcolumn: column with a default of blob and NOT NULL, on a table without rows: added
+4	1	addcolumn: column with a default of blob and NOT NULL, on a table without rows: attempt to write a readonly database
+15	5	addcolumn: column with a default of blob and NOT NULL, on a table without rows: duplicate column name
+43	14	addcolumn: column with a default of blob and NOT NULL, on no table: no such table
 3	1	addcolumn: column with a default of blob, on a table with rows: added
-3	1	addcolumn: column with a default of blob, on a table with rows: attempt to write a readonly database
-5	1	addcolumn: column with a default of blob, on a table with rows: duplicate column name
-22	7	addcolumn: column with a default of blob, on a table without rows: added
-4	1	addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
-16	5	addcolumn: column with a default of blob, on a table without rows: duplicate column name
-21	7	addcolumn: column with a default of blob, on no table: no such table
-15	5	addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
-2	-	addcolumn: column with a default of integer and NOT NULL, on a table with rows: attempt to write a readonly database
-19	6	addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
-51	17	addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
-3	1	addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
-49	16	addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
-62	20	addcolumn: column with a default of integer and NOT NULL, on no table: no such table
-13	4	addcolumn: column with a default of integer, on a table with rows: added
+2	-	addcolumn: column with a default of blob, on a table with rows: attempt to write a readonly database
+1	-	addcolumn: column with a default of blob, on a table with rows: duplicate column name
+20	6	addcolumn: column with a default of blob, on a table without rows: added
+5	1	addcolumn: column with a default of blob, on a table without rows: attempt to write a readonly database
+21	7	addcolumn: column with a default of blob, on a table without rows: duplicate column name
+38	12	addcolumn: column with a default of blob, on no table: no such table
+16	5	addcolumn: column with a default of integer and NOT NULL, on a table with rows: added
+11	3	addcolumn: column with a default of integer and NOT NULL, on a table with rows: duplicate column name
+58	19	addcolumn: column with a default of integer and NOT NULL, on a table without rows: added
+16	5	addcolumn: column with a default of integer and NOT NULL, on a table without rows: attempt to write a readonly database
+35	11	addcolumn: column with a default of integer and NOT NULL, on a table without rows: duplicate column name
+98	32	addcolumn: column with a default of integer and NOT NULL, on no table: no such table
+5	1	addcolumn: column with a default of integer, on a table with rows: added
 4	1	addcolumn: column with a default of integer, on a table with rows: attempt to write a readonly database
-13	4	addcolumn: column with a default of integer, on a table with rows: duplicate column name
-34	11	addcolumn: column with a default of integer, on a table without rows: added
-11	3	addcolumn: column with a default of integer, on a table without rows: attempt to write a readonly database
-46	15	addcolumn: column with a default of integer, on a table without rows: duplicate column name
-55	18	addcolumn: column with a default of integer, on no table: no such table
-9	3	addcolumn: column with a default of real and NOT NULL, on a table with rows: added
+10	3	addcolumn: column with a default of integer, on a table with rows: duplicate column name
+42	14	addcolumn: column with a default of integer, on a table without rows: added
+13	4	addcolumn: column with a default of integer, on a table without rows: attempt to write a readonly database
+39	13	addcolumn: column with a default of integer, on a table without rows: duplicate column name
+64	21	addcolumn: column with a default of integer, on no table: no such table
+8	2	addcolumn: column with a default of real and NOT NULL, on a table with rows: added
 1	-	addcolumn: column with a default of real and NOT NULL, on a table with rows: attempt to write a readonly database
-10	3	addcolumn: column with a default of real and NOT NULL, on a table with rows: duplicate column name
-29	9	addcolumn: column with a default of real and NOT NULL, on a table without rows: added
-9	3	addcolumn: column with a default of real and NOT NULL, on a table without rows: attempt to write a readonly database
-19	6	addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
-30	10	addcolumn: column with a default of real and NOT NULL, on no table: no such table
-10	3	addcolumn: column with a default of real, on a table with rows: added
+5	1	addcolumn: column with a default of real and NOT NULL, on a table with rows: duplicate column name
+20	6	addcolumn: column with a default of real and NOT NULL, on a table without rows: added
+3	1	addcolumn: column with a default of real and NOT NULL, on a table without rows: attempt to write a readonly database
+12	4	addcolumn: column with a default of real and NOT NULL, on a table without rows: duplicate column name
+38	12	addcolumn: column with a default of real and NOT NULL, on no table: no such table
+5	1	addcolumn: column with a default of real, on a table with rows: added
+1	-	addcolumn: column with a default of real, on a table with rows: attempt to write a readonly database
 1	-	addcolumn: column with a default of real, on a table with rows: duplicate column name
-25	8	addcolumn: column with a default of real, on a table without rows: added
-3	1	addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
-20	6	addcolumn: column with a default of real, on a table without rows: duplicate column name
-33	11	addcolumn: column with a default of real, on no table: no such table
-12	4	addcolumn: column with a default of text and NOT NULL, on a table with rows: added
+15	5	addcolumn: column with a default of real, on a table without rows: added
+5	1	addcolumn: column with a default of real, on a table without rows: attempt to write a readonly database
+21	7	addcolumn: column with a default of real, on a table without rows: duplicate column name
+38	12	addcolumn: column with a default of real, on no table: no such table
+6	2	addcolumn: column with a default of text and NOT NULL, on a table with rows: added
+2	-	addcolumn: column with a default of text and NOT NULL, on a table with rows: attempt to write a readonly database
 5	1	addcolumn: column with a default of text and NOT NULL, on a table with rows: duplicate column name
-28	9	addcolumn: column with a default of text and NOT NULL, on a table without rows: added
-7	2	addcolumn: column with a default of text and NOT NULL, on a table without rows: attempt to write a readonly database
-20	6	addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
-27	9	addcolumn: column with a default of text and NOT NULL, on no table: no such table
-10	3	addcolumn: column with a default of text, on a table with rows: added
-1	-	addcolumn: column with a default of text, on a table with rows: attempt to write a readonly database
-7	2	addcolumn: column with a default of text, on a table with rows: duplicate column name
-30	10	addcolumn: column with a default of text, on a table without rows: added
-4	1	addcolumn: column with a default of text, on a table without rows: attempt to write a readonly database
-25	8	addcolumn: column with a default of text, on a table without rows: duplicate column name
-21	7	addcolumn: column with a default of text, on no table: no such table
-7	2	addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
-4	1	addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
-3	1	addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
-25	8	addcolumn: column without a default and NOT NULL, on a table without rows: added
-6	2	addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
-18	6	addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
-31	10	addcolumn: column without a default and NOT NULL, on no table: no such table
-29	9	addcolumn: column without a default, on a table with rows: added
-9	3	addcolumn: column without a default, on a table with rows: attempt to write a readonly database
-49	16	addcolumn: column without a default, on a table with rows: duplicate column name
-113	37	addcolumn: column without a default, on a table without rows: added
-29	9	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
-191	63	addcolumn: column without a default, on a table without rows: duplicate column name
-228	76	addcolumn: column without a default, on no table: no such table
-8	2	aggregates: count(x) all NULL
-16	5	aggregates: count(x) integer
-154	51	aggregates: count(x) no rows
-3	1	aggregates: count(x) real
-5	1	aggregates: count(x) text
-3	1	aggregates: count(x) with NULL left out
-8	2	aggregates: max(x) all NULL
-16	5	aggregates: max(x) integer
-154	51	aggregates: max(x) no rows
-3	1	aggregates: max(x) real
-5	1	aggregates: max(x) text
-3	1	aggregates: max(x) with NULL left out
-8	2	aggregates: min(x) all NULL
-16	5	aggregates: min(x) integer
-154	51	aggregates: min(x) no rows
-3	1	aggregates: min(x) real
-5	1	aggregates: min(x) text
-3	1	aggregates: min(x) with NULL left out
-4	1	aggregates: min/max tie at winner
-7	2	aggregates: min/max winner first
-2	-	aggregates: min/max winner in the middle
-7	2	aggregates: min/max winner last
-10	3	aggregates: ok in a write transaction after its own writes
-10	3	alterdrop: a drop beside rows of its table in a commit
-58	19	alterdrop: dropped: a column in the middle, on a table with rows
-206	68	alterdrop: dropped: a column in the middle, on a table without rows
-15	5	alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
-91	30	alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
-8	2	alterdrop: dropped: the first column, on a table with rows
-57	19	alterdrop: dropped: the first column, on a table without rows
-3	1	alterdrop: dropped: the first column, with its foreign key, on a table with rows
-24	8	alterdrop: dropped: the first column, with its foreign key, on a table without rows
-43	14	alterdrop: dropped: the last column, on a table with rows
-105	35	alterdrop: dropped: the last column, on a table without rows
-6	2	alterdrop: dropped: the last column, with its foreign key, on a table with rows
-31	10	alterdrop: dropped: the last column, with its foreign key, on a table without rows
-65	21	alterdrop: fails: column of the primary key
-500	166	alterdrop: fails: no such column
-915	305	alterdrop: fails: no such table
-329	109	alterdrop: fails: read-only transaction
-64	21	alterdrop: follows a refusal: drop the indexes that hold the column
-18	6	alterdrop: refused: column that a FOREIGN KEY of the table holds
-103	34	alterdrop: refused: column that a UNIQUE of the table holds
-245	81	alterdrop: refused: column that one index holds
-37	12	alterdrop: refused: column that several indexes hold
-175	58	alterdrop: the name of a dropped column added again in a later commit
-88	29	alterdrop: the name of a dropped column added again in its commit
-757	252	columns dropped in a read-only transaction, judged by the rules
-1612	537	columns dropped in a write transaction, judged by the rules
-261	87	columns dropped of its own that changes nothing, judged by the rules
-85	28	columns dropped of its own that fails, judged by the rules
-152	50	columns dropped of the log, judged by the rules
-1272	424	commits
-484	161	commits of more than one statement
-369	123	commits with a parameter
-2587	862	committed writes
-186	62	count(*) selects by full table scan
-33	11	count(*) selects in a read-only transaction
-10	3	count(*) selects in a write transaction after its own writes
-154	51	count(*) selects: 0 rows on an empty table
-32	10	count(*) selects: all rows without WHERE
-160	53	create index: 1/1: no such column: …
-258	86	create index: 1/1: no such table: …
-90	30	create index: 8/8: attempt to write a readonly database
-1034	344	create index: ok
-136	45	create tables with a default in the log
-60	20	deletes read by an index
-54	18	drop index: 8/8: attempt to write a readonly database
-733	244	drop index: ok
-280	93	failed: no lease
-879	293	failed: timeout
-4	1	fault: broken read
-46	15	fault: conflict
-14	4	fault: cut-off
-71	23	fault: lost request
-62	20	fault: lost response
-67	22	fault: no answer
-11	3	fault: outage
-157	52	fault: slow way
-28	9	fault: write applied after its caller gave up
-101	33	fault: write stuck in the network
-3	1	groups: NULL key
-9	3	groups: after own writes
-147	49	groups: no result
-13	4	groups: one result
-12	4	groups: several results
+27	9	addcolumn: column with a default of text and NOT NULL, on a table without rows: added
+9	3	addcolumn: column with a default of text and NOT NULL, on a table without rows: attempt to write a readonly database
+18	6	addcolumn: column with a default of text and NOT NULL, on a table without rows: duplicate column name
+43	14	addcolumn: column with a default of text and NOT NULL, on no table: no such table
+9	3	addcolumn: column with a default of text, on a table with rows: added
+10	3	addcolumn: column with a default of text, on a table with rows: duplicate column name
+24	8	addcolumn: column with a default of text, on a table without rows: added
+6	2	addcolumn: column with a default of text, on a table without rows: attempt to write a readonly database
+13	4	addcolumn: column with a default of text, on a table without rows: duplicate column name
+37	12	addcolumn: column with a default of text, on no table: no such table
+4	1	addcolumn: column without a default and NOT NULL, on a table with rows: Cannot add a NOT NULL column with default value NULL
+3	1	addcolumn: column without a default and NOT NULL, on a table with rows: attempt to write a readonly database
+9	3	addcolumn: column without a default and NOT NULL, on a table with rows: duplicate column name
+23	7	addcolumn: column without a default and NOT NULL, on a table without rows: added
+8	2	addcolumn: column without a default and NOT NULL, on a table without rows: attempt to write a readonly database
+13	4	addcolumn: column without a default and NOT NULL, on a table without rows: duplicate column name
+32	10	addcolumn: column without a default and NOT NULL, on no table: no such table
+40	13	addcolumn: column without a default, on a table with rows: added
+7	2	addcolumn: column without a default, on a table with rows: attempt to write a readonly database
+45	15	addcolumn: column without a default, on a table with rows: duplicate column name
+188	62	addcolumn: column without a default, on a table without rows: added
+47	15	addcolumn: column without a default, on a table without rows: attempt to write a readonly database
+237	79	addcolumn: column without a default, on a table without rows: duplicate column name
+459	153	addcolumn: column without a default, on no table: no such table
+10	3	aggregates: count(x) all NULL
+1	-	aggregates: count(x) blob
+9	3	aggregates: count(x) integer
+93	31	aggregates: count(x) no rows
+1	-	aggregates: count(x) real
+2	-	aggregates: count(x) text
+1	-	aggregates: count(x) with NULL left out
+10	3	aggregates: max(x) all NULL
+1	-	aggregates: max(x) blob
+9	3	aggregates: max(x) integer
+93	31	aggregates: max(x) no rows
+1	-	aggregates: max(x) real
+2	-	aggregates: max(x) text
+1	-	aggregates: max(x) with NULL left out
+10	3	aggregates: min(x) all NULL
+1	-	aggregates: min(x) blob
+9	3	aggregates: min(x) integer
+93	31	aggregates: min(x) no rows
+1	-	aggregates: min(x) real
+2	-	aggregates: min(x) text
+1	-	aggregates: min(x) with NULL left out
+3	1	aggregates: min/max tie at winner
+5	1	aggregates: min/max winner first
+1	-	aggregates: min/max winner in the middle
+4	1	aggregates: min/max winner last
+4	1	aggregates: ok in a write transaction after its own writes
+7	2	alterdrop: a drop beside rows of its table in a commit
+47	15	alterdrop: dropped: a column in the middle, on a table with rows
+235	78	alterdrop: dropped: a column in the middle, on a table without rows
+11	3	alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
+72	24	alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
+7	2	alterdrop: dropped: the first column, on a table with rows
+55	18	alterdrop: dropped: the first column, on a table without rows
+2	-	alterdrop: dropped: the first column, with its foreign key, on a table with rows
+30	10	alterdrop: dropped: the first column, with its foreign key, on a table without rows
+42	14	alterdrop: dropped: the last column, on a table with rows
+179	59	alterdrop: dropped: the last column, on a table without rows
+3	1	alterdrop: dropped: the last column, with its foreign key, on a table with rows
+24	8	alterdrop: dropped: the last column, with its foreign key, on a table without rows
+50	16	alterdrop: fails: column of the primary key
+533	177	alterdrop: fails: no such column
+1458	486	alterdrop: fails: no such table
+326	108	alterdrop: fails: read-only transaction
+58	19	alterdrop: follows a refusal: drop the indexes that hold the column
+19	6	alterdrop: refused: column that a FOREIGN KEY of the table holds
+75	25	alterdrop: refused: column that a UNIQUE of the table holds
+169	56	alterdrop: refused: column that one index holds
+34	11	alterdrop: refused: column that several indexes hold
+221	73	alterdrop: the name of a dropped column added again in a later commit
+70	23	alterdrop: the name of a dropped column added again in its commit
+932	310	columns dropped in a read-only transaction, judged by the rules
+1871	623	columns dropped in a write transaction, judged by the rules
+355	118	columns dropped of its own that changes nothing, judged by the rules
+69	23	columns dropped of its own that fails, judged by the rules
+154	51	columns dropped of the log, judged by the rules
+1221	407	commits
+448	149	commits of more than one statement
+267	89	commits with a parameter
+2293	764	committed writes
+116	38	count(*) selects by full table scan
+22	7	count(*) selects in a read-only transaction
+4	1	count(*) selects in a write transaction after its own writes
+93	31	count(*) selects: 0 rows on an empty table
+23	7	count(*) selects: all rows without WHERE
+136	45	create index: 1/1: no such column: …
+469	156	create index: 1/1: no such table: …
+111	37	create index: 8/8: attempt to write a readonly database
+931	310	create index: ok
+116	38	create tables with a default in the log
+39	13	deletes read by an index
+1	-	drop index: 1/1: no such index: …
+61	20	drop index: 8/8: attempt to write a readonly database
+876	292	drop index: ok
+1	-	evaluation errors that SQLite's result of their operator justifies
+252	84	failed: no lease
+838	279	failed: timeout
+2	-	fault: broken read
+49	16	fault: conflict
+17	5	fault: cut-off
+79	26	fault: lost request
+52	17	fault: lost response
+71	23	fault: no answer
+8	2	fault: outage
+137	45	fault: slow way
+23	7	fault: write applied after its caller gave up
+123	41	fault: write stuck in the network
+4	1	groups: NULL key
+5	1	groups: after own writes
+90	30	groups: no result
+12	4	groups: one result
+4	1	groups: several results
 2	-	groups: shared NULL key
-12	4	indexes dropped while the rows of a query that read by them were open
+14	4	indexes dropped while the rows of a query that read by them were open
 70	=	integrity checks after the replay
 70	=	integrity checks at the end
-778	259	not run
-219	73	order: open: SELECT of more than one row without ORDER BY
-35	11	order: open: SELECT with an ORDER BY that can tie
-37	12	order: random: ok
-445	148	query not read to its end
-1011	337	read-only transactions
-910	303	refused for the type
-57	19	replays of a log with an index
-271	90	rows of several columns
-111	37	selects read by an index
-125	41	selects with LIMIT that succeeded
-82	27	selects with ORDER BY that gave rows
-1219	406	selects with ORDER BY with SQLite's error
-511	170	selects with WHERE in a transaction compared with SQLite
-25	8	selects with WHERE in a transaction compared with SQLite, read by an index
-18	6	selects with WHERE in a transaction that give rows, compared with SQLite
-150	50	selects with WHERE of their own compared with SQLite
-2	-	selects with WHERE of their own compared with SQLite, read by an index
-1	-	selects with WHERE of their own that give rows, compared with SQLite
-910	303	skipped
-14161	4720	statements in a transaction
-2118	706	statements of IF NOT EXISTS or IF EXISTS that did nothing
-1172	390	statements of IF NOT EXISTS or IF EXISTS that did their work
-629	209	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-186	62	statements of the select list judged by the rules, listed: rows
-186	62	statements of the select list judged by the rules, select read by the access that the model chooses
-1522	507	statements that do nothing in a transaction, compared with SQLite
-596	198	statements that do nothing, compared with SQLite
-1552	517	statements with RETURNING
-199	66	statements with RETURNING in a transaction whose rows are compared with SQLite
-9	3	statements with RETURNING of their own that gave rows
-4	1	statements with RETURNING of their own through Query that failed in their write transaction
-2	-	statements with RETURNING of their own through Query whose outcome is unknown
-9	3	statements with RETURNING of their own whose rows are compared with the log
-30	10	statements with RETURNING that gave rows in a transaction
-13	4	statements with RETURNING that gave rows in a transaction that was rolled back
-1036	345	statements with RETURNING with SQLite's error
-83	27	statements with arithmetic
-4	1	statements with arithmetic refused by the rules of its types
+709	236	not run
+189	63	order: open: SELECT of more than one row without ORDER BY
+31	10	order: open: SELECT with an ORDER BY that can tie
+35	11	order: random: ok
+457	152	query not read to its end
+1099	366	read-only transactions
+705	235	refused for the type
+61	20	replays of a log with an index
+228	76	rows of several columns
+102	34	selects read by an index
+78	26	selects with LIMIT that succeeded
+88	29	selects with ORDER BY that gave rows
+1435	478	selects with ORDER BY with SQLite's error
+417	139	selects with WHERE in a transaction compared with SQLite
+16	5	selects with WHERE in a transaction compared with SQLite, read by an index
+6	2	selects with WHERE in a transaction that give rows, compared with SQLite
+122	40	selects with WHERE of their own compared with SQLite
+5	1	selects with WHERE of their own compared with SQLite, read by an index
+4	1	selects with WHERE of their own that give rows, compared with SQLite
+706	235	skipped
+14054	4684	statements in a transaction
+1841	613	statements of IF NOT EXISTS or IF EXISTS that did nothing
+1098	366	statements of IF NOT EXISTS or IF EXISTS that did their work
+840	280	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+116	38	statements of the select list judged by the rules, listed: rows
+116	38	statements of the select list judged by the rules, select read by the access that the model chooses
+1383	461	statements that do nothing in a transaction, compared with SQLite
+458	152	statements that do nothing, compared with SQLite
+1268	422	statements with RETURNING
+114	38	statements with RETURNING in a transaction whose rows are compared with SQLite
+11	3	statements with RETURNING of their own that gave rows
+2	-	statements with RETURNING of their own through Query that failed in their write transaction
+1	-	statements with RETURNING of their own through Query whose outcome is unknown
+11	3	statements with RETURNING of their own whose rows are compared with the log
+16	5	statements with RETURNING that gave rows in a transaction
+6	2	statements with RETURNING that gave rows in a transaction that was rolled back
+917	305	statements with RETURNING with SQLite's error
+62	20	statements with arithmetic
+3	1	statements with arithmetic refused by the rules of its types
 3	1	statements with arithmetic refused for its types in a transaction
-1	-	statements with arithmetic refused for its types of their own
-3	1	statements with arithmetic refused or failed in a transaction, checked by the rules
-53	17	statements with arithmetic with SQLite's error
-7761	2587	succeeded
-564	188	texts of several statements in a transaction
-262	87	texts of several statements of their own
-88	29	texts of several statements that failed after a statement succeeded in a transaction
-83	27	texts of several statements that failed after a statement succeeded of their own
-111	37	texts of several statements that failed after a statement succeeded, as SQLite's error
+4	1	statements with arithmetic refused or failed in a transaction, checked by the rules
+1	-	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+51	17	statements with arithmetic with SQLite's error
+6658	2219	succeeded
+450	150	texts of several statements in a transaction
+213	71	texts of several statements of their own
+68	22	texts of several statements that failed after a statement succeeded in a transaction
+73	24	texts of several statements that failed after a statement succeeded of their own
+84	28	texts of several statements that failed after a statement succeeded, as SQLite's error
 53	17	texts of several statements that failed after a statement succeeded, as failed
-7	2	texts of several statements that failed after a statement succeeded, as unknown
-154	51	texts of several statements that failed at their first statement in a transaction
-104	34	texts of several statements that failed at their first statement of their own
-322	107	texts of several statements that ran to their end in a transaction
-75	25	texts of several statements that ran to their end of their own
-35	11	texts of several statements with a commit of each of two statements or more
-37	12	texts of several statements with one commit
-2223	741	transactions committed
-53	17	transactions not committed
-802	267	transactions rolled back
+4	1	texts of several statements that failed after a statement succeeded, as unknown
+148	49	texts of several statements that failed at their first statement in a transaction
+98	32	texts of several statements that failed at their first statement of their own
+234	78	texts of several statements that ran to their end in a transaction
+42	14	texts of several statements that ran to their end of their own
+31	10	texts of several statements with a commit of each of two statements or more
+23	7	texts of several statements with one commit
+2247	749	transactions committed
+72	24	transactions not committed
+801	267	transactions rolled back
 62	20	transactions unknown
-47	15	unknown
-2522	840	updates and deletes
-697	232	updates and deletes in a transaction whose count of changes is compared with SQLite
-17	5	updates and deletes of their own whose count of changes is compared with SQLite
-198	66	updates and deletes that change no row, compared with SQLite
-76	25	updates and deletes that succeeded and changed rows
-1280	426	updates and deletes with SQLite's error
-18	6	updates read by an index
-1	-	updates with arithmetic that changed rows of their own
-19	6	updates with arithmetic that succeeded in a transaction
-4	1	updates with arithmetic that succeeded of their own
-1581	527	upserts
-144	48	upserts in a transaction whose count of changes is compared with SQLite
-61	20	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
-41	13	upserts of their own in the log, checked by the rules
-37	12	upserts of their own whose count of changes is compared with SQLite
-61	20	upserts refused by s4ql's rules
-7	2	upserts that change no row, compared with SQLite
-137	45	upserts with DO NOTHING that succeeded and changed a row
-32	10	upserts with DO NOTHING that succeeded and changed no row
-26	8	upserts with DO UPDATE that succeeded and changed a row
-1164	388	upserts with SQLite's error
-110	36	values of a default in the log
-6	2	writes with arithmetic in the log
+43	14	unknown
+2104	701	updates and deletes
+457	152	updates and deletes in a transaction whose count of changes is compared with SQLite
+12	4	updates and deletes of their own whose count of changes is compared with SQLite
+148	49	updates and deletes that change no row, compared with SQLite
+73	24	updates and deletes that succeeded and changed rows
+1224	408	updates and deletes with SQLite's error
+10	3	updates read by an index
+2	-	updates with arithmetic that succeeded in a transaction
+3	1	updates with arithmetic that succeeded of their own
+1385	461	upserts
+86	28	upserts in a transaction whose count of changes is compared with SQLite
+44	14	upserts judged by the rules: an upsert refused by the rule of exact types, checked against s4ql's rules
+34	11	upserts of their own in the log, checked by the rules
+34	11	upserts of their own whose count of changes is compared with SQLite
+44	14	upserts refused by s4ql's rules
+5	1	upserts that change no row, compared with SQLite
+106	35	upserts with DO NOTHING that succeeded and changed a row
+12	4	upserts with DO NOTHING that succeeded and changed no row
+11	3	upserts with DO UPDATE that succeeded and changed a row
+1066	355	upserts with SQLite's error
+138	46	values of a default in the log

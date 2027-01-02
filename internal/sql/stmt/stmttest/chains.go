@@ -125,16 +125,16 @@ func (d *chainDraw) call(nested bool) Call {
 
 // statement draws a join that s4ql supports, or one that it refuses, which the next calls follow.
 func (d *chainDraw) statement() Call {
-	switch d.r.IntN(12) {
+	switch d.r.IntN(21) {
 	case 0, 1:
 		d.delivered()
 	case 2, 3:
 		d.guarded()
-	case 4:
+	case 4, 5:
 		d.untold()
 	default:
 		d.compose()
-		if d.r.IntN(7) == 0 {
+		if d.r.IntN(5) == 0 {
 			return d.refused()
 		}
 	}
@@ -234,7 +234,7 @@ func (d *chainDraw) guarded() {
 	d.tail = " order by " + d.list
 }
 
-// untold draws a join with an ORDER BY of the column alone by which its left join finds a row, which then fixes the key of the table
+// untold draws a join with a LIMIT and an ORDER BY of the column alone by which its left join finds a row, which then fixes the key of the table
 // before it. s4ql takes no column of a left join for fixed while rows before it can tie, and refuses the join unless it gets more terms.
 func (d *chainDraw) untold() {
 	d.ofThree(func() string { return "left join" })
@@ -242,7 +242,7 @@ func (d *chainDraw) untold() {
 	d.on[1] = []joinTerm{{text: of.equal("y.k", "x.g")}}
 	d.on[2] = []joinTerm{{text: of.equal("z.k", d.pick("x.k", "y.g", "y.k"))}}
 	d.where = []joinTerm{{text: of.equal("x.k", "y."+d.pick("p", "g", "h"))}}
-	d.list, d.tail = "x.g, y.k, z.k", " order by x.g"+d.pick("", " desc")
+	d.list, d.tail = "x.g, y.k, z.k", " order by x.g"+d.pick("", " desc")+d.pick(" limit 3", " limit 9")
 }
 
 // keys gives the primary keys of the tables.

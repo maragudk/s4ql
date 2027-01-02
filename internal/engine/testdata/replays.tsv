@@ -436,7 +436,7 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	31996	default	bodyListByName	once	ccbe0f98d5dca8b757dc2a61	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	6588	default	bodyListByName	once	7ea9e79e83b602600e353a11	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	8828	default	bodyListByName	once	87f9ae2a500e6486f519091b	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	892	default	bodyListByName	once	3741b4a26f9bea8942dc0480	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	892	default	bodyListByName	once	!3741b4a26f9bea8942dc0480	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	distinct	10741	default	distinctShowsLast	once	8991c55378e03cce358007c3	retired	The new row order exposed an unlisted symptom. Since #467 the bug shows by an error of a row, and runs on the profile crossed.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	distinct	23157	default	-	both	fcbfec2bb9e4c4b92d64a415	active	The check disagreed after SELECT began requiring a total order.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	distinct	23157	default	-	once	fcbfec2bb9e4c4b92d64a415	active	The check disagreed after SELECT began requiring a total order.
@@ -444,7 +444,7 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	indexes	7268	hammer	-	once	6abe7589b7e8a9117d30472a	active	The check disagreed after SELECT began requiring a total order.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	inlookup	4611686018427418165	default	pointsTwice	once	f8e894c92ccc2992059fe81e	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	insubquery	4611686018427406208	default	inFirstColumn	once	dd2100e055abceb443c27ac5	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	json	4611686018427417137	default	jsonSplitName	once	82eea345a8af7d8df0111fa0	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	json	4611686018427417137	default	jsonSplitName	once	!82eea345a8af7d8df0111fa0	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	limittext	4611687117939022019	default	pinNullable	once	60df3a2afdcd7e7049fc7921	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	nested	4611686018427388412	default	nestedSpellings	once	99509831e42a08ac6377839e	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	nested	4611686018427389180	default	nestedNameArgument	once	904275bee2bdc6a5feac3d22	active	The new row order exposed an unlisted symptom.
