@@ -1476,6 +1476,15 @@ func NewBatch() *Batch { return &Batch{} }
 // Clear the batch of its rows, so that it holds no memory of them, and of the statement that gave them.
 func (b *Batch) Clear() { b.rows, b.at, b.long, b.stands = 0, 0, nil, false }
 
+// Left is the number of the rows that SQLite has stepped to for the batch and that Next has not given.
+func (b *Batch) Left() int {
+	n := b.rows - b.at
+	if b.stands {
+		n++
+	}
+	return n
+}
+
 // take the memory of up to most rows of so many values, and give how many rows it has room for.
 func (b *Batch) take(width, most int) int {
 	// A wide row is read in smaller batches.

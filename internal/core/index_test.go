@@ -1967,7 +1967,7 @@ func checkIndexScans(t *testing.T, in *choices, every bool) scanStats {
 	held := r.IndexCursor(t.Context(), table.GetTable(), core.IndexScan{})
 	held.Hold()
 	held.ReuseRow()
-	held.ReadAhead(1 + len(rows)%5)
+	held.ReadAhead(1+len(rows)%5, nil)
 	defer held.Close()
 
 	var stats scanStats
@@ -2249,14 +2249,14 @@ func TestCursor(t *testing.T) {
 		is.NotError(t, err)
 		defer func() { is.NotError(t, r.Close(t.Context())) }()
 		c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
-		c.ReadAhead(4)
+		c.ReadAhead(4, nil)
 		is.Equal(t, int64(1), next(t, c))
 		is.Equal(t, int64(2), next(t, c))
 		is.Equal(t, int64(2), r.RowsRead())
 		c.Close()
 		is.Equal(t, int64(2), r.RowsRead())
 		c = r.IndexCursor(t.Context(), "t", core.IndexScan{})
-		c.ReadAhead(1)
+		c.ReadAhead(1, nil)
 		for _, want := range []int64{1, 2, 3, 4, 5, 0, 0} {
 			is.Equal(t, want, next(t, c))
 		}
@@ -2279,15 +2279,19 @@ func TestCursor(t *testing.T) {
 		is.NotError(t, d.Close(t.Context()))
 		shrunk := shrinkPageCache(t, filepath.Join(w.dir, "a.db"))
 		// scan from the key gives how many rows come before the error, how many were counted, and the error, if the read after so many
-		// fails.
-		scan := func(from, after, ahead int) (int, int64, error) {
+		// fails. With take, it reads no more rows than that, and the cursor knows it.
+		scan := func(from, after, ahead, take int) (int, int64, error) {
 			d := w.serve(t, "a", core.Options{VFS: vfs.Name()})
 			defer func() { _ = d.Close(t.Context()) }()
 			r, err := startRead(t, d)
 			is.NotError(t, err)
 			defer func() { _ = r.Close(t.Context()) }()
 			c := r.IndexCursor(t.Context(), "t", core.IndexScan{Lower: core.Bound{Value: row(from)[0]}})
-			c.ReadAhead(ahead)
+			left := new(int64(take))
+			if take == 0 {
+				left = nil
+			}
+			c.ReadAhead(ahead, left)
 			c.Hold()
 			defer c.Close()
 			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.AnyFile, After: after, Times: 1})
@@ -2301,17 +2305,32 @@ func TestCursor(t *testing.T) {
 				if err != nil || got == nil {
 					return n, r.RowsRead(), err
 				}
+				if left != nil {
+					if *left--; *left == 0 {
+						return n + 1, r.RowsRead(), nil
+					}
+				}
 			}
 		}
 		// first and later count the scans whose first call, and a later one, fails at a row after others that it has read. The first does so
-		// only from a key whose page ends within the batch.
-		first, later := 0, 0
+		// only from a key whose page ends within the batch. bounded counts those that end before the row that fails.
+		first, later, bounded := 0, 0, 0
 		for from := range 5 {
 			for at := 0; ; at++ {
-				rows, count, expected := scan(from, at, 0)
+				rows, count, expected := scan(from, at, 0, 0)
 				is.Equal(t, int64(rows), count)
+				if expected != nil && rows > 0 {
+					// The row that fails is one more than the caller takes.
+					bounded++
+					for _, ahead := range []int{1, core.MaxReadAhead} {
+						n, counted, err := scan(from, at, ahead, rows)
+						is.NotError(t, err, fmt.Sprint(from, ", ", at))
+						is.Equal(t, rows, n)
+						is.Equal(t, int64(rows), counted)
+					}
+				}
 				for _, ahead := range []int{1, core.MaxReadAhead} {
-					n, counted, err := scan(from, at, ahead)
+					n, counted, err := scan(from, at, ahead, 0)
 					is.True(t, n <= rows && n > rows-core.MaxReadAhead && (err != nil || n == rows), fmt.Sprint(from, ", ", at, ": ", n, " of ", rows))
 					is.Equal(t, int64(n), counted, fmt.Sprint(from, ", ", at))
 					is.Equal(t, fmt.Sprint(expected), fmt.Sprint(err), fmt.Sprint(from, ", ", at))
@@ -2329,7 +2348,53 @@ func TestCursor(t *testing.T) {
 			}
 		}
 		// Without the small page cache, as in a browser, no read of the scan has to fail.
-		is.True(t, first > 0 && later > 0 || !shrunk, fmt.Sprint(first, ", ", later))
+		is.True(t, first > 0 && later > 0 && bounded > 0 || !shrunk, fmt.Sprint(first, ", ", later, ", ", bounded))
+	})
+
+	t.Run("should read no row that the caller does not take, where the caller says how many it takes yet", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		ct := tableOf("t", 1, "k", "v")
+		ct.GetColumns()[1].SetType(s4qlpb.Type_TYPE_TEXT)
+		steps := []step{createWith(ct)}
+		for k := 1; k <= 100; k++ {
+			// The batch of some calls is full of bytes before it is full of rows.
+			steps = append(steps, upsert("t", k, strings.Repeat("a", k%7*400)))
+		}
+		transact(t, d, steps...)
+		r, err := startRead(t, d)
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		for _, order := range [][]core.KeyColumn{nil, orderOf(desc(0))} {
+			for _, hold := range []bool{false, true} {
+				for _, ahead := range []int{0, 1, 3, core.MaxReadAhead} {
+					var left int64
+					c := r.IndexCursor(t.Context(), "t", core.IndexScan{Order: order})
+					c.ReadAhead(ahead, &left)
+					if hold {
+						c.Hold()
+					}
+					for _, take := range []int{1, 2, 8, 33, 70, 99, 100} {
+						c.Again(core.IndexScan{Order: order})
+						for left = int64(take); left > 0; left-- {
+							is.True(t, next(t, c) > 0)
+						}
+					}
+					c.Close()
+					is.Equal(t, int64(0), c.Dropped(), fmt.Sprint(order, ", ", hold, ", ", ahead))
+				}
+			}
+		}
+		// Without it, the cursor reads at most one row less at a time than it has given.
+		for take := 1; take <= 100; take++ {
+			c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
+			c.ReadAhead(1, nil)
+			for range take {
+				is.True(t, next(t, c) > 0)
+			}
+			c.Close()
+			is.True(t, c.Dropped() < int64(min(take, core.MaxReadAhead)), fmt.Sprint(take, ": ", c.Dropped()))
+		}
 	})
 
 	t.Run("should hold nothing after an error, and start over", func(t *testing.T) {
@@ -2374,7 +2439,7 @@ func TestCursor(t *testing.T) {
 		is.NotError(t, err)
 		defer func() { is.NotError(t, r.Close(t.Context())) }()
 		c := r.IndexCursor(t.Context(), "t", core.IndexScan{Order: orderOf(desc(0))})
-		c.ReadAhead(2)
+		c.ReadAhead(2, nil)
 		c.Hold()
 		for range 2 {
 			for _, want := range []int64{5, 4, 3, 2, 1, 0, 0} {
@@ -2477,7 +2542,7 @@ func TestCursor(t *testing.T) {
 		is.NotError(t, err)
 		c := tx.IndexCursor(t.Context(), "t", core.IndexScan{})
 		c.Hold()
-		c.ReadAhead(core.MaxReadAhead)
+		c.ReadAhead(core.MaxReadAhead, nil)
 		is.Equal(t, int64(1), next(t, c))
 		found, err := tx.Delete(t.Context(), "t", row(3))
 		is.NotError(t, err)
@@ -4002,7 +4067,7 @@ func runHeldTx(t *testing.T, r *rand.Rand, d *core.DB, ct *s4qlpb.CreateTable, i
 		reached["lent"]++
 	}
 	if ahead := r.IntN(6); ahead > 0 {
-		held.ReadAhead(ahead)
+		held.ReadAhead(ahead, nil)
 		reached["ahead"]++
 	}
 	defer held.Close()

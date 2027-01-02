@@ -1032,7 +1032,7 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, places []p
 	}
 	outer.access.order = sorted
 	// The sort copies what it keeps of a pair.
-	lend(j, core.MaxReadAhead)
+	lend(j, everyRow)
 	// A sort of joined rows needs the same projection, candidate test
 	// and SQLite record-length check as a sort of finished groups.
 	// Equal keys stay in the arrival order of the loops.

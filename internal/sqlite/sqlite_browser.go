@@ -836,6 +836,14 @@ func (b *Batch) Next(values []Value) bool {
 	return true
 }
 
+// Left is that of the cgo binding.
+func (b *Batch) Left() int {
+	if b.full {
+		return 1
+	}
+	return 0
+}
+
 // StartRows is that of the cgo binding, by a [Stmt.Start].
 func (s *Stmt) StartRows(ctx context.Context, args []Value, b *Batch, width, _ int) (bool, error) {
 	b.row = make([]Value, width)

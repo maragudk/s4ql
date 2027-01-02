@@ -477,6 +477,8 @@ type bugs struct {
 	joinMatchKept bool
 	// joinLookupKept does not start the cursor over the inner rows over for an outer row with the key of the one before it.
 	joinLookupKept bool
+	// readsPastLimit lets the scans below a LIMIT read ahead as if there were none, for a caller of the driver.
+	readsPastLimit bool
 	// joinKeyKept looks the inner table of a join up by the key of the first outer row for every other one.
 	joinKeyKept bool
 	// joinWhereFirst tests the WHERE of a pair of a left join before its ON.

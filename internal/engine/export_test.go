@@ -534,9 +534,9 @@ func (c *orderedCursor) next() ([]*s4qlpb.Value, error) {
 	return c.cursor.next()
 }
 
-func (c *orderedCursor) lend(ahead int) {
+func (c *orderedCursor) lend(a ahead) {
 	if l, ok := c.cursor.(lender); ok {
-		l.lend(ahead)
+		l.lend(a)
 	}
 }
 
@@ -1251,6 +1251,7 @@ var plantable = map[string]func(b *bugs){
 	"joinMatchKept":         func(b *bugs) { b.joinMatchKept = true },
 	"aliasSorted":           func(b *bugs) { b.aliasSorted = true },
 	"joinLookupKept":        func(b *bugs) { b.joinLookupKept = true },
+	"readsPastLimit":        func(b *bugs) { b.readsPastLimit = true },
 	"joinKeyKept":           func(b *bugs) { b.joinKeyKept = true },
 	"joinWhereFirst":        func(b *bugs) { b.joinWhereFirst = true },
 	"joinLimitFirst":        func(b *bugs) { b.joinLimitFirst = true },
@@ -1728,26 +1729,32 @@ func (c *Conn) PoisonRows(count *int, fault string) func() {
 }
 
 // PoisonReads does for every read transaction that begins later what [Conn.PoisonRows] does for the open write transaction, also for
-// the rows of the lookups of a join. Call it before the first connection reads. The returned function gives the number of the rows.
-func (e *Engine) PoisonReads() func() int {
+// the rows of the lookups of a join. Call it before the first connection reads. It gives what it counts.
+func (e *Engine) PoisonReads() *ReadCounts {
 	p := &poisonDB{database: e.db}
 	e.db = p
-	return func() int { return int(p.count.Load()) }
+	return &p.counts
+}
+
+// ReadCounts are the numbers of the rows that were poisoned, and of those that a scan read ahead and did not give, as
+// [core.Cursor.Dropped] counts them once it is closed.
+type ReadCounts struct {
+	Poisoned, Dropped atomic.Int64
 }
 
 type poisonDB struct {
 	database
-	count atomic.Int64
+	counts ReadCounts
 }
 
 func (d *poisonDB) reader(ctx context.Context) (readConn, error) {
 	c, err := d.database.reader(ctx)
-	return poisonConn{c, &d.count}, err
+	return poisonConn{c, &d.counts}, err
 }
 
 type poisonConn struct {
 	readConn
-	count *atomic.Int64
+	counts *ReadCounts
 }
 
 func (c poisonConn) read(ctx context.Context) (readTx, error) {
@@ -1755,16 +1762,16 @@ func (c poisonConn) read(ctx context.Context) (readTx, error) {
 	if err != nil {
 		return nil, err
 	}
-	return poisonReadTx{tx, c.count}, nil
+	return poisonReadTx{tx, c.counts}, nil
 }
 
 type poisonReadTx struct {
 	readTx
-	count *atomic.Int64
+	counts *ReadCounts
 }
 
 func (r poisonReadTx) scan(ctx context.Context, name string, s core.IndexScan) cursor {
-	return &poisonCursor{cursor: r.readTx.scan(ctx, name, s), add: func() { r.count.Add(1) }}
+	return r.poisoned(r.readTx.scan(ctx, name, s))
 }
 
 func (r poisonReadTx) lookups(ctx context.Context, name string) lookups {
@@ -1772,7 +1779,15 @@ func (r poisonReadTx) lookups(ctx context.Context, name string) lookups {
 	if l == nil {
 		return nil
 	}
-	return &poisonCursor{cursor: l, add: func() { r.count.Add(1) }}
+	return r.poisoned(l)
+}
+
+func (r poisonReadTx) poisoned(c cursor) *poisonCursor {
+	return &poisonCursor{cursor: c, add: func() { r.counts.Poisoned.Add(1) }, ended: func() {
+		if c, ok := c.(coreCursor); ok {
+			r.counts.Dropped.Add(c.c.Dropped())
+		}
+	}}
 }
 
 type poisonReader struct {
@@ -1784,21 +1799,23 @@ type poisonReader struct {
 func (r poisonReader) scan(ctx context.Context, name string, s core.IndexScan) cursor {
 	c := &poisonCursor{cursor: r.writeTx.scan(ctx, name, s), add: func() { *r.count++ }}
 	if r.force {
-		c.lend(0)
+		c.lend(oneByOne)
 	}
 	return c
 }
 
 type poisonCursor struct {
 	cursor
-	add   func()
+	add func()
+	// ended is called at the first close, or is nil.
+	ended func()
 	reuse bool
 	last  []*s4qlpb.Value
 }
 
-func (c *poisonCursor) lend(ahead int) {
+func (c *poisonCursor) lend(a ahead) {
 	if r, ok := c.cursor.(lender); ok {
-		r.lend(ahead)
+		r.lend(a)
 		c.reuse = true
 	}
 }
@@ -1820,6 +1837,10 @@ func (c *poisonCursor) next() ([]*s4qlpb.Value, error) {
 func (c *poisonCursor) close(panicked bool) {
 	c.poison()
 	c.cursor.close(panicked)
+	if c.ended != nil {
+		c.ended()
+		c.ended = nil
+	}
 }
 
 func (c *poisonCursor) poison() {

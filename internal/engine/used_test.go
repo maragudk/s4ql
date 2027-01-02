@@ -563,7 +563,7 @@ func TestEngine_reusedRows_kept(t *testing.T) {
 }
 
 // TestEngine_lentRows runs short ranges, reads by an index, and joins in read transactions, whose scans lend their rows, read ahead,
-// and start over for the next lookup. Each answer has to be SQLite's.
+// and start over for the next lookup. Each answer has to be SQLite's, and a query whose rows are all read has to give every row that it read ahead.
 func TestEngine_lentRows(t *testing.T) {
 	reached := map[string]int{}
 	for seed := range simSeeds(t, 60) {
@@ -574,10 +574,137 @@ func TestEngine_lentRows(t *testing.T) {
 	t.Log(reached)
 	for _, what := range []string{
 		"range", "join", "left join", "chain", "aggregate", "groups", "limit", "backward", "delivered", "sorted", "index", "more than one row", "more than 32 rows",
-		"lent", "schema", "index dropped", "index created", "write", "rolled back", "read transaction", "write transaction", "pinned", "NULL",
+		"lent", "delivered under a limit", "schema", "index dropped", "index created", "write", "rolled back", "read transaction", "write transaction", "pinned", "NULL",
 	} {
 		is.True(t, reached[what] >= 20, fmt.Sprint(what, ": ", reached[what]))
 	}
+}
+
+// TestEngine_readAhead checks that a statement reads no row that it does not need: the rows that its scans give and those that they
+// read ahead for nothing are together as many as it takes with one row in each call of the storage.
+func TestEngine_readAhead(t *testing.T) {
+	// serve 100 rows of t, 10 for each g, 3 rows of u for each of them, and a row of one for each. From k = 9 on, the text v is longer
+	// than an instance takes that opens again with a length limit, which then fails at such a row, and stops.
+	serve := func(t *testing.T) (*instance, *events) {
+		t.Helper()
+		h := &events{}
+		options := engine.Options{Logger: slog.New(h)}
+		i := newInstance(t, options)
+		for _, src := range []string{
+			"create table t (k int primary key, g int not null, v text not null) strict, without rowid",
+			"create table u (t int, n int, v text not null, primary key (t, n)) strict, without rowid",
+			"create table one (k int primary key, v text not null) strict, without rowid",
+			"create index t_g on t (g, k)",
+		} {
+			is.Equal(t, "", i.exec(src).err, src)
+		}
+		is.NotError(t, i.c.Begin(t.Context()))
+		for k := range int64(100) {
+			v := "short"
+			if k >= 9 {
+				v = strings.Repeat("long", 500)
+			}
+			is.Equal(t, "", i.execValues("insert into t values (?, ?, ?)", values([]any{k, k / 10, v})).err)
+			is.Equal(t, "", i.execValues("insert into one values (?, ?)", values([]any{k, v})).err)
+			for n := range int64(3) {
+				is.Equal(t, "", i.execValues("insert into u values (?, ?, ?)", values([]any{k, n, v})).err)
+			}
+		}
+		is.NotError(t, i.c.Commit(t.Context()))
+		i.limit = 1000
+		i.restart(false, options)
+		return i, h
+	}
+
+	for _, test := range []struct {
+		name, src string
+		read      int
+		rows      int
+	}{
+		{"a LIMIT over a range of the key", "select k, v from t order by k limit 8", 8, 8},
+		{"a LIMIT of one more", "select k, v from t order by k limit 9", 9, 9},
+		{"a LIMIT of one", "select k, v from t order by k limit 1", 1, 1},
+		{"a LIMIT over an index", "select k, v from t where g = 0 order by k limit 8", 8, 8},
+		{"a LIMIT over an index alone", "select k, g from t where g >= 3 order by g, k limit 11", 11, 11},
+		{"a LIMIT over a range backward", "select k, v from t where k < 8 order by k desc limit 5", 5, 5},
+		{"a LIMIT of more rows than there are", "select k, v from t where k < 9 order by k limit 50", 9, 9},
+		{"a LIMIT over a filter that leaves rows out", "select k, v from t where k <> 1 and k <> 3 and k <> 5 order by k limit 5", 8, 5},
+		{"a LIMIT over a filter that takes few", "select t, v from u where n = 2 order by t, n limit 3", 9, 3},
+		{"a LIMIT over an OR of ranges", "select k, v from t where k < 3 or k > 5 and k < 9 order by k limit 5", 5, 5},
+		{"a LIMIT over the values of an IN", "select k, v from t where k in (1, 3, 5, 7, 20, 30) order by k limit 4", 4, 4},
+		{"a LIMIT over the values of an IN on an index", "select k, v from t where g in (0, 5) order by g, k limit 7", 7, 7},
+		{"a LIMIT over a sort", "select k, g from t where k < 20 order by g desc, k limit 4", 20, 4},
+		{"a LIMIT over an expression", "select k + 1 as x, v || 'x' as y from t order by k limit 8", 8, 8},
+		{"a LIMIT over a join that finds one row by a key", "select t.k, one.v from t join one on one.k = t.k order by t.k limit 8", 16, 8},
+		{"a LIMIT over a join that finds several rows", "select t.k, u.v from t join u on u.t = t.k order by t.k, u.t, u.n limit 7", 3 + 7, 7},
+		{"a LIMIT at the last row of a lookup", "select t.k, u.v from t join u on u.t = t.k order by t.k, u.t, u.n limit 6", 2 + 6, 6},
+		{"a LIMIT over a left join", "select t.k, u.v from t left join u on u.t = t.k and u.n = 1 order by t.k limit 8", 16, 8},
+		{"a LIMIT over a left join without a match", "select t.k, u.v from t left join u on u.t = t.k and u.n = 7 order by t.k limit 8", 8, 8},
+		{"a LIMIT over a join with a filter", "select t.k, u.n from t join u on u.t = t.k where u.n = 2 and u.v <> 'x' order by t.k limit 4", 8, 4},
+		{"a LIMIT over three tables", "select t.k, u.n, one.v from t join u on u.t = t.k join one on one.k = u.t order by t.k, u.t, u.n, one.k limit 5", 2 + 5 + 5, 5},
+		{"a LIMIT over three tables, the last with several rows", "select t.k, one.v, u.n from t join one on one.k = t.k join u on u.t = one.k order by t.k, one.k, u.t, u.n limit 5", 2 + 2 + 5, 5},
+		{"a LIMIT over groups", "select g, count(*) as n from t group by g order by g limit 2", 21, 2},
+		{"a LIMIT over groups of a few rows", "select k, max(v) as x from t where k < 50 group by k order by k limit 8", 9, 8},
+		{"a LIMIT over a DISTINCT", "select distinct g from t order by g limit 2", 11, 2},
+		{"a LIMIT over a body", "select x.k from (select k, v from t where v <> '') as x order by x.k limit 8", 8, 8},
+		{"a LIMIT in a body", "select count(*) as n, max(x.v) as v from (select k, v from t order by k limit 8) as x", 8, 1},
+		{"a LIMIT over a UNION ALL", "select count(*) as n from (select k from t where k < 5 union all select k from one where k < 4) as x", 9, 1},
+		{"a key", "select v from t where k = 8 order by k", 1, 1},
+		{"the values of a unique index", "select k, v from t where g = 0 and k = 8 order by k", 1, 1},
+		{"the largest value of an index", "select max(k) as x from t where g = 0", 1, 1},
+		{"the smallest value of a key", "select min(k) as x from t", 1, 1},
+		{"an EXISTS", "select k, exists (select v from t where k >= 8) as x from one where k = 0", 2, 1},
+		{"an EXISTS for each row", "select one.k from one where one.k < 3 and exists (select v from u where u.t = one.k) order by one.k", 6, 3},
+		{"an IN of a list for each row", "select k, v from t where k < 9 and k in (2, 3) order by k", 2, 2},
+		{"a scalar subquery with a LIMIT", "select k, (select v from t order by k limit 1) as x from one where k = 0", 2, 1},
+		{"a scalar subquery of a group", "select k, (select count(*) from t group by g order by g limit 1) as x from one where k = 0", 12, 1},
+	} {
+		t.Run("should read no row too many for "+test.name, func(t *testing.T) {
+			i, h := serve(t)
+			counts := i.e.PoisonReads()
+			for _, lends := range []bool{true, false, true} {
+				i.lends = !lends
+				before := counts.Dropped.Load()
+				got := i.queryValues(test.src, nil)
+				is.Equal(t, "", got.err, got.message)
+				is.Equal(t, test.rows, len(got.rows))
+				event, _ := h.last(t)
+				is.Equal(t, int64(0), counts.Dropped.Load()-before, "rows read ahead for nothing")
+				is.Equal(t, fmt.Sprint(test.read), event[engine.AttrRowsRead])
+			}
+		})
+	}
+
+	t.Run("should drop fewer rows than the caller took who stops without a LIMIT, and none after one row", func(t *testing.T) {
+		i, _ := serve(t)
+		counts := i.e.PoisonReads()
+		defer i.forms.Force(nil)
+		i.forms.Force(new(false))
+		for _, src := range []string{
+			"select k from t order by k", "select k from t where g >= 0 order by g, k", "select g, count(*) as n from t group by g order by g",
+			"select t.k, u.n from t join u on u.t = t.k order by t.k, u.t, u.n", "select t.k, one.k from t join one on one.k = t.k order by t.k",
+		} {
+			for _, take := range []int{1, 2, 3, 4, 7, 8, 10} {
+				before := counts.Dropped.Load()
+				rows, err := i.c.QueryNamed(t.Context(), src, nil)
+				is.NotError(t, err)
+				rows.Lend()
+				for range take {
+					row, err := rows.Next()
+					is.NotError(t, err)
+					is.True(t, row != nil)
+				}
+				is.NotError(t, rows.Close())
+				dropped := counts.Dropped.Load() - before
+				limit := int64(take - 1)
+				if strings.Contains(src, "group by") {
+					// A group takes ten rows, and one of the next group.
+					limit = int64(10 * take)
+				}
+				is.True(t, dropped <= limit, fmt.Sprint(src, ": ", dropped, " dropped after ", take))
+			}
+		}
+	})
 }
 
 // lentTexts draws the texts of [runLent].
@@ -621,7 +748,8 @@ func (d lentTexts) read() (src string, args func() []any, kinds []string) {
 		values := make([]any, len(classes))
 		for i, class := range classes {
 			if values[i] = d.value(class); class == 'l' {
-				values[i] = int64(d.r.IntN(50))
+				// Half of them end a short read too.
+				values[i] = int64(d.r.IntN([]int{50, 9}[d.r.IntN(2)]))
 			}
 		}
 		return values
@@ -678,7 +806,12 @@ func (d lentTexts) read() (src string, args func() []any, kinds []string) {
 		return fmt.Sprintf("select count(*), count(%v), min(%v), max(%v)%v", column(), column(), column(), from), args, append(kinds, "aggregate")
 	case 1:
 		by := column()
-		return fmt.Sprintf("select %v, count(*), max(%v)%v group by %v order by %v", by, column(), from, by, by), args, append(kinds, "groups")
+		src = fmt.Sprintf("select %v, count(*), max(%v)%v group by %v order by %v", by, column(), from, by, by)
+		if kinds = append(kinds, "groups"); d.one(3) {
+			src += " limit " + arg('l')
+			kinds = append(kinds, "limit")
+		}
+		return src, args, kinds
 	}
 	list := []string{column()}
 	for d.r.IntN(3) > 0 {
@@ -737,7 +870,7 @@ func runLent(t *testing.T, seed uint64, options engine.Options, reached map[stri
 	t.Helper()
 	i := newInstanceBuffered(t, options, 0, seed+1)
 	i.asWritten, i.planted = true, options != engine.Options{}
-	i.e.PoisonReads()
+	counts := i.e.PoisonReads()
 	d := lentTexts{rand.New(rand.NewPCG(seed, 3))}
 	o := newOracle(t)
 	defer func() {
@@ -802,6 +935,7 @@ func runLent(t *testing.T, seed uint64, options engine.Options, reached map[stri
 			text := texts[d.r.IntN(len(texts))]
 			args := text.args()
 			reached["reads"]++
+			dropped := counts.Dropped.Load()
 			got, expected := i.queryValues(text.src, values(args)), o.run(t, text.src, args...)
 			lent = i.lends
 			if got.err == "not supported" {
@@ -819,6 +953,9 @@ func runLent(t *testing.T, seed uint64, options engine.Options, reached map[stri
 				reached["error"]++
 				continue
 			}
+			if n := counts.Dropped.Load() - dropped; n > 0 {
+				return fmt.Sprintf("rows read past the end: %v with %.60v %v reads %v rows that it does not give", text.src, args, where, n)
+			}
 			reached[where]++
 			for _, kind := range text.kinds {
 				reached[kind]++
@@ -832,6 +969,9 @@ func runLent(t *testing.T, seed uint64, options engine.Options, reached map[stri
 				}
 				if a.Delivered {
 					reached["delivered"]++
+					if lent && slices.Contains(text.kinds, "limit") && len(got.rows) > 0 {
+						reached["delivered under a limit"]++
+					}
 				}
 				if a.Sorted {
 					reached["sorted"]++
@@ -912,7 +1052,11 @@ func runLent(t *testing.T, seed uint64, options engine.Options, reached map[stri
 // many find it and the fewest that do of 100 in a row.
 func TestEngine_lentRows_plantedBugs(t *testing.T) {
 	seeds, night := simSeeds(t, 100), os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""
-	for _, bug := range []string{"aliasSorted", "resolvedLent", "joinLookupKept"} {
+	for _, bug := range []string{"aliasSorted", "resolvedLent", "joinLookupKept", "readsPastLimit"} {
+		finds := "other rows"
+		if bug == "readsPastLimit" {
+			finds = "rows read past the end"
+		}
 		t.Run(bug, func(t *testing.T) {
 			var found []int
 			kinds, first := map[string]int{}, map[string]string{}
@@ -927,7 +1071,7 @@ func TestEngine_lentRows_plantedBugs(t *testing.T) {
 				if kinds[kind]++; first[kind] == "" {
 					first[kind] = fmt.Sprint("seed ", seed, ": ", violation)
 				}
-				if kind != "other rows" {
+				if kind != finds {
 					continue
 				}
 				if found = append(found, int(seed)); len(found) == 2 && !night {
