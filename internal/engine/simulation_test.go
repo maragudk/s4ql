@@ -8633,7 +8633,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"cursorGroupSkips", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 		// In 26323 the group of the last run takes a place of the LIMIT, before a group that overflows.
 		{"cursorKeepsGroup", defaultWorkload, "default", stmttest.Aggregates, []string{"and the rules, in their order,", "aggregate finalization requires 1/1: integer overflow after ["}},
-		{"groupTrimBlob", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
+		// In 18483 trimming makes one group of the two of a scalar subquery, which the rules refuse for its second row.
+		{"groupTrimBlob", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
 		{"groupDropFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "aggregate finalization requires 1/1: integer overflow after []", "and by the rules it fails, s4ql: subquery used as a value gave more than one row", overflowLost}},
 		{"groupDropLast", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", "and by the rules it fails, s4ql: subquery used as a value gave more than one row"}},
 		{"groupHavingLate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"(1/1: integer overflow), and the rules, in their order,"}},
@@ -8862,8 +8863,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 			append(reordered("in sorted order with its rows in another order: the engine gives"), "the event of the join has statement.index ")},
 		{"nameOneSpelling", defaultWorkload, "default", stmttest.Joins, []string{"s4ql: internal error: a result column outside the group", "s4ql: internal error: a column of type TYPE_UNSPECIFIED"}},
 		// The bugs of an OR, on the profile that has one in most statements.
-		// A bound of the first side can also turn the choice between two indexes.
-		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.reads "`, "the write reads its rows by the access ", `the event of the join has statement.order "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{unmatched, writeSucceeds})},
+		// A bound of the first side can also turn the choice between two indexes. In seed 30168 it changes the max(k) of a
+		// subquery, so that an update changes the row of another key, and only the row in the log tells the two apart.
+		{"orServes", defaultWorkload, "default", stmttest.Or, slices.Concat([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.reads "`, "the write reads its rows by the access ", `the event of the join has statement.order "`}, orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error", "with its rows in another order"), changed, []string{unmatched, writeSucceeds, " for its key after the statements of the commit"})},
 		{"orFlat", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{unmatched, writeFails, writeSucceeds, "the write reads its rows by the access none"})},
 		{"orBothSides", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails)},
 		{"orErrorLost", defaultWorkload, "default", stmttest.Or, append(orFinds("with another error", "with other rows before its error"), writeFails, writeSucceeds)},
@@ -9064,10 +9066,11 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"unionUncharged", hammerWorkload, "hammer", stmttest.Union, []string{"spools of an arm and around it exceeded "}},
 		// The bugs of parameters and arguments, on their profile. A write with other values can also change no row
 		// where SQLite changes one, or insert a key that is there. One that must fail for its arguments, and whose
-		// outcome its caller did not learn, shows only in the log.
-		{"paramRepeated", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), "the engine changes no row, and SQLite ", "gives 19/1555: UNIQUE constraint failed: p.k, and in SQLite ")},
+		// outcome its caller did not learn, shows only in the log. In seed 4611686018427391630 an update finds one row of two, for a
+		// value of its list, and in seed 4611686018427393838 an insert gives back a row with the value of another name.
+		{"paramRepeated", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), "the engine changes no row, and SQLite ", "the engine counts ", "gives 19/1555: UNIQUE constraint failed: p.k, and in SQLite ")},
 		{"paramAppearance", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), "s4ql: not supported: an integer compared with text ")},
-		{"paramFolded", defaultWorkload, "default", stmttest.Params, append([]string{misnamedArgument + "the argument named ", misnamedArgument + "no argument named ", "the engine changes no row, and SQLite ", "s4ql: not supported: values of several types in ", `: the engine gives the error "s4ql: integer overflow in `}, given...)},
+		{"paramFolded", defaultWorkload, "default", stmttest.Params, append([]string{misnamedArgument + "the argument named ", misnamedArgument + "no argument named ", "the engine changes no row, and SQLite ", "s4ql: not supported: values of several types in ", `: the engine gives the error "s4ql: integer overflow in `, "], and its rows in the order of the text "}, given...)},
 		{"paramPacked", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), "s4ql: not supported: an integer compared with text ", "s4ql: not supported: values of several types in ")},
 		{"paramNamesUnread", defaultWorkload, "default", stmttest.Params, append(slices.Clone(given), misnamedArgument, "gives 19/1555: UNIQUE constraint failed: ")},
 		// A write that must fail writes the NULL, and every later statement reads it.
@@ -9135,7 +9138,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"pointsNull", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" with rows too many: the engine gives"}, touched)},
 		{"pointsAsWritten", defaultWorkload, "default", stmttest.InLookups, append(slices.Clone(otherOrder), compared)},
 		{"pointsLast", defaultWorkload, "default", stmttest.InLookups, slices.Concat([]string{" without some rows: the engine gives", `gives columns "", rows [], and in SQLite 19/1299: NOT NULL constraint failed: `}, touched)},
-		{"pointsPin", defaultWorkload, "default", stmttest.InLookups, slices.Concat(otherOrder, placedOther, []string{`the event of the join has statement.index "`})},
+		// A DISTINCT in the order of such a column is then read as delivered, and ends at its LIMIT or at the first error, before
+		// the rows that a sort reads, as in seeds 4611686018427393653 and 4611686018427409237.
+		{"pointsPin", defaultWorkload, "default", stmttest.InLookups, slices.Concat(otherOrder, placedOther, []string{`the event of the join has statement.index "`, compared})},
 		{"pointsForward", defaultWorkload, "default", stmttest.InLookups, otherOrder},
 		// The division of a condition fails at another row in the other order, after other rows of a DISTINCT.
 		{"pointsDescending", defaultWorkload, "default", stmttest.InLookups, append(slices.Clone(otherOrder), compared)},
@@ -9218,7 +9223,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// In seed 4611686018427418673 the text of a NUL comes as its escape, without the error for it.
 		{"jsonEscaped", defaultWorkload, "default", stmttest.JSON, readJSON},
 		// In the seed 113 after the first, a coalesce of a left join takes the text null of a row before one that fails.
-		{"jsonNullText", defaultWorkload, "default", stmttest.JSON, readJSON},
+		// In seed 4611686018427406513 a condition on the null of a constant document, which no row passes, reads the rows, and one of
+		// them fails.
+		{"jsonNullText", defaultWorkload, "default", stmttest.JSON, append(slices.Clip(readJSON), ", and the model chooses no row, delivered forward")},
 		// In the seed 369 after the first, the CAST of a boolean of a constant document lets rows through to a LIMIT.
 		// In seed 4611686018427410001 a CAST to REAL in DO UPDATE takes a boolean, and the upsert succeeds.
 		// In seed 4611686018427390769 it is an expression without a column, and in seed 4611686018427394705 one of a
@@ -9623,7 +9630,13 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"countDropLast": {`, and SQLite columns "`: drawnByCount}, "aggExprFromFirst": {`, and SQLite columns "`: drawnByCount},
 		"sumPlain":         {" without some rows: ": regexp.MustCompile(`\bsum\(`), " with rows too many: ": regexp.MustCompile(`\bsum\(`), shuffledRows: regexp.MustCompile(`(?i)\bsum\b`)},
 		"callOrderIgnored": inAnOrder, "sumReverse": inAnOrder, "callOrderTurned": inAnOrder, "numbersSpillLoses": inAnOrder,
-		"maxDropLast":      {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
+		"maxDropLast": {shuffledRows: regexp.MustCompile(`(?i)\bmax\b`)},
+		// The selects of seeds 17523, 14643, and 13971.
+		"countArgCountsNull": {shuffledRows: regexp.MustCompile(`(?i)\bcount\b`)},
+		"groupDropLast":      {shuffledRows: regexp.MustCompile(`(?i)\bgroup\b`)},
+		"groupFoldText":      {shuffledRows: regexp.MustCompile(`(?i)\bgroup\b`)},
+		// The rows of the sort that the pin leaves out.
+		"pointsPin":        {compared: regexp.MustCompile(`(?is)\bin \(.* order by `)},
 		"spoolSpillTwice":  {" with other rows: ": regexp.MustCompile(`(?i)\blimit\b| over a (streamed|merged) body `)},
 		"spoolReverseTies": {"and the rules, in their order, [": regexp.MustCompile(`(?i)\b(sum|avg|total)\([^()]* order by `)},
 		"joinWholeReal":    {shuffledRows: regexp.MustCompile(` join `)},
@@ -9830,7 +9843,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 	}
 	// shuffled are the bugs that change the rows of a select, but have other finds than those below. A seed of the first 1,000 shows
 	// each of them by the rows of a select with ORDER BY random() alone.
-	shuffled := []string{"addedEarly", "addedNull", "aggNoCopyWinner", "distinctShowsLast", "dropKept", "groupFailureEnds", "groupHavingNull", "groupLastKey", "groupNull", "groupSignedZero", "groupTrimBlob",
+	shuffled := []string{"addedEarly", "addedNull", "aggNoCopyWinner", "countArgCountsNull", "distinctShowsLast", "dropKept", "groupDropLast", "groupFailureEnds", "groupFoldText", "groupHavingNull", "groupLastKey", "groupNull", "groupSignedZero", "groupTrimBlob",
 		"groupUnstable", "hexLower", "joinWholeReal", "maxDropLast", "openBound", "spoolReverseTies", "subqueryBlobEmpty", "sumPlain", "sumReverse", "unturnedBound"}
 	// The rows of a random order are compared without a model that names the form of the select, so a bug that
 	// changes the rows of one shows there too.
