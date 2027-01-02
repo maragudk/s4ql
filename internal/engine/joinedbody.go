@@ -560,6 +560,7 @@ func (h *heldBody) fill(ctx context.Context) error {
 	if h.how.sets != nil {
 		*h.how.sets = append(*h.how.sets, h)
 	}
+	readAhead(h.lazy, everyRow)
 	var last []*s4qlpb.Value
 	for row, err := range h.rows(ctx) {
 		if err != nil {

@@ -579,6 +579,7 @@ func (r *distinctRows) pass(context.Context) (passing, error) {
 
 // spooled is the cursor of the rows that a spool sorts.
 func (r *distinctRows) spooled(ctx context.Context) *spoolCursor {
+	readAhead(r.source, everyRow)
 	rows := bufferedSpool(ctx, r.source, r.engine, r.usage, r.dirs, r.put)
 	if !r.arrives {
 		return rows

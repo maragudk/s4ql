@@ -97,8 +97,8 @@ type scan struct {
 	// reuse allows the table cursor to overwrite a row on its next step. The
 	// consumer must copy any value that it keeps beyond that step.
 	reuse bool
-	// ahead is how many rows the first read of the storage may take at once, as [core.Cursor.ReadAhead] says, or 0 for one.
-	ahead int
+	// ahead is how many rows a read of the storage may take at once.
+	ahead ahead
 	// streams is whether the rows are those of a body, which body gives unless the names of the scan
 	// are only checked. The scan has no access then but one of no row.
 	streams bool
@@ -224,38 +224,126 @@ func (p *project) pass(context.Context) (passing, error) {
 
 // lend lets the scans below src overwrite the row that they gave last once the next one is asked for, and the joins and the lists
 // their rows, as far as the operators between them and src keep no row either. Whoever reads the rows of src keeps none of their
-// values when it asks for the next one. ahead is how many rows a scan reads at once to begin with: as many as it can where
-// every row is read, and few where the reading can end early.
-func lend(src source, ahead int) {
+// values when it asks for the next one. a is how far whoever reads them lets the scans read ahead. The rows of a body are not
+// lent, but what it reads can be read ahead.
+func lend(src source, a ahead) {
 	switch s := src.(type) {
 	case *named:
-		lend(s.source, ahead)
+		lend(s.source, a)
 	case *filter:
 		if s.bugs == nil {
-			lend(s.src, ahead)
+			lend(s.src, a)
 		}
 	case *project:
 		s.reuse = true
-		lend(s.src, ahead)
+		lend(s.src, a)
 	case *resultRows:
 		s.reuse = true
-		lend(s.src, ahead)
+		lend(s.src, a)
 	case *limit:
-		lend(s.src, int(max(1, min(int64(ahead), s.n))))
+		lend(s.src, a.below(s))
 	case *directRows:
-		lend(&s.scan, ahead)
+		lend(&s.scan, a)
 	case *nestedLoop:
 		if s.keepsOuter() {
 			return
 		}
 		s.reuse = true
-		lend(&s.inner, ahead)
-		lend(s.below(), ahead)
+		if s.inner.access.point != nil {
+			// The lookup has one row at most, so it reads none that nobody takes, and each pair takes an outer row.
+			lend(&s.inner, everyRow)
+		} else {
+			lend(&s.inner, a)
+			if a.left != nil {
+				// The pairs of one outer row can be all that the LIMIT takes.
+				a = oneByOne
+			}
+		}
+		lend(s.below(), a)
+	case *aggregate:
+		readAhead(s, a)
 	case *scan:
 		if !s.streams && s.held == nil {
-			s.reuse, s.ahead = true, ahead
+			s.reuse, s.ahead = true, a
+		} else {
+			readAhead(s, a)
 		}
 	}
+}
+
+// readAhead tells the groupings below src that lent the rows which they read, also those in bodies, how far whoever reads the rows of
+// src lets them read ahead. It lends no row of src.
+func readAhead(src source, a ahead) {
+	switch s := src.(type) {
+	case *named:
+		readAhead(s.source, a)
+	case *shortened:
+		readAhead(s.source, a)
+	case *windowInput:
+		readAhead(s.source, a)
+	case *filter:
+		readAhead(s.src, a)
+	case *project:
+		readAhead(s.src, a)
+	case *resultRows:
+		readAhead(s.src, a)
+	case *limit:
+		readAhead(s.src, a.below(s))
+	case *nestedLoop:
+		if a.left == nil {
+			readAhead(s.below(), a)
+		}
+	case *aggregate:
+		// A LIMIT above counts groups, and says nothing of the rows of one.
+		if s.early && a.left == nil {
+			lend(s.src, a)
+		}
+	case *scan:
+		if s.streams && s.held == nil && s.body != nil {
+			readAhead(s.body, a)
+		}
+	case *lazy:
+		// It has no source before its first row.
+		s.ahead = a
+		for _, arm := range s.arms {
+			readAhead(arm, a)
+		}
+		if s.src != nil {
+			readAhead(s.src, a)
+		}
+	}
+}
+
+// ahead is how many rows a scan may take from the storage at once, as [core.Cursor.ReadAhead] says. A row that is read ahead and that
+// nobody takes costs its pages, and a failure to read it would come without need. So a scan below a LIMIT reads none, nor one
+// whose reading can end early for another reason that the statement states, such as at the first group.
+type ahead struct {
+	// first is the number for the first call of the storage, or 0 for one row in every call.
+	first int
+	// left is how many rows the LIMIT above the scan takes yet, or nil without one.
+	left *int64
+	// past is whether the scans read past a LIMIT, for the planted bug readsPastLimit.
+	past bool
+}
+
+var (
+	// everyRow is for a source of which every row is read, unless one fails.
+	everyRow = ahead{first: core.MaxReadAhead}
+	// oneByOne is for a source whose reading ends at a row that no operator can tell before it is read.
+	oneByOne = ahead{}
+)
+
+// below is how far the source of the LIMIT l may read ahead where the rows of l may be read as a says.
+func (a ahead) below(l *limit) ahead {
+	switch {
+	case a.past:
+		return a
+	case a.left != nil || a.first == 0:
+		// It knows one LIMIT at most.
+		return oneByOne
+	}
+	a.left = &l.left
+	return a
 }
 
 // room gives a slice of n values: of, which the caller gives again for the next row, where it has as many, or else a new one.
@@ -428,6 +516,8 @@ type aggregate struct {
 	signed bool
 	// one is whether the first row that passes has the value of its min or max, as [endOf] says.
 	one bool
+	// early is whether it lends its rows, and the reading of its groups can end before the last one.
+	early bool
 	// seen tells the values of its count(distinct x) that it has counted, or is nil without one.
 	seen *seenValues
 	// sorted has its sums add in the order of their calls, or is nil without one.
@@ -1531,6 +1621,8 @@ func compare(a, b *s4qlpb.Value) (int, error) {
 type limit struct {
 	src source
 	n   int64
+	// left is how many rows it takes yet, in the run that pass began last.
+	left int64
 }
 
 func (l *limit) columns() []Column {
@@ -1554,9 +1646,9 @@ func (l *limit) pass(ctx context.Context) (passing, error) {
 	if l.n <= 0 {
 		return nil, l.src.scanned().begin(ctx)
 	}
-	var given int64
+	l.left = l.n
 	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
-		if given++; given == l.n {
+		if l.left--; l.left == 0 {
 			return row, enough, nil
 		}
 		return row, goOn, nil
