@@ -33,11 +33,36 @@
 # and FULLSEEDS, the full number; and NOW, the time in ISO 8601, for the tests. It needs git with the
 # whole history, jq, and gh with a token that may read actions. The tests are in
 # planted-bugs_test.sh; run make test-changes.
+#
+# Called as planted-bugs.sh snapshot-log, it decides the same of the job snapshot-log, whose seed is fixed too, by
+# the job snapshot-log-passed. That job covers less, so that a change of other code skips it: the paths
+# that $covered matches, without those that $uncovered matches.
 
 set -u
 
 days=14
 changes=$(dirname "$0")/changes.sh
+case ${1:-} in
+'')
+	label='Planted bugs'
+	names='^simulation-(core|engine)( \(|$)'
+	mark=planted-bugs-passed
+	covered=.
+	uncovered='^$'
+	;;
+snapshot-log)
+	label='The log of a real bucket'
+	names='^snapshot-log$'
+	mark=snapshot-log-passed
+	# What writes, stores, and loads a log and its snapshots, and the check itself.
+	covered='^(internal/(core|format|s4qlpb|store|snapshotcheck|sqlite|host)/|proto/|go\.(mod|sum)$|\.env\.test$|\.github/(workflows/nightly\.yml|scripts/(long-runs|planted-bugs)\.sh)$)'
+	uncovered='^internal/(core|format|s4qlpb|store|sqlite|host)/(.*/)?(testdata/.*|[^/]*_test\.go)$'
+	;;
+*)
+	echo 'usage: planted-bugs.sh, or planted-bugs.sh snapshot-log' >&2
+	exit 2
+	;;
+esac
 now=${NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 full=false
 [ -z "${SEEDS:-}" ] || [ "$SEEDS" != "${FULLSEEDS:-}" ] || full=true
@@ -51,7 +76,7 @@ decide() {
 	exit 0
 }
 
-run() { decide true "Planted bugs run: $1."; }
+run() { decide true "$label run: $1."; }
 
 case ${FORCE:-} in
 '' | false) ;;
@@ -86,10 +111,10 @@ while read -r id sha date age created started; do
 		[ "$started" -gt "$passed" ] || continue
 	fi
 	jobs=$(gh api "$api/runs/$id/jobs?per_page=100") || run "the jobs of run $id cannot be read"
-	result=$(printf '%s' "$jobs" | jq -r '
+	result=$(printf '%s' "$jobs" | jq -r --arg names "$names" --arg mark "$mark" '
 		if (.jobs | type) != "array" or (.jobs | length) != .total_count then error("not every job") else .jobs end
-		| map(select(.name | test("^simulation-(core|engine)( \\(|$)")) | .conclusion) as $bugs
-		| map(select(.name == "planted-bugs-passed") | .conclusion) as $marks
+		| map(select(.name | test($names)) | .conclusion) as $bugs
+		| map(select(.name == $mark) | .conclusion) as $marks
 		| if . == [] then "silent"
 		elif $bugs == [] then "failed"
 		elif all($bugs[]; . == "success") then (if $marks == ["success"] then "passed" else "silent" end)
@@ -116,15 +141,16 @@ git merge-base --is-ancestor "$base" "${HEAD:-}" || run "the commit of the last 
 # changes.sh takes an empty list of changed paths for a decision that cannot be made, so the same
 # tree is told apart first.
 old=$(git rev-parse --verify "$base^{tree}") && new=$(git rev-parse --verify "$HEAD^{tree}") || run 'the trees cannot be read'
-[ "$old" != "$new" ] || decide false "Planted bugs skipped: unchanged since $since."
+[ "$old" != "$new" ] || decide false "$label skipped: unchanged since $since."
 log=$(mktemp) || run 'there is no temporary file'
 trap 'rm -f "$log"' EXIT
 code=$(EVENT=push FORCED=false BEFORE="$base" HEAD="$HEAD" sh "$changes" event 2>"$log" | grep '^code=')
 cat "$log" >&2
-[ "$code" != code=false ] || decide false "Planted bugs skipped: unchanged since $since."
-n=$(grep -c '^changes: code: ' "$log")
+[ "$code" != code=false ] || decide false "$label skipped: unchanged since $since."
+grep -q '^changes: code: ' "$log" || run "what changed since $since cannot be decided"
+n=$(sed -n 's/^changes: code: //p' "$log" | grep -E "$covered" | grep -cvE "$uncovered")
 case $n in
-0) run "what changed since $since cannot be decided" ;;
+0) decide false "$label skipped: nothing that it covers has changed since $since." ;;
 1) run "1 path changed since $since" ;;
 *) run "$n paths changed since $since" ;;
 esac

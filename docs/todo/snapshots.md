@@ -173,7 +173,9 @@ The bugs of what a snapshot says and of the load are built: `snapshotBugs` in `i
 
 ### On a real log
 
-`internal/snapshotcheck`, a small program run with `go run` and a target in the Makefile, takes a bucket and a prefix. It only reads: it takes no lease and opens no instance. It replays the log from the first commit to the commit C of the newest snapshot in a scratch cache, loads the snapshot in another, writes the snapshot of each to nowhere, and compares the two names. So it holds also for a snapshot that an older build encoded in another way. It then compares with the name in the manifest, and says without failing if only the encoding differs. On a difference it names the first table, and the first key that differs. Run it by hand on real logs, and before a release. The nightly needs no blind run of it.
+`internal/snapshotcheck`, a small program run with `go run` and a target in the Makefile, takes a bucket and a prefix. It only reads: it takes no lease and opens no instance. It replays the log from the first commit to the commit C of the newest snapshot in a scratch cache, loads the snapshot in another, writes the snapshot of each to nowhere, and compares the two names. So it holds also for a snapshot that an older build encoded in another way. It then compares with the name in the manifest, and says without failing if only the encoding differs. On a difference it names the first table, and the first key that differs. It also compares the two caches as a transaction reads them, since the two snapshots come from one encoder, and a fault in it could be in both. With `-snapshots` it checks the snapshots that are named, all in one replay. Run it by hand on real logs, and before a release.
+
+`TestRealLog` writes such a log itself, to the bucket of the tests: see [the log of a real bucket](#step-4-on-a-log-in-the-real-bucket-2027-01-02).
 
 ## Telemetry
 
@@ -191,7 +193,7 @@ Each lands alone, with its checks, after `cold-open` and `foreign-keys`. The sto
 1. **The format.** Built, but for `Manifest.Snapshot`, which moved to step 3: nothing could have set or read it.
 2. **Write and load, for tests.** Built.
 3. **The holder writes and names.** Built. `Manifest.Snapshot`, where a manifest without the field gives the bytes that it gave before; the key of an object in the store; the task, the rule of when, `SnapshotCommits` with none as the default, `DB.Snapshot`, the renewal that carries the name, and the event `snapshot`. *Checks:* invariant e, the cells of the simulation with every fault, the first half of `TestSnapshot_faults`, `namedEarly`, `namedOverOther`, `snapshotUnpinned`, a test of the rule at its edges, `TestSpans`, and a benchmark of commits while a snapshot is written. *Uptime:* nothing, until it sets the option. Its manifest then has one field more, and an older build still opens the database.
-4. **The check of a real log.** Built, and not run on a real log yet. `internal/snapshotcheck`. *Checks:* against logs with each planted bug of the content, and one clean one. *Uptime:* turn the option on, and run the check on its log. A difference here stops the rest.
+4. **The check of a real log.** Built. `internal/snapshotcheck`, and `TestRealLog`, which runs it on a log in the real bucket: a small one in CI, and one of thousands of commits [on demand and on some nights](#step-4-on-a-log-in-the-real-bucket-2027-01-02). *Checks:* against logs with each planted bug of the content, and one clean one. *Uptime:* turn the option on, and run the check on its log. A difference here stops the rest.
 5. **Opening from a snapshot.** Built. `DB.catchUp`, the fallback, and the events. *Checks:* invariants a and f, the rest of the planted bugs and of `TestSnapshot_faults`, the engine's share, and the nightly's sizes of both simulations and of `TestDifferential`. Measure an open of 2,000 commits at 10 ms, which `cold-open` measured at 20 s, and one of a large database. *Uptime:* an open on an empty cache starts from the snapshot. One with its cache is as before.
 6. **On by default.** 1,000 commits, after step 4 has run on a real log and step 5 has passed some nights. *Checks:* the numbers of the simulations that move. *Uptime:* its log grows by a snapshot for each 1,000 commits or more. The status in the README, and the sentence "there are no snapshots" in the README of the core, change here.
 
@@ -358,6 +360,30 @@ The sizes are of the busy run. The idle ones are the same, but for the most of b
 
 - **The size of a part hardly shows:** on the idle machine parts of 64 MiB were 1 to 3 s faster than parts of 8 MiB in each run, always measured in that order. The larger differences on the busy machine were noise. SQLite is the slower side at both speeds.
 - **A load takes twice the disk,** once in the write-ahead log and once in the file, until its checkpoint has ended and the next commit gives the log back. It matters for one thing: an instance whose disk holds the database but not two of it opens by the log and cannot open from a snapshot, where it stops for a full disk. That is worth a sentence in the documentation of `SnapshotCommits`, and not a second way to load.
+
+## Step 4 on a log in the real bucket, 2027-01-02
+
+**What there is.** `TestRealLog` of `internal/snapshotcheck` writes a log with many snapshots through `s3store`, and checks all of it:
+
+1. **Four instances write the log in turn.** One writes while another waits for the lease and refuses every statement, and one of its snapshots is held in the middle of an upload until more commits are there. The one that waited takes over, and is closed in the middle of an upload. A process of its own takes over, and kills itself in the middle of an upload. An instance opens on the cache of that process, waits until its lease has run out, and writes the rest.
+2. **Every snapshot that a manifest ever named is compared with the log,** not the newest alone, in one replay. The store of the test records the names, since the manifest has only the newest, and no object is ever deleted.
+3. **An instance that opens from the newest snapshot is compared with one that applies the whole log:** position, schema, and rows. Each has a fork of the database, which reads the objects that are there and writes under a prefix of its own. Both then run the same statements, with the same clock and random numbers, and must give the same answers and hold the same. The snapshots that the first writes meanwhile are checked too.
+4. **The test fails if the log is not what it is for:** without a snapshot written while commits went on, without a table in several parts, or without one of 21 kinds of changes, types, and values between two snapshots.
+
+**The workload** is the generator of the engine's tests, `stmttest.Sequence`, with the 26 profiles that write most, in turn. It has every form of a schema and of a write that s4ql supports, and its seed is fixed. Its tables have few rows, and each sequence starts from an empty database. So its tables are renamed or dropped after each sequence, and a few tables of the test's own hold most of the bytes. `bench` has other workloads, but its schemas are plain, and it is a module of its own.
+
+**When it runs:**
+
+| | Size | Where |
+| --- | --- | --- |
+| Every CI run | 200 commits, parts of 16 KiB | the job `test`, on the fake server and on the real bucket |
+| On demand, and on a night after a change to what it covers | 3,000 commits, 190 MB, parts of 64 MiB | the job `snapshot-log` of the workflow `Nightly`, on the real bucket: see [ci.md](ci.md) |
+
+`go test ./internal/snapshotcheck -run TestRealLog -v` runs the small size, and the flags `-commits`, `-chunk`, `-snapshotcommits`, `-part`, and `-logseed` choose another.
+
+**The prefix is deleted at the end,** also after a failure, except when what failed may come from a difference, such as a check, or an instance that stopped. Then the test says where it is, and the sweep of a later run deletes it after a day.
+
+**The planted bugs:** `TestRealLog_plantedBugs` runs the check on a log that instances with each planted bug of a snapshot's content wrote to the fake server, and it fails for all 14 of them. With `snapshotIntInteger` no snapshot of this log can be written, since the format refuses it. With `snapshotNoColumn` the next instance cannot replay the commit after the snapshot. `loadPosition` is found by the comparison of the two instances. `snapshotPartOrder` and `loadReversed` give the same rows, and are accepted.
 
 ## Open, for the lead
 

@@ -1,6 +1,6 @@
 // Package s3test holds what the tests against a real bucket share: their settings, a prefix of each
-// test's own that is deleted with everything under it when the test ends, and the deletion of the
-// prefixes that runs which were killed left behind. It also holds [Isolate], which keeps the AWS
+// test's own that is deleted with everything under it when the test ends, unless the test keeps it as
+// evidence, and the deletion of the prefixes that runs which were killed left behind. It also holds [Isolate], which keeps the AWS
 // configuration of the machine out of a test, against a real bucket or a fake server, [NewServer]
 // and [NewTLSServer] for an in-memory fake [Server], and [Trace], which records the spans of a test
 // and writes them to its log when it fails.
@@ -36,7 +36,8 @@
 //
 // # The sweep
 //
-// A test deletes its prefix when it ends, and a run that was killed leaves it behind. So the first
+// A test deletes its prefix when it ends, and a run that was killed leaves it behind, as does a test
+// that keeps it with [NewKeptPrefix]. So the first
 // call of [Load] in a test process deletes, with [DeleteOld], every prefix under [Root] whose time is
 // more than a day ago, and the test fails if that fails. A later call does it again only if no sweep
 // has succeeded yet. Two processes that sweep at the same time may both delete the same prefix, and a
@@ -317,11 +318,23 @@ func Isolate(t testing.TB) {
 // It is deleted with everything under it when the test ends, through client.
 func NewPrefix(t testing.TB, client *s3.Client, bucket, suite string) string {
 	t.Helper()
+	return NewKeptPrefix(t, client, bucket, suite, func() bool { return false })
+}
+
+// NewKeptPrefix is [NewPrefix] for a test that may leave evidence: if keep says so when the test ends, the prefix stays,
+// and the log of the test says where it is. The sweep of a later run deletes it when it is more than a day old.
+func NewKeptPrefix(t testing.TB, client *s3.Client, bucket, suite string, keep func() bool) string {
+	t.Helper()
 	if !suitePattern.MatchString(suite) {
 		t.Fatalf("s3test: the name of the suite %q is not lower-case letters, digits, and dashes", suite)
 	}
 	prefix := fmt.Sprint(Root, suite, "/", time.Now().UTC().Format(timeLayout), "-", rand.Text()[:8], "/")
+	t.Logf("s3test: the prefix %v in the bucket %v", prefix, bucket)
 	t.Cleanup(func() {
+		if keep() {
+			t.Logf("s3test: KEPT the prefix %v in the bucket %v, which a later run deletes when it is more than a day old", prefix, bucket)
+			return
+		}
 		// The context of the test is done when its cleanup runs.
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
@@ -350,10 +363,27 @@ func DeletePrefix(ctx context.Context, client *s3.Client, bucket, prefix string)
 				return fmt.Errorf("s3test: refused to delete %q, which the listing of %v gave and which is not under it", aws.ToString(o.Key), prefix)
 			}
 		}
+		// A prefix can hold thousands of objects, and one request at a time would take minutes.
+		keys := make(chan *string)
+		errs := make([]error, 16)
+		var wg sync.WaitGroup
+		for i := range errs {
+			wg.Go(func() {
+				for key := range keys {
+					// The others are deleted even if one cannot be.
+					if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: key}); err != nil && errs[i] == nil {
+						errs[i] = fmt.Errorf("s3test: delete %v: %w", aws.ToString(key), err)
+					}
+				}
+			})
+		}
 		for _, o := range page.Contents {
-			if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: o.Key}); err != nil {
-				return fmt.Errorf("s3test: delete %v: %w", aws.ToString(o.Key), err)
-			}
+			keys <- o.Key
+		}
+		close(keys)
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return err
 		}
 	}
 	return nil
