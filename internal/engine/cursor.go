@@ -416,10 +416,13 @@ func (c *scanCursor) next() ([]*s4qlpb.Value, error) {
 			lookup := c.lookup(c.at)
 			c.between = c.s.access.between(lookup)
 			c.rows = c.s.r.scan(c.ctx, name, lookup)
-			if c.s.reuse {
-				if r, ok := c.rows.(interface{ reuseRow() }); ok {
-					r.reuseRow()
+			if l, ok := c.rows.(lender); ok && c.s.reuse {
+				ahead := c.s.ahead
+				if c.s.access.end != nil {
+					// It reads the first row alone, mostly.
+					ahead = 0
 				}
+				l.lend(ahead)
 			}
 			c.at++
 		}
@@ -614,7 +617,26 @@ type coreCursor struct {
 	c *core.Cursor
 }
 
-func (c coreCursor) reuseRow() { c.c.ReuseRow() }
+func (c coreCursor) lend(ahead int) {
+	c.c.ReuseRow()
+	c.c.ReadAhead(ahead)
+}
+
+func (c coreCursor) again(s core.IndexScan) { c.c.Again(s) }
+
+// lender is a cursor that can overwrite the row that it gave last with the next one, and read so many rows ahead, once lend says
+// so, before the first row.
+type lender interface {
+	cursor
+	lend(ahead int)
+}
+
+// lookups is a [lender] that starts over as the cursor of another scan of its table, once again gives it. It holds what it needs for
+// that until it is closed.
+type lookups interface {
+	lender
+	again(s core.IndexScan)
+}
 
 func (c coreCursor) next() ([]*s4qlpb.Value, error) {
 	row, err := c.c.Next()

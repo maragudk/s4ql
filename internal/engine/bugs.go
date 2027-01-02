@@ -31,8 +31,8 @@ import (
 // The zero value plants nothing. A value is the field of [Options] that is not exported, and nothing
 // in this package sets it but its tests.
 type bugs struct {
-	// Keep a borrowed value in the group key, the input spool, a held body, or a window partition.
-	aliasGroup, aliasSpool, aliasBody, aliasPartition bool
+	// Keep a borrowed value in the group key, the input spool, a held body, a window partition, or the sort of joined rows.
+	aliasGroup, aliasSpool, aliasBody, aliasPartition, aliasSorted bool
 	// skipUnique makes an insert write its row without the check that the table has no row with its
 	// primary key, so that the row replaces one.
 	skipUnique bool
@@ -475,6 +475,8 @@ type bugs struct {
 	joinSecondMatch bool
 	// joinMatchKept keeps the match of a left row for the rows after it, which then get no row of NULLs.
 	joinMatchKept bool
+	// joinLookupKept does not start the cursor over the inner rows over for an outer row with the key of the one before it.
+	joinLookupKept bool
 	// joinKeyKept looks the inner table of a join up by the key of the first outer row for every other one.
 	joinKeyKept bool
 	// joinWhereFirst tests the WHERE of a pair of a left join before its ON.
@@ -2074,6 +2076,8 @@ type resolvedBugs struct {
 	resolvedIndexKept bool
 	// resolvedTableKept takes one though a table has got more columns after those that it had.
 	resolvedTableKept bool
+	// resolvedLent lets each row of a select that is kept whole overwrite the one before it, also for a caller that keeps them.
+	resolvedLent bool
 	// resolvedRolledBack takes one made since the engine changed the schema last, also where a rollback has taken that change
 	// back, or where the transaction with it is another one that is open. A table has lost no column since.
 	resolvedRolledBack bool
@@ -2360,6 +2364,16 @@ type lateralBugs struct {
 	// lateralEager runs the subquery before the conditions that stand before it.
 	lateralEager bool
 }
+
+// repeats reports whether the values are those of the last lookup, for the planted bug joinLookupKept.
+func (h *heldLookups) repeats(values []*s4qlpb.Value) bool {
+	same := h.last != nil && slices.EqualFunc(h.last, values, func(a, b *s4qlpb.Value) bool { return proto.Equal(a, b) })
+	h.last = cloneValues(values)
+	return same
+}
+
+// keepsOuter reports whether a planted bug keeps the values of an outer row for a later one.
+func (j *nestedLoop) keepsOuter() bool { return j.bugs.chainEarlierRow || j.bugs.joinKeyKept }
 
 // lateralRow gives the row whose values the subquery runs with for one of the planted bugs, or row, and keeps
 // it for the next run.

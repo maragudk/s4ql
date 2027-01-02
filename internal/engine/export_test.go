@@ -1233,6 +1233,8 @@ var plantable = map[string]func(b *bugs){
 	"joinNullEquals":        func(b *bugs) { b.joinNullEquals = true },
 	"joinSecondMatch":       func(b *bugs) { b.joinSecondMatch = true },
 	"joinMatchKept":         func(b *bugs) { b.joinMatchKept = true },
+	"aliasSorted":           func(b *bugs) { b.aliasSorted = true },
+	"joinLookupKept":        func(b *bugs) { b.joinLookupKept = true },
 	"joinKeyKept":           func(b *bugs) { b.joinKeyKept = true },
 	"joinWhereFirst":        func(b *bugs) { b.joinWhereFirst = true },
 	"joinLimitFirst":        func(b *bugs) { b.joinLimitFirst = true },
@@ -1567,6 +1569,7 @@ var plantable = map[string]func(b *bugs){
 	"resolvedItems":           func(b *bugs) { b.resolvedItems = true },
 	"resolvedIndexKept":       func(b *bugs) { b.resolvedIndexKept = true },
 	"resolvedTableKept":       func(b *bugs) { b.resolvedTableKept = true },
+	"resolvedLent":            func(b *bugs) { b.resolvedLent = true },
 	"resolvedRolledBack":      func(b *bugs) { b.resolvedRolledBack = true },
 	"resolvedRefusal":         func(b *bugs) { b.resolvedRefusal = true },
 	"resolvedValues":          func(b *bugs) { b.resolvedValues = true },
@@ -1703,8 +1706,57 @@ func (c *Conn) PoisonRows(count *int, fault string) func() {
 	c.e.bugs.aliasSpool = fault == "spool"
 	c.e.bugs.aliasBody = fault == "body"
 	c.e.bugs.aliasPartition = fault == "window"
+	c.e.bugs.aliasSorted = fault == "pairs"
 	c.tx.write = poisonReader{writeTx: tx, count: count, force: fault == "cursor" || fault == "sort"}
 	return func() { c.e.bugs, c.e.keepsTexts, c.tx.write = before, keeps, tx }
+}
+
+// PoisonReads does for every read transaction that begins later what [Conn.PoisonRows] does for the open write transaction, also for
+// the rows of the lookups of a join. Call it before the first connection reads. The returned function gives the number of the rows.
+func (e *Engine) PoisonReads() func() int {
+	p := &poisonDB{database: e.db}
+	e.db = p
+	return func() int { return int(p.count.Load()) }
+}
+
+type poisonDB struct {
+	database
+	count atomic.Int64
+}
+
+func (d *poisonDB) reader(ctx context.Context) (readConn, error) {
+	c, err := d.database.reader(ctx)
+	return poisonConn{c, &d.count}, err
+}
+
+type poisonConn struct {
+	readConn
+	count *atomic.Int64
+}
+
+func (c poisonConn) read(ctx context.Context) (readTx, error) {
+	tx, err := c.readConn.read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return poisonReadTx{tx, c.count}, nil
+}
+
+type poisonReadTx struct {
+	readTx
+	count *atomic.Int64
+}
+
+func (r poisonReadTx) scan(ctx context.Context, name string, s core.IndexScan) cursor {
+	return &poisonCursor{cursor: r.readTx.scan(ctx, name, s), add: func() { r.count.Add(1) }}
+}
+
+func (r poisonReadTx) lookups(ctx context.Context, name string) lookups {
+	l := r.readTx.(coreReadTx).lookups(ctx, name)
+	if l == nil {
+		return nil
+	}
+	return &poisonCursor{cursor: l, add: func() { r.count.Add(1) }}
 }
 
 type poisonReader struct {
@@ -1714,25 +1766,30 @@ type poisonReader struct {
 }
 
 func (r poisonReader) scan(ctx context.Context, name string, s core.IndexScan) cursor {
-	c := &poisonCursor{cursor: r.writeTx.scan(ctx, name, s), count: r.count}
+	c := &poisonCursor{cursor: r.writeTx.scan(ctx, name, s), add: func() { *r.count++ }}
 	if r.force {
-		c.reuseRow()
+		c.lend(0)
 	}
 	return c
 }
 
 type poisonCursor struct {
 	cursor
-	count *int
+	add   func()
 	reuse bool
 	last  []*s4qlpb.Value
 }
 
-func (c *poisonCursor) reuseRow() {
-	if r, ok := c.cursor.(coreCursor); ok {
-		r.reuseRow()
+func (c *poisonCursor) lend(ahead int) {
+	if r, ok := c.cursor.(lender); ok {
+		r.lend(ahead)
 		c.reuse = true
 	}
+}
+
+func (c *poisonCursor) again(s core.IndexScan) {
+	c.poison()
+	c.cursor.(lookups).again(s)
 }
 
 func (c *poisonCursor) next() ([]*s4qlpb.Value, error) {
@@ -1753,7 +1810,7 @@ func (c *poisonCursor) poison() {
 	if c.last == nil {
 		return
 	}
-	*c.count++
+	c.add()
 	for _, v := range c.last {
 		switch {
 		case v == nil:

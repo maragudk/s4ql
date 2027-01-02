@@ -384,6 +384,8 @@ type spooledGroups struct {
 	n       int64
 	// ties, or nil, is told of the rows that a LIMIT leaves out, and makes it give the values of the keys after those of the results.
 	ties *openTies
+	// out and key are the memory of the result and the key of the row that it puts.
+	out, key []*s4qlpb.Value
 }
 
 // resultSorter is a source of rows that a [spooledGroups] sorts.
@@ -470,7 +472,7 @@ func compareIntegerReal(i int64, r float64) int {
 // for its zeros has no error of its own: one that ties with it has the same.
 func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlpb.Value, sequence int64) error {
 	r := g.list
-	out := make([]*s4qlpb.Value, len(r.items))
+	out := room(g.out, len(r.items))
 	project := func() error {
 		for i, it := range r.items {
 			if !r.keyed[i] {
@@ -488,7 +490,11 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 			return err
 		}
 	}
-	key := make([]*s4qlpb.Value, len(r.keys))
+	key := room(g.key, len(r.keys))
+	if g.engine == nil || !g.engine.bugs.aliasSorted {
+		// The spool gets copies.
+		g.out, g.key = out, key
+	}
 	for i, k := range r.keys {
 		switch {
 		case k.result > 0:
@@ -570,7 +576,11 @@ func (g *spooledGroups) put(ctx context.Context, s *core.ReadSpool, row []*s4qlp
 	if g.ties != nil {
 		out = append(out, key...)
 	}
-	return s.Put(ctx, cloneValues(key), cloneValues(out))
+	if g.engine == nil || !g.engine.bugs.aliasSorted {
+		// The planted bug leaves the borrowed values in the spool.
+		key, out = cloneRecord(key, out)
+	}
+	return s.Put(ctx, key, out)
 }
 
 func (it *resultItem) groupValue(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
@@ -844,14 +854,9 @@ func (g *groupInputs) bind(b build, t *s4qlpb.CreateTable, a *Aggregate, of map[
 
 func (b build) groupedRows(ctx context.Context, src source) (*aggregate, error) {
 	// A grouping copies the group key, winners, and ordered arguments. A group input
-	// spool copies its whole record. A filter may discard a row or pass it straight on.
-	// Stop at any other operator, which might keep a row or give it to another reader.
-	input := src
-	if f, ok := input.(*filter); ok && f.bugs == nil {
-		input = f.src
-	}
-	if s, ok := input.(*scan); ok && !s.streams && s.held == nil && !b.how.bugs.groupCarry {
-		s.reuse = true
+	// spool copies its whole record.
+	if !b.how.bugs.groupCarry {
+		lend(src, core.MaxReadAhead)
 	}
 	r := b.list
 	g := r.inputs

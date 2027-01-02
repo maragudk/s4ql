@@ -283,8 +283,8 @@ static int s4ql_copy_bytes(int n, s4ql_cell *cells, char *out, int *at, int room
 
 // The stages at which the calls below end, for the binding to go on from: the statement is at rest; a bind failed with
 // the result; the last step gave the result, which the binding judges; or the statement stands at its first row, whose
-// values are in the cells where it has enough columns.
-enum { S4QL_RESTS, S4QL_BIND, S4QL_STEP, S4QL_ROW };
+// values are in the cells where it has enough columns; or the statement has given as many rows as were asked for.
+enum { S4QL_RESTS, S4QL_BIND, S4QL_STEP, S4QL_ROW, S4QL_MORE };
 
 typedef struct s4ql_ran {
 	int stage;
@@ -437,6 +437,49 @@ static s4ql_ran s4ql_start(sqlite3_stmt *stmt, s4ql_temp_vfs *temp, uintptr_t h,
 		r.result = s4ql_rest(stmt);
 	}
 	return r;
+}
+
+// s4ql_step_rows steps the statement up to most times, and reads the first n values of each row into the cells behind
+// those of the row before it, with their bytes at out, which has room bytes. If stands is set, the statement stands at a row
+// that the last call did not read, which is then the first. A handle that is not 0 stops the first step, as
+// s4ql_step_interruptible says. It puts the statement at rest after its last row, and stands at a row, whose
+// values are in the cells behind those of the rows, if the bytes of that do not fit in what is left of the room.
+static s4ql_ran s4ql_step_rows(sqlite3_stmt *stmt, s4ql_temp_vfs *temp, uintptr_t h, int period, int stands, int n, int most, s4ql_cell *cells, char *out, int room) {
+	s4ql_ran r = {S4QL_STEP, 0, 0, 0, 0};
+	int at = 0;
+	for (;; stands = 0, h = 0) {
+		if (!stands) {
+			r.result = h ? s4ql_step_interruptible(stmt, h, period, &r.left) : sqlite3_step(stmt);
+			if ((r.result != SQLITE_ROW && r.result != SQLITE_DONE) || s4ql_failed(temp)) {
+				return r;
+			}
+			if (r.result == SQLITE_DONE) {
+				r.stage = S4QL_RESTS;
+				r.result = s4ql_rest(stmt);
+				return r;
+			}
+		}
+		r.columns = s4ql_row(stmt, 0, n, cells);
+		if (r.columns < n || !s4ql_copy_bytes(n, cells, out, &at, room)) {
+			r.stage = S4QL_ROW;
+			return r;
+		}
+		cells += n;
+		if (++r.rows == most) {
+			r.stage = S4QL_MORE;
+			return r;
+		}
+	}
+}
+
+// s4ql_start_rows binds the values of args to a statement at rest, whose bytes are at in, and goes on as s4ql_step_rows.
+static s4ql_ran s4ql_start_rows(sqlite3_stmt *stmt, s4ql_temp_vfs *temp, uintptr_t h, int period, int nargs, const s4ql_cell *args, const char *in, int n, int most, s4ql_cell *cells, char *out, int room) {
+	int rc = s4ql_bind(stmt, nargs, args, in);
+	if (rc != SQLITE_OK) {
+		s4ql_ran r = {S4QL_BIND, rc, 0, 0, 0};
+		return r;
+	}
+	return s4ql_step_rows(stmt, temp, h, period, 0, n, most, cells, out, room);
 }
 
 // s4ql_random_counter counts draws and total bytes produced by s4ql_counting_randomblob.
@@ -1398,6 +1441,121 @@ func (s *Stmt) ran(r C.s4ql_ran, values []Value) (bool, error) {
 	return s.result(r.result)
 }
 
+// Batch is the memory for the rows that a statement gives several at a time, by [Stmt.StartRows] and [Stmt.StepRows].
+// It belongs to one run of a statement at a time.
+type Batch struct {
+	cells []C.s4ql_cell
+	// width is the number of the values of a row, rows that of the rows, and at the place of the next one.
+	width, rows, at int
+	// stands is whether the statement stands at a row that is not in the batch.
+	stands bool
+	// long is the one row of the batch if its bytes do not fit in bytes, or nil.
+	long  []Value
+	bytes [4 << 10]byte
+}
+
+// NewBatch that is empty.
+func NewBatch() *Batch { return &Batch{} }
+
+// Clear the batch of its rows, so that it holds no memory of them.
+func (b *Batch) Clear() { b.rows, b.at, b.long = 0, 0, nil }
+
+// take the memory of up to most rows of so many values, and give how many rows it has room for.
+func (b *Batch) take(width, most int) int {
+	// A wide row is read in smaller batches.
+	most = max(1, min(most, MaxBatch, 256/max(width, 1)))
+	if n := width*most + 1; len(b.cells) < n {
+		b.cells = make([]C.s4ql_cell, n)
+	}
+	b.width, b.rows, b.at, b.long = width, 0, 0, nil
+	return most
+}
+
+// Next row of the batch into values, which are as many as the batch was read with, or false after the last.
+func (b *Batch) Next(values []Value) bool {
+	if b.at == b.rows {
+		return false
+	}
+	if b.long != nil {
+		copy(values, b.long)
+	} else {
+		readCells(b.cells[b.at*b.width:], b.bytes[:], values)
+	}
+	b.at++
+	return true
+}
+
+// StartRows starts a statement at rest as [Stmt.Start] does, and reads its first rows into b, up to most and to
+// [MaxBatch], each as Start reads the first, from column zero to width. It reports whether the statement can have more, which
+// [Stmt.StepRows] reads, and else the statement is at rest again. The rows before an error are in b, and come before it.
+// ctx ends the first step alone.
+func (s *Stmt) StartRows(ctx context.Context, args []Value, b *Batch, width, most int) (bool, error) {
+	most = b.take(width, most)
+	b.stands = false
+	if s.stmt == nil {
+		return false, errorFromConn(nil, C.SQLITE_MISUSE)
+	}
+	s.row = false
+	bound, in, err := s.arguments(args)
+	if err != nil {
+		return false, err
+	}
+	var handle C.uintptr_t
+	if ctx != nil && ctx.Done() != nil {
+		s.progress.ctx, handle = ctx, C.uintptr_t(s.progress.handle)
+	}
+	r := C.s4ql_start_rows(s.stmt, s.temp, handle, C.int(s.progress.period), C.int(len(args)-bound), in, s.scratch.chars(), C.int(width), C.int(most), &b.cells[0], (*C.char)(unsafe.Pointer(&b.bytes[0])), C.int(len(b.bytes)))
+	s.progress.ctx = nil
+	if r.stage == C.S4QL_BIND {
+		return false, s.error(r.result)
+	}
+	if handle != 0 && r.stage == C.S4QL_STEP && r.rows == 0 {
+		if err := s.interrupted(ctx, r.result, r.left); err != nil {
+			return false, err
+		}
+	}
+	return s.read(b, r)
+}
+
+// StepRows reads the next rows of a statement that [Stmt.StartRows] started into b, as that does. The rows that were in
+// b are gone.
+func (s *Stmt) StepRows(b *Batch, width, most int) (bool, error) {
+	most = b.take(width, most)
+	if s.stmt == nil {
+		return false, errorFromConn(nil, C.SQLITE_MISUSE)
+	}
+	s.row = false
+	var stands C.int
+	if b.stands {
+		stands, b.stands = 1, false
+	}
+	return s.read(b, C.s4ql_step_rows(s.stmt, s.temp, 0, 0, stands, C.int(width), C.int(most), &b.cells[0], (*C.char)(unsafe.Pointer(&b.bytes[0])), C.int(len(b.bytes))))
+}
+
+// read is what a call that read rows into b gives for r.
+func (s *Stmt) read(b *Batch, r C.s4ql_ran) (bool, error) {
+	b.rows = int(r.rows)
+	switch r.stage {
+	case C.S4QL_RESTS:
+		if r.result != C.SQLITE_OK {
+			return false, s.error(r.result)
+		}
+		return false, nil
+	case C.S4QL_MORE:
+		return true, nil
+	case C.S4QL_ROW:
+		if b.rows > 0 && int(r.columns) >= b.width {
+			b.stands = true
+			return true, nil
+		}
+		b.long, b.rows = make([]Value, b.width), 1
+		copyCells(b.cells, 0, int(r.columns), b.long)
+		return true, nil
+	}
+	_, err := s.result(r.result)
+	return false, err
+}
+
 // arguments puts args where a call into C binds them from, and gives the number of those that it bound already, which is
 // all or none, and the others. It binds them itself if their bytes do not fit in the scratch.
 func (s *Stmt) arguments(args []Value) (bound int, in *C.s4ql_cell, err error) {
@@ -1466,6 +1624,11 @@ func (b *scratch) row(n int) *C.s4ql_cell {
 
 // values of the cells whose bytes s4ql_run has copied.
 func (b *scratch) values(cells []C.s4ql_cell, values []Value) {
+	readCells(cells, b.bytes[:], values)
+}
+
+// readCells into values, whose bytes s4ql_copy_bytes has copied to bytes.
+func readCells(cells []C.s4ql_cell, bytes []byte, values []Value) {
 	for i := range values {
 		c := &cells[i]
 		v := Value{Type: Type(c._type)}
@@ -1475,9 +1638,9 @@ func (b *scratch) values(cells []C.s4ql_cell, values []Value) {
 		case TypeFloat:
 			v.Real = float64(c.real)
 		case TypeText:
-			v.Text = string(b.bytes[c.bytes:][:c.size])
+			v.Text = string(bytes[c.bytes:][:c.size])
 		case TypeBlob:
-			v.Blob = append([]byte{}, b.bytes[c.bytes:][:c.size]...)
+			v.Blob = append([]byte{}, bytes[c.bytes:][:c.size]...)
 		}
 		values[i] = v
 	}
@@ -1500,11 +1663,16 @@ func (s *Stmt) Row(first int, values []Value) {
 }
 
 func (s *Stmt) copyRow(first, have int, values []Value) {
+	copyCells(s.scratch.cells, first, have, values)
+}
+
+// copyCells of a row of have columns into values, from the column first on, whose bytes are where SQLite has them.
+func copyCells(cells []C.s4ql_cell, first, have int, values []Value) {
 	if first < 0 || first > have-len(values) {
 		panic(fmt.Sprintf("sqlite: %v columns from the index %v on out of range for %v columns", len(values), first, have))
 	}
 	for i := range values {
-		c := &s.scratch.cells[i]
+		c := &cells[i]
 		v := Value{Type: Type(c._type)}
 		switch v.Type {
 		case TypeInteger:

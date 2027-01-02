@@ -70,6 +70,8 @@ type conn struct {
 	opening *opening
 	// args is the memory of [conn.bound].
 	args []sqlite.Value
+	// batches are those that no scan reads rows into now.
+	batches []*sqlite.Batch
 	// readSets is the most sets of columns of a table that the reads of a transaction ask for as they are, 16 but in tests: each
 	// makes statements of its own. settled counts the calls of [conn.settle], of
 	// which the end of a transaction has at least one. See [conn.readColumns].
@@ -313,6 +315,9 @@ func (c *conn) settle() {
 	}
 	if cap(c.args) > 1024 {
 		c.args = nil
+	}
+	if len(c.batches) > 4 {
+		c.batches = slices.Clone(c.batches[:4])
 	}
 }
 
@@ -1587,19 +1592,15 @@ func rowOf(read []sqlite.Value, width int, positions []int, reuse []*s4qlpb.Valu
 		}
 		switch v.Type {
 		case sqlite.TypeInteger:
-			if !value.HasInteger() || value.GetInteger() != v.Integer {
-				value.SetInteger(v.Integer)
-			}
+			value.OverwriteInteger(v.Integer)
 		case sqlite.TypeFloat:
-			value.SetReal(v.Real)
+			value.OverwriteReal(v.Real)
 		case sqlite.TypeText:
-			value.SetText(v.Text)
+			value.OverwriteText(v.Text)
 		case sqlite.TypeBlob:
 			value.SetBlob(v.Blob)
 		case sqlite.TypeNull:
-			if !value.HasNull() {
-				value.SetNull(&s4qlpb.Null{})
-			}
+			value.OverwriteNull()
 		default:
 			return nil, fmt.Errorf("%w: the cache holds a value of type %v", ErrCacheVersion, v.Type)
 		}

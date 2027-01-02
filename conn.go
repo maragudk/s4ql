@@ -455,6 +455,8 @@ func (c *conn) QueryContext(ctx context.Context, query string, args []driver.Nam
 		// A statement that is no query has run to its end, and holds nothing.
 		return &noRows{ctx: ctx, c: c.c, rows: r}, nil
 	}
+	// Next copies what it gives.
+	r.Lend()
 	held := &rows{ctx: ctx, c: c.c, conn: c, rows: r}
 	// The rows of a RETURNING outside a transaction hold only their spool, and their statement is committed,
 	// so they are given also when the connector has closed meanwhile, which does not close them.

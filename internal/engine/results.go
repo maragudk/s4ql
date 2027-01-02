@@ -1168,6 +1168,8 @@ func exprTypeOfColumn(t s4qlpb.Type) expr.Type {
 type resultRows struct {
 	src  source
 	list *resultList
+	// reuse lets it overwrite the slice of the row that it gave last, as [lend] says.
+	reuse bool
 }
 
 func (p *resultRows) scanned() *scan {
@@ -1186,8 +1188,12 @@ func (p *resultRows) below() source { return p.src }
 
 func (p *resultRows) pass(context.Context) (passing, error) {
 	var sequence int64
+	var lent []*s4qlpb.Value
 	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
-		out := make([]*s4qlpb.Value, len(p.list.items))
+		out := room(lent, len(p.list.items))
+		if p.reuse {
+			lent = out
+		}
 		for i, it := range p.list.items {
 			var err error
 			if out[i], err = p.list.valueOf(it, row); err != nil {

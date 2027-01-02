@@ -811,6 +811,44 @@ func (s *Stmt) Start(ctx context.Context, args, row []Value) (bool, error) {
 	return true, nil
 }
 
+// Batch is that of the cgo binding. It holds one row at a time.
+type Batch struct {
+	row  []Value
+	full bool
+}
+
+// NewBatch that is empty.
+func NewBatch() *Batch { return &Batch{} }
+
+// Clear the batch of its rows, so that it holds no memory of them.
+func (b *Batch) Clear() { b.row, b.full = nil, false }
+
+// Next is that of the cgo binding.
+func (b *Batch) Next(values []Value) bool {
+	if !b.full {
+		return false
+	}
+	copy(values, b.row)
+	b.full = false
+	return true
+}
+
+// StartRows is that of the cgo binding, by a [Stmt.Start].
+func (s *Stmt) StartRows(ctx context.Context, args []Value, b *Batch, width, _ int) (bool, error) {
+	b.row = make([]Value, width)
+	var err error
+	b.full, err = s.Start(ctx, args, b.row)
+	return b.full, err
+}
+
+// StepRows is that of the cgo binding, by a [Stmt.StepRow].
+func (s *Stmt) StepRows(b *Batch, width, _ int) (bool, error) {
+	b.row = make([]Value, width)
+	var err error
+	b.full, err = s.StepRow(b.row)
+	return b.full, err
+}
+
 // Row reads the values of the current row from the column at index first on into values, each as its own
 // type, with a copy of the bytes of a text or a blob. It panics without a current row, which exists only
 // while the last step ([Stmt.Step], [Stmt.StepContext] or [Stmt.StepRow]) gave a row, and for values

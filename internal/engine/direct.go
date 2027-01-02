@@ -47,6 +47,8 @@ func (k *keptRun) directly(r reader, args []*s4qlpb.Value, max int, ordered *[]s
 	}
 	d := &directRows{scan: *p.scan, positions: p.positions, named: p.named, limit: max}
 	d.scan.r = r
+	// The planted bug.
+	d.scan.reuse = k.e.bugs.resolvedLent
 	d.conditions = slices.Clone(p.conditions)
 	for i, c := range p.filter.Conditions {
 		if c.Value == nil {
@@ -203,6 +205,8 @@ func (d *directRows) cursor(ctx context.Context) cursor {
 type directCursor struct {
 	scanCursor
 	d *directRows
+	// lent is the slice of the row that it gave last, where the scan lends its rows.
+	lent []*s4qlpb.Value
 }
 
 func (c *directCursor) next() ([]*s4qlpb.Value, error) {
@@ -216,7 +220,11 @@ func (c *directCursor) next() ([]*s4qlpb.Value, error) {
 			return nil, err
 		}
 		if ok {
-			return picked(row, c.d.positions)
+			out, err := picked(c.lent, row, c.d.positions)
+			if c.s.reuse {
+				c.lent = out
+			}
+			return out, err
 		}
 		if c.s.access.point != nil {
 			return nil, nil

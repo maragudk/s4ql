@@ -97,6 +97,8 @@ type scan struct {
 	// reuse allows the table cursor to overwrite a row on its next step. The
 	// consumer must copy any value that it keeps beyond that step.
 	reuse bool
+	// ahead is how many rows the first read of the storage may take at once, as [core.Cursor.ReadAhead] says, or 0 for one.
+	ahead int
 	// streams is whether the rows are those of a body, which body gives unless the names of the scan
 	// are only checked. The scan has no access then but one of no row.
 	streams bool
@@ -191,6 +193,8 @@ type project struct {
 	positions []int
 	// named are the columns of the rows.
 	named []Column
+	// reuse lets it overwrite the slice of the row that it gave last, as [lend] says.
+	reuse bool
 }
 
 func (p *project) scanned() *scan {
@@ -208,15 +212,63 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 func (p *project) below() source { return p.src }
 
 func (p *project) pass(context.Context) (passing, error) {
+	var lent []*s4qlpb.Value
 	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
-		out, err := picked(row, p.positions)
+		out, err := picked(lent, row, p.positions)
+		if p.reuse {
+			lent = out
+		}
 		return out, goOn, err
 	}), nil
 }
 
-// picked gives the values of the row at the positions, in their order.
-func picked(row []*s4qlpb.Value, positions []int) ([]*s4qlpb.Value, error) {
-	out := make([]*s4qlpb.Value, len(positions))
+// lend lets the scans below src overwrite the row that they gave last once the next one is asked for, and the joins and the lists
+// their rows, as far as the operators between them and src keep no row either. Whoever reads the rows of src keeps none of their
+// values when it asks for the next one. ahead is how many rows a scan reads at once to begin with: as many as it can where
+// every row is read, and few where the reading can end early.
+func lend(src source, ahead int) {
+	switch s := src.(type) {
+	case *named:
+		lend(s.source, ahead)
+	case *filter:
+		if s.bugs == nil {
+			lend(s.src, ahead)
+		}
+	case *project:
+		s.reuse = true
+		lend(s.src, ahead)
+	case *resultRows:
+		s.reuse = true
+		lend(s.src, ahead)
+	case *limit:
+		lend(s.src, int(max(1, min(int64(ahead), s.n))))
+	case *directRows:
+		lend(&s.scan, ahead)
+	case *nestedLoop:
+		if s.keepsOuter() {
+			return
+		}
+		s.reuse = true
+		lend(&s.inner, ahead)
+		lend(s.below(), ahead)
+	case *scan:
+		if !s.streams && s.held == nil {
+			s.reuse, s.ahead = true, ahead
+		}
+	}
+}
+
+// room gives a slice of n values: of, which the caller gives again for the next row, where it has as many, or else a new one.
+func room(of []*s4qlpb.Value, n int) []*s4qlpb.Value {
+	if of == nil || cap(of) < n {
+		return make([]*s4qlpb.Value, n)
+	}
+	return of[:n]
+}
+
+// picked gives the values of the row at the positions, in their order, in the [room] of out.
+func picked(out, row []*s4qlpb.Value, positions []int) ([]*s4qlpb.Value, error) {
+	out = room(out, len(positions))
 	for i, position := range positions {
 		if err := asked(row[position], position); err != nil {
 			return nil, err
@@ -267,7 +319,11 @@ func (a aggInput) eval(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 // too: a source may give each row in the same values. A value that holds a blob never holds nil, so a
 // blob of no bytes stays a blob.
 func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
-	c := &s4qlpb.Value{}
+	return cloneInto(&s4qlpb.Value{}, v)
+}
+
+// cloneInto makes c, which is empty, the [cloneValue] of v, and gives it, or what stands for v where c cannot.
+func cloneInto(c, v *s4qlpb.Value) *s4qlpb.Value {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case:
 		c.SetInteger(v.GetInteger())
@@ -295,6 +351,38 @@ func cloneValues(values []*s4qlpb.Value) []*s4qlpb.Value {
 		out[i] = cloneValue(v)
 	}
 	return out
+}
+
+// cloneRecord gives [cloneValue] of each of the values of the key and of the row, in slices that hold nothing else. They
+// share their memory, as they come and go together, and a value that is in both is there once.
+func cloneRecord(key, row []*s4qlpb.Value) (ownKey, ownRow []*s4qlpb.Value) {
+	n := len(key)
+	out := make([]*s4qlpb.Value, n+len(row))
+	shared := 0
+	for i, v := range key {
+		if slices.Contains(row, v) {
+			shared++
+			continue
+		}
+		out[i] = v
+	}
+	values := make([]s4qlpb.Value, len(out)-shared)
+	next := func(v *s4qlpb.Value) *s4qlpb.Value {
+		c := &values[0]
+		values = values[1:]
+		return cloneInto(c, v)
+	}
+	for i, v := range row {
+		out[n+i] = next(v)
+	}
+	for i, v := range key {
+		if out[i] != nil {
+			out[i] = next(v)
+		} else {
+			out[i] = out[n+slices.Index(row, v)]
+		}
+	}
+	return out[:n:n], out[n:]
 }
 
 // havingConditions separates the tests before the scan, after WHERE on

@@ -1131,6 +1131,13 @@ func (r *Rows) push(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 	}
 }
 
+// Lend lets each row overwrite the one before it, before the first. The caller then keeps no value of a row when it asks for the next
+// one, or stops the reading.
+func (r *Rows) Lend() {
+	// The reading can end before the last row.
+	lend(r.src, 4)
+}
+
 // Next row, or nil after the last, on rows that have ended, and during a loop over [Rows.All]. Its rows and
 // errors are those of a loop over All, one for each call.
 // After an error the reading has not ended yet: the next call ends it, as [Rows.Stop] does, and gives

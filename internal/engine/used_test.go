@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -391,6 +393,7 @@ func TestEngine_reusedRows_plantedBugs(t *testing.T) {
 		{"cursor", "select b from t where k >= ? order by k"},
 		{"returning", "update t set g = g where k >= ? returning b"},
 		{"body", "select t.k, x.b from t join (select k, g, max(b) as b from t group by k, g) as x on x.g = t.g where t.k >= ? order by t.k, x.k"},
+		{"pairs", "select t.b, x.b from t join t as x on x.g = t.g where t.k >= ? order by t.g desc, x.k, t.k"},
 		{"window", "select k, row_number() over (partition by g order by k) as n from t where k >= ? order by g, k"},
 	} {
 		t.Run(test.keeper, func(t *testing.T) {
@@ -444,7 +447,7 @@ func TestEngine_reusedRows_plantedBugs(t *testing.T) {
 			}
 			t.Logf("%d of %d seeds found the bug, %d control and %d faulty rows poisoned", found, n, controlRows, faultRows)
 			switch test.keeper {
-			case "group", "spool", "body":
+			case "group", "spool", "body", "pairs":
 				if n >= 50 && controlRows == 0 {
 					t.Fatal("no borrowed rows in the control")
 				}
@@ -526,7 +529,14 @@ func TestEngine_reusedRows_kept(t *testing.T) {
 		{"select count(*), max(b) from (select distinct b, s from t) as x", false, true},
 		{"select sum(r order by b, k) from (select b, k, r from t where k > 1) as x", true, false},
 		{"select t.k, x.b, x.n from t join (select b, s, count(*) as n from t group by b, s) as x on x.s = t.s order by t.k, x.b", true, false},
-		{"select t.k, x.b from t join (select distinct b, s from t) as x on x.s = t.s order by t.k, x.b", false, false},
+		{"select t.k, x.b from t join (select distinct b, s from t) as x on x.s = t.s order by t.k, x.b", true, false},
+		{"select t.b, u.b, t.s from t join u on u.k = t.k order by t.s desc, u.b, t.k", true, false},
+		{"select t.b, u.b, t.s from t left join u on u.k = t.k and u.b is not null order by t.s desc, t.k", true, false},
+		{"select t.b, x.b from t join t as x on x.k = t.k order by t.s desc, t.k, x.k limit 4", true, false},
+		{"select max(t.b), min(u.b), count(distinct t.s) from t join u on u.k = t.k", true, false},
+		{"select t.s, max(u.b), sum(t.r order by t.b, t.k) from t left join u on u.k = t.k group by t.s order by t.s", true, false},
+		{"select u.k / 2 as x, max(t.b) from t join u on u.k = t.k group by u.k / 2 order by x", true, false},
+		{"select t.b, x.s, u.b from t join t as x on x.k = t.k join u on u.k = x.k where x.r is not null order by u.b, t.k", true, false},
 	} {
 		t.Run(test.src, func(t *testing.T) {
 			for _, buffer := range sortBuffers {
@@ -548,6 +558,394 @@ func TestEngine_reusedRows_kept(t *testing.T) {
 				is.Equal(t, test.lends || test.force, poisoned > 0, fmt.Sprint(poisoned, " rows poisoned with ", buffer))
 				d.end(false)
 			}
+		})
+	}
+}
+
+// TestEngine_lentRows runs short ranges, reads by an index, and joins in read transactions, whose scans lend their rows, read ahead,
+// and start over for the next lookup. Each answer has to be SQLite's.
+func TestEngine_lentRows(t *testing.T) {
+	reached := map[string]int{}
+	for seed := range simSeeds(t, 60) {
+		if violation := runLent(t, seed, engine.Options{}, reached); violation != "" {
+			t.Fatalf("seed %v: %v", seed, violation)
+		}
+	}
+	t.Log(reached)
+	for _, what := range []string{
+		"range", "join", "left join", "chain", "aggregate", "groups", "limit", "backward", "delivered", "sorted", "index", "more than one row", "more than 32 rows",
+		"lent", "schema", "index dropped", "index created", "write", "rolled back", "read transaction", "write transaction", "pinned", "NULL",
+	} {
+		is.True(t, reached[what] >= 20, fmt.Sprint(what, ": ", reached[what]))
+	}
+}
+
+// lentTexts draws the texts of [runLent].
+type lentTexts struct {
+	r *rand.Rand
+}
+
+func (d lentTexts) pick(of ...string) string { return of[d.r.IntN(len(of))] }
+
+func (d lentTexts) one(in int) bool { return d.r.IntN(in) == 0 }
+
+// index draws the columns of an index of t1 or t2.
+func (d lentTexts) index(name string) string {
+	table := d.pick("t1", "t2")
+	columns := []string{"g", "k", "a", "b", "c"}
+	d.r.Shuffle(len(columns), func(i, j int) { columns[i], columns[j] = columns[j], columns[i] })
+	columns = columns[:1+d.r.IntN(3)]
+	for i := range columns {
+		columns[i] += d.pick("", "", " desc")
+	}
+	return fmt.Sprintf("create index %v on %v (%v)", name, table, strings.Join(columns, ", "))
+}
+
+// condition on a column of the table with the alias, whose value is a parameter that arg counts.
+func (d lentTexts) condition(alias string, arg func(class byte) string) string {
+	column := d.pick("g", "g", "k", "k", "a", "a", "b", "c")
+	if d.one(10) {
+		return alias + column + d.pick(" is null", " is not null")
+	}
+	return alias + column + d.pick(" = ", " = ", " >= ", " > ", " < ", " <= ", " <> ") + arg(column[0])
+}
+
+// read draws a select with its arguments, and what it is.
+func (d lentTexts) read() (src string, args func() []any, kinds []string) {
+	var classes []byte
+	arg := func(class byte) string {
+		classes = append(classes, class)
+		return fmt.Sprint("?", len(classes))
+	}
+	args = func() []any {
+		values := make([]any, len(classes))
+		for i, class := range classes {
+			if values[i] = d.value(class); class == 'l' {
+				values[i] = int64(d.r.IntN(50))
+			}
+		}
+		return values
+	}
+	aliases := []string{"x"}
+	from := d.pick("t1", "t2") + " as x"
+	if d.one(4) {
+		kinds = append(kinds, "range")
+	} else {
+		kind := "join"
+		for _, alias := range []string{"y", "z"}[:1+d.r.IntN(5)/4] {
+			join := " join "
+			if d.one(3) {
+				join, kind = " left join ", "left join"
+			}
+			outer := aliases[d.r.IntN(len(aliases))]
+			on := alias + d.pick(".g = ", ".k = ", ".a = ") + outer + d.pick(".g", ".k", ".a")
+			if d.one(3) {
+				on = fmt.Sprintf("%v.b = %v.b", alias, outer)
+			}
+			for d.one(2) {
+				if d.one(2) {
+					on += " and " + d.condition(alias+".", arg)
+				} else {
+					on += " and " + alias + d.pick(".g = ", ".k = ", ".a >= ", ".k > ") + outer + d.pick(".g", ".k", ".a")
+				}
+			}
+			from += join + d.pick("t1", "t2") + " as " + alias + " on " + on
+			aliases = append(aliases, alias)
+		}
+		if len(aliases) == 3 {
+			kinds = append(kinds, "chain")
+		}
+		kinds = append(kinds, kind)
+	}
+	var where []string
+	named := map[string]bool{}
+	pinned := ""
+	if d.one(2) {
+		pinned = d.pick("g", "k")
+		where = append(where, "x."+pinned+" = "+arg(pinned[0]))
+		kinds = append(kinds, "pinned")
+	}
+	for d.one(2) {
+		where = append(where, d.condition(aliases[d.r.IntN(len(aliases))]+".", arg))
+	}
+	from = " from " + from
+	if len(where) > 0 {
+		from += " where " + strings.Join(where, " and ")
+	}
+	column := func() string { return aliases[d.r.IntN(len(aliases))] + d.pick(".g", ".k", ".a", ".b", ".c") }
+	switch d.r.IntN(8) {
+	case 0:
+		return fmt.Sprintf("select count(*), count(%v), min(%v), max(%v)%v", column(), column(), column(), from), args, append(kinds, "aggregate")
+	case 1:
+		by := column()
+		return fmt.Sprintf("select %v, count(*), max(%v)%v group by %v order by %v", by, column(), from, by, by), args, append(kinds, "groups")
+	}
+	list := []string{column()}
+	for d.r.IntN(3) > 0 {
+		list = append(list, column())
+	}
+	for i := range list {
+		list[i] += fmt.Sprint(" as v", i)
+	}
+	// The keys of every table give the rows one order alone. Each goes one way, and can lack the column that is pinned.
+	var order []string
+	if d.one(3) {
+		by := column()
+		named[by] = true
+		order = append(order, by+d.pick("", " desc"))
+		kinds = append(kinds, "by another column")
+	}
+	for i, alias := range aliases {
+		key, way := []string{"g", "k"}, d.pick("", "", " desc")
+		if d.one(6) {
+			key = []string{"k", "g"}
+		}
+		if way != "" {
+			kinds = append(kinds, "backward")
+		}
+		for _, name := range key {
+			if by := alias + "." + name; !named[by] && (i > 0 || name != pinned || d.one(2)) {
+				order = append(order, by+way)
+			}
+		}
+	}
+	src = "select " + strings.Join(list, ", ") + from + " order by " + strings.Join(order, ", ")
+	if d.one(3) {
+		src += " limit " + arg('l')
+		kinds = append(kinds, "limit")
+	}
+	return src, args, kinds
+}
+
+// value of a column: few values, so that many rows have the same.
+func (d lentTexts) value(class byte) any {
+	switch {
+	case d.one(9):
+		return nil
+	case class == 'b':
+		return d.pick("", "a", "b", "ab", strings.Repeat("a", 90), strings.Repeat("b", 3000))
+	case class == 'c':
+		return []float64{0, -1.5, 2, 1e300}[d.r.IntN(4)]
+	}
+	return d.r.Int64N(7) - 1
+}
+
+// runLent runs one seed of [TestEngine_lentRows]: selects, each several times with other arguments, outside a transaction, in one
+// that reads, and in one that writes, between writes and changes of the schema, half of them in a transaction that is rolled
+// back. It counts in reached what it reached, and gives the first answer that is wrong, after its kind, or an empty text.
+func runLent(t *testing.T, seed uint64, options engine.Options, reached map[string]int) string {
+	t.Helper()
+	i := newInstanceBuffered(t, options, 0, seed+1)
+	i.asWritten, i.planted = true, options != engine.Options{}
+	i.e.PoisonReads()
+	d := lentTexts{rand.New(rand.NewPCG(seed, 3))}
+	o := newOracle(t)
+	defer func() {
+		i.end()
+		o.close()
+	}()
+	lent := false
+	// write runs src in both, which have to agree on the error.
+	write := func(src string, args ...any) string {
+		got, expected := i.execValues(src, values(args)), o.run(t, src, args...)
+		if got.err != expected.err && (got.err != "not supported" || expected.err == "") {
+			return fmt.Sprintf("a write: %v gives %q (%v), and SQLite %q", src, got.err, got.message, expected.err)
+		}
+		return ""
+	}
+	insert := func(table string) string {
+		k, g := d.r.Int64N(60), d.r.Int64N(5)
+		return write("insert into "+table+" (k, g, a, b, c) values (?, ?, ?, ?, ?) on conflict do nothing", k, g, d.value('a'), d.value('b'), d.value('c'))
+	}
+	for _, table := range []string{"t1", "t2"} {
+		key := d.pick("g, k", "g, k", "k, g")
+		if violation := write("create table " + table + " (k int, a int, b text, g int, c real, primary key (" + key + ")) strict, without rowid"); violation != "" {
+			return violation
+		}
+		rows := 1 + d.r.IntN(12)
+		if d.one(3) {
+			rows = 90
+		}
+		is.NotError(t, i.c.Begin(t.Context()))
+		is.Equal(t, "", o.run(t, "begin").err)
+		for range rows {
+			if violation := insert(table); violation != "" {
+				return violation
+			}
+		}
+		is.NotError(t, i.c.Commit(t.Context()))
+		is.Equal(t, "", o.run(t, "commit").err)
+	}
+	// Most joins find a lookup, whatever the changes do.
+	for n, columns := range []string{"g, k", "a", "b", "k"} {
+		for _, table := range []string{"t1", "t2"} {
+			if d.one(4) {
+				continue
+			}
+			if violation := write(fmt.Sprintf("create index %v_%v on %v (%v)", table, n, table, columns)); violation != "" {
+				return violation
+			}
+		}
+	}
+	// The texts come again between the changes, and so does what the engine keeps of them.
+	type text struct {
+		src   string
+		args  func() []any
+		kinds []string
+	}
+	texts := make([]text, 12)
+	for n := range texts {
+		texts[n].src, texts[n].args, texts[n].kinds = d.read()
+	}
+	read := func(n int, where string) string {
+		for range n {
+			text := texts[d.r.IntN(len(texts))]
+			args := text.args()
+			reached["reads"]++
+			got, expected := i.queryValues(text.src, values(args)), o.run(t, text.src, args...)
+			lent = i.lends
+			if got.err == "not supported" {
+				reached["refused"]++
+				continue
+			}
+			if got.String() != expected.String() {
+				kind := "other rows"
+				if got.err != "" || expected.err != "" {
+					kind = "another error"
+				}
+				return fmt.Sprintf("%v: %v with %.60v %v gives %.600v (%v), and SQLite %.600v (%v)", kind, text.src, args, where, got, got.message, expected, expected.message)
+			}
+			if got.err != "" {
+				reached["error"]++
+				continue
+			}
+			reached[where]++
+			for _, kind := range text.kinds {
+				reached[kind]++
+			}
+			if lent {
+				reached["lent"]++
+			}
+			if a := got.access; a != nil {
+				if a.Index != "" {
+					reached["index"]++
+				}
+				if a.Delivered {
+					reached["delivered"]++
+				}
+				if a.Sorted {
+					reached["sorted"]++
+				}
+			}
+			if slices.ContainsFunc(args, func(v any) bool { return v == nil }) || got.null {
+				reached["NULL"]++
+			}
+			if len(got.rows) > 1 {
+				reached["more than one row"]++
+			}
+			if len(got.rows) > 32 {
+				reached["more than 32 rows"]++
+			}
+		}
+		return ""
+	}
+	// change the rows or the schema.
+	change := func() (string, string) {
+		name := d.pick("i1", "i2")
+		switch d.r.IntN(10) {
+		case 0, 1, 2:
+			return "index created", write(d.index(name))
+		case 3:
+			return "index dropped", write("drop index " + name)
+		case 4:
+			return "schema", write("alter table " + d.pick("t1", "t2") + " add column v9 int not null default 7")
+		case 5:
+			return "schema", write("alter table " + d.pick("t1", "t2") + " drop column v9")
+		case 6:
+			return "write", write("delete from "+d.pick("t1", "t2")+" where k = ?", d.r.Int64N(12))
+		case 7:
+			return "write", write("update "+d.pick("t1", "t2")+" set a = ?, b = ? where g = ?", d.value('a'), d.value('b'), d.r.Int64N(5))
+		}
+		return "write", insert(d.pick("t1", "t2"))
+	}
+	for range 10 {
+		if violation := read(12, "outside a transaction"); violation != "" {
+			return violation
+		}
+		if d.one(3) {
+			is.NotError(t, i.c.BeginReadOnly(t.Context()))
+			violation := read(8, "read transaction")
+			is.NotError(t, i.c.Commit(t.Context()))
+			if violation != "" {
+				return violation
+			}
+		}
+		undone, within := d.one(3), d.one(2)
+		if undone || within {
+			is.NotError(t, i.c.Begin(t.Context()))
+			is.Equal(t, "", o.run(t, "begin").err)
+		}
+		what, violation := change()
+		if violation == "" && (undone || within) {
+			violation = read(6, "write transaction")
+		}
+		switch {
+		case undone:
+			is.NotError(t, i.c.Rollback(t.Context()))
+			is.Equal(t, "", o.run(t, "rollback").err)
+			is.Equal(t, "", o.run(t, "select count(*) from sqlite_schema").err)
+			what = "rolled back"
+		case within:
+			is.NotError(t, i.c.Commit(t.Context()))
+			is.Equal(t, "", o.run(t, "commit").err)
+		}
+		if violation != "" {
+			return violation
+		}
+		reached[what]++
+	}
+	return ""
+}
+
+// TestEngine_lentRows_plantedBugs runs the seeds of [TestEngine_lentRows] with each planted bug of rows that are lent and of lookups
+// that share a cursor, until two of them have found it. With S4QL_ENGINE_SIM_SEEDS, it runs that many seeds of each, and logs how
+// many find it and the fewest that do of 100 in a row.
+func TestEngine_lentRows_plantedBugs(t *testing.T) {
+	seeds, night := simSeeds(t, 100), os.Getenv("S4QL_ENGINE_SIM_SEEDS") != ""
+	for _, bug := range []string{"aliasSorted", "resolvedLent", "joinLookupKept"} {
+		t.Run(bug, func(t *testing.T) {
+			var found []int
+			kinds, first := map[string]int{}, map[string]string{}
+			for seed := range seeds {
+				var options engine.Options
+				options.Plant(bug)
+				violation := runLent(t, seed, options, map[string]int{})
+				if violation == "" {
+					continue
+				}
+				kind, _, _ := strings.Cut(violation, ":")
+				if kinds[kind]++; first[kind] == "" {
+					first[kind] = fmt.Sprint("seed ", seed, ": ", violation)
+				}
+				if kind != "other rows" {
+					continue
+				}
+				if found = append(found, int(seed)); len(found) == 2 && !night {
+					break
+				}
+			}
+			fewest := len(found)
+			for from := 0; from+100 <= int(seeds); from++ {
+				low, _ := slices.BinarySearch(found, from)
+				high, _ := slices.BinarySearch(found, from+100)
+				fewest = min(fewest, high-low)
+			}
+			t.Logf("%v of %v seeds find %v, at least %v of any 100 in a row: %v", len(found), seeds, bug, fewest, kinds)
+			for _, kind := range slices.Sorted(maps.Keys(first)) {
+				t.Logf("%.700v", first[kind])
+			}
+			is.True(t, len(found) >= 2, bug)
+			is.Equal(t, 1, len(kinds), bug)
 		})
 	}
 }

@@ -1138,21 +1138,71 @@ type indexSteps struct {
 	// With reuse the next step can overwrite the previous row in buffer.
 	reuse  bool
 	buffer []*s4qlpb.Value
+	// With holds, s stays here after the last row, for [indexSteps.again]: shape is that of the scan that its text is of, of the
+	// columns that it gives, and sorting whether SQLite sorts its rows. rests is whether s is at rest.
+	holds, rests, sorting bool
+	shape                 scanShape
+	of                    []int
+	// stale are the first arguments of s, for the planted bug heldValues.
+	stale []sqlite.Value
+	// ahead is the most rows that the next call of SQLite reads into batch, or 0 for one row without a batch, and more whether
+	// the statement can have rows after those in batch.
+	ahead int
+	batch *sqlite.Batch
+	more  bool
+}
+
+// scanShape is what the text of the statement of a scan depends on, beside the table. Only scans of a shape that is set have the
+// same text.
+type scanShape struct {
+	set      bool
+	ix       *index
+	columns  []int
+	backward bool
+	// equal is the number of the values of Equal, and nulls has the bit of each that is NULL.
+	equal int
+	nulls uint64
+	// lower and upper are whether there is the bound, and whether it is open.
+	lower, upper [2]bool
+}
+
+// shapeOf the scan by the index ix, which is not set for a scan that no other shares its statement with by this.
+func shapeOf(ix *index, scan IndexScan) scanShape {
+	if len(scan.Order)+len(scan.In)+len(scan.Ranges) > 0 || len(scan.Equal) > 64 {
+		return scanShape{}
+	}
+	bound := func(b Bound) [2]bool { return [2]bool{b.Value != nil, b.Value != nil && b.Open} }
+	s := scanShape{set: true, ix: ix, columns: scan.Columns, backward: scan.Backward, equal: len(scan.Equal), lower: bound(scan.Lower), upper: bound(scan.Upper)}
+	for i, v := range scan.Equal {
+		if v.HasNull() {
+			s.nulls |= 1 << i
+		}
+	}
+	return s
+}
+
+// alike reports whether a scan of the shape o has the text of one of the shape s.
+func (s scanShape) alike(o scanShape, bugs bugs) bool {
+	if bugs.heldShape {
+		// The planted bug.
+		o.lower[1], o.upper[1], o.backward = s.lower[1], s.upper[1], s.backward
+	}
+	return s.set && o.set && s.ix == o.ix && s.backward == o.backward && s.equal == o.equal && s.nulls == o.nulls && s.lower == o.lower && s.upper == o.upper &&
+		(s.columns == nil) == (o.columns == nil) && slices.Equal(s.columns, o.columns)
+}
+
+// again makes the steps, whose rows have ended, those of another scan of the table.
+func (i *indexSteps) again(ix *index, scan IndexScan) {
+	if !slices.Equal(i.columns, scan.Columns) {
+		i.buffer = nil
+	}
+	i.ix, i.scan, i.columns, i.started, i.more = ix, scan, scan.Columns, false, false
 }
 
 // next row of the scan, or nil after the last. It is not called again after that or after an error.
 func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 	var few fewValues
-	var read []sqlite.Value
-	var ok bool
-	var err error
-	if i.started {
-		read = few.take(widthOf(len(i.t.columns), i.scan.Columns))
-		ok, err = i.s.StepRow(read)
-	} else {
-		i.started = true
-		read, ok, err = i.first(&few)
-	}
+	read, ok, err := i.step(&few)
 	var row []*s4qlpb.Value
 	if ok {
 		row, err = rowOf(read, len(i.t.columns), i.scan.Columns, i.buffer)
@@ -1165,6 +1215,9 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 		return nil, err
 	}
 	if row == nil {
+		if i.rests = i.holds; i.rests {
+			return nil, nil
+		}
 		s := i.s
 		i.s = nil
 		return nil, i.c.keep(s)
@@ -1181,9 +1234,76 @@ func (i *indexSteps) next() ([]*s4qlpb.Value, error) {
 	return row, nil
 }
 
-// first prepares the statement of the scan and steps it to its first row, whose values it gives, in few if they fit. A statement whose step
+// step to the next row, whose values it gives, in few if they fit, and report whether there is one.
+func (i *indexSteps) step(few *fewValues) ([]sqlite.Value, bool, error) {
+	if !i.started {
+		i.started = true
+		return i.first(few)
+	}
+	width := widthOf(len(i.t.columns), i.scan.Columns)
+	read := few.take(width)
+	if i.batch == nil {
+		ok, err := i.s.StepRow(read)
+		return read, ok, err
+	}
+	for !i.batch.Next(read) {
+		if !i.more {
+			return nil, false, nil
+		}
+		// A scan that goes on reads more at a time.
+		i.ahead = min(2*i.ahead, sqlite.MaxBatch)
+		var err error
+		// The error of a row comes before the rows that were read ahead of it: it is a failure of the cache.
+		if i.more, err = i.s.StepRows(i.batch, width, i.ahead); err != nil {
+			return nil, false, err
+		}
+		i.rests = !i.more
+	}
+	return read, true, nil
+}
+
+// first starts the statement of the scan and steps it to its first row, whose values it gives, in few if they fit. A statement whose step
 // fails stays in s.
 func (i *indexSteps) first(few *fewValues) ([]sqlite.Value, bool, error) {
+	args, sorting, err := i.statement()
+	if err != nil {
+		return nil, false, err
+	}
+	i.rests = false
+	width := widthOf(len(i.t.columns), i.scan.Columns)
+	read := few.take(width)
+	if i.ahead > 0 && !sorting {
+		if i.batch == nil {
+			i.batch = i.c.takeBatch()
+		}
+		i.more, err = i.s.StartRows(i.ctx, args, i.batch, width, i.ahead)
+		clear(args)
+		i.rests = err == nil && !i.more
+		return read, err == nil && i.batch.Next(read), err
+	}
+	i.giveBatch()
+	ok, err := i.c.start(i.ctx, i.s.Stmt, args, sorting, read)
+	clear(args)
+	return read, ok, err
+}
+
+// statement puts that of the scan in s, at rest, and gives the values of its parameters, as [conn.bound] does, and whether SQLite
+// sorts its rows.
+func (i *indexSteps) statement() ([]sqlite.Value, bool, error) {
+	var shape scanShape
+	if i.holds && !i.c.bugs.turnDescBound {
+		shape = shapeOf(i.ix, i.scan)
+	}
+	if i.s != nil && i.shape.alike(shape, i.c.bugs) {
+		i.scan.Columns = i.of
+		values, err := i.c.boundScan(i.scan)
+		if i.c.bugs.heldValues {
+			// The planted bug.
+			copy(values, i.stale)
+		}
+		return values, i.sorting, err
+	}
+	i.close()
 	i.scan.Columns = i.c.readColumns(i.t, i.ix, i.columns, i.scan.sorts(i.t.scanKey(i.ix, i.c.bugs)))
 	q := i.c.text()
 	args, sorting, err := i.t.scanSQL(q, i.ix, i.scan, i.c.bugs)
@@ -1194,24 +1314,68 @@ func (i *indexSteps) first(few *fewValues) ([]sqlite.Value, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	i.s = s
+	i.s, i.rests, i.shape, i.of, i.sorting = s, true, shape, i.scan.Columns, sorting
 	values, err := i.c.bound(args)
-	if err != nil {
-		i.close()
-		return nil, false, err
+	if i.c.bugs.heldValues {
+		i.stale = slices.Clone(values)
 	}
-	read := few.take(widthOf(len(i.t.columns), i.scan.Columns))
-	ok, err := i.c.start(i.ctx, s.Stmt, values, sorting, read)
-	clear(values)
-	return read, ok, err
+	return values, sorting, err
 }
 
 // close gives the statement of the scan back, unless next has.
 func (i *indexSteps) close() {
-	if s := i.s; s != nil {
-		i.s = nil
-		_ = i.c.rest(s)
+	i.giveBatch()
+	s := i.s
+	if s == nil {
+		return
 	}
+	i.s = nil
+	if i.rests {
+		_ = i.c.keep(s)
+		return
+	}
+	_ = i.c.rest(s)
+}
+
+// giveBatch gives the batch back, if there is one.
+func (i *indexSteps) giveBatch() {
+	if i.batch != nil {
+		i.batch.Clear()
+		i.c.batches = append(i.c.batches, i.batch)
+		i.batch = nil
+	}
+}
+
+// takeBatch gives an empty batch, which [indexSteps.giveBatch] gives back.
+func (c *conn) takeBatch() *sqlite.Batch {
+	if n := len(c.batches); n > 0 {
+		b := c.batches[n-1]
+		c.batches = c.batches[:n-1]
+		return b
+	}
+	return sqlite.NewBatch()
+}
+
+// boundScan is [conn.bound] of the arguments of the scan, which is one of a [scanShape], as [table.scanConditions] gives them.
+func (c *conn) boundScan(scan IndexScan) ([]sqlite.Value, error) {
+	c.args = c.args[:0]
+	add := func(v *s4qlpb.Value) error {
+		if v == nil || v.HasNull() {
+			return nil
+		}
+		b, err := boundValue(v)
+		c.args = append(c.args, b)
+		return err
+	}
+	for _, v := range scan.Equal {
+		if err := add(v); err != nil {
+			return nil, err
+		}
+	}
+	if err := add(scan.Lower.Value); err != nil {
+		return nil, err
+	}
+	return c.args, add(scan.Upper.Value)
 }
 
 // start the statement s of a scan with args, and report whether it has a row, whose values are in row then. It is the step
@@ -1392,12 +1556,12 @@ func (tx *Tx) ScanIndex(ctx context.Context, name string, scan IndexScan) iter.S
 
 // IndexCursor is [ReadTx.ScanIndex] as a [Cursor]. The first call of its Next starts the scan.
 func (r *ReadTx) IndexCursor(ctx context.Context, name string, scan IndexScan) *Cursor {
-	return &Cursor{ctx: ctx, tx: r, name: name, plan: planIndex(r, scan)}
+	return &Cursor{ctx: ctx, tx: r, name: name, scan: scan, reads: true}
 }
 
 // IndexCursor is [Tx.ScanIndex] as a [Cursor]. The first call of its Next starts the scan.
 func (tx *Tx) IndexCursor(ctx context.Context, name string, scan IndexScan) *Cursor {
-	return &Cursor{ctx: ctx, tx: tx, name: name, plan: planIndex(tx, scan)}
+	return &Cursor{ctx: ctx, tx: tx, name: name, scan: scan}
 }
 
 // readScanRange reads the rows of the table whose primary key is within lower and upper.
@@ -1409,25 +1573,20 @@ func readScanRange(ctx context.Context, tx readTx, name string, lower, upper Bou
 
 // readScanIndex reads the rows of the table by the index or primary key that scan names.
 func readScanIndex(ctx context.Context, tx readTx, name string, scan IndexScan) iter.Seq2[[]*s4qlpb.Value, error] {
-	return readScan(ctx, tx, name, planIndex(tx, scan))
-}
-
-// planIndex gives the index of a table that the scan names, or nil for the primary key, and the scan, for
-// a [Cursor].
-func planIndex(tx readTx, scan IndexScan) func(t *table) (*index, IndexScan, error) {
-	return func(t *table) (*index, IndexScan, error) {
-		c := tx.conn()
-		ix, err := scanned(t, scan, c.limit, c.bugs)
-		return ix, scan, err
-	}
+	return loop(&Cursor{ctx: ctx, tx: tx, name: name, scan: scan})
 }
 
 // readScan of the table with the given name by the index, or the primary key, and as the scan says
 // that plan gives for the table, or ends the sequence with the error of plan. It is a loop over a
 // [Cursor].
 func readScan(ctx context.Context, tx readTx, name string, plan func(t *table) (*index, IndexScan, error)) iter.Seq2[[]*s4qlpb.Value, error] {
+	return loop(&Cursor{ctx: ctx, tx: tx, name: name, plan: plan})
+}
+
+// loop over the rows of a cursor, which each run of the sequence starts from its beginning.
+func loop(from *Cursor) iter.Seq2[[]*s4qlpb.Value, error] {
 	return func(yield func([]*s4qlpb.Value, error) bool) {
-		c := &Cursor{ctx: ctx, tx: tx, name: name, plan: plan}
+		c := new(*from)
 		// A panic in the loop, or in the scan, gives the statement back, and does not count the rows that a sort read
 		// and did not give.
 		defer c.release()
@@ -1460,7 +1619,11 @@ type Cursor struct {
 	ctx  context.Context
 	tx   readTx
 	name string
+	// plan gives the index and the scan for the table, or is nil for scan, by the index that it names.
 	plan func(t *table) (*index, IndexScan, error)
+	// reads is whether the transaction only reads, and holds and ahead are what [Cursor.Hold] and [Cursor.ReadAhead] set.
+	reads, holds bool
+	ahead        int
 
 	started bool
 	// entered is set while the cursor uses the connection of the transaction, which release gives back.
@@ -1473,6 +1636,7 @@ type Cursor struct {
 	ix          *index
 	scan        IndexScan
 	rows        *indexSteps
+	steps       indexSteps
 	// in is the position of the column of a scan for more values than its statement binds, or -1, and
 	// given the number of the rows that the statement gave.
 	in    int
@@ -1487,12 +1651,45 @@ func (c *Cursor) ReuseRow() {
 	c.reuse = true
 }
 
+// MaxReadAhead is the largest number of rows that [Cursor.ReadAhead] lets a cursor take at once.
+const MaxReadAhead = sqlite.MaxBatch
+
+// ReadAhead lets the cursor of a transaction that only reads take the first rows, up to the given number, from the cache at once, and
+// twice as many each time after that, up to [MaxReadAhead]. Call it before the first row. The rows, and what
+// [ReadTx.RowsRead] counts, stay the same, but a failure of the cache at a row comes before the rows that were read with it.
+func (c *Cursor) ReadAhead(rows int) {
+	if c.reads {
+		c.ahead = min(rows, MaxReadAhead)
+	}
+}
+
+// Hold makes the cursor of a transaction that only reads keep the connection of the transaction, its table, and its statement after
+// its last row, until it is closed, for the scans of [Cursor.Again]. Call it before the first row.
+func (c *Cursor) Hold() {
+	c.holds = c.reads
+}
+
+// Again starts the cursor over as the one of another scan of its table. If its rows have not ended, it closes it first.
+func (c *Cursor) Again(scan IndexScan) {
+	if !c.waits() {
+		c.Close()
+	}
+	c.scan, c.started, c.ended, c.gave, c.given = scan, false, false, false, 0
+}
+
+// waits reports whether the rows of a cursor that holds have ended without an error, so that it still holds its statement.
+func (c *Cursor) waits() bool {
+	return c.holds && c.ended && c.rows != nil && c.rows.s != nil
+}
+
 // Next row of the scan, or nil after the last, and after an error, when it gives back what the cursor holds.
 func (c *Cursor) Next() ([]*s4qlpb.Value, error) {
 	gave := c.gave
 	c.gave = false
 	if c.ended {
-		c.release()
+		if !c.waits() {
+			c.release()
+		}
 		return nil, nil
 	}
 	row, err := c.next(gave)
@@ -1500,7 +1697,7 @@ func (c *Cursor) Next() ([]*s4qlpb.Value, error) {
 	if row == nil {
 		c.ended = true
 	}
-	if row == nil && err == nil {
+	if row == nil && err == nil && !c.waits() {
 		c.release()
 	}
 	return row, err
@@ -1553,25 +1750,44 @@ func (c *Cursor) next(gave bool) ([]*s4qlpb.Value, error) {
 // start the scan: find its table and its index, and make the rows of its statement.
 func (c *Cursor) start() error {
 	ctx, tx := c.ctx, c.tx
-	if err := tx.check(ctx, scanOperation); err != nil {
-		return err
-	}
-	c.entered = true
-	t, err := tableFor(ctx, tx, scanOperation, c.name)
-	if err != nil {
-		return err
-	}
-	ix, scan, err := c.plan(t)
-	if err != nil {
-		return err
-	}
 	conn := tx.conn()
-	c.t, c.ix, c.scan, c.in = t, ix, scan, -1
-	if len(scan.In) > maxScanValues {
-		c.in = int(t.scanKey(ix, conn.bugs)[scan.InAt].Position)
+	if c.entered {
+		// It holds the table and the connection.
+		if err := tx.Aborted(); err != nil {
+			return err
+		}
+	} else {
+		if err := tx.check(ctx, scanOperation); err != nil {
+			return err
+		}
+		c.entered = true
+		t, err := tableFor(ctx, tx, scanOperation, c.name)
+		if err != nil {
+			return err
+		}
+		c.t = t
 	}
-	c.rows = conn.scanIndex(ctx, t, ix, scan, tx.rowsRead())
-	c.rows.reuse = c.reuse
+	t := c.t
+	var err error
+	if c.plan != nil {
+		c.ix, c.scan, err = c.plan(t)
+	} else {
+		c.ix, err = scanned(t, c.scan, conn.limit, conn.bugs)
+	}
+	if err != nil {
+		return err
+	}
+	c.in = -1
+	if len(c.scan.In) > maxScanValues {
+		c.in = int(t.scanKey(c.ix, conn.bugs)[c.scan.InAt].Position)
+	}
+	if c.rows != nil {
+		c.rows.again(c.ix, c.scan)
+	} else {
+		c.steps = indexSteps{ctx: ctx, c: conn, t: t, ix: c.ix, scan: c.scan, read: tx.rowsRead(), columns: c.scan.Columns, reuse: c.reuse, holds: c.holds}
+		c.rows = &c.steps
+	}
+	c.rows.ahead = c.ahead
 	return nil
 }
 
@@ -1613,8 +1829,9 @@ func (c *Cursor) release() {
 	}
 	c.entered = false
 	defer c.tx.leave(c.ctx)
-	if c.rows != nil {
-		c.rows.close()
+	if rows := c.rows; rows != nil {
+		c.rows = nil
+		rows.close()
 	}
 }
 
