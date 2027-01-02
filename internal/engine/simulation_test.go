@@ -8693,6 +8693,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		}},
 		{"indexesKept", turnsWorkload, "turns", stmttest.Computed, []string{"no such index: \"relay_v\"", "wrong access to relay", "s4ql: internal error: the storage core refused a call that the engine had checked: no such index: "}},
 		{"columnsKept", turnsWorkload, "turns", stmttest.Computed, []string{"different result columns: "}},
+		// A reader runs its statement against the tables that it knew before the change of a peer or of its own instance.
+		{"versionKept", turnsWorkload, "turns", stmttest.Computed, []string{"no such index: ", "no such column: ", "different result columns: ", "wrong access to relay"}},
 		{"spoolSeparate", hammerWorkload, "hammer", stmttest.Aggregates, []string{"two read spools exceeded"}},
 		{"spoolKeepCharge", hammerWorkload, "hammer", stmttest.Aggregates, []string{"retained winner fits but was refused"}},
 		{"spoolSeparateSorter", hammerWorkload, "hammer", stmttest.Aggregates, []string{"sorter and spool exceeded"}},

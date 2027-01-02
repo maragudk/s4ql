@@ -508,16 +508,25 @@ func TestConn_RunAll(t *testing.T) {
 		name    string
 		sql     []string
 		columns []int
+		// until is that of each statement, and 0 for none.
+		until []int64
 	}{
-		{"no statement", nil, nil},
-		{"a transaction", []string{"begin", "select 7, 'seven', x'07' from t", "pragma schema_version", "rollback"}, []int{0, 3, 1, 0}},
-		{"texts of several rows", []string{"select 'a', 'bb'", "select 'ccc' union all select 'd'", "select null, '', 'e'"}, []int{2, 1, 3}},
-		{"a row that is not there", []string{"select 1", "select 2 where 0", "select 3"}, []int{1, 1, 1}},
-		{"texts that fit only one by one", []string{"select '" + long + "', 1", "select '" + long + "', 2", "select 'x', 3"}, []int{2, 2, 2}},
-		{"a text that fits nowhere", []string{"select 1", "select '" + long + long + "' union all select 2", "select 'x'"}, []int{1, 1, 1}},
-		{"a failure in the middle", []string{"begin", "insert into t values (1)", "insert into t values (2)"}, []int{0, 0, 0}},
-		{"a failure of a later row", []string{"select 1", "select 1 union all select abs(-9223372036854775808)", "insert into t values (2)"}, []int{1, 1, 0}},
-		{"many statements", []string{"select 1", "select 2", "select 3", "select 4", "select 5", "select 6"}, []int{1, 1, 1, 1, 1, 1}},
+		{"no statement", nil, nil, nil},
+		{"a transaction", []string{"begin", "select 7, 'seven', x'07' from t", "pragma schema_version", "rollback"}, []int{0, 3, 1, 0}, nil},
+		{"texts of several rows", []string{"select 'a', 'bb'", "select 'ccc' union all select 'd'", "select null, '', 'e'"}, []int{2, 1, 3}, nil},
+		{"a row that is not there", []string{"select 1", "select 2 where 0", "select 3"}, []int{1, 1, 1}, nil},
+		{"texts that fit only one by one", []string{"select '" + long + "', 1", "select '" + long + "', 2", "select 'x', 3"}, []int{2, 2, 2}, nil},
+		{"a text that fits nowhere", []string{"select 1", "select '" + long + long + "' union all select 2", "select 'x'"}, []int{1, 1, 1}, nil},
+		{"a failure in the middle", []string{"begin", "insert into t values (1)", "insert into t values (2)"}, []int{0, 0, 0}, nil},
+		{"a failure of a later row", []string{"select 1", "select 1 union all select abs(-9223372036854775808)", "insert into t values (2)"}, []int{1, 1, 0}, nil},
+		{"many statements", []string{"select 1", "select 2", "select 3", "select 4", "select 5", "select 6"}, []int{1, 1, 1, 1, 1, 1}, nil},
+		{"a statement that is the last by its first value", []string{"begin", "select 7, 8", "insert into t values (2)"}, []int{0, 2, 0}, []int64{7, 7, 0}},
+		{"a last statement of several rows", []string{"select 7 union all select 8", "insert into t values (2)"}, []int{1, 0}, []int64{7, 0}},
+		{"the last statement of all", []string{"select 1", "select 7"}, []int{1, 1}, []int64{0, 7}},
+		{"values that end nothing", []string{"select 8", "select 8, 7", "select 7.0", "select '7'", "select 7 where 0", "select 7", "select -7", "insert into t values (2)"}, []int{1, 2, 1, 1, 1, 0, 1, 0}, []int64{7, 7, 7, 7, 7, 7, 7, 0}},
+		{"a last statement after a text that fits nowhere", []string{"select '" + long + long + "'", "select 7", "insert into t values (2)"}, []int{1, 1, 0}, []int64{7, 7, 0}},
+		{"a last statement whose text fits nowhere", []string{"select 7, '" + long + long + "'", "insert into t values (2)"}, []int{2, 0}, []int64{7, 0}},
+		{"a failure of the last statement", []string{"select 7 union all select abs(-9223372036854775808)", "insert into t values (2)"}, []int{1, 0}, []int64{7, 0}},
 	}
 	for _, test := range tests {
 		t.Run("should give what the runs one by one give for "+test.name, func(t *testing.T) {
@@ -530,6 +539,9 @@ func TestConn_RunAll(t *testing.T) {
 				runs := make([]sqlite.Run, len(test.sql))
 				for j, sql := range test.sql {
 					runs[j].First = make([]sqlite.Value, test.columns[j])
+					if test.until != nil && test.until[j] != 0 {
+						runs[j].Until = &test.until[j]
+					}
 					runs[j].Stmt, err = c.Prepare(sql)
 					is.NotError(t, err)
 				}
@@ -537,13 +549,15 @@ func TestConn_RunAll(t *testing.T) {
 				if i == 0 {
 					n, err = c.RunAll(runs)
 				} else {
-					for n = range runs {
-						if runs[n].Rows, err = slowRun(runs[n].Stmt, nil, runs[n].First); err != nil {
+					for n < len(runs) {
+						run := &runs[n]
+						if run.Rows, err = slowRun(run.Stmt, nil, run.First); err != nil {
 							break
 						}
-					}
-					if err == nil {
-						n = len(runs)
+						n++
+						if run.Until != nil && run.Rows > 0 && len(run.First) > 0 && run.First[0].Type == sqlite.TypeInteger && run.First[0].Integer == *run.Until {
+							break
+						}
 					}
 				}
 				var b strings.Builder
@@ -582,8 +596,69 @@ func TestConn_RunAll(t *testing.T) {
 		is.True(t, errors.As(err, &e) && e.Code == 21, fmt.Sprint(err))
 		is.Equal(t, 1, n)
 		is.True(t, !c.Autocommit())
+		// It is not reached after one that is the last.
+		one, err := c.Prepare("select 1")
+		is.NotError(t, err)
+		n, err = c.RunAll([]sqlite.Run{{Stmt: one, First: make([]sqlite.Value, 1), Until: new(int64(1))}, {Stmt: gone}})
+		is.NotError(t, err)
+		is.Equal(t, 1, n)
+		is.NotError(t, one.Finalize())
 		is.NotError(t, begin.Finalize())
 	})
+}
+
+// The number tells whether another connection committed between two transactions only as long as this holds of SQLite: the
+// pragma fixes the state whose number it gives.
+func TestConn_dataVersion(t *testing.T) {
+	for _, mode := range []string{"wal", "delete"} {
+		t.Run("should fix the state of a transaction with the pragma as its first statement, and give another number after each commit of another connection, in the mode "+mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "test.db")
+			one := func(c *sqlite.Conn, sql string) int64 {
+				t.Helper()
+				s, err := c.Prepare(sql)
+				is.NotError(t, err)
+				row := make([]sqlite.Value, 1)
+				_, err = s.Run(nil, row)
+				is.NotError(t, err)
+				is.NotError(t, s.Finalize())
+				return row[0].Integer
+			}
+			var conns [2]*sqlite.Conn
+			for i := range conns {
+				var err error
+				conns[i], err = sqlite.Open(path)
+				is.NotError(t, err)
+				defer func() { is.NotError(t, conns[i].Close()) }()
+				is.NotError(t, conns[i].Exec("pragma journal_mode = "+mode))
+			}
+			reads, writes := conns[0], conns[1]
+			is.NotError(t, writes.Exec("create table t (a int) strict"))
+			const number, rows = "pragma main.data_version", "select count(*) from t"
+
+			last := int64(-1)
+			for i := range int64(5) {
+				is.NotError(t, reads.Exec("begin"))
+				n := one(reads, number)
+				is.True(t, n != last, "the number stayed after a commit")
+				if mode == "wal" {
+					is.NotError(t, writes.Exec("insert into t values (1)"))
+				} else {
+					// The transaction holds the lock of a reader, which keeps every commit out.
+					var e *sqlite.Error
+					err := writes.Exec("insert into t values (1)")
+					is.True(t, errors.As(err, &e) && e.Code == 5, fmt.Sprint(err))
+				}
+				is.Equal(t, i, one(reads, rows))
+				is.Equal(t, n, one(reads, number))
+				is.NotError(t, reads.Exec("commit"))
+				if mode != "wal" {
+					is.Equal(t, n, one(reads, number))
+					is.NotError(t, writes.Exec("insert into t values (1)"))
+				}
+				last = n
+			}
+		})
+	}
 }
 
 func TestStmt_Run_failures(t *testing.T) {

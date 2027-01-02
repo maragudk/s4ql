@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -306,6 +307,156 @@ func TestConn_snapshot(t *testing.T) {
 				is.NotError(t, writes.c.Exec(test.breaks), test.name)
 			}
 		}
+	})
+
+	// read runs a transaction of the connection, and gives whether it read the position. What it gives is what
+	// SQLite reads in the same transaction, also after a commit of writes that comes once the state is fixed.
+	read := func(t *testing.T, reads, writes *conn) bool {
+		t.Helper()
+		if reads.opening != nil {
+			reads.opening.runs[2].Rows = 0
+		}
+		position, schema, begun, err := reads.snapshot()
+		is.NotError(t, err)
+		is.True(t, begun && !reads.c.Autocommit())
+		again := reads.opening.runs[2].Rows == 1
+		if writes != nil {
+			is.NotError(t, writes.exec("update s4ql_cache set head = ?", format.Name{200}.String()))
+			is.NotError(t, writes.changeSchema("create table later (k int primary key) strict, without rowid"))
+		}
+		expected, err := reads.position()
+		is.NotError(t, err)
+		is.Equal(t, expected, position)
+		is.Equal(t, version(t, reads), schema)
+		is.NotError(t, reads.rollback())
+		return again
+	}
+	move := func(i byte) string { return fmt.Sprintf("update s4ql_cache set head = '%v'", format.Name{i}) }
+	for _, test := range []struct {
+		name string
+		sql  []string
+		// again is whether the next read must read the position, and maybe whether it may.
+		again, maybe bool
+	}{
+		{name: "nothing"},
+		{name: "a write that is open", sql: []string{"begin immediate", move(1)}},
+		{name: "a write that was rolled back", sql: []string{"begin immediate", move(1), "create table t (k int primary key) strict", "rollback"}},
+		{name: "a commit", sql: []string{move(1)}, again: true},
+		{name: "three commits", sql: []string{move(1), move(2), move(3)}, again: true},
+		{name: "a commit before a write that is open", sql: []string{move(1), "begin immediate", move(2)}, again: true},
+		{name: "a change of the schema", sql: []string{"create table t (k int primary key) strict"}, again: true},
+		{name: "a commit that changes neither", sql: []string{"create table t (k int primary key) strict", "insert into t values (1)"}, again: true},
+		{name: "a checkpoint", sql: []string{"pragma wal_checkpoint(passive)"}, maybe: true},
+		{name: "a checkpoint that truncates the log", sql: []string{"pragma wal_checkpoint(truncate)"}, maybe: true},
+		{name: "a commit and a checkpoint that truncates the log", sql: []string{move(1), "pragma wal_checkpoint(truncate)"}, again: true},
+		{name: "a checkpoint that truncates the log and a commit", sql: []string{"pragma wal_checkpoint(truncate)", move(1)}, again: true},
+	} {
+		t.Run("should give the position and the version of its state after "+test.name+" of another connection", func(t *testing.T) {
+			reads, writes := open(t)
+			is.True(t, read(t, reads, nil), "the first read did not read the position")
+			is.True(t, !read(t, reads, nil), "the second read read the position")
+			for _, sql := range test.sql {
+				is.NotError(t, writes.c.Exec(sql))
+			}
+			again := read(t, reads, nil)
+			is.True(t, test.maybe || again == test.again, fmt.Sprint("read again: ", again))
+			is.True(t, !read(t, reads, nil), "the read after that read the position")
+			if !writes.c.Autocommit() {
+				is.NotError(t, writes.c.Exec("commit"))
+				is.True(t, read(t, reads, nil))
+			}
+			// The state of a read that reads nothing again is fixed too.
+			is.True(t, !read(t, reads, writes))
+			is.True(t, read(t, reads, nil))
+		})
+	}
+
+	t.Run("should read the position again after an error, and after the connection has forgotten what it kept", func(t *testing.T) {
+		reads, writes := open(t)
+		is.True(t, read(t, reads, nil))
+		is.NotError(t, writes.c.Exec(move(1)))
+		reads.busyPositions = 1
+		_, _, begun, err := reads.snapshot()
+		is.Equal(t, kindBusy, classify(err))
+		is.True(t, begun)
+		is.NotError(t, reads.rollback())
+		reads.busyPositions = 0
+		is.True(t, read(t, reads, nil))
+		is.True(t, !read(t, reads, nil))
+		reads.forget()
+		is.True(t, read(t, reads, nil))
+	})
+
+	t.Run("should give the position and the version of its state on each of three connections, while two others commit in a random order", func(t *testing.T) {
+		var again, kept int
+		for seed := range uint64(40) {
+			rnd := rand.New(rand.NewPCG(seed, 0))
+			path := filepath.Join(t.TempDir(), "cache.db")
+			var conns [5]*conn
+			for i := range conns {
+				var err error
+				conns[i], err = openConn(sqlite.OpenVFS, path, Options{BusyTimeout: time.Second, LengthLimit: 1000})
+				is.NotError(t, err)
+				is.NotError(t, conns[i].setUp(true, "db-id"))
+			}
+			// open are the connections that read and have a transaction open, with what it gave.
+			type state struct {
+				position format.Name
+				schema   int64
+			}
+			open := map[*conn]state{}
+			var moves, tables int
+			check := func(c *conn) {
+				position, err := c.position()
+				is.NotError(t, err)
+				is.Equal(t, open[c], state{position, version(t, c)}, fmt.Sprint("seed ", seed))
+			}
+			for range 200 {
+				c, w := conns[rnd.IntN(3)], conns[3+rnd.IntN(2)]
+				switch n := rnd.IntN(20); {
+				case n < 11:
+					if _, ok := open[c]; ok {
+						check(c)
+						is.NotError(t, c.rollback())
+						delete(open, c)
+						continue
+					}
+					if c.opening != nil {
+						c.opening.runs[2].Rows = 0
+					}
+					position, schema, _, err := c.snapshot()
+					is.NotError(t, err)
+					open[c] = state{position, schema}
+					if c.opening.runs[2].Rows == 1 {
+						again++
+					} else {
+						kept++
+					}
+					if rnd.IntN(2) == 0 {
+						check(c)
+					}
+				case n < 14:
+					moves++
+					is.NotError(t, w.exec("update s4ql_cache set head = ?", format.Name{byte(moves), byte(moves >> 8)}.String()))
+				case n < 16:
+					tables++
+					is.NotError(t, w.changeSchema(fmt.Sprint("create table t", tables, " (k int primary key) strict")))
+				case n < 18:
+					is.NotError(t, w.c.Exec("begin immediate"))
+					is.NotError(t, w.c.Exec(move(250)))
+					is.NotError(t, w.c.Exec("rollback"))
+				case n < 19:
+					_, err := w.c.Checkpoint(sqlite.CheckpointPassive)
+					is.NotError(t, err)
+				case len(open) == 0:
+					is.NotError(t, w.c.Exec("pragma wal_checkpoint(truncate)"))
+				}
+			}
+			for _, c := range conns {
+				is.NotError(t, c.close(false))
+			}
+		}
+		is.True(t, again > 300 && kept > 300, fmt.Sprint(again, " reads read the position, and ", kept, " did not"))
 	})
 
 	t.Run("should fail inside a transaction, and leave that open", func(t *testing.T) {

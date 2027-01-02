@@ -198,10 +198,17 @@ func (rd *Reader) Read(ctx context.Context) (_ *ReadTx, err error) {
 		// commit, every position of that time is one of the two looks. A catch-up that found the
 		// cache elsewhere counts as more, by [DB.caughtUp].
 		if now.moves-before.moves <= 2 {
-			if !before.holds(r.position) && !now.holds(r.position) {
+			// The planted bug positionTrusted skips the comparison.
+			if !before.holds(r.position) && !now.holds(r.position) && !d.bugs.positionTrusted {
 				return nil, d.stop(ctx, fmt.Errorf("%w: %v: the cache is at %v, where this instance has it at %v or %v, so the file at its path is not the one that the instance writes to, as after the files of the cache were deleted or replaced", ErrLocal, operation, r.position, now.at, now.next))
 			}
-			if err := c.refreshTo(schema); err != nil {
+			if d.bugs.numberEarly {
+				// The planted bug may fix the state only here.
+				err = c.refresh()
+			} else {
+				err = c.refreshTo(schema)
+			}
+			if err != nil {
 				return nil, d.cacheError(ctx, operation, err)
 			}
 			return r, nil

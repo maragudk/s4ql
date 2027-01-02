@@ -427,6 +427,108 @@ func TestReader_Read(t *testing.T) {
 		})
 	}
 
+	// again reads on the reader rd as often as n says, and holds each read to the manifest and to the state.
+	again := func(t *testing.T, w *world, rd *core.Reader, n int, expected string) {
+		t.Helper()
+		for range n {
+			r, err := rd.Read(t.Context())
+			is.NotError(t, err)
+			is.Equal(t, w.manifest(t).Head, r.Position())
+			state, err := dump(t.Context(), r)
+			is.NotError(t, err)
+			is.Equal(t, expected, show(state))
+			is.NotError(t, r.Close(t.Context()))
+		}
+	}
+
+	t.Run("should give each read of one reader the newest state, with and without commits between them", func(t *testing.T) {
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		transact(t, d, create("t1", 1, "k"))
+		rd := newReader(t, d)
+		again(t, w, rd, 3, "t1(k*0): ")
+		var rows []string
+		for i := range 20 {
+			transact(t, d, upsert("t1", i))
+			rows = append(rows, fmt.Sprint(i))
+			again(t, w, rd, i%4, "t1(k*0): "+strings.Join(rows, " | "))
+		}
+		transact(t, d, dropTable("t1"), create("t2", 1, "k"))
+		again(t, w, rd, 3, "t2(k*0): ")
+	})
+
+	for _, shared := range []bool{true, false} {
+		t.Run(fmt.Sprint("should give a reader the newest state after another instance held the lease and committed, on the same cache: ", shared), func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				s := newScriptStore(w.client())
+				a := w.openWith(t, "a", w.host, s, core.Options{})
+				is.NotError(t, a.Wait(t.Context()))
+				transact(t, a, create("t1", 1, "k"))
+				rd := newReader(t, a)
+				again(t, w, rd, 3, "t1(k*0): ")
+
+				s.on("swap", "", drop, -1)
+				s.on("get", "", drop, -1)
+				cache := "b"
+				if shared {
+					cache = "a"
+				}
+				b := w.open(t, cache, core.Options{})
+				is.NotError(t, b.Wait(t.Context()))
+				transact(t, b, upsert("t1", 1))
+				_, err := rd.Read(t.Context())
+				is.Error(t, core.ErrNoLease, err)
+				transact(t, b, dropTable("t1"), create("t2", 1, "k", "v"), upsert("t2", 1, 2))
+				is.NotError(t, b.Close(t.Context()))
+				s.clear()
+				is.NotError(t, a.Wait(t.Context()))
+				again(t, w, rd, 3, "t2(k*0,v): 1,2")
+			})
+		})
+	}
+
+	t.Run("should serve a reader of the file that the instance writes to after the files of the cache were deleted, and stop at the first read of a new one", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			a := w.serve(t, "a", core.Options{})
+			transact(t, a, create("t1", 1, "k"))
+			rd := newReader(t, a)
+			again(t, w, rd, 2, "t1(k*0): ")
+			for _, suffix := range []string{"", "-wal", "-shm"} {
+				if err := os.Remove(filepath.Join(w.dir, "a.db"+suffix)); suffix != "-shm" || !errors.Is(err, os.ErrNotExist) {
+					is.NotError(t, err)
+				}
+			}
+			again(t, w, rd, 2, "t1(k*0): ")
+			transact(t, a, upsert("t1", 1))
+			again(t, w, rd, 2, "t1(k*0): 1")
+
+			_ = w.open(t, "a", core.Options{})
+			other := newReader(t, a)
+			for range 2 {
+				_, err := other.Read(t.Context())
+				is.Error(t, core.ErrStopped, err)
+				is.Error(t, core.ErrLocal, err)
+			}
+			_, err := rd.Read(t.Context())
+			is.Error(t, core.ErrStopped, err)
+		})
+	})
+
+	t.Run("should give the newest state after a read that found the cache busy", func(t *testing.T) {
+		w := newWorld(t)
+		var o core.Options
+		o.BusyPositions(3)
+		d := w.serve(t, "a", o)
+		transact(t, d, create("t1", 1, "k"))
+		rd := newReader(t, d)
+		// The first read makes the reader forget what it kept for another schema.
+		again(t, w, rd, 4, "t1(k*0): ")
+		transact(t, d, upsert("t1", 1))
+		_, err := rd.Read(t.Context())
+		is.Error(t, core.ErrBusy, err)
+		again(t, w, rd, 2, "t1(k*0): 1")
+	})
+
 	t.Run("should run a read transaction on each of twenty readers at once, each on the state of its start, while writes commit", func(t *testing.T) {
 		w := newWorld(t)
 		d := w.serve(t, "a", core.Options{})

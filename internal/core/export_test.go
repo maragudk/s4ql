@@ -80,6 +80,10 @@ var plantable = map[string]func(b *bugs){
 	"keysLeft":              func(b *bugs) { b.keysLeft = true },
 	"scansAlike":            func(b *bugs) { b.scansAlike = true },
 	"schemaKept":            func(b *bugs) { b.schemaKept = true },
+	"positionTrusted":       func(b *bugs) { b.positionTrusted = true },
+	"numberEarly":           func(b *bugs) { b.numberEarly = true },
+	"versionKept":           func(b *bugs) { b.versionKept = true },
+	"errorKept":             func(b *bugs) { b.errorKept = true },
 	"forgetDelete":          func(b *bugs) { b.forgetDelete = true },
 	"blobCut":               func(b *bugs) { b.blobCut = true },
 	"nullZero":              func(b *bugs) { b.nullZero = true },
@@ -289,6 +293,11 @@ func (s *spool) HasFile() bool { return s.f != nil }
 
 // Close the spool.
 func (s *spool) Close() { s.close() }
+
+// BusyPositions makes every n-th read of the position by a read connection fail as for a cache that is locked.
+func (o *Options) BusyPositions(n int) {
+	o.local.busyPositions = n
+}
 
 // SpoolFile is the file of a spool, which [Options.WrapSpools] wraps.
 type SpoolFile = spoolFile

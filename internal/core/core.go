@@ -170,6 +170,9 @@ type local struct {
 	memory *int
 	// readSets replaces that of [conn] in the same way.
 	readSets *int
+	// busyPositions makes every so many-th read of the position by a read connection fail as SQLite fails for a cache
+	// that is locked, if it is not 0.
+	busyPositions int
 }
 
 // hooks through which tests watch an instance from inside. The zero value sets none. A value is a

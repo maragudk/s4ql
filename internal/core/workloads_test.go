@@ -1376,6 +1376,21 @@ func calm(w workload) workload {
 	return w
 }
 
+// busyReads is the workload in which every third read of the position of the cache by a read connection finds the
+// cache locked.
+func busyReads(w workload) workload {
+	w.busyReads = true
+	w.options.BusyPositions(3)
+	return w
+}
+
+// stalledReads is the workload in which each read waits for a second between the call that fixes its state and its first
+// look at a row, so that the writers often commit in between.
+func stalledReads(w workload) workload {
+	w.stalls = map[string]time.Duration{"core: a read before the check of the lease": time.Second}
+	return w
+}
+
 // Symptoms of planted bugs, as parts of the texts of violations.
 const (
 	// stale: a read missed a commit that was acknowledged before it started.
@@ -1764,6 +1779,31 @@ var plantedBugs = []plantedBug{
 		name:     "a connection that keeps the tables that it looked up when another connection has changed the schema",
 		workload: plant(calm(singleWorkload), "schemaKept"),
 		symptoms: []string{"a read saw at commit", "sqlite: no such column: ", "sqlite: no such index: ", " has no column named ", "upsert: invalid: "},
+	},
+	{
+		bug:      "positionTrusted",
+		name:     "a read connection that gives the position that it read first for that of every later state",
+		workload: plant(calm(singleWorkload), "positionTrusted"),
+		symptoms: []string{stale, "a read saw at commit"},
+	},
+	{
+		bug:      "numberEarly",
+		name:     "a read connection that asks for the data version before its state is fixed",
+		workload: plant(calm(stalledReads(singleWorkload)), "numberEarly"),
+		symptoms: []string{"a read saw at commit"},
+	},
+	{
+		bug:      "versionKept",
+		name:     "a read connection that keeps the version of the schema that it read first",
+		workload: plant(calm(singleWorkload), "versionKept"),
+		symptoms: []string{"a read saw at commit", "sqlite: no such column: ", "sqlite: no such index: "},
+	},
+	{
+		bug:      "errorKept",
+		name:     "a read connection that keeps the position that it read last when the next read of it fails",
+		workload: plant(calm(busyReads(singleWorkload)), "errorKept"),
+		control:  new(plant(calm(singleWorkload), "errorKept")),
+		symptoms: []string{"so the file at its path is not the one that the instance writes to"},
 	},
 	{
 		// A scan then gives the row at a bound that it leaves out, leaves out the one at a bound that it takes, or
