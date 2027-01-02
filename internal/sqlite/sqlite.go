@@ -1457,8 +1457,8 @@ type Batch struct {
 // NewBatch that is empty.
 func NewBatch() *Batch { return &Batch{} }
 
-// Clear the batch of its rows, so that it holds no memory of them.
-func (b *Batch) Clear() { b.rows, b.at, b.long = 0, 0, nil }
+// Clear the batch of its rows, so that it holds no memory of them, and of the statement that gave them.
+func (b *Batch) Clear() { b.rows, b.at, b.long, b.stands = 0, 0, nil, false }
 
 // take the memory of up to most rows of so many values, and give how many rows it has room for.
 func (b *Batch) take(width, most int) int {

@@ -2264,6 +2264,27 @@ func TestCursor(t *testing.T) {
 		is.Equal(t, int64(7), r.RowsRead())
 	})
 
+	t.Run("should read the rows of a sort ahead after its first", func(t *testing.T) {
+		r, err := startRead(t, serve(t))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{Order: orderOf(desc(0))})
+		c.ReadAhead(2)
+		c.Hold()
+		for range 2 {
+			for _, want := range []int64{5, 4, 3, 2, 1, 0, 0} {
+				is.Equal(t, want, next(t, c))
+			}
+			c.Again(core.IndexScan{Order: orderOf(desc(0))})
+		}
+		is.Equal(t, int64(10), r.RowsRead())
+		// A scan that ends early counts every row that it sorted.
+		is.Equal(t, int64(5), next(t, c))
+		is.Equal(t, int64(4), next(t, c))
+		c.Close()
+		is.Equal(t, int64(15), r.RowsRead())
+	})
+
 	t.Run("should start over for other scans of its table with one statement for those of one shape", func(t *testing.T) {
 		r, err := startRead(t, serve(t))
 		is.NotError(t, err)

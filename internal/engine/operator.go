@@ -1086,7 +1086,7 @@ func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 // holds reports whether the condition is true of the row. A comparison with NULL on either side is
 // neither true nor false, as in SQLite, and gives false, as a WHERE leaves the row out for both. A
 // test for NULL is always true or false.
-func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
+func (c *condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	if c.once {
 		return c.outcome, nil
 	}
@@ -1097,13 +1097,14 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 		// The value of EXISTS, 1 or 0, which the statement computes once, or, for a correlated subquery, for
 		// each row.
 		if c.lateral != nil {
-			var err error
-			if c.value, err = c.lateral.value(row); err != nil {
+			v, err := c.lateral.value(row)
+			if err != nil {
 				return false, err
 			}
 			if c.not && c.lateral.checked.how.bugs.lateralNullExists && c.lateral.nullArgument(row) {
 				return false, nil
 			}
+			return existing(v, c.not), nil
 		}
 		return c.exists(), nil
 	}
@@ -1128,16 +1129,17 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	if c.position < 0 || c.position >= len(row) {
 		return false, internalError("a condition of the column at %v of a row of %v values", c.position, len(row))
 	}
-	v := row[c.position]
+	// The rows share the condition, so its value stays as it is.
+	v, value := row[c.position], c.value
 	if c.paired {
 		if c.pair < 0 || c.pair >= len(row) {
 			return false, internalError("a condition of the column at %v of a row of %v values", c.pair, len(row))
 		}
-		c.value = row[c.pair]
-		if err := asked(c.value, c.pair); err != nil {
+		value = row[c.pair]
+		if err := asked(value, c.pair); err != nil {
 			return false, err
 		}
-		if c.nullCompares && (v.HasNull() || c.value.HasNull()) && c.op != stmt.OpIsNull && c.op != stmt.OpIsNotNull {
+		if c.nullCompares && (v.HasNull() || value.HasNull()) && c.op != stmt.OpIsNull && c.op != stmt.OpIsNotNull {
 			// The planted bug.
 			return true, nil
 		}
@@ -1151,10 +1153,10 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	case stmt.OpIsNotNull:
 		return !v.HasNull(), nil
 	}
-	if v.HasNull() || c.value.HasNull() {
+	if v.HasNull() || value.HasNull() {
 		return false, nil
 	}
-	n, err := compare(v, c.value)
+	n, err := compare(v, value)
 	if err != nil {
 		return false, err
 	}
@@ -1176,9 +1178,10 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 }
 
 // exists reports whether the EXISTS or the NOT EXISTS of the value 1 or 0 is true. No value is true of neither.
-func (c condition) exists() bool {
-	return c.value.HasInteger() && (c.value.GetInteger() == 1) == !c.not
-}
+func (c *condition) exists() bool { return existing(c.value, c.not) }
+
+// existing is [condition.exists] of the value v of an EXISTS, or a NOT EXISTS with not.
+func existing(v *s4qlpb.Value, not bool) bool { return v.HasInteger() && (v.GetInteger() == 1) == !not }
 
 // computed reports whether the condition, whose side that it tests or whose value is computed for
 // each row, is true of the row. It computes both sides, in the order of the text, also where the
@@ -2778,7 +2781,7 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	if q.WithError != nil {
 		return nil, q.WithError
 	}
-	if src, err := how.kept.directly(r, args, limit, how.ordered); src != nil || err != nil {
+	if src, err := how.kept.directly(ctx, r, args, limit, how); src != nil || err != nil {
 		return src, err
 	}
 	res := how.kept.taken()

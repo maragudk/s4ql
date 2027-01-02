@@ -42,14 +42,19 @@ func (b build) selected(ctx context.Context, sel *namedSelect) (source, error) {
 	if err != nil {
 		return nil, err
 	}
-	s, list := sel.scan, sel.list
-	switch {
-	case list == nil:
+	if sel.list == nil {
 		return &project{src: rows, positions: sel.shown, named: sel.columns}, nil
-	case sel.by.distinct == nil && (sel.agg != nil || !list.windowed()) && (list.spooling() || s.join != nil && s.join.first().outer.access.order == sorted || s.streams && s.access.order == sorted):
-		return rows, nil
 	}
-	return &resultRows{src: rows, list: list}, nil
+	return b.withList(rows, sel.scan), nil
+}
+
+// withList gives the rows of the select list, from the rows of the scan s in the order of the select, which have the list already where
+// their sort computes it.
+func (b build) withList(rows source, s *scan) source {
+	if b.order.distinct == nil && (b.agg != nil || !b.list.windowed()) && (b.list.spooling() || s.join != nil && s.join.first().outer.access.order == sorted || s.streams && s.access.order == sorted) {
+		return rows
+	}
+	return &resultRows{src: rows, list: b.list}
 }
 
 // keepNames saves a separate template for each part of the statement.

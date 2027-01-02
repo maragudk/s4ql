@@ -1272,18 +1272,21 @@ func (i *indexSteps) first(few *fewValues) ([]sqlite.Value, bool, error) {
 	i.rests = false
 	width := widthOf(len(i.t.columns), i.scan.Columns)
 	read := few.take(width)
+	if i.ahead == 0 {
+		i.giveBatch()
+	} else if i.batch == nil {
+		i.batch = i.c.takeBatch()
+	}
 	if i.ahead > 0 && !sorting {
-		if i.batch == nil {
-			i.batch = i.c.takeBatch()
-		}
 		i.more, err = i.s.StartRows(i.ctx, args, i.batch, width, i.ahead)
 		clear(args)
 		i.rests = err == nil && !i.more
 		return read, err == nil && i.batch.Next(read), err
 	}
-	i.giveBatch()
+	// SQLite reads every row in the first step of a scan that it sorts, which [conn.start] takes alone, and the batch has those after it.
 	ok, err := i.c.start(i.ctx, i.s.Stmt, args, sorting, read)
 	clear(args)
+	i.more = ok
 	return read, ok, err
 }
 
