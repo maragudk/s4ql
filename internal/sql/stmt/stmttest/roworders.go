@@ -127,9 +127,11 @@ func (d *rowOrderDraw) ordered(src string, total, tied []string) string {
 
 // statement draws a select of one of the forms.
 func (d *rowOrderDraw) statement() string {
-	switch d.r.IntN(14) {
+	switch d.r.IntN(15) {
 	case 12, 13:
 		return d.zeroTies()
+	case 14:
+		return d.drawnTies()
 	case 0, 1:
 		return d.table()
 	case 2, 3:
@@ -327,6 +329,17 @@ func (d *rowOrderDraw) redrawn() string {
 		return d.ordered("select x.k, x.h * 2 as p, y.s"+both+" join cards as y on y.k = x.k and "+condition, []string{"x.k, x.h", "x.h, x.k"}, []string{"x.k", "x.h"})
 	}
 	return d.ordered("select x.k, x.h * 2 as p"+both+" where "+condition, []string{"x.k, x.h", "x.h, x.k"}, []string{"x.k", "x.h"})
+}
+
+// drawnTies draws a select whose ORDER BY leaves the equal rows of a UNION ALL tied, which a randomblob alone tells apart: in what
+// a row shows, or in the ON of a left join.
+func (d *rowOrderDraw) drawnTies() string {
+	both := " from (select k, h from cards union all select k, h from " + d.pick("cards", "marks") + ") as x"
+	order := " order by x.k" + d.pick("", " desc") + ", x.h"
+	if d.one(3) {
+		return "select x.k, y.s" + both + " left join cards as y on y.k = x.k and hex(randomblob(1)) < '80'" + order
+	}
+	return "select x.k, x.h, hex(randomblob(" + d.pick("1", "2") + ")) as p" + both + d.pick("", " where x.h > 0") + order
 }
 
 // numberedZeros draws a select with a row_number() over the rows of a UNION ALL, of which some are equal but for the sign of a zero: with the

@@ -1,5 +1,99 @@
 # CI
 
+## Planted bugs that few seeds found, 2027-01-02
+
+51 planted bugs were found by fewer than one in ten of 1,000 seeds by their own violation. Each now has a draw that shows its fault more often, or names the symptom that the fault mostly gives. The goal is more than 100 of 1,000 seeds, with and without crashes.
+
+### Measured in full
+
+Every bug of these profiles was run at 1,000 seeds in both builds, and the clean runs find nothing. In `schema`, `arithmetic`, `bodyjoins`, `correlated`, and `alterrename` no draw changed, so only the bug in the table was run. "Fewest" is the least in any 100 seeds in a row, with crashes and without.
+
+| Bug | Profile | Before | After | No crash | Fewest | Why few seeds found it | What changed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `returnedByIndex` | `returning` | 73 | 152 | 100 | 8, 3 | Few deletes show several whole rows | More `returning *`, ranges by key, and deletes of every row |
+| `subqueryBlobEmpty` | `ordered` | 98 | 262 | 190 | 17, 9 | Few blobs of one byte beside a subquery | A form with both |
+| `orderDistinctAny` | `uniqueorder` | 98 | 136 | 89 | 7, 1 | Few DISTINCTs over a join | More of them, and more windows |
+| `spoolHeldBits` | `forward` | 87 | 381 | 309 | 28, 23 | The two zeros rarely meet in a union | A union of both under a LIMIT |
+| `dropIndexStale` | `alterdrop` | 83 | 135 | 106 | 5, 6 | The dropped column seldom stands before one of an index | Two drops around a new index, and a column added again |
+| `dropKept` | `alterdrop` | 87 | 183 | 128 | 10, 7 | The model named the log, where a select shows it more often | The same draw. Own: a select with the old values |
+| `dropsReversed` | `alterdrop` | 92 | 265 | 194 | 17, 13 | Few statements drop two columns | The same draw |
+| `uniqueKeyOrder` | `unique` | 90 | 162 | 122 | 9, 6 | Few updates move several unique values | More updates of a chain |
+| `schemaOutside` | `schema` | 97 | 346 | 308 | 24, 22 | The model named a rarer order | Own: the delivered order |
+| `copyAcross` | `arithmetic` | 78 | 177 | 177 | 10, 10 | The model named the storage core | Own: the refusal by the rules of the types |
+| `joinedLimitLate` | `bodyjoins` | 83 | 279 | 189 | 21, 10 | The rows of the join often hide it | Own: the count of held rows |
+| `lateralNullMatches` | `correlated` | 81 | 244 | 177 | 13, 5 | The model named rows too many | Own: another value in the list |
+| `renamedEntryKept` | `alterrename` | 74 | 410 | 342 | 31, 23 | The model named changed tables alone | Own: a table that the transaction created |
+| `keyFirstFinds` | `keys` | 71 | 229 | 136 | 14, 6 | Few rows share the first column and are looked up by all | A join of a table with itself by its key |
+| `uniqueFirst` | `computed` | 67 | 162 | 162 | 10, 10 | Few inserts give NULL or a default beside a key that exists | Inserts that meet a row with computed defaults |
+| `excludedNoDefault` | `computed` | 50 | 129 | 129 | 4, 4 | The same | The same |
+| `valuesDefaultForNull` | `valuesexprs` | 67 | 433 | 424 | 34, 28 | An expression rarely gives NULL for a column with a default | Inserts of such expressions |
+| `sequenceRedrawn` | `roworder` | 72 | 766 | 634 | 65, 52 | A `randomblob` seldom decides among rows that tie | Rows that tie, with one in the list |
+| `selectedByName` | `insertselect` | 99 | 239 | 179 | 18, 11 | The model named rows, where a constraint breaks first | Own: the error of the insert |
+| `selectedPartial` | `insertselect` | 98 | 526 | 436 | 44, 29 | The select seldom fails at a later row | Selects that divide by zero at one |
+
+`arithmetic` and `computed` run in environments without crashes, so both builds give the same. `uniqueorder` and `alterdrop` ran on the tree with #486, the others just before it was merged.
+
+**Some bugs fell,** since a new draw takes calls from the others: `orderFirstNamed` from 101 to 92, `orderFirstTable` from 195 to 127, `orderAnyTable` from 314 to 246, and `dropDefaultLost` from 143 to 105. What the code before gave without crashes was not measured.
+
+**Still at or under 100 in one of the builds:** `sequenceSideNull` 119 and 73 without crashes, `orderFirstNamed` 92 and 75 without crashes, `orderPlainIndex` 121 and 79 without crashes, `dropDefaultLost` 105 and 81 without crashes, `orderPartitionLeft` 140 and 83 without crashes, `sequenceCompared` 110 and 89 without crashes, `orderDistinctAny` 136 and 89 without crashes, `orderFirstTable` 127 and 94 without crashes, `negativeUpdated` 163 and 99 without crashes, `returnedByIndex` 152 and 100 without crashes.
+
+### Measured with crashes alone
+
+The draws of these 14 profiles have changed too. The workflow `premerge` ran every bug of them at 1,000 seeds with crashes on 615fe4bc5, and every clean run found nothing. **Without crashes they were not run.** A bug marked * runs in an environment that has no crashes, so its number holds for both builds.
+
+| Bug | Profile | Before | After | What the generator draws more of |
+| --- | --- | --- | --- | --- |
+| `existsReadsOn` * | `selectlist` | 56 | 220 | Selects that divide by zero at one row, in `tieSequence` |
+| `keyFailsLate` * | `selectlist` | 78 | 185 | Selects that divide by zero at one row, in `tieSequence` |
+| `listBeforeLimit` * | `selectlist` | 80 | 174 | Selects that divide by zero at one row, in `tieSequence` |
+| `pointsOneRow` | `inlookup` | 58 | 394 | Lookups of several keys in a sorted order |
+| `sequenceLeftFree` | `joins3` | 60 | 224 | Three forms of a join of three tables |
+| `chainLaterOnFirst` | `joins3` | 89 | 228 | Three forms of a join of three tables |
+| `chainMiddleBackward` | `joins3` | 83 | 270 | Three forms of a join of three tables |
+| `chainOrderCrossed` * | `joins3` | 89 | 311 | Three forms of a join of three tables |
+| `likeByte` * | `like` | 63 | 633 | Patterns of one character of two bytes, and own: the rows too many of a NOT LIKE |
+| `likeNullFalse` * | `like` | 87 | 668 | Patterns of one character of two bytes, and own: the rows too many of a NOT LIKE |
+| `meetsUnmoved` | `insertorder` | 63 | 240 | Inserts whose rows come in another order than their keys |
+| `paramOuterCollides` | `params` | 63 | 278 | A parameter after the subquery that has one |
+| `returningWholeReal` | `returningexprs` | 85 | 351 | Negative zeros in an upsert, and own: a statement that runs and is to be refused |
+| `negativeUpserted` | `returningexprs` | 71 | 354 | Negative zeros in an upsert, and own: a statement that runs and is to be refused |
+| `bodyLimitLate` | `cte` | 91 | 443 | A condition over a limited body, and a body of one row that fails |
+| `cursorBodyErrorLost` | `cte` | 74 | 608 | A condition over a limited body, and a body of one row that fails |
+| `orErrorLost` | `or` | 78 | 549 | A side of an OR that fails, or that only the inner side takes |
+| `orOuterLoop` | `or` | 94 | 441 | A side of an OR that fails, or that only the inner side takes |
+| `pinInOr` | `limittext` | 80 | 522 | More left joins with a pin in WHERE, and own: the tie under the LIMIT |
+| `pinLeftOn` | `limittext` | 99 | 136 | More left joins with a pin in WHERE, and own: the tie under the LIMIT |
+| `joinOuterDirection` | `joins` | 87 | 293 | Joins read in two directions |
+| `cursorInnerLate` | `joins` | 90 | 321 | Joins read in two directions |
+| `jsonWide` | `json` | 88 | 648 | Casts of numbers past 64 bits |
+| `spoolSeparateSorter` * | `aggregates` | 65 | 115 | A `min` over NULLs, a shorter text that is the greatest, and more draws for the sorter |
+| `groupKeyLate` * | `aggregates` | 95 | 150 | A `min` over NULLs, a shorter text that is the greatest, and more draws for the sorter |
+| `minTakesNull` * | `aggregates` | 84 | 274 | A `min` over NULLs, a shorter text that is the greatest, and more draws for the sorter |
+| `maxByLength` * | `aggregates` | 66 | 124 | A `min` over NULLs, a shorter text that is the greatest, and more draws for the sorter |
+| `distinctShowsLast` | `crossed` | 84 | 153 | Joins of two bodies with calls in the list |
+| `callsTaken` | `crossed` | 80 | 162 | Joins of two bodies with calls in the list |
+| `bodyTurned` | `crossed` | 93 | 197 | Joins of two bodies with calls in the list |
+| `carriedItemsLost` | `crossed` | 65 | 296 | Joins of two bodies with calls in the list |
+
+**Other bugs of these profiles that are now at or under 100,** since the new draws take calls from them: `groupTrimBlob` from 121 to 58, `bodyConditionLast` from 107 to 73, `likePrefix` from 115 to 82, `nameTableColumns` from 161 to 82, `likeFoldsAll` from 126 to 85, `bodyConditionInGroup` from 112 to 89, `pointsDescending` from 108 to 97, `chainOnMatches` from 125 to 98, `hexNull` from 105 to 99, `tooLongIsFalse` from 118 to 99, `pinPart` from 109 to 100.
+
+`premerge` also found twelve seeds that showed a planted fault by a violation that its list did not have. The seeds stand in the lists of `simulation_test.go`:
+
+- **The rows of an aggregate under `order by random()`** (17523, 19539, and 24595 of `countArgCountsNull`, 14643 of `groupDropLast`, 13971 of `groupFoldText`).
+- **A group too few in a scalar subquery,** so that its second row, which the rules refuse, is missing (18483 of `groupTrimBlob`).
+- **A change of another row, which counts as many changes** (30168 of `orServes`): the `max(k)` of its subquery is 2 and not 4.
+- **Another argument:** an update that finds one row of two (4611686018427391630 of `paramRepeated`), and a row that an insert gives back (4611686018427393838 of `paramFolded`).
+- **A DISTINCT that ends early,** as its order passes for delivered (4611686018427393653 and 4611686018427409237 of `pointsPin`).
+- **A read where the null of a constant document lets no row pass** (4611686018427406513 of `jsonNullText`).
+
+### What is left
+
+- **Run the 14 profiles without crashes** at 1,000 seeds: `selectlist`, `aggregates`, `joins`, `or`, `joins3`, `cte`, `returningexprs`, `like`, `params`, `json`, `crossed`, `inlookup`, `insertorder`, and `limittext`.
+- **Raise the bugs at or under 100 above,** `groupTrimBlob` and `bodyConditionLast` first. In `uniqueorder` the windows, the DISTINCTs, and the joins compete for the same calls, and a weight that lifts one sinks another.
+- **Fixed in the checks:** `run.runWrite` judged an update by the columns of an earlier statement, so that the rules chose another index than the engine. Seed 4611686018427391557 of `unique` showed it without a planted bug.
+- **No fault in the engine was found.**
+- **Pinned examples keep the kinds that the new draws moved** below three or below their floor. No floor is lower.
+
 ## Forms that the generated checks reach too rarely, 2027-01-01
 
 The branch of the join cursors reported that only 224 generated queries have a `union all`, and that 25 of 1,000 seeds find `cursorArmTwice` by its own violation. We counted every form at CI's size, and drew the rare ones more often where a planted bug showed that they were too rare.
@@ -21,7 +115,7 @@ The branch of the join cursors reported that only 224 generated queries have a `
 | `keepTooBig` | 41, 40 own | 110, 107 own | An update that fails with a text too long only after it has changed two rows. |
 
 - **No bug of the seven profiles is under one seed in twenty by its own violation.** We ran all 95. The lowest is `existsReadsOn` with 56. Where a rate in [the results](../../internal/engine/README.md#results) fell much, such as `schemaOutside` from 281 to 97, the own violation had another text when we measured it before: with that of today, the code before this change gives 106.
-- **`wider` has one bug left,** `chainOrderCrossed`. `orderFirstNamed`, `subqueriesReversed`, `differenceUnsigned`, and `schemaBoundOpen` run on the ordinary 100 seeds.
+- **`wider`, the larger limits of seeds for single bugs, had one bug left,** and went with [the round of 2027-01-02](#planted-bugs-that-few-seeds-found-2027-01-02). `orderFirstNamed`, `subqueriesReversed`, `differenceUnsigned`, and `schemaBoundOpen` run on the ordinary 100 seeds.
 - **What it costs:** the three tests of the seven profiles took 308 s of CPU before and 315 after on the Mac Mini, the least of two to five runs of each, and `crossed` alone 36.6 and 39.2. Their planted bugs took 184 and 191. The files of costs are not measured again: that takes runs of CI.
 - **Pinned examples keep 27 rare kinds** that the new draws moved below three or below their floor: 23 seeds for 21 kinds in the engine, and 8 seeds for 6 in the driver check. No floor is lower. `or: side with NOT IN` is in `shared.kinds`, since `roworder` reaches it too.
 - **Fixed in the checks: the model of merged bodies read a name of a joined body in the body of the first item,** and gave the columns of a CTE with a list of names the types of the first columns of its table. Seed 4611686018436988626 of hammer, whose ORDER BY holds integers alone, was refused by the rules and not by the engine, for the first of the two.
@@ -40,8 +134,7 @@ Forms that fewer than 500 statements run, and the planted bugs that fewer than o
 - **Inserts of a select** with DISTINCT (38 to 148), GROUP BY (89 to 382), or an aggregate (176).
 - **A statement whose rows come from `heldLookup`** (22). Most of its work is inside a join, where it reads a held body for each outer row.
 - **No planted bug is aimed at** a window under a window, an arm with a window function, or a `union` beside a `union all` in an insert. Bugs of the operators run on them.
-- **Bugs of the seven profiles:** `existsReadsOn` 56, `carriedItemsLost` 65, `sequenceRedrawn` 72, `keyFailsLate` 78, `callsTaken` 80, `listBeforeLimit` 80, `lateralNullMatches` 81, `distinctShowsLast` 84, `bodyTurned` 93, `schemaOutside` 97, `orderDistinctAny` 98.
-- **Bugs of other profiles,** by the results as they stand: `excludedNoDefault` 50, `pointsOneRow` 58, `sequenceLeftFree` 60, `likeByte` 63, `meetsUnmoved` 63, `paramOuterCollides` 63, `spoolSeparateSorter` 65, `maxByLength` 66, `uniqueFirst` 67, `valuesDefaultForNull` 67, `keyFirstFinds` 71, `negativeUpserted` 71, `returnedByIndex` 73, `cursorBodyErrorLost` 74, `renamedEntryKept` 74, `copyAcross` 78, `orErrorLost` 78, `pinInOr` 80, `chainMiddleBackward` 83, `dropIndexStale` 83, `joinedLimitLate` 83, `minTakesNull` 84, `returningWholeReal` 85, `dropKept` 87, `joinOuterDirection` 87, `likeNullFalse` 87, `spoolHeldBits` 87, `jsonWide` 88, `chainLaterOnFirst` 89, `chainOrderCrossed` 89, `cursorInnerLate` 90, `uniqueKeyOrder` 90, `bodyLimitLate` 91, `dropsReversed` 92, `orOuterLoop` 94, `groupKeyLate` 95, `selectedPartial` 98, `subqueryBlobEmpty` 98, `pinLeftOn` 99, `selectedByName` 99.
+- **Planted bugs that few seeds find:** see [the section on them](#planted-bugs-that-few-seeds-found-2027-01-02), which raised the 51 that were listed here.
 
 ### What the statements of CI reach
 

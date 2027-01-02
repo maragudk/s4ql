@@ -1,7 +1,7 @@
 # What crossed of TestDifferential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-5026	1675	compared with SQLite
-729	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-375	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+5042	1680	compared with SQLite
+750	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+361	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 14	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 251	83	reached: ORDER BY run by every path
 66	22	reached: SET with literal integer ok, rows changed
@@ -37,33 +37,33 @@
 7	2	reached: crossed: aggregate: s4ql: integer overflow
 4	1	reached: crossed: aggregate: too big
 22	7	reached: crossed: body: ran
-29	9	reached: crossed: body: refused
-214	71	reached: crossed: body: rows
+18	6	reached: crossed: body: refused
+241	80	reached: crossed: body: rows
 11	3	reached: crossed: body: s4ql: division by zero
-21	7	reached: crossed: body: s4ql: integer overflow
-21	7	reached: crossed: body: too big
+19	6	reached: crossed: body: s4ql: integer overflow
+18	6	reached: crossed: body: too big
 126	42	reached: crossed: delete: ran
 21	7	reached: crossed: distinct: ran
 11	3	reached: crossed: distinct: refused
 21	7	reached: crossed: distinct: rows
 15	5	reached: crossed: distinct: s4ql: division by zero
-18	6	reached: crossed: distinct: s4ql: integer overflow
+16	5	reached: crossed: distinct: s4ql: integer overflow
 3	1	reached: crossed: distinct: too big
 3	1	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
 20	6	reached: crossed: groups: ran
 8	2	reached: crossed: groups: refused
-33	11	reached: crossed: groups: rows
+34	11	reached: crossed: groups: rows
 24	8	reached: crossed: groups: s4ql: division by zero
 10	3	reached: crossed: groups: s4ql: integer overflow
 4	1	reached: crossed: groups: s4ql: real result that is not finite
 4	1	reached: crossed: groups: too big
-88	29	reached: crossed: join of a union all: rows
-47	15	reached: crossed: join of bodies: 1/1: integer overflow
-12	4	reached: crossed: join of bodies: ran
-71	23	reached: crossed: join of bodies: refused
-132	44	reached: crossed: join of bodies: rows
-42	14	reached: crossed: join of bodies: s4ql: division by zero
-22	7	reached: crossed: join of bodies: s4ql: integer overflow
+53	17	reached: crossed: join of a union all: rows
+72	24	reached: crossed: join of bodies: 1/1: integer overflow
+11	3	reached: crossed: join of bodies: ran
+116	38	reached: crossed: join of bodies: refused
+138	46	reached: crossed: join of bodies: rows
+36	12	reached: crossed: join of bodies: s4ql: division by zero
+18	6	reached: crossed: join of bodies: s4ql: integer overflow
 3	1	reached: crossed: join of bodies: too big
 13	4	reached: crossed: join: ran
 5	1	reached: crossed: join: refused
@@ -74,7 +74,7 @@
 8	2	reached: crossed: left join: rows
 4	1	reached: crossed: left join: s4ql: division by zero
 3	1	reached: crossed: left join: too big
-16	5	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+11	3	reached: crossed: select: 1/1: ESCAPE expression must be a single character
 32	10	reached: crossed: select: ran
 10	3	reached: crossed: select: refused
 43	14	reached: crossed: select: rows
@@ -108,8 +108,9 @@
 68	22	reached: exact write errors: an update or a delete judged by the rules of order
 34	11	reached: exact write errors: the first failure by the rules of order, due and given
 4	1	reached: groups: aggregate LIMIT cuts groups
-2	-	reached: groups: aggregate ascending
-2	-	reached: groups: order by aggregate alias
+4	1	reached: groups: aggregate ascending
+1	-	reached: groups: aggregate order without LIMIT
+4	1	reached: groups: order by aggregate alias
 6	2	reached: in: IN in WHERE
 15	5	reached: in: NOT IN in WHERE
 2	-	reached: in: NOT IN in an OR of WHERE
@@ -179,9 +180,9 @@
 4	1	reached: or: side with IS NOT NULL
 7	2	reached: or: side with IS NULL
 2	-	reached: or: side with a scalar subquery
-176	58	reached: order: open: SELECT of more than one row without ORDER BY
-11	3	reached: order: open: SELECT with an ORDER BY that can tie
-18	6	reached: order: random: ok
+187	62	reached: order: open: SELECT of more than one row without ORDER BY
+12	4	reached: order: open: SELECT with an ORDER BY that can tie
+12	4	reached: order: random: ok
 298	99	reached: path backward
 706	235	reached: path forward
 52	17	reached: path of an index of a descending column
@@ -205,4 +206,4 @@
 90	30	reached: update with WHERE ok, rows changed
 596	198	reached: upsert do nothing on a conflict ok
 1368	456	reached: upsert do nothing without a conflict ok
-152	50	reached: zeros: decided by the order of the rows
+127	42	reached: zeros: decided by the order of the rows

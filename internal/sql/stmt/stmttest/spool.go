@@ -551,7 +551,7 @@ func spoolSequence(r Rand, last int) []Call {
 		add(head + " having " + having() + " order by " + choose("n", "count(*)") + dir() + ", " + key + dir() + fmt.Sprintf(" limit %d", 1+r.IntN(2)))
 	}
 	add("select " + arithmetic + ", sum(k) from batches group by " + arithmetic + " order by " + choose("sum(k)", "count(*)") + " + (" + arithmetic + ")" + dir())
-	for _, k := range []int{1, 3 + r.IntN(4)} {
+	for _, k := range []int{1, 3 + r.IntN(4), 3 + r.IntN(4), 7} {
 		key := fmt.Sprintf("%d / (k - %d)", 1+r.IntN(20), k)
 		head := "select " + key + ", count(*) from batches group by " + key
 		add(head + choose("", " order by "+key+dir()+" limit 1"))

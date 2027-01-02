@@ -264,6 +264,9 @@ func (d *limitDraw) loosen(t limitTest) (limitTest, string) {
 	literal, _ := d.value(t.column)
 	free := limitTest{ref: t.ref, column: t.column, on: t.on && !d.left}
 	switch n := d.r.IntN(12); {
+	case n >= 8 && d.left:
+		free.text, free.on = name+" = "+literal, true
+		return free, "pin in WHERE in place of the ON of a left join"
 	case n < 2, n >= 4 && d.exec && strings.HasSuffix(d.head, " = ("):
 		// The rules of the scalar subquery of a write know no OR.
 		free.text = name + " in (" + literal + ")"
@@ -286,9 +289,6 @@ func (d *limitDraw) loosen(t limitTest) (limitTest, string) {
 	case n < 8 && d.shown != nil:
 		free.text, free.inside = t.column+" = "+literal, true
 		return free, "pin around the body in place of in it"
-	case n < 9 && d.left:
-		free.text, free.on = name+" = "+literal, true
-		return free, "pin in WHERE in place of the ON of a left join"
 	}
 	other, _ := d.value(t.column)
 	free.text = "(" + name + " = " + literal + " or " + name + " = " + other + ")"
@@ -310,7 +310,7 @@ func (d *limitDraw) columns(i int) []string {
 
 // join has the two tables, in either order.
 func (d *limitDraw) join() {
-	d.form, d.left = "join", d.r.IntN(2) == 0
+	d.form, d.left = "join", d.r.IntN(3) > 0
 	left := map[bool]string{true: " left"}[d.left]
 	d.refs = []limitRef{{d.s.lines, "l."}, {d.s.stock, "s."}}
 	d.from = "lines as l" + left + " join stock as s on s.g = l.g"

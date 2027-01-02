@@ -1,18 +1,18 @@
 # What crossed of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-6381	2127	compared with SQLite
+6433	2144	compared with SQLite
 38	12	delete attempt to write a readonly database
-916	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-323	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
+947	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+311	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 9	=	excused: rows, judged by the model of the statement or by SQLite without the limit and in the order of the text, where SQLite fails
 124	41	reached: WHERE run by every path on a table with an index
 1	-	reached: adding: refused, where no model says whether the order can tie
-75	25	reached: arithmetic: table read back after an evaluation error in a write transaction
+76	25	reached: arithmetic: table read back after an evaluation error in a write transaction
 58	19	reached: arithmetic: update that sets a column from itself that changed rows
 358	119	reached: changed both ways
 102	34	reached: changed both ways in a read-only transaction
 52	17	reached: commit of a transaction whose update or delete changed rows
 45	15	reached: commit of a transaction with a create index or a drop index
-50	16	reached: commit of a transaction with an evaluation error
+51	17	reached: commit of a transaction with an evaluation error
 14	4	reached: create index attempt to write a readonly database
 14	4	reached: create index if not exists attempt to write a readonly database in a read-only transaction
 47	15	reached: create index if not exists did its work in a write transaction
@@ -30,35 +30,35 @@
 4	1	reached: crossed: aggregate: too big
 3	1	reached: crossed: body: 1/1: ESCAPE expression must be a single character
 49	16	reached: crossed: body: ran
-19	6	reached: crossed: body: refused
-204	68	reached: crossed: body: rows
+20	6	reached: crossed: body: refused
+227	75	reached: crossed: body: rows
 10	3	reached: crossed: body: s4ql: division by zero
-17	5	reached: crossed: body: too big
+12	4	reached: crossed: body: too big
 38	12	reached: crossed: delete: 8/8: attempt to write a readonly database
 96	32	reached: crossed: delete: ran
-41	13	reached: crossed: distinct: ran
+39	13	reached: crossed: distinct: ran
 5	1	reached: crossed: distinct: refused
-28	9	reached: crossed: distinct: rows
+29	9	reached: crossed: distinct: rows
 9	3	reached: crossed: distinct: s4ql: division by zero
-10	3	reached: crossed: distinct: s4ql: integer overflow
+11	3	reached: crossed: distinct: s4ql: integer overflow
 6	2	reached: crossed: distinct: too big
 3	1	reached: crossed: groups: 1/1: ESCAPE expression must be a single character
-42	14	reached: crossed: groups: ran
+43	14	reached: crossed: groups: ran
 7	2	reached: crossed: groups: refused
-23	7	reached: crossed: groups: rows
+22	7	reached: crossed: groups: rows
 13	4	reached: crossed: groups: s4ql: division by zero
 4	1	reached: crossed: groups: s4ql: integer overflow
 3	1	reached: crossed: groups: too big
-128	42	reached: crossed: join of a union all: 1/1: no such table: zeros
-74	24	reached: crossed: join of a union all: rows
-58	19	reached: crossed: join of bodies: 1/1: integer overflow
-51	17	reached: crossed: join of bodies: 1/1: no such table: goods
-62	20	reached: crossed: join of bodies: 1/1: no such table: parts
-60	20	reached: crossed: join of bodies: ran
-70	23	reached: crossed: join of bodies: refused
-127	42	reached: crossed: join of bodies: rows
-34	11	reached: crossed: join of bodies: s4ql: division by zero
-16	5	reached: crossed: join of bodies: s4ql: integer overflow
+103	34	reached: crossed: join of a union all: 1/1: no such table: zeros
+64	21	reached: crossed: join of a union all: rows
+78	26	reached: crossed: join of bodies: 1/1: integer overflow
+70	23	reached: crossed: join of bodies: 1/1: no such table: goods
+53	17	reached: crossed: join of bodies: 1/1: no such table: parts
+54	18	reached: crossed: join of bodies: ran
+116	38	reached: crossed: join of bodies: refused
+137	45	reached: crossed: join of bodies: rows
+29	9	reached: crossed: join of bodies: s4ql: division by zero
+12	4	reached: crossed: join of bodies: s4ql: integer overflow
 5	1	reached: crossed: join: 1/1: ESCAPE expression must be a single character
 27	9	reached: crossed: join: ran
 7	2	reached: crossed: join: rows
@@ -66,7 +66,7 @@
 20	6	reached: crossed: left join: ran
 9	3	reached: crossed: left join: rows
 6	2	reached: crossed: left join: s4ql: division by zero
-28	9	reached: crossed: select: 1/1: ESCAPE expression must be a single character
+20	6	reached: crossed: select: 1/1: ESCAPE expression must be a single character
 46	15	reached: crossed: select: ran
 8	2	reached: crossed: select: refused
 46	15	reached: crossed: select: rows
@@ -92,10 +92,9 @@
 9	3	reached: crossed: window: too big
 56	18	reached: exact write errors: an update or a delete judged by the rules of order
 22	7	reached: exact write errors: the first failure by the rules of order, due and given
-1	-	reached: groups: aggregate LIMIT cuts groups
-3	1	reached: groups: aggregate ascending
-2	-	reached: groups: aggregate order without LIMIT
-3	1	reached: groups: order by aggregate alias
+2	-	reached: groups: aggregate LIMIT cuts groups
+1	-	reached: groups: aggregate ascending
+1	-	reached: groups: order by aggregate alias
 1	-	reached: in: IN in ON of an inner join
 12	4	reached: in: IN in WHERE
 2	-	reached: in: IN in an OR of WHERE
@@ -191,14 +190,14 @@
 3	1	reached: or: side with IS NOT NULL
 4	1	reached: or: side with IS NULL
 2	-	reached: or: side with a scalar subquery
-161	53	reached: order: open: SELECT of more than one row without ORDER BY
-14	4	reached: order: open: SELECT with an ORDER BY that can tie
-21	7	reached: order: random: ok
+154	51	reached: order: open: SELECT of more than one row without ORDER BY
+7	2	reached: order: open: SELECT with an ORDER BY that can tie
+17	5	reached: order: random: ok
 512	170	reached: path that delivers the order
 744	248	reached: path that sorts
 20	6	reached: roll back of a transaction whose update or delete changed rows
 17	5	reached: roll back of a transaction with a create index or a drop index
-22	7	reached: roll back of a transaction with an evaluation error
+23	7	reached: roll back of a transaction with an evaluation error
 165	55	reached: rows: do nothing: ok
 15	5	reached: rows: fails before its rows: attempt to write a readonly database
 53	17	reached: rows: fails before its rows: no such table
@@ -208,6 +207,6 @@
 471	157	reached: upsert in a read-only transaction attempt to write a readonly database
 397	132	reached: upsert on a conflict ok
 1158	386	reached: upsert without a conflict ok
-139	46	reached: zeros: decided by the order of the rows
+115	38	reached: zeros: decided by the order of the rows
 57	19	update attempt to write a readonly database
 19	6	update with a parameter attempt to write a readonly database

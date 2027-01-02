@@ -107,12 +107,22 @@ func (d *orderDraw) order() string { return callOrder(d.pick, "z", "", "v", "g")
 // insert of the rows of a select into the table d, or into w, which has a second unique column, with ON CONFLICT.
 func (d *orderDraw) insert(table string) string {
 	third := map[string]string{"d": "z", "w": "u"}[table]
+	if table == "w" && d.r.IntN(4) == 0 {
+		return d.moved()
+	}
 	conflict := d.pick(" on conflict do nothing", " on conflict (k) do nothing", " on conflict (k) do update set v = excluded.v", " on conflict (k) do update set "+third+" = excluded."+third,
 		" on conflict (k) do update set v = coalesce(v, 0) / 2 + excluded.k", " on conflict (k) do update set v = excluded.v where excluded.v > 2")
 	if table == "w" && d.r.IntN(2) == 0 {
 		conflict = d.pick(" on conflict (u) do nothing", " on conflict (k) do update set u = excluded.u", " on conflict (u) do update set v = excluded.v", " on conflict (u) do update set k = excluded.k")
 	}
 	return "insert into " + table + " " + d.met(table) + conflict + d.pick("", " returning *")
+}
+
+// moved is an insert into w of rows that differ in both of its unique columns, where a DO UPDATE sets one of the two, so that a
+// row can meet the one that another row moved.
+func (d *orderDraw) moved() string {
+	return "insert into w select k, v, " + d.pick("k", "k + 1", "k") + " from m" + d.pick(" where true", " where k < 4", " where k > 2", " where true order by v") +
+		d.pick(" on conflict (k) do update set u = excluded.u", " on conflict (k) do update set u = excluded.v", " on conflict (u) do update set k = excluded.k") + d.pick("", " returning *")
 }
 
 // met is a select of rows for the table that can meet. The ORDER BY of most of them leaves no two tied.

@@ -1,181 +1,179 @@
 # What default/insertselect of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-471	157	NULL values in the log
-1588	529	SQLite's error
+396	132	NULL values in the log
+1690	563	SQLite's error
 9	3	budget: rows of the select of an insert
 9	3	budget: rows of the select of an insert and its groups
 9	3	budget: write after refusal
-52	17	close and open
-489	163	commits
-115	38	commits of more than one statement
-163	54	commits with a parameter
-1889	629	committed writes
-17	5	crash, then a copy of the cache
-23	7	crash, then an empty cache
-15	5	crash, then an empty cache, of a log with an index
+51	17	close and open
+464	154	commits
+91	30	commits of more than one statement
+131	43	commits with a parameter
+1666	555	committed writes
+18	6	crash, then a copy of the cache
+22	7	crash, then an empty cache
+14	4	crash, then an empty cache, of a log with an index
 40	13	create index: 1/1: no such table: …
 9	3	create index: 8/8: attempt to write a readonly database
-172	57	create index: ok
-36	12	create tables with a default expression in the log
-112	37	create tables with a default in the log
-103	34	deletes read by an index
-157	52	failed: no lease
-5	1	failed: stopped
+135	45	create index: ok
+37	12	create tables with a default expression in the log
+105	35	create tables with a default in the log
+85	28	deletes read by an index
+154	51	failed: no lease
+4	1	failed: stopped
 32	10	failed: timeout
-32	10	fault: broken read
-13	4	fault: conflict
-17	5	fault: cut-off
-70	23	fault: lost request
-81	27	fault: lost response
-67	22	fault: no answer
+29	9	fault: broken read
+12	4	fault: conflict
+15	5	fault: cut-off
+68	22	fault: lost request
+77	25	fault: lost response
+65	21	fault: no answer
 7	2	fault: outage
-136	45	fault: slow way
-6	2	fault: write applied after a crash
-13	4	fault: write applied after its caller gave up
-49	16	fault: write stuck in the network
-30	10	insertselect: DO UPDATE of some rows beside inserted ones
-124	41	insertselect: a column left out with a default
-89	29	insertselect: a column left out with a default that is an expression
+126	42	fault: slow way
+3	1	fault: write applied after a crash
+14	4	fault: write applied after its caller gave up
+51	17	fault: write stuck in the network
+19	6	insertselect: DO UPDATE of some rows beside inserted ones
+110	36	insertselect: a column left out with a default
+116	38	insertselect: a column left out with a default that is an expression
 1	-	insertselect: a later row fails: NOT NULL constraint failed
-39	13	insertselect: a later row fails: UNIQUE constraint failed
-117	39	insertselect: a read-only transaction
-63	21	insertselect: a result column with the name of another column
-192	64	insertselect: columns in another order
-7	2	insertselect: do nothing with RETURNING: a row meets one of the statement
-29	9	insertselect: do nothing with RETURNING: no row
-46	15	insertselect: do nothing with RETURNING: ok
+31	10	insertselect: a later row fails: UNIQUE constraint failed
+151	50	insertselect: a read-only transaction
+42	14	insertselect: a result column with the name of another column
+154	51	insertselect: columns in another order
+1	-	insertselect: do nothing with RETURNING: a row meets one of the statement
+31	10	insertselect: do nothing with RETURNING: no row
+30	10	insertselect: do nothing with RETURNING: ok
 3	1	insertselect: do nothing: UNIQUE constraint failed
-3	1	insertselect: do nothing: a row meets one of the statement
-25	8	insertselect: do nothing: no row
-49	16	insertselect: do nothing: ok
-1	-	insertselect: do update with RETURNING: NOT NULL constraint failed
-8	2	insertselect: do update with RETURNING: UNIQUE constraint failed
-2	-	insertselect: do update with RETURNING: a row meets one of the statement
-2	-	insertselect: do update with RETURNING: an evaluation error of the select
-67	22	insertselect: do update with RETURNING: no row
-62	20	insertselect: do update with RETURNING: ok
-6	2	insertselect: do update: NOT NULL constraint failed
-7	2	insertselect: do update: UNIQUE constraint failed
+2	-	insertselect: do nothing: a row meets one of the statement
+24	8	insertselect: do nothing: no row
+45	15	insertselect: do nothing: ok
+1	-	insertselect: do update with RETURNING: UNIQUE constraint failed
+3	1	insertselect: do update with RETURNING: a row meets one of the statement
+1	-	insertselect: do update with RETURNING: an evaluation error of the select
+42	14	insertselect: do update with RETURNING: no row
+50	16	insertselect: do update with RETURNING: ok
+2	-	insertselect: do update: NOT NULL constraint failed
+4	1	insertselect: do update: UNIQUE constraint failed
 10	3	insertselect: do update: a row meets one of the statement
-44	14	insertselect: do update: no row
-65	21	insertselect: do update: ok
+34	11	insertselect: do update: no row
+49	16	insertselect: do update: ok
 3	1	insertselect: follows a refusal: move the order out of the body
 4	1	insertselect: follows a refusal: order the rows of a LIMIT
-6	2	insertselect: follows a refusal: write ON CONFLICT DO NOTHING for OR IGNORE
-7	2	insertselect: follows a refusal: write VALUES in a compound as SELECT
-393	131	insertselect: insert in a write transaction
-232	77	insertselect: insert of its own that changes nothing
-34	11	insertselect: insert of its own that fails
-222	74	insertselect: insert of the log
-1	-	insertselect: insert with RETURNING: NOT NULL constraint failed
-40	13	insertselect: insert with RETURNING: UNIQUE constraint failed
-4	1	insertselect: insert with RETURNING: an evaluation error of the select
-87	29	insertselect: insert with RETURNING: no row
-48	16	insertselect: insert with RETURNING: ok
-2	-	insertselect: insert: NOT NULL constraint failed
-40	13	insertselect: insert: UNIQUE constraint failed
-4	1	insertselect: insert: an evaluation error of the select
-98	32	insertselect: insert: no row
-78	26	insertselect: insert: ok
-527	175	insertselect: names
-55	18	insertselect: not held by a model
-141	47	insertselect: order: ORDER BY
-57	19	insertselect: order: ORDER BY and LIMIT
-38	12	insertselect: order: none
-6	2	insertselect: refused: cast a number for a column of text
-6	2	insertselect: refused: cast in the list around a window function
+5	1	insertselect: follows a refusal: write ON CONFLICT DO NOTHING for OR IGNORE
+2	-	insertselect: follows a refusal: write VALUES in a compound as SELECT
+314	104	insertselect: insert in a write transaction
+184	61	insertselect: insert of its own that changes nothing
+50	16	insertselect: insert of its own that fails
+196	65	insertselect: insert of the log
+2	-	insertselect: insert with RETURNING: NOT NULL constraint failed
+33	11	insertselect: insert with RETURNING: UNIQUE constraint failed
+68	22	insertselect: insert with RETURNING: no row
+49	16	insertselect: insert with RETURNING: ok
+1	-	insertselect: insert: NOT NULL constraint failed
+31	10	insertselect: insert: UNIQUE constraint failed
+24	8	insertselect: insert: an evaluation error of the select
+77	25	insertselect: insert: no row
+63	21	insertselect: insert: ok
+587	195	insertselect: names
+48	16	insertselect: not held by a model
+101	33	insertselect: order: ORDER BY
+41	13	insertselect: order: ORDER BY and LIMIT
+33	11	insertselect: order: none
+4	1	insertselect: refused: cast a number for a column of text
+4	1	insertselect: refused: cast in the list around a window function
 4	1	insertselect: refused: order the rows of a LIMIT
-68	22	insertselect: rows of the table that the insert writes, read in FROM
-36	12	insertselect: rows of the table that the insert writes, read in a body
-36	12	insertselect: rows of the table that the insert writes, read in a join
-29	9	insertselect: rows of the table that the insert writes, read in a subquery
-39	13	insertselect: rows of the table that the insert writes, read in an arm
-112	37	insertselect: rows: one
-236	78	insertselect: rows: several
-16	5	insertselect: select: DISTINCT: fails
-46	15	insertselect: select: DISTINCT: ok
+46	15	insertselect: rows of the table that the insert writes, read in FROM
+31	10	insertselect: rows of the table that the insert writes, read in a body
+25	8	insertselect: rows of the table that the insert writes, read in a join
+16	5	insertselect: rows of the table that the insert writes, read in a subquery
+35	11	insertselect: rows of the table that the insert writes, read in an arm
+111	37	insertselect: rows: one
+175	58	insertselect: rows: several
+8	2	insertselect: select: DISTINCT: fails
+35	11	insertselect: select: DISTINCT: ok
 15	5	insertselect: select: GROUP BY: fails
-75	25	insertselect: select: GROUP BY: ok
-9	3	insertselect: select: UNION ALL: fails
-46	15	insertselect: select: UNION ALL: ok
-6	2	insertselect: select: UNION: fails
-24	8	insertselect: select: UNION: ok
-12	4	insertselect: select: a common table expression: fails
-54	18	insertselect: select: a common table expression: ok
-20	6	insertselect: select: a join: fails
-68	22	insertselect: select: a join: ok
-9	3	insertselect: select: a subquery in FROM: fails
-39	13	insertselect: select: a subquery in FROM: ok
-10	3	insertselect: select: a subquery in WHERE: fails
-80	26	insertselect: select: a subquery in WHERE: ok
-19	6	insertselect: select: a table: fails
-188	62	insertselect: select: a table: ok
-7	2	insertselect: select: a window function: fails
-44	14	insertselect: select: a window function: ok
-5	1	insertselect: select: no table: fails
-34	11	insertselect: select: no table: ok
-2	-	insertselect: the select fails after a row
+65	21	insertselect: select: GROUP BY: ok
+7	2	insertselect: select: UNION ALL: fails
+32	10	insertselect: select: UNION ALL: ok
+5	1	insertselect: select: UNION: fails
+18	6	insertselect: select: UNION: ok
+11	3	insertselect: select: a common table expression: fails
+45	15	insertselect: select: a common table expression: ok
+15	5	insertselect: select: a join: fails
+52	17	insertselect: select: a join: ok
+4	1	insertselect: select: a subquery in FROM: fails
+38	12	insertselect: select: a subquery in FROM: ok
+5	1	insertselect: select: a subquery in WHERE: fails
+55	18	insertselect: select: a subquery in WHERE: ok
+63	21	insertselect: select: a table: fails
+163	54	insertselect: select: a table: ok
+3	1	insertselect: select: a window function: fails
+30	10	insertselect: select: a window function: ok
+3	1	insertselect: select: no table: fails
+29	9	insertselect: select: no table: ok
+47	15	insertselect: the select fails after a row
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
-228	76	not run
-40	13	pending
-77	25	query not read to its end
-142	47	read-only transactions
-71	23	refused for the type
-36	12	replays of a log with an index
-831	277	rows of several columns
-125	41	skipped
-2629	876	statements in a transaction
-263	87	statements of IF NOT EXISTS or IF EXISTS that did nothing
-206	68	statements of IF NOT EXISTS or IF EXISTS that did their work
-55	18	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-995	331	statements on an engine that forces an index path
-167	55	statements read by the index that their engine forces
-157	52	statements that do nothing in a transaction, compared with SQLite
-106	35	statements that do nothing, compared with SQLite
-715	238	statements with RETURNING
-34	11	statements with RETURNING of their own that gave rows
-6	2	statements with RETURNING of their own through Query that failed in their write transaction
+242	80	not run
+38	12	pending
+64	21	query not read to its end
+149	49	read-only transactions
+55	18	refused for the type
+32	10	replays of a log with an index
+667	222	rows of several columns
+145	48	skipped
+2470	823	statements in a transaction
+192	64	statements of IF NOT EXISTS or IF EXISTS that did nothing
+188	62	statements of IF NOT EXISTS or IF EXISTS that did their work
+60	20	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+729	243	statements on an engine that forces an index path
+141	47	statements read by the index that their engine forces
+115	38	statements that do nothing in a transaction, compared with SQLite
+77	25	statements that do nothing, compared with SQLite
+635	211	statements with RETURNING
+35	11	statements with RETURNING of their own that gave rows
+3	1	statements with RETURNING of their own through Query that failed in their write transaction
 5	1	statements with RETURNING of their own through Query whose outcome is unknown
-30	10	statements with RETURNING that gave rows in a transaction
-10	3	statements with RETURNING that gave rows in a transaction that was rolled back
-363	121	statements with RETURNING with SQLite's error
-2557	852	succeeded
-48	16	texts of several statements in a transaction
-36	12	texts of several statements of their own
+26	8	statements with RETURNING that gave rows in a transaction
+6	2	statements with RETURNING that gave rows in a transaction that was rolled back
+356	118	statements with RETURNING with SQLite's error
+2194	731	succeeded
+42	14	texts of several statements in a transaction
+29	9	texts of several statements of their own
 10	3	texts of several statements that failed after a statement succeeded in a transaction
-16	5	texts of several statements that failed after a statement succeeded of their own
+10	3	texts of several statements that failed after a statement succeeded of their own
 10	3	texts of several statements that failed after a statement succeeded, as SQLite's error
-8	2	texts of several statements that failed after a statement succeeded, as failed
-8	2	texts of several statements that failed after a statement succeeded, as unknown
-2	-	texts of several statements that failed at their first statement in a transaction
-3	1	texts of several statements that failed at their first statement of their own
-36	12	texts of several statements that ran to their end in a transaction
-16	5	texts of several statements that ran to their end of their own
-19	6	texts of several statements with a commit of each of two statements or more
-2	-	texts of several statements with one commit
-368	122	transactions committed
-12	4	transactions not committed
-120	40	transactions rolled back
-9	3	transactions unknown
-28	9	unknown
-1450	483	updates and deletes
-444	148	updates and deletes in a transaction whose count of changes is compared with SQLite
-55	18	updates and deletes of their own whose count of changes is compared with SQLite
+5	1	texts of several statements that failed after a statement succeeded, as failed
+5	1	texts of several statements that failed after a statement succeeded, as unknown
+5	1	texts of several statements that failed at their first statement in a transaction
+4	1	texts of several statements that failed at their first statement of their own
+27	9	texts of several statements that ran to their end in a transaction
+14	4	texts of several statements that ran to their end of their own
+14	4	texts of several statements with a commit of each of two statements or more
+3	1	texts of several statements with one commit
+345	115	transactions committed
+9	3	transactions not committed
+116	38	transactions rolled back
+8	2	transactions unknown
+22	7	unknown
+1432	477	updates and deletes
+388	129	updates and deletes in a transaction whose count of changes is compared with SQLite
+48	16	updates and deletes of their own whose count of changes is compared with SQLite
 365	121	updates and deletes that change no row, compared with SQLite
-120	40	updates and deletes that succeeded and changed rows
-525	175	updates and deletes with SQLite's error
-2	-	updates read by an index
-1953	651	upserts
-400	133	upserts in a transaction whose count of changes is compared with SQLite
-102	34	upserts of their own in the log, checked by the rules
-96	32	upserts of their own whose count of changes is compared with SQLite
-52	17	upserts refused by s4ql's rules
-143	47	upserts that change no row, compared with SQLite
-372	124	upserts with DO NOTHING that succeeded and changed a row
-360	120	upserts with DO NOTHING that succeeded and changed no row
-133	44	upserts with DO UPDATE that succeeded and changed a row
-100	33	upserts with DO UPDATE that succeeded and changed no row
-625	208	upserts with SQLite's error
-6	2	upserts with an evaluation error
-179	59	values of a default in the log
+117	39	updates and deletes that succeeded and changed rows
+568	189	updates and deletes with SQLite's error
+3	1	updates read by an index
+1811	603	upserts
+312	104	upserts in a transaction whose count of changes is compared with SQLite
+108	36	upserts of their own in the log, checked by the rules
+104	34	upserts of their own whose count of changes is compared with SQLite
+42	14	upserts refused by s4ql's rules
+113	37	upserts that change no row, compared with SQLite
+343	114	upserts with DO NOTHING that succeeded and changed a row
+274	91	upserts with DO NOTHING that succeeded and changed no row
+114	38	upserts with DO UPDATE that succeeded and changed a row
+69	23	upserts with DO UPDATE that succeeded and changed no row
+646	215	upserts with SQLite's error
+35	11	upserts with an evaluation error
+178	59	values of a default in the log

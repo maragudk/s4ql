@@ -127,7 +127,10 @@ func (d *forwardDraw) name() string {
 
 // statement draws a select of each form that reads forward, and a few that do not.
 func (d *forwardDraw) statement() string {
-	switch n := d.r.IntN(22); {
+	switch n := d.r.IntN(24); {
+	case n >= 22:
+		// The two zeros are one row of the union.
+		return d.zeros() + " union " + d.zeros() + " order by 1" + d.pick("", " desc") + " limit 1"
 	case n < 3:
 		return "select " + d.calls("") + " from " + d.from(2) + d.where("")
 	case n < 7:

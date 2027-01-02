@@ -1,54 +1,53 @@
 # What returning of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-4636	1545	compared with SQLite
-78	26	delete attempt to write a readonly database
-2	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
-2	=	excused: a literal longer than the length limit, checked against s4ql's rule
-99	=	excused: a value of another type than its column, checked against s4ql's rule
-11	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-19	6	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
-40	13	reached: ORDER BY that gives rows in a write transaction after a change of rows
-382	127	reached: WHERE run by every path on a table with an index
-1596	532	reached: changed both ways
-542	180	reached: changed both ways in a read-only transaction
-26	8	reached: chosen every row, sorted
-87	29	reached: commit of a transaction whose statement with RETURNING gave rows
-79	26	reached: commit of a transaction whose update or delete changed rows
-48	16	reached: commit of a transaction with a create index or a drop index
-29	9	reached: create index attempt to write a readonly database
-34	11	reached: create table with a default on the key attempt to write a readonly database in a read-only transaction
-51	17	reached: create table with a default on the key ok in a write transaction
-50	16	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
-66	22	reached: delete with RETURNING through Query ok in a write transaction
-11	3	reached: delete with RETURNING whose rows came in the order of the key
-9	3	reached: drop index attempt to write a readonly database
-5	1	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
-6	2	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed in a write transaction
-8	2	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok in a write transaction
-20	6	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
-14	4	reached: insert that leaves out a column with a default of integer ok in a write transaction
-23	7	reached: insert that leaves out a column with a default that an index holds ok
-18	6	reached: insert that leaves out the key with a default UNIQUE constraint failed in a write transaction
-22	7	reached: insert that leaves out the key with a default ok in a write transaction
-30	10	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
-108	36	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
-139	46	reached: insert with RETURNING through Query ok in a write transaction
-41	13	reached: order: open: SELECT of more than one row without ORDER BY
-1	-	reached: order: open: SELECT with an ORDER BY that can tie
-9	3	reached: order: random: ok
-2078	692	reached: path that delivers the order
-2936	978	reached: path that sorts
-297	99	reached: read both ways
-94	31	reached: read both ways in a read-only transaction
-34	11	reached: roll back of a transaction whose statement with RETURNING gave rows
-24	8	reached: roll back of a transaction whose update or delete changed rows
-16	5	reached: roll back of a transaction with a create index or a drop index
-290	96	reached: select read by the access that the model chooses
-15	5	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
-12	4	reached: update with RETURNING of the key that moves a row to another key
-101	33	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
-157	52	reached: update with RETURNING through Query ok in a write transaction
-9	3	reached: update with RETURNING whose rows came in the order of the key
-13	4	reached: zeros: -0.0 written by an insert
-10	3	reached: zeros: -0.0 written by an update
-129	43	update attempt to write a readonly database
-135	45	update with a parameter attempt to write a readonly database
+4674	1558	compared with SQLite
+169	56	delete attempt to write a readonly database
+3	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
+1	=	excused: a literal longer than the length limit, checked against s4ql's rule
+80	=	excused: a value of another type than its column, checked against s4ql's rule
+10	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
+20	6	reached: NULL given for a column with a default, which takes NULL ok in a write transaction
+24	8	reached: ORDER BY that gives rows in a write transaction after a change of rows
+448	149	reached: WHERE run by every path on a table with an index
+1754	584	reached: changed both ways
+587	195	reached: changed both ways in a read-only transaction
+14	4	reached: chosen every row, sorted
+85	28	reached: commit of a transaction whose statement with RETURNING gave rows
+89	29	reached: commit of a transaction whose update or delete changed rows
+46	15	reached: commit of a transaction with a create index or a drop index
+33	11	reached: create index attempt to write a readonly database
+29	9	reached: create table with a default on the key attempt to write a readonly database in a read-only transaction
+45	15	reached: create table with a default on the key ok in a write transaction
+94	31	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
+138	46	reached: delete with RETURNING through Query ok in a write transaction
+27	9	reached: delete with RETURNING whose rows came in the order of the key
+11	3	reached: drop index attempt to write a readonly database
+1	-	reached: goqite's receive by id: an update of the row of a key by an argument that gives the row by RETURNING
+2	-	reached: insert that leaves out a column that does not take NULL with DEFAULT NULL NOT NULL constraint failed in a write transaction
+6	2	reached: insert that leaves out a column that takes NULL with DEFAULT NULL ok in a write transaction
+12	4	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+12	4	reached: insert that leaves out a column with a default of integer ok in a write transaction
+25	8	reached: insert that leaves out a column with a default that an index holds ok
+5	1	reached: insert that leaves out the key with a default UNIQUE constraint failed in a write transaction
+27	9	reached: insert that leaves out the key with a default ok in a write transaction
+56	18	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
+72	24	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+117	39	reached: insert with RETURNING through Query ok in a write transaction
+27	9	reached: order: open: SELECT of more than one row without ORDER BY
+8	2	reached: order: random: ok
+1892	630	reached: path that delivers the order
+2746	915	reached: path that sorts
+191	63	reached: read both ways
+65	21	reached: read both ways in a read-only transaction
+33	11	reached: roll back of a transaction whose statement with RETURNING gave rows
+25	8	reached: roll back of a transaction whose update or delete changed rows
+17	5	reached: roll back of a transaction with a create index or a drop index
+160	53	reached: select read by the access that the model chooses
+24	8	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
+13	4	reached: update with RETURNING of the key that moves a row to another key
+98	32	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+163	54	reached: update with RETURNING through Query ok in a write transaction
+3	1	reached: update with RETURNING whose rows came in the order of the key
+11	3	reached: zeros: -0.0 written by an insert
+5	1	reached: zeros: -0.0 written by an update
+108	36	update attempt to write a readonly database
+121	40	update with a parameter attempt to write a readonly database

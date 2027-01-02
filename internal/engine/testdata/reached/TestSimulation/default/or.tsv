@@ -1,210 +1,208 @@
 # What default/or of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-360	120	NULL values in the log
-1466	488	SQLite's error
-50	16	close and open
-507	169	commits
-76	25	commits of more than one statement
-126	42	commits with a parameter
-1452	484	committed writes
-7	2	count(*) selects that failed with an evaluation error
+358	119	NULL values in the log
+1498	499	SQLite's error
+48	16	close and open
+463	154	commits
+61	20	commits of more than one statement
+115	38	commits with a parameter
+1475	491	committed writes
+6	2	count(*) selects that failed with an evaluation error
 20	6	crash, then a copy of the cache
 20	6	crash, then an empty cache
-11	3	crash, then an empty cache, of a log with an index
+8	2	crash, then an empty cache, of a log with an index
 61	20	create index: 1/1: no such table: …
-6	2	create index: 8/8: attempt to write a readonly database
-320	106	create index: ok
-12	4	deletes read by an index
-1	-	deletes with subqueries that changed rows in a transaction
-3	1	deletes with subqueries that changed rows of their own
+4	1	create index: 8/8: attempt to write a readonly database
+315	105	create index: ok
+7	2	deletes read by an index
 1	-	deletes with subqueries that failed with ErrSubqueryRows
-20	6	deletes with subqueries that succeeded
-7	2	deletes with subqueries that succeeded in a transaction
-13	4	deletes with subqueries that succeeded of their own
-16	5	deletes with subqueries with SQLite's error
-6	2	drop index: 1/1: no such index: …
-52	17	drop index: ok
-160	53	failed: no lease
-3	1	failed: stopped
-72	24	failed: timeout
-43	14	fault: broken read
-15	5	fault: conflict
-22	7	fault: cut-off
-75	25	fault: lost request
-71	23	fault: lost response
-63	21	fault: no answer
-8	2	fault: outage
-150	50	fault: slow way
-3	1	fault: write applied after a crash
-20	6	fault: write applied after its caller gave up
-34	11	fault: write stuck in the network
-51	17	indexes dropped while the rows of a query that read by them were open
+15	5	deletes with subqueries that succeeded
+9	3	deletes with subqueries that succeeded in a transaction
+6	2	deletes with subqueries that succeeded of their own
+24	8	deletes with subqueries with SQLite's error
+3	1	drop index: 1/1: no such index: …
+50	16	drop index: ok
+151	50	failed: no lease
+2	-	failed: stopped
+70	23	failed: timeout
+46	15	fault: broken read
+11	3	fault: conflict
+18	6	fault: cut-off
+70	23	fault: lost request
+60	20	fault: lost response
+66	22	fault: no answer
+9	3	fault: outage
+167	55	fault: slow way
+5	1	fault: write applied after a crash
+16	5	fault: write applied after its caller gave up
+48	16	fault: write stuck in the network
+45	15	indexes dropped while the rows of a query that read by them were open
 40	=	integrity checks after a crash
 40	=	integrity checks after the replay
 80	=	integrity checks at the end
-251	83	joins in a read-only transaction compared with SQLite
-645	215	joins in a write transaction compared with SQLite
-544	181	joins of their own compared with SQLite
-50	16	joins of their own refused or failed, checked by the rules
+225	75	joins in a read-only transaction compared with SQLite
+639	213	joins in a write transaction compared with SQLite
+557	185	joins of their own compared with SQLite
+69	23	joins of their own refused or failed, checked by the rules
 7	2	joins: delivered order
-20	6	joins: inner join
-20	6	joins: inner join: lookup by the primary key
-9	3	joins: sorted order
-652	217	not run
-569	189	or: and in an or
-112	37	or: delete with or
-19	6	or: delete with or and RETURNING
-164	54	or: delete with or that changes no row
-17	5	or: error before any row: s4ql: division by zero
-30	10	or: error of a later side that a true one hides
+17	5	joins: inner join
+17	5	joins: inner join: lookup by the primary key
+4	1	joins: sorted order
+717	239	not run
+484	161	or: and in an or
+65	21	or: delete with or
+4	1	or: delete with or and RETURNING
+115	38	or: delete with or that changes no row
+20	6	or: error before any row: s4ql: division by zero
+32	10	or: error of a later side that a true one hides
 8	2	or: follows a refusal: write OR as a condition of its own
-13	4	or: follows a refusal: write the opposite operator
-117	39	or: or below an aggregate or GROUP BY
-17	5	or: or beside an error: s4ql: division by zero
-7	2	or: or beside an error: s4ql: integer overflow
-6	2	or: or beside an error: s4ql: subquery used as a value gave more than one row
-391	130	or: or beside the access full_scan
-122	40	or: or beside the access index
-31	10	or: or beside the access none
-112	37	or: or beside the access primary_key
-56	18	or: or between values that is not true
-59	19	or: or between values that is true
-78	26	or: or in HAVING
-83	27	or: or in ON of a left join
-30	10	or: or in ON of an inner join
-748	249	or: or in WHERE
-96	32	or: or in a select of a left join
-58	19	or: or in a select of an inner join
-571	190	or: or in a select of one table
-151	50	or: or in a subquery
-244	81	or: or in an and in an or
-92	30	or: or in delivered order
-71	23	or: or in sorted order
-132	44	or: or over both tables
-21	7	or: or with a LIMIT that ends it
-39	13	or: refused by the rules: join without a lookup
-46	15	or: refused by the rules: left join without a lookup
-21	7	or: refused: write OR as a condition of its own
-10	3	or: refused: write one join for each side of the OR
-16	5	or: refused: write the opposite of each condition
-18	6	or: refused: write the opposite operator
-165	55	or: row that a later side alone lets through
-43	14	or: row that a later side lets through beside a NULL of the first
-15	5	or: row that no side lets through, in ON of a left join
-10	3	or: row that no side lets through, in ON of an inner join
-221	73	or: row that no side lets through, in WHERE
-178	59	or: row that the first side lets through
-375	125	or: side between values
-468	156	or: side that computes a value
-228	76	or: side with EXISTS
-302	100	or: side with IN
-64	21	or: side with IS NOT NULL
-101	33	or: side with IS NULL
-79	26	or: side with NOT IN
-294	98	or: side with a scalar subquery
-363	121	or: update with or
-160	53	or: update with or and RETURNING
-180	60	or: update with or that changes no row
-52	17	or: update with or that computes a value
-28	9	or: update with or that fails
-150	50	or: write in a write transaction
-62	20	or: write of its own that changes nothing
+8	2	or: follows a refusal: write the opposite operator
+94	31	or: or below an aggregate or GROUP BY
+40	13	or: or beside an error: s4ql: division by zero
+5	1	or: or beside an error: s4ql: integer overflow
+14	4	or: or beside an error: s4ql: subquery used as a value gave more than one row
+401	133	or: or beside the access full_scan
+91	30	or: or beside the access index
+25	8	or: or beside the access none
+98	32	or: or beside the access primary_key
+47	15	or: or between values that is not true
+53	17	or: or between values that is true
+63	21	or: or in HAVING
+78	26	or: or in ON of a left join
+23	7	or: or in ON of an inner join
+737	245	or: or in WHERE
+149	49	or: or in a select of a left join
+48	16	or: or in a select of an inner join
+509	169	or: or in a select of one table
+115	38	or: or in a subquery
+220	73	or: or in an and in an or
+78	26	or: or in delivered order
+111	37	or: or in sorted order
+180	60	or: or over both tables
+13	4	or: or with a LIMIT that ends it
+29	9	or: refused by the rules: join without a lookup
+37	12	or: refused by the rules: left join without a lookup
+17	5	or: refused: write OR as a condition of its own
+9	3	or: refused: write one join for each side of the OR
+15	5	or: refused: write the opposite of each condition
+16	5	or: refused: write the opposite operator
+183	61	or: row that a later side alone lets through
+51	17	or: row that a later side lets through beside a NULL of the first
+16	5	or: row that no side lets through, in ON of a left join
+6	2	or: row that no side lets through, in ON of an inner join
+242	80	or: row that no side lets through, in WHERE
+195	65	or: row that the first side lets through
+312	104	or: side between values
+451	150	or: side that computes a value
+190	63	or: side with EXISTS
+257	85	or: side with IN
+55	18	or: side with IS NOT NULL
+104	34	or: side with IS NULL
+63	21	or: side with NOT IN
+259	86	or: side with a scalar subquery
+256	85	or: update with or
+63	21	or: update with or and RETURNING
+103	34	or: update with or that changes no row
+44	14	or: update with or that computes a value
+26	8	or: update with or that fails
+123	41	or: write in a write transaction
+68	22	or: write of its own that changes nothing
 12	4	or: write of its own that fails
-94	31	or: write of the log
-534	178	or: write of the log before a transaction
+63	21	or: write of the log
+302	100	or: write of the log before a transaction
 41	13	order: open: SELECT of more than one row without ORDER BY
-15	5	order: open: SELECT with an ORDER BY that can tie
-5	1	order: random: ok
-68	22	pending
-264	88	query not read to its end
-151	50	read-only transactions
-142	47	refused for the type
-33	11	replays of a log with an index
-601	200	rows of several columns
-201	67	selects read by an index
-155	51	selects with LIMIT that succeeded
-203	67	selects with ORDER BY that gave rows
-550	183	selects with ORDER BY with SQLite's error
-9	3	selects with WHERE in a transaction compared with SQLite
+13	4	order: open: SELECT with an ORDER BY that can tie
+8	2	order: random: ok
+90	30	pending
+250	83	query not read to its end
+143	47	read-only transactions
+121	40	refused for the type
+34	11	replays of a log with an index
+569	189	rows of several columns
+146	48	selects read by an index
+119	39	selects with LIMIT that succeeded
+220	73	selects with ORDER BY that gave rows
+581	193	selects with ORDER BY with SQLite's error
+6	2	selects with WHERE in a transaction compared with SQLite
 1	-	selects with WHERE in a transaction compared with SQLite, on an engine that forces an index path
-2	-	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
-3	1	selects with WHERE in a transaction that give rows, compared with SQLite
-4	1	selects with WHERE of their own compared with SQLite
-2	-	selects with WHERE of their own that give rows, compared with SQLite
-5	1	selects with subqueries that failed with ErrSubqueryRows
-80	26	selects with subqueries that gave rows
-222	74	selects with subqueries that succeeded
-137	45	selects with subqueries that succeeded in a transaction
-85	28	selects with subqueries that succeeded of their own
-196	65	selects with subqueries with SQLite's error
-278	92	skipped
-3399	1133	statements in a transaction
+1	-	selects with WHERE in a transaction compared with SQLite, on an engine that reads every row
+4	1	selects with WHERE in a transaction that give rows, compared with SQLite
+6	2	selects with WHERE of their own compared with SQLite
+1	-	selects with WHERE of their own that give rows, compared with SQLite
+14	4	selects with subqueries that failed with ErrSubqueryRows
+74	24	selects with subqueries that gave rows
+197	65	selects with subqueries that succeeded
+110	36	selects with subqueries that succeeded in a transaction
+87	29	selects with subqueries that succeeded of their own
+184	61	selects with subqueries with SQLite's error
+277	92	skipped
+3136	1045	statements in a transaction
 327	109	statements of IF NOT EXISTS or IF EXISTS that did nothing
-229	76	statements of IF NOT EXISTS or IF EXISTS that did their work
-79	26	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-799	266	statements on an engine that forces an index path
-79	26	statements read by the index that their engine forces
+222	74	statements of IF NOT EXISTS or IF EXISTS that did their work
+74	24	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+447	149	statements on an engine that forces an index path
+35	11	statements read by the index that their engine forces
 181	60	statements that do nothing in a transaction, compared with SQLite
 146	48	statements that do nothing, compared with SQLite
-158	52	statements with RETURNING
-5	1	statements with RETURNING of their own that gave rows
-2	-	statements with RETURNING of their own through Query that failed in their write transaction
-16	5	statements with RETURNING that gave rows in a transaction
-3	1	statements with RETURNING that gave rows in a transaction that was rolled back
-67	22	statements with RETURNING with SQLite's error
-322	107	statements with arithmetic
-9	3	statements with arithmetic that failed: s4ql: division by zero in a transaction
+148	49	statements with RETURNING
+4	1	statements with RETURNING of their own that gave rows
+1	-	statements with RETURNING of their own through Query that failed in their write transaction
+5	1	statements with RETURNING that gave rows in a transaction
+5	1	statements with RETURNING that gave rows in a transaction that was rolled back
+65	21	statements with RETURNING with SQLite's error
+319	106	statements with arithmetic
+7	2	statements with arithmetic that failed: s4ql: division by zero in a transaction
 7	2	statements with arithmetic that failed: s4ql: division by zero of their own
-73	24	statements with arithmetic with SQLite's error
-617	205	statements with subqueries
-15	5	statements with subqueries that failed: no lease
-7	2	statements with subqueries that failed: timeout
-279	93	statements with subqueries that succeeded, whose subqueries the engine did not compute
-67	22	statements with two subqueries or more that succeeded
-3280	1093	succeeded
-69	23	texts of several statements in a transaction
-49	16	texts of several statements of their own
-11	3	texts of several statements that failed after a statement succeeded in a transaction
-27	9	texts of several statements that failed after a statement succeeded of their own
-11	3	texts of several statements that failed after a statement succeeded, as SQLite's error
-11	3	texts of several statements that failed after a statement succeeded, as failed
-16	5	texts of several statements that failed after a statement succeeded, as unknown
-8	2	texts of several statements that failed at their first statement in a transaction
+76	25	statements with arithmetic with SQLite's error
+587	195	statements with subqueries
+17	5	statements with subqueries that failed: no lease
+4	1	statements with subqueries that failed: timeout
+238	79	statements with subqueries that succeeded, whose subqueries the engine did not compute
+52	17	statements with two subqueries or more that succeeded
+3071	1023	succeeded
+61	20	texts of several statements in a transaction
+56	18	texts of several statements of their own
+10	3	texts of several statements that failed after a statement succeeded in a transaction
+31	10	texts of several statements that failed after a statement succeeded of their own
+10	3	texts of several statements that failed after a statement succeeded, as SQLite's error
+19	6	texts of several statements that failed after a statement succeeded, as failed
+12	4	texts of several statements that failed after a statement succeeded, as unknown
+7	2	texts of several statements that failed at their first statement in a transaction
 4	1	texts of several statements that failed at their first statement of their own
-50	16	texts of several statements that ran to their end in a transaction
-16	5	texts of several statements that ran to their end of their own
+44	14	texts of several statements that ran to their end in a transaction
+18	6	texts of several statements that ran to their end of their own
 1	-	texts of several statements whose call did not return after a statement succeeded
-36	12	texts of several statements with a commit of each of two statements or more
-8	2	texts of several statements with one commit
-368	122	transactions committed
-9	3	transactions not committed
-122	40	transactions rolled back
-7	2	transactions unknown
-39	13	unknown
-908	302	updates and deletes
-142	47	updates and deletes in a transaction whose count of changes is compared with SQLite
-44	14	updates and deletes of their own whose count of changes is compared with SQLite
-38	12	updates and deletes that change no row, compared with SQLite
-242	80	updates and deletes that succeeded and changed rows
-314	104	updates and deletes with SQLite's error
-48	16	updates read by an index
-89	29	updates with arithmetic that changed rows in a transaction
-30	10	updates with arithmetic that changed rows of their own
-105	35	updates with arithmetic that succeeded in a transaction
+34	11	texts of several statements with a commit of each of two statements or more
+10	3	texts of several statements with one commit
+360	120	transactions committed
+10	3	transactions not committed
+117	39	transactions rolled back
+6	2	transactions unknown
+30	10	unknown
+872	290	updates and deletes
+132	44	updates and deletes in a transaction whose count of changes is compared with SQLite
+51	17	updates and deletes of their own whose count of changes is compared with SQLite
+34	11	updates and deletes that change no row, compared with SQLite
+223	74	updates and deletes that succeeded and changed rows
+310	103	updates and deletes with SQLite's error
+42	14	updates read by an index
+85	28	updates with arithmetic that changed rows in a transaction
+29	9	updates with arithmetic that changed rows of their own
+96	32	updates with arithmetic that succeeded in a transaction
 42	14	updates with arithmetic that succeeded of their own
-5	1	updates with subqueries and RETURNING that gave rows
-13	4	updates with subqueries that changed rows in a transaction
-2	-	updates with subqueries that changed rows of their own
+2	-	updates with subqueries and RETURNING that gave rows
+6	2	updates with subqueries that changed rows in a transaction
+1	-	updates with subqueries that changed rows of their own
 2	-	updates with subqueries that failed with ErrSubqueryRows
-37	12	updates with subqueries that succeeded
-25	8	updates with subqueries that succeeded in a transaction
-12	4	updates with subqueries that succeeded of their own
-42	14	updates with subqueries with SQLite's error
-2273	757	upserts
-797	265	upserts in a transaction whose count of changes is compared with SQLite
-170	56	upserts of their own in the log, checked by the rules
-160	53	upserts of their own whose count of changes is compared with SQLite
-286	95	upserts that change no row, compared with SQLite
-557	185	upserts with DO NOTHING that succeeded and changed a row
-686	228	upserts with DO NOTHING that succeeded and changed no row
-420	140	upserts with SQLite's error
-73	24	writes with arithmetic in the log
+26	8	updates with subqueries that succeeded
+15	5	updates with subqueries that succeeded in a transaction
+11	3	updates with subqueries that succeeded of their own
+46	15	updates with subqueries with SQLite's error
+2250	750	upserts
+698	232	upserts in a transaction whose count of changes is compared with SQLite
+139	46	upserts of their own in the log, checked by the rules
+131	43	upserts of their own whose count of changes is compared with SQLite
+310	103	upserts that change no row, compared with SQLite
+507	169	upserts with DO NOTHING that succeeded and changed a row
+632	210	upserts with DO NOTHING that succeeded and changed no row
+425	141	upserts with SQLite's error
+80	26	writes with arithmetic in the log

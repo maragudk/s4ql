@@ -31,9 +31,9 @@
 2026-12-21	361	diary	TestSimulation_plantedBugs	aggregates	17555	hammer	countOutsideTx	both	-	miss	The grouped workload exposed another aggregate error. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
 2026-12-25	403	51709191274	TestDifferential	insubquery	4611686018427409728	-	-	-	f24c01c5b9f5f8ead88502e7	active	The comparison missed a subquery or a list error.
 2026-12-25	403	51709191274	TestDifferential	selectlist	15473	-	-	-	-	active	The comparison missed a subquery or a list error.
-2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolEvictBest	both	1bb14189561bc541cc269d69	active	Unlisted symptom of spoolEvictBest.
-2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolFirstDirection	both	1bb14189561bc541cc269d69	active	Unlisted symptom of spoolFirstDirection.
-2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolFirstTerm	both	1bb14189561bc541cc269d69	active	Unlisted symptom of spoolFirstTerm.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolEvictBest	both	!1bb14189561bc541cc269d69	miss	Unlisted symptom of spoolEvictBest. Since 2027-01-02 the profile draws other statements.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolFirstDirection	both	!1bb14189561bc541cc269d69	active	Unlisted symptom of spoolFirstDirection.
+2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	10771	hammer	spoolFirstTerm	both	!1bb14189561bc541cc269d69	miss	Unlisted symptom of spoolFirstTerm. Since 2027-01-02 the profile draws other statements.
 2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	30643	hammer	spoolReverseTies	both	30188e0bd7e4dea24d0cbff5	active	Unlisted symptom of spoolReverseTies. It detects the bug again since returning has one order and no drawn direction can hide a reversed one, #462.
 2026-12-25	403	51709191274	TestSimulation_plantedBugs	aggregates	6963	hammer	countOutsideTx	both	!5a527011848a71b0547876f8	active	Unlisted symptom of countOutsideTx.
 2026-12-25	403	51709191274	TestSimulation_plantedBugs	insubquery	4611686018427393856	default	inDuplicates	both	e4972b75d6ca84eb92779d51	active	Unlisted symptom of inDuplicates.
@@ -51,9 +51,9 @@
 2026-12-25	427	51818481577	TestSimulation_plantedBugs	aggregates	6899	hammer	groupRankTies	both	!1ffc332ca243bb557766ef22	retired	Unlisted symptom of groupRankTies.
 2026-12-25	427	51818481577	TestSimulation_plantedBugs	aggregates	9843	hammer	spoolFirstDirection	both	!a29f2a882f4f2c1d19c0940f	active	Unlisted symptom of spoolFirstDirection.
 2026-12-25	427	51818481577	TestSimulation_plantedBugs	selectlist	5617	hammer	existsAlways	both	!63da9a7c46ebb12142445b1c	active	Unlisted symptom of existsAlways.
-2026-12-25	432	51818481577	TestSimulation_plantedBugs	uniqueorder	4611686018427401867	default	orderPartShown	both	d0158084df80ad5f48d8a505	miss	Unlisted symptom of orderPartShown.
+2026-12-25	432	51818481577	TestSimulation_plantedBugs	uniqueorder	4611686018427401867	default	orderPartShown	both	!d0158084df80ad5f48d8a505	miss	Unlisted symptom of orderPartShown.
 2026-12-25	432	51818481577	TestSimulation_plantedBugs	uniqueorder	4611686018427413387	default	orderNullable	both	!8deaa0337e36d691040e5faf	active	Unlisted symptom of orderNullable.
-2026-12-25	432	51818481577	TestSimulation_plantedBugs	uniqueorder	4611686018427416235	default	orderFirstColumn	both	dc5e20c23a908c1c6db57b8b	active	Unlisted symptom of orderFirstColumn.
+2026-12-25	432	51818481577	TestSimulation_plantedBugs	uniqueorder	4611686018427416235	default	orderFirstColumn	both	!dc5e20c23a908c1c6db57b8b	active	Unlisted symptom of orderFirstColumn.
 2026-12-25	432	51839500395	TestSimulation_plantedBugs	params	4611686018427398542	default	paramUnknownTaken	both	-	active	Unlisted symptom of paramUnknownTaken.
 2026-12-25	432	51839500395	TestSimulation_plantedBugs	params	4611686018427400462	default	paramRepeated	both	d6fe75e20acfaa085ed0d3ec	active	Unlisted symptom of paramRepeated.
 2026-12-25	432	51839500395	TestSimulation_plantedBugs	params	4611686018427405838	default	paramFolded	both	5b0b35b8731f2adccf3806e9	active	Unlisted symptom of paramFolded.
@@ -75,7 +75,7 @@
 2026-12-25	434	51835465988	TestSimulation_plantedBugs	computed	1266	hammer	nullTakesDefault	both	93e33f9d5930c55440559920	active	Unlisted symptom of nullTakesDefault.
 2026-12-25	434	51835465988	TestSimulation_plantedBugs	computed	29170	turns	defaultKept	both	!b10e3bfe70d38eefb51a0af0	active	Unlisted symptom of defaultKept.
 2026-12-25	434	51835465988	TestSimulation_plantedBugs	computed	31826	turns	indexesKept	both	!116841d4d75807f9cde27e3f	miss	Unlisted symptom of indexesKept. Since #467 a write of -0.0 fails, and the generator draws 0.0 for some, so the instances have other rows and other statements.
-2026-12-25	434	51835465988	TestSimulation_plantedBugs	computed	7346	turns	tableKept	both	!988c7f710e28ebc040fd23de	active	Unlisted symptom of tableKept.
+2026-12-25	434	51835465988	TestSimulation_plantedBugs	computed	7346	turns	tableKept	both	988c7f710e28ebc040fd23de	miss	Unlisted symptom of tableKept. Since 2027-01-02 the profile draws other statements.
 2026-12-25	434	51835465988	TestSimulation_plantedBugs	conditional	25466	default	nullifSecond	both	!ab32f763d7cfa46383e809e4	active	Unlisted symptom of nullifSecond.
 2026-12-25	434	51835465988	TestSimulation_plantedBugs	countdistinct	9819	default	-	both	2d6748552efb38e6b73f920f	active	The stricter oracle disagreed with the generated countdistinct statement.
 2026-12-25	434	51835465988	TestSimulation_plantedBugs	cte	15868	default	bodyListByName	both	b6b346e82ba66b101e1c8bb7	miss	Unlisted symptom of bodyListByName.
@@ -92,7 +92,7 @@
 2026-12-25	434	51835465988	TestSimulation_plantedBugs	time	13910	default	timeOfTx	both	!094268e984b81a8f0dd10398	active	Unlisted symptom of timeOfTx.
 2026-12-25	434	51835465988	TestSimulation_plantedBugs	time	31798	default	timePerSubquery	both	299effd8610ea07fb63bf54a	active	Unlisted symptom of timePerSubquery.
 2026-12-25	434	51835465988	TestSimulation_plantedBugs	union	4611686018427414248	default	unionReadAhead	both	!c46b8d909e3bc143cff84901	retired	Unlisted symptom of unionReadAhead.
-2026-12-25	434	51835465988	TestSimulation_plantedBugs	valuesexprs	701	default	valuesTimePerRow	both	9e2872bfaf0f08bf78b1c76b	active	Unlisted symptom of valuesTimePerRow.
+2026-12-25	434	51835465988	TestSimulation_plantedBugs	valuesexprs	701	default	valuesTimePerRow	both	!9e2872bfaf0f08bf78b1c76b	miss	Unlisted symptom of valuesTimePerRow. Since 2027-01-02 the profile draws other statements.
 2026-12-25	434	51843095090	TestDifferential	aggregates	101235	-	-	-	9e93c4ea23f5ee02e1c941cb	active	The stricter oracle disagreed with the generated aggregates statement.
 2026-12-25	434	51843095090	TestDifferential	aggregates	39027	-	-	-	!c5f6799598e95810f92f6041	active	The stricter oracle disagreed with the generated aggregates statement.
 2026-12-25	434	51843095090	TestDifferential	aggregates	44243	-	-	-	!da19413855325b9ec253e962	active	The stricter oracle disagreed with the generated aggregates statement.
@@ -104,7 +104,7 @@
 2026-12-25	434	51843095090	TestDifferential	crossed	4611686018427415378	-	-	-	!58972f14e20f786203ac0f5a	active	The stricter oracle disagreed with the generated crossed statement.
 2026-12-25	434	51843095090	TestDifferential	crossed	4611686018427418098	-	-	-	!ca296cc81f22d9e2267982b9	active	The stricter oracle disagreed with the generated crossed statement.
 2026-12-25	434	51843095090	TestDifferential	mixed	38592	-	-	-	1207d60903b78c88ded6166b	active	The stricter oracle disagreed with the generated mixed statement.
-2026-12-25	434	51843095090	TestDifferential	returningexprs	62	-	-	-	31aef4826e8b9d96913a28e0	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestDifferential	returningexprs	62	-	-	-	!31aef4826e8b9d96913a28e0	active	The stricter oracle disagreed with the generated returningexprs statement.
 2026-12-25	434	51843095090	TestDifferential	selectlist	8913	-	-	-	!ef1929ca7cf09f1d25b91687	active	The stricter oracle disagreed with the generated selectlist statement.
 2026-12-25	434	51843095090	TestDifferential	subquery	10316	-	-	-	-	active	The stricter oracle disagreed with the generated subquery statement.
 2026-12-25	434	51843095090	TestDifferential	subquery	11020	-	-	-	2bca1c83b624b1077576dfe2	active	The stricter oracle disagreed with the generated subquery statement.
@@ -123,30 +123,30 @@
 2026-12-25	434	51843095090	TestSimulation	crossed	4611686018430590002	default	-	both	8780a6d3d72c7188f42fff89	active	The stricter oracle disagreed with the generated crossed statement.
 2026-12-25	434	51843095090	TestSimulation	crossed	4611686018430590930	default	-	both	b12e0529ded96238fe5d0b06	active	The stricter oracle disagreed with the generated crossed statement.
 2026-12-25	434	51843095090	TestSimulation	ordered	4611686018430589978	default	-	both	!2ae9d6eaf5dceae05498d0b3	active	The stricter oracle disagreed with the generated ordered statement. The generator of the profile ordered draws other statements since #462.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	3202622	default	-	both	a2b3cb7951f5d3431f3668e3	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	3202686	default	-	both	ae559bfcbaa186422a6d3f2b	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	3202718	default	-	both	af600f8701d6c904c97bad66	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	3202814	default	-	both	82d5a7b4801b596ab96463ba	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	3202846	default	-	both	c870ce216cb60c640be2a201	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	3202878	default	-	both	1803b3edc529c4eeb846d707	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	3202622	default	-	both	!a2b3cb7951f5d3431f3668e3	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	3202686	default	-	both	!ae559bfcbaa186422a6d3f2b	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	3202718	default	-	both	!af600f8701d6c904c97bad66	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	3202814	default	-	both	!82d5a7b4801b596ab96463ba	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	3202846	default	-	both	!c870ce216cb60c640be2a201	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	3202878	default	-	both	!1803b3edc529c4eeb846d707	active	The stricter oracle disagreed with the generated returningexprs statement.
 2026-12-25	434	51843095090	TestSimulation	returningexprs	3202974	default	-	both	!446680cae5c4e132b04ee952	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	3203006	default	-	both	de3015cb751ab6b409b4dc35	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	3203006	default	-	both	!de3015cb751ab6b409b4dc35	active	The stricter oracle disagreed with the generated returningexprs statement.
 2026-12-25	434	51843095090	TestSimulation	returningexprs	3203102	default	-	both	6c690cffff3209c124e9880e	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	3203134	default	-	both	dc647c1cf57f6f1e694ec2b8	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	3203134	default	-	both	!dc647c1cf57f6f1e694ec2b8	active	The stricter oracle disagreed with the generated returningexprs statement.
 2026-12-25	434	51843095090	TestSimulation	returningexprs	3203198	default	-	both	!3b9720ef0bf037bb01503f9d	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9600606	hammer	-	both	3f7c733c677fb0a6ccfed0c7	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9602750	hammer	-	both	11707a6783e8a2c44277c426	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9602782	hammer	-	both	c2687693c237e8bef4364c06	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9602814	hammer	-	both	4653f26f45922617c933d2ad	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9602846	hammer	-	both	0a3bb7ce18dbe43ef4c3df0a	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9602878	hammer	-	both	a7c64881c25df30c1ff120e9	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9602910	hammer	-	both	2e7df9643a48364d72e3fee2	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9602942	hammer	-	both	6fe2dde802e8c399183bb44b	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9602974	hammer	-	both	396e597aa2536df191727e86	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9603006	hammer	-	both	d0e1af8000dfa8e9e702f209	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9603134	hammer	-	both	d1e7b08665edd4f6f337d24d	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9603166	hammer	-	both	eb43cb9769787024f4b37910	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation	returningexprs	9603198	hammer	-	both	7dd98d1ecd8a0653d1407585	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9600606	hammer	-	both	!3f7c733c677fb0a6ccfed0c7	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9602750	hammer	-	both	!11707a6783e8a2c44277c426	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9602782	hammer	-	both	!c2687693c237e8bef4364c06	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9602814	hammer	-	both	!4653f26f45922617c933d2ad	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9602846	hammer	-	both	!0a3bb7ce18dbe43ef4c3df0a	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9602878	hammer	-	both	!a7c64881c25df30c1ff120e9	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9602910	hammer	-	both	!2e7df9643a48364d72e3fee2	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9602942	hammer	-	both	!6fe2dde802e8c399183bb44b	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9602974	hammer	-	both	!396e597aa2536df191727e86	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9603006	hammer	-	both	!d0e1af8000dfa8e9e702f209	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9603134	hammer	-	both	!d1e7b08665edd4f6f337d24d	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9603166	hammer	-	both	!eb43cb9769787024f4b37910	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation	returningexprs	9603198	hammer	-	both	!7dd98d1ecd8a0653d1407585	active	The stricter oracle disagreed with the generated returningexprs statement.
 2026-12-25	434	51843095090	TestSimulation	subquery	9601004	hammer	-	both	80aa426819b593547636488a	active	The stricter oracle disagreed with the generated subquery statement.
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	aggregates	7443	hammer	aggSubqueryOutsideTx	both	!bb3ef3e133baba154418fe1a	miss	Unlisted symptom of aggSubqueryOutsideTx.
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	aggregates	7443	hammer	groupScalarOutside	both	!bb3ef3e133baba154418fe1a	miss	Unlisted symptom of groupScalarOutside.
@@ -165,11 +165,11 @@
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	crossed	4611686018427393010	default	-	both	!39ab45b160874fcf618fb0e7	active	The stricter oracle disagreed with the generated crossed statement.
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	cte	20124	default	bodyConditionInGroup	both	!536ffd5be7485a2131a399d4	miss	Unlisted symptom of bodyConditionInGroup.
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	insubquery	4611686018427390432	hammer	inOwnChanges	both	57b6a451728b2bd87040f81b	miss	Unlisted symptom of inOwnChanges.
-2026-12-25	434	51843095090	TestSimulation_plantedBugs	joins3	377	default	chainLaterOnFirst	both	92ff2008987d8ea8d7457472	miss	Unlisted symptom of chainLaterOnFirst.
+2026-12-25	434	51843095090	TestSimulation_plantedBugs	joins3	377	default	chainLaterOnFirst	both	!92ff2008987d8ea8d7457472	miss	Unlisted symptom of chainLaterOnFirst.
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	ordered	4611686018427393274	default	-	both	!66ef362ed998e18d7de9241f	active	The stricter oracle disagreed with the generated ordered statement.
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	returningexprs	30	default	-	both	860cc4890dd11c20b2e3f78c	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation_plantedBugs	returningexprs	30	hammer	-	both	5d42ad29943f3a57fd391d04	active	The stricter oracle disagreed with the generated returningexprs statement.
-2026-12-25	434	51843095090	TestSimulation_plantedBugs	returningexprs	62	default	-	both	31aef4826e8b9d96913a28e0	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation_plantedBugs	returningexprs	30	hammer	-	both	!5d42ad29943f3a57fd391d04	active	The stricter oracle disagreed with the generated returningexprs statement.
+2026-12-25	434	51843095090	TestSimulation_plantedBugs	returningexprs	62	default	-	both	!31aef4826e8b9d96913a28e0	active	The stricter oracle disagreed with the generated returningexprs statement.
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	subquery	9612	hammer	-	both	373afe5e8cee8607dc1fd766	active	The stricter oracle disagreed with the generated subquery statement.
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	textfns	4611686018427388354	default	lengthBytes	both	ad4238ba6218ecc48a7f0796	active	Unlisted symptom of lengthBytes.
 2026-12-25	434	51843095090	TestSimulation_plantedBugs	textfns	4611686018427388354	default	substrStart	both	ad4238ba6218ecc48a7f0796	active	Unlisted symptom of substrStart.
@@ -195,8 +195,8 @@
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	aggregates	24723	hammer	groupScalarOutside	once	!89be5bbb9888453d4f0cd315	active	Unlisted symptom of groupScalarOutside.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	aggregates	9171	hammer	sumEmptyZero	once	!9c7696bfb9a51c80e8346e80	active	Unlisted symptom of sumEmptyZero.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	aggregates	9555	hammer	groupScalarOutside	once	!45b950ba088155cc51edcbfc	miss	Unlisted symptom of groupScalarOutside.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	alterdrop	4611686018427403321	default	dropByPlace	once	f3e1543cfe498e39d4c04e8c	active	Unlisted symptom of dropByPlace.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	alterdrop	4611686018427413785	default	dropByPlace	once	23c33ca96b67ac9c5ef93ef1	active	Unlisted symptom of dropByPlace.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	alterdrop	4611686018427403321	default	dropByPlace	once	!f3e1543cfe498e39d4c04e8c	miss	Unlisted symptom of dropByPlace. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	alterdrop	4611686018427413785	default	dropByPlace	once	!23c33ca96b67ac9c5ef93ef1	active	Unlisted symptom of dropByPlace.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	alterrename	4611686018427399608	default	renamedTwice	once	8ed0d3dea36a218dfde2eec1	active	Unlisted symptom of renamedTwice.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	alterrename	4611686018427406808	default	renamedUniqueLost	once	!4f2c51658cb3d5c079860a5a	miss	Unlisted symptom of renamedUniqueLost.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	cte	22748	hammer	bodyTurned	once	!e1de519bffc6e0129f09b31b	retired	Unlisted symptom of bodyTurned.
@@ -211,17 +211,17 @@
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	forward	4611686018427416371	default	sumPlain	once	!5b862dc48889abb88002be11	miss	Unlisted symptom of sumPlain.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	forward	4611686018427417427	default	sumPlain	once	!9407b81815e6916db1740325	miss	Unlisted symptom of sumPlain. Since #467 the compounds state their order, so the statement is another.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	forward	4611686018427417555	default	sumPlain	once	!0649ba27151b0bf359f34bc4	miss	Unlisted symptom of sumPlain.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427388501	default	pointsAsWritten	once	da6e1f035daa5bc780e0cc94	active	Unlisted symptom of pointsAsWritten.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427396309	default	pointsAsWritten	once	a17a3c6c631fb247be94b8f6	active	Unlisted symptom of pointsAsWritten.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427388501	default	pointsAsWritten	once	!da6e1f035daa5bc780e0cc94	miss	Unlisted symptom of pointsAsWritten. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427396309	default	pointsAsWritten	once	!a17a3c6c631fb247be94b8f6	miss	Unlisted symptom of pointsAsWritten. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427400885	default	pointsPin	once	075c45ba0327f7ada4627447	active	Unlisted symptom of pointsPin.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427401941	default	pointsWrongColumn	once	c914ee4f3a8c83d29fa6aa5b	active	Unlisted symptom of pointsWrongColumn.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427409301	default	pointsOneRow	once	b5638a6d703d9ccb4f382522	active	Unlisted symptom of pointsOneRow.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427401941	default	pointsWrongColumn	once	c914ee4f3a8c83d29fa6aa5b	miss	Unlisted symptom of pointsWrongColumn. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427409301	default	pointsOneRow	once	!b5638a6d703d9ccb4f382522	miss	Unlisted symptom of pointsOneRow. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427412373	default	pointsLast	once	186a4f25454491348b817f16	active	Unlisted symptom of pointsLast.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427412373	default	pointsWrongColumn	once	186a4f25454491348b817f16	active	Unlisted symptom of pointsWrongColumn.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427417973	default	pointsPin	once	5a67f328fdb26cbc9e4dc24e	active	Unlisted symptom of pointsPin.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427418357	default	pointsOneRow	once	bb1ea3f3a715c5d685b2610c	active	Unlisted symptom of pointsOneRow.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427417973	default	pointsPin	once	!5a67f328fdb26cbc9e4dc24e	miss	Unlisted symptom of pointsPin. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	inlookup	4611686018427418357	default	pointsOneRow	once	!bb1ea3f3a715c5d685b2610c	active	Unlisted symptom of pointsOneRow.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	keys	4611686018427398177	default	keyTableOrder	once	!5c927e154c184dad693943c2	active	Unlisted symptom of keyTableOrder.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	or	28632	default	orServes	once	94bb1e9e7de9694a1e05956c	active	Unlisted symptom of orServes.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	or	28632	default	orServes	once	!94bb1e9e7de9694a1e05956c	miss	Unlisted symptom of orServes. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	or	8184	default	orServes	once	b866b65d592bdaa33492f709	active	Unlisted symptom of orServes.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	params	4611686018427388846	default	paramMissingNull	once	!94319838035e48816052dc82	active	Unlisted symptom of paramMissingNull.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	params	4611686018427392558	default	paramRepeated	once	416583526999328a8a489b19	active	Unlisted symptom of paramRepeated.
@@ -238,30 +238,30 @@
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	unique	4611686018427392645	default	uniqueOrderTotal	once	841970e9fc0d5d00ac8e5a1a	active	Unlisted symptom of uniqueOrderTotal.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	unique	4611686018427398213	default	uniqueOrderTotal	once	94c4e79819269af75d761196	active	Unlisted symptom of uniqueOrderTotal.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	unique	4611686018427401061	default	uniqueOrderTotal	once	785296c0f00aaeb3550eab03	miss	Unlisted symptom of uniqueOrderTotal.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427389483	default	orderPartShown	once	a480a9427866a49201f81790	miss	Unlisted symptom of orderPartShown.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427389995	default	orderPartShown	once	7b0c5b4f9ee47a9fd3d6b818	active	Unlisted symptom of orderPartShown.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427390667	default	orderPartShown	once	c3c3c65b8910b0d458bfcc39	miss	Unlisted symptom of orderPartShown.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427389483	default	orderPartShown	once	!a480a9427866a49201f81790	miss	Unlisted symptom of orderPartShown.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427389995	default	orderPartShown	once	!7b0c5b4f9ee47a9fd3d6b818	active	Unlisted symptom of orderPartShown.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427390667	default	orderPartShown	once	!c3c3c65b8910b0d458bfcc39	miss	Unlisted symptom of orderPartShown.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427391531	default	orderPartShown	once	!353cef5583589f76b02efca3	miss	Unlisted symptom of orderPartShown.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427415467	default	orderFirstColumn	once	25e5a0a49e9c8c249337da66	active	Unlisted symptom of orderFirstColumn.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	valuesexprs	6685	default	valuesAllFirst	once	!ba3724c92f3d833286a7ebd3	miss	Unlisted symptom of valuesAllFirst.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	12307	hammer	groupDropFirst	once	889bc3ff95b04b933bf2889f	active	Unlisted symptom of groupDropFirst.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	12307	hammer	groupDropLast	once	889bc3ff95b04b933bf2889f	active	Unlisted symptom of groupDropLast.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	12307	hammer	groupDropFirst	once	889bc3ff95b04b933bf2889f	miss	Unlisted symptom of groupDropFirst. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	12307	hammer	groupDropLast	once	889bc3ff95b04b933bf2889f	miss	Unlisted symptom of groupDropLast. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	17523	hammer	groupCarry	once	0ae900b7d59dd2339a3ec339	active	Unlisted symptom of groupCarry.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	20019	hammer	countOutsideTx	once	!247c13f26b25b5b8e8860281	active	Unlisted symptom of countOutsideTx.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	28979	hammer	countOutsideTx	once	!3aefc3f5498f174409fd8bf3	active	Unlisted symptom of countOutsideTx.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	3379	hammer	countOutsideTx	once	!9b7101436c558897ea809b1e	active	Unlisted symptom of countOutsideTx.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	5107	hammer	countOutsideTx	once	!a8bbed0864e2276d450e9238	active	Unlisted symptom of countOutsideTx.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427396409	default	dropIndexStale	once	0bc62cacf22046d1413c1f11	active	Unlisted symptom of dropIndexStale.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427401209	default	dropIndexStale	once	57552f7474aad7a12468c34b	active	Unlisted symptom of dropIndexStale.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427406393	default	dropIndexStale	once	c83768238b084a315db6f076	active	Unlisted symptom of dropIndexStale.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427415417	default	dropIndexStale	once	b9e071d1b2c3bc5f8cd62ae5	active	Unlisted symptom of dropIndexStale.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427396409	default	dropIndexStale	once	!0bc62cacf22046d1413c1f11	miss	Unlisted symptom of dropIndexStale. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427401209	default	dropIndexStale	once	!57552f7474aad7a12468c34b	miss	Unlisted symptom of dropIndexStale. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427406393	default	dropIndexStale	once	!c83768238b084a315db6f076	miss	Unlisted symptom of dropIndexStale. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427415417	default	dropIndexStale	once	!b9e071d1b2c3bc5f8cd62ae5	miss	Unlisted symptom of dropIndexStale. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427415993	default	dropIndexStale	once	!38b6a99357dc6f34451d3114	miss	Unlisted symptom of dropIndexStale.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427402635	default	orderNullable	once	8f3c9fd33b035882b1f31fc4	active	Unlisted symptom of orderNullable.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427408619	default	orderNullable	once	dc802fd7e70810ad5d8b299e	active	Unlisted symptom of orderNullable.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427417131	default	orderNullable	once	b5718f26420af93d2932a0bd	miss	Unlisted symptom of orderNullable.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427418283	default	orderFirstColumn	once	3831a7fcac6b0f88910e8953	active	Unlisted symptom of orderFirstColumn.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427402635	default	orderNullable	once	!8f3c9fd33b035882b1f31fc4	active	Unlisted symptom of orderNullable.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427408619	default	orderNullable	once	!dc802fd7e70810ad5d8b299e	miss	Unlisted symptom of orderNullable. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427417131	default	orderNullable	once	!b5718f26420af93d2932a0bd	miss	Unlisted symptom of orderNullable.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427418283	default	orderFirstColumn	once	!3831a7fcac6b0f88910e8953	miss	Unlisted symptom of orderFirstColumn. Since 2027-01-02 the profile draws other statements.
 2026-12-27	443	52102526612	TestSimulation_plantedBugs	crossed	4611686018427414706	default	keepTooBig	once	fbd5efaf54f1d0da3031dbbe	miss	Unlisted symptom of keepTooBig.
-2026-12-27	443	52102526612	TestSimulation_plantedBugs	crossed	4611686018427418194	default	conditionsTurned	once	c20b8905ea63bbe1660a82e6	active	Unlisted symptom of conditionsTurned. Since #467 the generator draws another table of zeros and 0.0 for most -0.0, so the statement meets other rows.
+2026-12-27	443	52102526612	TestSimulation_plantedBugs	crossed	4611686018427418194	default	conditionsTurned	once	c20b8905ea63bbe1660a82e6	miss	Unlisted symptom of conditionsTurned. Since #467 the generator draws another table of zeros and 0.0 for most -0.0, so the statement meets other rows. Since 2027-01-02 the profile draws other statements.
 2026-12-27	443	52102526612	TestSimulation_plantedBugs	forward	4611686018427391091	default	sumReverse	once	!0c982c202c57ed404e18eabe	miss	Unlisted symptom of sumReverse.
 2026-12-27	443	52102526612	TestSimulation_plantedBugs	forward	4611686018427407859	default	forwardBackward	once	d58033f4867e3e10861c8b1b	retired	Unlisted symptom of forwardBackward. Since #467 the bug shows by an error of a row, and runs on the profile crossed.
 2026-12-27	443	52102526612	TestSimulation_plantedBugs	forward	4611686018427416467	default	sumPlain	once	!df9c2f69112d89385b3c21e2	miss	Unlisted symptom of sumPlain.
@@ -282,7 +282,7 @@
 2026-12-28	451	52332135648	TestSimulation_plantedBugs	subquery	31180	hammer	noRowMatches	once	-	active	Only the commit showed the extra update after the reply was lost.
 2026-12-28	451	52332135648	TestSimulation_plantedBugs	uniqueorder	4611686018427392811	default	orderPlainIndex	once	!e6a8e0188d3d917e0fdfcf15	miss	A false unique key left a direction undrawn.
 2026-12-28	451	52332135648	TestSimulation_plantedBugs	uniqueorder	4611686018427408715	default	orderPlainIndex	once	!a24afb8e4e89d3815090e06a	miss	A false unique key left a direction undrawn.
-2026-12-28	451	52332135648	TestSimulation_plantedBugs	uniqueorder	4611686018427416235	default	orderFirstColumn	once	f6122c65a83840ea1f45d249	active	A false unique key left a direction undrawn.
+2026-12-28	451	52332135648	TestSimulation_plantedBugs	uniqueorder	4611686018427416235	default	orderFirstColumn	once	!f6122c65a83840ea1f45d249	active	A false unique key left a direction undrawn.
 2026-12-28	449	52332135648	TestSimulation_plantedBugs	aggregates	15219	hammer	-	once	f3ca6cc2f8f6140ac50324e8	active	A limit on an outer column was refused.
 2026-12-28	449	52332135648	TestSimulation_plantedBugs	arithmetic	26733	hammer	-	once	e17bb0694835a2444ff0ac6d	active	A limit on an outer column was refused.
 2026-12-29	458	52514679762	TestDifferential	arguments	11721	-	-	-	a708da9183f7309127ce757c	active	The check disagreed after SELECT began requiring a total order.
@@ -296,29 +296,29 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	addcolumn	4611686018427400324	default	addedNull	once	83d14df1a128fb2e89b855cf	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	addcolumn	4611686018427401028	default	addedEarly	once	78f29aa261d349cfcfb176a0	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	addcolumn	4611686018427418692	default	addedNull	once	643a8a133a1940270cd08aec	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	14163	hammer	maxLastReal	once	972b86692ac0a32d3a500958	retired	The new row order exposed an unlisted symptom. #467 removed the bug: no column holds -0.0.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	14163	hammer	sumPlain	once	972b86692ac0a32d3a500958	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	14163	hammer	sumReverse	once	972b86692ac0a32d3a500958	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	14163	hammer	maxLastReal	once	!972b86692ac0a32d3a500958	retired	The new row order exposed an unlisted symptom. #467 removed the bug: no column holds -0.0.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	14163	hammer	sumPlain	once	!972b86692ac0a32d3a500958	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	14163	hammer	sumReverse	once	!972b86692ac0a32d3a500958	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	15667	hammer	groupScalarOutside	once	b2deea097373fe2d88702384	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	15859	hammer	spoolFirstTerm	once	c461ba9568621d26a93ddcab	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	18611	hammer	groupNull	once	7b6ef54e9d1ce77dc07d6d0f	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	15859	hammer	spoolFirstTerm	once	!c461ba9568621d26a93ddcab	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	18611	hammer	groupNull	once	!7b6ef54e9d1ce77dc07d6d0f	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	24755	hammer	maxDropLast	once	b50fdf2bc47d6d6903fc9fc7	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	24787	hammer	groupHavingNull	once	b782db21f76c16d6d44af2ec	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	24787	hammer	groupHavingNull	once	!b782db21f76c16d6d44af2ec	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	26835	hammer	groupNoWinner	once	!4a0a4a543684871bf853e08b	retired	The new row order exposed an unlisted symptom. #467 removed the bug: no column holds -0.0.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	26835	hammer	groupSignedZero	once	!4a0a4a543684871bf853e08b	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	27987	default	zeroSignLost	once	967289f22468c3d3747d2b89	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	29363	hammer	groupHavingNull	once	df183f5f8e4114f0d694a4d7	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	29619	hammer	sumFinalOverflow	once	1dd8de5c6fae4834d33530c3	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	29619	hammer	sumWrap	once	1dd8de5c6fae4834d33530c3	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	29363	hammer	groupHavingNull	once	!df183f5f8e4114f0d694a4d7	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	29619	hammer	sumFinalOverflow	once	!1dd8de5c6fae4834d33530c3	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	29619	hammer	sumWrap	once	!1dd8de5c6fae4834d33530c3	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	31475	hammer	groupScalarOutside	once	377f5043fb1b60b3b3791853	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	4403	hammer	groupTrimBlob	once	e605a257e95d47210d4d764d	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	5491	hammer	groupDropFirst	once	f147f3f6c66b4b8926faa4f2	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	4403	hammer	groupTrimBlob	once	!e605a257e95d47210d4d764d	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	5491	hammer	groupDropFirst	once	!f147f3f6c66b4b8926faa4f2	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	595	hammer	groupLastKey	once	!7ba10cae5cd8d3392c292667	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	595	hammer	groupNoWinner	once	!7ba10cae5cd8d3392c292667	retired	The new row order exposed an unlisted symptom. #467 removed the bug: no column holds -0.0.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	595	hammer	groupSignedZero	once	!7ba10cae5cd8d3392c292667	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	595	hammer	groupUnstable	once	!7ba10cae5cd8d3392c292667	retired	The new row order exposed an unlisted symptom. Since #467 the bug shows by an error of a row, and runs on the profile crossed.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	aggregates	595	hammer	spoolReverseTies	once	!7ba10cae5cd8d3392c292667	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 for the stored -0.0 and other groups, so the statement or its rows are others.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	alterdrop	4611686018427407609	default	dropIndexStale	once	32db6a11591bee124aea6eaa	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	alterdrop	4611686018427407609	default	dropIndexStale	once	!32db6a11591bee124aea6eaa	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	alterrename	4611686018427389240	default	renamedUniqueLost	once	2b8ab4e1620ebe87021b3603	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	alterrename	4611686018427389816	default	renamedUniqueLost	once	e20705537153237b768ee039	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	alterrename	4611686018427394232	default	renamedUniqueLost	once	a53ed56a00134e643a3b59bc	active	The new row order exposed an unlisted symptom.
@@ -364,7 +364,7 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	1778	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	18066	hammer	randomServes	once	8d98716203ecd8ece254ea17	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	19378	hammer	randomServes	once	6195b81c988e9561df635ae1	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	20274	hammer	randomServes	once	d6beb3a46c78b54e4796d505	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	20274	hammer	randomServes	once	d6beb3a46c78b54e4796d505	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	2066	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	21042	hammer	randomServes	once	b8737d7f1fff3aef305bd42d	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	2162	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
@@ -373,14 +373,14 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	23218	hammer	randomServes	once	997ee165909a98ac6dd5ef1b	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	2354	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	2514	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	25266	hammer	randomServes	once	bfd57cf951312d7be3dc61e9	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	25266	hammer	randomServes	once	bfd57cf951312d7be3dc61e9	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	2738	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	2802	hammer	randomServes	once	567edf404f7ff71dc562d2c9	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	30482	hammer	-	once	e97ae13343b477d9ebacf240	active	The check disagreed after SELECT began requiring a total order.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	30482	hammer	-	once	!e97ae13343b477d9ebacf240	active	The check disagreed after SELECT began requiring a total order.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	3346	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	3474	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	3666	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	3826	hammer	randomServes	once	!c1d3977f7abb0fcd2a346f3d	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 where it drew -0.0, so the rows are others.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	3826	hammer	randomServes	once	c1d3977f7abb0fcd2a346f3d	miss	The new row order exposed an unlisted symptom. Since #467 the generator draws 0.0 where it drew -0.0, so the rows are others.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	3826	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	3890	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	4306	hammer	randomServes	once	8df230d08263fd4212658dbf	active	The new row order exposed an unlisted symptom.
@@ -389,7 +389,7 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	6674	hammer	randomServes	once	34bfc3f2b75c221a47fe82b6	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	690	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	722	turns	leaseKept	once	-	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	9362	hammer	randomServes	once	d189d0b7f1068d1cf9bef545	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	9362	hammer	randomServes	once	d189d0b7f1068d1cf9bef545	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	computed	9810	hammer	randomServes	once	ace0b753c8e9378b6e5ade5d	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	correlated	4611686018427391879	default	lateralOutward	once	!c5afb97fdb5985395dd8c5a4	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	correlated	4611686018427392903	default	lateralOutward	once	!c719e147a5a7dc9752b62822	active	The new row order exposed an unlisted symptom.
@@ -400,43 +400,43 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	correlated	4611686018427416359	default	lateralOutward	once	!47e98d962f9c8331dd85adf3	miss	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427388178	default	refusalShifted	once	92c81dcb7dc373f5107d4d6b	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427388658	default	refusalShifted	once	01ac770f2ee8800915a11ac2	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427388818	default	refusalShifted	once	ae065f30a0dd3f2fe80d5ac9	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427388818	default	refusalShifted	once	!ae065f30a0dd3f2fe80d5ac9	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427389074	default	refusalShifted	once	!dd2ab813fac35f84b884ec66	miss	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427389618	default	refusalShifted	once	f9ee8345e8d583ba1909e8c3	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427390418	default	refusalShifted	once	ab38e0508720de3456ad9e06	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427390930	default	refusalShifted	once	003560451a9c56a665d21af8	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427392018	default	refusalShifted	once	a7d03e711ce5a68bb31bed4b	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427392306	default	refusalShifted	once	!2d140ecd78a646d2fed074fc	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427392434	default	refusalShifted	once	!74f564e871141cbd4f1e8275	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427392434	default	refusalShifted	once	!74f564e871141cbd4f1e8275	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427393746	default	refusalShifted	once	!56d61d61a5771cd6ea1401b8	miss	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427394738	default	refusalShifted	once	ac7cdc5466ad99b255194eaf	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427395346	default	refusalShifted	once	f4f91e0b8c7e6b81018ec6fd	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427395986	default	refusalShifted	once	!232b24ba1c6b6321020d2242	miss	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427396114	default	refusalShifted	once	3e3a9bd06334679173e688b7	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427397266	default	refusalShifted	once	!2da91d706f844c8dce2a77ce	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427398194	default	refusalShifted	once	!22bda6339d1ca753c9841098	miss	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427398226	default	refusalShifted	once	!b68d92e7c39715e32c982c85	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427398194	default	refusalShifted	once	22bda6339d1ca753c9841098	miss	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427398226	default	refusalShifted	once	!b68d92e7c39715e32c982c85	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427398610	default	refusalShifted	once	51862ab639528ecaa429a9f1	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	crossed	4611686018427399090	default	refusalShifted	once	!846025ff6cca4a0bc5ffa5f7	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	10812	default	bodyListByName	once	904e19d183fc4e2a5999a825	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	11292	default	bodyListByName	once	cc452d233de3a4cf6e200d5c	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	11804	default	bodyListByName	once	eb8bc1a641a8cd6f30ddd081	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	14076	default	bodyListByName	once	29e77e73cbc6692c099b8976	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	11292	default	bodyListByName	once	cc452d233de3a4cf6e200d5c	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	11804	default	bodyListByName	once	!eb8bc1a641a8cd6f30ddd081	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	14076	default	bodyListByName	once	29e77e73cbc6692c099b8976	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	14716	hammer	-	once	2dfb6f143339bff520a4ecdc	active	The check disagreed after SELECT began requiring a total order.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	15132	default	bodyListByName	once	1091ac89e5b6186aaea54892	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	15132	default	bodyListByName	once	!1091ac89e5b6186aaea54892	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	15484	default	bodyListByName	once	d70aeb6398127425ff28c689	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	1692	default	bodyListByName	once	d5b8dc691ae7c410e9b12cab	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	17052	default	bodyListByName	once	0402234099f3cd55b9cb42b6	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	22044	default	bodyListByName	once	fffdf64d15f6daa678ca4e14	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	23260	default	bodyListByName	once	!869267dccd13e6affe048ba6	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	24284	default	bodyListByName	once	c8b2aeeb28237208aec02dcb	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	23260	default	bodyListByName	once	!869267dccd13e6affe048ba6	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	24284	default	bodyListByName	once	!c8b2aeeb28237208aec02dcb	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	2556	default	bodyListByName	once	b7a94e6315da25c80f7755b6	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	27996	default	bodyListByName	once	9be286795a061953a4a58311	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	27996	default	bodyListByName	once	!9be286795a061953a4a58311	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	31804	default	bodyListByName	once	2cc8ed380fe4c9c6fbf97807	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	31996	default	bodyListByName	once	ccbe0f98d5dca8b757dc2a61	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	6588	default	bodyListByName	once	7ea9e79e83b602600e353a11	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	6588	default	bodyListByName	once	!7ea9e79e83b602600e353a11	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	8828	default	bodyListByName	once	87f9ae2a500e6486f519091b	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	892	default	bodyListByName	once	3741b4a26f9bea8942dc0480	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	cte	892	default	bodyListByName	once	3741b4a26f9bea8942dc0480	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	distinct	10741	default	distinctShowsLast	once	8991c55378e03cce358007c3	retired	The new row order exposed an unlisted symptom. Since #467 the bug shows by an error of a row, and runs on the profile crossed.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	distinct	23157	default	-	both	fcbfec2bb9e4c4b92d64a415	active	The check disagreed after SELECT began requiring a total order.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	distinct	23157	default	-	once	fcbfec2bb9e4c4b92d64a415	active	The check disagreed after SELECT began requiring a total order.
@@ -444,7 +444,7 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	indexes	7268	hammer	-	once	6abe7589b7e8a9117d30472a	active	The check disagreed after SELECT began requiring a total order.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	inlookup	4611686018427418165	default	pointsTwice	once	f8e894c92ccc2992059fe81e	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	insubquery	4611686018427406208	default	inFirstColumn	once	dd2100e055abceb443c27ac5	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	json	4611686018427417137	default	jsonSplitName	once	82eea345a8af7d8df0111fa0	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	json	4611686018427417137	default	jsonSplitName	once	82eea345a8af7d8df0111fa0	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	limittext	4611687117939022019	default	pinNullable	once	60df3a2afdcd7e7049fc7921	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	nested	4611686018427388412	default	nestedSpellings	once	99509831e42a08ac6377839e	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	nested	4611686018427389180	default	nestedNameArgument	once	904275bee2bdc6a5feac3d22	active	The new row order exposed an unlisted symptom.
@@ -488,9 +488,9 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	orderedsums	4611687117939026725	default	callOrderTied	once	bff80c3ca24a398fd12ba20e	miss	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	orderedsums	4611687117939036453	default	callOrderTied	once	da002755d4a2ec43adf1b58e	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	orderedsums	4611687117939040997	default	callOrderFreeInJoin	once	7fed0ae90dbbb5a06aa81bd1	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	returning	25803	hammer	-	once	aa03e6716052d8995fc33afb	active	The check disagreed after SELECT began requiring a total order.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	returningexprs	10462	default	returningClock	once	544321173d1d93c8696caf09	miss	The new row order exposed an unlisted symptom. Since #467 the first rows have 0.0 where they had -0.0, and other statements follow.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	returningexprs	14974	default	returningClock	once	544321173d1d93c8696caf09	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	returning	25803	hammer	-	once	!aa03e6716052d8995fc33afb	active	The check disagreed after SELECT began requiring a total order.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	returningexprs	10462	default	returningClock	once	!544321173d1d93c8696caf09	miss	The new row order exposed an unlisted symptom. Since #467 the first rows have 0.0 where they had -0.0, and other statements follow.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	returningexprs	14974	default	returningClock	once	!544321173d1d93c8696caf09	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	selectlist	31377	hammer	existsAlways	once	9e4b92f5b8e8544fa3a941b4	miss	The new row order exposed an unlisted symptom. Since #467 the writes of -0.0 that gave the statement its rows fail.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	several	16846	hammer	-	once	-	active	The check disagreed after SELECT began requiring a total order.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	several	1774	default	-	once	-	active	The check disagreed after SELECT began requiring a total order.
@@ -509,11 +509,11 @@
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	time	278	default	timeOfTx	once	-	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	union	4611686018427402888	default	unionLastNames	once	cd0f4958a154762502d08f0b	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	unique	4611686018427405701	default	uniquePlain	once	37a7258a4d97d578f0b80019	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	uniqueorder	4611686018427416747	default	orderDropped	once	0e1d856ab3cc3ea0fd8e7e09	miss	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	uniqueorder	4611686018427416747	default	orderDropped	once	!0e1d856ab3cc3ea0fd8e7e09	miss	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	valuefirst	10919	hammer	unturnedBound	once	d556c154f20429cbba11b4d9	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	valuefirst	31655	hammer	unturnedBound	once	80a15d6f96564021ea2a972d	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	valuefirst	9479	hammer	unturnedBound	once	8e5c4137511fe6d7a0ee9578	active	The new row order exposed an unlisted symptom.
-2026-12-29	458	52514679762	TestSimulation_plantedBugs	valuesexprs	4125	default	hexLower	once	aa9794b00d0652c72445819a	active	The new row order exposed an unlisted symptom.
+2026-12-29	458	52514679762	TestSimulation_plantedBugs	valuesexprs	4125	default	hexLower	once	aa9794b00d0652c72445819a	miss	The new row order exposed an unlisted symptom. Since 2027-01-02 the profile draws other statements.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	where	13890	hammer	openBound	once	c7feaa0710f38e945703f591	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	where	16322	hammer	openBound	once	1451300ca8abf55df9059c82	active	The new row order exposed an unlisted symptom.
 2026-12-29	458	52514679762	TestSimulation_plantedBugs	where	23682	hammer	openBound	once	7855387e7deaa86443a2713f	active	The new row order exposed an unlisted symptom.
@@ -528,11 +528,11 @@
 2026-12-29	458	diary	TestSimulation_plantedBugs	alterrename	4611686018427388344	default	renamedUniqueLost	once	-	miss	The new row order exposed an unlisted symptom.
 2026-12-30	465	52817879206	TestDifferential	crossed	4611686018427414770	-	-	-	66081cd17287f5a81de28e71	active	The judge of errors knew no ranges of an OR around a merged body.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5596	default	-	both	58a4c54ffb982592533e56b7	active	The body model dropped the forced index for a max over a body.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5980	default	-	both	5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	27772	default	-	both	5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5980	default	-	both	!5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	27772	default	-	both	!5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5596	default	-	once	58a4c54ffb982592533e56b7	active	The body model dropped the forced index for a max over a body.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5980	default	-	once	5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	27772	default	-	once	5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	5980	default	-	once	!5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	cte	27772	default	-	once	!5b82b0536622f1a09897e68b	active	The body model dropped the forced index for a max over a body.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427389290	default	joinedAcross	once	ce7b4c7e577b179b8b10d235	active	Unlisted symptom of joinedAcross in statement.reads.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427389482	default	joinedAcross	once	f3b4c71d95a6c66f01ac9dbf	active	Unlisted symptom of joinedAcross in statement.reads.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	bodyjoins	4611686018427393930	default	joinedAcross	once	8d34912fbf7e28c3a2b0a186	active	Unlisted symptom of joinedAcross in statement.reads.
@@ -550,24 +550,24 @@
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427409601	default	keyTableOrder	once	bb653c9511506695e0fa73b1	active	Unlisted symptom of keyTableOrder in statement.reads.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427411905	default	keyTableOrder	once	1a82fd7b9075e486b69595da	active	Unlisted symptom of keyTableOrder in statement.reads.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427412577	default	keyTableOrder	once	3a0b6c7553db6a96040c7ca6	active	Unlisted symptom of keyTableOrder in statement.reads.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427416609	default	keyTableOrder	once	b261eb20ed53a8354417623f	active	Unlisted symptom of keyTableOrder in statement.reads.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427416609	default	keyTableOrder	once	b261eb20ed53a8354417623f	miss	Unlisted symptom of keyTableOrder in statement.reads. Since 2027-01-02 the profile draws other statements.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	keys	4611686018427418881	default	keyTableOrder	once	8ec9077847e6fa103d8dd9ab	active	Unlisted symptom of keyTableOrder in statement.reads.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	9016	default	orServes	once	959f95bf9968d231ea0bcaa4	active	Unlisted symptom of orServes in statement.reads.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	28600	default	orServes	once	5f229136a9e953b623684c77	active	Unlisted symptom of orServes in statement.reads.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	29880	default	orServes	once	18a4f28413ed92b940293455	active	Unlisted symptom of orServes in statement.reads.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	600	default	orEager	once	1c11cc2b9d9b1844e2749ef8	active	Unlisted access of orEager, whose OR gives ranges.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	728	default	orEager	once	e851a7b1d843190b982c515c	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	600	default	orEager	once	!1c11cc2b9d9b1844e2749ef8	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	728	default	orEager	once	!e851a7b1d843190b982c515c	miss	Unlisted access of orEager, whose OR gives ranges. Since 2027-01-02 the profile draws other statements.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	2168	default	orEager	once	6c935c67d15192792c0e4df7	active	Unlisted access of orEager, whose OR gives ranges.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	4856	default	orEager	once	6346206af0ac8b8a1633af37	active	Unlisted access of orEager, whose OR gives ranges.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	5368	default	orEager	once	faa2097b774df273973ee60b	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	5368	default	orEager	once	!faa2097b774df273973ee60b	active	Unlisted access of orEager, whose OR gives ranges.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	5528	default	orEager	once	dbc46bd14ac7b7695ce920fb	active	Unlisted access of orEager, whose OR gives ranges.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	7928	default	orEager	once	3635c54756247705d62cde21	active	Unlisted access of orEager, whose OR gives ranges.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	10040	default	orEager	once	14c8cb74d7c5d1099116a5b9	active	Unlisted access of orEager, whose OR gives ranges.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	10264	default	orEager	once	42e0355ad9405128bf9752e5	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	10264	default	orEager	once	!42e0355ad9405128bf9752e5	active	Unlisted access of orEager, whose OR gives ranges.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	12984	default	orEager	once	02cb55b7d463121c8f46b26f	active	Unlisted access of orEager, whose OR gives ranges.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	25144	default	orEager	once	ddc6bf02cbca5848bee10c26	active	Unlisted access of orEager, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	25144	default	orEager	once	ddc6bf02cbca5848bee10c26	miss	Unlisted access of orEager, whose OR gives ranges. Since 2027-01-02 the profile draws other statements.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	29368	default	orEager	once	e65aba67efef37f4208f2baa	active	Unlisted access of orEager, whose OR gives ranges.
-2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	30232	default	orOuterLoop	once	6acb22dcec32df8e9cf8da18	active	Unlisted access of orOuterLoop, whose OR gives ranges.
+2026-12-30	465	52817879206	TestSimulation_plantedBugs	or	30232	default	orOuterLoop	once	6acb22dcec32df8e9cf8da18	miss	Unlisted access of orOuterLoop, whose OR gives ranges. Since 2027-01-02 the profile draws other statements.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	joins	8852	default	nameTableColumns	once	-	miss	A sort key that a covering scan left out stopped the instance. The caller now drops the error after one row.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	aggregates	19187	hammer	countDropLast	once	908dd31c2b2fe082c3752bf6	active	Unlisted symptom of countDropLast in the length of a randomblob.
 2026-12-30	465	52817879206	TestSimulation_plantedBugs	aggregates	19187	hammer	aggExprFromFirst	once	908dd31c2b2fe082c3752bf6	active	Unlisted symptom of aggExprFromFirst in the length of a randomblob.
@@ -591,22 +591,22 @@
 2026-12-30	462	52769700087	TestSimulation_plantedBugs	insertselect	4611686018427388079	default	selectedUnordered	once	ac2428ed0adc6385a97562ba	active	An insert of a select without its ORDER BY is refused since returning needs one, and the refusal was no listed symptom.
 2026-12-30	462	52769700087	TestSimulation_plantedBugs	insertselect	4611686018427388111	default	selectedUnordered	once	12519ea195dc8ea8b366a9ac	active	An insert of a select without its ORDER BY is refused since returning needs one, and the refusal was no listed symptom.
 2026-12-30	462	52769700087	TestSimulation_plantedBugs	insertselect	4611686018427388143	default	selectedUnordered	once	ff6f49abb169e096bd612c75	active	An insert of a select without its ORDER BY is refused since returning needs one, and the refusal was no listed symptom.
-2026-12-30	462	52769700087	TestSimulation_plantedBugs	insertselect	4611686018427388367	default	selectedUnordered	once	5293592eec3f32033e24b6b6	active	An insert of a select without its ORDER BY is refused since returning needs one, and the refusal was no listed symptom.
+2026-12-30	462	52769700087	TestSimulation_plantedBugs	insertselect	4611686018427388367	default	selectedUnordered	once	!5293592eec3f32033e24b6b6	active	An insert of a select without its ORDER BY is refused since returning needs one, and the refusal was no listed symptom.
 2026-12-31	467	52906728690	TestSimulation_plantedBugs	bodychains	4611687117939032452	default	extremumZeroFirst	once	e73addba9b3e74b3f0446978	active	The walk of the log tries more orders of the rows than the check of the statement, and finds a write that stored the first of two zeros.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	18	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	18	turns	accessKept	once	!50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	50	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	82	turns	accessKept	once	33995021750a4bd07c915e76	active	The stale access kept the width of relay across a peer's change between three and four columns.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	82	turns	accessKept	once	!33995021750a4bd07c915e76	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	146	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	178	turns	accessKept	once	33995021750a4bd07c915e76	active	The stale access kept the width of relay across a peer's change between three and four columns.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	178	turns	accessKept	once	33995021750a4bd07c915e76	miss	The stale access kept the width of relay across a peer's change between three and four columns. Since 2027-01-02 the profile draws other statements.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	210	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	338	turns	accessKept	once	33995021750a4bd07c915e76	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	434	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	466	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	562	turns	accessKept	once	33995021750a4bd07c915e76	active	The stale access kept the width of relay across a peer's change between three and four columns.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	562	turns	accessKept	once	!33995021750a4bd07c915e76	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	626	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	722	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	786	turns	accessKept	once	33995021750a4bd07c915e76	active	The stale access kept the width of relay across a peer's change between three and four columns.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	914	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	914	turns	accessKept	once	!50d4d6efde9ccc0fdba9cd48	miss	The stale access kept the width of relay across a peer's change between three and four columns. Since 2027-01-02 the profile draws other statements.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	946	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	978	turns	accessKept	once	33995021750a4bd07c915e76	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	1010	turns	accessKept	once	33995021750a4bd07c915e76	active	The stale access kept the width of relay across a peer's change between three and four columns.
@@ -615,49 +615,49 @@
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	computed	1202	turns	accessKept	once	50d4d6efde9ccc0fdba9cd48	active	The stale access kept the width of relay across a peer's change between three and four columns.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	377	default	chainProbeShifted	once	942fcdf312cf45be48413ce8	active	The shifted probe asks the preceding table for a column absent from its projection.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	1145	default	chainProbeShifted	once	5e4a4734a895444303dceba0	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	2105	default	chainProbeShifted	once	933965809e82e18aa6b451f8	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	4921	default	chainProbeShifted	once	bf0b613cc717993541902ddb	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	5017	default	chainProbeShifted	once	92e4ff3c25878fc3d0a3d5d5	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	2105	default	chainProbeShifted	once	!933965809e82e18aa6b451f8	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	4921	default	chainProbeShifted	once	!bf0b613cc717993541902ddb	miss	The shifted probe asks the preceding table for a column absent from its projection. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	5017	default	chainProbeShifted	once	!92e4ff3c25878fc3d0a3d5d5	active	The shifted probe asks the preceding table for a column absent from its projection.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	6265	default	chainProbeShifted	once	dee847a4ef7b6f0f37902d53	active	The shifted probe asks the preceding table for a column absent from its projection.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	7193	default	chainProbeShifted	once	ef5aeafc3d88139dc372b8d0	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	8665	default	chainProbeShifted	once	0c23e78617769d654f5c9de2	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	9433	default	chainProbeShifted	once	f9fda4c113637da73a6e0647	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	11545	default	chainProbeShifted	once	31ed03770a4cb82ab1aa3ecc	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	12441	default	chainProbeShifted	once	5367e3dbaac916a3f1c97516	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	12761	default	chainProbeShifted	once	083611073e3956fe3939d56b	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	13145	default	chainProbeShifted	once	bf8df63263305f40d4561d90	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	14137	default	chainProbeShifted	once	4974933d70abbc60984bfc52	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	15769	default	chainProbeShifted	once	8cba15b91c39420faab84844	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	8665	default	chainProbeShifted	once	!0c23e78617769d654f5c9de2	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	9433	default	chainProbeShifted	once	!f9fda4c113637da73a6e0647	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	11545	default	chainProbeShifted	once	!31ed03770a4cb82ab1aa3ecc	miss	The shifted probe asks the preceding table for a column absent from its projection. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	12441	default	chainProbeShifted	once	!5367e3dbaac916a3f1c97516	miss	The shifted probe asks the preceding table for a column absent from its projection. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	12761	default	chainProbeShifted	once	!083611073e3956fe3939d56b	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	13145	default	chainProbeShifted	once	!bf8df63263305f40d4561d90	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	14137	default	chainProbeShifted	once	!4974933d70abbc60984bfc52	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	15769	default	chainProbeShifted	once	!8cba15b91c39420faab84844	miss	The shifted probe asks the preceding table for a column absent from its projection. Since 2027-01-02 the profile draws other statements.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	16153	default	chainProbeShifted	once	c805058fbf6e66728956d710	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	17113	default	chainProbeShifted	once	4d60756b4b2cecbb563f32d1	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	19257	default	chainProbeShifted	once	a75fffa0fb8dab9f1366ed16	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	20217	default	chainProbeShifted	once	9fc90f510e624bb48561c5ff	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	17113	default	chainProbeShifted	once	!4d60756b4b2cecbb563f32d1	active	The shifted probe asks the preceding table for a column absent from its projection.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	19257	default	chainProbeShifted	once	!a75fffa0fb8dab9f1366ed16	miss	The shifted probe asks the preceding table for a column absent from its projection. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	20217	default	chainProbeShifted	once	!9fc90f510e624bb48561c5ff	miss	The shifted probe asks the preceding table for a column absent from its projection. Since 2027-01-02 the profile draws other statements.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	joins3	21145	default	chainProbeShifted	once	03428a005aff839370b456bd	active	The shifted probe asks the preceding table for a column absent from its projection.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1067	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1131	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1643	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1931	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1963	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	3755	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	6059	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	7755	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	9291	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1067	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1131	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1643	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1931	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	1963	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	3755	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	6059	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	7755	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	9291	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	10987	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	11179	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	11787	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	11851	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	12075	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	13803	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	14859	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	16875	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	11179	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	11787	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	11851	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	12075	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	13803	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	14859	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	16875	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
 2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	18027	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	18539	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
-2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	21451	default	returnedByIndex	once	-	active	The planted ordering of DELETE RETURNING compared missing values of the last index.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	18539	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
+2026-12-31	471	52936896171	TestSimulation_plantedBugs	returning	21451	default	returnedByIndex	once	-	miss	The planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
 2026-12-31	471	52936894854	TestSimulation_plantedBugs	joins3	185	default	chainProbeShifted	once-no-crash	d66a214c99e5a44c80308f67	active	Without a crash, the shifted join probe reads an unasked column of the preceding table.
 2026-12-31	471	52936894854	TestSimulation_plantedBugs	joins3	249	default	chainProbeShifted	once-no-crash	bcacdf5be3e1914bb3b0de19	active	Without a crash, the shifted join probe reads an unasked column of the preceding table.
-2026-12-31	471	52936894854	TestSimulation_plantedBugs	returning	363	default	returnedByIndex	once-no-crash	-	active	Without a crash, the planted ordering of DELETE RETURNING compared missing values of the last index.
+2026-12-31	471	52936894854	TestSimulation_plantedBugs	returning	363	default	returnedByIndex	once-no-crash	-	miss	Without a crash, the planted ordering of DELETE RETURNING compared missing values of the last index. Since 2027-01-02 the profile draws other statements.
 2026-12-30	477	local	TestSimulation	crossed	4611686018436993138	hammer	-	both	!7316d713012051cbef207728	active	The judge of a text took no error of a LIKE in a merged body under a LIMIT of 0, which the select checks before it reads a row.
-2027-01-01	482	local	TestSimulation_plantedBugs	crossed	4611686018427390450	default	keepTooBig	once	375c5a50913f8229a005169b	active	The numbers that the failed update had raised and that the planted bug kept made another row of a group decide, for which abs failed.
+2027-01-01	482	local	TestSimulation_plantedBugs	crossed	4611686018427390450	default	keepTooBig	once	!375c5a50913f8229a005169b	miss	The numbers that the failed update had raised and that the planted bug kept made another row of a group decide, for which abs failed. Since 2027-01-02 the profile draws other statements.
 2027-01-01	482	local	TestSimulation	crossed	4611686018436988626	hammer	-	both	ebe8a10073c3c7b55acfa336	active	The model of merged bodies read a name of a joined body in the body of the first item, and so refused an ORDER BY that holds integers alone.
 2027-01-01	481	local	TestSimulation_plantedBugs	orderedsums	4611687117939032645	default	callOrderTied	once-no-crash	a5181b93c81fde4ffa377c10	active	Without a crash and a planted bug, the judge of a text took no overflow of the select of an insert where SQLite gives the constraint error of an earlier row.
 2027-01-01	481	local	TestSimulation_plantedBugs	orderedsums	4611687117939038309	default	callOrderFreeInJoin	once-no-crash	dd6ef8859214cbfbbacda8c2	active	A sum over a join whose rows tie showed in a select in a random order alone.

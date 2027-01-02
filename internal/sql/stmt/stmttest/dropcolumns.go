@@ -196,7 +196,9 @@ func (s *dropSequence) next(r Rand) Call {
 		return c
 	}
 	d := s.drawing(r, s.tables[r.IntN(2)])
-	switch n := r.IntN(48); {
+	switch n := r.IntN(51); {
+	case n >= 48:
+		return d.dropSeveral()
 	case n < 11:
 		return d.drop()
 	case n < 15:
@@ -285,12 +287,49 @@ func (d dropDraw) drop() Call {
 	if r.IntN(2) == 0 {
 		add := d.add()
 		if !again && r.IntN(3) == 0 {
-			d.s.queue = append(d.s.queue, Call{Src: "select * from " + t.name, Supported: true})
+			d.s.queue = append(d.s.queue, Call{Src: "select * from " + t.name, Query: true, Supported: true})
 			return batch([]string{src, add})
 		}
-		d.s.queue = append(d.s.queue, Call{Src: add, Supported: true}, Call{Src: "select * from " + t.name, Supported: true})
+		d.s.queue = append(d.s.queue, Call{Src: add, Supported: true}, Call{Src: "select * from " + t.name, Query: true, Supported: true})
 	}
 	return first
+}
+
+// dropSeveral creates an index of the last but one of the columns that are left once it has dropped two others, which no index
+// and no constraint holds, so that the drops mostly move its position, and then adds the second one again, of its type and without a default.
+func (d dropDraw) dropSeveral() Call {
+	t := d.t
+	var left []droppedColumn
+	for _, c := range t.columns {
+		if !c.key && !c.held && !c.refers && !c.up && !slices.ContainsFunc(slices.Collect(maps.Values(t.indexes)), func(columns []string) bool { return slices.Contains(columns, c.name) }) {
+			left = append(left, c)
+		}
+	}
+	if len(left) < 2 {
+		return d.call(d.add())
+	}
+	shuffle(d.r, left)
+	var calls []Call
+	index := t.name + "_3"
+	if t.indexes[index] != nil {
+		calls = append(calls, Call{Src: "drop index if exists " + index, Supported: true})
+	}
+	calls = append(calls, Call{Supported: true})
+	created := len(calls) - 1
+	for _, c := range left[:2] {
+		calls = append(calls, Call{Src: "alter table " + t.name + " drop column " + c.name, Supported: true})
+		t.columns = slices.DeleteFunc(t.columns, func(o droppedColumn) bool { return o.name == c.name })
+	}
+	t.freed = append(t.freed, left[0].name)
+	// A column with another after it, if there is one.
+	on := t.columns[max(len(t.columns)-2, 0)].name
+	t.indexes[index] = []string{on}
+	calls[created].Src = "create index if not exists " + index + " on " + t.name + " (" + on + ")"
+	again := droppedColumn{name: left[1].name, class: left[1].class}
+	t.columns = append(t.columns, again)
+	calls = append(calls, Call{Src: "alter table " + t.name + " add column " + again.name + " " + d.typeOf(again.class), Supported: true}, Call{Src: "select * from " + t.name, Query: true, Supported: true})
+	d.s.queue = append(d.s.queue, calls[1:]...)
+	return calls[0]
 }
 
 // spelled is the name of a column in one of its spellings.

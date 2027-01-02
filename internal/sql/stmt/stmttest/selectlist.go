@@ -1077,8 +1077,8 @@ func ExistsWalk(a *WriteAccess, q *stmt.Select, args []any, limit int, query fun
 }
 
 // tieSequence opens every other sequence that has a select list and no aggregates with the table ties, on which two
-// rows tie in each sort by an alias, two subqueries of one statement fail in different ways, and an update or a
-// delete changes what its own EXISTS finds. A random table rarely holds any of them.
+// rows tie in each sort by an alias, two subqueries of one statement fail in different ways, a value fails at a row after
+// the first, and an update or a delete changes what its own EXISTS finds. A random table rarely holds any of them.
 func tieSequence(r Rand) []Call {
 	if r.IntN(2) != 0 {
 		return nil
@@ -1115,6 +1115,12 @@ func tieSequence(r Rand) []Call {
 			add(head + " where " + divides + " and " + several)
 		}
 	}
+	// A value that fails at the second or the third row: as a key of the sort, before any row; in the select list, after the
+	// rows before it, or never where the LIMIT ends the select there; and in the WHERE of an EXISTS that the first row makes true.
+	fails := func() string { return fmt.Sprintf("6 / (k - %v)", 2+r.IntN(2)) }
+	add("select k, " + fails() + " as x from ties order by x" + pick("", " desc") + pick("", ", k"))
+	add("select k, " + fails() + " as x from ties order by k limit " + pick("1", "3", "4", "5"))
+	add("select k from ties where exists (select 1 from ties where " + fails() + " < 0) order by k" + pick("", " desc"))
 	shuffle(r, queries)
 	calls = append(calls, again)
 	calls = append(calls, queries...)

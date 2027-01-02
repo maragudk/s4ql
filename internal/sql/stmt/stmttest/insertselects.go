@@ -55,7 +55,7 @@ func (s *selectedSequence) next(r Rand) Call {
 		s.queue = s.queue[1:]
 		return c
 	}
-	switch r.IntN(24) {
+	switch r.IntN(26) {
 	case 0:
 		batch := Call{Src: strings.Join(s.setup, "; "), Statements: len(s.setup), Each: true}
 		for range s.setup {
@@ -66,12 +66,22 @@ func (s *selectedSequence) next(r Rand) Call {
 		return s.write(r)
 	case 6:
 		return s.refused(r)
+	case 24, 25:
+		return s.failing(r)
 	}
 	c, grows := DrawInsertSelect(r)
 	if grows != "" {
 		s.queue = append(s.queue, Call{Src: "delete from " + grows + " where k > 14 or k < -2", Supported: true})
 	}
 	return c
+}
+
+// failing draws an insert whose select fails at one of the rows that it reads, mostly after others.
+func (s *selectedSequence) failing(r Rand) Call {
+	s.queue = append(s.queue, Call{Src: "delete from copies where k > 14 or k < -2", Supported: true})
+	pick := func(options ...string) string { return options[r.IntN(len(options))] }
+	return Call{Src: fmt.Sprintf("insert into copies (k, %v) select k + %v, 6 / (k - %v) from posts order by k%v", pick("g", "h"), 20+r.IntN(3), 2+r.IntN(4), pick("", " desc")) +
+		pick("", " on conflict (k) do nothing"), Supported: true}
 }
 
 func (s *selectedSequence) write(r Rand) Call {
