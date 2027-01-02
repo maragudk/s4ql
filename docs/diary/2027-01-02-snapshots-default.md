@@ -62,8 +62,7 @@ With a default of 3, every cell of the core's simulation wrote snapshots and ope
 - With a default of 3, two checks of the simulation failed, neither for a fault: `the workload reached "event catch_up from its spool in part" 0 times, and must reach it 1 times at least`, and `seed 9 found something else: [the snapshot 42ec6ec3... of commit 16 says that the log has 16 commits of 2496 bytes, and it has 2648 bytes ...]` for `spoolSkipped`, which is that bug seen by another check.
 - With the default, the suite in `/bench` failed on `Expected "        "prepared": 35,", but got "        "prepared": 36,"`: the read of the counts is one statement more. The suite writes no snapshots, so its count stays.
 - The engine's tests ran into the timeout of 10 minutes of `go test` at the first try, on a loaded machine: `FAIL	maragu.dev/s4ql/internal/engine	600.456s`. With `-timeout 50m` they passed in 849 s.
-
-- `TestCursor` failed once under the race detector, in the last shard that I ran. Its message was filtered out of the log, and with the pause below it was `index_test.go:2303: Expected "true", but got "false" (type bool)`: the scan never saw the fault that was set for it. 60 runs of it alone passed. A pause of 100 µs in the lease task, between the moment when the instance serves and the read of the counts for a snapshot, made it fail every time. So the default had brought a read of the cache into every open, after `Wait` had returned. The counts are read before that now, and a test fails each read of an open in turn and requires that an instance that served goes on.
+- `TestCursor` failed once under the race detector, in the first shard of `test-core` that I ran with the default. Its message was filtered out of the log, and with the pause below it was `index_test.go:2303: Expected "true", but got "false" (type bool)`: the scan never saw the fault that was set for it. 60 runs of it alone passed. A pause of 100 or 500 µs in the lease task, between the moment when the instance serves and the read of the counts for a snapshot, made it fail again, and one of 1.5 or 20 ms did not, since the scan had ended by then. So the default had brought a read of the cache into every open, after `Wait` had returned. The counts are read before that now, and a test fails each read of an open in turn and requires that an instance that served goes on.
 
 ### What I learned
 
@@ -87,6 +86,8 @@ Two reviewers read the diff: Claude on Opus, and codex on `gpt-6.3-astra` at eff
 - **codex: the brief counts one night too many.** The nightly of 2026-12-31 ran at 4f6df36d, before step 5 landed. Step 5 had passed two nights, and not three.
 - codex: the reader of `BenchmarkDB_catchUp_large` still wrote snapshots, and the totals of the run in the real bucket leave out the process that was killed.
 - Claude: what commits cost beside a snapshot, and the disk that writing one takes, were missing from what a caller sees.
+
+Claude looked at the fixes twice more, and codex did not. It found that "up to about 65 MiB" of disk was no bound for large rows, which the comment now says, and that the new test of an open passed with the old order of the read in 20 of 20 runs, since it relied on what `Wait` had returned. The test looks at whether the instance had begun to serve now, which a stop does not change, and the old order fails it every time.
 
 ### Future work
 

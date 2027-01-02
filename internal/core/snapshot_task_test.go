@@ -932,11 +932,12 @@ func TestOptions_SnapshotCommits(t *testing.T) {
 				if err != nil {
 					continue
 				}
-				err = d.Wait(t.Context())
+				_ = d.Wait(t.Context())
 				synctest.Wait()
 				failed := vfs.Failures() > failures
 				vfs.Fail(faultvfs.Fault{})
-				is.True(t, err != nil || d.Err() == nil, fmt.Sprintf("the instance served, and the read %v of its open failed after that: %v", n, d.Err()))
+				// What Wait returned does not tell, since the instance can stop before Wait sees that it served.
+				is.True(t, d.Err() == nil || !d.Served(), fmt.Sprintf("the instance served, and the read %v of its open failed after that: %v", n, d.Err()))
 				_ = d.Close(t.Context())
 				if !failed {
 					return

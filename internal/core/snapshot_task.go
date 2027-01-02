@@ -86,8 +86,9 @@ func leastWeight(least int) int64 {
 }
 
 // countLog gives what the cache counts at its position, for [DB.considerSnapshot], or nil if
-// [Options.SnapshotCommits] is negative. It requires the writer lock, and that the caller uses the write
-// connection. It fails with the error of the stop if a failure of the cache stops the instance.
+// [Options.SnapshotCommits] is negative, or if the read failed and the instance goes on. It requires the writer
+// lock, and that the caller uses the write connection. It fails with the error of the stop if a failure of the
+// cache stops the instance.
 func (d *DB) countLog(ctx context.Context) (*logSize, error) {
 	if d.options.SnapshotCommits < 0 {
 		return nil, nil

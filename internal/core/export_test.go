@@ -246,6 +246,13 @@ func (d *DB) WaitSnapshot(ctx context.Context) error {
 	return task.Wait(ctx)
 }
 
+// Served reports whether the instance serves, or did when it stopped: a stop does not change it.
+func (d *DB) Served() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.serving
+}
+
 // AutoCheckpoint is SQLite's setting wal_autocheckpoint of the write connection and of the
 // connection of each reader that is not closed, the write connection first. It requires that no call
 // uses the instance.
