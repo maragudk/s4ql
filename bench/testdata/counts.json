@@ -561,7 +561,7 @@
         "store_requests": 0,
         "store_bytes": 0,
         "prepared": 28,
-        "c_calls": 4041
+        "c_calls": 3955
       }
     },
     "results": [
@@ -606,7 +606,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 15,
-          "c_calls": 1324
+          "c_calls": 1257
         }
       },
       {
@@ -628,7 +628,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 2,
-          "c_calls": 325
+          "c_calls": 306
         }
       },
       {
@@ -767,7 +767,7 @@
         "store_requests": 0,
         "store_bytes": 0,
         "prepared": 20,
-        "c_calls": 815
+        "c_calls": 791
       }
     },
     "results": [
@@ -812,7 +812,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 13,
-          "c_calls": 448
+          "c_calls": 433
         }
       },
       {
@@ -834,7 +834,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 172
+          "c_calls": 163
         }
       },
       {

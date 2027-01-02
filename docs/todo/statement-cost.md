@@ -300,7 +300,7 @@ Of the other operations of these workloads, `loudest-of-nights` read 15 rows for
 
 - **`TestEngine_readAhead`** pins the rows read for 36 bounded statements, over rows that the cache fails to read right after the last one that is needed. With the batches as they were, 21 of them fail.
 - **`TestEngine_lentRows`** fails where a generated query whose rows are all taken has read a row ahead for nothing. Its planted bug `readsPastLimit` is found by 291 of 1,000 seeds, at least 16 of any 100 in a row, each time by that violation.
-- **A search against SQLite,** not committed: SEARCHNUMBERS
+- **A search against SQLite,** not committed: 422,760 statements with a LIMIT over ranges, reads by an index, and joins, whose list fails for some rows, by an overflow or by a text over the length limit. 346,953 gave the same rows in the same order, of which 21,784 have a row past the LIMIT that fails. Where an error came, a row within the LIMIT failed in 64,262, and a row that only a sort computed in 7,096, in 3,338 of them not on SQLite. In 4,449 only SQLite failed at such a row. On the code before the batches, 29,208 of these statements gave the same counts. s4ql has no OFFSET.
 
 The review found that the first form of this, which doubled the batch, could still drop more rows than it gave where long rows end a batch early, and that a grouping in a body read one row at a time also where every group is read. Both are as described above now.
 
