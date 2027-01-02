@@ -359,6 +359,10 @@ type Options struct {
 	// and applies only the commits after it. If it cannot use the snapshot, it logs the event
 	// snapshot_unusable and applies the whole log. While it loads the snapshot, its cache takes about twice the
 	// size of the database on disk.
+	//
+	// While a snapshot is written, the write-ahead log of the cache grows with each commit. An instance gives up a
+	// snapshot when that file is larger than the database, and than 64 MiB, or when its uploads keep failing. It then logs the event snapshot with the outcome given_up at the level Warn, and tries again after
+	// another tenth of SnapshotCommits. Commits and reads go on.
 	SnapshotCommits int
 
 	// CloseTimeout is how long [database/sql.DB.Close] waits for the instance to close and to

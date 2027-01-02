@@ -196,6 +196,10 @@ type workload struct {
 	// download is how long the store takes to answer a download of a commit object, until the end of the
 	// workload, in which the lease does not depend on it.
 	download time.Duration
+	// upload is how long the link of each instance takes for ten bytes of an object of a snapshot, until the end of the
+	// workload, and logFrames the most frames that the write-ahead log of a cache may have, or 0 for no check.
+	upload    time.Duration
+	logFrames int64
 	// muting is the share of the downloads of a commit object, in percent, that take 20 to 60 seconds, in
 	// which the store gives the instance no answer to a swap of the manifest either.
 	muting int
@@ -366,6 +370,8 @@ type traceHandler struct {
 	releases *atomic.Int64
 	// spoolLimit of the instance, which no catch-up may keep more bytes than.
 	spoolLimit int64
+	// logFrames is that of the workload.
+	logFrames int64
 	// n is the node of the instance, or nil, whose workload says how long an event takes.
 	n    *node
 	slow time.Duration
@@ -454,6 +460,19 @@ func (t traceHandler) Handle(ctx context.Context, r slog.Record) error {
 	if kind == core.EventSnapshot+"/failed" && t.n != nil && t.n.current().Err() == nil {
 		// Every request that fails is sent again, and every object is as it was sent.
 		t.o.violate(ctx, t.h, "a snapshot failed on an instance that goes on: %v", b.String())
+	}
+	if kind == core.EventSnapshot+"/given_up" {
+		reason := texts[core.AttrReason]
+		t.o.mu.Lock()
+		t.o.events["snapshot given up: "+reason]++
+		t.o.mu.Unlock()
+		if reason == "log_grown" && t.logFrames == 0 {
+			// The log of no run comes near the default limit.
+			t.o.violate(ctx, t.h, "a snapshot was given up for the write-ahead log: %v", b.String())
+		}
+	}
+	if frames := ints["checkpoint.log_frames"]; t.logFrames > 0 && frames > t.logFrames {
+		t.o.violate(ctx, t.h, "the write-ahead log of a cache has %v frames, and the limit is %v", frames, t.logFrames)
 	}
 	if kind == core.EventUnusable && (texts[core.AttrReason] != "damaged" || t.n == nil || !t.n.twiceDamaged(texts["snapshot.object"])) {
 		// The store keeps every object as it was sent, so nothing but its bytes on their way can be wrong.
@@ -550,9 +569,10 @@ func (d *damagingStore) Get(ctx context.Context, key string) (io.ReadCloser, sto
 type watchedStore struct {
 	store.Store
 	h host.Host
-	// download is how long a download of a commit object takes to begin, until calm.
-	download time.Duration
-	calm     *atomic.Bool
+	// download is how long a download of a commit object takes to begin, and upload how long ten bytes of an object
+	// of a snapshot take, until calm.
+	download, upload time.Duration
+	calm             *atomic.Bool
 	// muting is that of the workload, until calm, and muteUntil is until when the store answers no swap of
 	// the manifest, by the clock of h.
 	muting    int
@@ -599,6 +619,27 @@ func (s *watchedStore) Get(ctx context.Context, key string) (io.ReadCloser, stor
 		s.answered.Add(1)
 	}
 	return body, version, err
+}
+
+func (s *watchedStore) Create(ctx context.Context, key string, content io.ReadSeeker, sum *store.Checksum) (store.Version, error) {
+	if s.upload == 0 || !strings.Contains(key, "/snapshots/") {
+		return s.Store.Create(ctx, key, content, sum)
+	}
+	var data bytes.Buffer
+	for {
+		n, err := io.CopyN(&data, content, 10)
+		if n > 0 && !s.calm.Load() {
+			if err := s.h.Sleep(ctx, s.upload); err != nil {
+				return "", err
+			}
+		}
+		if err == io.EOF {
+			return s.Store.Create(ctx, key, bytes.NewReader(data.Bytes()), sum)
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 }
 
 func (s *watchedStore) Swap(ctx context.Context, key string, from store.Version, content io.ReadSeeker, sum *store.Checksum) (store.Version, error) {
@@ -1739,7 +1780,7 @@ func (r *run) open(ctx context.Context, n *node) (*core.DB, error) {
 	options := n.options
 	n.releases.Store(0)
 	if _, ok := r.c.world.(*sim.Scheduler); ok {
-		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases, spoolLimit: options.CatchUpSpoolLimit, n: n, slow: r.w.slowEvents})
+		options.Logger = slog.New(traceHandler{h: r.c.world, o: r.o, releases: &n.releases, spoolLimit: options.CatchUpSpoolLimit, logFrames: r.w.logFrames, n: n, slow: r.w.slowEvents})
 	}
 	n.lost.Store(false)
 	n.checkpointFailed.Store(false)
@@ -2006,7 +2047,7 @@ func (r *run) start(ctx context.Context, name, path string) (*node, []host.Task)
 		n.damaging = &damagingStore{Store: n.client, h: c.world, share: w.damaged, snapshots: cmp.Or(w.damagedSnapshots, w.damaged), damaged: map[string]int{}, twice: &n.damagedTwice, objects: map[string]bool{}}
 		n.client = n.damaging
 	}
-	n.watched = &watchedStore{Store: n.client, h: h, download: w.download, muting: w.muting, calm: &r.calm}
+	n.watched = &watchedStore{Store: n.client, h: h, download: w.download, upload: w.upload, muting: w.muting, calm: &r.calm}
 	n.options.Lease = w.durations[intn(c.world, len(w.durations))]
 	if w.syncs {
 		vfs, err := faultvfs.New()

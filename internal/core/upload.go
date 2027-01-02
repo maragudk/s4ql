@@ -23,17 +23,28 @@ type upload struct {
 	content io.ReadSeeker
 	// allowed gives the error for which nothing more is sent, which is looked at before each request.
 	allowed func() error
+	// failures is how many requests in a row may fail before the upload does, with an error that wraps
+	// [errUploadFailed], or 0 for no limit. A request whose answer says what is at the key does not count.
+	failures int
 }
 
+// errUploadFailed is wrapped by the error of an upload of which as many requests in a row have failed as it allows.
+var errUploadFailed = errors.New("every request failed")
+
 // spoolReader reads the spool of an object, and keeps the first error of its file, so that a
-// failure of the file is told from a failure of what the bytes go to, such as an upload.
+// failure of the file is told from a failure of what the bytes go to, such as an upload. Each read that gives a
+// byte calls read, if it is not nil.
 type spoolReader struct {
-	s   io.ReadSeeker
-	err error
+	s    io.ReadSeeker
+	read func()
+	err  error
 }
 
 func (r *spoolReader) Read(p []byte) (int, error) {
 	n, err := r.s.Read(p)
+	if r.read != nil && n > 0 {
+		r.read()
+	}
 	if err != nil && !errors.Is(err, io.EOF) && r.err == nil {
 		r.err = err
 	}
@@ -56,13 +67,17 @@ func (r *spoolReader) Seek(offset int64, whence int) (int64, error) {
 // which only a tool outside s4ql can put there and which nothing must ever name: after ten reads
 // in a row that do not have the checksum, the upload fails. An upload or
 // a read that ends without an answer is sent again until ctx is done, which is harmless, because
-// the object is named by its content and created only if absent. An upload that the store refuses
+// the object is named by its content and created only if absent. Only [upload.failures] ends that earlier.
+// A request ends [Options.ObjectTimeout] after the store has last read a byte of the content, so one that a slow link
+// takes long for goes on. From when the instance does not serve, also because its lease has run out by the clocks, a
+// request has that long in total: another instance may run on the same cache then, and a snapshot holds its write-ahead
+// log back. An upload that the store refuses
 // as too large fails at once with [store.ErrTooLarge]. A failure of the content stops the instance, as
 // [DB.spoolError] says.
 func (d *DB) upload(ctx context.Context, u upload, attempts *int) error {
 	sum := store.Checksum(u.name)
 	wait := retrySoon
-	var mismatches, others int
+	var mismatches, others, failures int
 	// exists is whether the store has said that an object is at the key, which stays there: s4ql
 	// deletes no object.
 	var exists bool
@@ -71,6 +86,8 @@ func (d *DB) upload(ctx context.Context, u upload, attempts *int) error {
 			return err
 		}
 		var err error
+		// answered is whether the store has said what is at the key, and it is another object.
+		var answered bool
 		if exists {
 			var same bool
 			if same, err = d.uploaded(ctx, u); err == nil {
@@ -81,6 +98,7 @@ func (d *DB) upload(ctx context.Context, u upload, attempts *int) error {
 				if others++; others == 10 {
 					return err
 				}
+				answered = true
 			}
 		} else {
 			content := &spoolReader{s: u.content}
@@ -88,7 +106,15 @@ func (d *DB) upload(ctx context.Context, u upload, attempts *int) error {
 				return d.spoolError(ctx, err)
 			}
 			*attempts++
-			rctx, cancel := d.host.WithTimeout(ctx, d.options.ObjectTimeout)
+			rctx, timer, cancel := d.host.WithIdleTimeout(ctx, d.options.ObjectTimeout)
+			content.read = func() {
+				d.mu.Lock()
+				serving := d.servingLocked() == nil
+				d.mu.Unlock()
+				if serving {
+					timer.Start()
+				}
+			}
 			_, err = d.store.Create(rctx, u.key, content, &sum)
 			cancel()
 			switch {
@@ -97,7 +123,7 @@ func (d *DB) upload(ctx context.Context, u upload, attempts *int) error {
 			case err == nil:
 				return nil
 			case errors.Is(err, store.ErrExists):
-				exists = true
+				exists, failures = true, 0
 				continue
 			case errors.Is(err, store.ErrTooLarge):
 				// Every attempt sends the same bytes, so none can succeed.
@@ -108,6 +134,11 @@ func (d *DB) upload(ctx context.Context, u upload, attempts *int) error {
 					return d.spoolError(ctx, fmt.Errorf("the %v read back from it does not have its checksum: %w", u.kind, err))
 				}
 			}
+		}
+		if answered {
+			failures = 0
+		} else if failures++; failures == u.failures && ctx.Err() == nil {
+			return fmt.Errorf("upload of the %v %v: %w, %v times in a row: %v", u.kind, u.name, errUploadFailed, failures, err)
 		}
 		if sleepErr := d.host.Sleep(ctx, wait); sleepErr != nil {
 			return fmt.Errorf("upload of the %v %v: %w", u.kind, u.name, after(sleepErr, err))

@@ -84,7 +84,7 @@ Looked at after each commit to the cache and when the instance starts to serve. 
 
 **Inline in a commit is rejected:** one commit would pay for the whole database.
 
-**What it costs.** Memory: one batch, or one row if it is larger. Disk: one part. The open read transaction holds back the checkpoint of the write-ahead log, so the log grows by what is committed while the snapshot is written. If the store cannot be reached, no commit succeeds either, so the log does not grow then. Rejected: a copy of the whole database on disk, to end the read early.
+**What it costs.** Memory: one batch, or one row if it is larger. Disk: one part. The open read transaction holds back the checkpoint of the write-ahead log, so the log grows by what is committed while the snapshot is written, [up to a limit](#snapshot-giveup-a-snapshot-that-takes-too-long-2027-01-02). If the store cannot be reached, no commit succeeds either, so the log does not grow then. Rejected: a copy of the whole database on disk, to end the read early.
 
 ### Naming it
 
@@ -102,7 +102,9 @@ Looked at after each commit to the cache and when the instance starts to serve. 
 | Crash after the head, before the swap | a whole snapshot that nothing names | the same |
 | The swap has no answer | named or not | the lease task settles it as any renewal |
 | The lease is lost | objects of a commit on the log | the snapshot is given up, at the next upload or at the naming |
-| A request fails | | sent again with a longer wait each time, until the instance stops or loses the lease |
+| A request fails | | sent again with a longer wait each time, until the instance stops or loses the lease, and for an object of a snapshot until 40 in a row have failed |
+| 40 requests in a row for one object fail | what is stored already | [given up](#snapshot-giveup-a-snapshot-that-takes-too-long-2027-01-02); the next one is tried after another tenth of the option |
+| The write-ahead log grows too long meanwhile | what is stored already | the same |
 | An object is there already | | read back and compared, as `Tx.uploaded` does; if it differs, the snapshot is given up with an event that names the key |
 | The store takes less than a part | | given up, and not tried again until the instance is opened again |
 | The disk is full for the spool file | | given up; the next due snapshot is tried after another tenth of the option |
@@ -179,7 +181,7 @@ The bugs of what a snapshot says and of the load are built: `snapshotBugs` in `i
 
 ## Telemetry
 
-- **The event and span `snapshot`,** for each one begun: `outcome` (`written`, `superseded`, `lease_lost`, `failed`), `snapshot.name`, `commit.name`, `snapshot.previous`, `snapshot.tables`, `snapshot.rows`, `snapshot.parts`, `snapshot.parts_reused`, `snapshot.bytes`, `snapshot.uploaded_bytes`, `snapshot.commits_since`, `attempts`, `duration.upload`, `duration.swap`, and `duration.total`. A root span, with each request as its child. At Debug when written, because a healthy instance logs nothing above Debug while it serves; at Warn when it failed. The renewal that names it keeps its own span, inside this one.
+- **The event and span `snapshot`,** for each one begun: `outcome` (`written`, `superseded`, `lease_lost`, `given_up`, `failed`), `snapshot.name`, `commit.name`, `snapshot.previous`, `snapshot.tables`, `snapshot.rows`, `snapshot.parts`, `snapshot.parts_reused`, `snapshot.bytes`, `snapshot.uploaded_bytes`, `snapshot.commits_since`, `attempts`, `duration.upload`, `duration.swap`, and `duration.total`. A root span, with each request as its child. At Debug when written, because a healthy instance logs nothing above Debug while it serves; at Warn when it failed or was given up, which has a `reason`. The renewal that names it keeps its own span, inside this one.
 - **The event `catch_up` stays the one event of an open.** It gets `catch_up.source` (`log` or `snapshot`), `snapshot.name`, `snapshot.rows`, `snapshot.parts`, `snapshot.bytes`, and `duration.snapshot`, beside the commits, downloads, and `duration.walk` that it has. So one line explains a slow open.
 - **The event `snapshot_unusable`,** as above, with `reason` and `snapshot.object`.
 - **Nothing for each part.** The requests have their spans.
@@ -360,6 +362,43 @@ The sizes are of the busy run. The idle ones are the same, but for the most of b
 
 - **The size of a part hardly shows:** on the idle machine parts of 64 MiB were 1 to 3 s faster than parts of 8 MiB in each run, always measured in that order. The larger differences on the busy machine were noise. SQLite is the slower side at both speeds.
 - **A load takes twice the disk,** once in the write-ahead log and once in the file, until its checkpoint has ended and the next commit gives the log back. It matters for one thing: an instance whose disk holds the database but not two of it opens by the log and cannot open from a snapshot, where it stops for a full disk. That is worth a sentence in the documentation of `SnapshotCommits`, and not a second way to load.
+
+## `snapshot-giveup`: a snapshot that takes too long, 2027-01-02
+
+**The fault.** An upload had `ObjectTimeout`, 5 minutes, for all of it. An object that the link could not take in that time was cut off and sent again from its start, for ever. Commits went on, the read transaction of the snapshot stayed open, and the write-ahead log grew until the disk was full, which stops the instance. In a test with an object of a mebibyte, a link of 1 KiB/s, and a commit a minute, a day of simulated time had 288 uploads, 287 of them cut off, one read transaction, and a log of 3,219 frames.
+
+**What there is now.** Three rules, none of which is a time for the whole snapshot:
+
+- **An upload may take as long as it moves.** `ObjectTimeout` is how long the store may take no byte of it, and then how long it may take to answer, as it already was for a download. `DB.upload` starts the timer again at each read of the content, which `s3store` reads only as fast as the connection takes it, as `store.Store` now says. When the instance does not serve, because it has lost the lease or the lease has run out, the reads do not start the timer: a spare that took over may run on the same cache, whose log the snapshot holds back.
+- **A snapshot is given up when the write-ahead log is too long while its read transaction is open:** more than 64 MiB, and more than the size of the database. `DB.boundSnapshot` looks at that before the checkpoint after each commit, also those of a catch-up.
+- **A snapshot is given up after 40 requests in a row for one object that failed.** The pauses between them add up to 36.5 s, and each can take `ObjectTimeout`. An answer that says what is at the key, such as that the object is there, starts the count again.
+
+After either, the read transaction ends, and the next checkpoint copies the whole log. The commit after that starts the log again and gives back what is above 64 MiB. The next snapshot is tried after another tenth of `SnapshotCommits`.
+
+### Decided while building
+
+- **The limit is on the log, because the log is the harm.** A time for the whole snapshot would be too short for a large database on a link that is fast enough, and would say nothing of how much is committed meanwhile. By the numbers of [step 3](#what-was-measured), 64 MiB are about 7,800 commits of one row.
+- **All of the log counts, and not what it has grown by since the snapshot began.** The log starts again only when it is copied whole and no reader needs it. Counted by growth, snapshots that follow each other before that would each add the limit. So a snapshot is also given up where a long read of the application has made the log long.
+- **The size of the database is the second half of the limit,** since an open from a snapshot needs room for the database twice as well. So writing one asks for no more disk than that, and a large database has as much time as it has pages to change. The size is `pragma page_count`, which is asked only when the log has grown past the first half.
+- **40 requests** are for a store that takes commits and no snapshots, such as one whose policy does not allow the prefix, where each try was a Warn a second for ever. An instance that reaches nothing of the store loses a lease of the default 30 seconds before that, so a short outage costs no snapshot that has taken hours.
+- **The instance remembers what it has stored** for snapshots that it did not finish, in memory, until it has written one. The next one does not send those objects again. Without that, each try would send a part again to learn that it is there, and then read it back to compare it, so a large database on a slow link would never get further than the first time.
+- **The next try counts from the commits at the end of the one that failed,** and not at its start. Otherwise the next one began at the next commit, since thousands can come while an upload takes its time. It holds for every failure.
+- **The event is `snapshot` with the outcome `given_up`,** at Warn, with the `reason` `log_grown` or `upload_failed`. The request that the first reason cuts off has its own Warn from `s3store`. For the second, each failed request has one.
+- **A commit has the first rule too, and not the others.** A commit object that took longer than 5 minutes to send was sent again until the context of the caller ended, and a caller without a deadline waited for ever while it held the writer lock. It now commits when it is through. How long a caller waits on a link that stalls is still its own choice, by its context, as the spec has it for a commit without an answer.
+
+### How it is checked
+
+- `TestDB_snapshots_slowLink`, in simulated time: links that take less than the timeout, more, and many times as long for an object; a stall below the timeout and one above it; the limit by frames, by the size of the database, and by its default, with the file of the log before and after; 40 uploads without an answer, and 40 that fail at once; a lease that is lost, to an instance on a cache of its own and to one on the same cache, a close, and a full disk while an upload is on its way.
+- `TestTx_Commit_unknownOutcome` has the commit on a slow link, and `TestClient_content` of `s3store` shows that the content is read only as the store takes it.
+- The core's simulation has a cell with links that take 9 seconds for ten bytes of a snapshot, a limit of 40 frames, and a check that no log has more than 200.
+- The planted bug `snapshotKept`, which gives no snapshot up, is found by 512 of 1,000 seeds of a workload of that kind, each by the check of the log. No seed finds anything without the bug, or with the bug over links that take no time. At the same size, the six planted bugs of snapshots that were there are found by 196 to 1,000 seeds.
+
+### Open
+
+- **The last bytes of an upload are out of sight.** The buffers of a connection take some mebibytes at once, which the timer counts as moved. They and the answer have `ObjectTimeout` together, so a link below about 0.1 Mbit/s can still be cut off at the end of each upload. The snapshot is then given up after 40, and a commit goes on until its context ends.
+- **A spare on the same cache can have its log held back for longer than one timeout** after it has taken over, where the instance before it reaches the prefix of the snapshots and not the manifest: 40 uploads, of 5 minutes each. A download that verifies an object which is there already may also take as long as it moves.
+- **The names of stored objects are kept until a snapshot is written,** 32 bytes each, also those of parts that have changed since. Each costs an upload first, so a list that matters would take years.
+- **A head of the last snapshot that cannot be read is asked for without end,** once a second, when the next one is due. It holds no read transaction, and the same is true of an open, so it is left.
 
 ## Step 4 on a log in the real bucket, 2027-01-02
 

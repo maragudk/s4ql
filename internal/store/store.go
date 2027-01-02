@@ -98,11 +98,12 @@ type Store interface {
 
 	// Create an object at key with content, if no object is there, and return its version. The
 	// content is what content reads from its current offset to its end. The store may seek in
-	// content, and reads it only until Create returns, so the caller may then use it again. If
-	// checksum is not nil, the store refuses content that does not have it. Create fails with
-	// [ErrExists] if an object is at key, with [ErrChecksum] for a checksum that does not match, and
-	// with [ErrTooLarge] for content that is too large. Any other error means that the outcome is
-	// unknown.
+	// content, and reads it only until Create returns, so the caller may then use it again. Where
+	// sending takes longer for more content, the store reads it as it sends it, but for its buffers,
+	// so the reads show that it moves. If checksum is not nil, the store refuses
+	// content that does not have it. Create fails with [ErrExists] if an object is at key, with
+	// [ErrChecksum] for a checksum that does not match, and with [ErrTooLarge] for content that is
+	// too large. Any other error means that the outcome is unknown.
 	Create(ctx context.Context, key string, content io.ReadSeeker, checksum *Checksum) (Version, error)
 
 	// Swap the object at key for one with content, if the object there has the version from, and

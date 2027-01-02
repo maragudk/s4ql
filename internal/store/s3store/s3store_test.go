@@ -542,7 +542,43 @@ func (w *watched) Seek(offset int64, whence int) (int64, error) {
 	return w.r.Seek(offset, whence)
 }
 
+// counted counts the bytes that are read of it.
+type counted struct {
+	io.ReadSeeker
+	read atomic.Int64
+}
+
+func (c *counted) Read(p []byte) (int, error) {
+	n, err := c.ReadSeeker.Read(p)
+	c.read.Add(int64(n))
+	return n, err
+}
+
 func TestClient_content(t *testing.T) {
+	t.Run("should read the content of a write only as fast as the store takes it", func(t *testing.T) {
+		// The buffers of a connection hold some mebibytes at the most, so most of the content is still to be read when the store has taken a byte of it.
+		const size = 64 << 20
+		f := newFake(t)
+		content := &counted{ReadSeeker: &sized{size: size}}
+		var early atomic.Int64
+		f.SetHook(func(w http.ResponseWriter, r *http.Request) bool {
+			if _, err := io.ReadFull(r.Body, make([]byte, 1)); err != nil {
+				panic(err)
+			}
+			early.Store(content.read.Load())
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("ETag", `"v"`)
+			return true
+		})
+		hash := sha256.New()
+		_, _ = io.Copy(hash, &sized{size: size})
+		sum := store.Checksum(hash.Sum(nil))
+		_, err := f.client(t).Create(t.Context(), "k", content, &sum)
+		is.NotError(t, err)
+		is.True(t, early.Load() < size/2, fmt.Sprint(early.Load(), " bytes were read when the store had taken one"))
+		is.Equal(t, int64(size), content.read.Load())
+	})
+
 	t.Run("should not read the content after a write has returned, also when the store answered before it read the content", func(t *testing.T) {
 		// net/http alone would read on here, and the SDK closes the body after the call, as the
 		// guard of the client does too, so this shows the two together.

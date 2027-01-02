@@ -10,7 +10,7 @@ import (
 
 // checkpoint the cache if its write-ahead log holds [Options.checkpointAfter] frames or more. It
 // requires the writer lock, and is for the moment after a transaction of the write connection has
-// committed.
+// committed. It first gives up a snapshot that holds the log back for too long, by [DB.boundSnapshot].
 //
 // The checkpoint is passive: it copies into the file of the cache every frame of the log that no
 // read transaction may still need, and it never waits for a reader or the busy timeout, so a commit
@@ -29,6 +29,11 @@ import (
 // again. That is why the core checkpoints itself: SQLite's automatic checkpoint drops its error.
 func (d *DB) checkpoint(ctx context.Context) error {
 	before, err := d.w.c.Checkpoint(sqlite.CheckpointNoop)
+	if err == nil {
+		if stopped := d.boundSnapshot(ctx, before.Log); stopped != nil {
+			return stopped
+		}
+	}
 	if err == nil && before.Log < d.options.checkpointAfter {
 		return nil
 	}

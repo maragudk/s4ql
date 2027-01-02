@@ -658,6 +658,28 @@ func TestTx_Commit_unknownOutcome(t *testing.T) {
 		})
 	})
 
+	t.Run("should commit in one upload over a link that takes longer for the commit object than the timeout", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s := &slowLink{Store: w.client(), key: "/commits/"}
+			s.perSecond.Store(1 << 30)
+			d := w.openOn(t, "a", s, core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			transact(t, d, createWith(typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_BLOB)))
+			s.perSecond.Store(1 << 10)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+			defer cancel()
+			tx, err := d.Begin(ctx)
+			is.NotError(t, err)
+			upsert("t1", 1, noise(1<<20))(t, tx)
+			start := time.Now()
+			is.NotError(t, tx.Commit(ctx))
+			elapsed := time.Since(start)
+			is.True(t, elapsed >= 17*time.Minute && elapsed < 18*time.Minute, fmt.Sprint(elapsed))
+			is.Equal(t, int64(0), s.cut.Load())
+			is.Equal(t, 2, len(w.commits(t)))
+		})
+	})
+
 	t.Run("should commit with a new swap when a renewal whose outcome was unknown turns out to be applied", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			s, d, tx := committing(t, w, core.Options{})

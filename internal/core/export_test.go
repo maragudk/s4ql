@@ -64,6 +64,7 @@ var plantable = map[string]func(b *bugs){
 	"fallbackFromCommit":    func(b *bugs) { b.fallbackFromCommit = true },
 	"namedEarly":            func(b *bugs) { b.namedEarly = true },
 	"namedOverOther":        func(b *bugs) { b.namedOverOther = true },
+	"snapshotKept":          func(b *bugs) { b.snapshotKept = true },
 	"snapshotUnpinned":      func(b *bugs) { b.snapshotUnpinned = true },
 	"ignoreRollbackOpen":    func(b *bugs) { b.ignoreRollbackOpen = true },
 	"replayCommitsEarly":    func(b *bugs) { b.replayCommitsEarly = true },
@@ -227,6 +228,12 @@ func (o *Options) CheckpointAfter(frames int) {
 // SnapshotPartSize makes the instance end a part of a snapshot with the batch that takes it to n bytes.
 func (o *Options) SnapshotPartSize(n int) {
 	o.snapshotPart = n
+}
+
+// SnapshotLog lets the write-ahead log have as many frames while a snapshot is written, or as many as the database has
+// pages if that is more.
+func (o *Options) SnapshotLog(frames int) {
+	o.snapshotLog = frames
 }
 
 // SnapshotDue reports whether a snapshot is due: see [snapshotDue].

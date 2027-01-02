@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"time"
@@ -31,11 +32,26 @@ type snapshots struct {
 	waiting *waitingSnapshot
 	// last is the snapshot whose head the instance has read, or that it has written.
 	last lastSnapshot
-	// notBefore is the [logWeight] at which the next snapshot is tried, after one that failed. off is
-	// whether none is tried any more, because the store takes less than a part.
-	notBefore int64
-	off       bool
+	// weight is the [logWeight] of the log as the last commit that looked at it saw it, and notBefore the one at which the
+	// next snapshot is tried, after one that failed. off is whether none is tried any more, because the store takes
+	// less than a part.
+	weight, notBefore int64
+	off               bool
+	// stored are the objects that the instance has stored for snapshots that no manifest names, since the last one
+	// that it wrote, so that the next one does not send them again.
+	stored map[format.Name]bool
+	// reading is whether the task has its read transaction open, which keeps the write-ahead log of the cache from
+	// starting again.
+	reading bool
 }
+
+// ErrGivenUp is the error of a snapshot that the instance has given up, because it holds the write-ahead log of the
+// cache back for too long, or because one of its objects cannot be stored. The next one is tried
+// later, and sends only what is not stored yet.
+var ErrGivenUp = errors.New("the snapshot is given up")
+
+// errLogGrown is the cause with which [DB.boundSnapshot] ends the task that writes a snapshot.
+var errLogGrown = fmt.Errorf("%w: the write-ahead log of the cache is over its limit, and larger than the database", ErrGivenUp)
 
 // waitingSnapshot is a snapshot that is whole in the store, and base the one that the manifest named when
 // it was begun.
@@ -104,7 +120,8 @@ func (d *DB) considerSnapshot(ctx context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &d.snapshots
-	if d.stopped != nil || !d.serving || s.running || s.off || logWeight(commits, logBytes) < s.notBefore {
+	s.weight = logWeight(commits, logBytes)
+	if d.stopped != nil || !d.serving || s.running || s.off || s.weight < s.notBefore {
 		return nil
 	}
 	// The head of a snapshot that the instance does not know yet says what the log has grown by since, and
@@ -119,6 +136,50 @@ func (d *DB) considerSnapshot(ctx context.Context) error {
 	d.startSnapshotLocked(func(ctx context.Context) {
 		_, _ = d.snapshot(ctx, &logSize{commits: commits, bytes: logBytes})
 	})
+	return nil
+}
+
+// boundSnapshot gives up the snapshot that the instance is writing, if its read transaction holds back the write-ahead
+// log of the cache, and the log has more than [Options.snapshotLog] frames, and more than the database has pages.
+// frames is how many it has now, whether or not they came while the snapshot was written: where a reader, or the
+// snapshot before, has held the log back too, the limit is on all of it. Without a limit, a snapshot that takes long
+// enough, such as over a slow link, would fill the disk, and a full disk stops the instance. An empty cache that loads a
+// snapshot needs room for the database twice, so the writing of one asks for no more disk than that.
+//
+// It is for the moment after a transaction of the write connection has committed, and requires what [DB.checkpoint]
+// does. The task ends soon after, and the next checkpoint then copies the whole log. It fails with the error of the
+// stop if a failure of the cache stops the instance.
+func (d *DB) boundSnapshot(ctx context.Context, frames int) error {
+	d.mu.Lock()
+	reading := d.snapshots.reading
+	d.mu.Unlock()
+	if !reading || frames <= d.options.snapshotLog || d.bugs.snapshotKept {
+		// (With snapshotKept, the planted bug.)
+		return nil
+	}
+	var pages int64
+	err := d.w.query("pragma page_count", func(s *sqlite.Stmt) error {
+		pages = s.ColumnInt64(0)
+		return nil
+	})
+	var commits, logBytes int64
+	if err == nil {
+		commits, logBytes, err = d.w.logSize()
+	}
+	if err != nil {
+		_ = d.cacheError(ctx, "snapshot", err)
+		return d.stoppedError()
+	}
+	if int64(frames) <= pages {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if s := &d.snapshots; s.reading {
+		// The task ends from here on, and the next snapshot counts from this commit.
+		s.weight = logWeight(commits, logBytes)
+		s.cancel(errLogGrown)
+	}
 	return nil
 }
 
@@ -149,8 +210,8 @@ func (d *DB) startSnapshotLocked(f func(ctx context.Context)) {
 // already, it returns that one and writes nothing. It waits for a snapshot that the instance is writing. It
 // fails with an error that wraps [ErrNoLease] on an instance that does not serve, or that loses the lease
 // meanwhile, with [ErrSuperseded] if the manifest came to name another snapshot meanwhile, with one that
-// wraps [ErrInvalid] on a log without a commit, and with the error of the wait if ctx is done first, which
-// ends the snapshot.
+// wraps [ErrGivenUp] if the instance gives the snapshot up, with one that wraps [ErrInvalid] on a log without a
+// commit, and with the error of the wait if ctx is done first, which ends the snapshot.
 func (d *DB) Snapshot(ctx context.Context) (name, commit format.Name, _ error) {
 	for {
 		d.mu.Lock()
@@ -206,9 +267,10 @@ type snapshotWork struct {
 	// written is the snapshot once its head is stored, and tables and rows are what it holds.
 	written      lastSnapshot
 	tables, rows int
-	// parts counts the parts that were made, reused those of them that base has too, bytes the size of
-	// every object, and uploaded the size of those that were sent.
+	// parts counts the parts that were made, reused those of them that were not sent, bytes the size of
+	// every object, and uploaded the size of those that were sent, which sent names.
 	parts, reused   int
+	sent            map[format.Name]bool
 	bytes, uploaded int64
 	// attempts counts the requests to the store, where a renewal of the lease counts as one.
 	attempts int
@@ -223,11 +285,11 @@ type snapshotWork struct {
 //
 // It holds no lock but while it sends a renewal, so commits and renewals go on. Its read transaction is open
 // until the last object is stored, and keeps the write-ahead log of the cache from starting again from its
-// beginning for that long.
+// beginning for that long, which [DB.boundSnapshot] bounds. It fails with [ErrGivenUp] if that, or the store, ends it.
 func (d *DB) snapshot(ctx context.Context, size *logSize) (lastSnapshot, error) {
 	clock := d.stopwatch()
 	ctx = clock.trace(ctx, spanSnapshot, true)
-	w := &snapshotWork{d: d}
+	w := &snapshotWork{d: d, sent: map[format.Name]bool{}}
 
 	// The base is known before the read transaction starts, so the snapshot is never older than it: a
 	// snapshot is of a commit that the instance that named it had in its cache.
@@ -247,6 +309,9 @@ func (d *DB) snapshot(ctx context.Context, size *logSize) (lastSnapshot, error) 
 
 	_ = clock.phase(attrDurationUpload)
 	err = w.write(ctx, r)
+	d.mu.Lock()
+	d.snapshots.reading = false
+	d.mu.Unlock()
 	if closeErr := reader.Close(ctx); err == nil {
 		err = closeErr
 	}
@@ -254,6 +319,9 @@ func (d *DB) snapshot(ctx context.Context, size *logSize) (lastSnapshot, error) 
 	if err == nil {
 		err = w.publish(ctx, w.written.name)
 		phases = append(phases, clock.phase(attrDurationSwap))
+	}
+	if cause := context.Cause(ctx); errors.Is(err, context.Canceled) && errors.Is(cause, ErrGivenUp) {
+		err = cause
 	}
 	w.finish(ctx, &clock, size, phases, err)
 	return w.written, err
@@ -297,6 +365,9 @@ func (w *snapshotWork) begin(ctx context.Context, size *logSize) (_ *Reader, _ *
 		outcome = "unchanged"
 	default:
 		w.commit = r.position
+		d.mu.Lock()
+		d.snapshots.reading = true
+		d.mu.Unlock()
 		return reader, r, "", nil
 	}
 	return nil, nil, outcome, errors.Join(err, reader.Close(ctx))
@@ -319,20 +390,35 @@ func (w *snapshotWork) readHead(ctx context.Context, name format.Name) (last las
 }
 
 // write the snapshot of the state that r sees: every part that the base does not have, and then the head.
-// It gives up when the instance has lost the lease at the start of an upload.
+// It ends when the instance has lost the lease at the start of an upload, and with [ErrGivenUp] when 40 requests in a row for one object have
+// failed. The pauses between them add up to 36.5 seconds, in which an instance that reaches nothing of the store loses
+// a lease of the default duration first. So the limit is for a store that takes everything but the object.
 func (w *snapshotWork) write(ctx context.Context, r *ReadTx) error {
 	d := w.d
+	failures := 40
+	if d.bugs.snapshotKept {
+		// The planted bug.
+		failures = 0
+	}
 	name, s, err := r.writeSnapshot(ctx, d.options.snapshotPart, func(name format.Name, size int64, body io.ReadSeeker) error {
 		return w.put(ctx, upload{
 			kind: "object of a snapshot", key: d.snapshotKey(name), name: name,
-			size: size, content: body, allowed: d.stillHolds,
+			size: size, content: body, allowed: d.stillHolds, failures: failures,
 		})
 	})
+	if errors.Is(err, errUploadFailed) {
+		err = fmt.Errorf("%w: %w", ErrGivenUp, err)
+	}
 	if s != nil {
 		w.tables, w.since = len(s.GetTables()), int64(s.GetHeader().GetCommits())-w.base.commits
 		for _, st := range s.GetTables() {
 			w.rows += int(st.GetRows())
 			w.parts += len(st.GetParts())
+			for _, ref := range st.GetParts() {
+				if !w.sent[format.Name(ref.GetName())] {
+					w.reused++
+				}
+			}
 		}
 	}
 	if err != nil {
@@ -342,14 +428,17 @@ func (w *snapshotWork) write(ctx context.Context, r *ReadTx) error {
 	return nil
 }
 
-// put the object in the store, unless it is a part of the base.
+// put the object in the store, unless it is a part of the base, or the instance has stored it already.
 func (w *snapshotWork) put(ctx context.Context, u upload) error {
 	d := w.d
 	w.bytes += u.size
-	if w.base.parts[u.name] {
-		w.reused++
+	d.mu.Lock()
+	stored := d.snapshots.stored[u.name]
+	d.mu.Unlock()
+	if stored || w.base.parts[u.name] {
 		return nil
 	}
+	w.sent[u.name] = true
 	if d.bugs.namedEarly {
 		return w.putNamedEarly(ctx, u)
 	}
@@ -357,6 +446,12 @@ func (w *snapshotWork) put(ctx context.Context, u upload) error {
 		return err
 	}
 	w.uploaded += u.size
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.snapshots.stored == nil {
+		d.snapshots.stored = map[format.Name]bool{}
+	}
+	d.snapshots.stored[u.name] = true
 	return nil
 }
 
@@ -431,11 +526,11 @@ func (w *snapshotWork) renew(ctx context.Context, name format.Name, first bool) 
 // finish the snapshot with its event, and remember what the next one needs to know.
 func (w *snapshotWork) finish(ctx context.Context, clock *stopwatch, size *logSize, phases []slog.Attr, err error) {
 	d := w.d
-	outcome, level := "written", slog.LevelDebug
+	outcome, reason, level := "written", "", slog.LevelDebug
 	d.mu.Lock()
 	switch {
 	case err == nil:
-		d.snapshots.last = w.written
+		d.snapshots.last, d.snapshots.stored = w.written, nil
 	case errors.Is(err, ErrSuperseded):
 		outcome, level = "superseded", slog.LevelInfo
 	case errors.Is(err, ErrNoLease):
@@ -445,9 +540,16 @@ func (w *snapshotWork) finish(ctx context.Context, clock *stopwatch, size *logSi
 		outcome, level = "failed", slog.LevelInfo
 	default:
 		outcome, level = "failed", slog.LevelWarn
-		// The same objects can fail again at the next commit, and every try reads the cache from its start.
+		switch {
+		case errors.Is(err, errLogGrown):
+			outcome, reason = "given_up", "log_grown"
+		case errors.Is(err, ErrGivenUp):
+			outcome, reason = "given_up", "upload_failed"
+		}
+		// The same objects can fail again at the next commit, and every try reads the cache from its start. The
+		// write-ahead log starts again in the meantime.
 		if size != nil {
-			d.snapshots.notBefore = logWeight(size.commits, size.bytes) + leastWeight(d.options.SnapshotCommits)/10
+			d.snapshots.notBefore = d.snapshots.weight + leastWeight(d.options.SnapshotCommits)/10
 		}
 		// Every part has the size of this one, so the next snapshot fails as this one did.
 		d.snapshots.off = d.snapshots.off || errors.Is(err, store.ErrTooLarge)
@@ -459,6 +561,9 @@ func (w *snapshotWork) finish(ctx context.Context, clock *stopwatch, size *logSi
 		return
 	}
 	attrs := []slog.Attr{slog.String(attrOutcome, outcome), slog.String(attrCommit, w.commit.String())}
+	if reason != "" {
+		attrs = append(attrs, slog.String(attrReason, reason))
+	}
 	if w.written.name != (format.Name{}) {
 		attrs = append(attrs, slog.String(attrSnapshotName, w.written.name.String()))
 	}

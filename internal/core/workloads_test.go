@@ -218,6 +218,14 @@ var (
 		"event snapshot/superseded":                   1,
 		"event snapshot/written":                      49,
 	}
+	snapshotSlowReaches = map[string]int64{
+		"commits":                            300,
+		"event checkpoint/held_back":         400,
+		"event snapshot given up: log_grown": 26,
+		"event snapshot/given_up":            26,
+		"event snapshot/lease_lost":          9,
+		"event snapshot/written":             4,
+	}
 	// singleReaches is what the 40 seeds of the default run of [singleWorkload] must reach. On
 	// 2026-11-29 the random value in the header of each commit object, two draws for each commit,
 	// moved the draws after it, and the 40 seeds reached 3 renewals of unknown outcome and 2
@@ -1047,7 +1055,7 @@ func (y *tally) log(t *testing.T, w workload) {
 // [TestTx_Savepoint_random], which reads only -replay.
 var (
 	replay         = flag.String("replay", "", "replay this one seed in TestSimulation and TestTx_Savepoint_random, and nothing else, and log its trace or its steps")
-	replayWorkload = flag.String("workload", "single", "workload of the replay: single, inserts, full, hammer, late, idle, disk, disk-idle, snapshot, snapshot-disk, or snapshot-stall")
+	replayWorkload = flag.String("workload", "single", "workload of the replay: single, inserts, full, hammer, late, idle, disk, disk-idle, snapshot, snapshot-disk, snapshot-stall, or snapshot-slow")
 	replayBug      = flag.String("bug", "", "planted bug whose workload the replay runs")
 	replayControl  = flag.Bool("control", false, "replay the control of the bug")
 	replayClean    = flag.Bool("clean", false, "replay the workload of the bug without the bug")
@@ -1084,6 +1092,7 @@ func TestSimulation(t *testing.T) {
 		{name: "should give the same trace when a seed is run twice, and no violations, with snapshots, instances that compete, clocks that move, crashes, and buggify", workload: snapshotWorkload, replay: "snapshot", seeds: 30, reaches: snapshotReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with snapshots and a disk that fails", workload: snapshotDiskWorkload, replay: "snapshot-disk", seeds: 20, reaches: snapshotDiskReaches},
 		{name: "should give the same trace when a seed is run twice, and no violations, with snapshots that take longer than their instance has the lease", workload: stalledSnapshots(3*time.Minute, handingBack), replay: "snapshot-stall", seeds: 20, reaches: snapshotStallReaches},
+		{name: "should give the same trace when a seed is run twice, and no violations, with snapshots over links that are too slow for them", workload: slowSnapshots(9 * time.Second), replay: "snapshot-slow", seeds: 20, reaches: snapshotSlowReaches},
 	}
 	var names, subtests []string
 	for _, test := range tests {
@@ -1238,6 +1247,8 @@ func replayWork(t *testing.T, name string) workload {
 		w = snapshotDiskWorkload
 	case "snapshot-stall":
 		w = stalledSnapshots(3*time.Minute, handingBack)
+	case "snapshot-slow":
+		w = slowSnapshots(9 * time.Second)
 	default:
 		t.Fatalf("no workload is named %v", name)
 	}
@@ -1353,6 +1364,19 @@ func handingBack(w *workload) {
 	w.ops, w.think = 60, 10*time.Second
 	w.durations = []time.Duration{20 * time.Second}
 	w.faults.CutOff, w.faults.CutOffFor = 0.04, time.Minute
+}
+
+// slowSnapshots is a workload aimed at a snapshot whose uploads move and take long: two instances that compete for the
+// lease, and write a snapshot every three commits over links that take the given time for ten bytes of it, while
+// callers commit. The log may have 40 frames, or as many as the database has pages if they are more, before a snapshot is
+// given up. It grows on until the next commit sees it, so the check is at 200.
+func slowSnapshots(upload time.Duration) workload {
+	w := snapshotting(competing(func(w *workload) {}))
+	w.writes, w.ops = 80, 60
+	w.upload, w.logFrames = upload, 200
+	w.options.SnapshotLog(40)
+	w.options.CheckpointAfter(4)
+	return w
 }
 
 // opening is a workload aimed at the open from a snapshot, changed by change: instances that compete for the
@@ -1493,6 +1517,14 @@ var plantedBugs = []plantedBug{
 			w.options.SnapshotCommits = 0
 		}), "namedOverOther")),
 		symptoms: []string{"names a snapshot of commit"},
+	},
+	{
+		// The log grows for as long as a snapshot is on its way, so the links are slow, and never stall.
+		bug:      "snapshotKept",
+		name:     "a snapshot that is never given up, however long the write-ahead log grows meanwhile",
+		workload: plant(slowSnapshots(9*time.Second), "snapshotKept"),
+		control:  new(plant(slowSnapshots(0), "snapshotKept")),
+		symptoms: []string{"the write-ahead log of a cache has"},
 	},
 	{
 		// It takes a commit between two tables of a snapshot, that changes one that is still to be read.
