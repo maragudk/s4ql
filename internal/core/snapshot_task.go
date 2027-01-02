@@ -95,12 +95,6 @@ func (d *DB) considerSnapshot(ctx context.Context) error {
 	if least <= 0 {
 		return nil
 	}
-	d.mu.Lock()
-	skip := d.snapshots.running || d.snapshots.off
-	d.mu.Unlock()
-	if skip {
-		return nil
-	}
 	commits, logBytes, err := d.w.logSize()
 	if err != nil {
 		_ = d.cacheError(ctx, "snapshot", err)
@@ -110,7 +104,7 @@ func (d *DB) considerSnapshot(ctx context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := &d.snapshots
-	if d.stopped != nil || !d.serving || s.running || logWeight(commits, logBytes) < s.notBefore {
+	if d.stopped != nil || !d.serving || s.running || s.off || logWeight(commits, logBytes) < s.notBefore {
 		return nil
 	}
 	// The head of a snapshot that the instance does not know yet says what the log has grown by since, and

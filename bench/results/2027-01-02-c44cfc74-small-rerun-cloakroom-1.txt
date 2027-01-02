@@ -1,0 +1,18 @@
+s4ql c44cfc74, 2027-01-02 06:14 UTC, scale small, seed 1, 10 repetitions
+Apple M6, 12 cores, Darwin 27.2.0 arm64, go1.27.5, SQLite 3.55.0, load average 1.23 at the start and 1.10 at the end
+
+cloakroom: 2000 rows, 4000 operations, 0.3 times SQLite
+
+       time  x SQLite  s4ql p50     p95      p99  SQLite p50     p95     p99  store p50      p95  samples
+       find       3.6     8.7µs  10.8µs   18.8µs       2.2µs   3.1µs   4.5µs          -        -    17580
+       move       0.2    44.2µs  61.0µs  120.5µs      25.8µs  41.5µs  68.7µs     99.2µs  179.0µs     7660
+       hang       1.5    41.5µs  63.8µs  118.5µs      28.0µs  50.8µs  83.7µs     99.1µs  169.4µs     4930
+  hand-back       1.5    45.4µs  64.9µs  146.7µs      27.5µs  44.4µs  70.3µs     99.0µs  171.4µs     5830
+      total       0.3    37.5µs  57.4µs   94.3µs      17.0µs  39.3µs  58.8µs     99.1µs  173.5µs    36000
+
+  for each operation  statements  rows read  by key  by index  full scans  join lookups  spooled B  commits  prepared  C calls  operations  | for each commit  commit B  requests  store B
+                find           1     0.9254       1         0           0             0          0        0  0.007665    3.076        1957                  |         -         -        -
+                move           1          2       1         0           0             0          0        1   0.01427    25.16         841                  |     288.8         2    597.8
+                hang           1          0       0         0           0             0          0        1  0.001786       22         560                  |     299.8         2    608.8
+           hand-back           1          2       1         0           0             0      96.33        1  0.007788    24.01         642                  |     170.8         2    479.8
+               total           1      1.194    0.86         0           0             0      15.46   0.5108   0.00825    13.73        4000                  |     254.8         2    563.7
