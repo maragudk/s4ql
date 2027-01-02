@@ -1,174 +1,176 @@
 # What aggregates of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-22665	7555	compared with SQLite
-478	159	delete attempt to write a readonly database
+21788	7262	compared with SQLite
+476	158	delete attempt to write a readonly database
 1	=	excused: a literal in a condition longer than the length limit, for which SQLite gives rows, checked against s4ql's rule
 2	=	excused: a literal longer than the length limit, checked against s4ql's rule
-2300	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
-791	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
-217	=	excused: a value of another type than its column, checked against s4ql's rule
-199	=	excused: an argument that no column holds, checked against s4ql's rule
+2226	=	excused: a refusal, judged by the model of the statement or by the rules, where SQLite answers
+798	=	excused: a statement with a select list or EXISTS that s4ql's rules refuse, judged by the rules
+213	=	excused: a value of another type than its column, checked against s4ql's rule
+194	=	excused: an argument that no column holds, checked against s4ql's rule
 6	=	excused: an error of a value, judged by the model of the statement or by its operators, where SQLite gives another answer
 4	=	excused: an update or a delete with a literal longer than the length limit, checked against s4ql's rule
-76	=	excused: arithmetic refused by the rule of exact types
-31	=	excused: evaluation error that SQLite's result of its operator justifies
+70	=	excused: arithmetic refused by the rule of exact types
+29	=	excused: evaluation error that SQLite's result of its operator justifies
 8	=	excused: subquery that found a second row, which s4ql fails
-1296	=	excused: the wrong number of arguments, checked against s4ql's rule
+1291	=	excused: the wrong number of arguments, checked against s4ql's rule
 38	12	reached: LIMIT that cuts
-57	19	reached: ORDER BY that gives rows in a write transaction after a change of rows
-101	33	reached: WHERE run by every path on a table with an index
-477	159	reached: adding: fits in the order of the call, and overflows in another
-487	162	reached: adding: overflows in another order than SQLite's
-257	85	reached: adding: refused
-65	21	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
+64	21	reached: ORDER BY that gives rows in a write transaction after a change of rows
+582	194	reached: WHERE run by every path on a table with an index
+474	158	reached: adding: fits in the order of the call, and overflows in another
+482	160	reached: adding: overflows in another order than SQLite's
+259	86	reached: adding: refused
+62	20	reached: aggregate misuse in non-aggregate statement: misuse of aggregate function
 32	10	reached: aggregates: SQLite misuse of aliased aggregate
-50	16	reached: aggregates: SQLite nested aggregate misuse
-51	17	reached: aggregates: avg after own writes
-126	42	reached: aggregates: avg all NULL
-566	188	reached: aggregates: avg by full table scan
-129	43	reached: aggregates: avg by index equality
-123	41	reached: aggregates: avg by index range
-166	55	reached: aggregates: avg by no-row access
-129	43	reached: aggregates: avg by primary key get
-625	208	reached: aggregates: avg by primary key range
-635	211	reached: aggregates: avg integer
-364	121	reached: aggregates: avg no rows
+47	15	reached: aggregates: SQLite nested aggregate misuse
+472	157	reached: aggregates: avg after own writes
+130	43	reached: aggregates: avg all NULL
+559	186	reached: aggregates: avg by full table scan
+122	40	reached: aggregates: avg by index equality
+126	42	reached: aggregates: avg by index range
+162	54	reached: aggregates: avg by no-row access
+127	42	reached: aggregates: avg by primary key get
+624	208	reached: aggregates: avg by primary key range
+611	203	reached: aggregates: avg integer
+359	119	reached: aggregates: avg no rows
 121	40	reached: aggregates: avg non-finite result
-735	245	reached: aggregates: avg real
-96	32	reached: aggregates: avg subquery after own writes
-81	27	reached: aggregates: avg subquery in DELETE
-108	36	reached: aggregates: avg subquery in SELECT
+739	246	reached: aggregates: avg real
+100	33	reached: aggregates: avg subquery after own writes
+85	28	reached: aggregates: avg subquery in DELETE
+98	32	reached: aggregates: avg subquery in SELECT
 82	27	reached: aggregates: avg subquery in UPDATE
-250	83	reached: aggregates: avg with NULL left out
-13	4	reached: aggregates: count(x) all NULL
+240	80	reached: aggregates: avg with NULL left out
+14	4	reached: aggregates: count(x) all NULL
 10	3	reached: aggregates: count(x) blob
-11	3	reached: aggregates: count(x) integer
-102	34	reached: aggregates: count(x) no rows
-9	3	reached: aggregates: count(x) real
+14	4	reached: aggregates: count(x) integer
+105	35	reached: aggregates: count(x) no rows
+10	3	reached: aggregates: count(x) real
 9	3	reached: aggregates: count(x) text
 4	1	reached: aggregates: count(x) with NULL left out
-38	12	reached: aggregates: evaluation error in argument
-71	23	reached: aggregates: evaluation error over results
-844	281	reached: aggregates: expression over results
-223	74	reached: aggregates: expression over sum
-363	121	reached: aggregates: max tied signed zeros
+33	11	reached: aggregates: evaluation error in argument
+67	22	reached: aggregates: evaluation error over results
+825	275	reached: aggregates: expression over results
+212	70	reached: aggregates: expression over sum
+352	117	reached: aggregates: max tied signed zeros
 11	3	reached: aggregates: max(x) all NULL
 136	45	reached: aggregates: max(x) blob
 145	48	reached: aggregates: max(x) integer
-129	43	reached: aggregates: max(x) no rows
-373	124	reached: aggregates: max(x) real
-140	46	reached: aggregates: max(x) text
+131	43	reached: aggregates: max(x) no rows
+362	120	reached: aggregates: max(x) real
+139	46	reached: aggregates: max(x) text
 261	87	reached: aggregates: max(x) with NULL left out
-363	121	reached: aggregates: min tied signed zeros
-12	4	reached: aggregates: min(x) all NULL
+352	117	reached: aggregates: min tied signed zeros
+11	3	reached: aggregates: min(x) all NULL
 7	2	reached: aggregates: min(x) blob
 270	90	reached: aggregates: min(x) integer
-132	44	reached: aggregates: min(x) no rows
-366	122	reached: aggregates: min(x) real
-16	5	reached: aggregates: min(x) text
-257	85	reached: aggregates: min(x) with NULL left out
-492	164	reached: aggregates: min/max tie at winner
-108	36	reached: aggregates: min/max winner first
+129	43	reached: aggregates: min(x) no rows
+354	118	reached: aggregates: min(x) real
+15	5	reached: aggregates: min(x) text
+258	86	reached: aggregates: min(x) with NULL left out
+477	159	reached: aggregates: min/max tie at winner
+107	35	reached: aggregates: min/max winner first
 261	87	reached: aggregates: min/max winner in the middle
 88	29	reached: aggregates: min/max winner last
-269	89	reached: aggregates: ok in a write transaction after its own writes
+696	232	reached: aggregates: ok in a write transaction after its own writes
 19	6	reached: aggregates: refused for competing subquery errors in WHERE
-183	61	reached: aggregates: repeated aggregate
-829	276	reached: aggregates: subquery in DELETE
-1338	446	reached: aggregates: subquery in SELECT
-670	223	reached: aggregates: subquery in UPDATE
+184	61	reached: aggregates: repeated aggregate
+835	278	reached: aggregates: subquery in DELETE
+1314	438	reached: aggregates: subquery in SELECT
+681	227	reached: aggregates: subquery in UPDATE
 824	274	reached: aggregates: subquery in a write transaction after its own writes
-339	113	reached: aggregates: subquery with empty inner result
-148	49	reached: aggregates: subquery with index used by outer access
-63	21	reached: aggregates: sum after own writes
-130	43	reached: aggregates: sum all NULL
-345	115	reached: aggregates: sum by full table scan
-125	41	reached: aggregates: sum by index equality
-234	78	reached: aggregates: sum by index range
-170	56	reached: aggregates: sum by no-row access
-131	43	reached: aggregates: sum by primary key get
-379	126	reached: aggregates: sum by primary key range
-511	170	reached: aggregates: sum integer
-365	121	reached: aggregates: sum integer overflow
-370	123	reached: aggregates: sum no rows
-123	41	reached: aggregates: sum non-finite result
-609	203	reached: aggregates: sum real
-593	197	reached: aggregates: sum real bits differ in reverse
-60	20	reached: aggregates: sum subquery after own writes
-88	29	reached: aggregates: sum subquery in DELETE
-117	39	reached: aggregates: sum subquery in SELECT
-88	29	reached: aggregates: sum subquery in UPDATE
-237	79	reached: aggregates: sum with NULL left out
-183	61	reached: aggregates: value beside aggregate
+331	110	reached: aggregates: subquery with empty inner result
+146	48	reached: aggregates: subquery with index used by outer access
+376	125	reached: aggregates: sum after own writes
+135	45	reached: aggregates: sum all NULL
+336	112	reached: aggregates: sum by full table scan
+117	39	reached: aggregates: sum by index equality
+247	82	reached: aggregates: sum by index range
+169	56	reached: aggregates: sum by no-row access
+127	42	reached: aggregates: sum by primary key get
+381	127	reached: aggregates: sum by primary key range
+501	167	reached: aggregates: sum integer
+367	122	reached: aggregates: sum integer overflow
+366	122	reached: aggregates: sum no rows
+122	40	reached: aggregates: sum non-finite result
+611	203	reached: aggregates: sum real
+596	198	reached: aggregates: sum real bits differ in reverse
+62	20	reached: aggregates: sum subquery after own writes
+85	28	reached: aggregates: sum subquery in DELETE
+115	38	reached: aggregates: sum subquery in SELECT
+90	30	reached: aggregates: sum subquery in UPDATE
+236	78	reached: aggregates: sum with NULL left out
+179	59	reached: aggregates: value beside aggregate
 21	7	reached: arithmetic: condition computed for each row that holds for a row that the others hold for
-20	6	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
+22	7	reached: arithmetic: condition computed for each row that rules out every row that the others hold for
 4	1	reached: arithmetic: constant expression that serves a bound of an index
-26	8	reached: arithmetic: constant expression that serves a bound of the key
-36	12	reached: arithmetic: constant expression that serves a get of one key
-6	2	reached: arithmetic: constant expression that serves the pins of an index
-66	22	reached: arithmetic: evaluation error in a write transaction
+23	7	reached: arithmetic: constant expression that serves a bound of the key
+41	13	reached: arithmetic: constant expression that serves a get of one key
+8	2	reached: arithmetic: constant expression that serves the pins of an index
+58	19	reached: arithmetic: evaluation error in a write transaction
 85	28	reached: arithmetic: expression compared with a plain value, ok
 56	18	reached: arithmetic: expression compared with a subquery, ok
-4	1	reached: arithmetic: refused a plain value compared with an expression
+5	1	reached: arithmetic: refused a plain value compared with an expression
 7	2	reached: arithmetic: refused a subquery compared with an expression
-2	-	reached: arithmetic: refused an expression of type integer for a REAL column
+1	-	reached: arithmetic: refused an expression of type integer for a REAL column
 5	1	reached: arithmetic: refused an expression of type null compared with a TEXT or BLOB column
-1	-	reached: arithmetic: refused an expression of type null for a TEXT or BLOB column
+2	-	reached: arithmetic: refused an expression of type null for a TEXT or BLOB column
 4	1	reached: arithmetic: s4ql: division by zero in SET
-21	7	reached: arithmetic: s4ql: division by zero in WHERE
-16	5	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
-5	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
-23	7	reached: arithmetic: s4ql: integer overflow in WHERE
-4	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
-19	6	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
-7	2	reached: arithmetic: s4ql: real result that is not finite in WHERE
-4	1	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
-3	1	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
-927	309	reached: arithmetic: table read back after an evaluation error in a write transaction
+22	7	reached: arithmetic: s4ql: division by zero in WHERE
+19	6	reached: arithmetic: s4ql: division by zero in WHERE of an expression with a column
+3	1	reached: arithmetic: s4ql: division by zero in WHERE of an expression without a column
+1	-	reached: arithmetic: s4ql: integer overflow in SET
+1	-	reached: arithmetic: s4ql: integer overflow in SET of an expression without a column
+21	7	reached: arithmetic: s4ql: integer overflow in WHERE
+3	1	reached: arithmetic: s4ql: integer overflow in WHERE of an expression with a column
+18	6	reached: arithmetic: s4ql: integer overflow in WHERE of an expression without a column
+6	2	reached: arithmetic: s4ql: real result that is not finite in WHERE
+5	1	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression with a column
+1	-	reached: arithmetic: s4ql: real result that is not finite in WHERE of an expression without a column
+910	303	reached: arithmetic: table read back after an evaluation error in a write transaction
 3	1	reached: arithmetic: update that copies another column alone that changed rows
-96	32	reached: arithmetic: update that sets a column from itself that changed rows
-7	2	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
-944	314	reached: changed both ways
-305	101	reached: changed both ways in a read-only transaction
+97	32	reached: arithmetic: update that sets a column from itself that changed rows
+6	2	reached: arithmetic: update whose SET reads a column that it sets before that changed rows
+1504	501	reached: changed both ways
+497	165	reached: changed both ways in a read-only transaction
 4	1	reached: chosen every row, sorted
 1	-	reached: commit of a transaction whose statement with RETURNING gave rows
-356	118	reached: commit of a transaction whose update or delete changed rows
-122	40	reached: commit of a transaction with a create index or a drop index
-408	136	reached: commit of a transaction with an evaluation error
-40	13	reached: count(*): SQLite misuse of aggregate in WHERE
-1025	341	reached: count(*): by full table scan
-144	48	reached: count(*): by index equality
-249	83	reached: count(*): by index range
-292	97	reached: count(*): by no-row access
-162	54	reached: count(*): by primary key get
-822	274	reached: count(*): by primary key range
-409	136	reached: count(*): evaluation error
-844	281	reached: count(*): ok in a read-only transaction
-269	89	reached: count(*): ok in a write transaction after its own writes
-1019	339	reached: count(*): ok in a write transaction before writes
-99	33	reached: count(*): ok through Exec
-84	28	reached: count(*): ok, 0 rows on an empty table
-50	16	reached: count(*): ok, 0 rows with WHERE filtering all rows
-14	4	reached: count(*): ok, all rows with WHERE
-39	13	reached: count(*): ok, all rows without WHERE
-7	2	reached: count(*): ok, some rows
-63	21	reached: count(*): refused for alias in WHERE
-89	29	reached: count(*): refused for second aggregate in WHERE
-104	34	reached: create index attempt to write a readonly database
+455	151	reached: commit of a transaction whose update or delete changed rows
+115	38	reached: commit of a transaction with a create index or a drop index
+396	132	reached: commit of a transaction with an evaluation error
+38	12	reached: count(*): SQLite misuse of aggregate in WHERE
+1015	338	reached: count(*): by full table scan
+138	46	reached: count(*): by index equality
+259	86	reached: count(*): by index range
+282	94	reached: count(*): by no-row access
+163	54	reached: count(*): by primary key get
+817	272	reached: count(*): by primary key range
+398	132	reached: count(*): evaluation error
+845	281	reached: count(*): ok in a read-only transaction
+696	232	reached: count(*): ok in a write transaction after its own writes
+584	194	reached: count(*): ok in a write transaction before writes
+93	31	reached: count(*): ok through Exec
+86	28	reached: count(*): ok, 0 rows on an empty table
+49	16	reached: count(*): ok, 0 rows with WHERE filtering all rows
+16	5	reached: count(*): ok, all rows with WHERE
+40	13	reached: count(*): ok, all rows without WHERE
+8	2	reached: count(*): ok, some rows
+67	22	reached: count(*): refused for alias in WHERE
+84	28	reached: count(*): refused for second aggregate in WHERE
+103	34	reached: create index attempt to write a readonly database
 382	127	reached: create index if not exists did its work in a write transaction
-1968	656	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
-3859	1286	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+1718	572	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+3504	1168	reached: create index if not exists did nothing: an index of the name exists in a write transaction
 249	83	reached: create table if not exists attempt to write a readonly database in a read-only transaction
 181	60	reached: create table if not exists did its work in a write transaction
-843	281	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
-1696	565	reached: create table if not exists did nothing: a table of the name exists in a write transaction
+743	247	reached: create table if not exists did nothing: a table of the name exists in a read-only transaction
+1554	518	reached: create table if not exists did nothing: a table of the name exists in a write transaction
 3	1	reached: delete with a subquery attempt to write a readonly database in a read-only transaction
-8	2	reached: delete with a subquery ok in a write transaction
-21	7	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
-7	2	reached: delete with a value on the left ok, rows changed in a write transaction
-14	4	reached: drop index attempt to write a readonly database
-10	3	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
-3135	1045	reached: exact write errors: an update or a delete judged by the rules of order
-22	7	reached: exact write errors: the first failure by the rules of order, due and given
+7	2	reached: delete with a subquery ok in a write transaction
+23	7	reached: delete with a value on the left attempt to write a readonly database in a read-only transaction
+3	1	reached: delete with a value on the left ok, rows changed in a write transaction
+15	5	reached: drop index attempt to write a readonly database
+8	2	reached: exact constant errors: a select or a statement with a subquery whose constant fails, due and given
+3175	1058	reached: exact write errors: an update or a delete judged by the rules of order
+23	7	reached: exact write errors: the first failure by the rules of order, due and given
 92	30	reached: groups: HAVING NOT IN
 518	172	reached: groups: HAVING keeps all
 267	89	reached: groups: HAVING keeps none
@@ -267,62 +269,63 @@
 185	61	reached: names: error: a position out of range in ORDER BY
 37	12	reached: names: error: an aggregate in GROUP BY
 444	148	reached: names: the select list a grouping term in another writing for one table
-553	184	reached: order: open: SELECT of more than one row without ORDER BY
+565	188	reached: order: open: SELECT of more than one row without ORDER BY
 469	156	reached: order: open: SELECT with an ORDER BY that can tie
-91	30	reached: order: random: ok
-429	143	reached: path that delivers the order
-756	252	reached: path that sorts
-476	158	reached: read both ways
-158	52	reached: read both ways in a read-only transaction
-2	-	reached: returning: delete that returns no row
+97	32	reached: order: random: ok
+897	299	reached: path that delivers the order
+2199	733	reached: path that sorts
+456	152	reached: read both ways
+150	50	reached: read both ways in a read-only transaction
+3	1	reached: returning: delete that returns no row
 1	-	reached: returning: delete that returns several rows
 1	-	reached: returning: operator +
 1	-	reached: returning: value
-202	67	reached: roll back of a transaction whose update or delete changed rows
-50	16	reached: roll back of a transaction with a create index or a drop index
-226	75	reached: roll back of a transaction with an evaluation error
-240	80	reached: rows: do nothing that writes some of its rows
-1732	577	reached: rows: do nothing: ok
-468	156	reached: rows: fails before its rows: attempt to write a readonly database
-468	156	reached: rows: insert in a read-only transaction: attempt to write a readonly database
-1089	363	reached: rows: insert in a write transaction: ok
-10948	3649	reached: select read by the access that the model chooses
+252	84	reached: roll back of a transaction whose update or delete changed rows
+47	15	reached: roll back of a transaction with a create index or a drop index
+234	78	reached: roll back of a transaction with an evaluation error
+162	54	reached: rows: do nothing that writes some of its rows
+1640	546	reached: rows: do nothing: ok
+418	139	reached: rows: fails before its rows: attempt to write a readonly database
+418	139	reached: rows: insert in a read-only transaction: attempt to write a readonly database
+1018	339	reached: rows: insert in a write transaction: ok
+10830	3610	reached: select read by the access that the model chooses
 7	2	reached: select with a subquery ok in a read-only transaction
 7	2	reached: select with a subquery ok in a write transaction
-12	4	reached: select with a value on the left ok, no row found in a read-only transaction
-23	7	reached: select with a value on the left ok, no row found in a write transaction
-31	10	reached: select with a value on the left ok, rows found in a read-only transaction
-41	13	reached: select with a value on the left ok, rows found in a write transaction
-660	220	reached: select with arithmetic read by the access that the model chooses
-25	8	reached: select with randomblob in WHERE: ok, with rows
+11	3	reached: select with a value on the left ok, no row found in a read-only transaction
+25	8	reached: select with a value on the left ok, no row found in a write transaction
+30	10	reached: select with a value on the left ok, rows found in a read-only transaction
+33	11	reached: select with a value on the left ok, rows found in a write transaction
+655	218	reached: select with arithmetic read by the access that the model chooses
+22	7	reached: select with randomblob in WHERE: ok, with rows
 194	64	reached: several statements: a commit of each of two statements or more of a text outside a transaction
-1732	577	reached: several statements: a statement that ran on a table that an earlier statement of the text created
-740	246	reached: several statements: a text in a read-only transaction
-1121	373	reached: several statements: a text in a write transaction
+1640	546	reached: several statements: a statement that ran on a table that an earlier statement of the text created
+688	229	reached: several statements: a text in a read-only transaction
+1048	349	reached: several statements: a text in a write transaction
 521	173	reached: several statements: a text of 3 statements that ran to its end
-299	99	reached: several statements: commit of a read-only transaction in which a text failed
-17	5	reached: several statements: commit of a write transaction in which a text failed
-75	25	reached: several statements: more arguments than parameters
-57	19	reached: several statements: one commit of a text outside a transaction
-135	45	reached: several statements: roll back of a read-only transaction in which a text failed
-14	4	reached: several statements: roll back of a write transaction in which a text failed
-468	156	reached: several statements: stopped after a statement ran, in a read-only transaction
+273	91	reached: several statements: commit of a read-only transaction in which a text failed
+16	5	reached: several statements: commit of a write transaction in which a text failed
+70	23	reached: several statements: more arguments than parameters
+44	14	reached: several statements: one commit of a text outside a transaction
+119	39	reached: several statements: roll back of a read-only transaction in which a text failed
+13	4	reached: several statements: roll back of a write transaction in which a text failed
+418	139	reached: several statements: stopped after a statement ran, in a read-only transaction
 249	83	reached: several statements: stopped at the first statement: SQLite's error
-468	156	reached: several statements: stopped at the last statement: SQLite's error
-52	17	reached: statement that succeeded in a write transaction after an evaluation error in it
+418	139	reached: several statements: stopped at the last statement: SQLite's error
+47	15	reached: statement that succeeded in a write transaction after an evaluation error in it
 8	2	reached: subquery that gave ErrSubqueryRows
-59	19	reached: subquery whose value was NULL
-43	14	reached: subquery whose value was that of its one row
-460	153	reached: text with aggregate that s4ql does not support
-1	-	reached: update with a subquery attempt to write a readonly database in a read-only transaction
-6	2	reached: update with a subquery ok in a write transaction
+60	20	reached: subquery whose value was NULL
+39	13	reached: subquery whose value was that of its one row
+435	145	reached: text with aggregate that s4ql does not support
+2	-	reached: update with a subquery attempt to write a readonly database in a read-only transaction
+7	2	reached: update with a subquery ok in a write transaction
 5	1	reached: update with a value on the left a value of another type in a write transaction
-15	5	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
-8	2	reached: update with a value on the left ok, rows changed in a write transaction
+16	5	reached: update with a value on the left attempt to write a readonly database in a read-only transaction
+5	1	reached: update with a value on the left ok, rows changed in a write transaction
 5	1	reached: update with randomblob in SET: ok, with rows
-2	-	reached: windows: count(*) over () over a table
+1	-	reached: windows: count(*) over () over a table
 1	-	reached: windows: window function in a write transaction after a change of rows
-42	14	reached: zeros: -0.0 written by an insert
-520	173	reached: zeros: decided by the order of the rows
-365	121	update attempt to write a readonly database
+39	13	reached: zeros: -0.0 written by an insert
+1	-	reached: zeros: -0.0 written by an update
+519	173	reached: zeros: decided by the order of the rows
+517	172	update attempt to write a readonly database
 72	24	update with a parameter attempt to write a readonly database

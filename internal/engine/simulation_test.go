@@ -3659,6 +3659,12 @@ func (r *run) verifyRows(ctx context.Context, log []logCommit) {
 	}
 }
 
+// copiesColumn reports whether the annotation note of the log is of an update that copies a column alone.
+func copiesColumn(note string) bool {
+	u, ok := stmtOf(note).(*stmt.Update)
+	return ok && slices.ContainsFunc(u.Set, func(a stmt.Assignment) bool { return a.Value.Expression.Kind == stmt.ExprColumn })
+}
+
 // computesDefault reports whether the annotation note of the log of the run r is of an insert that
 // leaves out a column whose default is an expression, by the tables of the log, by their names
 // folded.
@@ -4309,8 +4315,12 @@ func (r *run) verify(ctx context.Context) {
 			}
 			for _, failure := range commitRows(r.t, o, log[k], defs) {
 				detail := ""
-				if len(log[k].notes) == 1 && computesDefault(r, log[k].notes[0], defs) {
+				switch notes := log[k].notes; {
+				case len(notes) == 1 && computesDefault(r, notes[0], defs):
 					detail = "insert computing a default: "
+				case slices.ContainsFunc(notes, copiesColumn):
+					// One of the statements of the commit.
+					detail = "update copying a column: "
 				}
 				r.violate(ctx, "commit %v: %v%v", k+1, detail, failure)
 			}
@@ -6984,8 +6994,8 @@ type simEnvironment struct {
 // of each profile that it runs, so that no two environments, and neither [TestDifferential] nor the
 // planted bugs, run the same sequences; its cells, each a profile and the number of its seeds; and
 // the largest share of its statements that may be refused for want of the lease, about twice what
-// its seeds gave on 2026-11-21, 0.034, 0.106, and 0.032. Each profile runs in the default and in the
-// hammer environment. Idle runs five profiles, and turns runs computed, addcolumn, and schema. The three cells of
+// its seeds gave on 2026-11-21, 0.034, 0.106, and 0.032. Each profile runs in the default and, but for
+// unionorder, bodychains, and orderedsums, in the hammer environment. Idle runs five profiles, and turns runs computed, addcolumn, and schema. The three cells of
 // the mixed profile, the only one in which every area meets the others, hold 100 seeds, two thirds
 // of the 150 of the one sequence of all areas before the profiles. A cell that is added to an
 // environment adds to what the environment reaches, and takes nothing from another cell.
@@ -7676,10 +7686,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// A write that is committed.
 		"stores a value of another type than its column: s4ql: not supported: LIMIT under an ORDER BY that can tie"}
 	// tied has the LIMIT of a subquery too, which the rules of the statement refuse before a model does.
-	// An update by a subquery with such a LIMIT is in the log, and the rules refuse it (seed 4611687117939046307 of
-	// pinIsNull, without crashes).
-	tied := slices.Concat(ties, []string{"the engine runs it, and the rules refuse it with s4ql: not supported: LIMIT ", `and the rule for the type of a value "s4ql: not supported: LIMIT `, `and the rules refuse it with "LIMIT `,
-		"stores a value of another type than its column: s4ql: not supported: LIMIT "})
+	tied := slices.Concat(ties, []string{"the engine runs it, and the rules refuse it with s4ql: not supported: LIMIT ", `and the rule for the type of a value "s4ql: not supported: LIMIT `, `and the rules refuse it with "LIMIT `})
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
 	// another order, and so other ones before an error, or another first error. Only the LIMIT of a join in
 	// delivered order gives other rows, since a sort reads every row first. joinOuterDirection changes no
@@ -8067,8 +8074,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		replay string
 		// profile of the seeds that the bug runs on: the one that weighs what the bug breaks.
 		profile *stmttest.Profile
-		// finds holds a part of each violation that the bug causes, its own violation first, which the
-		// bug must cause in two seeds at least.
+		// finds holds a part of each violation that the bug causes, its own violation first. That one, or another that
+		// [simulationBugs] counts as the bug's own, must come in two seeds at least.
 		finds []string
 	}{
 		// Rows that the engine holds in memory go on after the instance has ended their transaction for the
@@ -9312,7 +9319,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The bugs of the two rules of a LIMIT that the text decides: each runs a statement whose rows can tie.
 		{"pinInOr", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinLeftOn", hammerWorkload, "hammer", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
-		{"pinIsNull", hammerWorkload, "hammer", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
+		// An update by a subquery whose LIMIT has no ORDER BY is committed too (seed 4611687117939046307, in the default
+		// environment without crashes).
+		{"pinIsNull", hammerWorkload, "hammer", stmttest.LimitText, append([]string{openRuns[1], "stores a value of another type than its column: s4ql: not supported: LIMIT without ORDER BY"}, tied...)},
 		{"pinIn", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinRange", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinPaired", hammerWorkload, "hammer", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
@@ -9811,15 +9820,15 @@ func simulationBugs(t *testing.T) []simulationBug {
 	// the violation says nothing of the statement that the bug breaks.
 	update := regexp.MustCompile(`" ?update `)
 	remove := regexp.MustCompile(`" ?delete `)
-	// The violations of a bug that are its own beside the first of its list, each with a seed that has it alone and
-	// passes without the bug.
-	besides := map[string][]string{
-		// The row that the update stored is then in the commit with the value that it had, as with seed 7245.
-		"copySelf": {" for its key after the statements of the commit"},
+	// The violations of a bug that are its own beside the first of its list, with the statement that the bug needs, and each
+	// with a seed that has it alone and passes without the bug.
+	besides := map[string]*regexp.Regexp{
+		// The row of the update is in the commit with the value that it had, as with seed 7245.
+		"copySelf": regexp.MustCompile("update copying a column: it upserts the row .* for its key after the statements of the commit"),
 		// The caller of an upsert that committed on its own read the proposed values, as with seed 1648.
-		"returnProposed": {"gives the rows of RETURNING"},
-		// A row that matches comes beside the row of NULLs, as with seed 2585.
-		"chainOnMatches": {"chain of joins in sorted order with rows too many: ", "chain of joins in delivered order with rows too many: "},
+		"returnProposed": regexp.MustCompile("(?i) conflict.*update.*returning.*, gives the rows of RETURNING"),
+		// A condition of an inner join that only matches in a LEFT JOIN before it lets a row pass, as with seed 2585.
+		"chainOnMatches": regexp.MustCompile(`(?i) left join .*[^t] join .*chain of joins in (sorted|delivered) order with rows too many: `),
 	}
 	witness := map[string]*regexp.Regexp{
 		"uniqueSelfCollides": update, "uniqueKeyOrder": update,
@@ -10026,13 +10035,18 @@ func simulationBugs(t *testing.T) []simulationBug {
 		}
 
 		// The violations that are the own ones of the bug: the first of its list, and those beside it.
-		owns := append(slices.Clone(b.finds[:1]), besides[bug]...)
+		owns := slices.Clone(b.finds[:1])
 		if slices.Contains([]*stmttest.Profile{stmttest.Or, stmttest.Like, stmttest.InSubquery, stmttest.CorrelatedSubqueries}, b.profile) && !strings.Contains(b.finds[0], " in another order: ") {
 			// The fault of a condition loses, adds, or changes the same rows whether a sort makes their order or an
-			// access delivers it. Only that another order comes depends on that.
+			// access delivers it. Only that another order comes depends on that. These seeds show the fault in delivered order
+			// alone, and pass without the bug: 8056 of orNullEnds, 575 of likePrefix, 16031 of likeCase, 4611686018427395168 of
+			// inKept, 4611686018427404167 of lateralNullExists, and 4611686018427418343 of lateralOutward.
 			owns = append(owns, strings.Replace(b.finds[0], " in sorted order ", " in delivered order ", 1), strings.Replace(b.finds[0], " in delivered order ", " in sorted order ", 1))
 		}
 		own := func(v string) bool {
+			if beside := besides[bug]; beside != nil && beside.MatchString(v) && inScope(v) {
+				return true
+			}
 			return inScope(v) && slices.ContainsFunc(owns, func(f string) bool { return strings.Contains(v, f) }) && (witness[bug] == nil || witness[bug].MatchString(v))
 		}
 		checks = append(checks, simulationBug{b.name, b.replay, b.profile, controlOf(b.w, b.finds), b.finds, grouped, uncharged, matches, own})
@@ -10235,8 +10249,8 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					}
 				}
 			}
-			t.Logf("%v of %v seeds of the profile %v find the bug, %v of them by %q", found, seeds, b.profile.Name, own, b.finds[0])
-			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q too rarely, with %v seeds left out that fail without it", b.finds[0], without))
+			t.Logf("%v of %v seeds of the profile %v find the bug, %v of them by %q or another violation of its own", found, seeds, b.profile.Name, own, b.finds[0])
+			is.True(t, own >= 2, fmt.Sprintf("the bug is found by %q or another violation of its own too rarely, with %v seeds left out that fail without it", b.finds[0], without))
 			if b.profile == stmttest.Aggregates && !uncharged {
 				what := "an aggregate"
 				if grouped {

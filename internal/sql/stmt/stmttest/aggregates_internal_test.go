@@ -25,13 +25,14 @@ func TestAggregates(t *testing.T) {
 			var setup string
 			var batches int
 			for _, c := range calls {
-				if c.Query {
+				if !c.Each {
 					break
 				}
 				batches++
 				parts, err := stmt.Split(c.Src)
 				is.NotError(t, err)
 				is.Equal(t, 3, len(parts))
+				is.Equal(t, 5, strings.Count(c.Src, "), ("))
 				is.Equal(t, len(parts), c.Statements)
 				is.Equal(t, len(parts), len(c.Supports))
 				is.True(t, c.Each && !c.Supported && !slices.Contains(c.Supports, false))

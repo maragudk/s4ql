@@ -81,7 +81,8 @@ var AggregateRefused = []string{
 // sumSequence puts cancellation, overflow, and opposite signs of zero together.
 // A random table rarely keeps all six values between writes. The index reverses
 // the key order, so only one of the two scans overflows on i. Reversing r changes
-// the low bit of its sum. A missing insert or a rollback changes the case.
+// the low bit of its sum. An update among the queries keeps the values, and lets
+// a later query of its transaction read its own writes.
 func sumSequence(r Rand) []Call {
 	if r.IntN(3) != 0 {
 		return nil
@@ -97,8 +98,6 @@ func sumSequence(r Rand) []Call {
 		k := (start + n) % len(ints)
 		setup = append(setup, fmt.Sprintf("insert into totals values (%d, %d, %s, %s, 1) on conflict (k) do nothing", k, -k, ints[k], reals[k]))
 	}
-	// Each batch can fill gaps left by a partial setup or a rollback.
-	// Repeating the setup leaves existing rows intact.
 	setup = gathered(setup)
 	calls := opening(setup)
 	lists := []string{
@@ -127,7 +126,10 @@ func sumSequence(r Rand) []Call {
 		"sum(i), avg(r) where k = null",
 	}
 	shuffle(r, lists)
-	for _, list := range lists {
+	for n, list := range lists {
+		if n%5 == 0 {
+			calls = append(calls, Call{Src: fmt.Sprintf("update totals set g = 1 where k >= %d", r.IntN(len(ints))), Supported: true})
+		}
 		expr, where, ok := strings.Cut(list, " where ")
 		src := "select " + expr + " from totals"
 		if ok {

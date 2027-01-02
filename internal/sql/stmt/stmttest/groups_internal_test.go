@@ -17,7 +17,8 @@ func TestGroupSequence(t *testing.T) {
 		for k := range uint64(64) {
 			for _, c := range groupSequence(newStream(Aggregates.Seed(k), areaAggregates, "groups")) {
 				if c.Each {
-					sizes[c.Statements] = true
+					_, rows, _ := strings.Cut(c.Src, "insert into batches values ")
+					sizes[strings.Count(rows, "), (")] = true
 					parts, err := stmt.Split(c.Src)
 					is.NotError(t, err)
 					is.Equal(t, c.Statements, len(parts))
@@ -39,7 +40,7 @@ func TestGroupSequence(t *testing.T) {
 			}
 		}
 		is.True(t, grouped > 0 && refused > 0)
-		is.True(t, len(sizes) > 0)
+		is.True(t, len(sizes) > 1)
 		is.True(t, plain && correlated && point)
 	})
 }

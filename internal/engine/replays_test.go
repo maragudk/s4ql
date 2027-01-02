@@ -79,7 +79,8 @@ func TestSeedReplays(t *testing.T) {
 					}
 					break
 				}
-				// A bug gives the same violations in every workload, so its seed goes on in its own when the bug moves.
+				// The seed of a bug that now runs in another workload goes on in its own, where the list of the bug must still hold
+				// what it shows.
 				j := slices.IndexFunc(bugs, func(b simulationBug) bool {
 					name, _, _ := strings.Cut(b.name, " of ")
 					return name == r.Bug && b.profile.Name == r.Profile

@@ -148,7 +148,7 @@ func (s *keySequence) next(r Rand) Call {
 }
 
 // gathered gives the statements with the rows of the inserts that follow each other into one table, each an insert of one row that
-// ends in ON CONFLICT, in one insert, so that the setup of a sequence takes few of the calls of a run.
+// ends in ON CONFLICT, in one insert, so that the setup of a sequence has few statements.
 func gathered(srcs []string) []string {
 	var together []string
 	parts := func(src string) (head, row, tail string, ok bool) {
@@ -172,9 +172,8 @@ func gathered(srcs []string) []string {
 	return together
 }
 
-// opening gives the calls that run the setup of a sequence, whose statements change nothing when they run again. Callers that start
-// together take the first calls of a sequence before the first of them is done, and a call can fail for want of the lease, pass its
-// time limit, or be one of a transaction that only reads or is rolled back. So each call has the whole setup, and there are several.
+// opening gives the calls that run the setup of a sequence, whose statements change nothing when they run again. Any call can
+// fail or be rolled back, and another can run beside it. So each has the whole setup, and there are several.
 func opening(setup []string) []Call {
 	return slices.Repeat([]Call{batch(setup)}, 5)
 }

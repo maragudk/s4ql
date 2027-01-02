@@ -1,427 +1,432 @@
 # What hammer/aggregates of TestSimulation of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-779	259	NULL values in the log
-4797	1599	SQLite's error
-42	14	adding: not supported where the order of a sum of reals is open
-43	14	aggregate misuse in non-aggregate statements
-32	10	aggregates: avg after own writes
-14	4	aggregates: avg all NULL
-123	41	aggregates: avg by full table scan
-11	3	aggregates: avg by index equality
-8	2	aggregates: avg by index range
-35	11	aggregates: avg by no-row access
-22	7	aggregates: avg by primary key get
-79	26	aggregates: avg by primary key range
-58	19	aggregates: avg integer
-153	51	aggregates: avg no rows
-6	2	aggregates: avg non-finite result
-66	22	aggregates: avg real
+838	279	NULL values in the log
+4720	1573	SQLite's error
+46	15	adding: not supported where the order of a sum of reals is open
+41	13	aggregate misuse in non-aggregate statements
+30	10	aggregates: avg after own writes
+11	3	aggregates: avg all NULL
+118	39	aggregates: avg by full table scan
+15	5	aggregates: avg by index equality
+11	3	aggregates: avg by index range
+40	13	aggregates: avg by no-row access
+17	5	aggregates: avg by primary key get
+71	23	aggregates: avg by primary key range
+59	19	aggregates: avg integer
+157	52	aggregates: avg no rows
+7	2	aggregates: avg non-finite result
+56	18	aggregates: avg real
 5	1	aggregates: avg subquery after own writes
-12	4	aggregates: avg subquery in DELETE
-11	3	aggregates: avg subquery in SELECT
-16	5	aggregates: avg subquery in UPDATE
-21	7	aggregates: avg with NULL left out
-2	-	aggregates: count(x) all NULL
-5	1	aggregates: count(x) blob
-10	3	aggregates: count(x) integer
-59	19	aggregates: count(x) no rows
-6	2	aggregates: count(x) real
-9	3	aggregates: count(x) text
-4	1	aggregates: count(x) with NULL left out
-24	8	aggregates: evaluation error in argument
-43	14	aggregates: evaluation error over results
-299	99	aggregates: expression over results
-69	23	aggregates: expression over sum
-23	7	aggregates: max tied signed zeros
-7	2	aggregates: max(x) all NULL
+10	3	aggregates: avg subquery in DELETE
+13	4	aggregates: avg subquery in SELECT
+14	4	aggregates: avg subquery in UPDATE
+19	6	aggregates: avg with NULL left out
+3	1	aggregates: count(x) all NULL
+4	1	aggregates: count(x) blob
+13	4	aggregates: count(x) integer
+54	18	aggregates: count(x) no rows
+10	3	aggregates: count(x) real
+8	2	aggregates: count(x) text
+8	2	aggregates: count(x) with NULL left out
+27	9	aggregates: evaluation error in argument
+39	13	aggregates: evaluation error over results
+298	99	aggregates: expression over results
+80	26	aggregates: expression over sum
+21	7	aggregates: max tied signed zeros
+9	3	aggregates: max(x) all NULL
 14	4	aggregates: max(x) blob
-19	6	aggregates: max(x) integer
-74	24	aggregates: max(x) no rows
-33	11	aggregates: max(x) real
-22	7	aggregates: max(x) text
-26	8	aggregates: max(x) with NULL left out
-23	7	aggregates: min tied signed zeros
-7	2	aggregates: min(x) all NULL
-6	2	aggregates: min(x) blob
-31	10	aggregates: min(x) integer
-81	27	aggregates: min(x) no rows
-29	9	aggregates: min(x) real
-10	3	aggregates: min(x) text
-25	8	aggregates: min(x) with NULL left out
-50	16	aggregates: min/max tie at winner
-17	5	aggregates: min/max winner first
-25	8	aggregates: min/max winner in the middle
-8	2	aggregates: min/max winner last
-86	28	aggregates: ok in a write transaction after its own writes
-7	2	aggregates: refused for competing subquery errors in WHERE
-98	32	aggregates: repeated aggregate
-143	47	aggregates: subquery in DELETE
-202	67	aggregates: subquery in SELECT
-115	38	aggregates: subquery in UPDATE
-79	26	aggregates: subquery in a write transaction after its own writes
-208	69	aggregates: subquery with empty inner result
-9	3	aggregates: subquery with index used by outer access
-25	8	aggregates: sum after own writes
-18	6	aggregates: sum all NULL
-109	36	aggregates: sum by full table scan
-9	3	aggregates: sum by index equality
-16	5	aggregates: sum by index range
-35	11	aggregates: sum by no-row access
-26	8	aggregates: sum by primary key get
-55	18	aggregates: sum by primary key range
-44	14	aggregates: sum integer
-31	10	aggregates: sum integer overflow
-151	50	aggregates: sum no rows
-6	2	aggregates: sum non-finite result
+16	5	aggregates: max(x) integer
+83	27	aggregates: max(x) no rows
+29	9	aggregates: max(x) real
+20	6	aggregates: max(x) text
+25	8	aggregates: max(x) with NULL left out
+21	7	aggregates: min tied signed zeros
+6	2	aggregates: min(x) all NULL
+2	-	aggregates: min(x) blob
+30	10	aggregates: min(x) integer
+88	29	aggregates: min(x) no rows
+31	10	aggregates: min(x) real
+12	4	aggregates: min(x) text
+24	8	aggregates: min(x) with NULL left out
+52	17	aggregates: min/max tie at winner
+14	4	aggregates: min/max winner first
+23	7	aggregates: min/max winner in the middle
+6	2	aggregates: min/max winner last
+81	27	aggregates: ok in a write transaction after its own writes
+10	3	aggregates: refused for competing subquery errors in WHERE
+91	30	aggregates: repeated aggregate
+144	48	aggregates: subquery in DELETE
+190	63	aggregates: subquery in SELECT
+123	41	aggregates: subquery in UPDATE
+76	25	aggregates: subquery in a write transaction after its own writes
+199	66	aggregates: subquery with empty inner result
+7	2	aggregates: subquery with index used by outer access
+24	8	aggregates: sum after own writes
+15	5	aggregates: sum all NULL
+111	37	aggregates: sum by full table scan
+14	4	aggregates: sum by index equality
+21	7	aggregates: sum by index range
+36	12	aggregates: sum by no-row access
+21	7	aggregates: sum by primary key get
+51	17	aggregates: sum by primary key range
+43	14	aggregates: sum integer
+29	9	aggregates: sum integer overflow
+163	54	aggregates: sum no rows
+8	2	aggregates: sum non-finite result
 47	15	aggregates: sum real
-33	11	aggregates: sum real bits differ in reverse
-8	2	aggregates: sum subquery after own writes
+34	11	aggregates: sum real bits differ in reverse
+6	2	aggregates: sum subquery after own writes
 15	5	aggregates: sum subquery in DELETE
-28	9	aggregates: sum subquery in SELECT
-11	3	aggregates: sum subquery in UPDATE
-14	4	aggregates: sum with NULL left out
-79	26	aggregates: value beside aggregate
-13	4	budget: alias sort in Go
-13	4	budget: alias sort in a database
-13	4	budget: alias sort moved
+26	8	aggregates: sum subquery in SELECT
+13	4	aggregates: sum subquery in UPDATE
+16	5	aggregates: sum with NULL left out
+76	25	aggregates: value beside aggregate
+12	4	budget: alias sort in Go
+12	4	budget: alias sort in a database
+12	4	budget: alias sort moved
 10	3	budget: indexed spool
-13	4	budget: input spool alone
-13	4	budget: late wide winner
-13	4	budget: late wide winner of an alias sort in Go
-13	4	budget: late wide winner of an alias sort in a database
-13	4	budget: result spool alone
-13	4	budget: retained winner
-13	4	budget: returning in Go
-13	4	budget: returning in a database
-13	4	budget: returning moved
-13	4	budget: rows after a refused returning in Go
-13	4	budget: rows after a refused returning in a database
-13	4	budget: rows after a refused returning moved
-13	4	budget: small alias sort in Go
-13	4	budget: small alias sort in a database
-13	4	budget: small alias sort moved
-13	4	budget: small returning in Go
-13	4	budget: small returning in a database
-13	4	budget: small returning moved
+12	4	budget: input spool alone
+12	4	budget: late wide winner
+12	4	budget: late wide winner of an alias sort in Go
+12	4	budget: late wide winner of an alias sort in a database
+12	4	budget: result spool alone
+12	4	budget: retained winner
+12	4	budget: returning in Go
+12	4	budget: returning in a database
+12	4	budget: returning moved
+12	4	budget: rows after a refused returning in Go
+12	4	budget: rows after a refused returning in a database
+12	4	budget: rows after a refused returning moved
+12	4	budget: small alias sort in Go
+12	4	budget: small alias sort in a database
+12	4	budget: small alias sort moved
+12	4	budget: small returning in Go
+12	4	budget: small returning in a database
+12	4	budget: small returning moved
 10	3	budget: sorter alone
 10	3	budget: sorter and spool
-13	4	budget: two read spools
-26	8	budget: winners of an alias sort in Go
-26	8	budget: winners of an alias sort in a database
-26	8	budget: winners of an alias sort moved
-23	7	budget: write after refusal
-925	308	commits
-279	93	commits of more than one statement
-387	129	commits with a parameter
-1556	518	committed writes
+12	4	budget: two read spools
+24	8	budget: winners of an alias sort in Go
+24	8	budget: winners of an alias sort in a database
+24	8	budget: winners of an alias sort moved
+22	7	budget: write after refusal
+956	318	commits
+278	92	commits of more than one statement
+368	122	commits with a parameter
+1622	540	committed writes
 5	1	correlated subqueries of the generators of other profiles, refused
 14	4	correlated subqueries of the generators of other profiles, with SQLite's error
-343	114	count(*) selects by full table scan
-24	8	count(*) selects by index equality
-20	6	count(*) selects by index range
-82	27	count(*) selects by no-row access
-46	15	count(*) selects by primary key get
-137	45	count(*) selects by primary key range
-119	39	count(*) selects in a read-only transaction
-86	28	count(*) selects in a write transaction after its own writes
-41	13	count(*) selects refused for alias in WHERE
-61	20	count(*) selects refused for second aggregate in WHERE
-194	64	count(*) selects that failed with an evaluation error
+327	109	count(*) selects by full table scan
+26	8	count(*) selects by index equality
+26	8	count(*) selects by index range
+90	30	count(*) selects by no-row access
+39	13	count(*) selects by primary key get
+132	44	count(*) selects by primary key range
+135	45	count(*) selects in a read-only transaction
+81	27	count(*) selects in a write transaction after its own writes
+43	14	count(*) selects refused for alias in WHERE
+56	18	count(*) selects refused for second aggregate in WHERE
+203	67	count(*) selects that failed with an evaluation error
 93	31	count(*) selects that succeeded through Exec
-22	7	count(*) selects with SQLite misuse of aggregate in WHERE
-25	8	count(*) selects: 0 rows on an empty table
-38	12	count(*) selects: 0 rows with WHERE filtering all rows
-5	1	count(*) selects: all rows with WHERE
-33	11	count(*) selects: all rows without WHERE
-8	2	count(*) selects: some rows
-111	37	create index: 1/1: index … already exists
-14	4	create index: 1/1: no such column: …
-206	68	create index: 1/1: no such table: …
+23	7	count(*) selects with SQLite misuse of aggregate in WHERE
+24	8	count(*) selects: 0 rows on an empty table
+40	13	count(*) selects: 0 rows with WHERE filtering all rows
+4	1	count(*) selects: all rows with WHERE
+32	10	count(*) selects: all rows without WHERE
+5	1	count(*) selects: some rows
+97	32	create index: 1/1: index … already exists
+6	2	create index: 1/1: no such column: …
+236	78	create index: 1/1: no such table: …
 24	8	create index: 1/1: there is already a table named …
-67	22	create index: 8/8: attempt to write a readonly database
-757	252	create index: ok
-10	3	deletes read by an index
-1	-	deletes with arithmetic that changed rows in a transaction
-30	10	deletes with arithmetic that succeeded in a transaction
-7	2	deletes with arithmetic that succeeded of their own
-15	5	deletes with subqueries that succeeded
-13	4	deletes with subqueries that succeeded in a transaction
-2	-	deletes with subqueries that succeeded of their own
-13	4	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
-2	-	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
-33	11	deletes with subqueries with SQLite's error
-101	33	drop index: 1/1: no such index: …
-2	-	drop index: 8/8: attempt to write a readonly database
-90	30	drop index: ok
-33	11	evaluation errors that SQLite's result of their operator justifies
-141	47	failed: no lease
-574	191	failed: timeout
-6	2	fault: broken read
-22	7	fault: conflict
-5	1	fault: cut-off
-46	15	fault: lost request
-43	14	fault: lost response
-22	7	fault: no answer
-2	-	fault: outage
-107	35	fault: slow way
-18	6	fault: write applied after its caller gave up
-30	10	fault: write stuck in the network
-3	1	groups: HAVING NOT IN
-43	14	groups: HAVING keeps all
-11	3	groups: HAVING keeps none
-21	7	groups: HAVING keeps some
-5	1	groups: HAVING prevents overflow
+58	19	create index: 8/8: attempt to write a readonly database
+726	242	create index: ok
+11	3	deletes read by an index
+2	-	deletes with arithmetic that changed rows in a transaction
+29	9	deletes with arithmetic that succeeded in a transaction
+13	4	deletes with arithmetic that succeeded of their own
+14	4	deletes with subqueries that succeeded
+9	3	deletes with subqueries that succeeded in a transaction
+5	1	deletes with subqueries that succeeded of their own
+9	3	deletes with subqueries that succeeded, whose subqueries the engine computed in a transaction
+5	1	deletes with subqueries that succeeded, whose subqueries the engine computed of their own
+27	9	deletes with subqueries with SQLite's error
+104	34	drop index: 1/1: no such index: …
+8	2	drop index: 8/8: attempt to write a readonly database
+83	27	drop index: ok
+38	12	evaluation errors that SQLite's result of their operator justifies
+146	48	failed: no lease
+580	193	failed: timeout
+5	1	fault: broken read
+23	7	fault: conflict
+12	4	fault: cut-off
+48	16	fault: lost request
+50	16	fault: lost response
+36	12	fault: no answer
+5	1	fault: outage
+94	31	fault: slow way
+21	7	fault: write applied after its caller gave up
+65	21	fault: write stuck in the network
+5	1	groups: HAVING NOT IN
+46	15	groups: HAVING keeps all
+12	4	groups: HAVING keeps none
+28	9	groups: HAVING keeps some
+6	2	groups: HAVING prevents overflow
 11	3	groups: LIMIT 0 skips failing HAVING
-16	5	groups: LIMIT cuts groups
-13	4	groups: NULL HAVING comparison
-10	3	groups: NULL aggregate HAVING rejects a group
-88	29	groups: NULL expression key
-162	54	groups: NULL key
-89	29	groups: ORDER BY key alias
-112	37	groups: WHERE rejects an input
-42	14	groups: after own writes
-14	4	groups: aggregate HAVING before aggregate LIMIT
-37	12	groups: aggregate HAVING on expression groups
-9	3	groups: aggregate HAVING on ranked column groups
-46	15	groups: aggregate HAVING rejects a group
-10	3	groups: aggregate LIMIT 0
-42	14	groups: aggregate LIMIT cuts groups
-53	17	groups: aggregate and key order
-73	24	groups: aggregate ascending
-69	23	groups: aggregate descending
-90	30	groups: aggregate order without LIMIT
+14	4	groups: LIMIT cuts groups
+15	5	groups: NULL HAVING comparison
+12	4	groups: NULL aggregate HAVING rejects a group
+87	29	groups: NULL expression key
+168	56	groups: NULL key
+92	30	groups: ORDER BY key alias
+113	37	groups: WHERE rejects an input
+48	16	groups: after own writes
+17	5	groups: aggregate HAVING before aggregate LIMIT
+39	13	groups: aggregate HAVING on expression groups
+10	3	groups: aggregate HAVING on ranked column groups
+49	16	groups: aggregate HAVING rejects a group
+12	4	groups: aggregate LIMIT 0
+44	14	groups: aggregate LIMIT cuts groups
+51	17	groups: aggregate and key order
+69	23	groups: aggregate ascending
+70	23	groups: aggregate descending
+88	29	groups: aggregate order without LIMIT
 10	3	groups: both signs of zero
 12	4	groups: error after earlier rows
 6	2	groups: error in first group
-35	11	groups: expression HAVING
-8	2	groups: expression HAVING prevents overflow
-68	22	groups: expression beside column
-80	26	groups: expression ordered by aggregate
-178	59	groups: expression total order
-12	4	groups: first input key error
-14	4	groups: key IN
-35	11	groups: key NULL test
-3	1	groups: key and aggregate expression
-88	29	groups: key arithmetic
-33	11	groups: key comparison
-10	3	groups: key concatenation
-33	11	groups: key hex
-35	11	groups: key lower
+30	10	groups: expression HAVING
+9	3	groups: expression HAVING prevents overflow
+63	21	groups: expression beside column
+79	26	groups: expression ordered by aggregate
+177	59	groups: expression total order
+13	4	groups: first input key error
+15	5	groups: key IN
+32	10	groups: key NULL test
+4	1	groups: key and aggregate expression
+87	29	groups: key arithmetic
+32	10	groups: key comparison
+11	3	groups: key concatenation
+37	12	groups: key hex
+32	10	groups: key lower
 8	2	groups: key only
-12	4	groups: key strftime
+13	4	groups: key strftime
 32	10	groups: later group enters top N
-32	10	groups: later input key error
-18	6	groups: later term displaces a group
-113	37	groups: no result
+31	10	groups: later input key error
+15	5	groups: later term displaces a group
+122	40	groups: no result
 120	40	groups: one expression
-55	18	groups: one result
-58	19	groups: order by aggregate
+57	19	groups: one result
+54	18	groups: order by aggregate
 75	25	groups: order by aggregate alias
-9	3	groups: order by aggregate expression
-58	19	groups: order by expression alias
-70	23	groups: order by expression key
-9	3	groups: order-sensitive sum
-16	5	groups: point miss
-7	2	groups: ranked expression scalar in DELETE
-7	2	groups: ranked expression scalar in SELECT
+10	3	groups: order by aggregate expression
+56	18	groups: order by expression alias
+72	24	groups: order by expression key
+10	3	groups: order-sensitive sum
+15	5	groups: point miss
+6	2	groups: ranked expression scalar in DELETE
+9	3	groups: ranked expression scalar in SELECT
 8	2	groups: ranked expression scalar in UPDATE
 17	5	groups: refused alias
-24	8	groups: refused bare column
+25	8	groups: refused bare column
 17	5	groups: refused constant
 17	5	groups: refused position
 17	5	groups: refused randomblob
-44	14	groups: result alias
+46	15	groups: result alias
 10	3	groups: scalar in DELETE ErrSubqueryRows
 4	1	groups: scalar in DELETE ErrSubqueryRows after own writes
 43	14	groups: scalar in DELETE one group
-20	6	groups: scalar in DELETE one group after own writes
+18	6	groups: scalar in DELETE one group after own writes
 31	10	groups: scalar in SELECT ErrSubqueryRows
-1	-	groups: scalar in SELECT ErrSubqueryRows after own writes
-46	15	groups: scalar in SELECT one group
-5	1	groups: scalar in SELECT one group after own writes
-12	4	groups: scalar in UPDATE ErrSubqueryRows
+2	-	groups: scalar in SELECT ErrSubqueryRows after own writes
+47	15	groups: scalar in SELECT one group
+6	2	groups: scalar in SELECT one group after own writes
+11	3	groups: scalar in UPDATE ErrSubqueryRows
 3	1	groups: scalar in UPDATE ErrSubqueryRows after own writes
-39	13	groups: scalar in UPDATE one group
-3	1	groups: scalar in UPDATE one group after own writes
-40	13	groups: several expressions
-178	59	groups: several results
-131	43	groups: shared NULL key
-10	3	groups: text keys differing only in case
-46	15	indexes dropped while the rows of a query that read by them were open
+42	14	groups: scalar in UPDATE one group
+4	1	groups: scalar in UPDATE one group after own writes
+42	14	groups: several expressions
+182	60	groups: several results
+142	47	groups: shared NULL key
+9	3	groups: text keys differing only in case
+51	17	indexes dropped while the rows of a query that read by them were open
 52	=	integrity checks after the replay
 52	=	integrity checks at the end
 4	1	joins: refused: a term of GROUP BY twice
-39	13	names: GROUP BY a column before an alias
-42	14	names: GROUP BY a position
-40	13	names: GROUP BY a position of an expression
-51	17	names: GROUP BY an alias
-11	3	names: HAVING a grouping term in another writing for one table
+42	14	names: GROUP BY a column before an alias
+40	13	names: GROUP BY a position
+35	11	names: GROUP BY a position of an expression
+53	17	names: GROUP BY an alias
+13	4	names: HAVING a grouping term in another writing for one table
 26	8	names: ORDER BY a grouping term in another writing for one table
-107	35	names: ORDER BY a position
-5	1	names: ORDER BY a position after *
+105	35	names: ORDER BY a position
+4	1	names: ORDER BY a position after *
 8	2	names: ORDER BY a position of a column of *
-80	26	names: ORDER BY a position of an expression
-3	1	names: ORDER BY an alias after *
-46	15	names: ORDER BY an alias before a column
+74	24	names: ORDER BY a position of an expression
+4	1	names: ORDER BY an alias after *
+47	15	names: ORDER BY an alias before a column
 5	1	names: error: a position out of range in GROUP BY
-23	7	names: error: a position out of range in ORDER BY
-5	1	names: error: an aggregate in GROUP BY
-39	13	names: the select list a grouping term in another writing for one table
-602	200	not run
-85	28	order: open: SELECT of more than one row without ORDER BY
-56	18	order: open: SELECT with an ORDER BY that can tie
-15	5	order: random: ok
-718	239	query not read to its end
-759	253	read-only transactions
-594	198	refused for the type
-44	14	replays of a log with an index
-24	8	returning: delete that returns a row
-24	8	returning: operator +
-24	8	returning: value
-9	3	returning: write in a read-only transaction
-17	5	returning: write in a write transaction
-5	1	returning: write of its own that changes nothing
-1	-	returning: write of the log
-22	7	returning: write of the log before a transaction
-1000	333	rows of several columns
-15	5	rows: do nothing that writes some of its rows
-124	41	rows: do nothing: ok
-11	3	rows: fails before its rows: attempt to write a readonly database
-11	3	rows: insert in a read-only transaction: attempt to write a readonly database
-101	33	rows: insert in a write transaction: ok
-355	118	selects read by an index
+21	7	names: error: a position out of range in ORDER BY
+6	2	names: error: an aggregate in GROUP BY
+36	12	names: the select list a grouping term in another writing for one table
+550	183	not run
+86	28	order: open: SELECT of more than one row without ORDER BY
+57	19	order: open: SELECT with an ORDER BY that can tie
+16	5	order: random: ok
+733	244	query not read to its end
+754	251	read-only transactions
+573	191	refused for the type
+42	14	replays of a log with an index
+25	8	returning: delete that returns a row
+1	-	returning: delete that returns no row
+12	4	returning: delete that returns several rows
+37	12	returning: operator +
+37	12	returning: value
+8	2	returning: write in a read-only transaction
+18	6	returning: write in a write transaction
+7	2	returning: write of its own that changes nothing
+2	-	returning: write of the log
+33	11	returning: write of the log before a transaction
+1026	342	rows of several columns
+10	3	rows: do nothing that writes some of its rows
+126	42	rows: do nothing: ok
+9	3	rows: fails before its rows: attempt to write a readonly database
+9	3	rows: insert in a read-only transaction: attempt to write a readonly database
+97	32	rows: insert in a write transaction: ok
+365	121	selects read by an index
 2	-	selects refused for a LIMIT whose ORDER BY can tie
 253	84	selects with LIMIT that succeeded
-507	169	selects with ORDER BY that gave rows
-317	105	selects with ORDER BY with SQLite's error
-1571	523	selects with WHERE in a transaction compared with SQLite
-110	36	selects with WHERE in a transaction compared with SQLite, read by an index
-547	182	selects with WHERE in a transaction that give rows, compared with SQLite
-505	168	selects with WHERE of their own compared with SQLite
-12	4	selects with WHERE of their own compared with SQLite, read by an index
-168	56	selects with WHERE of their own that give rows, compared with SQLite
-222	74	selects with arithmetic that succeeded in a transaction
-77	25	selects with arithmetic that succeeded of their own
-6	2	selects with subqueries that failed with ErrSubqueryRows
-33	11	selects with subqueries that gave rows
-5	1	selects with subqueries that gave rows in a read-only transaction after a write was committed
-62	20	selects with subqueries that succeeded
+509	169	selects with ORDER BY that gave rows
+300	100	selects with ORDER BY with SQLite's error
+1536	512	selects with WHERE in a transaction compared with SQLite
+108	36	selects with WHERE in a transaction compared with SQLite, read by an index
+512	170	selects with WHERE in a transaction that give rows, compared with SQLite
+494	164	selects with WHERE of their own compared with SQLite
+16	5	selects with WHERE of their own compared with SQLite, read by an index
+182	60	selects with WHERE of their own that give rows, compared with SQLite
+225	75	selects with arithmetic that succeeded in a transaction
+70	23	selects with arithmetic that succeeded of their own
+5	1	selects with subqueries that failed with ErrSubqueryRows
+30	10	selects with subqueries that gave rows
+3	1	selects with subqueries that gave rows in a read-only transaction after a write was committed
+63	21	selects with subqueries that succeeded
 50	16	selects with subqueries that succeeded in a transaction
-12	4	selects with subqueries that succeeded of their own
+13	4	selects with subqueries that succeeded of their own
 50	16	selects with subqueries that succeeded, whose subqueries the engine computed in a transaction
-12	4	selects with subqueries that succeeded, whose subqueries the engine computed of their own
+13	4	selects with subqueries that succeeded, whose subqueries the engine computed of their own
 7	2	selects with subqueries that the engine computed in a read-only transaction after a write was committed
-85	28	selects with subqueries with SQLite's error
-2599	866	skipped
-10220	3406	statements in a transaction
-727	242	statements of IF NOT EXISTS or IF EXISTS that did nothing
-257	85	statements of IF NOT EXISTS or IF EXISTS that did their work
-47	15	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
-262	87	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
+81	27	selects with subqueries with SQLite's error
+2597	865	skipped
+10143	3381	statements in a transaction
+675	225	statements of IF NOT EXISTS or IF EXISTS that did nothing
+256	85	statements of IF NOT EXISTS or IF EXISTS that did their work
+44	14	statements of IF NOT EXISTS or IF EXISTS with SQLite's error
+271	90	statements of the select list judged by the rules, exact write errors: an update or a delete judged by the rules of order
 4	1	statements of the select list judged by the rules, listed: EXISTS failed before any row
-28	9	statements of the select list judged by the rules, listed: EXISTS gave 0
-50	16	statements of the select list judged by the rules, listed: EXISTS gave 1
-94	31	statements of the select list judged by the rules, listed: a failure at the first row
-125	41	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
-56	18	statements of the select list judged by the rules, listed: a select of LIMIT 0
-14	4	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
-92	30	statements of the select list judged by the rules, listed: no row
-860	286	statements of the select list judged by the rules, listed: rows
-205	68	statements of the select list judged by the rules, refused by the rules
-832	277	statements of the select list judged by the rules, select read by the access that the model chooses
-21	7	statements of the select list of their own in the log, checked by the rules
-133	44	statements of the select list of their own refused or failed, checked by the rules
-387	129	statements of the select list refused or failed in a transaction, checked by the rules
-506	168	statements that do nothing in a transaction, compared with SQLite
-221	73	statements that do nothing, compared with SQLite
-50	16	statements with RETURNING
+40	13	statements of the select list judged by the rules, listed: EXISTS gave 0
+42	14	statements of the select list judged by the rules, listed: EXISTS gave 1
+95	31	statements of the select list judged by the rules, listed: a failure at the first row
+128	42	statements of the select list judged by the rules, listed: a scalar subquery failed before any row
+54	18	statements of the select list judged by the rules, listed: a select of LIMIT 0
+13	4	statements of the select list judged by the rules, listed: a select sorted by an alias of an expression
+85	28	statements of the select list judged by the rules, listed: no row
+856	285	statements of the select list judged by the rules, listed: rows
+201	67	statements of the select list judged by the rules, refused by the rules
+816	272	statements of the select list judged by the rules, select read by the access that the model chooses
+26	8	statements of the select list of their own in the log, checked by the rules
+136	45	statements of the select list of their own refused or failed, checked by the rules
+394	131	statements of the select list refused or failed in a transaction, checked by the rules
+471	157	statements that do nothing in a transaction, compared with SQLite
+204	68	statements that do nothing, compared with SQLite
+48	16	statements with RETURNING
+1	-	statements with RETURNING of their own that gave rows
+1	-	statements with RETURNING that gave rows in a transaction that was rolled back
 39	13	statements with RETURNING with SQLite's error
-1	-	statements with a subquery of another type than its column, refused
-1723	574	statements with a value on the left
-263	87	statements with a value on the left read by a key or an index
-173	57	statements with a value on the left that found rows
-841	280	statements with a value on the left with SQLite's error
-1817	605	statements with arithmetic
-41	13	statements with arithmetic refused by the rules of its types
-112	37	statements with arithmetic refused for its types in a transaction
-32	10	statements with arithmetic refused for its types of their own
-60	20	statements with arithmetic refused or failed in a transaction, checked by the rules
-42	14	statements with arithmetic that failed: s4ql: division by zero in a transaction
-13	4	statements with arithmetic that failed: s4ql: division by zero of their own
-31	10	statements with arithmetic that failed: s4ql: integer overflow in a transaction
-11	3	statements with arithmetic that failed: s4ql: integer overflow of their own
-16	5	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
-4	1	statements with arithmetic that failed: s4ql: real result that is not finite of their own
-920	306	statements with arithmetic with SQLite's error
-4	1	statements with randomblob in SET refused for the type
+2	-	statements with a subquery of another type than its column, refused
+1692	564	statements with a value on the left
+260	86	statements with a value on the left read by a key or an index
+172	57	statements with a value on the left that found rows
+794	264	statements with a value on the left with SQLite's error
+1786	595	statements with arithmetic
+37	12	statements with arithmetic refused by the rules of its types
+109	36	statements with arithmetic refused for its types in a transaction
+39	13	statements with arithmetic refused for its types of their own
+58	19	statements with arithmetic refused or failed in a transaction, checked by the rules
+43	14	statements with arithmetic that failed: s4ql: division by zero in a transaction
+12	4	statements with arithmetic that failed: s4ql: division by zero of their own
+38	12	statements with arithmetic that failed: s4ql: integer overflow in a transaction
+13	4	statements with arithmetic that failed: s4ql: integer overflow of their own
+24	8	statements with arithmetic that failed: s4ql: real result that is not finite in a transaction
+1	-	statements with arithmetic that failed: s4ql: real result that is not finite of their own
+865	288	statements with arithmetic with SQLite's error
+5	1	statements with randomblob in SET refused for the type
 1	-	statements with randomblob in SET that failed: s4ql: length of randomblob that is NULL or below 1
-7	2	statements with randomblob in SET that found no row
+6	2	statements with randomblob in SET that found no row
 1	-	statements with randomblob in SET that found rows
-13	4	statements with randomblob in WHERE refused for the type
-4	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
-22	7	statements with randomblob in WHERE that found no row
-10	3	statements with randomblob in WHERE that found rows
-336	112	statements with subqueries
+16	5	statements with randomblob in WHERE refused for the type
+3	1	statements with randomblob in WHERE that failed: s4ql: length of randomblob that is NULL or below 1
+19	6	statements with randomblob in WHERE that found no row
+13	4	statements with randomblob in WHERE that found rows
+335	111	statements with subqueries
 4	1	statements with subqueries and an argument of LIMIT that s4ql refuses
-32	10	statements with subqueries in a transaction whose values are checked against SQLite's
-3	1	statements with subqueries of the log whose values are checked against SQLite's
-10	3	statements with subqueries of their own whose values are checked against SQLite's
+30	10	statements with subqueries in a transaction whose values are checked against SQLite's
+4	1	statements with subqueries of the log whose values are checked against SQLite's
+13	4	statements with subqueries of their own whose values are checked against SQLite's
 3	1	statements with subqueries that failed: no lease
-7	2	statements with subqueries that failed: timeout
-10	3	statements with two subqueries or more that succeeded
-4	1	subqueries in a transaction: subquery that gave ErrSubqueryRows
-20	6	subqueries in a transaction: subquery whose value was NULL
-16	5	subqueries in a transaction: subquery whose value was that of its one row
-4	1	subqueries of the log: subquery whose value was NULL
+10	3	statements with subqueries that failed: timeout
+8	2	statements with two subqueries or more that succeeded
+3	1	subqueries in a transaction: subquery that gave ErrSubqueryRows
+19	6	subqueries in a transaction: subquery whose value was NULL
+13	4	subqueries in a transaction: subquery whose value was that of its one row
+2	-	subqueries of the log: subquery whose value was NULL
+2	-	subqueries of the log: subquery whose value was that of its one row
 7	2	subqueries of their own: subquery whose value was NULL
-4	1	subqueries of their own: subquery whose value was that of its one row
-5371	1790	succeeded
-165	55	texts of several statements in a transaction
-149	49	texts of several statements of their own
-11	3	texts of several statements refused before any statement ran
-31	10	texts of several statements that failed after a statement succeeded in a transaction
-60	20	texts of several statements that failed after a statement succeeded of their own
-31	10	texts of several statements that failed after a statement succeeded, as SQLite's error
-52	17	texts of several statements that failed after a statement succeeded, as failed
-8	2	texts of several statements that failed after a statement succeeded, as unknown
-28	9	texts of several statements that failed at their first statement in a transaction
-60	20	texts of several statements that failed at their first statement of their own
-101	33	texts of several statements that ran to their end in a transaction
-23	7	texts of several statements that ran to their end of their own
-10	3	texts of several statements with a commit of each of two statements or more
-31	10	texts of several statements with one commit
-313	104	texts with aggregate that s4ql does not support
-1625	541	transactions committed
-40	13	transactions not committed
+6	2	subqueries of their own: subquery whose value was that of its one row
+5381	1793	succeeded
+155	51	texts of several statements in a transaction
+142	47	texts of several statements of their own
+9	3	texts of several statements refused before any statement ran
+27	9	texts of several statements that failed after a statement succeeded in a transaction
+50	16	texts of several statements that failed after a statement succeeded of their own
+27	9	texts of several statements that failed after a statement succeeded, as SQLite's error
+43	14	texts of several statements that failed after a statement succeeded, as failed
+7	2	texts of several statements that failed after a statement succeeded, as unknown
+27	9	texts of several statements that failed at their first statement in a transaction
+58	19	texts of several statements that failed at their first statement of their own
+97	32	texts of several statements that ran to their end in a transaction
+29	9	texts of several statements that ran to their end of their own
+17	5	texts of several statements with a commit of each of two statements or more
+29	9	texts of several statements with one commit
+321	107	texts with aggregate that s4ql does not support
+1639	546	transactions committed
+42	14	transactions not committed
 597	199	transactions rolled back
-31	10	transactions unknown
+29	9	transactions unknown
 32	10	unknown
-1643	547	updates and deletes
-374	124	updates and deletes in a transaction whose count of changes is compared with SQLite
-33	11	updates and deletes of their own whose count of changes is compared with SQLite
-68	22	updates and deletes that change no row, compared with SQLite
-196	65	updates and deletes that succeeded and changed rows
-814	271	updates and deletes with SQLite's error
-6	2	updates read by an index
+1708	569	updates and deletes
+411	137	updates and deletes in a transaction whose count of changes is compared with SQLite
+46	15	updates and deletes of their own whose count of changes is compared with SQLite
+87	29	updates and deletes that change no row, compared with SQLite
+236	78	updates and deletes that succeeded and changed rows
+807	269	updates and deletes with SQLite's error
+13	4	updates read by an index
 21	7	updates with arithmetic that changed rows in a transaction
-4	1	updates with arithmetic that changed rows of their own
-75	25	updates with arithmetic that succeeded in a transaction
-23	7	updates with arithmetic that succeeded of their own
+1	-	updates with arithmetic that changed rows of their own
+79	26	updates with arithmetic that succeeded in a transaction
+28	9	updates with arithmetic that succeeded of their own
 2	-	updates with subqueries that failed with ErrSubqueryRows
-9	3	updates with subqueries that succeeded
-6	2	updates with subqueries that succeeded in a transaction
-3	1	updates with subqueries that succeeded of their own
-6	2	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
-3	1	updates with subqueries that succeeded, whose subqueries the engine computed of their own
-48	16	updates with subqueries with SQLite's error
-303	101	upserts
-101	33	upserts in a transaction whose count of changes is compared with SQLite
-7	2	upserts of their own in the log, checked by the rules
-6	2	upserts of their own whose count of changes is compared with SQLite
-17	5	upserts that change no row, compared with SQLite
-55	18	upserts with DO NOTHING that succeeded and changed a row
-69	23	upserts with DO NOTHING that succeeded and changed no row
-11	3	upserts with SQLite's error
-51	17	writes with arithmetic in the log
-35	11	zeros: -0.0 written by an insert
+12	4	updates with subqueries that succeeded
+7	2	updates with subqueries that succeeded in a transaction
+5	1	updates with subqueries that succeeded of their own
+7	2	updates with subqueries that succeeded, whose subqueries the engine computed in a transaction
+5	1	updates with subqueries that succeeded, whose subqueries the engine computed of their own
+46	15	updates with subqueries with SQLite's error
+288	96	upserts
+97	32	upserts in a transaction whose count of changes is compared with SQLite
+9	3	upserts of their own in the log, checked by the rules
+8	2	upserts of their own whose count of changes is compared with SQLite
+21	7	upserts that change no row, compared with SQLite
+53	17	upserts with DO NOTHING that succeeded and changed a row
+73	24	upserts with DO NOTHING that succeeded and changed no row
+9	3	upserts with SQLite's error
+52	17	writes with arithmetic in the log
+33	11	zeros: -0.0 written by an insert
 1	-	zeros: -0.0 written by an update
-34	11	zeros: decided by the order of the rows
+30	10	zeros: decided by the order of the rows

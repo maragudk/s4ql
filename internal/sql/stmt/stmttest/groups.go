@@ -232,10 +232,13 @@ func groupSequence(r Rand) []Call {
 	}
 	queries = append(queries, namedGroups(r)...)
 	queries = append(queries, spoolSequence(r, len(rows))...)
-	// A transaction can roll back any part of the opening, or read from before it. The setup comes again between the queries, so that
-	// most meet the complete table.
-	for some := range slices.Chunk(queries, 20) {
-		calls = append(append(calls, some...), batch(setup))
+	// A transaction can roll back any part of the opening. The setup comes again between the queries, so that most meet the
+	// complete table.
+	for n, query := range queries {
+		if n > 0 && n%20 == 0 {
+			calls = append(calls, batch(setup))
+		}
+		calls = append(calls, query)
 	}
 	return calls
 }
