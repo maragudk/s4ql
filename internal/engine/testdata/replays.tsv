@@ -239,7 +239,7 @@
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	unique	4611686018427398213	default	uniqueOrderTotal	once	94c4e79819269af75d761196	active	Unlisted symptom of uniqueOrderTotal.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	unique	4611686018427401061	default	uniqueOrderTotal	once	785296c0f00aaeb3550eab03	miss	Unlisted symptom of uniqueOrderTotal.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427389483	default	orderPartShown	once	!a480a9427866a49201f81790	miss	Unlisted symptom of orderPartShown.
-2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427389995	default	orderPartShown	once	7b0c5b4f9ee47a9fd3d6b818	active	Unlisted symptom of orderPartShown.
+2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427389995	default	orderPartShown	once	!7b0c5b4f9ee47a9fd3d6b818	active	Unlisted symptom of orderPartShown.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427390667	default	orderPartShown	once	!c3c3c65b8910b0d458bfcc39	miss	Unlisted symptom of orderPartShown.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427391531	default	orderPartShown	once	!353cef5583589f76b02efca3	miss	Unlisted symptom of orderPartShown.
 2026-12-27	440	52044195656	TestSimulation_plantedBugs	uniqueorder	4611686018427415467	default	orderFirstColumn	once	25e5a0a49e9c8c249337da66	active	Unlisted symptom of orderFirstColumn.
@@ -252,14 +252,14 @@
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	3379	hammer	countOutsideTx	once	!9b7101436c558897ea809b1e	active	Unlisted symptom of countOutsideTx.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	aggregates	5107	hammer	countOutsideTx	once	!a8bbed0864e2276d450e9238	active	Unlisted symptom of countOutsideTx.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427396409	default	dropIndexStale	once	!0bc62cacf22046d1413c1f11	miss	Unlisted symptom of dropIndexStale. Since 2027-01-02 the profile draws other statements.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427401209	default	dropIndexStale	once	!57552f7474aad7a12468c34b	active	Unlisted symptom of dropIndexStale.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427401209	default	dropIndexStale	once	!57552f7474aad7a12468c34b	miss	Unlisted symptom of dropIndexStale. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427406393	default	dropIndexStale	once	!c83768238b084a315db6f076	miss	Unlisted symptom of dropIndexStale. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427415417	default	dropIndexStale	once	!b9e071d1b2c3bc5f8cd62ae5	miss	Unlisted symptom of dropIndexStale. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	alterdrop	4611686018427415993	default	dropIndexStale	once	!38b6a99357dc6f34451d3114	miss	Unlisted symptom of dropIndexStale.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427402635	default	orderNullable	once	8f3c9fd33b035882b1f31fc4	active	Unlisted symptom of orderNullable.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427408619	default	orderNullable	once	dc802fd7e70810ad5d8b299e	active	Unlisted symptom of orderNullable.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427402635	default	orderNullable	once	!8f3c9fd33b035882b1f31fc4	active	Unlisted symptom of orderNullable.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427408619	default	orderNullable	once	!dc802fd7e70810ad5d8b299e	miss	Unlisted symptom of orderNullable. Since 2027-01-02 the profile draws other statements.
 2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427417131	default	orderNullable	once	!b5718f26420af93d2932a0bd	miss	Unlisted symptom of orderNullable.
-2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427418283	default	orderFirstColumn	once	3831a7fcac6b0f88910e8953	miss	Unlisted symptom of orderFirstColumn. Since 2027-01-02 the profile draws other statements.
+2026-12-27	440	52082447493	TestSimulation_plantedBugs	uniqueorder	4611686018427418283	default	orderFirstColumn	once	!3831a7fcac6b0f88910e8953	miss	Unlisted symptom of orderFirstColumn. Since 2027-01-02 the profile draws other statements.
 2026-12-27	443	52102526612	TestSimulation_plantedBugs	crossed	4611686018427414706	default	keepTooBig	once	fbd5efaf54f1d0da3031dbbe	miss	Unlisted symptom of keepTooBig.
 2026-12-27	443	52102526612	TestSimulation_plantedBugs	crossed	4611686018427418194	default	conditionsTurned	once	c20b8905ea63bbe1660a82e6	miss	Unlisted symptom of conditionsTurned. Since #467 the generator draws another table of zeros and 0.0 for most -0.0, so the statement meets other rows. Since 2027-01-02 the profile draws other statements.
 2026-12-27	443	52102526612	TestSimulation_plantedBugs	forward	4611686018427391091	default	sumReverse	once	!0c982c202c57ed404e18eabe	miss	Unlisted symptom of sumReverse.

@@ -53,11 +53,16 @@ TestGenerated	unique	4611686018430589829	1	reached: unique: inner join in delive
 TestGenerated	unique	4611686018430596901	1	reached: unique: inner join: several matches of one row by an index
 TestGenerated	unique	4611686018430598469	1	reached: unique: inner join: several matches of one row by an index
 TestGenerated	unique	4611686018430601317	1	reached: unique: inner join: several matches of one row by an index
-TestGenerated	uniqueorder	4611686018427391147	2	reached: uniqueorder: a subquery of an inner join
-TestGenerated	uniqueorder	4611686018427391499	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
-TestGenerated	uniqueorder	4611686018427391659	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
 TestGenerated	uniqueorder	4611686018430589995	1	reached: uniqueorder: window function over no row
 TestGenerated	uniqueorder	4611686018430593515	1	reached: uniqueorder: follows a refusal: distinct: add the primary key after a unique column that takes NULL
-TestGenerated	uniqueorder	4611686018430593515	1	reached: uniqueorder: write in a read-only transaction
+TestGenerated	uniqueorder	4611686018433789163	1	reached: uniqueorder: inner join: several matches of one row
+TestGenerated	uniqueorder	4611686018433789739	1	reached: uniqueorder: left join with rows
+TestGenerated	uniqueorder	4611686018433791339	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
+TestGenerated	uniqueorder	4611686018433792011	1	reached: uniqueorder: inner join
+TestGenerated	uniqueorder	4611686018433792011	1	reached: uniqueorder: inner join: lookup by an index
+TestGenerated	uniqueorder	4611686018433792011	1	reached: uniqueorder: inner join: several matches of one row
+TestGenerated	uniqueorder	4611686018433792011	2	reached: uniqueorder: left join: lookup by the primary key
+TestGenerated	uniqueorder	4611686018433793515	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
+TestGenerated	uniqueorder	4611686018433794731	1	reached: uniqueorder: follows a refusal: subquery: add the primary key to the order
 TestGenerated	valuesexprs	3207517	1	reached: values: do nothing with RETURNING of several rows: evaluation error of a default
 TestGenerated	valuesexprs	3207517	1	reached: values: do update with RETURNING of one row: evaluation error of a default

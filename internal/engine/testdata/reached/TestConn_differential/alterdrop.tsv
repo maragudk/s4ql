@@ -1,155 +1,155 @@
 # What alterdrop of TestConn_differential of the engine reaches: see stmttest.Reached. Written with S4QL_RECOUNT=1. Do not edit it by hand.
-16	5	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
-97	32	addcolumn attempt to write a readonly database
-186	62	addcolumn duplicate column name
-216	72	addcolumn no such table
-390	130	addcolumn ok
-7528	2509	compared with SQLite
-19	6	delete attempt to write a readonly database
-16	5	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
-3	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
-266	88	dropcolumn attempt to write a readonly database
-128	42	dropcolumn no such column
-391	130	dropcolumn no such table
-145	48	dropcolumn not supported
-478	159	dropcolumn ok
-145	=	excused: a column that a constraint or an index holds, checked against s4ql's rule
-35	=	excused: a value of another type than its column, checked against s4ql's rule
-14	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
-1	=	excused: arithmetic refused by the rule of exact types
-1	=	excused: evaluation error that SQLite's result of its operator justifies
-1	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
-21	7	reached: LIMIT that cuts
-104	34	reached: ORDER BY that gives rows in a write transaction after a change of rows
-553	184	reached: WHERE run by every path on a table with an index
-7	2	reached: aggregates: count(x) all NULL
-5	1	reached: aggregates: count(x) blob
-37	12	reached: aggregates: count(x) integer
-30	10	reached: aggregates: count(x) no rows
+11	3	addcolumn 1/1: Cannot add a NOT NULL column with default value NULL
+84	28	addcolumn attempt to write a readonly database
+205	68	addcolumn duplicate column name
+204	68	addcolumn no such table
+385	128	addcolumn ok
+7674	2558	compared with SQLite
+18	6	delete attempt to write a readonly database
+18	6	dropcolumn 1/1: cannot drop PRIMARY KEY column: "K"
+4	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
+287	95	dropcolumn attempt to write a readonly database
+117	39	dropcolumn no such column
+336	112	dropcolumn no such table
+149	49	dropcolumn not supported
+485	161	dropcolumn ok
+149	=	excused: a column that a constraint or an index holds, checked against s4ql's rule
+40	=	excused: a value of another type than its column, checked against s4ql's rule
+16	=	excused: an upsert refused by the rule of exact types, checked against s4ql's rules
+3	=	excused: arithmetic refused by the rule of exact types
+2	=	excused: evaluation error that SQLite's result of its operator justifies
+2	=	excused: foreign keys: DROP TABLE of a table that references itself, after which SQLite counts its rows
+12	4	reached: LIMIT that cuts
+105	35	reached: ORDER BY that gives rows in a write transaction after a change of rows
+583	194	reached: WHERE run by every path on a table with an index
+6	2	reached: aggregates: count(x) all NULL
+4	1	reached: aggregates: count(x) blob
+38	12	reached: aggregates: count(x) integer
+36	12	reached: aggregates: count(x) no rows
 5	1	reached: aggregates: count(x) real
-8	2	reached: aggregates: count(x) text
-17	5	reached: aggregates: count(x) with NULL left out
-7	2	reached: aggregates: max(x) all NULL
-5	1	reached: aggregates: max(x) blob
-37	12	reached: aggregates: max(x) integer
-30	10	reached: aggregates: max(x) no rows
+4	1	reached: aggregates: count(x) text
+15	5	reached: aggregates: count(x) with NULL left out
+6	2	reached: aggregates: max(x) all NULL
+4	1	reached: aggregates: max(x) blob
+38	12	reached: aggregates: max(x) integer
+36	12	reached: aggregates: max(x) no rows
 5	1	reached: aggregates: max(x) real
-8	2	reached: aggregates: max(x) text
-17	5	reached: aggregates: max(x) with NULL left out
-7	2	reached: aggregates: min(x) all NULL
-5	1	reached: aggregates: min(x) blob
-37	12	reached: aggregates: min(x) integer
-30	10	reached: aggregates: min(x) no rows
+4	1	reached: aggregates: max(x) text
+15	5	reached: aggregates: max(x) with NULL left out
+6	2	reached: aggregates: min(x) all NULL
+4	1	reached: aggregates: min(x) blob
+38	12	reached: aggregates: min(x) integer
+36	12	reached: aggregates: min(x) no rows
 5	1	reached: aggregates: min(x) real
-8	2	reached: aggregates: min(x) text
-17	5	reached: aggregates: min(x) with NULL left out
-16	5	reached: aggregates: min/max tie at winner
-20	6	reached: aggregates: min/max winner first
-13	4	reached: aggregates: min/max winner in the middle
-19	6	reached: aggregates: min/max winner last
-23	7	reached: aggregates: ok in a write transaction after its own writes
-73	24	reached: alterdrop: added again: a column of another type with a default
-46	15	reached: alterdrop: added again: a column of another type without a default
+4	1	reached: aggregates: min(x) text
+15	5	reached: aggregates: min(x) with NULL left out
+17	5	reached: aggregates: min/max tie at winner
+17	5	reached: aggregates: min/max winner first
+12	4	reached: aggregates: min/max winner in the middle
+17	5	reached: aggregates: min/max winner last
+18	6	reached: aggregates: ok in a write transaction after its own writes
+68	22	reached: alterdrop: added again: a column of another type with a default
+35	11	reached: alterdrop: added again: a column of another type without a default
 40	13	reached: alterdrop: added again: a column of the same type with a default
-72	24	reached: alterdrop: added again: a column of the same type without a default
+76	25	reached: alterdrop: added again: a column of the same type without a default
 134	44	reached: alterdrop: dropped: a column in the middle, on a table with rows
-46	15	reached: alterdrop: dropped: a column in the middle, on a table without rows
-47	15	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
-22	7	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
-38	12	reached: alterdrop: dropped: the first column, on a table with rows
-15	5	reached: alterdrop: dropped: the first column, on a table without rows
-16	5	reached: alterdrop: dropped: the first column, with its foreign key, on a table with rows
-6	2	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
-95	31	reached: alterdrop: dropped: the last column, on a table with rows
-35	11	reached: alterdrop: dropped: the last column, on a table without rows
-12	4	reached: alterdrop: dropped: the last column, with its foreign key, on a table with rows
-10	3	reached: alterdrop: dropped: the last column, with its foreign key, on a table without rows
-19	6	reached: alterdrop: fails: column of the primary key
-128	42	reached: alterdrop: fails: no such column
-391	130	reached: alterdrop: fails: no such table
-266	88	reached: alterdrop: fails: read-only transaction
-61	20	reached: alterdrop: follows a refusal: drop the indexes that hold the column
-3	1	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
-14	4	reached: alterdrop: refused: column that a UNIQUE of the table holds
-114	38	reached: alterdrop: refused: column that one index holds
-14	4	reached: alterdrop: refused: column that several indexes hold
-1	-	reached: arithmetic: evaluation error in a write transaction
-1	-	reached: arithmetic: s4ql: integer overflow in SET
-1	-	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
-1	-	reached: arithmetic: table read back after an evaluation error in a write transaction
-7	2	reached: arithmetic: update that sets a column from itself that changed rows
-765	255	reached: changed both ways
-252	84	reached: changed both ways in a read-only transaction
-131	43	reached: chosen every row, sorted
+66	22	reached: alterdrop: dropped: a column in the middle, on a table without rows
+51	17	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table with rows
+24	8	reached: alterdrop: dropped: a column in the middle, with its foreign key, on a table without rows
+33	11	reached: alterdrop: dropped: the first column, on a table with rows
+20	6	reached: alterdrop: dropped: the first column, on a table without rows
+14	4	reached: alterdrop: dropped: the first column, with its foreign key, on a table with rows
+8	2	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
+76	25	reached: alterdrop: dropped: the last column, on a table with rows
+36	12	reached: alterdrop: dropped: the last column, on a table without rows
+13	4	reached: alterdrop: dropped: the last column, with its foreign key, on a table with rows
+8	2	reached: alterdrop: dropped: the last column, with its foreign key, on a table without rows
+22	7	reached: alterdrop: fails: column of the primary key
+117	39	reached: alterdrop: fails: no such column
+336	112	reached: alterdrop: fails: no such table
+287	95	reached: alterdrop: fails: read-only transaction
+53	17	reached: alterdrop: follows a refusal: drop the indexes that hold the column
+6	2	reached: alterdrop: refused: column that a FOREIGN KEY of the table holds
+16	5	reached: alterdrop: refused: column that a UNIQUE of the table holds
+110	36	reached: alterdrop: refused: column that one index holds
+17	5	reached: alterdrop: refused: column that several indexes hold
+2	-	reached: arithmetic: evaluation error in a write transaction
+2	-	reached: arithmetic: s4ql: integer overflow in SET
+2	-	reached: arithmetic: s4ql: integer overflow in SET of an expression with a column
+2	-	reached: arithmetic: table read back after an evaluation error in a write transaction
+6	2	reached: arithmetic: update that sets a column from itself that changed rows
+766	255	reached: changed both ways
+249	83	reached: changed both ways in a read-only transaction
+119	39	reached: chosen every row, sorted
 44	14	reached: commit of a transaction whose statement with RETURNING gave rows
-64	21	reached: commit of a transaction whose update or delete changed rows
-122	40	reached: commit of a transaction with a create index or a drop index
-1	-	reached: commit of a transaction with an evaluation error
-92	30	reached: count(*): by full table scan
-22	7	reached: count(*): ok in a read-only transaction
-23	7	reached: count(*): ok in a write transaction after its own writes
-27	9	reached: count(*): ok in a write transaction before writes
-30	10	reached: count(*): ok, 0 rows on an empty table
-62	20	reached: count(*): ok, all rows without WHERE
-88	29	reached: create index attempt to write a readonly database
-88	29	reached: create index if not exists attempt to write a readonly database in a read-only transaction
-281	93	reached: create index if not exists did its work in a write transaction
-74	24	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
-67	22	reached: create index if not exists did nothing: an index of the name exists in a write transaction
-23	7	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
-50	16	reached: delete with RETURNING through Query ok in a write transaction
-16	5	reached: delete with RETURNING whose rows came in the order of the key
-11	3	reached: exact write errors: an update or a delete judged by the rules of order
-1	-	reached: exact write errors: the first failure by the rules of order, due and given
-17	5	reached: groups: NULL key
-16	5	reached: groups: after own writes
-31	10	reached: groups: no result
-20	6	reached: groups: one result
+60	20	reached: commit of a transaction whose update or delete changed rows
+114	38	reached: commit of a transaction with a create index or a drop index
+2	-	reached: commit of a transaction with an evaluation error
+93	31	reached: count(*): by full table scan
+24	8	reached: count(*): ok in a read-only transaction
+18	6	reached: count(*): ok in a write transaction after its own writes
+30	10	reached: count(*): ok in a write transaction before writes
+36	12	reached: count(*): ok, 0 rows on an empty table
+57	19	reached: count(*): ok, all rows without WHERE
+102	34	reached: create index attempt to write a readonly database
+102	34	reached: create index if not exists attempt to write a readonly database in a read-only transaction
+286	95	reached: create index if not exists did its work in a write transaction
+66	22	reached: create index if not exists did nothing: an index of the name exists in a read-only transaction
+91	30	reached: create index if not exists did nothing: an index of the name exists in a write transaction
+26	8	reached: delete with RETURNING through Query attempt to write a readonly database in a read-only transaction
+42	14	reached: delete with RETURNING through Query ok in a write transaction
+11	3	reached: delete with RETURNING whose rows came in the order of the key
+17	5	reached: exact write errors: an update or a delete judged by the rules of order
+2	-	reached: exact write errors: the first failure by the rules of order, due and given
+19	6	reached: groups: NULL key
+22	7	reached: groups: after own writes
+38	12	reached: groups: no result
+17	5	reached: groups: one result
 38	12	reached: groups: several results
-10	3	reached: groups: shared NULL key
-5	1	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
-5	1	reached: insert that leaves out a column with a default of integer ok in a write transaction
-3	1	reached: insert that leaves out a column with a default that an index holds ok
+11	3	reached: groups: shared NULL key
+8	2	reached: insert that leaves out a column with a default of integer attempt to write a readonly database in a read-only transaction
+9	3	reached: insert that leaves out a column with a default of integer ok in a write transaction
+6	2	reached: insert that leaves out a column with a default that an index holds ok
 7	2	reached: insert with RETURNING * that gives a row of a table with a column without a default after one with a default
-21	7	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
-16	5	reached: insert with RETURNING through Query ok in a write transaction
-80	26	reached: order: open: SELECT of more than one row without ORDER BY
-13	4	reached: order: open: SELECT with an ORDER BY that can tie
-27	9	reached: order: random: ok
-971	323	reached: path that delivers the order
-3621	1207	reached: path that sorts
-250	83	reached: read both ways
-81	27	reached: read both ways in a read-only transaction
-15	5	reached: roll back of a transaction whose statement with RETURNING gave rows
-22	7	reached: roll back of a transaction whose update or delete changed rows
-60	20	reached: roll back of a transaction with a create index or a drop index
-901	300	reached: select read by the access that the model chooses
-64	21	reached: several statements: a commit of each of two statements or more of a text outside a transaction
-117	39	reached: several statements: a text in a read-only transaction
-145	48	reached: several statements: a text in a write transaction
+23	7	reached: insert with RETURNING through Query attempt to write a readonly database in a read-only transaction
+19	6	reached: insert with RETURNING through Query ok in a write transaction
+82	27	reached: order: open: SELECT of more than one row without ORDER BY
+9	3	reached: order: open: SELECT with an ORDER BY that can tie
+32	10	reached: order: random: ok
+1050	350	reached: path that delivers the order
+3714	1238	reached: path that sorts
+253	84	reached: read both ways
+84	28	reached: read both ways in a read-only transaction
+18	6	reached: roll back of a transaction whose statement with RETURNING gave rows
+20	6	reached: roll back of a transaction whose update or delete changed rows
+62	20	reached: roll back of a transaction with a create index or a drop index
+917	305	reached: select read by the access that the model chooses
+73	24	reached: several statements: a commit of each of two statements or more of a text outside a transaction
+120	40	reached: several statements: a text in a read-only transaction
+164	54	reached: several statements: a text in a write transaction
 32	10	reached: several statements: a text of 2 statements that ran to its end
-28	9	reached: several statements: a text of 3 statements that ran to its end
-51	17	reached: several statements: a text of 4 statements that ran to its end
-57	19	reached: several statements: a text of 5 statements that ran to its end
-51	17	reached: several statements: commit of a read-only transaction in which a text failed
-16	5	reached: several statements: commit of a write transaction in which a text failed
-6	2	reached: several statements: one commit of a text outside a transaction
-22	7	reached: several statements: roll back of a read-only transaction in which a text failed
-6	2	reached: several statements: roll back of a write transaction in which a text failed
-3	1	reached: several statements: stopped after a statement ran, in a read-only transaction
-9	3	reached: several statements: stopped after a statement ran, in a write transaction
-9	3	reached: several statements: stopped at a middle statement: SQLite's error
-98	32	reached: several statements: stopped at the first statement: SQLite's error
-1	-	reached: several statements: stopped at the first statement: not supported
-5	1	reached: several statements: stopped at the last statement: SQLite's error
-1	-	reached: statement that succeeded in a write transaction after an evaluation error in it
+27	9	reached: several statements: a text of 3 statements that ran to its end
+58	19	reached: several statements: a text of 4 statements that ran to its end
+72	24	reached: several statements: a text of 5 statements that ran to its end
+54	18	reached: several statements: commit of a read-only transaction in which a text failed
+17	5	reached: several statements: commit of a write transaction in which a text failed
+7	2	reached: several statements: one commit of a text outside a transaction
+26	8	reached: several statements: roll back of a read-only transaction in which a text failed
+10	3	reached: several statements: roll back of a write transaction in which a text failed
+7	2	reached: several statements: stopped after a statement ran, in a read-only transaction
+14	4	reached: several statements: stopped after a statement ran, in a write transaction
+11	3	reached: several statements: stopped at a middle statement: SQLite's error
+103	34	reached: several statements: stopped at the first statement: SQLite's error
+5	1	reached: several statements: stopped at the first statement: not supported
+15	5	reached: several statements: stopped at the last statement: SQLite's error
+2	-	reached: statement that succeeded in a write transaction after an evaluation error in it
 3	1	reached: update with RETURNING * that gives a row of a table with a column without a default after one with a default
-24	8	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
-29	9	reached: update with RETURNING through Query ok in a write transaction
+27	9	reached: update with RETURNING through Query attempt to write a readonly database in a read-only transaction
+26	8	reached: update with RETURNING through Query ok in a write transaction
 18	6	reached: update with RETURNING whose rows came in the order of the key
 4	1	reached: upsert do update on a conflict in a write transaction ok
-78	26	reached: upsert in a read-only transaction attempt to write a readonly database
-56	18	reached: upsert on a conflict ok
-201	67	reached: upsert without a conflict ok
-9	3	update attempt to write a readonly database
-48	16	update with a parameter attempt to write a readonly database
+83	27	reached: upsert in a read-only transaction attempt to write a readonly database
+57	19	reached: upsert on a conflict ok
+209	69	reached: upsert without a conflict ok
+10	3	update attempt to write a readonly database
+47	15	update with a parameter attempt to write a readonly database

@@ -47,15 +47,17 @@ TestConn_differential	uniqueorder	4611686018491387979	1	reached: uniqueorder: re
 TestConn_differential	uniqueorder	4611686018491389003	1	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
 TestConn_differential	uniqueorder	4611686018491397611	1	reached: distinct: follows a refusal: distinct: add the primary key after a unique column that takes NULL
 TestConn_differential	uniqueorder	4611686018491397611	1	reached: distinct: refused: distinct: add the primary key after a unique column that takes NULL
-TestConn_differential	uniqueorder	4611686018491399147	1	reached: in: follows a refusal: subquery: add the primary key to the order
-TestConn_differential	uniqueorder	4611686018494590507	2	reached: uniqueorder: follows a refusal: window: add the columns of a unique set without NULL to the order
-TestConn_differential	uniqueorder	4611686018494590507	2	reached: uniqueorder: refused: window: add the columns of a unique set without NULL to the order
+TestConn_differential	uniqueorder	4611686018494590507	1	reached: uniqueorder: follows a refusal: window: add the columns of a unique set without NULL to the order
+TestConn_differential	uniqueorder	4611686018494590507	1	reached: uniqueorder: refused: window: add the columns of a unique set without NULL to the order
+TestConn_differential	uniqueorder	4611686018500989227	1	reached: in: follows a refusal: subquery: add the primary key to the order
+TestConn_differential	uniqueorder	4611686018500990507	1	reached: uniqueorder: left join that looks up by 1 of 2 columns of the key
+TestConn_differential	uniqueorder	4611686018500990507	2	reached: uniqueorder: refused: subquery: add the primary key after a unique column that takes NULL
+TestConn_differential	uniqueorder	4611686018500990731	1	reached: in: follows a refusal: subquery: add the primary key to the order
 TestConn_differential	valuesexprs	67200541	1	reached: values: do update with RETURNING of several rows: evaluation error of a default
 TestDifferential	alterdrop	4611686018430588249	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
-TestDifferential	alterdrop	4611686018430588377	1	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
 TestDifferential	alterdrop	4611686018430591769	1	reached: alterdrop: dropped: the only column besides the key, with its foreign key, on a table with rows
 TestDifferential	alterdrop	4611686018430594873	1	dropcolumn 1/1: cannot drop PRIMARY KEY column: "L"
-TestDifferential	alterdrop	4611686018430594873	1	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
+TestDifferential	alterdrop	4611686018430748217	1	reached: alterdrop: dropped: the first column, with its foreign key, on a table without rows
 TestDifferential	correlated	4611686018427397191	1	reached: correlated: NOT EXISTS in an OR of ON of an inner join
 TestDifferential	crossed	4611686018427394386	1	reached: crossed: join of bodies: too big
 TestDifferential	crossed	4611686018427395090	1	reached: crossed: window: s4ql: real result that is not finite
@@ -124,8 +126,8 @@ TestDifferential	schema	4611686018427397616	1	reached: schema: like with a LIMIT
 TestDifferential	unique	4611686018430588133	1	reached: unique: do nothing on the columns of the key of several rows that changes rows
 TestDifferential	uniqueorder	4611686018427394763	1	reached: uniqueorder: inner join that is empty before it reads
 TestDifferential	uniqueorder	4611686018427395787	1	reached: uniqueorder: inner join that is empty before it reads
-TestDifferential	uniqueorder	4611686018427395915	1	reached: uniqueorder: inner join that is empty before it reads
-TestDifferential	uniqueorder	4611686018430587979	1	reached: in: follows a refusal: subquery: add the primary key to the order
+TestDifferential	uniqueorder	4611686018430752939	1	reached: in: follows a refusal: subquery: add the primary key to the order
+TestDifferential	uniqueorder	4611686018430752939	1	reached: uniqueorder: refused: window: add the columns of a unique set without NULL to the order
 TestDifferential	valuesexprs	3200765	1	reached: values: do update of one row: string or blob too big
 TestDifferential	valuesexprs	3201629	1	reached: values: insert with RETURNING of one row: evaluation error of a default
 TestDifferential	valuesexprs	3204221	1	reached: values: do update of one row: string or blob too big
