@@ -96,3 +96,48 @@ To validate, run `S4QL_ENGINE_SIM_SEEDS=1000 go test ./internal/engine -run 'Tes
 ### Future work
 
 The order cut needs the same rule in the model of joins. Aggregates of one row are still built at each run. Both are under "Open" in `/docs/todo/statement-cost.md`. A comparison in wall time needs an idle machine.
+
+## Step 2: The data version merged, and a test that fails the first call too
+
+**Author:** fabrik:builder
+
+### Prompt Context
+
+**Verbatim prompt:**
+
+> Lead here. Strong result. Before premerge: the branch data-version (head 85d6f105, in CI and its full premerge now) lands before you: a read connection asks pragma data_version after begin, in the same call into C, and keeps its position and schema version while the number stands (Reader.Read, conn.snapshot, four planted bugs of the core and one of the engine). Merge origin/data-version into your branch now, so that your head holds both and one full run covers it. On the merged tree: the hand tests of internal/core, internal/sqlite, and internal/engine in full (you had not rerun the engine package since b0983f19a), your five planted bugs and the kept-plan ones at 1,000 seeds, the core's planted bugs of data-version at CI's size, make test-asan for internal/sqlite and internal/core, TestJobs, TestReachedFiles, replays, pins, lint. Have the last test change looked at by one reviewer. Push, add a line to the report, and wait.
+
+**Interpretation:** Merge the other branch, and show on the merged tree that neither change breaks the other.
+**Inferred intent:** One full run in CI for both branches.
+
+### What I did
+
+I merged `origin/data-version` and ran the checks that the lead names on the merged tree. Two files conflicted: `/docs/todo/statement-cost.md`, where both sections stay, and `/bench/testdata/counts.json`, which I wrote anew. A codex reviewer read the last test change, and I changed the test in `/internal/core/index_test.go` after its two findings.
+
+### Why
+
+Both branches change what a read connection does at its start and in its scans, so the checks of either alone do not cover the two together.
+
+### What worked
+
+The counts of the merged tree are exactly the sum of the changes of both branches, for each operation. To see whether the test finds the faults that the reviewer named, I built two wrong versions of `/internal/core/index.go` with `go test -overlay`, which leaves the sources alone while other tests build from them. It finds both.
+
+### What didn't work
+
+The test of a failure during a read-ahead did not reach a failure in the first call after rows that it had read. Rows of 900 bytes fill a batch with four, which is a page, and SQLite gives the fifth from a page that it has read already, since an inner page of a table without rowid holds rows too. The test now starts at five keys, so that a page ends within the first batch.
+
+### What I learned
+
+A scan that fails at a page boundary depends on where the scan starts, so a test of it has to vary the start.
+
+### What was tricky
+
+`make test-asan` runs every package and every fuzz test that links C. For two packages it is `make asan-test` with `ASANPKGS`, in the same container.
+
+### What warrants review
+
+The subtest of `TestCursor` on a scan that reads ahead and meets a read that fails, in `/internal/core/index_test.go`.
+
+### Future work
+
+None beyond step 1.
