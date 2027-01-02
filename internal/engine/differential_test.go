@@ -1162,6 +1162,9 @@ func (i *instance) coreOptions() core.Options {
 		options = coretest.SpoolMemoryOf(options, i.seed/9+i.opens)
 		// A few sets, so that most transactions pass them.
 		options = coretest.ReadSets(options, int((i.seed/27+i.opens)%4))
+	} else {
+		// A snapshot in the background would be in the time of some statements and not of others.
+		options.SnapshotCommits = -1
 	}
 	if i.partSize > 0 {
 		options = coretest.SnapshotPart(options, i.partSize)

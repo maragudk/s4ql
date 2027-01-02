@@ -87,12 +87,12 @@ func leastWeight(least int) int64 {
 
 // considerSnapshot starts the task that writes a snapshot, if one is due or can be, by the commits that
 // the cache counts. It is for the moments after a commit to the cache and when the instance starts to
-// serve. It does nothing without [Options.SnapshotCommits], and requires the writer lock, and that the
+// serve. It does nothing if [Options.SnapshotCommits] is negative, and requires the writer lock, and that the
 // caller uses the write connection. It fails with the error of the stop if a failure of the cache stops the
 // instance.
 func (d *DB) considerSnapshot(ctx context.Context) error {
 	least := d.options.SnapshotCommits
-	if least <= 0 {
+	if least < 0 {
 		return nil
 	}
 	commits, logBytes, err := d.w.logSize()

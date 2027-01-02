@@ -436,31 +436,57 @@ func TestOpen(t *testing.T) {
 		}
 	})
 
-	t.Run("should write a snapshot after as many commits as the option says, and none by default", func(t *testing.T) {
+	t.Run("should write a snapshot after as many commits as the option says, which is a thousand by default, and none for a negative number", func(t *testing.T) {
 		w := newWorld(t)
 		for _, test := range []struct {
-			commits, snapshots int
-		}{{0, 0}, {-1, 0}, {2, 1}} {
-			o := w.options(fmt.Sprint("snapshots-", test.commits))
-			o.Prefix = fmt.Sprint("snapshots-", test.commits)
-			o.SnapshotCommits = test.commits
-			db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
-			is.NotError(t, err)
-			is.NotError(t, db.PingContext(t.Context()))
-			exec(t, db, t1)
-			// The snapshot is in the manifest a moment after the commit, which does not wait for it.
-			stored := func() int {
+			option, commits, snapshots int
+		}{{0, 999, 0}, {0, 1000, 1}, {-1, 1000, 0}, {2, 1, 0}, {2, 2, 1}} {
+			name := fmt.Sprint("snapshots-", test.option, "-", test.commits)
+			o := w.options(name)
+			o.Prefix, o.SnapshotCommits = name, test.option
+			var log lines
+			o.Logger = slog.New(slog.NewTextHandler(&log, nil))
+			open := func() *sql.DB {
+				db, err := s4ql.OpenStore(t.Context(), w.host, w.client(), o, coreOptions())
+				is.NotError(t, err)
+				is.NotError(t, db.PingContext(t.Context()))
+				return db
+			}
+			// named counts the snapshots that the manifest names.
+			named := func() int {
 				data, _, ok := w.store.Object(o.Prefix + "/manifest.json")
 				is.True(t, ok, "there is no manifest")
 				return strings.Count(string(data), `"snapshot"`)
 			}
-			is.Equal(t, 0, stored())
-			exec(t, db, insert1)
-			for stored() < test.snapshots {
+			db := open()
+			exec(t, db, t1)
+			for i := range test.commits - 1 {
+				is.Equal(t, 0, named())
+				exec(t, db, fmt.Sprintf("insert into t1 (v1) values (%v)", i))
+			}
+			// The snapshot is in the manifest a moment after the commit, which does not wait for it.
+			for named() < test.snapshots {
 				is.NotError(t, w.host.Sleep(t.Context(), time.Millisecond))
 			}
 			is.NotError(t, db.Close())
-			is.Equal(t, test.snapshots, stored())
+			is.Equal(t, test.snapshots, named())
+			// Nothing at the default level says that a snapshot was written.
+			is.Equal(t, 0, len(log.of("snapshot")), name)
+			log.atInfo(t)
+
+			// An instance with an empty cache starts from it, and says so in the event of its catch-up.
+			o.CacheDir += "-empty"
+			db = open()
+			is.Equal(t, test.commits-1, len(values(t, db, select1)))
+			is.NotError(t, db.Close())
+			source, applied := "log", test.commits
+			if test.snapshots > 0 {
+				source, applied = "snapshot", 0
+			}
+			caughtUp := log.of("catch_up")
+			is.True(t, strings.Contains(caughtUp[len(caughtUp)-1], fmt.Sprintf(" catch_up.commits=%v ", applied)), fmt.Sprint(caughtUp))
+			is.True(t, strings.Contains(caughtUp[len(caughtUp)-1], fmt.Sprintf(" catch_up.source=%v ", source)), fmt.Sprint(caughtUp))
+			log.atInfo(t)
 		}
 	})
 
@@ -789,21 +815,26 @@ func TestOptions_Logger(t *testing.T) {
 		names := func(body []byte) bool { return bytes.Contains(body, []byte(`"snapshot"`)) }
 		for _, test := range []struct {
 			name string
+			// commits is the option SnapshotCommits, whose default is 1000, which the 0 selects.
+			commits int
 			// holds reports whether the store keeps the request without an answer.
 			holds func(method, key string, body []byte) bool
 			// event of the request that is cut off.
 			event string
 		}{
-			{"an object of a snapshot", func(method, key string, _ []byte) bool {
+			{"an object of a snapshot", 2, func(method, key string, _ []byte) bool {
 				return method == http.MethodPut && strings.HasPrefix(key, "db/snapshots/")
 			}, "operation=create store.key=db/snapshots/"},
-			{"the renewal of the lease that names a snapshot", func(method, key string, body []byte) bool {
+			{"an object of the first snapshot by default", 0, func(method, key string, _ []byte) bool {
+				return method == http.MethodPut && strings.HasPrefix(key, "db/snapshots/")
+			}, "operation=create store.key=db/snapshots/"},
+			{"the renewal of the lease that names a snapshot", 2, func(method, key string, body []byte) bool {
 				return method == http.MethodPut && key == "db/manifest.json" && names(body)
 			}, "operation=swap store.key=db/manifest.json "},
-			{"the read of the manifest", func(method, key string, _ []byte) bool {
+			{"the read of the manifest", 2, func(method, key string, _ []byte) bool {
 				return method == http.MethodGet && key == "db/manifest.json"
 			}, "operation=get store.key=db/manifest.json "},
-			{"the download of a commit", func(method, key string, _ []byte) bool {
+			{"the download of a commit", 2, func(method, key string, _ []byte) bool {
 				return method == http.MethodGet && strings.HasPrefix(key, "db/commits/")
 			}, "operation=get store.key=db/commits/"},
 		} {
@@ -814,7 +845,7 @@ func TestOptions_Logger(t *testing.T) {
 				// open an instance with the cache of the name on the server, with timeouts that no machine reaches.
 				open := func(cache string, log io.Writer) *sql.DB {
 					o := w.options(cache)
-					o.SnapshotCommits = 2
+					o.SnapshotCommits = test.commits
 					o.Logger = slog.New(slog.NewTextHandler(log, nil))
 					client, err := s3store.New(t.Context(), s3store.Options{
 						Bucket: "bucket", Endpoint: server.URL, Region: "us-east-1", PathStyle: true, AccessKeyID: "test", SecretAccessKey: "test", Logger: o.Logger,
@@ -830,6 +861,11 @@ func TestOptions_Logger(t *testing.T) {
 				db := open("a", io.Discard)
 				is.NotError(t, db.PingContext(t.Context()))
 				exec(t, db, t1)
+				if test.commits == 0 {
+					for i := range 998 {
+						exec(t, db, fmt.Sprintf("insert into t1 (v1) values (%v)", 2+i))
+					}
+				}
 				is.NotError(t, db.Close())
 
 				held := make(chan struct{})
@@ -861,11 +897,7 @@ func TestOptions_Logger(t *testing.T) {
 				requests := log.of("store_request")
 				is.Equal(t, 1, len(requests), strings.Join(requests, "\n"))
 				is.True(t, strings.HasPrefix(requests[0], "level=INFO msg=store_request "+test.event), requests[0])
-				log.mu.Lock()
-				defer log.mu.Unlock()
-				for line := range strings.Lines(log.b.String()) {
-					is.True(t, strings.Contains(line, " level=INFO "), line)
-				}
+				log.atInfo(t)
 			})
 		}
 	})
@@ -1178,6 +1210,16 @@ func (l *lines) of(event string) []string {
 		}
 	}
 	return events
+}
+
+// atInfo checks that every event is at the level Info.
+func (l *lines) atInfo(t *testing.T) {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for line := range strings.Lines(l.b.String()) {
+		is.True(t, strings.Contains(line, " level=INFO "), line)
+	}
 }
 
 // drivers counts the names that [driverName] has given.

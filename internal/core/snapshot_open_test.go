@@ -1009,7 +1009,7 @@ func BenchmarkDB_catchUp_snapshot(b *testing.B) {
 			h := sim.NewFree(sim.Buggify{})
 			st := simstore.New(h, simstore.Options{})
 			dir := b.TempDir()
-			var o core.Options
+			o := core.Options{SnapshotCommits: -1}
 			o.SyncOff()
 			d, err := core.Open(b.Context(), h, st.Client("writer", nil), filepath.Join(dir, "writer.db"), "db", o)
 			is.NotError(b, err)
@@ -1029,7 +1029,7 @@ func BenchmarkDB_catchUp_snapshot(b *testing.B) {
 			}
 			is.NotError(b, d.Close(b.Context()))
 			for n := 0; b.Loop(); n++ {
-				d, err := core.Open(b.Context(), h, slowStore{Store: st.Client(fmt.Sprint("reader-", n), nil), roundTrip: 10 * time.Millisecond}, filepath.Join(dir, fmt.Sprint(n, ".db")), "db", core.Options{})
+				d, err := core.Open(b.Context(), h, slowStore{Store: st.Client(fmt.Sprint("reader-", n), nil), roundTrip: 10 * time.Millisecond}, filepath.Join(dir, fmt.Sprint(n, ".db")), "db", core.Options{SnapshotCommits: -1})
 				is.NotError(b, err)
 				is.NotError(b, d.Wait(b.Context()))
 				b.StopTimer()
@@ -1056,7 +1056,7 @@ func BenchmarkDB_catchUp_large(b *testing.B) {
 	h := sim.NewFree(sim.Buggify{})
 	st := &dirStore{dir: filepath.Join(dir, "store")}
 	is.NotError(b, os.Mkdir(st.dir, 0o700))
-	var o core.Options
+	o := core.Options{SnapshotCommits: -1}
 	o.SyncOff()
 	writer := func(partSize int) *core.DB {
 		o := o

@@ -6,7 +6,8 @@
 // A [DB] is one instance of one database. [Open] opens its cache and starts the lease task, a
 // goroutine that takes the lease, catches the cache up from the log, renews the lease, and finds out
 // what became of a manifest swap whose outcome is unknown. During a catch-up it has a second goroutine
-// renew the lease. [DB.Begin] starts a write
+// renew the lease, and while it holds the lease, a commit now and then starts one that writes a snapshot:
+// see [Options.SnapshotCommits]. [DB.Begin] starts a write
 // transaction, of which one runs at a time. [DB.Reader] opens a [Reader], a connection to the cache
 // that runs one read transaction at a time, and the read transactions of the readers run in
 // parallel. A transaction changes and reads tables and rows; the package knows no SQL but what it
@@ -98,7 +99,7 @@ type Options struct {
 	// SnapshotCommits is the least number of commits between two snapshots of the log, which the holder of
 	// the lease writes to the store in the background. A mebibyte of commit objects counts as one commit, and
 	// a snapshot of more mebibytes than SnapshotCommits is followed by the next one only after as many. The
-	// default is that none is written, as with a negative number.
+	// default is 1000. With a negative number, none is written.
 	SnapshotCommits int
 
 	// snapshotPart is the size in bytes at which a part of a snapshot ends. The default is
@@ -215,6 +216,9 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if o.CatchUpSpoolLimit == 0 {
 		o.CatchUpSpoolLimit = 256 << 20
+	}
+	if o.SnapshotCommits == 0 {
+		o.SnapshotCommits = 1000
 	}
 	if o.LengthLimit == 0 {
 		o.LengthLimit = maxLength

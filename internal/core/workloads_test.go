@@ -1367,7 +1367,7 @@ func opening(damaged int, change func(w *workload)) workload {
 
 // withoutSnapshots changes a workload so that its instances write none.
 func withoutSnapshots(w *workload) {
-	w.options.SnapshotCommits = 0
+	w.options.SnapshotCommits = -1
 }
 
 // calm is a workload on a store without faults.
@@ -1478,7 +1478,7 @@ var plantedBugs = []plantedBug{
 		bug:      "namedEarly",
 		name:     "a manifest that names a snapshot before its last part is stored",
 		workload: plant(stalledSnapshots(0, func(*workload) {}), "namedEarly"),
-		control:  new(plant(stalledSnapshots(0, func(w *workload) { w.options.SnapshotCommits = 0 }), "namedEarly")),
+		control:  new(plant(stalledSnapshots(0, withoutSnapshots), "namedEarly")),
 		symptoms: []string{"names a snapshot that is not whole"},
 	},
 	{
@@ -1490,7 +1490,7 @@ var plantedBugs = []plantedBug{
 		workload: plant(stalledSnapshots(3*time.Minute, handingBack), "namedOverOther"),
 		control: new(plant(stalledSnapshots(3*time.Minute, func(w *workload) {
 			handingBack(w)
-			w.options.SnapshotCommits = 0
+			withoutSnapshots(w)
 		}), "namedOverOther")),
 		symptoms: []string{"names a snapshot of commit"},
 	},
@@ -1499,7 +1499,7 @@ var plantedBugs = []plantedBug{
 		bug:      "snapshotUnpinned",
 		name:     "a snapshot whose every table is read in a transaction of its own",
 		workload: plant(stalledSnapshots(10*time.Second, func(*workload) {}), "snapshotUnpinned"),
-		control:  new(plant(stalledSnapshots(10*time.Second, func(w *workload) { w.options.SnapshotCommits = 0 }), "snapshotUnpinned")),
+		control:  new(plant(stalledSnapshots(10*time.Second, withoutSnapshots), "snapshotUnpinned")),
 		// The decoder finds rows of a later commit, and the write of a part refuses rows whose table has got or
 		// lost a column since its schema was read.
 		symptoms: []string{"does not hold what the log does", "a snapshot failed on an instance that goes on"},

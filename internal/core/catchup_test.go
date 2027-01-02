@@ -286,12 +286,13 @@ func TestDB_catchUp_moved(t *testing.T) {
 
 // BenchmarkDB_catchUp measures how long an instance with an empty cache, with syncs on as an
 // instance has them by default, takes to catch up on a log of 3000 commits of 10 rows each, from its
-// open until it serves. Catch-up applies each commit object in a transaction of the cache of its own.
+// open until it serves. Catch-up applies each commit object in a transaction of the cache of its own, and the
+// log has no snapshot.
 func BenchmarkDB_catchUp(b *testing.B) {
 	h := sim.NewFree(sim.Buggify{})
 	st := simstore.New(h, simstore.Options{})
 	dir := b.TempDir()
-	var fast core.Options
+	fast := core.Options{SnapshotCommits: -1}
 	fast.SyncOff()
 	writer, err := core.Open(b.Context(), h, st.Client("writer", nil), filepath.Join(dir, "writer.db"), "db", fast)
 	is.NotError(b, err)
@@ -313,7 +314,7 @@ func BenchmarkDB_catchUp(b *testing.B) {
 
 	n := 0
 	for b.Loop() {
-		d, err := core.Open(b.Context(), h, st.Client(fmt.Sprint("reader-", n), nil), filepath.Join(dir, fmt.Sprint("cache-", n, ".db")), "db", core.Options{})
+		d, err := core.Open(b.Context(), h, st.Client(fmt.Sprint("reader-", n), nil), filepath.Join(dir, fmt.Sprint("cache-", n, ".db")), "db", core.Options{SnapshotCommits: -1})
 		is.NotError(b, err)
 		is.NotError(b, d.Wait(b.Context()))
 		b.StopTimer()

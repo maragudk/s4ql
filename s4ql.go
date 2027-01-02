@@ -354,8 +354,9 @@ type Options struct {
 	// SnapshotCommits is the least number of commits between two snapshots of the database. The instance that
 	// holds the lease writes them to the object store in the background, beside the log, which stays whole.
 	// A mebibyte of the log counts as one commit, and after a snapshot of more mebibytes than SnapshotCommits
-	// the next one waits for as many. Zero, the default, and a negative number write none. Nothing deletes a
-	// snapshot. An instance with an empty cache starts from the newest snapshot, whatever its own options say,
+	// the next one waits for as many. Zero selects the default of 1000, and a negative number writes none.
+	// Nothing deletes a snapshot, so a database whose rows change everywhere stores about a copy of itself for each.
+	// An instance with an empty cache starts from the newest snapshot, whatever its own options say,
 	// and applies only the commits after it. If it cannot use the snapshot, it logs the event
 	// snapshot_unusable and applies the whole log. While it loads the snapshot, its cache takes about twice the
 	// size of the database on disk.

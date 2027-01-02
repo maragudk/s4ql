@@ -773,7 +773,9 @@ func (r *run) open(ctx context.Context, n *node) error {
 		switch n.name {
 		case "replay":
 			storage = coretest.LogAlone(storage, "db")
+			opts.SnapshotCommits = -1
 		case "loaded", "opened":
+			opts.SnapshotCommits = -1
 		default:
 			// The seeds of a profile are 32 apart.
 			opts.SnapshotCommits = 1 + int(r.seed/32%4)

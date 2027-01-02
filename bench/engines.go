@@ -34,6 +34,8 @@ func (d databases) open(ctx context.Context, provider trace.TracerProvider) (s4,
 	s4, err = s4ql.Open(ctx, s4ql.Options{
 		Bucket: "bucket", Prefix: "bench", Endpoint: d.store.URL, Region: "us-east-1", AccessKeyID: "bench", SecretAccessKey: "bench", PathStyle: true,
 		CacheDir: filepath.Join(d.dir, "s4ql"), TracerProvider: provider,
+		// A snapshot is written in the background, beside whatever operation runs at the time.
+		SnapshotCommits: -1,
 	})
 	if err != nil {
 		return nil, nil, err

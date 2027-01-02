@@ -714,17 +714,48 @@ func TestOptions_SnapshotCommits(t *testing.T) {
 		})
 	})
 
-	t.Run("should write none without the option, and none for a negative number", func(t *testing.T) {
+	t.Run("should write the first one at the thousandth commit by default, and none for a negative number", func(t *testing.T) {
 		for _, commits := range []int{0, -1} {
 			bubble(t, func(t *testing.T, w *world) {
-				d := w.serve(t, "a", core.Options{SnapshotCommits: commits})
+				spans := s3test.Trace(t)
+				events := &recorder{}
+				d := w.serve(t, "a", core.Options{SnapshotCommits: commits, Logger: events.logger(), Tracer: spans.Tracer()})
 				transact(t, d, create("t1", 1, "k"))
-				for i := range 5 {
+				for i := range 998 {
 					transact(t, d, upsert("t1", i))
 				}
-				elapse(time.Hour)
+				elapse(time.Minute)
+				is.Equal(t, 0, len(spansNamed(spans, core.SpanSnapshot)))
 				is.Equal(t, 0, len(storedSnapshots(w.store)))
 				is.Equal(t, format.Name{}, w.manifest(t).Snapshot)
+
+				transact(t, d, upsert("t1", 998))
+				elapse(time.Minute)
+				if commits < 0 {
+					is.Equal(t, 0, len(spansNamed(spans, core.SpanSnapshot)))
+					is.Equal(t, 0, len(storedSnapshots(w.store)))
+					is.Equal(t, format.Name{}, w.manifest(t).Snapshot)
+				} else {
+					s, _ := w.named(t)
+					is.Equal(t, uint64(1000), s.Commits)
+					is.Equal(t, w.manifest(t).Head, s.Commit)
+
+					// The next one waits for a thousand commits more.
+					for i := range 999 {
+						transact(t, d, upsert("t1", i))
+					}
+					elapse(time.Minute)
+					again, _ := w.named(t)
+					is.Equal(t, uint64(1000), again.Commits)
+					transact(t, d, upsert("t1", 1000))
+					elapse(time.Minute)
+					again, _ = w.named(t)
+					is.Equal(t, uint64(2000), again.Commits)
+				}
+				for _, event := range events.all() {
+					is.True(t, event["event"] != core.EventSnapshot || event["level"] == slog.LevelDebug, fmt.Sprint(event))
+					is.True(t, event["level"].(slog.Level) <= slog.LevelInfo, fmt.Sprint(event))
+				}
 			})
 		}
 	})
@@ -1350,7 +1381,7 @@ func BenchmarkDB_Snapshot(b *testing.B) {
 				close(gate)
 			}
 			path := filepath.Join(b.TempDir(), "a.db")
-			d, err := core.Open(b.Context(), h, gatedStore{Store: simstore.New(h, simstore.Options{}).Client("bench", nil), gate: gate}, path, "db", core.Options{})
+			d, err := core.Open(b.Context(), h, gatedStore{Store: simstore.New(h, simstore.Options{}).Client("bench", nil), gate: gate}, path, "db", core.Options{SnapshotCommits: -1})
 			is.NotError(b, err)
 			defer func() { is.NotError(b, d.Close(b.Context())) }()
 			is.NotError(b, d.Wait(b.Context()))

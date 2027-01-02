@@ -3176,7 +3176,7 @@ func (r *run) verifyReplay(ctx context.Context, name, what string, whole bool) {
 		// In this workload the replay itself is under test.
 		n.options = r.w.options
 	}
-	n.options.SnapshotCommits = 0
+	n.options.SnapshotCommits = -1
 	var sender simstore.Sender
 	if inst, ok := n.host.(*sim.Instance); ok {
 		sender = inst

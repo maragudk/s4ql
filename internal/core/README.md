@@ -1,6 +1,6 @@
 # Storage core
 
-`internal/core` is the storage core of s4ql. A `DB` is one instance of one database: a cache in SQLite, a lease in the manifest, and commits through a manifest swap. `Open` does not wait for the lease, and `DB.Wait` does. `DB.Begin` gives a write transaction, a `Tx`. `DB.Reader` opens a `Reader`, a read connection to the cache that its owner closes, and `Reader.Read` gives a read transaction, a `ReadTx`. The package starts one goroutine, `DB.leaseLoop`, and that one a second during each catch-up.
+`internal/core` is the storage core of s4ql. A `DB` is one instance of one database: a cache in SQLite, a lease in the manifest, and commits through a manifest swap. `Open` does not wait for the lease, and `DB.Wait` does. `DB.Begin` gives a write transaction, a `Tx`. `DB.Reader` opens a `Reader`, a read connection to the cache that its owner closes, and `Reader.Read` gives a read transaction, a `ReadTx`. The package starts one goroutine, `DB.leaseLoop`, and that one a second during each catch-up. The holder of the lease has one more while it writes a snapshot.
 
 What the package does in each case is in the code:
 
@@ -351,8 +351,7 @@ The reason for planted bugs is in [Conditions for keeping the design](../sim/REA
 - **The simulation does not reach SQLite's "busy",** but for the workload of the planted bug of a read connection that keeps its position after an error, in which every third read of a new position is made to fail so. The write connection opens first, and every connection has a busy timeout; see [The cache](#the-cache). Both guard against "busy" under real parallelism, which the scheduler never produces; see [What the scheduled mode cannot do](../sim/README.md#what-the-scheduled-mode-cannot-do).
 - **The manifest has no guard against bytes that are damaged on their way.** A commit object is checked against its name and downloaded a second time. A manifest that is damaged and no longer parses stops the instance at the first download. One that is damaged and still parses would be believed, and the swap that takes the lease would write it back, because the swap is from the version that the store gave, not from the bytes. The store's contract promises content that is not changed, and the design has no checksum for the manifest.
 - **A layer under SQLite that injects faults is used by tests only.** `internal/sqlite/faultvfs` fails opens, reads, writes, syncs, and locks on demand for the scenario tests, and fails syncs in the cell of the simulation with syncs. SQLite tests its own handling of I/O errors, and using the official C code is how s4ql inherits that.
-- **No snapshot is written by default.** The holder of the lease writes them and names the newest in the manifest only if `Options.SnapshotCommits` says so (`snapshot_task.go`). See [snapshots.md](../../docs/todo/snapshots.md).
-- **There is no garbage collection.** Nothing deletes a commit object of the log, or one that was uploaded and never committed.
+- **There is no garbage collection.** Nothing deletes a commit object of the log, or one that was uploaded and never committed. Nothing deletes a snapshot either. The holder of the lease writes one about every 1,000 commits and names the newest in the manifest (`snapshot_task.go`, `Options.SnapshotCommits`), so the store comes to hold many copies of a database whose rows change: see [how much](../../docs/todo/snapshots.md#open-for-the-lead).
 - **There is no branch other than `main`.**
 
 ## Tests

@@ -367,14 +367,14 @@ func TestDB_checkpoint_stop(t *testing.T) {
 }
 
 // BenchmarkDB_checkpoint measures commits of 10 and of 200 rows on an instance with syncs on, as an
-// instance has them by default. With -benchtime 3000x, the commits of 10 rows pass the default
-// threshold of 1000 frames several times.
+// instance has them by default, and without snapshots, whose readers hold the checkpoints back. With
+// -benchtime 3000x, the commits of 10 rows pass the default threshold of 1000 frames several times.
 func BenchmarkDB_checkpoint(b *testing.B) {
 	for _, rows := range []int{10, 200} {
 		b.Run(fmt.Sprint("rows=", rows), func(b *testing.B) {
 			h := sim.NewFree(sim.Buggify{})
 			st := simstore.New(h, simstore.Options{})
-			d, err := core.Open(b.Context(), h, st.Client("bench", nil), filepath.Join(b.TempDir(), "a.db"), "db", core.Options{})
+			d, err := core.Open(b.Context(), h, st.Client("bench", nil), filepath.Join(b.TempDir(), "a.db"), "db", core.Options{SnapshotCommits: -1})
 			is.NotError(b, err)
 			defer func() { is.NotError(b, d.Close(b.Context())) }()
 			is.NotError(b, d.Wait(b.Context()))

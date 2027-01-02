@@ -61,6 +61,8 @@ Within a pass, one engine runs a block of 200 operations, and then the other run
 
 **The store of s4ql** is a fake S3 server in the same process, over local HTTP. The time of the requests that an operation waits for is taken out of s4ql's time and reported apart. A commit waits for two requests, and how long those take on a real bucket, the ratios do not say. The time of a request includes what the S3 client does for it, such as signing, so a change there shows in the store's time and not in the ratio.
 
+**s4ql has the default options, but writes no [snapshots](../docs/todo/snapshots.md):** its `SnapshotCommits` is -1. With the default, an instance reads its whole cache in the background at its first 1,000 commits and then again, which would add to the time and the counts of the operations that happen to run then, and not to those of the same operations in another repetition. Results from before 2027-01-02, when no snapshot was written by default, compare with those after it. What commits cost beside a snapshot is [measured](../docs/todo/snapshots.md#what-was-measured) by `BenchmarkDB_Snapshot` of `internal/core`.
+
 ## Reading a result
 
 A run prints its tables, and writes two files into `bench/results`: the tables as `.txt`, and everything as `.json`. Their name holds the date in UTC, the commit, and the scale, such as `2026-12-28-dc936248-medium.json`. A second result of the same name gets `-2`, and none is overwritten.

@@ -531,7 +531,7 @@ func forked(t testing.TB, h host.Host, s store.Store, z size, commits int) error
 		o := z.planted(t, newest)
 		if n == 1 {
 			o = z.options()
-			o.SnapshotCommits = 0
+			o.SnapshotCommits = -1
 		}
 		o.Logger = slog.New(&events[n])
 		on[n] = open(t, h, view, t.TempDir(), z.Seed, o)

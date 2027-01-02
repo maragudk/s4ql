@@ -1,6 +1,6 @@
 # Snapshots
 
-Status: steps 1 to 5 of the [steps](#steps) are built: the format, the load, the holder that writes snapshots and names them in the manifest, the check of a real log, and the open of an empty cache from a snapshot. What they decided is in [Steps 1 and 2](#steps-1-and-2-the-format-the-write-and-the-load-2026-12-25), [Steps 3 and 4](#steps-3-and-4-the-holder-writes-and-the-check-of-a-real-log-2026-12-30), and [Step 5](#step-5-an-empty-cache-opens-from-a-snapshot-2026-12-31). Writing is off unless `SnapshotCommits` turns it on: step 6, on by default, is agreed and not built. The plan of 2026-12-25, from the code of `main` at ee366010 and of the branches `cold-open` and `foreign-keys`, which both landed before it. The study behind it is [research/snapshots-2026-12-25.md](../research/snapshots-2026-12-25.md); its digest, its listing, and its extra pointers are rejected. Nothing in the plan is measured, except where a number names its source.
+Status: all six [steps](#steps) are built: the format, the load, the holder that writes snapshots and names them in the manifest, the check of a real log, the open of an empty cache from a snapshot, and, since 2027-01-02, all of it by default. What becomes of older snapshots, which nothing deletes, is [open](#open-for-the-lead). What they decided is in [Steps 1 and 2](#steps-1-and-2-the-format-the-write-and-the-load-2026-12-25), [Steps 3 and 4](#steps-3-and-4-the-holder-writes-and-the-check-of-a-real-log-2026-12-30), [Step 5](#step-5-an-empty-cache-opens-from-a-snapshot-2026-12-31), and [Step 6](#step-6-on-by-default-2027-01-02). The plan of 2026-12-25, from the code of `main` at ee366010 and of the branches `cold-open` and `foreign-keys`, which both landed before it. The study behind it is [research/snapshots-2026-12-25.md](../research/snapshots-2026-12-25.md); its digest, its listing, and its extra pointers are rejected. Nothing in the plan is measured, except where a number names its source.
 
 ## Decided with Markus
 
@@ -66,13 +66,13 @@ message SnapshotPart { repeated UpsertRows batches = 1; }
 ### When
 
 - **The holder of the lease writes it,** in the background, one at a time.
-- **`Options.SnapshotCommits`,** in the core and in `s4ql.Options`: the least number of commits between two snapshots, 1,000 by default once step 6 is in, and negative for none. A MiB of log counts as one commit, so a few huge commits are due too. A snapshot is due when the commits plus the MiB of log since the last one reach the larger of the option and the size of the last snapshot in MiB.
+- **`Options.SnapshotCommits`,** in the core and in `s4ql.Options`: the least number of commits between two snapshots, 1,000 by default, and negative for none. A MiB of log counts as one commit, so a few huge commits are due too. A snapshot is due when the commits plus the MiB of log since the last one reach the larger of the option and the size of the last snapshot in MiB.
 - **Why by size too.** With a fixed count, a database of 10 GB with small commits would be copied every 1,000 commits. With this rule, what an open fetches after the snapshot stays in proportion to the snapshot. The first snapshot has no size before it and goes by the option alone.
 - **The cache counts.** `s4ql_cache` gets the columns `commits` and `log_bytes`, which `conn.setPosition` moves in the transaction that moves the position, in a commit and in replay alike. Without them, an application that is deployed every day would never reach 1,000. The numbers are facts of the log, so the same on every instance. This changes the cache's layout: version 8, after the 7 of `foreign-keys`.
 - **What the last snapshot counted** the holder reads from its head, once, when its own `commits` first reach the option, and then keeps in memory. If that head cannot be used, the holder counts from the start of the log, so it soon writes a new one.
 - **An explicit call,** `DB.Snapshot(ctx)` in the core, writes one now unless the last one is of the same commit, and returns its name and commit. It is for tests and tools. The public package gets no such call, since the spec says that the driver is the only public API.
 
-Looked at after each commit to the cache and when the instance starts to serve. Without the option, nothing starts, so the seeds of today's simulations do not move.
+Looked at after each commit to the cache and when the instance starts to serve. With a negative number, nothing starts.
 
 ### How
 
@@ -192,10 +192,10 @@ Each lands alone, with its checks, after `cold-open` and `foreign-keys`. The sto
 
 1. **The format.** Built, but for `Manifest.Snapshot`, which moved to step 3: nothing could have set or read it.
 2. **Write and load, for tests.** Built.
-3. **The holder writes and names.** Built. `Manifest.Snapshot`, where a manifest without the field gives the bytes that it gave before; the key of an object in the store; the task, the rule of when, `SnapshotCommits` with none as the default, `DB.Snapshot`, the renewal that carries the name, and the event `snapshot`. *Checks:* invariant e, the cells of the simulation with every fault, the first half of `TestSnapshot_faults`, `namedEarly`, `namedOverOther`, `snapshotUnpinned`, a test of the rule at its edges, `TestSpans`, and a benchmark of commits while a snapshot is written. *Uptime:* nothing, until it sets the option. Its manifest then has one field more, and an older build still opens the database.
-4. **The check of a real log.** Built. `internal/snapshotcheck`, and `TestRealLog`, which runs it on a log in the real bucket: a small one in CI, and one of thousands of commits [on demand and on some nights](#step-4-on-a-log-in-the-real-bucket-2027-01-02). *Checks:* against logs with each planted bug of the content, and one clean one. *Uptime:* turn the option on, and run the check on its log. A difference here stops the rest.
+3. **The holder writes and names.** Built. `Manifest.Snapshot`, where a manifest without the field gives the bytes that it gave before; the key of an object in the store; the task, the rule of when, `SnapshotCommits`, `DB.Snapshot`, the renewal that carries the name, and the event `snapshot`. *Checks:* invariant e, the cells of the simulation with every fault, the first half of `TestSnapshot_faults`, `namedEarly`, `namedOverOther`, `snapshotUnpinned`, a test of the rule at its edges, `TestSpans`, and a benchmark of commits while a snapshot is written. *Uptime:* nothing, until it sets the option. Its manifest then has one field more, and an older build still opens the database.
+4. **The check of a real log.** Built. `internal/snapshotcheck`, and `TestRealLog`, which runs it on a log in the real bucket: a small one in CI, and one of thousands of commits [on demand and on some nights](#step-4-on-a-log-in-the-real-bucket-2027-01-02). *Checks:* against logs with each planted bug of the content, and one clean one. The plan was to run it on the log of an application. The lead decided on a log of s4ql's own workloads instead, in the real bucket.
 5. **Opening from a snapshot.** Built. `DB.catchUp`, the fallback, and the events. *Checks:* invariants a and f, the rest of the planted bugs and of `TestSnapshot_faults`, the engine's share, and the nightly's sizes of both simulations and of `TestDifferential`. Measure an open of 2,000 commits at 10 ms, which `cold-open` measured at 20 s, and one of a large database. *Uptime:* an open on an empty cache starts from the snapshot. One with its cache is as before.
-6. **On by default.** 1,000 commits, after step 4 has run on a real log and step 5 has passed some nights. *Checks:* the numbers of the simulations that move. *Uptime:* its log grows by a snapshot for each 1,000 commits or more. The status in the README, and the sentence "there are no snapshots" in the README of the core, change here.
+6. **On by default.** Built. 1,000 commits, after step 4 had run on a real log and step 5 had passed some nights.
 
 Formats still break freely, but no step needs it: every step reads the log and the manifest that were there.
 
@@ -236,7 +236,6 @@ There is no difference from SQLite to list: a snapshot adds no statement, and ch
 ### Decided while building
 
 - **The rule is in bytes.** A snapshot is due when the commits since the last one, each as 1 MiB, plus the bytes of their commit objects reach the larger of `SnapshotCommits` MiB and the size of the last snapshot. That size is the sum of its parts and its head.
-- **The default is none, and so is a negative number,** until step 6.
 - **The task reads the head of the snapshot before,** so no commit waits for that request. It starts once the whole log reaches the option. If the head then says that no snapshot is due, the look has a span with the outcome `not_due` and no event, and the holder keeps the numbers in memory. An explicit call for a commit that has a snapshot gives `unchanged` in the same way.
 - **An unusable head counts as no snapshot,** at once when it is missing, malformed, or of a newer version, and after a second download when it does not match its name.
 - **A failed snapshot is tried again after another tenth of the option,** whatever failed, and not only for a full disk: every try reads the cache from its start. One that lost the lease or was superseded is not a failure, and the next one goes by the rule alone. After `ErrTooLarge` none is tried until the instance is opened again.
@@ -385,7 +384,59 @@ The sizes are of the busy run. The idle ones are the same, but for the most of b
 
 **The planted bugs:** `TestRealLog_plantedBugs` runs the check on a log that instances with each planted bug of a snapshot's content wrote to the fake server, and it fails for all 14 of them. With `snapshotIntInteger` no snapshot of this log can be written, since the format refuses it. With `snapshotNoColumn` the next instance cannot replay the commit after the snapshot. `loadPosition` is found by the comparison of the two instances. `snapshotPartOrder` and `loadReversed` give the same rows, and are accepted.
 
+**A run of the large size passed on 2027-01-02,** in run 53315691978 of the job `snapshot-log`, in 62 minutes:
+
+- 44 snapshots, each compared with the log
+- instances that took over after one was closed and after one was stopped in the middle of an upload
+- two instances, one from the newest snapshot and one by the log alone, which gave the same answers to 475 statements, and held the same after 150 commits more
+- 3,393 creates, 10,858 reads, and 3,054 swaps of the manifest, with 1.9 GB up and 4.1 GB down
+
+## Step 6: on by default, 2027-01-02
+
+**What changed.** `SnapshotCommits` of 0 means 1,000, in the core and in `s4ql.Options`, and a negative number means none. Before it, the run above and the nightlies of 2026-12-31 to 2027-01-02, which had step 5, passed.
+
+### What a caller sees
+
+- **The bucket gains `snapshots/` under the prefix of the database,** at the thousandth commit and then by [the rule](#when). A mebibyte of log counts as a commit, so a log of large commits gets there with fewer.
+- **An open on an empty cache starts from the newest snapshot,** and its event `catch_up`, at Info as before, says so with `catch_up.source`.
+- **Nothing else at the default level.** The event of a snapshot that was written is at Debug, as its requests are. A close during the write logs the cut-off request and the snapshot at Info, and nothing above it. Hand tests hold both with the default itself: one in `TestOpen`, and one in `TestOptions_Logger`.
+- **An instance that only reads, or whose log stays below 1,000 commits, writes none,** and has neither an event nor a span for it. The log counts, not the instance: one that starts on a log of 1,000 commits or more reads the head of the newest snapshot once, which takes one request and a span, and writes a snapshot if one is due.
+- **A commit takes about 1.5 µs longer,** for the read of the counts that says whether a snapshot is due: 34.2 µs for a commit of one row where it was 32.7, without syncs and with a store in memory.
+
+### What the tests do with it
+
+**The tests keep the default, and only these turn snapshots off:**
+
+| What | Why |
+| --- | --- |
+| `bench` | Its results stay comparable with the earlier ones. A snapshot would be in the time and in the counts of whatever operation runs beside it. With the default, one count of `testdata/counts.json` moves at once: a statement more is prepared on a connection, the read of the counts. |
+| `BenchmarkDB_catchUp`, `BenchmarkDB_catchUp_snapshot`, `BenchmarkDB_catchUp_large` | They measure the open by the log, or from a snapshot at a chosen commit. |
+| `BenchmarkDB_Snapshot`, `BenchmarkDB_checkpoint`, `BenchmarkConn_trace` | They compare commits with and without a snapshot, which they write themselves, or measure commits without one. |
+| The controls of the planted bugs of snapshots | They show that the bug needs a snapshot. |
+| The instances that replay the log at the end of a run, in both simulations and in `TestRealLog` | They only read, and must come to the state without a snapshot of their own. |
+| The site's simulator | Its pages show the log, and nothing of snapshots. |
+
+**No count moved,** neither a floor of a simulation nor a file of `testdata/reached`, because a run of a simulation makes some ten commits, and no sequence of the generated checks reaches 1,000. So the default is never due there, and the cells and the profile that ask for snapshots write one every few commits, as before. Three hand tests of the engine make more than 1,000 commits on one instance and write snapshots now: `TestEngine_namesOfTheCore`, `TestEngine_orWrites`, and `TestEngine_delete`.
+
+**For what the default itself would do there, the whole simulation of the core ran once with a default of 3 in place of 1,000,** at CI's size, with which instances of every cell write snapshots, and start from them on an empty cache:
+
+- No cell had a violation.
+- Every planted bug was still found.
+- Two checks failed, and neither shows a fault. A floor was missed: no catch-up had a walk that its spool held in part, because catch-ups from a snapshot are short. And `spoolSkipped` was found by a symptom that its list does not have: a snapshot that counts fewer bytes of log than the log has, which is what the bug causes.
+
+**The six planted bugs of the holder and of the open** are found with the default as before it, each by its own violation, in 1,000 seeds: `namedEarly` and `snapshotUnpinned` by all, `loadThenAll` by 989, `fallbackFromCommit` by 445, `namedOverOther` by 212, and `loadPartTwice` by 196. The fewest in any 100 seeds in a row were 100, 100, 96, 30, 14, and 9.
+
 ## Open, for the lead
+
+- **Nothing deletes a snapshot that a newer one has replaced, and with the default that can cost far more than the log.** The plan left the cleaning to the decision about discarding commits, and had no numbers. Measured with the default, over 5,200 commits of one row of about 200 bytes each, by the size of a snapshot of the whole database:
+
+  | Database | Log for 1,000 commits | Snapshots for 1,000 commits that update rows anywhere | Snapshots for 1,000 commits that add rows at the end |
+  | --- | --- | --- | --- |
+  | 1 MiB | 0.3 MiB | 1 MiB | 1.6 MiB |
+  | 100 MiB | 0.3 MiB | 97 MiB | 35 MiB |
+  | 1.1 GiB | 0.3 MiB | 993 MiB | 56 MiB |
+
+  A table that grows at its end keeps its full parts, so only the last one is stored again. Where rows change anywhere, every part is new. A snapshot is due after as many commits as it has MiB, if that is more than 1,000, so the worst is about 1 MiB for each small commit, whatever the size of the database. At one commit a second, a database of 1 GiB or more then stores about 85 GiB a day, and one of 100 MiB about 8 GiB. All but the newest snapshot is of no use to an open. Three ways out, none of them built: delete the parts that the newest snapshot does not have, which the store interface needs a delete for, and which an instance that is opening from an older snapshot must survive, as it does by the log; a rule that waits for a multiple of the size of the last snapshot; or parts cut by keys, which helps where the changes are close together. A caller can set a larger `SnapshotCommits`, or a negative one, and the doc comment says that nothing is deleted.
 
 - **An open takes a round trip for each commit after the snapshot,** since the walk downloads one commit object after another. With 1,000 commits between two snapshots that is 12 s at 10 ms, and more for a database above a GiB, whose snapshots are as many commits apart as they have MiB. That is [measured](#what-an-open-takes) on an idle machine. Parts of 64 MiB were 1 to 3 s faster than parts of 8 MiB, of about 30 s. A MiB for a commit stands for a round trip of 10 ms at 100 MB/s.
 - **How long the write-ahead log gets** while a large snapshot is written under many commits: about two frames for each small commit, as [measured in step 3](#what-was-measured). How many commits come while a real snapshot is written needs an idle machine and a real store. If it is too long, the remedy is a snapshot copied to disk first.

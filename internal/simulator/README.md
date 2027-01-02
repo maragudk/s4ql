@@ -76,7 +76,7 @@ Every time and duration is a number of milliseconds of fake time, which may have
 | `schedule` | `[]` | at most 1000 actions | The actions, each at its time: see [Schedule](#schedule). |
 | `lines` | false | | Asks for the text trace of the scheduler in the response. |
 
-The other options of the core keep their defaults. An instance renews its lease after two thirds of its duration. A request for the manifest times out after 5 s, and an upload or a download of a commit object after 5 min. An instance that does not hold the lease reads the manifest every 5 s. SQLite waits 1 s for a lock on the cache.
+The instances write no [snapshots](../../docs/todo/snapshots.md). The other options of the core keep their defaults. An instance renews its lease after two thirds of its duration. A request for the manifest times out after 5 s, and an upload or a download of a commit object after 5 min. An instance that does not hold the lease reads the manifest every 5 s. SQLite waits 1 s for a lock on the cache.
 
 The scheduler delays half of all task starts, yields, and releases by up to 50 ms, and fails a batch run after 5,000,000 steps. A session has no limit of steps.
 
