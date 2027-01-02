@@ -791,6 +791,9 @@ func (c *Conn) RunAll(runs []Run) (int, error) {
 		if runs[i].Rows, err = runs[i].Stmt.Run(nil, runs[i].First); err != nil {
 			return i, err
 		}
+		if runs[i].last() {
+			return i + 1, nil
+		}
 	}
 	return len(runs), nil
 }

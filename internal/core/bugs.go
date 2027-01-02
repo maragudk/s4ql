@@ -157,6 +157,18 @@ type bugs struct {
 	// schemaKept makes a connection keep the tables that it looked up when another connection has changed
 	// the schema since its last transaction, but for a table that is gone or has another number of columns.
 	schemaKept bool
+	// positionTrusted makes a read connection give the position that it read first for that of every later state,
+	// whatever SQLite's data version is, and a read trust it without comparing it with that of the write connection.
+	positionTrusted bool
+	// numberEarly makes a read connection ask for SQLite's data version before its transaction begins, and so before
+	// its state is fixed.
+	numberEarly bool
+	// versionKept makes a read connection keep the version of the schema that it read first when it reads the position
+	// again, and with it the tables that it looked up, but for those that [conn.keepStale] leaves out.
+	versionKept bool
+	// errorKept makes a read connection keep the position that it read last, as that of the newer state, when the read
+	// of the position in that state fails.
+	errorKept bool
 	// scansAlike makes a connection take a statement at rest for one that differs from it only in whether a bound
 	// of the scan is open, or in the direction of a column of its order.
 	scansAlike bool
@@ -430,6 +442,8 @@ func PlantHandover(o *Options, name string, _ testonly.Key) bool {
 		o.bugs.leaseKept = true
 	case "positionKept":
 		o.bugs.positionKept = true
+	case "versionKept":
+		o.bugs.versionKept = true
 	case "replayFirstColumn":
 		o.bugs.replayFirstColumn = true
 	case "staleSwap":
@@ -561,6 +575,38 @@ func (c *conn) restingAlike(sql string) string {
 		}
 	}
 	return sql
+}
+
+// keepStaleTables is [conn.keepStale] of the tables that the connection holds, for the planted bug versionKept.
+func (c *conn) keepStaleTables() error {
+	stale := maps.Clone(c.tables)
+	clear(c.tables)
+	return c.keepStale(stale)
+}
+
+// keepOpening after an error what o has of the last read, as if of the state whose number the failed run gave, for the
+// planted bug errorKept.
+func (c *conn) keepOpening(o *opening) {
+	number := o.number[0].Integer
+	if err := c.prepareOpening(); err == nil {
+		c.opening.known, c.opening.last, c.opening.position, c.opening.version = true, number, o.position, o.version
+	}
+}
+
+// runOpeningEarly is [conn.runOpening] with the planted bug numberEarly.
+func (c *conn) runOpeningEarly() (int, error) {
+	o := c.opening
+	if _, err := c.c.RunAll(o.runs[1:2]); err != nil {
+		return 0, err
+	}
+	if _, err := c.c.RunAll(o.runs[:1]); err != nil {
+		return 0, err
+	}
+	if o.known && o.number[0].Integer == o.last {
+		return 2, nil
+	}
+	ran, err := c.c.RunAll(o.runs[2:])
+	return 2 + ran, err
 }
 
 // keepStale tables that were looked up before the schema changed, for the planted bug schemaKept. A table

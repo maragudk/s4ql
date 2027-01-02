@@ -1017,6 +1017,7 @@ TestSimulation_plantedBugs/valuesRecomputed	13.7	56.3	-	-	432.9
 TestSimulation_plantedBugs/valuesTimeApart	5.0	14.9	-	-	421.8
 TestSimulation_plantedBugs/valuesTimePerRow	5.9	14.6	-	-	427.7
 TestSimulation_plantedBugs/valuesUnchecked	15.7	30.9	-	-	425.8
+TestSimulation_plantedBugs/versionKept	8.5	18.7	-	-	450.0
 TestSimulation_plantedBugs/whereIgnored	3.2	10.6	-	-	476.6
 TestSimulation_plantedBugs/windowBodyScanned	14.4	22.7	-	-	250.7
 TestSimulation_plantedBugs/windowCountAfterLimit	2.7	6.9	-	-	288.5

@@ -331,21 +331,27 @@ static s4ql_ran s4ql_run_first(sqlite3_stmt *stmt, s4ql_temp_vfs *temp, int narg
 	return s4ql_run(stmt, temp, nargs, args, in, n, cells, out, &at, room);
 }
 
-// s4ql_running is a statement of s4ql_run_all, which reads n values of its first row, and how its run ended.
+// s4ql_running is a statement of s4ql_run_all, which reads n values of its first row, and how its run ended. With ends
+// set, it is the last that runs where the first of the values is the integer until.
 typedef struct s4ql_running {
 	sqlite3_stmt *stmt;
 	int n;
+	int ends;
+	sqlite3_int64 until;
 	s4ql_ran ran;
 } s4ql_running;
 
 // s4ql_run_all the statements, without arguments, one after another, each as s4ql_run does and with its cells and its bytes
-// behind those of the one before it. It gives how many it ran: all of them, or up to the first that did not end at rest
-// without an error.
+// behind those of the one before it. It gives how many it ran: all of them, up to the first that did not end at rest
+// without an error, or up to the last by its until.
 static int s4ql_run_all(s4ql_temp_vfs *temp, int count, s4ql_running *all, s4ql_cell *cells, char *out, int room) {
 	int at = 0;
 	for (int i = 0; i < count; i++) {
 		all[i].ran = s4ql_run(all[i].stmt, temp, 0, 0, 0, all[i].n, cells, out, &at, room);
 		if (all[i].ran.stage != S4QL_RESTS || all[i].ran.result != SQLITE_OK) {
+			return i + 1;
+		}
+		if (all[i].ends && all[i].n > 0 && all[i].ran.rows > 0 && cells->type == SQLITE_INTEGER && cells->integer == all[i].until) {
 			return i + 1;
 		}
 		cells += all[i].n;
@@ -1294,8 +1300,9 @@ func (s *Stmt) ended(r C.s4ql_ran, cells []C.s4ql_cell, first []Value) (int, err
 }
 
 // RunAll runs statements of the connection that are at rest, one after another, in one call into C while the bytes of
-// their first rows are few. It stops at the first that fails, and gives its index and its error, as [Stmt.Run] does.
-// Those before it have run, and those after it have not. Without a failure it gives the number of the statements.
+// their first rows are few. It stops at the first that fails, with the error that [Stmt.Run] gives, and after one that
+// [Run.Ends] makes the last. It gives the number of the statements that ran without a failure. Those after them have not
+// run, but for the one that failed.
 func (c *Conn) RunAll(runs []Run) (int, error) {
 	b := c.scratch
 	n := 0
@@ -1308,6 +1315,9 @@ func (c *Conn) RunAll(runs []Run) (int, error) {
 				if runs[j].Rows, err = runs[j].Stmt.Run(nil, runs[j].First); err != nil {
 					return j, err
 				}
+				if runs[j].last() {
+					return j + 1, nil
+				}
 			}
 		}
 		s.row = false
@@ -1317,7 +1327,10 @@ func (c *Conn) RunAll(runs []Run) (int, error) {
 		b.running = make([]C.s4ql_running, max(len(runs), 4))
 	}
 	for i, run := range runs {
-		b.running[i].stmt, b.running[i].n = run.Stmt.stmt, C.int(len(run.First))
+		b.running[i].stmt, b.running[i].n, b.running[i].ends = run.Stmt.stmt, C.int(len(run.First)), 0
+		if run.Ends {
+			b.running[i].ends, b.running[i].until = 1, C.sqlite3_int64(run.Until)
+		}
 	}
 	cells := b.row(n)
 	if len(runs) == 0 {
@@ -1335,6 +1348,9 @@ func (c *Conn) RunAll(runs []Run) (int, error) {
 		}
 		if err != nil {
 			return i, err
+		}
+		if run.last() {
+			return i + 1, nil
 		}
 		at += len(run.First)
 	}
