@@ -46,6 +46,5 @@ Several reviews by reading, of the driver, the core, the writes, the aggregates,
 ### Open
 
 - **A column outside `group by` in a correlated subquery is refused where it has one value for each group.** In `select u.id, (select count(*) from p where p.title = u.name) from u group by u.id`, `name` has one value for each `id`, so it can stand in `group by` too, and the groups in `from`.
-- **An upload has `ObjectTimeout` for all of it.** A large commit object on a slow link fails its commit, and nothing tries it for ever.
 - **The lease is not renewed while one change is applied,** such as the build of a large index, nor while the walk back through the log waits for a download. An instance that loses it starts over from the position that its cache has reached.
 - **A legal statement of 4 MB still takes about 1 GB in the check.** A real bound would be a limit on the text, which is a question for Markus.

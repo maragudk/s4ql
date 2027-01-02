@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -1157,6 +1158,427 @@ func TestDB_Snapshot_lease(t *testing.T) {
 			outcome(t, events, "superseded")
 			elapse(time.Minute)
 			is.Equal(t, newer, w.manifest(t).Snapshot)
+		})
+	})
+}
+
+// slowLink is a store whose uploads of the objects with key in their key go over a slow link: it reads their content in
+// pieces of a kibibyte, as fast as the link takes them, and applies them at the end.
+type slowLink struct {
+	store.Store
+	key string
+	// perSecond is the number of bytes that the link takes in a second, and 0 while it stalls.
+	perSecond atomic.Int64
+	// begun counts the uploads, cut those of them that their context ended, and stored those that were applied.
+	begun, cut, stored atomic.Int64
+}
+
+func (s *slowLink) Create(ctx context.Context, key string, content io.ReadSeeker, sum *store.Checksum) (store.Version, error) {
+	if !strings.Contains(key, s.key) {
+		return s.Store.Create(ctx, key, content, sum)
+	}
+	s.begun.Add(1)
+	var data bytes.Buffer
+	for {
+		n, err := io.CopyN(&data, content, 1<<10)
+		for sent := false; n > 0 && !sent; {
+			wait := time.Second
+			if rate := s.perSecond.Load(); rate > 0 {
+				wait, sent = time.Duration(n)*time.Second/time.Duration(rate), true
+			}
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				s.cut.Add(1)
+				return "", ctx.Err()
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	version, err := s.Store.Create(ctx, key, bytes.NewReader(data.Bytes()), sum)
+	if err == nil {
+		s.stored.Add(1)
+	}
+	return version, err
+}
+
+func TestDB_snapshots_slowLink(t *testing.T) {
+	// begin gives an instance whose first snapshot has just begun, over a link that takes perSecond bytes a second, and the
+	// path of its cache. The snapshot has a row of 100 KiB and one of a mebibyte, which go into two parts if
+	// these are small, and a small row for each other commit that it took until it was due.
+	begin := func(t *testing.T, w *world, perSecond int64, o core.Options) (*core.DB, *slowLink, string) {
+		t.Helper()
+		s := &slowLink{Store: w.client(), key: "/snapshots/"}
+		s.perSecond.Store(perSecond)
+		o.SnapshotCommits = max(o.SnapshotCommits, 1)
+		d := w.openOn(t, "a", s, o)
+		is.NotError(t, d.Wait(t.Context()))
+		transact(t, d, createWith(typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_BLOB)), upsert("t1", -100, noise(100<<10)), upsert("t1", 0, noise(1<<20)))
+		synctest.Wait()
+		for k := 1; s.begun.Load() == 0; k++ {
+			is.True(t, k <= o.SnapshotCommits, "no snapshot has begun")
+			transact(t, d, upsert("t1", -k, []byte("small")))
+			synctest.Wait()
+		}
+		return d, s, filepath.Join(w.dir, "a.db")
+	}
+	// commitUntil commits a small row a minute until done, and at most n of them, and gives the number that it took.
+	commitUntil := func(t *testing.T, d *core.DB, n int, done func() bool) int {
+		t.Helper()
+		for k := 1; k <= n; k++ {
+			elapse(time.Minute)
+			start := time.Now()
+			transact(t, d, upsert("t1", k, []byte("small")))
+			is.Equal(t, time.Duration(0), time.Since(start))
+			synctest.Wait()
+			if done() {
+				return k
+			}
+		}
+		t.Fatalf("not done after %v commits", n)
+		return 0
+	}
+	// ended waits until the instance writes no snapshot, and up to ten hours.
+	ended := func(t *testing.T, d *core.DB) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Hour)
+		defer cancel()
+		is.NotError(t, d.WaitSnapshot(ctx))
+	}
+	named := func(t *testing.T, w *world) func() bool {
+		return func() bool { return w.manifest(t).Snapshot != (format.Name{}) }
+	}
+	givenUp := func(events *recorder) []map[string]any {
+		return events.with(core.EventSnapshot, core.AttrOutcome, "given_up")
+	}
+	// frames in the write-ahead log at the last checkpoint.
+	frames := func(events *recorder) int64 {
+		checkpoints := events.named(core.EventCheckpoint)
+		return checkpoints[len(checkpoints)-1]["checkpoint.log_frames"].(int64)
+	}
+
+	for _, test := range []struct {
+		name      string
+		perSecond int64
+		minutes   int
+	}{
+		{"a little less than the timeout for an object", 4000, 5},
+		{"longer than the timeout for an object", 1 << 10, 20},
+		{"many times the timeout for an object", 64, 24 * 60},
+	} {
+		t.Run("should write a snapshot, in one upload for each object, over a link that takes "+test.name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				events := &recorder{}
+				d, s, _ := begin(t, w, test.perSecond, core.Options{Logger: events.logger()})
+				commitUntil(t, d, test.minutes, named(t, w))
+				head, _ := w.named(t)
+				is.Equal(t, uint64(1), head.Commits)
+				is.Equal(t, int64(0), s.cut.Load())
+				is.Equal(t, 0, len(givenUp(events)))
+			})
+		})
+	}
+
+	t.Run("should go on with an upload that stalls for less than the timeout, and send one that stalls for longer again", func(t *testing.T) {
+		for _, test := range []struct {
+			stall time.Duration
+			cut   int64
+		}{{4 * time.Minute, 0}, {6 * time.Minute, 1}} {
+			bubble(t, func(t *testing.T, w *world) {
+				events := &recorder{}
+				d, s, _ := begin(t, w, 1<<10, core.Options{Logger: events.logger()})
+				elapse(8 * time.Minute)
+				s.perSecond.Store(0)
+				elapse(test.stall)
+				s.perSecond.Store(1 << 10)
+				commitUntil(t, d, 30, named(t, w))
+				is.Equal(t, test.cut, s.cut.Load())
+				is.Equal(t, 0, len(givenUp(events)))
+			})
+		}
+	})
+
+	t.Run("should give up a snapshot that holds the write-ahead log back for too long, and go on with the next one, which sends nothing twice", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			events := &recorder{}
+			spans := s3test.Trace(t)
+			// The database has about 290 pages, and a commit adds two or three frames. A tenth of the option is two commits.
+			o := core.Options{SnapshotCommits: 20, Logger: events.logger(), Tracer: spans.Tracer()}
+			o.SnapshotLog(300)
+			o.SnapshotPartSize(64 << 10)
+			o.CheckpointAfter(10)
+			d, s, path := begin(t, w, 1<<10, o)
+			commitUntil(t, d, 3, func() bool { return s.stored.Load() == 1 })
+			// The second part, of a mebibyte, would take a day.
+			s.perSecond.Store(12)
+			commitUntil(t, d, 400, func() bool { return len(givenUp(events)) == 1 })
+			event := givenUp(events)[0]
+			is.Equal(t, slog.LevelWarn, event["level"].(slog.Level))
+			is.Equal[any](t, "log_grown", event[core.AttrReason])
+			is.True(t, strings.Contains(fmt.Sprint(event["error"]), core.ErrGivenUp.Error()), fmt.Sprint(event["error"]))
+			agree(t, event, last(t, spansNamed(spans, core.SpanSnapshot)))
+			is.Equal(t, 0, d.Readers())
+			is.Equal(t, int64(1), s.cut.Load())
+			most, file := frames(events), logPages(t, path)
+			is.True(t, most > 300 && most < 305, fmt.Sprint("the log had ", most, " frames"))
+
+			// The next one comes a tenth of the option later, and sends the second part, a third one with the rows since,
+			// and the head.
+			s.perSecond.Store(1 << 30)
+			begun := s.begun.Load()
+			is.Equal(t, 2, commitUntil(t, d, 10, func() bool { return s.begun.Load() > begun }))
+			ended(t, d)
+			synctest.Wait()
+			is.True(t, named(t, w)(), "the next snapshot is not named")
+			is.Equal(t, begun+3, s.begun.Load())
+			written := events.with(core.EventSnapshot, core.AttrOutcome, "written")
+			is.Equal(t, 1, len(written))
+			is.Equal[any](t, int64(1), written[0]["snapshot.parts_reused"])
+			head, state := w.named(t)
+			is.Equal(t, w.manifest(t).Head, head.Commit)
+			is.Equal(t, read(t, d), state)
+
+			// The log has started again in its file.
+			commitUntil(t, d, 20, func() bool { return frames(events) < 20 })
+			is.True(t, logPages(t, path) < file+10, fmt.Sprint("the file had ", file, " frames and has ", logPages(t, path)))
+			is.Equal(t, 1, len(givenUp(events)))
+			is.NotError(t, d.Err())
+		})
+	})
+
+	t.Run("should give back the disk that the write-ahead log took until the snapshot was given up", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			const mib = 1 << 20
+			events := &recorder{}
+			d, _, path := begin(t, w, 12, core.Options{SnapshotCommits: 200, Logger: events.logger()})
+			size := func() int64 {
+				info, err := os.Stat(path + "-wal")
+				is.NotError(t, err)
+				return info.Size()
+			}
+			// The database stays at some mebibytes, so the limit is 64 MiB.
+			var largest int64
+			for k := 0; len(givenUp(events)) == 0; k++ {
+				is.True(t, k < 100, "the snapshot is not given up")
+				transact(t, d, upsert("t1", 0, noise(mib+k)))
+				synctest.Wait()
+				largest = size()
+			}
+			is.True(t, largest > 64*mib && largest < 68*mib, fmt.Sprint("the log had ", largest, " bytes"))
+			transact(t, d, upsert("t1", 1, []byte("small")))
+			transact(t, d, upsert("t1", 2, []byte("small")))
+			is.Equal(t, int64(64*mib), size())
+		})
+	})
+
+	t.Run("should let the write-ahead log grow as large as the database", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			events := &recorder{}
+			o := core.Options{Logger: events.logger()}
+			o.SnapshotLog(1)
+			o.CheckpointAfter(1)
+			d, _, _ := begin(t, w, 12, o)
+			commitUntil(t, d, 400, func() bool { return len(givenUp(events)) == 1 })
+			is.True(t, frames(events) > 280 && frames(events) < 310, fmt.Sprint("the log had ", frames(events), " frames"))
+		})
+	})
+
+	for _, test := range []struct {
+		name string
+		what what
+		// within is how long the 40 uploads and the 39 pauses between them take, of 100, 200, 400, and 800
+		// milliseconds and then of a second each.
+		within time.Duration
+	}{
+		{"get no answer until the timeout", hang, 200*time.Minute + 36500*time.Millisecond},
+		{"fail at once", drop, 36500 * time.Millisecond},
+	} {
+		t.Run("should give up a snapshot when 40 uploads of an object in a row "+test.name+", and try again after another tenth of the option", func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				events := &recorder{}
+				s := newScriptStore(w.client())
+				d := w.openOn(t, "a", s, core.Options{SnapshotCommits: 20, Logger: events.logger()})
+				is.NotError(t, d.Wait(t.Context()))
+				s.on("create", "/snapshots/", test.what, -1)
+				transact(t, d, create("t1", 1, "k"))
+				for k := range 19 {
+					transact(t, d, upsert("t1", k))
+				}
+				start := time.Now()
+				ended(t, d)
+				is.Equal(t, test.within, time.Since(start))
+				is.Equal(t, 40, s.count("create", "/snapshots/"))
+				is.Equal(t, 1, len(givenUp(events)))
+				event := givenUp(events)[0]
+				is.Equal(t, slog.LevelWarn, event["level"].(slog.Level))
+				is.Equal[any](t, "upload_failed", event[core.AttrReason])
+				is.Equal[any](t, int64(40), event["attempts"])
+				is.Equal(t, 0, d.Readers())
+
+				transact(t, d, upsert("t1", 19))
+				ended(t, d)
+				is.Equal(t, 1, len(givenUp(events)))
+				s.clear()
+				transact(t, d, upsert("t1", 20))
+				ended(t, d)
+				head, _ := w.named(t)
+				is.Equal(t, uint64(22), head.Commits)
+			})
+		})
+	}
+
+	t.Run("should count only the failures in a row", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s := newScriptStore(w.client())
+			d := w.openOn(t, "a", s, core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			transact(t, d, create("t1", 1, "k"), upsert("t1", 1))
+			// The 39th is applied, and its answer lost, so the 40th finds the object.
+			s.on("create", "/snapshots/", drop, 38)
+			s.on("create", "/snapshots/", lose, 1)
+			s.on("get", "/snapshots/", drop, 39)
+			_, _, err := d.Snapshot(t.Context())
+			is.NotError(t, err)
+		})
+	})
+
+	t.Run("should give the error to a caller that asked for the snapshot", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			s := newScriptStore(w.client())
+			d := w.openOn(t, "a", s, core.Options{})
+			is.NotError(t, d.Wait(t.Context()))
+			transact(t, d, create("t1", 1, "k"), upsert("t1", 1))
+			s.on("create", "/snapshots/", drop, -1)
+			_, _, err := d.Snapshot(t.Context())
+			is.Error(t, core.ErrGivenUp, err)
+			is.True(t, strings.Contains(err.Error(), errScripted.Error()), fmt.Sprint(err))
+			is.NotError(t, d.Err())
+		})
+	})
+
+	t.Run("should try again a tenth of the option after the commits that came while a snapshot failed", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			events := &recorder{}
+			s := newScriptStore(w.client())
+			d := w.openOn(t, "a", s, core.Options{SnapshotCommits: 20, Logger: events.logger()})
+			is.NotError(t, d.Wait(t.Context()))
+			s.on("create", "/snapshots/", hang, -1)
+			transact(t, d, create("t1", 1, "k"))
+			for k := range 50 {
+				transact(t, d, upsert("t1", k))
+			}
+			ended(t, d)
+			is.Equal(t, 1, len(givenUp(events)))
+			s.clear()
+			transact(t, d, upsert("t1", 50))
+			ended(t, d)
+			is.Equal(t, format.Name{}, w.manifest(t).Snapshot)
+			transact(t, d, upsert("t1", 51))
+			ended(t, d)
+			head, _ := w.named(t)
+			is.Equal(t, uint64(53), head.Commits)
+		})
+	})
+
+	for _, cache := range []string{"a", "b"} {
+		t.Run("should end within the timeout when the instance has lost the lease, however long the upload would take, with the holder on the cache "+cache, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world) {
+				events, holder := &recorder{}, &recorder{}
+				script := newScriptStore(w.client())
+				link := &slowLink{Store: script, key: "/snapshots/"}
+				link.perSecond.Store(1 << 10)
+				o := core.Options{SnapshotCommits: 1, Logger: events.logger()}
+				o.SnapshotPartSize(64 << 10)
+				a := w.openOn(t, "a", link, o)
+				is.NotError(t, a.Wait(t.Context()))
+				transact(t, a, createWith(typedTable("t1", s4qlpb.Type_TYPE_INTEGER, s4qlpb.Type_TYPE_BLOB)), upsert("t1", 0, noise(1<<20)), upsert("t1", 1, noise(1<<20)))
+				synctest.Wait()
+				link.perSecond.Store(12)
+				script.on("swap", "", drop, -1)
+				script.on("get", "", drop, -1)
+				bo := core.Options{Logger: holder.logger()}
+				bo.CheckpointAfter(1)
+				b := w.serve(t, cache, bo)
+				// The lease has run out by the clocks, and the instance does not know yet that another has it.
+				elapse(5 * time.Minute)
+				is.Equal(t, int64(1), link.cut.Load())
+				is.Equal(t, int64(2), link.begun.Load())
+				script.clear()
+				elapse(6 * time.Minute)
+				is.Equal(t, 1, len(events.with(core.EventSnapshot, core.AttrOutcome, "lease_lost")))
+				is.Equal(t, int64(2), link.cut.Load())
+				is.Equal(t, int64(2), link.begun.Load())
+				is.Equal(t, 0, a.Readers())
+				is.Equal(t, 0, len(givenUp(events)))
+				// Nothing of the snapshot holds back the log of the holder.
+				for k := range 3 {
+					transact(t, b, upsert("t1", 2+k, []byte("small")))
+				}
+				is.True(t, frames(holder) < 10, fmt.Sprint("the log of the holder has ", frames(holder), " frames"))
+
+				// The instance writes its snapshot when it has the lease again.
+				is.NotError(t, b.Close(t.Context()))
+				link.perSecond.Store(1 << 30)
+				elapse(time.Minute)
+				is.NotError(t, a.Wait(t.Context()))
+				ended(t, a)
+				synctest.Wait()
+				head, _ := w.named(t)
+				is.Equal(t, uint64(4), head.Commits)
+			})
+		})
+	}
+
+	t.Run("should end at once when the instance is closed while an upload is on its way", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			events := &recorder{}
+			d, s, _ := begin(t, w, 12, core.Options{Logger: events.logger()})
+			elapse(10 * time.Minute)
+			start := time.Now()
+			is.NotError(t, d.Close(t.Context()))
+			is.Equal(t, time.Duration(0), time.Since(start))
+			is.Equal(t, int64(1), s.cut.Load())
+			failed := events.with(core.EventSnapshot, core.AttrOutcome, "failed")
+			is.Equal(t, 1, len(failed))
+			is.Equal(t, slog.LevelInfo, failed[0]["level"].(slog.Level))
+			elapse(time.Hour)
+			is.Equal(t, int64(1), s.begun.Load())
+		})
+	})
+
+	t.Run("should keep what is stored when the disk is full for the next part, and send the rest after another tenth of the option", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world) {
+			events := &recorder{}
+			o := core.Options{SnapshotCommits: 20, Logger: events.logger()}
+			o.SnapshotPartSize(64 << 10)
+			var parts atomic.Int64
+			var full atomic.Bool
+			full.Store(true)
+			o.WrapSpools(func(kind string, f *os.File) core.SpoolFile {
+				if kind == "snapshot" && parts.Add(1) > 1 && full.Load() {
+					return &brokenFile{SpoolFile: f, failing: "write", err: syscall.ENOSPC}
+				}
+				return f
+			})
+			d, s, _ := begin(t, w, 100, o)
+			failed := func() bool { return len(events.with(core.EventSnapshot, core.AttrOutcome, "failed")) == 1 }
+			commitUntil(t, d, 30, failed)
+			is.Equal(t, int64(1), s.stored.Load())
+			is.Equal(t, 0, d.Readers())
+			full.Store(false)
+			s.perSecond.Store(1 << 30)
+			// One commit has come since the failure.
+			is.Equal(t, 1, commitUntil(t, d, 10, func() bool { return s.begun.Load() > 1 }))
+			ended(t, d)
+			synctest.Wait()
+			is.True(t, named(t, w)(), "the next snapshot is not named")
+			is.Equal(t, int64(4), s.begun.Load())
+			is.Equal(t, 0, len(givenUp(events)))
 		})
 	})
 }

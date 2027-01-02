@@ -59,9 +59,10 @@ type Options struct {
 	// StoreTimeout is the timeout of each request to the store for the manifest. The default is 5
 	// seconds.
 	StoreTimeout time.Duration
-	// ObjectTimeout is the timeout of each upload of a commit object. For a download, it is how long the
-	// store may take to answer, and then how long it may give no byte. Applying a commit object has no
-	// timeout. The default is 5 minutes.
+	// ObjectTimeout is how long the store may take no byte of an upload of a commit object or an object of a
+	// snapshot, and then how long it may take to answer. For a download, it is how long the store may take to
+	// answer, and then how long it may give no byte. How long an object takes that moves has no limit, and nor has
+	// applying a commit object. The default is 5 minutes.
 	ObjectTimeout time.Duration
 	// Watch is how often an instance that does not hold the lease reads the manifest, to see whether
 	// the holder still writes it. The default is 5 seconds, and it is a year at the most.
@@ -104,6 +105,10 @@ type Options struct {
 	// snapshotPart is the size in bytes at which a part of a snapshot ends. The default is
 	// [format.SnapshotPartSize].
 	snapshotPart int
+	// snapshotLog is how many frames the write-ahead log of the cache may have while a snapshot is written, if the
+	// database does not have more pages: see [DB.boundSnapshot]. The default is 16,384, which is 64 MiB of pages of 4
+	// KiB. That is the size that [openConn] leaves the log anyway.
+	snapshotLog int
 	// syncs says how SQLite syncs the cache to disk, which tests change: see [SyncOff].
 	syncs syncs
 	// definitions that the connections of the instance share.
@@ -221,6 +226,9 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if o.snapshotPart == 0 {
 		o.snapshotPart = format.SnapshotPartSize
+	}
+	if o.snapshotLog == 0 {
+		o.snapshotLog = 64 << 20 / 4096
 	}
 	if o.checkpointAfter == 0 {
 		// SQLite's default for its automatic checkpoint, SQLITE_DEFAULT_WAL_AUTOCHECKPOINT, which

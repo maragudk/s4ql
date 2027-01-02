@@ -84,6 +84,9 @@ type bugs struct {
 	namedEarly bool
 	// namedOverOther names a snapshot also when the manifest names another one than when it was begun.
 	namedOverOther bool
+	// snapshotKept gives no snapshot up, however much the write-ahead log grows while it is written, and however often
+	// an upload of it fails.
+	snapshotKept bool
 	// snapshotUnpinned reads each table of a snapshot in a read transaction of its own.
 	snapshotUnpinned bool
 	// commitsMiscounted makes replay move the position of the cache and not count the commit object.

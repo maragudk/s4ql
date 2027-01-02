@@ -27,9 +27,9 @@ import (
 //   - Warn: a commit that failed or whose outcome is unknown, a commit whose cache then failed, a
 //     swap of unknown outcome and how it was settled, any other renewal, take, or release of the lease
 //     that failed, a catch-up that failed, the roll back in the cache of a write transaction
-//     ended for the lease that failed, a checkpoint that failed, a snapshot that failed, a snapshot from
-//     which an empty cache cannot start because it needs a newer version of s4ql, and "busy" of the cache
-//     after the busy timeout.
+//     ended for the lease that failed, a checkpoint that failed, a snapshot that failed or that
+//     the instance gave up, a snapshot from which an empty cache cannot start because it needs a newer
+//     version of s4ql, and "busy" of the cache after the busy timeout.
 //   - Error: a stop for good for any cause but a close, with the cause, and any other snapshot from which an
 //     empty cache cannot start.
 //
@@ -83,7 +83,9 @@ const (
 	attrOperation = "operation"
 	// attrReason is why a read or a write was refused, and why a snapshot cannot be used: "missing" or
 	// "damaged" for an object that the store does not have or whose bytes are others, "broken" for one that
-	// is malformed or does not fit the cache, and "newer_version".
+	// is malformed or does not fit the cache, and "newer_version". Of a snapshot that the instance has given up,
+	// it is "log_grown" if it held the write-ahead log back for too long, and "upload_failed" if one of its objects
+	// could not be stored.
 	attrReason = "reason"
 	// attrAttempts is the number of requests to the store that the unit of work sent.
 	attrAttempts = "attempts"
@@ -150,8 +152,8 @@ const (
 	// attrSnapshotPrevious that of the snapshot that the manifest named before, if it named one.
 	// attrSnapshotCommits is the number of commit objects between the two, or from the start of the log.
 	// attrSnapshotTables, attrSnapshotRows, and attrSnapshotParts are what it holds, attrSnapshotReused the
-	// number of its parts that the snapshot before it has too, attrSnapshotBytes the size of all of its
-	// objects, and attrSnapshotUploaded that of those that were sent.
+	// number of its parts that the snapshot before it has too, or that the instance stored for one that it did not
+	// finish, attrSnapshotBytes the size of all of its objects, and attrSnapshotUploaded that of those that were sent.
 	attrSnapshotName     = "snapshot.name"
 	attrSnapshotPrevious = "snapshot.previous"
 	attrSnapshotCommits  = "snapshot.commits_since"
