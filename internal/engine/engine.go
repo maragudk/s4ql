@@ -554,7 +554,7 @@ func prepare(r *report, src string, names []string, args []*s4qlpb.Value) (Plan,
 	r.e.bugs.timeFormsOf(s)
 	if values, ok := r.e.bugs.place(src, s, names, args); ok {
 		args = values
-	} else {
+	} else if names != nil || len(args) != r.parameters {
 		args, err = placed(s, names, args)
 	}
 	if err == nil {
@@ -1129,6 +1129,13 @@ func (r *Rows) push(yield func([]*s4qlpb.Value, error) bool, failed *error) {
 	if err := r.finish(); err != nil {
 		yield(nil, err)
 	}
+}
+
+// Lend lets each row overwrite the one before it, before the first. The caller then keeps no value of a row when it asks for the next
+// one, or stops the reading.
+func (r *Rows) Lend() {
+	// The reading can end before the last row.
+	lend(r.src, 4)
 }
 
 // Next row, or nil after the last, on rows that have ended, and during a loop over [Rows.All]. Its rows and

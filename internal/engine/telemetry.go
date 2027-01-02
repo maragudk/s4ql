@@ -421,8 +421,9 @@ type report struct {
 
 // described is what the text of a statement says of it, for its report. The engine keeps it with the plan of the text.
 type described struct {
-	// names of the parameters, for [ofNames].
+	// names of the parameters, for [ofNames], and parameters how many arguments by position they take.
 	names       []string
+	parameters  int
 	kind, table string
 	// index is the name of the index that a create index or a drop index names, or that of the access, once a report has it.
 	index string
@@ -457,7 +458,7 @@ func (e *Engine) newReportFrom(sql string, start time.Duration) *report {
 
 // describe the statement s.
 func describe(s stmt.Statement) described {
-	r := described{names: s.ParameterNames()}
+	r := described{names: s.ParameterNames(), parameters: s.Parameters()}
 	switch s := s.(type) {
 	case *stmt.CreateTable:
 		r.kind, r.table, r.clause = "create_table", s.Table.Value, s.IfNotExists

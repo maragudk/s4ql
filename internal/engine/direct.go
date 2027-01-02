@@ -12,7 +12,7 @@ import (
 
 // directPlan is a select of columns of one table, whose every condition compares a column with a literal or an
 // argument, or tests it for NULL, with or without an ORDER BY and a LIMIT, as a [choice] keeps it for arguments of its
-// types. Of what [buildQuery] checks and computes for such a select, only the lengths of the values and the count of the
+// types; or such a select of tables that it joins, whose conditions also compare a column with a column. Of what [buildQuery] checks and computes for such a select, only the lengths of the values and the count of the
 // LIMIT depend on more than the types of the arguments, so a run checks these, in the same order, and puts the values in
 // the access and the conditions.
 //
@@ -29,11 +29,15 @@ type directPlan struct {
 	unread []int
 	access *accessPlan
 	needs  []string
+	// sel is the select of a join, with the places and the loops of its [choice], or nil for that of one table.
+	sel    *namedSelect
+	places []place
+	loops  []lookupPlan
 }
 
-// directly builds the rows of the select that the plan of the run says, in the transaction of r, or gives nil where the run has no
-// [directPlan]. Its errors are those of [buildQuery], and ordered is [reading.ordered].
-func (k *keptRun) directly(r reader, args []*s4qlpb.Value, max int, ordered *[]string) (source, error) {
+// directly builds the rows of the select that the plan of the run says, in the transaction of r, by the reading how, or gives nil where
+// the run has no [directPlan]. Its errors are those of [buildQuery].
+func (k *keptRun) directly(ctx context.Context, r reader, args []*s4qlpb.Value, max int, how reading) (source, error) {
 	if k == nil || k.of == nil || k.of.direct == nil {
 		return nil, nil
 	}
@@ -45,11 +49,9 @@ func (k *keptRun) directly(r reader, args []*s4qlpb.Value, max int, ordered *[]s
 	if err := unreadLengths(p.unread, args, max); err != nil {
 		return nil, err
 	}
-	d := &directRows{scan: *p.scan, positions: p.positions, named: p.named, limit: max}
-	d.scan.r = r
-	d.conditions = slices.Clone(p.conditions)
+	conditions := slices.Clone(p.conditions)
 	for i, c := range p.filter.Conditions {
-		if c.Value == nil {
+		if c.Value == nil || conditions[i].paired {
 			continue
 		}
 		v, err := eval(c.Value, args)
@@ -59,12 +61,12 @@ func (k *keptRun) directly(r reader, args []*s4qlpb.Value, max int, ordered *[]s
 		if err := checkValueLength(c.Value, v, args, max); err != nil {
 			return nil, err
 		}
-		d.conditions[i].value = v
+		conditions[i].value = v
 	}
 	if k.e.bugs.resolvedValues {
 		// The planted bug.
-		first, _ := k.e.kept.LoadOrStore(keptValues{p}, d.conditions)
-		d.conditions = first.([]condition)
+		first, _ := k.e.kept.LoadOrStore(keptValues{p}, conditions)
+		conditions = first.([]condition)
 	}
 	var n int64
 	if l := p.limit; l != nil {
@@ -85,10 +87,17 @@ func (k *keptRun) directly(r reader, args []*s4qlpb.Value, max int, ordered *[]s
 		}
 	}
 	if len(p.needs) > 0 {
-		reading{ordered: ordered}.needs(p.needs)
+		how.needs(p.needs)
 	}
+	if p.sel != nil {
+		return build{r: r, args: args, limit: max, how: how}.joinedAgain(ctx, p, conditions, n)
+	}
+	d := &directRows{scan: *p.scan, conditions: conditions, positions: p.positions, named: p.named, limit: max}
+	d.scan.r = r
+	// The planted bug.
+	d.scan.reuse = k.e.bugs.resolvedLent
 	var err error
-	if d.scan.access, err = p.access.access(d.scan.table, d.conditions); err != nil {
+	if d.scan.access, err = p.access.access(d.scan.table, conditions); err != nil {
 		return nil, err
 	}
 	if p.limit != nil {
@@ -97,10 +106,25 @@ func (k *keptRun) directly(r reader, args []*s4qlpb.Value, max int, ordered *[]s
 	return d, nil
 }
 
+// joinedAgain gives the rows of the plan p of a join for the conditions with the values of the run, and the count n of its LIMIT.
+func (b build) joinedAgain(ctx context.Context, p *directPlan, conditions []condition, n int64) (source, error) {
+	s := p.scan.clone(b.r)
+	s.join.lookUpBy(p.loops)
+	b.list, b.order, b.joined = p.sel.list.clone(), p.sel.by, p.sel.joined
+	rows, err := b.joinRows(ctx, s, conditions, p.places, nil, n)
+	if err != nil {
+		return nil, err
+	}
+	if p.limit != nil {
+		rows = &limit{src: rows, n: n}
+	}
+	return b.withList(rows, s), nil
+}
+
 // keepDirect keeps the select of q that the run built as src as a [directPlan], if it is one.
 func (b build) keepDirect(q *Query, src source) {
 	k := b.how.kept
-	if k == nil || k.planned == nil || q.Random {
+	if k == nil || k.planned == nil || q.Random || q.bodies() != nil {
 		return
 	}
 	res, c := k.named, k.made
@@ -115,13 +139,21 @@ func (b build) keepDirect(q *Query, src source) {
 	}
 	sel := res.sel
 	if sel == nil || sel.one || sel.filter == nil || sel.drawn != nil || sel.agg != nil || sel.by.distinct != nil || sel.by.end != nil || sel.keys != nil ||
-		sel.scan.join != nil || sel.scan.streams || sel.scan.shuffled {
+		sel.scan.streams || sel.scan.shuffled {
+		return
+	}
+	plan := &directPlan{scan: sel.scan, filter: sel.filter, limit: sel.limit, conditions: sel.conditions, unread: q.Unread, access: c.access, needs: c.needs}
+	if sel.scan.join != nil {
+		if plan.conditions = b.joinConditions(sel); plan.conditions == nil || c.loops == nil || sel.list.stored() == nil || !ofLoops(src) {
+			return
+		}
+		plan.sel, plan.places, plan.loops = sel, c.places, c.loops
+		k.add(func(c *choice) { c.direct = plan })
 		return
 	}
 	if !slices.EqualFunc(sel.conditions, sel.filter.Conditions, direct) {
 		return
 	}
-	plan := &directPlan{scan: sel.scan, filter: sel.filter, limit: sel.limit, conditions: sel.conditions, unread: q.Unread, access: c.access, needs: c.needs}
 	// What the run built is the work of the plan, and nothing else.
 	var rows source
 	switch src := src.(type) {
@@ -141,6 +173,45 @@ func (b build) keepDirect(q *Query, src source) {
 		return
 	}
 	k.add(func(c *choice) { c.direct = plan })
+}
+
+// joinConditions gives the conditions of the select sel of a join as a run has them once [build.types] has passed, but for their values,
+// or nil where one is not of a [directPlan] or a table is a body.
+func (b build) joinConditions(sel *namedSelect) []condition {
+	loops := sel.scan.join.loops()
+	if slices.ContainsFunc(loops, func(l *nestedLoop) bool { return l.outer.streams || l.inner.streams }) {
+		return nil
+	}
+	conditions := slices.Clone(sel.conditions)
+	for i, fc := range sel.filter.Conditions {
+		c := &conditions[i]
+		c.ofJoin(fc, sel.scan)
+		if paired, err := b.pair(fc, sel.scan, c); err != nil {
+			return nil
+		} else if paired {
+			// It is direct as the comparison with a literal is.
+			fc.Value = &Integer{}
+		}
+		if fc.On = false; !direct(*c, fc) {
+			return nil
+		}
+	}
+	return conditions
+}
+
+// ofLoops reports whether the rows of src are those of a join, with or without a sort, a list, and a LIMIT, and nothing else.
+func ofLoops(src source) bool {
+	if r, ok := src.(*resultRows); ok {
+		src = r.src
+	}
+	if l, ok := src.(*limit); ok {
+		src = l.src
+	}
+	if s, ok := src.(*spooledGroups); ok && s.ties == nil {
+		src = s.source
+	}
+	_, ok := src.(*nestedLoop)
+	return ok
 }
 
 // stored gives the positions of the columns of the table that the list shows, or nil if it shows anything else.
@@ -203,6 +274,8 @@ func (d *directRows) cursor(ctx context.Context) cursor {
 type directCursor struct {
 	scanCursor
 	d *directRows
+	// lent is the slice of the row that it gave last, where the scan lends its rows.
+	lent []*s4qlpb.Value
 }
 
 func (c *directCursor) next() ([]*s4qlpb.Value, error) {
@@ -216,7 +289,11 @@ func (c *directCursor) next() ([]*s4qlpb.Value, error) {
 			return nil, err
 		}
 		if ok {
-			return picked(row, c.d.positions)
+			out, err := picked(c.lent, row, c.d.positions)
+			if c.s.reuse {
+				c.lent = out
+			}
+			return out, err
 		}
 		if c.s.access.point != nil {
 			return nil, nil

@@ -206,6 +206,9 @@ type nestedLoop struct {
 	lookups       int64
 	left, right   filter
 
+	// reuse lets the loop overwrite the pair that it gave last, as [lend] says.
+	reuse bool
+
 	leftJoin bool
 	// one is whether the inner table is a body of at most one row.
 	one bool
@@ -545,7 +548,8 @@ func mentions(e stmt.Expression, of map[string]int, in func(int) bool) bool {
 	return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return mentions(o, of, in) })
 }
 
-func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
+// lookup gives the access of the inner table for the outer row, with its values in the memory of pinned.
+func (j *nestedLoop) lookup(row, pinned []*s4qlpb.Value) (access, error) {
 	for i, p := range j.probes {
 		if p.outer >= 0 {
 			j.constraints[i].value = row[j.bugs.shifted(j, p.outer)]
@@ -576,9 +580,9 @@ func (j *nestedLoop) lookup(row []*s4qlpb.Value) (access, error) {
 		return a, nil
 	}
 	if a.point != nil {
-		return access{point: pointOf(t, j.constraints), columns: a.columns}, nil
+		return access{point: pointIn(pinned, t, j.constraints), columns: a.columns}, nil
 	}
-	scan, err := fit(t, a.index, j.key, j.constraints, bugs{})
+	scan, err := fitIn(pinned, t, a.index, j.key, j.constraints, bugs{})
 	scan.backward, scan.columns, scan.covering = a.backward, a.columns, a.covering
 	return scan, err
 }
@@ -673,6 +677,11 @@ type joining struct {
 	// inner is the scan of the inner table for the last outer row, and rows its cursor, or nil once it has ended.
 	inner scan
 	rows  cursor
+	// held is the cursor of the lookups that start over from one outer row to the next, or nil, and holds whether there is one.
+	// pinned is the memory of the values of a lookup.
+	held   *heldLookups
+	holds  bool
+	pinned []*s4qlpb.Value
 	// matched is whether the last outer row had a match.
 	matched bool
 	// more is how often the row of the last outer row without a match comes again, for the planted bugs.
@@ -681,6 +690,8 @@ type joining struct {
 	// last, and read and pairs count the inner rows of the last that were read and given, for the planted bugs.
 	tested, last []*s4qlpb.Value
 	read, pairs  int
+	// lent is the last pair of a loop with reuse.
+	lent []*s4qlpb.Value
 	// turned is the access whose direction the planted bug chainMiddleBackward has changed, or nil.
 	turned *access
 }
@@ -731,7 +742,7 @@ func (w *joining) lookup(outer []*s4qlpb.Value) (bool, error) {
 	}
 	w.inner = j.inner
 	var err error
-	if w.inner.access, err = j.lookup(outer); err != nil {
+	if w.inner.access, err = j.lookup(outer, w.pinned); err != nil {
 		return false, err
 	}
 	skips := !j.leftJoin
@@ -764,14 +775,84 @@ func (w *joining) lookup(outer []*s4qlpb.Value) (bool, error) {
 	}
 	w.last = outer
 	w.read, w.pairs = 0, 0
-	w.rows = w.inner.cursor(w.ctx)
+	w.rows = w.scan()
 	return true, nil
+}
+
+// scan gives the cursor over the rows of the inner scan for the last outer row.
+func (w *joining) scan() cursor {
+	s := &w.inner
+	if !s.reuse || s.access.none || s.streams {
+		return s.cursor(w.ctx)
+	}
+	if !w.holds {
+		// The values of a lookup are used until the next one, which takes their memory.
+		w.holds = true
+		if r, ok := s.r.(interface {
+			lookups(ctx context.Context, name string) lookups
+		}); ok {
+			if rows := r.lookups(w.ctx, s.table.GetTable()); rows != nil {
+				rows.lend(s.ahead)
+				w.held = &heldLookups{ctx: w.ctx, rows: rows}
+			}
+		}
+	}
+	if w.held == nil {
+		return s.cursor(w.ctx)
+	}
+	w.pinned = s.access.equal
+	scan := core.IndexScan{Index: s.access.index, Equal: s.access.equal, Lower: s.access.lower.core(), Upper: s.access.upper.core(), Backward: s.access.backward, Columns: s.access.columns}
+	if s.access.point != nil {
+		// A scan for the whole primary key gives the row that a get does.
+		w.pinned = s.access.point
+		scan.Equal = s.access.point
+	}
+	if w.j.bugs.joinLookupKept && w.held.repeats(scan.Equal) {
+		return w.held
+	}
+	w.held.started = false
+	w.held.rows.again(scan)
+	return w.held
+}
+
+// heldLookups is the cursor over the rows of the lookups of a [joining], one after the other, as [scanCursor] gives those of one.
+type heldLookups struct {
+	ctx  context.Context
+	rows lookups
+	// started is whether the rows of the last lookup have begun.
+	started bool
+	// last are the values of the last lookup, for a planted bug.
+	last []*s4qlpb.Value
+}
+
+func (h *heldLookups) next() ([]*s4qlpb.Value, error) {
+	if !h.started {
+		h.started = true
+		if err := h.ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	row, err := h.rows.next()
+	if err == nil && row != nil && h.ctx.Done() != nil {
+		err = h.ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
+// close does nothing between two lookups, whose rows the next one ends. [joining.close] closes the cursor.
+func (h *heldLookups) close(panicked bool) {
+	if panicked {
+		h.rows.close(true)
+	}
 }
 
 // pair gives the outer row with the row right of the inner table, or nil if they are no row of the join.
 func (w *joining) pair(outer, right []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 	j := w.j
-	row := append(slices.Clip(w.tested), right...)
+	row := w.with(w.tested, right)
 	if j.bugs.joinedNullsMatch && j.inner.held != nil {
 		j.equalNulls(row, len(w.tested))
 	}
@@ -799,6 +880,15 @@ func (w *joining) pair(outer, right []*s4qlpb.Value) ([]*s4qlpb.Value, error) {
 		return nil, nil
 	}
 	return row, nil
+}
+
+// with gives the outer row with the row right of the inner table behind it.
+func (w *joining) with(outer, right []*s4qlpb.Value) []*s4qlpb.Value {
+	if !w.j.reuse {
+		return append(slices.Clip(outer), right...)
+	}
+	w.lent = append(append(w.lent[:0], outer...), right...)
+	return w.lent
 }
 
 // alone gives the outer row with NULL for every inner column, once its lookup has ended, if a left join gives it so.
@@ -860,6 +950,9 @@ func (w *joining) leave(panicked bool) {
 }
 
 func (w *joining) close() {
+	if w.held != nil {
+		w.held.rows.close(false)
+	}
 	if w.turned != nil {
 		w.turned.backward = !w.turned.backward
 	}
@@ -938,6 +1031,8 @@ func (b build) joinRows(ctx context.Context, s *scan, cs []condition, places []p
 		}
 	}
 	outer.access.order = sorted
+	// The sort copies what it keeps of a pair.
+	lend(j, core.MaxReadAhead)
 	// A sort of joined rows needs the same projection, candidate test
 	// and SQLite record-length check as a sort of finished groups.
 	// Equal keys stay in the arrival order of the loops.

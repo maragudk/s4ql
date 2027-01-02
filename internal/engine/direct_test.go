@@ -46,7 +46,15 @@ func TestEngine_direct(t *testing.T) {
 			{"select v1 from t1 where v3 like ? order by v1", []any{"a%"}, false},
 			{"select count(*) from t1 where v1 = ?", []any{1}, false},
 			{"select distinct v3 from t1 where v1 >= ? order by v3", []any{1}, false},
-			{"select a.v1 from t1 as a join t1 as b on a.v1 = b.v2 where a.v1 = ? order by a.v1, b.v1", []any{1}, false},
+			{"select a.v1 from t1 as a join t1 as b on a.v1 = b.v2 where a.v1 = ? order by a.v1, b.v1", []any{1}, true},
+			{"select b.v3, a.v2 from t1 as a join t1 as b on b.v1 = a.v1 where a.v1 > ? order by a.v1", []any{1}, true},
+			{"select b.v3, a.v2 from t1 as a join t1 as b on b.v1 = a.v1 where a.v1 > ? order by b.v3, a.v1 limit ?", []any{1, 1}, true},
+			{"select * from t1 as a left join t1 as b on a.v2 = b.v1 and b.v4 > ? order by a.v1, b.v1", []any{0.5}, true},
+			{"select a.v1, c.v3 from t1 as a join t1 as b on a.v1 = b.v1 left join t1 as c on c.v1 = b.v2 where a.v4 >= ? order by a.v1", []any{0.5}, true},
+			{"select a.v1 + 1 from t1 as a join t1 as b on a.v1 = b.v1 where a.v1 = ?", []any{1}, false},
+			{"select a.v1 from t1 as a join t1 as b on a.v1 = b.v1 where a.v1 + 1 = ? order by a.v1", []any{2}, false},
+			{"select a.v1 from t1 as a join (select v1 from t1) as b on a.v1 = b.v1 where a.v1 = ?", []any{1}, false},
+			{"select count(*) from t1 as a join t1 as b on a.v1 = b.v1 where a.v1 = ?", []any{1}, false},
 			{"select v1 from t1 where v1 = ? order by random()", []any{1}, false},
 			{"select v1 from t1 where v1 = (select min(v1) from t1 where v1 >= ?)", []any{1}, false},
 		} {
@@ -70,7 +78,7 @@ func TestEngine_direct(t *testing.T) {
 			}
 		}
 		t.Log(reached)
-		for _, what := range []string{"direct", "rows", "refused", "too big", "schema", "schema that fails", "schema that is rolled back"} {
+		for _, what := range []string{"direct", "direct join", "rows", "refused", "too big", "schema", "schema that fails", "schema that is rolled back"} {
 			is.True(t, reached[what] >= 20, fmt.Sprint(what, ": ", reached[what]))
 		}
 	})
@@ -98,6 +106,12 @@ func runDirect(t *testing.T, seed uint64, options engine.Options, reached map[st
 		"select * from t1 where v4 = 'a' and v2 <= ?1 order by v2, v1",
 		"select a.v3 as v9, a.v1 from t1 as a where a.v1 = ?1",
 		"select v3 as v9, v1 as v2 from t1 where v1 > ?1 order by v9, v1 limit ?2",
+		"select a.v1, b.v3 from t1 as a join t1 as b on b.v1 = a.v2 where a.v1 = ?1 order by a.v1",
+		"select a.v4, b.v1, b.v2 from t1 as a join t1 as b on b.v2 = a.v2 where a.v1 >= ?1 and b.v4 = ?2 order by a.v1, b.v1",
+		"select a.v1, b.v1 from t1 as a join t1 as b on a.v4 = b.v4 where b.v3 < ?1 order by b.v3, a.v1, b.v1 limit ?2",
+		"select a.v1, b.v4 from t1 as a left join t1 as b on b.v1 = a.v2 and b.v4 = ?1 where a.v1 < ?2 order by a.v1 desc",
+		"select * from t1 as a left join t1 as b on b.v2 = a.v1 where a.v1 > ?1 order by a.v1, b.v1 limit ?2",
+		"select a.v1, c.v5 from t1 as a join t1 as b on b.v1 = a.v2 left join t1 as c on c.v2 = b.v1 and c.v3 is not null where a.v2 = ?1 order by a.v1, c.v1",
 	}
 	schema := []string{
 		"create unique index i1 on t1 (v2)", "create index i1 on t1 (v4, v2 desc)", "create index i1 on t1 (v3)", "drop index i1", "drop index i1",
@@ -185,6 +199,9 @@ func runDirect(t *testing.T, seed uint64, options engine.Options, reached map[st
 			got, expected := i.queryValues(src, values(args)), o.run(t, src, args...)
 			if plan != nil && plan == i.e.DirectPlanOf(src, values(args)) {
 				reached["direct"]++
+				if strings.Contains(src, " join ") {
+					reached["direct join"]++
+				}
 			}
 			// Where s4ql is stricter than SQLite, only the text read anew shows what a run has to refuse.
 			again++
@@ -291,7 +308,7 @@ func TestEngine_direct_plantedBugs(t *testing.T) {
 		t.Run(test.bug, func(t *testing.T) {
 			var found []int
 			kinds, first := map[string]int{}, map[string]string{}
-			other := 0
+			other, joins := 0, 0
 			for seed := range seeds {
 				var options engine.Options
 				options.Plant(test.bug)
@@ -307,6 +324,9 @@ func TestEngine_direct_plantedBugs(t *testing.T) {
 					other++
 					continue
 				}
+				if strings.Contains(violation, " join ") {
+					joins++
+				}
 				if found = append(found, int(seed)); len(found) == 2 && !night {
 					break
 				}
@@ -317,7 +337,7 @@ func TestEngine_direct_plantedBugs(t *testing.T) {
 				high, _ := slices.BinarySearch(found, from+100)
 				fewest = min(fewest, high-low)
 			}
-			t.Logf("%v of %v seeds find %v, at least %v of any 100 in a row, and %v by another violation: %v", len(found), seeds, test.bug, fewest, other, kinds)
+			t.Logf("%v of %v seeds find %v, at least %v of any 100 in a row, %v of them in a join, and %v by another violation: %v", len(found), seeds, test.bug, fewest, joins, other, kinds)
 			for _, kind := range slices.Sorted(maps.Keys(first)) {
 				t.Logf("%.700v", first[kind])
 			}

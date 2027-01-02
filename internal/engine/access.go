@@ -386,7 +386,12 @@ func never(t *s4qlpb.CreateTable, conditions []condition) bool {
 // condition with = for each of its columns, in key order, as [pinOf] gives it, or nil if some column
 // has none. No column of the primary key takes NULL, so a test for NULL pins none of them.
 func pointOf(t *s4qlpb.CreateTable, conditions []condition) []*s4qlpb.Value {
-	var point []*s4qlpb.Value
+	return pointIn(nil, t, conditions)
+}
+
+// pointIn is [pointOf] in the memory of point.
+func pointIn(point []*s4qlpb.Value, t *s4qlpb.CreateTable, conditions []condition) []*s4qlpb.Value {
+	point = point[:0]
 	for _, position := range t.GetPrimaryKey() {
 		v := pinOf(t, int(position), conditions)
 		if v == nil {
@@ -452,7 +457,12 @@ func placesOf(key []core.KeyColumn) []int {
 // If there is no IN, the first OR that has a range of the column after the pinned ones in each of its sides gives the
 // ranges to read, as [rangesOf] says, not yet in the order of the key.
 func fit(t *s4qlpb.CreateTable, index string, key []int, conditions []condition, b bugs) (access, error) {
-	a := access{index: index, planted: plantedPoints{pointBugs: b.pointBugs, accessBugs: b.accessBugs}}
+	return fitIn(nil, t, index, key, conditions, b)
+}
+
+// fitIn is [fit] with the values of equal in the memory of equal.
+func fitIn(equal []*s4qlpb.Value, t *s4qlpb.CreateTable, index string, key []int, conditions []condition, b bugs) (access, error) {
+	a := access{index: index, equal: equal[:0], planted: plantedPoints{pointBugs: b.pointBugs, accessBugs: b.accessBugs}}
 	var ors []condition
 	if slices.ContainsFunc(conditions, func(c condition) bool { return c.sides != nil }) {
 		all := conditions

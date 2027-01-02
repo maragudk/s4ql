@@ -172,6 +172,11 @@ type bugs struct {
 	// scansAlike makes a connection take a statement at rest for one that differs from it only in whether a bound
 	// of the scan is open, or in the direction of a column of its order.
 	scansAlike bool
+	// heldShape makes a cursor that starts over keep its statement also for a scan whose bounds are open where those of its text
+	// are not, or the other way round, or whose direction is the other.
+	heldShape bool
+	// heldValues makes a cursor that starts over bind the values of its first scan.
+	heldValues bool
 	// keysLeft makes a connection keep the keys in a temporary table that it keeps for a later statement.
 	keysLeft bool
 	// forgetDelete makes a commit object leave out the rows that the transaction deleted.

@@ -491,6 +491,106 @@ func TestStmt_Run(t *testing.T) {
 		})
 	}
 
+	for _, test := range append(tests, []struct {
+		name    string
+		sql     string
+		args    []sqlite.Value
+		columns int
+	}{
+		{"no column", "select ?1 union all select 2", []sqlite.Value{integer(1)}, 0},
+		{"rows of more bytes than the room together", "with recursive n(i) as (select 1 union all select i + 1 from n where i < 90) select i, printf('%0*d', i * 37 % 700, i), ?1 from n", []sqlite.Value{text("same")}, 3},
+		{"long rows among short ones", "with recursive n(i) as (select 1 union all select i + 1 from n where i < 40) select i, iif(i % 7 in (0, 1), printf('%05000d', i), 'short') from n where i > ?1", []sqlite.Value{integer(6)}, 2},
+		{"a failure after many rows", "with recursive n(i) as (select 1 union all select i + 1 from n where i < 50) select abs(iif(i = ?1, -9223372036854775808, i)) from n", []sqlite.Value{integer(20)}, 1},
+	}...) {
+		t.Run("should give the rows several at a time as one by one for "+test.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			for _, ctx := range []context.Context{context.Background(), ctx} {
+				for _, most := range []int{1, 2, 3, 8, sqlite.MaxBatch, 1000} {
+					a, b := connect(t, test.sql), connect(t, test.sql)
+					batch := sqlite.NewBatch()
+				runs:
+					for run := range 2 {
+						args := test.args
+						if run == 1 {
+							args = args[:len(args)-1]
+						}
+						more, err := a.StartRows(ctx, args, batch, test.columns, most)
+						for step, inBatch := 0, 0; ; step++ {
+							got, expected := make([]sqlite.Value, test.columns), make([]sqlite.Value, test.columns)
+							ok := batch.Next(got)
+							for !ok && err == nil && more {
+								inBatch = 0
+								more, err = a.StepRows(batch, test.columns, most)
+								ok = batch.Next(got)
+							}
+							if inBatch++; ok {
+								is.True(t, inBatch <= min(most, sqlite.MaxBatch), fmt.Sprint(inBatch))
+							}
+							var expectedOK bool
+							var expectedErr error
+							if step == 0 {
+								expectedOK, expectedErr = slowStart(ctx, b, args, expected)
+							} else if expectedOK, expectedErr = b.Step(); expectedOK {
+								b.Row(0, expected)
+							}
+							if ok {
+								is.Equal(t, say(expected, expectedOK, expectedErr), say(got, ok, nil))
+								continue
+							}
+							is.Equal(t, fmt.Sprint(expectedOK, expectedErr), fmt.Sprint(ok, err))
+							if err != nil {
+								break runs
+							}
+							break
+						}
+						is.NotError(t, b.Reset())
+						b.ClearBindings()
+					}
+				}
+			}
+		})
+	}
+
+	t.Run("should keep the rows of a batch while its statement starts again with another", func(t *testing.T) {
+		s := connect(t, "select 1, 'one' union all select 2, 'two'")
+		batch := sqlite.NewBatch()
+		more, err := s.StartRows(t.Context(), nil, batch, 2, 1)
+		is.NotError(t, err)
+		is.True(t, more)
+		is.NotError(t, s.Reset())
+		other, row := sqlite.NewBatch(), make([]sqlite.Value, 2)
+		_, err = s.StartRows(t.Context(), nil, other, 2, 1)
+		is.NotError(t, err)
+		_, err = s.StepRows(other, 2, 1)
+		is.NotError(t, err)
+		is.True(t, batch.Next(row))
+		is.Equal(t, "one", row[1].Text)
+		is.True(t, !batch.Next(row))
+	})
+
+	t.Run("should read the rows after the first of a statement into a batch that another has left", func(t *testing.T) {
+		left := connect(t, "select 1 union all select '"+strings.Repeat("x", 5000)+"' union all select 3")
+		batch := sqlite.NewBatch()
+		more, err := left.StartRows(t.Context(), nil, batch, 1, 4)
+		is.NotError(t, err)
+		is.True(t, more)
+		// The second row, which does not fit in the batch, is still to be read.
+		batch.Clear()
+		s, row := connect(t, "select 1 union all select 2 union all select 3"), make([]sqlite.Value, 1)
+		more, err = s.Start(t.Context(), nil, row)
+		is.NotError(t, err)
+		var got []int64
+		for more {
+			more, err = s.StepRows(batch, 1, 4)
+			is.NotError(t, err)
+			for batch.Next(row) {
+				got = append(got, row[0].Integer)
+			}
+		}
+		is.EqualSlice(t, []int64{2, 3}, got)
+	})
+
 	t.Run("should refuse a finalized statement", func(t *testing.T) {
 		s := connect(t, "select 1")
 		is.NotError(t, s.Finalize())
@@ -498,6 +598,10 @@ func TestStmt_Run(t *testing.T) {
 		_, err := s.Run(nil, nil)
 		is.True(t, errors.As(err, &e) && e.Code == 21, fmt.Sprint(err))
 		_, err = s.Start(t.Context(), nil, nil)
+		is.True(t, errors.As(err, &e) && e.Code == 21, fmt.Sprint(err))
+		_, err = s.StartRows(t.Context(), nil, sqlite.NewBatch(), 0, 1)
+		is.True(t, errors.As(err, &e) && e.Code == 21, fmt.Sprint(err))
+		_, err = s.StepRows(sqlite.NewBatch(), 0, 1)
 		is.True(t, errors.As(err, &e) && e.Code == 21, fmt.Sprint(err))
 	})
 }
@@ -686,6 +790,14 @@ func TestStmt_Run_failures(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			_, err := s.Start(ctx, nil, nil)
+			return err
+		},
+		"rows": func(_ *sqlite.Conn, s *sqlite.Stmt) error {
+			_, err := s.StartRows(context.Background(), nil, sqlite.NewBatch(), 0, sqlite.MaxBatch)
+			return err
+		},
+		"further rows": func(_ *sqlite.Conn, s *sqlite.Stmt) error {
+			_, err := s.StepRows(sqlite.NewBatch(), 0, sqlite.MaxBatch)
 			return err
 		},
 	} {

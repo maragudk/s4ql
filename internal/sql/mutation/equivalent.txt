@@ -784,16 +784,10 @@ internal/core/index.go table.scanConditions condition: key[scan.pinned()].Descen
 	The planted bug turnDescBound: the bounds change places on every column, also an ascending one, another wrong scan, and the bug is found by it.
 internal/core/index.go table.scanConditions condition: key[scan.pinned()].Descending => !key[scan.pinned()].Descending
 	The planted bug turnDescBound: the bounds change places on an ascending column and not on a descending one, another wrong scan, and the bug is found by it.
-internal/core/index.go indexSteps.first condition: err != nil => false #2
-	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go indexSteps.first remove statement: return nil, false, err => #2
-	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go indexSteps.first condition: err != nil => false #3
-	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go indexSteps.first remove statement: return nil, false, err => #3
-	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
-internal/core/index.go indexSteps.first remove statement: i.close() =>
-	The prepare and the bind come after the lookup of the table, which has read the schema that the prepare reads, and after table.checkScan, which accepted every value that the bind binds, so no file system of the tests makes either fail: they fail only for want of memory.
+internal/core/index.go indexSteps.statement condition: err != nil => false #2
+	The prepare comes after the lookup of the table, which has read the schema that it reads, so no file system of the tests makes it fail: it fails only for want of memory.
+internal/core/index.go indexSteps.statement remove statement: return nil, false, err => #2
+	The prepare comes after the lookup of the table, which has read the schema that it reads, so no file system of the tests makes it fail: it fails only for want of memory.
 internal/core/index.go scanned condition: err != nil => false
 	The table comes from a lookup with its indexes, so t.index does not fail as checkIndexed would.
 internal/core/index.go scanned remove statement: return nil, err =>
@@ -1318,17 +1312,17 @@ internal/engine/operator.go condition.holds boolean: false => true
 # condition.holds. Every mutant of the line changes the comparison only with the planted bug, which is
 # then true of other rows, or of none of them, in this path; the tests of the planted bugs find it by
 # the comparisons of arithmetic, which condition.computed plants it in too.
-internal/engine/operator.go condition.holds condition: c.nullCompares && (v.HasNull() || c.value.HasNull()) && c.op != stmt.OpIsNull && c.op != stmt.OpIsNotNull => false
+internal/engine/operator.go condition.holds condition: c.nullCompares && (v.HasNull() || value.HasNull()) && c.op != stmt.OpIsNull && c.op != stmt.OpIsNotNull => false
 	The planted bug nullCompares left out of a comparison of two columns, which its comparisons of arithmetic find.
-internal/engine/operator.go condition.holds condition: c.nullCompares && (v.HasNull() || c.value.HasNull()) && c.op != stmt.OpIsNull => false
+internal/engine/operator.go condition.holds condition: c.nullCompares && (v.HasNull() || value.HasNull()) && c.op != stmt.OpIsNull => false
 	As the mutant above: nullCompares left out of a comparison of two columns.
-internal/engine/operator.go condition.holds condition: c.nullCompares && (v.HasNull() || c.value.HasNull()) => false
+internal/engine/operator.go condition.holds condition: c.nullCompares && (v.HasNull() || value.HasNull()) => false
 	As the mutant above: nullCompares left out of a comparison of two columns.
 internal/engine/operator.go condition.holds condition: c.nullCompares => false
 	As the mutant above: nullCompares left out of a comparison of two columns.
 internal/engine/operator.go condition.holds remove statement: return true, nil =>
 	As the mutant above: nullCompares left out of a comparison of two columns.
-internal/engine/operator.go condition.holds condition: (v.HasNull() || c.value.HasNull()) => false
+internal/engine/operator.go condition.holds condition: (v.HasNull() || value.HasNull()) => false
 	As the mutant above: nullCompares left out of a comparison of two columns.
 internal/engine/operator.go condition.holds condition: c.op != stmt.OpIsNotNull => true
 	A comparison of two columns is never a test for NULL, so the condition is the same.
@@ -1342,11 +1336,11 @@ internal/engine/operator.go condition.holds operator: c.op != stmt.OpIsNull => c
 	nullCompares left out of a comparison of two columns, which is never a test for NULL.
 internal/engine/operator.go condition.holds operator: c.op != stmt.OpIsNotNull => c.op == stmt.OpIsNotNull
 	nullCompares left out of a comparison of two columns, which is never a test for NULL.
-internal/engine/operator.go condition.holds condition: (v.HasNull() || c.value.HasNull()) => true
+internal/engine/operator.go condition.holds condition: (v.HasNull() || value.HasNull()) => true
 	The planted bug nullCompares then makes every comparison of two columns true, another wrong answer, which the tests of the planted bugs find.
-internal/engine/operator.go condition.holds condition: (v.HasNull() || c.value.HasNull()) => !(v.HasNull() || c.value.HasNull())
+internal/engine/operator.go condition.holds condition: (v.HasNull() || value.HasNull()) => !(v.HasNull() || value.HasNull())
 	The planted bug nullCompares then makes a comparison of two columns that are not NULL true, another wrong answer, which the tests of the planted bugs find.
-internal/engine/operator.go condition.holds operator: v.HasNull() || c.value.HasNull() => v.HasNull() && c.value.HasNull()
+internal/engine/operator.go condition.holds operator: v.HasNull() || value.HasNull() => v.HasNull() && value.HasNull()
 	The planted bug nullCompares then only where both columns are NULL, which its tests find as before.
 internal/engine/operator.go condition.holds condition: v.HasNull() => true
 	The planted bug nullCompares then makes every comparison of two columns true, another wrong answer, which the tests of the planted bugs find.
@@ -1354,11 +1348,11 @@ internal/engine/operator.go condition.holds condition: v.HasNull() => false
 	The planted bug nullCompares then only where the second column is NULL, which its tests find as before.
 internal/engine/operator.go condition.holds condition: v.HasNull() => !v.HasNull()
 	The planted bug nullCompares then true where the first column is not NULL, another wrong answer, which the tests of the planted bugs find.
-internal/engine/operator.go condition.holds condition: c.value.HasNull() => true
+internal/engine/operator.go condition.holds condition: value.HasNull() => true
 	The planted bug nullCompares then makes every comparison of two columns true, another wrong answer, which the tests of the planted bugs find.
-internal/engine/operator.go condition.holds condition: c.value.HasNull() => false
+internal/engine/operator.go condition.holds condition: value.HasNull() => false
 	The planted bug nullCompares then only where the first column is NULL, which its tests find as before.
-internal/engine/operator.go condition.holds condition: c.value.HasNull() => !c.value.HasNull()
+internal/engine/operator.go condition.holds condition: value.HasNull() => !value.HasNull()
 	The planted bug nullCompares then true where the second column is not NULL, another wrong answer, which the tests of the planted bugs find.
 internal/engine/operator.go condition.holds boolean: true => false
 	nullCompares left out of a comparison of two columns: the NULL comparison is then false, as without the bug, and its comparisons of arithmetic find it.
@@ -1388,15 +1382,15 @@ internal/engine/operator.go build.types condition: fc.Expression.Present() || ar
 	build.arithmetic of a condition without arithmetic binds nothing and refuses nothing; it sets only the flags of the planted bugs errorSkipsRow, which only a computed condition reads, and nullCompares, which only a computed or a paired condition reads.
 internal/engine/operator.go build.types condition: fc.Expression.Present() => true
 	As the mutant above: build.arithmetic of a condition without arithmetic binds nothing and refuses nothing.
-internal/engine/operator.go build.types condition: arithmetic != nil => true #2
+internal/engine/operator.go build.types condition: arithmetic != nil => true
 	As the mutant above: build.arithmetic of a condition without arithmetic binds nothing and refuses nothing.
-internal/engine/operator.go build.types remove statement: continue => #2
+internal/engine/operator.go build.types remove statement: continue => #7
 	The value of a subquery is computed later, so it is nil here, and the next check goes on to the next condition anyway.
-internal/engine/operator.go build.types condition: arithmetic != nil => false #3
+internal/engine/operator.go build.types condition: arithmetic != nil => false #2
 	The value of a condition with arithmetic is computed later, or for each row, so it is nil here, and the check of nil goes on to the next condition anyway.
-internal/engine/operator.go build.types condition: err != nil => false #3
+internal/engine/operator.go build.types condition: err != nil => false #10
 	valueName fails only for a value that is no literal and no parameter, and only those have a value here.
-internal/engine/operator.go build.types remove statement: return err => #3
+internal/engine/operator.go build.types remove statement: return err => #10
 	As the mutant above: valueName does not fail for a literal or a parameter.
 internal/engine/operator.go build.arithmetic condition: c.constant != nil => true
 	Only with the planted bug constantsServeNothing, which then marks also a condition with a side computed for each row, which serves no access anyway.

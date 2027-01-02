@@ -195,6 +195,9 @@ type Value struct {
 	Blob    []byte
 }
 
+// MaxBatch is the most rows that a [Batch] holds.
+const MaxBatch = 32
+
 // Run is a statement that [Conn.RunAll] runs, as [Stmt.Run] does without arguments: First gets the values of its first row,
 // and Rows the number of its rows. With Ends set, which takes a First with room for a value, it is the last that runs where
 // the first value of its first row is the integer Until.

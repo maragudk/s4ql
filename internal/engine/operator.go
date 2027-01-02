@@ -97,6 +97,8 @@ type scan struct {
 	// reuse allows the table cursor to overwrite a row on its next step. The
 	// consumer must copy any value that it keeps beyond that step.
 	reuse bool
+	// ahead is how many rows the first read of the storage may take at once, as [core.Cursor.ReadAhead] says, or 0 for one.
+	ahead int
 	// streams is whether the rows are those of a body, which body gives unless the names of the scan
 	// are only checked. The scan has no access then but one of no row.
 	streams bool
@@ -191,6 +193,8 @@ type project struct {
 	positions []int
 	// named are the columns of the rows.
 	named []Column
+	// reuse lets it overwrite the slice of the row that it gave last, as [lend] says.
+	reuse bool
 }
 
 func (p *project) scanned() *scan {
@@ -208,15 +212,63 @@ func (p *project) rows(ctx context.Context) iter.Seq2[[]*s4qlpb.Value, error] {
 func (p *project) below() source { return p.src }
 
 func (p *project) pass(context.Context) (passing, error) {
+	var lent []*s4qlpb.Value
 	return rowWork(func(row []*s4qlpb.Value) ([]*s4qlpb.Value, verdict, error) {
-		out, err := picked(row, p.positions)
+		out, err := picked(lent, row, p.positions)
+		if p.reuse {
+			lent = out
+		}
 		return out, goOn, err
 	}), nil
 }
 
-// picked gives the values of the row at the positions, in their order.
-func picked(row []*s4qlpb.Value, positions []int) ([]*s4qlpb.Value, error) {
-	out := make([]*s4qlpb.Value, len(positions))
+// lend lets the scans below src overwrite the row that they gave last once the next one is asked for, and the joins and the lists
+// their rows, as far as the operators between them and src keep no row either. Whoever reads the rows of src keeps none of their
+// values when it asks for the next one. ahead is how many rows a scan reads at once to begin with: as many as it can where
+// every row is read, and few where the reading can end early.
+func lend(src source, ahead int) {
+	switch s := src.(type) {
+	case *named:
+		lend(s.source, ahead)
+	case *filter:
+		if s.bugs == nil {
+			lend(s.src, ahead)
+		}
+	case *project:
+		s.reuse = true
+		lend(s.src, ahead)
+	case *resultRows:
+		s.reuse = true
+		lend(s.src, ahead)
+	case *limit:
+		lend(s.src, int(max(1, min(int64(ahead), s.n))))
+	case *directRows:
+		lend(&s.scan, ahead)
+	case *nestedLoop:
+		if s.keepsOuter() {
+			return
+		}
+		s.reuse = true
+		lend(&s.inner, ahead)
+		lend(s.below(), ahead)
+	case *scan:
+		if !s.streams && s.held == nil {
+			s.reuse, s.ahead = true, ahead
+		}
+	}
+}
+
+// room gives a slice of n values: of, which the caller gives again for the next row, where it has as many, or else a new one.
+func room(of []*s4qlpb.Value, n int) []*s4qlpb.Value {
+	if of == nil || cap(of) < n {
+		return make([]*s4qlpb.Value, n)
+	}
+	return of[:n]
+}
+
+// picked gives the values of the row at the positions, in their order, in the [room] of out.
+func picked(out, row []*s4qlpb.Value, positions []int) ([]*s4qlpb.Value, error) {
+	out = room(out, len(positions))
 	for i, position := range positions {
 		if err := asked(row[position], position); err != nil {
 			return nil, err
@@ -267,7 +319,11 @@ func (a aggInput) eval(row []*s4qlpb.Value) (*s4qlpb.Value, error) {
 // too: a source may give each row in the same values. A value that holds a blob never holds nil, so a
 // blob of no bytes stays a blob.
 func cloneValue(v *s4qlpb.Value) *s4qlpb.Value {
-	c := &s4qlpb.Value{}
+	return cloneInto(&s4qlpb.Value{}, v)
+}
+
+// cloneInto makes c, which is empty, the [cloneValue] of v, and gives it, or what stands for v where c cannot.
+func cloneInto(c, v *s4qlpb.Value) *s4qlpb.Value {
 	switch v.WhichKind() {
 	case s4qlpb.Value_Integer_case:
 		c.SetInteger(v.GetInteger())
@@ -295,6 +351,38 @@ func cloneValues(values []*s4qlpb.Value) []*s4qlpb.Value {
 		out[i] = cloneValue(v)
 	}
 	return out
+}
+
+// cloneRecord gives [cloneValue] of each of the values of the key and of the row, in slices that hold nothing else. They
+// share their memory, as they come and go together, and a value that is in both is there once.
+func cloneRecord(key, row []*s4qlpb.Value) (ownKey, ownRow []*s4qlpb.Value) {
+	n := len(key)
+	out := make([]*s4qlpb.Value, n+len(row))
+	shared := 0
+	for i, v := range key {
+		if slices.Contains(row, v) {
+			shared++
+			continue
+		}
+		out[i] = v
+	}
+	values := make([]s4qlpb.Value, len(out)-shared)
+	next := func(v *s4qlpb.Value) *s4qlpb.Value {
+		c := &values[0]
+		values = values[1:]
+		return cloneInto(c, v)
+	}
+	for i, v := range row {
+		out[n+i] = next(v)
+	}
+	for i, v := range key {
+		if out[i] != nil {
+			out[i] = next(v)
+		} else {
+			out[i] = out[n+slices.Index(row, v)]
+		}
+	}
+	return out[:n:n], out[n:]
 }
 
 // havingConditions separates the tests before the scan, after WHERE on
@@ -998,7 +1086,7 @@ func (f *filter) holds(row []*s4qlpb.Value) (bool, error) {
 // holds reports whether the condition is true of the row. A comparison with NULL on either side is
 // neither true nor false, as in SQLite, and gives false, as a WHERE leaves the row out for both. A
 // test for NULL is always true or false.
-func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
+func (c *condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	if c.once {
 		return c.outcome, nil
 	}
@@ -1009,13 +1097,14 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 		// The value of EXISTS, 1 or 0, which the statement computes once, or, for a correlated subquery, for
 		// each row.
 		if c.lateral != nil {
-			var err error
-			if c.value, err = c.lateral.value(row); err != nil {
+			v, err := c.lateral.value(row)
+			if err != nil {
 				return false, err
 			}
 			if c.not && c.lateral.checked.how.bugs.lateralNullExists && c.lateral.nullArgument(row) {
 				return false, nil
 			}
+			return existing(v, c.not), nil
 		}
 		return c.exists(), nil
 	}
@@ -1040,16 +1129,17 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	if c.position < 0 || c.position >= len(row) {
 		return false, internalError("a condition of the column at %v of a row of %v values", c.position, len(row))
 	}
-	v := row[c.position]
+	// The rows share the condition, so its value stays as it is.
+	v, value := row[c.position], c.value
 	if c.paired {
 		if c.pair < 0 || c.pair >= len(row) {
 			return false, internalError("a condition of the column at %v of a row of %v values", c.pair, len(row))
 		}
-		c.value = row[c.pair]
-		if err := asked(c.value, c.pair); err != nil {
+		value = row[c.pair]
+		if err := asked(value, c.pair); err != nil {
 			return false, err
 		}
-		if c.nullCompares && (v.HasNull() || c.value.HasNull()) && c.op != stmt.OpIsNull && c.op != stmt.OpIsNotNull {
+		if c.nullCompares && (v.HasNull() || value.HasNull()) && c.op != stmt.OpIsNull && c.op != stmt.OpIsNotNull {
 			// The planted bug.
 			return true, nil
 		}
@@ -1063,10 +1153,10 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 	case stmt.OpIsNotNull:
 		return !v.HasNull(), nil
 	}
-	if v.HasNull() || c.value.HasNull() {
+	if v.HasNull() || value.HasNull() {
 		return false, nil
 	}
-	n, err := compare(v, c.value)
+	n, err := compare(v, value)
 	if err != nil {
 		return false, err
 	}
@@ -1088,9 +1178,10 @@ func (c condition) holds(row []*s4qlpb.Value, limit int) (bool, error) {
 }
 
 // exists reports whether the EXISTS or the NOT EXISTS of the value 1 or 0 is true. No value is true of neither.
-func (c condition) exists() bool {
-	return c.value.HasInteger() && (c.value.GetInteger() == 1) == !c.not
-}
+func (c *condition) exists() bool { return existing(c.value, c.not) }
+
+// existing is [condition.exists] of the value v of an EXISTS, or a NOT EXISTS with not.
+func existing(v *s4qlpb.Value, not bool) bool { return v.HasInteger() && (v.GetInteger() == 1) == !not }
 
 // computed reports whether the condition, whose side that it tests or whose value is computed for
 // each row, is true of the row. It computes both sides, in the order of the text, also where the
@@ -2690,7 +2781,7 @@ func buildQuery(ctx context.Context, r reader, q *Query, args []*s4qlpb.Value, l
 	if q.WithError != nil {
 		return nil, q.WithError
 	}
-	if src, err := how.kept.directly(r, args, limit, how.ordered); src != nil || err != nil {
+	if src, err := how.kept.directly(ctx, r, args, limit, how); src != nil || err != nil {
 		return src, err
 	}
 	res := how.kept.taken()
@@ -4100,6 +4191,37 @@ func (b build) plainValue(e Expr) (*s4qlpb.Value, error) {
 	return v, checkValueLength(e, v, b.args, b.limit)
 }
 
+// ofJoin puts in c the join of the scan s whose ON has the condition fc, if one has it.
+func (c *condition) ofJoin(fc Condition, s *scan) {
+	if fc.On {
+		c.on = fc.Join
+		c.match = s.join.loops()[fc.Join-1].leftJoin
+	}
+}
+
+// pair puts in c the column that the condition fc compares another column of the scan s with, where it compares the two alone, and
+// reports whether it does. Two of the same class compare as in SQLite, with no conversion and no evaluator.
+func (b build) pair(fc Condition, s *scan, c *condition) (bool, error) {
+	arithmetic, _ := fc.Value.(*Arithmetic)
+	if arithmetic == nil || arithmetic.Expression.Kind != stmt.ExprColumn || fc.Expression.Present() {
+		return false, nil
+	}
+	pair, ok := b.positions(s.table)[arithmetic.Expression.Column.Fold()]
+	if !ok {
+		return false, internalError("a condition of the column %v, which the table %v does not have", arithmetic.Expression.Column.Value, s.table.GetTable())
+	}
+	if c.position < 0 {
+		return false, internalError("a comparison with the column %v of a condition of no column", arithmetic.Expression.Column.Value)
+	}
+	columns := s.table.GetColumns()
+	value, tested := columnClass(columns[pair].GetType()), columnClass(columns[c.position].GetType())
+	if value != tested || value.several() {
+		return false, unmet(fmt.Sprintf("%v compared with %v", columnName(s.table, pair), columnName(s.table, c.position)))
+	}
+	c.paired, c.pair, c.nullCompares = true, pair, b.how.bugs.nullCompares
+	return true, nil
+}
+
 // types of the values of the conditions of the filter f of the scan s: "not supported" for the first
 // value, in the order of the text, that is of another type than its column. A subquery is checked
 // where it is, as [subqueries.types] says.
@@ -4113,10 +4235,7 @@ func (b build) plainValue(e Expr) (*s4qlpb.Value, error) {
 func (b build) types(f *Filter, s *scan, conditions []condition) error {
 	for i := range conditions {
 		c, fc := &conditions[i], f.Conditions[i]
-		if fc.On {
-			c.on = fc.Join
-			c.match = s.join.loops()[fc.Join-1].leftJoin
-		}
+		c.ofJoin(fc, s)
 		if fc.Sides != nil {
 			if err := b.orTypes(fc, s, c); err != nil {
 				return err
@@ -4145,22 +4264,9 @@ func (b build) types(f *Filter, s *scan, conditions []condition) error {
 			continue
 		}
 		arithmetic, _ := fc.Value.(*Arithmetic)
-		if arithmetic != nil && arithmetic.Expression.Kind == stmt.ExprColumn && !fc.Expression.Present() {
-			// A column compared with a column alone, of the same class, compares them as SQLite does,
-			// with no conversion and no evaluator.
-			pair, ok := b.positions(s.table)[arithmetic.Expression.Column.Fold()]
-			if !ok {
-				return internalError("a condition of the column %v, which the table %v does not have", arithmetic.Expression.Column.Value, s.table.GetTable())
-			}
-			if c.position < 0 {
-				return internalError("a comparison with the column %v of a condition of no column", arithmetic.Expression.Column.Value)
-			}
-			columns := s.table.GetColumns()
-			value, tested := columnClass(columns[pair].GetType()), columnClass(columns[c.position].GetType())
-			if value != tested || value.several() {
-				return unmet(fmt.Sprintf("%v compared with %v", columnName(s.table, pair), columnName(s.table, c.position)))
-			}
-			c.paired, c.pair, c.nullCompares = true, pair, b.how.bugs.nullCompares
+		if paired, err := b.pair(fc, s, c); err != nil {
+			return err
+		} else if paired {
 			continue
 		}
 		if fc.Expression.Present() || arithmetic != nil {

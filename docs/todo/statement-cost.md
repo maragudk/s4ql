@@ -197,6 +197,66 @@ SQLite itself, through its driver, takes 34,289 instructions and 18 objects for 
 
 **How it was checked.** `TestEngine_direct` compares each read with SQLite and with the same text read anew. A run of 3,000 of its seeds gave 1,079,000 reads by key and of short ranges, of which 261,000 ran on a kept select and 539,000 were refused for the type of an argument, between 7,400 changes of the schema that stayed and 7,400 that were rolled back. None differed. The seven planted bugs of what is kept are in [the engine's README](../../internal/engine/README.md#what-the-runs-of-a-text-share).
 
+## Short ranges, filters, and joins (built 2027-01-02)
+
+At c44cfc74 short ranges and joins took up to six times as long as on SQLite, at the scale small. No cut changes an answer, the order of the loops, or a count of rows. Shares are of the CPU time of an operation, with what the function calls, in the [Linux profiles](../../bench/results/2027-01-02-c44cfc74-medium-profile-linux-shares-cpu.txt) of c44cfc74 at the scale medium:
+
+| Cost | Share before | What was done |
+|---|---|---|
+| Starting the lookup of each outer row of a join: `core.(*indexSteps).first`, `core.(*conn).getColumns` | 34.0 % of `open-faults`, 35.2 % of `stretch` | One cursor holds one statement for all the lookups (`Cursor.Hold`, `Cursor.Again`, `heldLookups`). Each lookup binds its values and steps. Before, each found the table, built the text, looked up the prepared statement, and gave it back. A lookup by the whole primary key goes the same way, and no longer by a `get`. |
+| A call into C for each row: `sqlite.(*Stmt).StepRow` | 12.9 % of `open-faults`, 33.7 % of `fullest-days` | One call reads up to 32 rows (`sqlite.Batch`), also those after the first of a scan that SQLite sorts. |
+| Allocation | 18.5 % of `open-faults`, 13.1 % of `stretch` | The next row overwrites the last one where the operator above folds it, filters it away, or copies it (`lend`). |
+| `engine.buildQuery` | 17.5 % of `trails-at-post`, 8.2 % of `stretch` | A join of stored columns with simple conditions is kept whole (`directPlan`), as a select of one table was already. |
+| Testing the conditions of a row: `engine.(*filter).holds` | 9.0 % of `fullest-days` | `condition.holds` no longer copies the condition, about 450 bytes, for each condition of each row. |
+| Counting the parameters of the statement at each run | about 2 % of a short join | The number is kept with the text. |
+
+How the code works now is in the READMEs of [the engine](../../internal/engine/README.md#cursors), [the core](../../internal/core/README.md#the-interface), and [the binding](../../internal/sqlite/README.md#layout).
+
+**A join still runs two statements.** The brief asked whether one statement of SQLite can give the rows of an index's entries. Within one scan it did already: the scan names its index, and SQLite fetches each row by its key in the same statement, or answers from the index alone. The two steps were those of a join, the outer scan and the lookup for each of its rows. They stay two statements, so the order of the loops, the types, and the errors are those of before.
+
+**No cursor of SQLite is open on a table while a statement changes it.** A write collects its keys first, as before, and a cursor of a transaction that writes neither holds its statement nor reads ahead. `TestCursor` pins that.
+
+Instructions and objects for each operation at the scale small, on macOS, with the driver. One tool took all these counts on 2027-01-02, so they compare with each other and not with the table of the section before:
+
+| Operation | Instructions, before and after | Objects | Instructions of SQLite |
+|---|---|---|---|
+| `trails/open-faults` (a join) | 2,570,391, 1,299,543 | 1,978, 572 | 399,027 |
+| `trails/stretch` (a join) | 586,870, 442,539 | 412, 225 | 122,375 |
+| `trails/trails-at-post` (a join) | 263,640, 215,058 | 158, 121 | 59,908 |
+| `ranges/faint` | 1,380,262, 757,722 | 1,255, 254 | 275,778 |
+| `ranges/rest-of-night` | 540,355, 408,853 | 399, 140 | 266,312 |
+| `ranges/dusk-and-dawn` | 716,488, 561,099 | 431, 190 | 391,216 |
+| `ranges/last-night` | 167,276, 168,435 | 97, 93 | 35,537 |
+| `aggregates/fullest-days` | 2,108,250, 1,753,896 | 1,300, 468 | 395,592 |
+| `aggregates/by-pier` | 2,674,792, 2,325,073 | 1,294, 278 | 833,152 |
+| `aggregates/totals` | 2,074,927, 1,753,323 | 1,054, 141 | 856,675 |
+| `trails/post` (a read by key) | 94,401, 95,078 | 54, 52 | 43,856 |
+
+Single runs differ by about 5 %, so `last-night` and `post` did not change. Wall time is not measured yet: that needs an idle machine.
+
+Two Linux profiles at the scale medium, from before the round (d610793a) and after it (52af7d15), were taken on a loaded machine, and SQLite itself took about half as long again in the second. So only the ratio to SQLite in the same run says something, and not much: `open-faults` went from 3.6 to 2.6 times SQLite, `faint` from 4.2 to 2.7, `fullest-days` from 4.7 to 3.9, `stretch` from 3.1 to 2.7, `by-pier` from 3.0 to 2.5, and `trails-at-post` from 3.7 to 3.4. `last-night` stayed at about 4.
+
+**What is left, and why.** The shares are from the profile after the round.
+
+- **SQLite's own steps,** in the joins: `sqlite3_step` is 44 % of `open-faults` and 41 % of `stretch`. Of `core.(*indexSteps).first`, which is 52 % of `open-faults` now, all but 4 percentage points are inside the one call into C.
+- **The fixed cost of a statement,** in `last-night`, `trails-at-post`, and `stretch`. Starting the read transaction and its snapshot (`core.(*Reader).Read`) takes 15.0 % of `trails-at-post` and 6.8 % of `stretch`, and `buildQuery` still 11.6 % and 6.7 %. `last-night`, a `max` of a key column, also builds its aggregate at each run.
+- **The work on each row,** in `fullest-days` and `by-pier`. `grouping.row` takes 27.7 % and 19.0 % of them, and much of the rest is SQLite's steps.
+
+**What else changed,** none of it an answer:
+
+- **A failure of the cache comes up to 31 rows earlier.** An I/O error at a row now comes before the rows that were read with it, where it came after them. SQLite can have rolled the read transaction back at the failure, and a lookup made while those rows are given would read a newer state. Such a failure stops the instance. A first fix after the review gave the rows first, and the second review found that fault.
+- **A scan that SQLite sorts gives its temporary files back when its last batch is read,** and not when its last row is given. So a statement can need less temporary space than before, and never more.
+- **A scan that ends early has read up to a batch more in SQLite than it gave,** below a LIMIT or where the caller stops. `RowsRead` counts only the rows given, as before.
+
+**How it was checked.** The runs below, on the final code, found no difference.
+
+- **`TestEngine_lentRows`** compares generated ranges, reads by an index, joins, and groupings with SQLite, in write transactions, in read transactions, and outside them. In the last two, each `next` first poisons the row that the cursor lent last. 3,000 seeds gave 560,196 reads, of which s4ql refused 66,942. Among the others were 140,089 ranges, 223,136 inner joins, 130,029 left joins, and 64,163 chains of three tables; 121,807 had a LIMIT, 227,974 read backward, 127,562 read by an index, and 193,710 met a NULL. Between them came 5,971 indexes created, 1,952 dropped, 3,958 other changes of the schema, 8,092 writes, and 10,027 transactions rolled back.
+- **`TestEngine_direct`** now has joins among its reads. 3,000 seeds gave 1,078,990 reads, of which 194,027 ran on a kept plan, 23,830 of them joins.
+- **`TestCursor_Again`** compares each scan of a held cursor with the same scan on a cursor of its own: 160,000 scans in 1,000 seeds.
+- **Five planted bugs are new:** [three in the engine](../../internal/engine/README.md#cursors) and [two in the core](../../internal/core/README.md#the-interface).
+
+Two faults came up on the way. `TestEngine_lentRows` found at once that a batch given back to its connection still said that its statement stood at a row, so the first row of a sorted scan came twice; `Batch.Clear` forgets it now. The codex reviewer found that `orderedReader`, through which the tests read, hid the held lookups of joins whose rows stream; it passes them on now.
+
 ## The position of a read (built 2027-01-02)
 
 Option 6 of [reader-pages-2027-01-02.md](../research/reader-pages-2027-01-02.md), and no other. Every read read the position of the cache and the version of its schema, two statements and a page. A read connection now keeps both, with the number that [`pragma data_version`](https://sqlite.org/pragma.html#pragma_data_version) gave, and gives them again while the number is the same (`conn.snapshot`). Any other number, and any error, reads both again.
@@ -251,6 +311,8 @@ These workloads have no crash, so the build without them finds the same seeds.
 
 ## Open
 
+- **A join sorts where its ORDER BY leaves out a pinned column,** although the loops deliver the order. Examples are `where w.trail = ? order by w.leg`, and an ORDER BY without the inner key column that the lookup pins. In a trial `nestedLoop.delivers` skipped the pinned columns. With only part of this round's cuts in place, that took `stretch` from 496,000 to 414,000 instructions and from 289 to 206 objects, and `open-faults` from 1,377,000 to 1,109,000 and from 855 to 577; `trails-at-post` gained nothing. The engine's hand tests and the profiles `joins`, `joins3`, and `cte` passed. `TestSeedReplays`, `TestPinnedExamples`, and `TestConn_differential` failed, because the model of joins (`orderedKeys` in `internal/sql/stmt/stmttest/joinmodel.go`) judges the event's `statement.order` and expects `sorted`. So the cut was taken back, and needs the same rule in the model first. It would change no row, only `statement.order`, the error of a sort record longer than the length limit, and the errors of rows that a LIMIT leaves unread.
+- **An aggregate without GROUP BY is not kept whole,** nor is a `max` or `min` at the end of a key, such as `last-night`. `buildQuery` builds both at each run: about 40 % of `last-night` in the profile after the round, which has few samples of it.
 - **The sets of columns that a transaction reads, fixed on 2026-12-31.** A scan and a read by key ask the cache for the columns that the statement uses, and each set of columns is a text of its own, which the transaction keeps prepared until it ends. 1,000 sets of a table in one transaction prepared 1,002 statements, about 4 KB each: 4 MB, and 34 MB for 8,192. No statement was evicted, and a read took 0.9 µs with 1,000 at rest, against 0.7 with 16. The reads of a transaction now ask for 16 different sets of a table as they are (`conn.readColumns` in the core). After those, a read by an index whose key holds the columns asks for every column of the key, so the index still answers alone, and any other asks for the whole row. The values that were not asked for are left out. A scan that sorts still asks for its columns alone, since its sorter counts against the statement's limit. That left the texts themselves without a bound: 20,000 different texts of a sorted scan held 74 MB in SQLite and 12 MB in Go at the end of the transaction, and 0.8 MB outside one, where 128 statements stay. A connection now keeps fewer than 256 at rest inside a transaction too, those that it used last, at most eight of them longer than 8 KiB (`conn.trim`), which is 2 MB for the same texts. The next transaction starts anew.
 - **The commit of the cache is over a third of what is left of a small write,** about 25 µs, and is SQLite's: the write-ahead log and its sync.
 

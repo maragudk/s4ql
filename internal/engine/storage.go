@@ -309,6 +309,16 @@ func (c coreReadTx) scan(ctx context.Context, name string, s core.IndexScan) cur
 	return coreCursor{c.r.IndexCursor(ctx, name, s)}
 }
 
+// lookups of the table with the name, or nil for the one of the schema.
+func (c coreReadTx) lookups(ctx context.Context, name string) lookups {
+	if isSchema(name) {
+		return nil
+	}
+	l := c.r.IndexCursor(ctx, name, core.IndexScan{})
+	l.Hold()
+	return coreCursor{l}
+}
+
 func (c coreReadTx) get(ctx context.Context, name string, key []*s4qlpb.Value, columns []int) ([]*s4qlpb.Value, error) {
 	if isSchema(name) {
 		return getSchema(ctx, c.r, key, columns)

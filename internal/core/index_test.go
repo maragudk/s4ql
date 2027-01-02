@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -1962,6 +1963,13 @@ func checkIndexScans(t *testing.T, in *choices, every bool) scanStats {
 	is.NotError(t, err)
 	is.Equal(t, describe(table), describe(got))
 
+	// held starts over for every scan, reads ahead, and lends its rows.
+	held := r.IndexCursor(t.Context(), table.GetTable(), core.IndexScan{})
+	held.Hold()
+	held.ReuseRow()
+	held.ReadAhead(1 + len(rows)%5)
+	defer held.Close()
+
 	var stats scanStats
 	// all is the number of rows of the table.
 	all := len(plainScan(t, plain, table, nil, core.IndexScan{}))
@@ -2000,6 +2008,22 @@ func checkIndexScans(t *testing.T, in *choices, every bool) scanStats {
 		}
 		want := plainScan(t, plain, table, ci, scan)
 		is.EqualSlice(t, want, got, what)
+		is.Equal(t, int64(len(want)), r.RowsRead()-read, what)
+		// Every third scan ends before its last row.
+		want, read = want[:len(want)-min(len(want), stats.scans%3%2)], r.RowsRead()
+		held.Again(scan)
+		for i := 0; i <= len(want); i++ {
+			if i == len(want) && stats.scans%3 == 1 {
+				break
+			}
+			values, err := held.Next()
+			is.NotError(t, err, what)
+			if i == len(want) {
+				is.True(t, values == nil, what)
+				break
+			}
+			is.Equal(t, want[i], text(values), what)
+		}
 		is.Equal(t, int64(len(want)), r.RowsRead()-read, what)
 		sql, plan, err := r.ScanPlan(t.Context(), table.GetTable(), scan)
 		is.NotError(t, err, what)
@@ -2218,6 +2242,251 @@ func TestCursor(t *testing.T) {
 		c.Close()
 		is.Equal(t, int64(5), r.RowsRead())
 		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should count the rows that it gives and not those that it read ahead", func(t *testing.T) {
+		r, err := startRead(t, serve(t))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
+		c.ReadAhead(4)
+		is.Equal(t, int64(1), next(t, c))
+		is.Equal(t, int64(2), next(t, c))
+		is.Equal(t, int64(2), r.RowsRead())
+		c.Close()
+		is.Equal(t, int64(2), r.RowsRead())
+		c = r.IndexCursor(t.Context(), "t", core.IndexScan{})
+		c.ReadAhead(1)
+		for _, want := range []int64{1, 2, 3, 4, 5, 0, 0} {
+			is.Equal(t, want, next(t, c))
+		}
+		is.Equal(t, int64(7), r.RowsRead())
+	})
+
+	t.Run("should fail as a scan of one row at a time does when it reads ahead, at the row that it cannot read or up to a batch before it", func(t *testing.T) {
+		vfs, err := faultvfs.New()
+		is.NotError(t, err)
+		defer func() { is.NotError(t, vfs.Close()) }()
+		w := newWorld(t)
+		d := w.serve(t, "a", core.Options{})
+		ct := tableOf("t", 1, "k", "v")
+		ct.GetColumns()[1].SetType(s4qlpb.Type_TYPE_TEXT)
+		steps := []step{createWith(ct)}
+		for k := range 60 {
+			steps = append(steps, upsert("t", k, strings.Repeat("a", 900)))
+		}
+		transact(t, d, steps...)
+		is.NotError(t, d.Close(t.Context()))
+		shrunk := shrinkPageCache(t, filepath.Join(w.dir, "a.db"))
+		// scan from the key gives how many rows come before the error, how many were counted, and the error, if the read after so many
+		// fails.
+		scan := func(from, after, ahead int) (int, int64, error) {
+			d := w.serve(t, "a", core.Options{VFS: vfs.Name()})
+			defer func() { _ = d.Close(t.Context()) }()
+			r, err := startRead(t, d)
+			is.NotError(t, err)
+			defer func() { _ = r.Close(t.Context()) }()
+			c := r.IndexCursor(t.Context(), "t", core.IndexScan{Lower: core.Bound{Value: row(from)[0]}})
+			c.ReadAhead(ahead)
+			c.Hold()
+			defer c.Close()
+			vfs.Fail(faultvfs.Fault{Ops: faultvfs.Read, Files: faultvfs.AnyFile, After: after, Times: 1})
+			defer vfs.Fail(faultvfs.Fault{})
+			failures := vfs.Failures()
+			for n := 0; ; n++ {
+				got, err := c.Next()
+				// No row comes after the failure, which can have ended the transaction in SQLite.
+				is.Equal(t, vfs.Failures() > failures, err != nil, fmt.Sprint(from, ", ", after, ", ", ahead, ", ", n))
+				is.True(t, err == nil || got == nil)
+				if err != nil || got == nil {
+					return n, r.RowsRead(), err
+				}
+			}
+		}
+		// first and later count the scans whose first call, and a later one, fails at a row after others that it has read. The first does so
+		// only from a key whose page ends within the batch.
+		first, later := 0, 0
+		for from := range 5 {
+			for at := 0; ; at++ {
+				rows, count, expected := scan(from, at, 0)
+				is.Equal(t, int64(rows), count)
+				for _, ahead := range []int{1, core.MaxReadAhead} {
+					n, counted, err := scan(from, at, ahead)
+					is.True(t, n <= rows && n > rows-core.MaxReadAhead && (err != nil || n == rows), fmt.Sprint(from, ", ", at, ": ", n, " of ", rows))
+					is.Equal(t, int64(n), counted, fmt.Sprint(from, ", ", at))
+					is.Equal(t, fmt.Sprint(expected), fmt.Sprint(err), fmt.Sprint(from, ", ", at))
+					if err != nil && n < rows {
+						if n == 0 {
+							first++
+						} else {
+							later++
+						}
+					}
+				}
+				if expected == nil {
+					break
+				}
+			}
+		}
+		// Without the small page cache, as in a browser, no read of the scan has to fail.
+		is.True(t, first > 0 && later > 0 || !shrunk, fmt.Sprint(first, ", ", later))
+	})
+
+	t.Run("should hold nothing after an error, and start over", func(t *testing.T) {
+		d := serve(t)
+		rd := newReader(t, d)
+		r, err := rd.Read(t.Context())
+		is.NotError(t, err)
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{})
+		c.Hold()
+		is.Equal(t, int64(1), next(t, c))
+		is.NotError(t, r.Close(t.Context()))
+		_, err = c.Next()
+		is.Error(t, core.ErrTxDone, err)
+		row, err := c.Next()
+		is.NotError(t, err)
+		is.True(t, row == nil)
+		// The reader is free for its next transaction, though the cursor is not closed.
+		r, err = rd.Read(t.Context())
+		is.NotError(t, err)
+		is.NotError(t, r.Close(t.Context()))
+	})
+
+	t.Run("should give every column after a scan for none that it held", func(t *testing.T) {
+		r, err := startRead(t, serve(t))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{Columns: []int{}})
+		defer c.Close()
+		c.Hold()
+		c.ReuseRow()
+		for _, columns := range [][]int{{}, nil, {}, nil} {
+			c.Again(core.IndexScan{Equal: row(2), Columns: columns})
+			got, err := c.Next()
+			is.NotError(t, err)
+			is.Equal(t, columns == nil, got[0].GetInteger() == 2)
+			is.Equal(t, int64(0), next(t, c))
+		}
+	})
+
+	t.Run("should read the rows of a sort ahead after its first", func(t *testing.T) {
+		r, err := startRead(t, serve(t))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{Order: orderOf(desc(0))})
+		c.ReadAhead(2)
+		c.Hold()
+		for range 2 {
+			for _, want := range []int64{5, 4, 3, 2, 1, 0, 0} {
+				is.Equal(t, want, next(t, c))
+			}
+			c.Again(core.IndexScan{Order: orderOf(desc(0))})
+		}
+		is.Equal(t, int64(10), r.RowsRead())
+		// A scan that ends early counts every row that it sorted.
+		is.Equal(t, int64(5), next(t, c))
+		is.Equal(t, int64(4), next(t, c))
+		c.Close()
+		is.Equal(t, int64(15), r.RowsRead())
+	})
+
+	t.Run("should start over for other scans of its table with one statement for those of one shape", func(t *testing.T) {
+		r, err := startRead(t, serve(t))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		one := func(k int) core.IndexScan { return core.IndexScan{Equal: row(k)} }
+		above := func(k int, open bool) core.IndexScan {
+			return core.IndexScan{Lower: core.Bound{Value: row(k)[0], Open: open}}
+		}
+		for _, hold := range []bool{false, true} {
+			c := r.IndexCursor(t.Context(), "t", one(2))
+			if hold {
+				c.Hold()
+			}
+			is.Equal(t, int64(2), next(t, c))
+			is.Equal(t, int64(0), next(t, c))
+			resting := r.Resting()
+			for _, k := range []int{5, 9, 1} {
+				c.Again(one(k))
+				is.Equal(t, int64(k%9), next(t, c))
+				is.Equal(t, int64(0), next(t, c))
+				is.Equal(t, int64(0), next(t, c))
+			}
+			is.Equal(t, resting, r.Resting())
+			for _, open := range []bool{false, true} {
+				c.Again(above(4, open))
+				want := int64(4)
+				if open {
+					want = 5
+				}
+				is.Equal(t, want, next(t, c))
+			}
+			// The scan before has not ended.
+			c.Again(one(3))
+			is.Equal(t, int64(3), next(t, c))
+			c.Close()
+			c.Close()
+			is.Equal(t, int64(0), next(t, c))
+		}
+	})
+
+	t.Run("should keep the reader in use between two scans while it holds", func(t *testing.T) {
+		reader, err := serve(t).Reader(t.Context())
+		is.NotError(t, err)
+		r, err := reader.Read(t.Context())
+		is.NotError(t, err)
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{Equal: row(9)})
+		c.Hold()
+		is.Equal(t, int64(0), next(t, c))
+		is.NotError(t, r.Close(t.Context()))
+		is.Error(t, core.ErrReaderInUse, reader.Close(t.Context()))
+		c.Again(core.IndexScan{Equal: row(1)})
+		_, err = c.Next()
+		is.Error(t, core.ErrTxDone, err)
+		c.Close()
+		is.NotError(t, reader.Close(t.Context()))
+	})
+
+	t.Run("should refuse a scan that the table does not take also when it starts over", func(t *testing.T) {
+		r, err := startRead(t, serve(t))
+		is.NotError(t, err)
+		defer func() { is.NotError(t, r.Close(t.Context())) }()
+		c := r.IndexCursor(t.Context(), "t", core.IndexScan{Equal: row(1)})
+		c.Hold()
+		defer c.Close()
+		is.Equal(t, int64(1), next(t, c))
+		is.Equal(t, int64(0), next(t, c))
+		for _, test := range []struct {
+			scan core.IndexScan
+			err  error
+		}{
+			{core.IndexScan{Equal: row("x")}, core.ErrInvalid},
+			{core.IndexScan{Index: "nope"}, core.ErrNoIndex},
+		} {
+			c.Again(test.scan)
+			_, err := c.Next()
+			is.Error(t, test.err, err)
+			c.Again(core.IndexScan{Equal: row(2)})
+			is.Equal(t, int64(2), next(t, c))
+		}
+	})
+
+	t.Run("should neither hold nor read ahead in a transaction that writes", func(t *testing.T) {
+		d := serve(t)
+		tx, err := d.Begin(t.Context())
+		is.NotError(t, err)
+		c := tx.IndexCursor(t.Context(), "t", core.IndexScan{})
+		c.Hold()
+		c.ReadAhead(core.MaxReadAhead)
+		is.Equal(t, int64(1), next(t, c))
+		found, err := tx.Delete(t.Context(), "t", row(3))
+		is.NotError(t, err)
+		is.True(t, found)
+		for _, want := range []int64{2, 4, 5, 0} {
+			is.Equal(t, want, next(t, c))
+		}
+		// The cursor has given the connection back.
+		is.NotError(t, tx.Commit(t.Context()))
 	})
 
 	t.Run("should count at an early close the rows that a sort read, once, and none if it is abandoned", func(t *testing.T) {
@@ -3650,4 +3919,217 @@ func TestSorterRollbackOffsets(t *testing.T) {
 	upsert("small", 4)(t, tx)
 	is.NotError(t, tx.Commit(t.Context()))
 	is.EqualSlice(t, []string{"delete small 0", "upsert small [0] 1", "upsert small [0] 4", "note before"}, w.commits(t)[2])
+}
+
+// TestCursor_Again runs random scans of one table on one cursor that starts over for each, in several read transactions between
+// writes and changes of the indexes, and compares each with the same scan on a cursor of its own.
+func TestCursor_Again(t *testing.T) {
+	reached := map[string]int{}
+	for seed := range seeds(t, 40) {
+		if violation := runHeld(t, seed, core.Options{}, reached); violation != "" {
+			t.Fatalf("seed %v: %v", seed, violation)
+		}
+	}
+	t.Log(reached)
+	for _, what := range []string{"index", "primary key", "backward", "pinned", "pinned to NULL", "bound", "rows", "more than 32 rows", "cut", "lent", "ahead", "columns"} {
+		is.True(t, reached[what] >= 20, fmt.Sprint(what, ": ", reached[what]))
+	}
+}
+
+// runHeld runs one seed of [TestCursor_Again], counts in reached what it reached, and gives the first scan whose rows are wrong, or
+// an empty text.
+func runHeld(t *testing.T, seed uint64, options core.Options, reached map[string]int) string {
+	t.Helper()
+	r := rand.New(rand.NewPCG(seed, 20270102))
+	d := newWorld(t).serve(t, "a", options)
+	ct := tableOf("t", 1+r.IntN(2), "a", "b", "c", "d")
+	for _, c := range ct.GetColumns()[2:] {
+		c.SetNullable(true)
+	}
+	indexes := map[string]*s4qlpb.CreateIndex{}
+	// value of the column at position, NULL now and then where it takes it. Few values make many rows alike.
+	value := func(position int) any {
+		if ct.GetColumns()[position].GetNullable() && r.IntN(5) == 0 {
+			return nil
+		}
+		if position < len(ct.GetPrimaryKey()) {
+			return r.IntN(40)
+		}
+		return r.IntN(5)
+	}
+	newRow := func() []*s4qlpb.Value { return row(value(0), value(1), value(2), value(3)) }
+	for turn := range 4 {
+		transact(t, d, func(t *testing.T, tx *core.Tx) {
+			t.Helper()
+			if turn == 0 {
+				is.NotError(t, tx.CreateTable(t.Context(), ct))
+			}
+			for range []int{2, 20, 90}[r.IntN(3)] {
+				is.NotError(t, tx.Upsert(t.Context(), "t", newRow()))
+			}
+			name := fmt.Sprint("i", r.IntN(3))
+			if indexes[name] != nil {
+				is.NotError(t, tx.DropIndex(t.Context(), name))
+				delete(indexes, name)
+			}
+			columns := []any{0, 1, 2, 3}
+			r.Shuffle(len(columns), func(i, j int) { columns[i], columns[j] = columns[j], columns[i] })
+			for i, c := range columns {
+				if r.IntN(3) == 0 {
+					columns[i] = desc(c.(int))
+				}
+			}
+			indexes[name] = indexOf(name, "t", columns[:1+r.IntN(3)]...)
+			is.NotError(t, tx.CreateIndex(t.Context(), indexes[name]))
+		})
+		if violation := runHeldTx(t, r, d, ct, indexes, value, reached); violation != "" {
+			return violation
+		}
+	}
+	return ""
+}
+
+// runHeldTx runs the scans of one read transaction of [runHeld].
+func runHeldTx(t *testing.T, r *rand.Rand, d *core.DB, ct *s4qlpb.CreateTable, indexes map[string]*s4qlpb.CreateIndex, value func(position int) any, reached map[string]int) string {
+	t.Helper()
+	tx, err := startRead(t, d)
+	is.NotError(t, err)
+	defer func() { is.NotError(t, tx.Close(t.Context())) }()
+	held := tx.IndexCursor(t.Context(), "t", core.IndexScan{})
+	held.Hold()
+	if r.IntN(2) == 0 {
+		held.ReuseRow()
+		reached["lent"]++
+	}
+	if ahead := r.IntN(6); ahead > 0 {
+		held.ReadAhead(ahead)
+		reached["ahead"]++
+	}
+	defer held.Close()
+	var scan core.IndexScan
+	for range 40 {
+		// Two scans in three are the one before with other values, or with one other bound or direction.
+		if r.IntN(3) == 0 {
+			scan = core.IndexScan{Backward: r.IntN(2) == 0}
+			if r.IntN(4) > 0 {
+				names := slices.Sorted(maps.Keys(indexes))
+				scan.Index = names[r.IntN(len(names))]
+			}
+			if r.IntN(3) == 0 {
+				scan.Columns = [][]int{{0}, {0, 1}, {1, 2, 3}, {0, 1, 2, 3}}[r.IntN(4)]
+			}
+			key := core.IndexKey(ct, indexes[scan.Index])
+			scan.Equal = make([]*s4qlpb.Value, r.IntN(len(key)+1))
+			if len(scan.Equal) < len(key) {
+				if r.IntN(2) == 0 {
+					scan.Lower = core.Bound{Value: row(0)[0], Open: r.IntN(2) == 0}
+				}
+				if r.IntN(2) == 0 {
+					scan.Upper = core.Bound{Value: row(0)[0], Open: r.IntN(2) == 0}
+				}
+			}
+		} else if r.IntN(3) == 0 {
+			switch r.IntN(3) {
+			case 0:
+				scan.Lower.Open = scan.Lower.Value != nil && !scan.Lower.Open
+			case 1:
+				scan.Upper.Open = scan.Upper.Value != nil && !scan.Upper.Open
+			case 2:
+				scan.Backward = !scan.Backward
+			}
+		}
+		// The values of the last scan can change once the next one begins.
+		key := core.IndexKey(ct, indexes[scan.Index])
+		marks := map[bool]string{true: "primary key", false: "index"}
+		reached[marks[scan.Index == ""]]++
+		for i := range scan.Equal {
+			v := value(key[i].Position)
+			if scan.Equal[i] = row(v)[0]; v == nil {
+				reached["pinned to NULL"]++
+			}
+			reached["pinned"]++
+		}
+		for _, b := range []*core.Bound{&scan.Lower, &scan.Upper} {
+			if b.Value != nil {
+				v := value(key[len(scan.Equal)].Position)
+				if v == nil {
+					v = 2
+				}
+				b.Value = row(v)[0]
+				reached["bound"]++
+			}
+		}
+		if scan.Backward {
+			reached["backward"]++
+		}
+		if scan.Columns != nil {
+			reached["columns"]++
+		}
+		var want []string
+		for values, err := range tx.ScanIndex(t.Context(), "t", scan) {
+			is.NotError(t, err)
+			want = append(want, text(values))
+		}
+		if len(want) > 0 {
+			reached["rows"]++
+		}
+		if len(want) > 32 {
+			reached["more than 32 rows"]++
+		}
+		ends := len(want) + 1
+		if r.IntN(4) == 0 {
+			ends = r.IntN(ends)
+			want = want[:ends]
+			reached["cut"]++
+		}
+		held.Again(scan)
+		var got []string
+		for range ends {
+			values, err := held.Next()
+			is.NotError(t, err)
+			if values == nil {
+				break
+			}
+			got = append(got, text(values))
+		}
+		if !slices.Equal(got, want) {
+			return fmt.Sprintf("the scan %v gives %v on a cursor that starts over, and %v on its own", describeScan(scan), got, want)
+		}
+		reached["scans"]++
+	}
+	return ""
+}
+
+// TestCursor_Again_plantedBugs runs the seeds of [TestCursor_Again] with each planted bug of a cursor that starts over, until two
+// of them have found it. With S4QL_SIM_SEEDS, it runs that many seeds of each, and logs how many find it and the fewest that do of
+// 100 in a row.
+func TestCursor_Again_plantedBugs(t *testing.T) {
+	n, counting := seeds(t, 40), os.Getenv("S4QL_SIM_SEEDS") != ""
+	for _, bug := range []string{"heldShape", "heldValues"} {
+		t.Run(bug, func(t *testing.T) {
+			var options core.Options
+			options.Plant(bug)
+			var found []int
+			for seed := range n {
+				violation := runHeld(t, seed, options, map[string]int{})
+				if violation == "" {
+					continue
+				}
+				if found = append(found, int(seed)); len(found) == 1 {
+					t.Logf("seed %v: %.700v", seed, violation)
+				}
+				if len(found) == 2 && !counting {
+					break
+				}
+			}
+			fewest := len(found)
+			for from := 0; from+100 <= int(n); from++ {
+				low, _ := slices.BinarySearch(found, from)
+				high, _ := slices.BinarySearch(found, from+100)
+				fewest = min(fewest, high-low)
+			}
+			t.Logf("%v of %v seeds find %v, at least %v of any 100 in a row", len(found), n, bug, fewest)
+			is.True(t, len(found) >= 2, bug)
+		})
+	}
 }

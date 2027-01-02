@@ -951,6 +951,8 @@ func declType(t s4qlpb.Type) string {
 type instance struct {
 	t    testing.TB
 	host *sim.Free
+	// lends is whether the last query let its rows overwrite each other, as every second one does.
+	lends bool
 	// clock is the wall clock of the engines of the instance, which [instance.clocked] makes, and
 	// random their random bytes.
 	clock  *clock
@@ -1318,18 +1320,38 @@ func (i *instance) queryCall(src string, call typedCall) answer {
 	if access, ok := rows.Access(); ok {
 		a.access = &access
 	}
-	for row, err := range rows.All() {
-		if err != nil {
-			failed := i.errAnswer(src, call.err(err))
-			failed.result, failed.access, failed.before = res, a.access, a.rows
-			return failed
-		}
+	show := func(row []*s4qlpb.Value) {
 		values := make([]string, len(row))
 		for j, v := range row {
 			values[j] = valueText(i.t, v)
 			a.null = a.null || v.HasNull()
 		}
 		a.rows = append(a.rows, strings.Join(values, ","))
+	}
+	// Rows that are lent are shown before the next one, and the others after the last, since they stay the caller's.
+	var kept [][]*s4qlpb.Value
+	if i.lends = !i.lends; i.lends {
+		rows.Lend()
+	}
+	var failed error
+	for row, err := range rows.All() {
+		if err != nil {
+			failed = err
+			break
+		}
+		if i.lends {
+			show(row)
+		} else {
+			kept = append(kept, row)
+		}
+	}
+	for _, row := range kept {
+		show(row)
+	}
+	if failed != nil {
+		e := i.errAnswer(src, call.err(failed))
+		e.result, e.access, e.before = res, a.access, a.rows
+		return e
 	}
 	return a
 }
