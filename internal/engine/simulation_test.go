@@ -7284,15 +7284,22 @@ func cleanFailure(seed uint64, violations []string, replay string, once bool) st
 
 func TestCleanRuns(t *testing.T) {
 	clean := cleanRuns{simulate: simulate}
-	for _, seed := range []uint64{9619, 7027, 19} {
-		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+	emptyRow, outsideTx := *hammerWorkload, *hammerWorkload
+	emptyRow.bugs, outsideTx.bugs = []string{"countNoEmptyRow"}, []string{"countOutsideTx"}
+	// Nine in ten seeds of the profile find countNoEmptyRow, and which ones do changes with its statements, so this takes
+	// the first one that does.
+	var k uint64
+	for k < 20 && len(simulate(t, stmttest.Aggregates.Seed(k), emptyRow).violations()) == 0 {
+		k++
+	}
+	for _, test := range []struct {
+		seed uint64
+		w    workload
+	}{{stmttest.Aggregates.Seed(k), emptyRow}, {7027, outsideTx}, {19, outsideTx}} {
+		t.Run(fmt.Sprint(test.seed, "/", test.w.bugs[0]), func(t *testing.T) {
+			seed, w := test.seed, test.w
 			fresh := simulate(t, seed, *hammerWorkload).violations()
 			is.Equal(t, 0, len(fresh))
-			w := *hammerWorkload
-			w.bugs = []string{"countOutsideTx"}
-			if seed == 9619 {
-				w.bugs = []string{"countNoEmptyRow"}
-			}
 			is.True(t, len(simulate(t, seed, w).violations()) > 0)
 			for range 2 {
 				t.Run("clean", func(t *testing.T) {
