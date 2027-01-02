@@ -7,6 +7,143 @@
 - **The size is in `long-runs.sh`,** as `snapshot-log`.
 - **`s3test.DeletePrefix` sends 16 deletions at once,** since a log has thousands of objects, and a test has 5 minutes to delete them.
 
+## Planted bugs at or under 120 finds, in both builds, 2027-01-02
+
+The round [below](#planted-bugs-that-few-seeds-found-2027-01-02) left bugs under its goal: more than 100 of 1,000 seeds that find a planted bug by its own violation, with crashes and without. This round ran 128 bugs at 1,000 seeds without crashes: the 31 that had not been, and each that fewer than 186 seeds found with crashes. The counts with crashes are those of the last run on `main`. 95 bugs were at or under 120 in one of the two. All but `heldNotUndone` are over it now.
+
+### Why few seeds found them
+
+- **Most need one statement on one instance, and ran where few statements are left.** The default environment splits 80 statements between two instances, and refuses or cuts short about half. The hammer environment runs 120 on one instance, and has no crashes, so both builds give the same. 73 more bugs run there now. This changes what no seed draws, so it takes nothing from another bug.
+- **Callers that start at once lost the setup of the grouped queries.** In `aggregates` the rows come in batches now, between the queries too, so that the table of `groupTrimBlob` and the groups of the sorter are there when a query reads them. This is the only change of what a profile draws that moved its counts at large.
+- **The list named one order of two.** A fault of a condition in `or`, `like`, `insubquery`, and `correlated` loses the same rows whether a sort makes the order or an access delivers it. Both count as the bug's own violation now.
+- **Three bugs show in a second statement** (`copySelf`, `returnProposed`, `chainOnMatches`), which a regular expression names.
+
+Each new symptom comes from a replayed seed, named in `simulation_test.go`, that finds nothing without the bug.
+
+### Finds before and after
+
+Finds by the own violation in 1,000 seeds, and in parentheses the fewest in any 100 in a row, where it was measured.
+
+| Bug | Profile | Before | Before, no crash | After | After, no crash | What changed |
+| --- | --- | --- | --- | --- | --- | --- |
+| `nameValuePosition` | `aggregates` | 139 | 50 (2) | 208 (12) | 208 (12) | hammer |
+| `nameTableColumns` | `joins` | 82 | 52 (1) | 159 (6) | 159 (6) | hammer |
+| `inDuplicates` | `insubquery` | 77 | 55 (3) | 211 (12) | 159 (6) | own: a second order |
+| `bodyConditionInGroup` | `cte` | 89 | 56 (2) | 222 (13) | 222 (13) | hammer |
+| `groupTrimBlob` | `aggregates` | 58 | 58 | 225 (9) | 225 (9) | the batches |
+| `pinPart` | `limittext` | 100 | 58 (0) | 216 (14) | 216 (14) | hammer |
+| `nestedNameOutward` | `nested` | 116 | 59 (0) | 314 (23) | 314 (23) | hammer |
+| `nameOrderColumn` | `aggregates` | 160 | 60 (0) | 219 (10) | 219 (10) | hammer |
+| `inEmptyNull` | `insubquery` | 61 | 61 | 207 (12) | 207 (12) | own: a second order |
+| `bodyConditionLast` | `cte` | 73 | 62 (1) | 141 (7) | 141 (7) | hammer |
+| `groupRepeatedOnce` | `crossed` | 109 | 62 (1) | 180 (13) | 180 (13) | hammer |
+| `inLimitDropped` | `insubquery` | 63 | 63 | 221 (15) | 221 (15) | own: a second order |
+| `likePrefix` | `like` | 82 | 65 (3) | 201 (13) | 147 (7) | own: a second order |
+| `pointsDescending` | `inlookup` | 97 | 67 (3) | 251 (15) | 251 (15) | hammer |
+| `hexNull` | `returningexprs` | 99 | 69 (2) | 167 (8) | 167 (8) | hammer |
+| `likeEscapeIgnored` | `like` | 114 | 69 (1) | 282 (19) | 193 (13) | own: a second order |
+| `keepTooBig` | `crossed` | 102 | 70 (2) | 184 (12) | 184 (12) | hammer |
+| `lateralNullExists` | `correlated` | 115 | 71 (4) | 275 (17) | 190 (12) | own: a second order |
+| `likeNumber` | `like` | 118 | 71 (3) | 197 (12) | 197 (12) | hammer |
+| `heldNotUndone` | `foreignkeys` | 102 | 72 (3) | 102 | 72 (3) | none |
+| `tooLongIsFalse` | `crossed` | 99 | 72 (2) | 225 (12) | 225 (12) | hammer |
+| `cursorKeepsMatch` | `joins` | 142 | 73 (3) | 333 (27) | 333 (27) | hammer |
+| `sequenceSideNull` | `roworder` | 119 | 73 (0) | 243 (15) | 243 (15) | hammer |
+| `inKept` | `insubquery` | 74 | 74 | 421 (36) | 421 (36) | own: a second order |
+| `orderFirstNamed` | `uniqueorder` | 92 | 75 (2) | 181 (8) | 181 (8) | hammer |
+| `foreignTakenFails` | `foreignkeys` | 113 | 76 (1) | 197 (11) | 197 (11) | hammer |
+| `inNullForgotten` | `insubquery` | 107 | 76 (2) | 258 (17) | 203 (10) | own: a second order |
+| `bodyStarts` | `cte` | 125 | 78 (3) | 265 (16) | 265 (16) | hammer |
+| `orderPlainIndex` | `uniqueorder` | 121 | 79 (1) | 195 (10) | 195 (10) | hammer |
+| `insertTargetFirst` | `inserterrors` | 103 | 80 (4) | 169 (9) | 169 (9) | hammer |
+| `dropDefaultLost` | `alterdrop` | 105 | 81 (3) | 193 (7) | 193 (7) | hammer |
+| `pinIsNull` | `limittext` | 105 | 81 (3) | 222 (10) | 222 (10) | hammer |
+| `ruleMisplaced` | `access` | 111 | 81 (2) | 247 (18) | 247 (18) | hammer |
+| `orderPartitionLeft` | `uniqueorder` | 140 | 83 (2) | 268 (19) | 268 (19) | hammer |
+| `bodyListByName` | `cte` | 113 | 84 (3) | 236 (12) | 236 (12) | hammer |
+| `likeFoldsAll` | `like` | 85 | 85 | 189 (14) | 189 (14) | own: a second order |
+| `limitZeroHeld` | `crossed` | 119 | 85 (4) | 212 (15) | 212 (15) | hammer |
+| `tiedStandIn` | `limittext` | 145 | 85 (4) | 337 (27) | 337 (27) | hammer |
+| `joinFalseEmpties` | `joins` | 162 | 86 (3) | 292 (18) | 292 (18) | hammer |
+| `nameStarLast` | `joins` | 116 | 86 (2) | 236 (13) | 236 (13) | hammer |
+| `bodyWindowMerged` | `windows` | 105 | 88 (2) | 218 (15) | 218 (15) | hammer |
+| `inNullFound` | `insubquery` | 91 | 88 (5) | 449 (36) | 352 (28) | own: a second order |
+| `jsonComma` | `json` | 119 | 89 (1) | 161 (8) | 161 (8) | hammer |
+| `orderDistinctAny` | `uniqueorder` | 136 | 89 (1) | 274 (16) | 274 (16) | hammer |
+| `pinLeftOn` | `limittext` | 136 | 89 (4) | 287 (15) | 287 (15) | hammer |
+| `sequenceCompared` | `roworder` | 110 | 89 (4) | 222 (13) | 222 (13) | hammer |
+| `insertReturningFirst` | `inserterrors` | 113 | 90 (2) | 183 (9) | 183 (9) | hammer |
+| `pointsWrongColumn` | `inlookup` | 166 | 90 (3) | 470 (41) | 470 (41) | hammer |
+| `carriedTermsLost` | `bodyanswers` | 119 | 92 (1) | 203 (8) | 203 (8) | hammer |
+| `meetsArms` | `insertorder` | 125 | 93 (4) | 257 (19) | 257 (19) | hammer |
+| `orderFirstTable` | `uniqueorder` | 127 | 94 (5) | 276 (19) | 276 (19) | hammer |
+| `pinPaired` | `limittext` | 147 | 94 (3) | 305 (22) | 305 (22) | hammer |
+| `bodyConditionBeforeLimit` | `cte` | 147 | 95 (4) | 292 (22) | 292 (22) | hammer |
+| `updateTwice` | `fkupdate` | 124 | 95 (3) | 191 (12) | 191 (12) | hammer |
+| `carriedGroupWritten` | `bodyanswers` | 146 | 96 (3) | 270 (18) | 270 (18) | hammer |
+| `distinctKeyDropsJoin` | `distinct` | 151 | 96 (4) | 293 (17) | 293 (17) | hammer |
+| `pinNullable` | `limittext` | 151 | 96 (3) | 297 (17) | 297 (17) | hammer |
+| `jsonTrueAny` | `json` | 118 | 97 (2) | 186 (10) | 186 (10) | hammer |
+| `chainOnMatches` | `joins3` | 98 | 98 | 142 (5) | 142 (5) | own: a second statement |
+| `returnProposed` | `upserts` | 98 | 98 | 114 (7) | 114 (7) | own: a second statement |
+| `likeCase` | `like` | 165 | 99 (5) | not run | 323 (24) | own: a second order |
+| `negativeUpdated` | `roworder` | 163 | 99 (3) | 305 (22) | 305 (22) | hammer |
+| `castHex` | `textfns` | 126 | 100 (5) | 168 (6) | 168 (6) | hammer |
+| `returnedByIndex` | `returning` | 152 | 100 (3) | 206 (10) | 206 (10) | hammer |
+| `jsonFirstName` | `json` | 128 | 101 (4) | 203 (10) | 203 (10) | hammer |
+| `windowBodyScanned` | `crossed` | 120 | 101 (4) | 259 (18) | 259 (18) | hammer |
+| `copySelf` | `arithmetic` | 103 | 103 | 183 (8) | 183 (8) | own: a second statement |
+| `returnedBeside` | `inserts` | 115 | 104 (3) | 162 (7) | 162 (7) | hammer |
+| `likePercentOne` | `like` | 164 | 105 (4) | not run | 305 (18) | own: a second order |
+| `schemaBoundOpen` | `schema` | 125 | 105 (4) | 225 (14) | 225 (14) | hammer |
+| `dropIndexStale` | `alterdrop` | 135 | 106 (6) | 135 | 106 (6) | none |
+| `joinedNullsMatch` | `bodyjoins` | 148 | 107 (0) | 272 (19) | 272 (19) | hammer |
+| `uniqueOrderTotal` | `unique` | 152 | 107 (4) | 314 (22) | 314 (22) | hammer |
+| `updateCollides` | `fkupdate` | 139 | 107 (4) | 200 (13) | 200 (13) | hammer |
+| `orderPartShown` | `uniqueorder` | 137 | 108 (4) | 252 (15) | 252 (15) | hammer |
+| `unionAllLast` | `crossed` | 138 | 109 (3) | 266 (20) | 266 (20) | hammer |
+| `nestedNotGoesOn` | `nested` | 181 | 110 (6) | 420 (32) | 420 (32) | hammer |
+| `schemaRolledBack` | `schema` | 110 | 112 (4) | 198 (10) | 198 (10) | hammer |
+| `inFirstColumn` | `insubquery` | 132 | 111 (6) | 270 (18) | 270 (18) | hammer |
+| `keyNullTaken` | `keys` | 173 | 112 (4) | 324 (17) | 324 (17) | hammer |
+| `callsTaken` | `crossed` | 162 | 114 (5) | 348 (25) | 348 (25) | hammer |
+| `nameFromZero` | `joins` | 175 | 114 (3) | 380 (29) | 380 (29) | hammer |
+| `keyPartKept` | `keys` | 163 | 115 (5) | 274 (15) | 274 (15) | hammer |
+| `orNullEnds` | `or` | 182 | 115 (2) | not run | 359 (27) | own: a second order |
+| `spoolSeparateSorter` | `aggregates` | 115 | 115 | 184 (10) | 184 (10) | the batches |
+| `negativeDefault` | `valuesexprs` | 117 | 116 (1) | 117 | 116 (1) | none |
+| `pointsTrusted` | `inlookup` | 172 | 116 (5) | 536 (42) | 536 (42) | hammer |
+| `lateralOutward` | `correlated` | 169 | 118 (7) | not run | 232 (14) | own: a second order |
+| `pointsNull` | `inlookup` | 169 | 118 (7) | 530 (40) | 530 (40) | hammer |
+| `groupErrorFirst` | `aggregates` | 119 | 119 | 155 (6) | 155 (6) | the batches |
+| `updateOneLevel` | `fkupdate` | 126 | 119 (7) | 166 (10) | 166 (10) | hammer |
+| `bodyRandomWritten` | `bodyanswers` | 152 | 120 (4) | 286 (18) | 286 (18) | hammer |
+| `joinedTwoStates` | `bodyjoins` | 158 | 120 (6) | 310 (25) | 310 (25) | hammer |
+| `replaceEmpty` | `textfns` | 163 | 120 (4) | 275 (16) | 275 (16) | hammer |
+| `returnedByNewKey` | `ordered` | 138 | 120 (5) | 272 (21) | 272 (21) | hammer |
+
+Every planted bug of `aggregates`, the one profile whose draws changed at large, ran again at 1,000 seeds. One fell, `zeroSignLost`, from 253 to 195. Eight of its bugs run in the default environment, and ran at 250 seeds without crashes, where the rarest, `nameGroupRange`, was found by 38.
+
+`dropIndexStale` (135, and 106 without crashes) and `negativeDefault` (117 and 116) stay in the default environment: in hammer the first fell to 90, and the second gave 120.
+
+The bugs of `internal/engine` and `internal/core` with tests of their own were measured too, at 1,000 seeds, in tests that have no crashes. The least of each is over 100: `resolvedIndexKept` 156, `numberEarly` 246, `heldShape` 984, `positionTrusted` 998, `versionKept` 757, `errorKept` 559, `aliasSorted` 584, `resolvedLent` 632, `joinLookupKept` 712, and `heldValues` 1,000. Only `TestEngine_keptState_plantedBugs` finds `resolvedIndexKept` in 69.
+
+### Three seeds that failed without a bug
+
+Both faults were in the checks, and both on `main` already. The engine does what [the roadmap](../roadmap.md) says.
+
+- **9498 and 31354 of `conditional`, in hammer:** groups sorted by an aggregate whose argument fails. `GroupPlan.spool` knows no such error. The generator avoids the form, but the order that `orders` adds to an open select brought it back. It no longer does.
+- **4611687117939034983 of `access`, in hammer:** a join with groups by a text. SQLite gave a group before the error of a later row, where the engine reads every pair first. The query for SQLite sorts the groups now.
+
+### What is left
+
+- **`heldNotUndone` is at 102, and 72 without crashes.** The first generation of every seed of a profile has the same size of memory for the rows that a transaction touched: `coretest.SpoolMemoryOf` takes the seed modulo four, and the seeds of a profile are a multiple of four apart. So in hammer a profile keeps these rows in memory in every seed or in none. Drawing from `seed/stmttest.Slots + generation` would give each profile all sizes. It changes every profile, and needs `premerge` with `profiles=all`.
+- **`existsComputesList` is at 120 in both builds,** and no change was made for it.
+- **398 bugs were not run without crashes.** With crashes, 186 seeds or more find each. Of the 128, all but two (`nameValuePosition` and `nameOrderColumn`) kept more than half of their count, so a bug next to 186 can be at 100.
+- **The fewest in any 100 with crashes was not measured on `main`** for the bugs of the default environment.
+- **No list is known to be complete.** Violations that no list had came up in five bugs of `aggregates` at 1,000 seeds: `countOutsideTx`, `aggSubqueryNullZero`, `groupNull`, `groupScalarOutside`, and `groupRankReverse`. The seeds stand in the lists.
+- **The premerge has about 19 more clean runs,** one for each profile that hammer now has a bug of.
+
 ## Planted bugs that few seeds found, 2027-01-02
 
 51 planted bugs were found by fewer than one in ten of 1,000 seeds by their own violation. Each now has a draw that shows its fault more often, or names the symptom that the fault mostly gives. The goal is more than 100 of 1,000 seeds, with and without crashes.
@@ -42,7 +179,7 @@ Every bug of these profiles was run at 1,000 seeds in both builds, and the clean
 
 **Some bugs fell,** since a new draw takes calls from the others: `orderFirstNamed` from 101 to 92, `orderFirstTable` from 195 to 127, `orderAnyTable` from 314 to 246, and `dropDefaultLost` from 143 to 105. What the code before gave without crashes was not measured.
 
-**Still at or under 100 in one of the builds:** `sequenceSideNull` 119 and 73 without crashes, `orderFirstNamed` 92 and 75 without crashes, `orderPlainIndex` 121 and 79 without crashes, `dropDefaultLost` 105 and 81 without crashes, `orderPartitionLeft` 140 and 83 without crashes, `sequenceCompared` 110 and 89 without crashes, `orderDistinctAny` 136 and 89 without crashes, `orderFirstTable` 127 and 94 without crashes, `negativeUpdated` 163 and 99 without crashes, `returnedByIndex` 152 and 100 without crashes.
+**Still at or under 100 in one of the builds:** `sequenceSideNull` 119 and 73 without crashes, `orderFirstNamed` 92 and 75 without crashes, `orderPlainIndex` 121 and 79 without crashes, `dropDefaultLost` 105 and 81 without crashes, `orderPartitionLeft` 140 and 83 without crashes, `sequenceCompared` 110 and 89 without crashes, `orderDistinctAny` 136 and 89 without crashes, `orderFirstTable` 127 and 94 without crashes, `negativeUpdated` 163 and 99 without crashes, `returnedByIndex` 152 and 100 without crashes. [The next round](#planted-bugs-at-or-under-120-finds-in-both-builds-2027-01-02) raised each of them.
 
 ### Measured with crashes alone
 
@@ -82,7 +219,7 @@ The draws of these 14 profiles have changed too. The workflow `premerge` ran eve
 | `bodyTurned` | `crossed` | 93 | 197 | Joins of two bodies with calls in the list |
 | `carriedItemsLost` | `crossed` | 65 | 296 | Joins of two bodies with calls in the list |
 
-**Other bugs of these profiles that are now at or under 100,** since the new draws take calls from them: `groupTrimBlob` from 121 to 58, `bodyConditionLast` from 107 to 73, `likePrefix` from 115 to 82, `nameTableColumns` from 161 to 82, `likeFoldsAll` from 126 to 85, `bodyConditionInGroup` from 112 to 89, `pointsDescending` from 108 to 97, `chainOnMatches` from 125 to 98, `hexNull` from 105 to 99, `tooLongIsFalse` from 118 to 99, `pinPart` from 109 to 100.
+**Other bugs of these profiles that are now at or under 100,** since the new draws take calls from them: `groupTrimBlob` from 121 to 58, `bodyConditionLast` from 107 to 73, `likePrefix` from 115 to 82, `nameTableColumns` from 161 to 82, `likeFoldsAll` from 126 to 85, `bodyConditionInGroup` from 112 to 89, `pointsDescending` from 108 to 97, `chainOnMatches` from 125 to 98, `hexNull` from 105 to 99, `tooLongIsFalse` from 118 to 99, `pinPart` from 109 to 100. [The next round](#planted-bugs-at-or-under-120-finds-in-both-builds-2027-01-02) raised each of them.
 
 `premerge` also found twelve seeds that showed a planted fault by a violation that its list did not have. The seeds stand in the lists of `simulation_test.go`:
 
@@ -93,10 +230,9 @@ The draws of these 14 profiles have changed too. The workflow `premerge` ran eve
 - **A DISTINCT that ends early,** as its order passes for delivered (4611686018427393653 and 4611686018427409237 of `pointsPin`).
 - **A read where the null of a constant document lets no row pass** (4611686018427406513 of `jsonNullText`).
 
-### What is left
+### What the round found besides
 
-- **Run the 14 profiles without crashes** at 1,000 seeds: `selectlist`, `aggregates`, `joins`, `or`, `joins3`, `cte`, `returningexprs`, `like`, `params`, `json`, `crossed`, `inlookup`, `insertorder`, and `limittext`.
-- **Raise the bugs at or under 100 above,** `groupTrimBlob` and `bodyConditionLast` first. In `uniqueorder` the windows, the DISTINCTs, and the joins compete for the same calls, and a weight that lifts one sinks another.
+- **In `uniqueorder` the windows, the DISTINCTs, and the joins compete for the same calls,** and a weight that lifts one sinks another.
 - **Fixed in the checks:** `run.runWrite` judged an update by the columns of an earlier statement, so that the rules chose another index than the engine. Seed 4611686018427391557 of `unique` showed it without a planted bug.
 - **No fault in the engine was found.**
 - **Pinned examples keep the kinds that the new draws moved** below three or below their floor. No floor is lower.

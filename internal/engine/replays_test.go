@@ -79,9 +79,11 @@ func TestSeedReplays(t *testing.T) {
 					}
 					break
 				}
+				// The seed of a bug that now runs in another workload goes on in its own, where the list of the bug must still hold
+				// what it shows.
 				j := slices.IndexFunc(bugs, func(b simulationBug) bool {
 					name, _, _ := strings.Cut(b.name, " of ")
-					return name == r.Bug && b.profile.Name == r.Profile && b.replay == r.Workload
+					return name == r.Bug && b.profile.Name == r.Profile
 				})
 				if j < 0 {
 					t.Fatalf("no matching bug %s", r.Name())
