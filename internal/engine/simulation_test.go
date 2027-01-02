@@ -7676,7 +7676,10 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// A write that is committed.
 		"stores a value of another type than its column: s4ql: not supported: LIMIT under an ORDER BY that can tie"}
 	// tied has the LIMIT of a subquery too, which the rules of the statement refuse before a model does.
-	tied := slices.Concat(ties, []string{"the engine runs it, and the rules refuse it with s4ql: not supported: LIMIT ", `and the rule for the type of a value "s4ql: not supported: LIMIT `, `and the rules refuse it with "LIMIT `})
+	// An update by a subquery with such a LIMIT is in the log, and the rules refuse it (seed 4611687117939046307 of
+	// pinIsNull, without crashes).
+	tied := slices.Concat(ties, []string{"the engine runs it, and the rules refuse it with s4ql: not supported: LIMIT ", `and the rule for the type of a value "s4ql: not supported: LIMIT `, `and the rules refuse it with "LIMIT `,
+		"stores a value of another type than its column: s4ql: not supported: LIMIT "})
 	// turned are the differences that a wrong direction of the inner table causes: the same rows in
 	// another order, and so other ones before an error, or another first error. Only the LIMIT of a join in
 	// delivered order gives other rows, since a sort reads every row first. joinOuterDirection changes no
@@ -8955,7 +8958,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// Another count can take the one row of an aggregate from a HAVING, as in seed 4611686018427393856.
 		{"inDuplicates", defaultWorkload, "default", stmttest.InSubquery, append(setFinds("with rows too many", "with other rows", "with other rows before its error"), "select of one table with aggregates without some rows: the engine gives")},
 		{"inValueOrder", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table in delivered order with its rows in another order: the engine gives"}, setFinds("with its rows in another order", "with other rows", "with rows too many", "with other rows before its error", "with another error")...)},
-		{"inFirstColumn", defaultWorkload, "default", stmttest.InSubquery, append([]string{"select of one table in the order of its loops with another error: the engine gives", `the engine refuses the join with "left join without a lookup on `, "the engine does not give the error of SQLite, 1/1: sub-select returns ", `the engine refuses the join with "join without a lookup on `}, append(setFinds("with another error"), `the engine refuses the join with "SELECT `, "the engine refuses it with s4ql: not supported: SELECT of more than one row without ORDER BY (at offset 0), and the rules do not")...)},
+		{"inFirstColumn", hammerWorkload, "hammer", stmttest.InSubquery, append([]string{"select of one table in the order of its loops with another error: the engine gives", `the engine refuses the join with "left join without a lookup on `, "the engine does not give the error of SQLite, 1/1: sub-select returns ", `the engine refuses the join with "join without a lookup on `}, append(setFinds("with another error"), `the engine refuses the join with "SELECT `, "the engine refuses it with s4ql: not supported: SELECT of more than one row without ORDER BY (at offset 0), and the rules do not")...)},
 		// The values of an earlier run can choose as many rows as those of this one, but others. The count is then
 		// right, and so is each row of the commit where it already held what the UPDATE sets. The row that it
 		// leaves out is in no commit, so late in a run, with no read of it to come, only the replay shows it.
@@ -9174,7 +9177,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// NOT LIKE is true of a NULL with it, so that a select has rows too many.
 		{"likeNullFalse", hammerWorkload, "hammer", stmttest.Like, append([]string{"select of one table in delivered order with rows too many: the engine gives"}, likeFinds...)},
 		{"likeSwapped", defaultWorkload, "default", stmttest.Like, likeFinds},
-		{"likeNumber", defaultWorkload, "default", stmttest.Like, append([]string{"select of one table with aggregates without some rows: the engine gives"}, likeFinds...)},
+		{"likeNumber", hammerWorkload, "hammer", stmttest.Like, append([]string{"select of one table with aggregates without some rows: the engine gives"}, likeFinds...)},
 		{"likePrefix", defaultWorkload, "default", stmttest.Like, likeFinds},
 		// The bugs of the functions, of CAST, and of min and max of several arguments. Each gives a wrong value.
 		{"lengthBytes", defaultWorkload, "default", stmttest.TextFns, append(slices.Clone(chosen), "] in order, and SQLite [")},
@@ -9288,7 +9291,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"uniqueTargetIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{") do update set "}, collided...)},
 		{"uniqueAnyIsKey", defaultWorkload, "default", stmttest.Unique, append([]string{refused}, collided...)},
 		// A group of a GROUP BY that is taken for sorted breaks in two where rows with NULL come between.
-		{"uniqueOrderTotal", defaultWorkload, "default", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.order "`,
+		{"uniqueOrderTotal", hammerWorkload, "hammer", stmttest.Unique, append([]string{`the event of the join has statement.access "`, `the event of the join has statement.index "`, `the event of the join has statement.order "`,
 			"select of one table in sorted order with its rows in another order", "select of one table in delivered order with its rows in another order"}, keyReads("with other rows", "without some rows", "with rows too many")...)},
 		// The bugs of the rule of total orders by a unique set in place of the key. The first run a statement whose rows can
 		// tie, or name its wrong set in the event.
@@ -9308,17 +9311,17 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"orderFirstNamed", hammerWorkload, "hammer", stmttest.UniqueOrder, []string{`has statement.order.unique "`}},
 		// The bugs of the two rules of a LIMIT that the text decides: each runs a statement whose rows can tie.
 		{"pinInOr", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
-		{"pinLeftOn", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
+		{"pinLeftOn", hammerWorkload, "hammer", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinIsNull", hammerWorkload, "hammer", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinIn", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinRange", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
-		{"pinPaired", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
+		{"pinPaired", hammerWorkload, "hammer", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		// A window function can have an order that one pinned column makes total.
 		{"pinPart", hammerWorkload, "hammer", stmttest.LimitText, tied},
-		{"pinNullable", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
+		{"pinNullable", hammerWorkload, "hammer", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"tiedExpression", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		// The next one refuses a statement whose rows show the same.
-		{"tiedStandIn", defaultWorkload, "default", stmttest.LimitText, []string{`)", and the rules with ""`, `has statement.order.unique "`}},
+		{"tiedStandIn", hammerWorkload, "hammer", stmttest.LimitText, []string{`)", and the rules with ""`, `has statement.order.unique "`}},
 		// The bugs of an insert of the rows of a select.
 		// The select can give a row twice and never the next one, as with ORDER BY g desc and SET g = 1 in seed 4611686018427404879. The counts are
 		// then those of the rules, and only the table lacks a change.
@@ -9378,7 +9381,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"dropActionsStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", childAccepted, orphanCommitted, "it deletes the key ["}, droppedRead...)},
 		{"dropDefaultLost", hammerWorkload, "hammer", stmttest.DropColumns, append([]string{"NOT NULL constraint failed: "}, droppedRead...)},
 		// The index can also lie on another column than the one that a GROUP BY scans, as with seed 4611686018427394265.
-		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds", "no matching group order: got access a scan of "}, droppedRead...)},
+		{"dropIndexStale", hammerWorkload, "hammer", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds", "no matching group order: got access a scan of "}, droppedRead...)},
 		{"dropsReversed", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: ", " which the log does not have there or which its key holds", " which does not take NULL"}, droppedRead...)},
 		// The wrong column is gone from a later insert, and from a later drop, and the right one is there when it is added again, as with
 		// seed 4611686018427397337 without crashes.

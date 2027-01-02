@@ -2248,7 +2248,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `joinNullsAlways` | A left row gets its row of NULLs also after its matches. | Default, `joins` |
    | `joinOnFilters` | A condition of the ON of a left join that names only the left table filters the left rows. | Default, `joins` |
    | `joinWhereMatches` | WHERE decides which pairs of a left join match, and the row of NULLs is not tested. | Default, `joins` |
-   | `joinFalseEmpties` | A condition between values in the ON of a left join that is not true empties the statement. | Default, `joins` |
+   | `joinFalseEmpties` | A condition between values in the ON of a left join that is not true empties the statement. | Hammer, `joins` |
    | `joinInnerBackward` | The inner table is read against its direction. | Default, `joins` |
    | `joinOuterDirection` | The inner table is read in the direction of the outer one. | Default, `joins` |
    | `joinNullKeySkips` | A left join drops the left row whose key of the lookup is NULL. | Default, `joins` |
@@ -2263,7 +2263,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `distinctUnsorted` | Each row of a DISTINCT is compared with the row before it alone, without the sort. | Default, `distinct` |
    | `distinctLastLeftOut` | The comparison leaves out the last column of the rows of a DISTINCT. | Default, `distinct` |
    | `distinctShowsLast` | The rows that a DISTINCT sorts are read backward, so the last row of a group shows. | Default, `crossed` |
-   | `distinctKeyDropsJoin` | A join whose select list holds the primary key of one of its tables loses its DISTINCT. | Default, `distinct` |
+   | `distinctKeyDropsJoin` | A join whose select list holds the primary key of one of its tables loses its DISTINCT. | Hammer, `distinct` |
    | `distinctIndexUnique` | A select list that holds every column of an index, which is not unique, loses its DISTINCT. | Default, `distinct` |
    | `distinctEvicts` | The spool of a DISTINCT with a LIMIT keeps duplicates, which take the places of other rows. | Default, `distinct` |
    | `distinctEveryRow` | The spool of a DISTINCT keeps every row. | Hammer, `distinct` |
@@ -2291,7 +2291,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `inUncharged` | The values do not count against `SpoolLimit`. | Default, `insubquery` |
    | `inDuplicates` | A row comes once for each time that the subquery gives its value, as a join gives it. | Default, `insubquery` |
    | `inValueOrder` | The rows of one table come in the order in which the subquery gives their values, as a lookup of each value gives them. | Default, `insubquery` |
-   | `inFirstColumn` | A subquery of several columns gives its first, without an error. | Default, `insubquery` |
+   | `inFirstColumn` | A subquery of several columns gives its first, without an error. | Hammer, `insubquery` |
    | `inKept` | A statement whose plan prints as that of an earlier one keeps the values of that run. | Hammer, `insubquery` |
    | `inLimitDropped` | The subquery loses its ORDER BY and LIMIT. | Hammer, `insubquery` |
    | `inErrorLost` | The values end at a row that fails, and its error is lost. | Default, `insubquery` |
@@ -2309,7 +2309,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `windowNullsLast` | NULL comes after every value in the order of a window. | Default, `windows` |
    | `windowSecondShared` | Every `row_number()` of a statement has the window of the first. | Default, `windows` |
    | `windowUncharged` | The rows that window functions hold do not count against the budget of the statement. | Hammer, `windows` |
-   | `bodyWindowMerged` | The conditions around a body with a window function are tested before the window sees the rows, as if the body were merged. | Default, `windows` |
+   | `bodyWindowMerged` | The conditions around a body with a window function are tested before the window sees the rows, as if the body were merged. | Hammer, `windows` |
    | `bodyNumberOnce` | A condition on a `row_number()` of a body takes one row of the statement for each number, and not one of each partition. | Default, `windows` |
    | `bodyTotalLimited` | The `count(*) over ()` of a body counts no more rows than the LIMIT around it takes. | Default, `windows` |
    | `lateralOnce` | A correlated subquery runs with the values of the first row for every row. | Default, `correlated` |
@@ -2331,9 +2331,9 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `schemaAutomaticNumbered` | The primary key takes no number, so the index of a constraint after it has the name of the one before. | Default, `schema` |
    | `schemaKeyListed` | The index of a primary key is listed. | Default, `schema` |
    | `schemaOutside` | A statement in a transaction reads the schema as it is outside the transaction. | Default, `schema` |
-   | `schemaRolledBack` | After a roll back, the schema is still that of the transaction. | Default, `schema` |
+   | `schemaRolledBack` | After a roll back, the schema is still that of the transaction. | Hammer, `schema` |
    | `schemaStale` | An instance lists the schema that it first read until it changes the schema itself. | Turns, `schema` |
-   | `schemaBoundOpen` | A range of names or tables leaves out its bound. | Default, `schema` |
+   | `schemaBoundOpen` | A range of names or tables leaves out its bound. | Hammer, `schema` |
    | `schemaOrderFirst` | A sort by the schema's own columns keeps the order of the scan where its first term ties. | Default, `schema` |
    | `timePerExpression` | Each expression that reads the time reads the clock. | Default, `time` |
    | `timePerRow` | An update computes each value of SET that reads the time for each row, at a reading of its own. | Default, `time` |
@@ -2395,14 +2395,14 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `nameOnFirst` | The names of ON are looked up before those of WHERE. | Default, `joins` |
    | `namePendingLost` | A missing name in WHERE before an ON of several conditions, or before conditions in parentheses, does not end the lookup there. | Default, `joins` |
    | `nameAmbiguous` | A name of WHERE and of ON that both tables have is the column of the first. | Default, `joins` |
-   | `nameFromZero` | The positions of ORDER BY count from zero. | Default, `joins` |
-   | `nameTableColumns` | A position of ORDER BY is that of a column of the table, and not of the select list. | Default, `joins` |
+   | `nameFromZero` | The positions of ORDER BY count from zero. | Hammer, `joins` |
+   | `nameTableColumns` | A position of ORDER BY is that of a column of the table, and not of the select list. | Hammer, `joins` |
    | `nameStarOne` | A `*` counts as one column in the positions of ORDER BY. | Default, `joins` |
-   | `nameStarLast` | ORDER BY takes an alias after a `*` before the column of the `*` of that name. | Default, `joins` |
+   | `nameStarLast` | ORDER BY takes an alias after a `*` before the column of the `*` of that name. | Hammer, `joins` |
    | `nameGroupAlias` | GROUP BY takes an alias before the column of the table of that name. | Default, `aggregates` |
    | `nameGroupRange` | The error of a position of GROUP BY comes before those of ORDER BY. | Default, `aggregates` |
-   | `nameOrderColumn` | ORDER BY takes a column of the table before an alias of that name. | Default, `aggregates` |
-   | `nameValuePosition` | An alias of an integer literal in ORDER BY is the position that the literal is. | Default, `aggregates` |
+   | `nameOrderColumn` | ORDER BY takes a column of the table before an alias of that name. | Hammer, `aggregates` |
+   | `nameValuePosition` | An alias of an integer literal in ORDER BY is the position that the literal is. | Hammer, `aggregates` |
    | `nameOneSpelling` | A term of GROUP BY that is a position is found only by the name with which the select list writes its column. | Default, `joins` |
    | `choiceEager` | Every operand of a `case` or a function that gives one of its arguments is computed, also those not taken. | Default, `conditional` |
    | `coalesceLast` | `coalesce` and `ifnull` give their last argument that is not NULL. | Default, `conditional` |
@@ -2412,17 +2412,17 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `caseNullTrue` | A condition of a `case` or `iif` that is NULL counts as true. | Default, `conditional` |
    | `caseElseZero` | A `case` or `iif` without an else gives 0, 0.0, or an empty text where no condition is true. | Default, `conditional` |
    | `caseNullsEqual` | `case v when w` takes a branch where both are NULL. | Default, `conditional` |
-   | `caseFirstType` | A form with integers and reals gives each in the type of the first. | Default, `conditional` |
+   | `caseFirstType` | A form with integers and reals gives each in the type of the first. | Hammer, `conditional` |
    | `bodyConditionDropped` | A body is merged without its conditions. | Default, `cte` |
-   | `bodyConditionLast` | The conditions of a merged body are tested after those of the select around it. | Default, `cte` |
-   | `bodyConditionBeforeLimit` | The conditions around a plain body are tested before its LIMIT takes rows. | Default, `cte` |
+   | `bodyConditionLast` | The conditions of a merged body are tested after those of the select around it. | Hammer, `cte` |
+   | `bodyConditionBeforeLimit` | The conditions around a plain body are tested before its LIMIT takes rows. | Hammer, `cte` |
    | `bodyLimitLate` | The LIMIT of a body with groups or DISTINCT applies to the rows that pass the conditions around it. | Default, `cte` |
-   | `bodyConditionInGroup` | A condition on a `min`, `max`, or `sum` of a body is tested on each row under the aggregate, as if it were on the column that the aggregate takes. | Default, `cte` |
-   | `bodyListByName` | A name of a column list goes to the result column that has the name, if one does. | Default, `cte` |
+   | `bodyConditionInGroup` | A condition on a `min`, `max`, or `sum` of a body is tested on each row under the aggregate, as if it were on the column that the aggregate takes. | Hammer, `cte` |
+   | `bodyListByName` | A name of a column list goes to the result column that has the name, if one does. | Hammer, `cte` |
    | `bodyShadowIgnored` | A select reads the table whose name a CTE has, in place of the CTE. | Default, `cte` |
    | `bodyTurned` | The rows of a body with ORDER BY come from the last to the first. | Default, `crossed`, where the first row of a body stands for a group, and its value can overflow |
    | `bodyUncharged` | The spools of a body are charged to no budget of the statement. | Hammer, `cte` |
-   | `bodyStarts` | A streamed body starts before anything asks for its first row. | Default, `cte` |
+   | `bodyStarts` | A streamed body starts before anything asks for its first row. | Hammer, `cte` |
    | `bodyTiesTaken` | A LIMIT or a returned select over a body whose rows can tie is taken. | Default, `cte` |
    | `unionKeeps` | A UNION gives every row of its arms, in the order that it has without the bug. | Default, `union` |
    | `unionWithinArms` | A UNION compares a row with those of its own arm alone. | Default, `union` |
@@ -2436,14 +2436,14 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `unionUncharged` | The spools of the arms are charged to no budget of the statement. | Hammer, `union` |
    | `joinedPerRow` | A held body is computed again for each outer row, and the statement counts and charges its rows the first time alone. | Default, `bodyjoins` |
    | `joinedTwice` | A CTE that several places read is computed once for each of them. | Default, `bodyjoins` |
-   | `joinedTwoStates` | A CTE that several places read is computed once for each of them, after the first time as if a write in between had deleted the last row that it gives. | Default, `bodyjoins` |
+   | `joinedTwoStates` | A CTE that several places read is computed once for each of them, after the first time as if a write in between had deleted the last row that it gives. | Hammer, `bodyjoins` |
    | `joinedLimitLate` | The LIMIT of a body takes its rows from those of the join. | Default, `bodyjoins` |
    | `joinedUnmatchedLost` | A left join gives no row for an outer row that no held row matches. | Default, `bodyjoins` |
    | `joinedUnmatchedTwice` | A left join gives a row twice for an outer row that no held row matches. | Default, `bodyjoins` |
    | `joinedAcross` | The conditions of a body merged on the right of a left join are tested after the join, as those of WHERE are. | Default, `bodyjoins` |
    | `joinedWindowLate` | The `row_number()` of a held body numbers the rows that a lookup by the other columns finds. | Default, `bodyjoins` |
    | `joinedGroupsSplit` | The groups of a body are split by the primary key of its table, as if the join came before the grouping. | Default, `bodyjoins` |
-   | `joinedNullsMatch` | A lookup of NULL finds the held rows that have NULL in the column. | Default, `bodyjoins` |
+   | `joinedNullsMatch` | A lookup of NULL finds the held rows that have NULL in the column. | Hammer, `bodyjoins` |
    | `joinedLazy` | A held body is computed when the join looks up its first row. | Default, `bodyjoins` |
    | `joinedUncharged` | The rows of a held body are charged to no budget of the statement. | Hammer, `bodyjoins` |
    | `paramRepeated` | Every place of a parameter counts as one, so the arguments after a repeated one go to other parameters. | Default, `params` |
@@ -2483,9 +2483,9 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `keyFirstFinds` | A query by every column of a primary key takes the first row with its first column. | Default, `keys` |
    | `keyRangePast` | A scan by the first columns of a primary key reads on past its end, and leaves the conditions that it serves untested. | Default, `keys` |
    | `keyConflictFirst` | An upsert meets the first row that has the first column of its key. | Default, `keys` |
-   | `keyPartKept` | An update that changes some columns of a primary key and not all leaves the old row. | Default, `keys` |
+   | `keyPartKept` | An update that changes some columns of a primary key and not all leaves the old row. | Hammer, `keys` |
    | `keyLookupUnique` | The lookup of a join by the first columns of a primary key ends at its first row. | Default, `keys` |
-   | `keyNullTaken` | `NOT NULL` is checked on the first column of a primary key alone. | Default, `keys` |
+   | `keyNullTaken` | `NOT NULL` is checked on the first column of a primary key alone. | Hammer, `keys` |
    | `keyDistinctPart` | A `select distinct` that holds the first column of a primary key drops no row. | Default, `keys` |
    | `replayFirstColumn` | The replay of the log takes rows with the same first column of their primary key for one row. | Default, `keys` |
    | `likeCase` | LIKE matches a letter only in its own case. | Default, `like` |
@@ -2496,7 +2496,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `likeEscapeAny` | An ESCAPE that is not one character is ignored, where it is an error. | Default, `like` |
    | `likeNullFalse` | LIKE is false where an operand is NULL, so NOT LIKE is true there. | Hammer, which has no crashes for the address sanitizer to leave out; `like` |
    | `likeSwapped` | The operand before LIKE is taken as the pattern, and the pattern as the text. | Default, `like` |
-   | `likeNumber` | LIKE is false where the operand before it or the pattern is a number. | Default, `like` |
+   | `likeNumber` | LIKE is false where the operand before it or the pattern is a number. | Hammer, `like` |
    | `likePrefix` | A pattern matches every text that starts with a match of it. | Default, `like` |
    | `lengthBytes` | `length` of a text counts its bytes. | Default, `textfns` |
    | `substrZero` | `substr` counts from position 0. | Default, `textfns` |
@@ -2504,19 +2504,19 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `upperUnicode` | `upper` changes letters that are not ASCII. | Default, `textfns` |
    | `lowerUnicode` | `lower` changes letters that are not ASCII. | Default, `returningexprs`, whose lists hold `lower` more often than `textfns` |
    | `hexLower` | `hex` gives its digits in lower case. | Default, `valuesexprs` |
-   | `hexNull` | `hex` of NULL is NULL, where it is the empty text. | Default, `returningexprs` |
+   | `hexNull` | `hex` of NULL is NULL, where it is the empty text. | Hammer, `returningexprs` |
    | `concatTurned` | `\|\|` joins its operands in the other order. | Default, `valuesexprs` |
    | `concatNull` | `\|\|` with one operand that is NULL gives the other one. | Default, `valuesexprs` |
    | `trimSpaces` | `trim`, `ltrim`, and `rtrim` take only spaces away when they are given a set. | Default, `textfns` |
-   | `replaceEmpty` | `replace` finds the empty pattern before every character. | Default, `textfns` |
+   | `replaceEmpty` | `replace` finds the empty pattern before every character. | Hammer, `textfns` |
    | `castRounds` | `cast` of a text to an integer rounds. | Default, `textfns` |
-   | `castHex` | `cast` of a text to an integer reads hexadecimal digits after `0x`. | Default, `textfns` |
+   | `castHex` | `cast` of a text to an integer reads hexadecimal digits after `0x`. | Hammer, `textfns` |
    | `instrBytes` | `instr` of a text gives the position in bytes. | Hammer, whose first 100 seeds find it 13 times by its own violation, and those of default once; `textfns` |
    | `nullArgument` | A function that is NULL for a NULL gives a value for it, but `abs` of a NULL and `substr` of one. | Default, `textfns` |
    | `extremeNull` | `min` and `max` of several arguments leave out those that are NULL. | Default, `textfns` |
    | `roundEven` | `round` without digits takes a half to the even integer. | Default, `textfns` |
-   | `jsonComma` | `->` and `->>` take a document with a comma after its last element or member, as SQLite does. | Default, `json` |
-   | `jsonFirstName` | `->` and `->>` take a document with a name twice and give the first value, as SQLite does. | Default, `json` |
+   | `jsonComma` | `->` and `->>` take a document with a comma after its last element or member, as SQLite does. | Hammer, `json` |
+   | `jsonFirstName` | `->` and `->>` take a document with a name twice and give the first value, as SQLite does. | Hammer, `json` |
    | `jsonMalformedNull` | `->` and `->>` give NULL for a text that is no JSON. | Default, `json` |
    | `jsonLastOff` | `[#-n]` counts from the place after the last element. | Default, `json` |
    | `jsonSplitName` | A name in quotes is split at a dot. | Default, `json` |
@@ -2528,17 +2528,17 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `jsonTrueAny` | `->>` of a boolean gives 1 or 0 in a cast to a text or a real too, as in SQLite. | Default, `json` |
    | `jsonWide` | `->>` of a number that is no integer of 64 bits gives SQLite's integer for it in a cast to an integer. | Default, `json` |
    | `bodyRandomTwice` | Two aggregates of `randomblob` over one value of a body under two names draw twice, where SQLite draws once. | Default, `bodyanswers` |
-   | `bodyRandomWritten` | An aggregate of `randomblob` over an expression is refused beside one over the value of a body with the same text. | Default, `bodyanswers` |
+   | `bodyRandomWritten` | An aggregate of `randomblob` over an expression is refused beside one over the value of a body with the same text. | Hammer, `bodyanswers` |
    | `bodyRandomOnce` | A second aggregate of `randomblob` over another value of a body takes the draws of the first. | Default, `bodyanswers` |
    | `carriedLazy` | A column of a body inside an expression beside a window function is computed only where the expression reads it. | Default, `bodyanswers` |
    | `carriedLate` | A column of a body that is a result column beside a window function is computed as the row is given. | Default, `bodyanswers` |
    | `carriedUnnamed` | A column of a body that nothing around it names is computed beside a window function. | Default, `bodyanswers` |
-   | `carriedTermsLost` | A column that only the terms of an outer window name is computed only where they read it. | Default, `bodyanswers` |
+   | `carriedTermsLost` | A column that only the terms of an outer window name is computed only where they read it. | Hammer, `bodyanswers` |
    | `carriedOnce` | Every row has the values that these columns have in the first row. | Default, `bodyanswers` |
    | `carriedErrorLost` | One of these columns that fails is NULL. | Default, `bodyanswers` |
    | `carriedUnfiltered` | They are computed for the rows that WHERE leaves out too. | Default, `bodyanswers` |
    | `carriedGroupFirst` | They are computed from the first row of a group, not from the one that stands for it. | Default, `bodyanswers` |
-   | `carriedGroupWritten` | A `min` or `max` over the value of a body is taken for one over the same expression in the text, so that another one decides the row of the group. | Default, `bodyanswers` |
+   | `carriedGroupWritten` | A `min` or `max` over the value of a body is taken for one over the same expression in the text, so that another one decides the row of the group. | Hammer, `bodyanswers` |
    | `carriedGroupEvery` | They are computed for every row of a group. | Default, `bodyanswers` |
    | `carriedBeforeHaving` | They are computed for the groups that HAVING leaves out too. | Default, `bodyanswers` |
    | `addedNull` | The rows that a table holds when a column with a default is added read NULL there. | Default, `addcolumn` |
@@ -2575,27 +2575,27 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `uniqueKeyOrder` | An update of a unique column changes its rows in the order of the primary key, also where the rule gives the order of an index. | Default, `unique` |
    | `uniqueTargetIsKey` | `do update` changes the row with the key of the proposed row, whatever its target. | Default, `unique` |
    | `uniqueAnyIsKey` | `on conflict do nothing` without a target answers a conflict of the primary key alone. | Default, `unique` |
-   | `uniqueOrderTotal` | An `order by` that holds the columns of a unique index counts as total, also for the rows with NULL there. | Default, `unique` |
+   | `uniqueOrderTotal` | An `order by` that holds the columns of a unique index counts as total, also for the rows with NULL there. | Hammer, `unique` |
    | `orderNullable` | A unique set with a column that takes NULL counts for a total order. [MySQL 117055](https://bugs.mysql.com/bug.php?id=117055), "Query result may be incorrect if unique index contains NULL", is of this kind. | Default, `uniqueorder` |
    | `orderFirstColumn` | The first column of a unique index alone counts as the whole set. | Default, `uniqueorder` |
-   | `orderPlainIndex` | The columns of an index that is not unique count. | Default, `uniqueorder` |
+   | `orderPlainIndex` | The columns of an index that is not unique count. | Hammer, `uniqueorder` |
    | `orderDropped` | A unique index that an instance has seen counts once it is dropped or its transaction rolls back. | Default, `uniqueorder` |
    | `orderAnyTable` | The unique index of one table of a join counts for the rows of all. | Default, `uniqueorder` |
-   | `orderFirstTable` | An order of a join holds the key or a unique set of its first table alone. | Default, `uniqueorder` |
-   | `orderPartShown` | A unique set counts for the rows of a body whose list shows some of its columns alone. | Default, `uniqueorder` |
-   | `orderDistinctAny` | The unique index of one table of a join counts for the columns that a `distinct` lists of another. | Default, `uniqueorder` |
-   | `orderPartitionLeft` | The columns of `partition by` do not count, so a window that ties no two rows is refused. | Default, `uniqueorder` |
-   | `orderFirstNamed` | The event of a statement whose order needs several unique indexes names the first alone. | Default, `uniqueorder` |
+   | `orderFirstTable` | An order of a join holds the key or a unique set of its first table alone. | Hammer, `uniqueorder` |
+   | `orderPartShown` | A unique set counts for the rows of a body whose list shows some of its columns alone. | Hammer, `uniqueorder` |
+   | `orderDistinctAny` | The unique index of one table of a join counts for the columns that a `distinct` lists of another. | Hammer, `uniqueorder` |
+   | `orderPartitionLeft` | The columns of `partition by` do not count, so a window that ties no two rows is refused. | Hammer, `uniqueorder` |
+   | `orderFirstNamed` | The event of a statement whose order needs several unique indexes names the first alone. | Hammer, `uniqueorder` |
    | `pinInOr` | A `=` in a side of an OR pins its column. | Default, `limittext` |
-   | `pinLeftOn` | A `=` in the ON of a left join pins its column. | Default, `limittext` |
-   | `pinIsNull` | IS NULL pins its column. | Default, `limittext` |
+   | `pinLeftOn` | A `=` in the ON of a left join pins its column. | Hammer, `limittext` |
+   | `pinIsNull` | IS NULL pins its column. | Hammer, `limittext` |
    | `pinIn` | IN of a list pins its column. | Default, `limittext` |
    | `pinRange` | `>=` pins its column. | Default, `limittext` |
-   | `pinPaired` | A `=` between two columns pins one of them. | Default, `limittext` |
-   | `pinPart` | One pinned column of a unique set stands for the whole set. | Default, `limittext` |
-   | `pinNullable` | A unique set counts also where the ORDER BY alone has a column of it that takes NULL. | Default, `limittext` |
+   | `pinPaired` | A `=` between two columns pins one of them. | Hammer, `limittext` |
+   | `pinPart` | One pinned column of a unique set stands for the whole set. | Hammer, `limittext` |
+   | `pinNullable` | A unique set counts also where the ORDER BY alone has a column of it that takes NULL. | Hammer, `limittext` |
    | `tiedExpression` | Every result column that is an expression counts as the same in rows that tie. | Default, `limittext` |
-   | `tiedStandIn` | A scalar subquery that gives a column of the statement around it is judged by the column of its own table that its plan reads in the place, so its LIMIT is refused. | Default, `limittext` |
+   | `tiedStandIn` | A scalar subquery that gives a column of the statement around it is judged by the column of its own table that its plan reads in the place, so its LIMIT is refused. | Hammer, `limittext` |
    | `deletesLast` | A commit object holds the deleted rows of a table after its upserts. | Default, `unique` |
    | `swapRefused` | The replay of the log takes no row out of the way of one with its unique values. | Default, `unique` |
    | `uniqueForgotten` | The commit object of a `create unique index` or a `create table` leaves out that it is unique. | Default, `unique` |
@@ -2612,15 +2612,15 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `foreignNullDeletes` | `on delete set null` deletes the row. | Default, `foreignkeys` |
    | `foreignActionsLost` | The engine runs no action, and the cache runs them, so no commit object holds what they change. | Default, `foreignkeys` |
    | `foreignActionsCounted` | The count of changes of a delete has the rows that an action deleted. | Default, `foreignkeys` |
-   | `foreignTakenFails` | A delete fails at a row that an action of the same statement deleted before. | Default, `foreignkeys` |
+   | `foreignTakenFails` | A delete fails at a row that an action of the same statement deleted before. | Hammer, `foreignkeys` |
    | `keysForgotten` | A commit object holds a table without its foreign keys. | Default, `foreignkeys` |
    | `dropKept` | The column that is added next under the name of the one dropped last holds that column's values again, if it has the type. | Default, `alterdrop` |
    | `dropForgotten` | A commit object leaves out the drops of columns. | Default, `alterdrop` |
    | `dropNeighbour` | A commit object names the next column that can be dropped, where there is one, and not the one that was. | Default, `alterdrop` |
    | `dropAfterRows` | The replay drops columns after all other changes of the commit object, and so applies the rows to the table as it was. | Default, `alterdrop` |
    | `dropActionsStale` | The drop of a column with a foreign key leaves the actions of the other keys at the numbers that the keys had before. | Default, `alterdrop` |
-   | `dropDefaultLost` | The column after a dropped one loses its default, or the one before where that one has none. | Default, `alterdrop` |
-   | `dropIndexStale` | A commit object lists an index that the transaction created with the positions that its columns had before the drops. | Default, `alterdrop` |
+   | `dropDefaultLost` | The column after a dropped one loses its default, or the one before where that one has none. | Hammer, `alterdrop` |
+   | `dropIndexStale` | A commit object lists an index that the transaction created with the positions that its columns had before the drops. | Hammer, `alterdrop` |
    | `dropsReversed` | A commit object lists the columns that were dropped from a table from the last to the first. | Default, `alterdrop` |
    | `dropByPlace` | A drop takes the column's place among the columns outside the key for its position. | Default, `alterdrop` |
    | `dropFirstHeld` | A drop sees an index only by the first of its columns. | Default, `alterdrop` |
@@ -2633,8 +2633,8 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `insertListLate` | The engine looks the names of VALUES up before those of the list. | Default, `inserterrors` |
    | `insertFirstRowFirst` | The engine looks the names of VALUES up from the first row, and before the numbers of values that come with them. | Default, `inserterrors` |
    | `insertCountFirst` | The engine compares the number of values with that of the columns before it looks the names of VALUES up. | Default, `inserterrors` |
-   | `insertTargetFirst` | The engine looks for the conflict target before it compares the number of values with that of the columns. | Default, `inserterrors` |
-   | `insertReturningFirst` | The engine looks the names of RETURNING up before those of ON CONFLICT. | Default, `inserterrors` |
+   | `insertTargetFirst` | The engine looks for the conflict target before it compares the number of values with that of the columns. | Hammer, `inserterrors` |
+   | `insertReturningFirst` | The engine looks the names of RETURNING up before those of ON CONFLICT. | Hammer, `inserterrors` |
    | `snapshotNoUnique` | A snapshot leaves out the last unique set of a table. | Default, `snapshots` |
    | `snapshotNoForeignKey` | A snapshot leaves out the last foreign key of a table. | Default, `snapshots` |
    | `snapshotSwapped` | A snapshot has the values of the last two columns of a table, where they are of one type, in each other's place. | Default, `snapshots` |
@@ -2646,21 +2646,21 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `loadUnchecked` | A load takes a part whose bytes do not match its name. | Default, `snapshots` |
    | `loadCommitsEarly` | A load commits each part alone, with the position. | Default, `snapshots` |
    | `pointsTwice` | A value is looked up as often as the list of an IN has it. | Default, `inlookup` |
-   | `pointsNull` | A NULL in the list finds the rows with NULL. | Default, `inlookup` |
+   | `pointsNull` | A NULL in the list finds the rows with NULL. | Hammer, `inlookup` |
    | `pointsAsWritten` | The values are looked up in the order of the text, and not of the key. | Default, `inlookup` |
    | `pointsLast` | The greatest of several values is not looked up. | Default, `inlookup` |
    | `pointsPin` | The column of the IN counts as one with a single value for the ORDER BY. | Default, `inlookup` |
    | `pointsForward` | A scan that reads the key backward looks the values up forward. | Default, `inlookup` |
-   | `pointsDescending` | A column that the key holds descending has its values looked up ascending. | Default, `inlookup` |
-   | `pointsWrongColumn` | The values are looked up in the column beside theirs that `=` holds, and its value in theirs. | Default, `inlookup` |
+   | `pointsDescending` | A column that the key holds descending has its values looked up ascending. | Hammer, `inlookup` |
+   | `pointsWrongColumn` | The values are looked up in the column beside theirs that `=` holds, and its value in theirs. | Hammer, `inlookup` |
    | `pointsOneRow` | The rows of several whole primary keys count as one row, which nothing sorts. | Default, `inlookup` |
-   | `pointsTrusted` | A second IN on the column filters no row. | Default, `inlookup` |
+   | `pointsTrusted` | A second IN on the column filters no row. | Hammer, `inlookup` |
    | `endOther` | A `min` or a `max` reads the other end of the key. | Default, `access` |
    | `endNull` | A `min` by the end of the key takes the first entry, also one of NULL. | Default, `access` |
    | `rangesTwice` | The ranges of an OR that overlap are not merged, so a row in two of them comes twice. | Default, `access` |
    | `rangesLast` | The last range of an OR is not read. | Default, `access` |
    | `columnsLacking` | An index that lacks one of the columns that the statement uses is read alone. | Default, `access` |
-   | `ruleMisplaced` | That an index holds every column decides before an end, an order under a LIMIT, and a range. | Default, `access` |
+   | `ruleMisplaced` | That an index holds every column decides before an end, an order under a LIMIT, and a range. | Hammer, `access` |
 | `updateSkipped` | 828 of 1,000, 824 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of foreign keys | 0 |
 | `updateColumns` | 463 of 1,000, 332 of them by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of foreign keys | 0 |
 | `updateOneLevel` | 125 of 1,000, each by its own violation, "gives 19/787: FOREIGN KEY constraint failed" | none, a bug of foreign keys | 0 |
@@ -2674,16 +2674,16 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
 | `updateCounted` | 789 of 1,000, each by its own violation, "rows in SQLite, and its caller was told" | none, a bug of foreign keys | 0 |
    | `updateSkipped` | An update cascades nothing. | Default, `fkupdate` |
    | `updateColumns` | A cascade of a key of several columns gives the first of them the new value of the last, and the last that of the first. | Default, `fkupdate` |
-   | `updateOneLevel` | A row that a cascade changed cascades nothing in its turn. | Default, `fkupdate` |
+   | `updateOneLevel` | A row that a cascade changed cascades nothing in its turn. | Hammer, `fkupdate` |
    | `updateFirstChild` | A cascade changes the first of the rows that reference a changed one, and no other. | Default, `fkupdate` |
    | `updateLost` | The engine runs no cascade, and the cache runs them, so no commit object holds what they change. | Default, `fkupdate` |
-   | `updateTwice` | After its last row, an update cascades from each of its rows again. | Default, `fkupdate` |
+   | `updateTwice` | After its last row, an update cascades from each of its rows again. | Hammer, `fkupdate` |
    | `updateCollides` | A cascade that gives a row the unique values of another leaves the row as it is, and the statement goes on. | Default, `fkupdate` |
    | `updateKept` | An update that fails after a cascade in a transaction keeps what it did. | Default, `fkupdate` |
    | `updateLoops` | A cascade goes on from a row that references its own table, also where no referenced column gets another value. | Default, `fkupdate` |
    | `updateDeletes` | An update that gives a row another primary key runs the actions of a delete of the row. | Default, `fkupdate` |
    | `updateCounted` | The count of changes of an update has the rows that its cascades changed. | Default, `fkupdate` |
-   | `nestedNameOutward` | The lookup in a subquery goes on outside for a name that two of its tables have. | Default, `nested` |
+   | `nestedNameOutward` | The lookup in a subquery goes on outside for a name that two of its tables have. | Hammer, `nested` |
    | `nestedNameArgument` | A name that two tables of a correlated subquery have becomes the column of the statement. | Default, `nested` |
    | `nestedNamesLost` | The other names of a refused subquery of IN are not looked up. | Default, `nested` |
    | `nestedColumnEnds` | A column of the statement ends the lookup after a missing name in a test for NULL, as a parameter does. | Default, `nested` |
@@ -2695,13 +2695,13 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `nestedAscending` | A DESC in the ORDER BY of a DISTINCT without LIMIT is taken for ASC. | Default, `nested` |
    | `conditionsTurned` | The conditions of a row are tested from the last to the first. | Default, `crossed` |
    | `conditionsAll` | Every condition of a row is computed, also after one that is not true. | Default, `crossed` |
-   | `tooLongIsFalse` | A condition with a text that is too long is false, and gives no error. | Default, `crossed` |
+   | `tooLongIsFalse` | A condition with a text that is too long is false, and gives no error. | Hammer, `crossed` |
    | `failedRowGiven` | A query gives the row whose condition fails before the error. | Default, `crossed` |
    | `longDropsLast` | A query with an argument longer than half the length limit loses its last row. | Default, `crossed` |
    | `divisionOverflows` | A division by zero gives the error of an integer overflow. | Default, `crossed` |
    | `failureEnds` | The rows of a query end at the first evaluation error, without the error. | Default, `crossed` |
    | `refusalShifted` | The refusal of a type names a place one byte further on. | Default, `crossed` |
-   | `keepTooBig` | A write that fails with `string or blob too big` keeps the rows that it changed before. | Default, `crossed` |
+   | `keepTooBig` | A write that fails with `string or blob too big` keeps the rows that it changed before. | Hammer, `crossed` |
    | `unionAllLast` | A body of a UNION and a UNION ALL gives the rows of the arms after the UNION last. | Default, `crossed`, where the first row of a body stands for a group, and its value can overflow |
    | `sumsOneOrder` | A sum of integers over a join with a UNION ALL overflows in the order of its rows alone. | Default, `unionorder` |
    | `callOrderIgnored` | A sum takes its rows as they come, whatever order its call names. | Default, `orderedsums` |
@@ -2721,13 +2721,13 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `meetsInKey` | So does one whose rows meet in a unique column alone, and not in the primary key. | Default, `insertorder` |
    | `meetsUnmoved` | So does one whose rows meet only since DO UPDATE sets a unique column. | Default, `insertorder` |
    | `meetsUnion` | An insert of a UNION with ON CONFLICT runs without an ORDER BY where two of its rows can meet. | Default, `insertorder` |
-   | `meetsArms` | So does one of a UNION ALL. | Default, `insertorder` |
-   | `windowBodyScanned` | A body with a `row_number()` gives its rows in the order in which it reads them. | Default, `crossed` |
+   | `meetsArms` | So does one of a UNION ALL. | Hammer, `insertorder` |
+   | `windowBodyScanned` | A body with a `row_number()` gives its rows in the order in which it reads them. | Hammer, `crossed` |
    | `selectedCascaded` | An insert of a select runs that reads a table whose rows a cascade of its DO UPDATE changes. | Default, `bodychains` |
    | `negativeInserted` | An insert stores a `-0.0` in a REAL column. | Default, `returningexprs` |
-   | `negativeDefault` | An insert stores a default that is `-0.0`. | Default, `valuesexprs` |
+   | `negativeDefault` | An insert stores a default that is `-0.0`. | Hammer, `valuesexprs` |
    | `negativeSelected` | An insert of a select stores one. | Default, `insertorder` |
-   | `negativeUpdated` | An update stores one. | Default, `roworder` |
+   | `negativeUpdated` | An update stores one. | Hammer, `roworder` |
    | `negativeUpserted` | A DO UPDATE stores one. | Default, `returningexprs` |
    | `groupZeroFirst` | A group whose key is 0.0 and `-0.0` shows that of its first row, and gives no error. | Default, `unionorder` |
    | `extremumZeroFirst` | So does a `min` or a `max` over both zeros. | Default, `bodychains` |
@@ -2735,7 +2735,7 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `unionZeroFirst` | So does a UNION. | Default, `unionorder` |
    | `tiesZeroFirst` | Rows of an ORDER BY that tie with both zeros come in the order in which they are read. | Default, `roworder` |
    | `limitZeroFirst` | A LIMIT takes the first of rows that tie with both zeros. | Default, `crossed` |
-   | `limitZeroHeld` | A sort under a LIMIT looks at the zeros of the rows that it holds in the end, and at none of those that it leaves out. | Default, `crossed` |
+   | `limitZeroHeld` | A sort under a LIMIT looks at the zeros of the rows that it holds in the end, and at none of those that it leaves out. | Hammer, `crossed` |
    | `numbersZeroFirst` | A `row_number()` numbers rows that tie with both zeros in the order in which they are read. | Default, `crossed` |
    | `groupTiesZeroFirst` | Groups that tie in an ORDER BY of their `min` or `max` with both zeros come in the order of the groups. | Default, `roworder` |
    | `openZeroEager` | A group with both zeros fails also where nothing shows which of them it has. | Default, `unionorder` |
@@ -2745,14 +2745,14 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `differenceUnsigned` | No difference counts as one that can be `-0.0`. | Default, `crossed`, where a DISTINCT meets both zeros of one |
    | `callsTaken` | Two `min` or `max` of one value from the right of a left join run although another call between them decides on the row. | Default, `crossed` |
    | `callsRefused` | They are refused also without another call between them. | Default, `crossed` |
-   | `groupRepeatedOnce` | Two names of one value in a `group by` count once for the length of a record. | Default, `crossed` |
+   | `groupRepeatedOnce` | Two names of one value in a `group by` count once for the length of a record. | Hammer, `crossed` |
    | `returningFilterSwaps` | The first two rows of the RETURNING of an update or a delete with an OR or a LIKE come in each other's place. | Default, `ordered` |
    | `returningNestedSwaps` | So do those of an update or a delete with a subquery. | Default, `ordered` |
    | `returningInsertSwaps` | So do those of an insert, also of an upsert. | Default, `ordered` |
    | `returnedByKey` | The rows of RETURNING of an insert of VALUES come in the order of the primary key. | Default, `inserts` |
    | `returnedByNewKey` | Those of an update come in the order of the key that the update gives them. | Default, `ordered` |
-   | `returnedByIndex` | Those of a delete come in the order of the key of the last index of the table. | Default, `returning` |
-   | `returnedBeside` | A row of an upsert that an earlier row of the statement wrote or changed comes right after that one. | Default, `inserts` |
+   | `returnedByIndex` | Those of a delete come in the order of the key of the last index of the table. | Hammer, `returning` |
+   | `returnedBeside` | A row of an upsert that an earlier row of the statement wrote or changed comes right after that one. | Hammer, `inserts` |
    | `failureAhead` | A select without groups gives an evaluation error one row too early. | Default, `ordered` |
    | `groupFailureEnds` | The groups end at the one that fails, without the error. | Default, `ordered` |
    | `groupFailureAlone` | The error of a group comes without the groups before it. | Default, `ordered` |
@@ -2774,11 +2774,11 @@ A sequence comes from `stmttest.NewSequence`, and is a function of its seed alon
    | `openGroup` | A select with GROUP BY whose groups can tie runs. | Default, `aggregates` |
    | `openDistinct` | A SELECT DISTINCT whose rows can tie runs. | Default, `distinct` |
    | `openCompound` | A compound whose rows can tie runs. | Default, `union` |
-   | `sequenceCompared` | Two columns that a condition compares by any operator count as equal. | Default, `roworder` |
+   | `sequenceCompared` | Two columns that a condition compares by any operator count as equal. | Hammer, `roworder` |
    | `sequenceLeftFree` | The ON of a left join fixes a column of its table, though the rows before it are not told apart. | Default, `joins3` |
    | `sequenceGroupPart` | An order by one term of GROUP BY counts as one by all of them. | Default, `aggregates` |
    | `sequenceRedrawn` | Two equal rows of a UNION ALL count as the same, though the ON of a left join, the select list, or the ORDER BY draws a `randomblob` for each. | Default, `roworder` |
-   | `sequenceSideNull` | A column counts as one without NULL where one side of an OR alone tests it. | Default, `roworder` |
+   | `sequenceSideNull` | A column counts as one without NULL where one side of an OR alone tests it. | Hammer, `roworder` |
    | `sequenceTwice` | Two equal rows of a UNION ALL count as the same, though a `row_number()` tells them apart. | Default, `roworder` |
    | `numberAlone` | The number of a `row_number()` tells the rows of a body apart without its partition. | Default, `roworder` |
    | `sequenceTurned` | A select with an ORDER BY gives its first two rows in the other order. | Default, `order` |
