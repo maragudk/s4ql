@@ -2378,6 +2378,9 @@ func (s *Select) Parameters() int {
 	if s.names != nil {
 		return s.number
 	}
+	if len(s.Bodies()) == 0 {
+		return s.parameters(nil)
+	}
 	return s.parameters(map[*Body]bool{})
 }
 

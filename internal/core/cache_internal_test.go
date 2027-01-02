@@ -9,6 +9,7 @@ import (
 
 	"maragu.dev/is"
 
+	"maragu.dev/s4ql/internal/format"
 	"maragu.dev/s4ql/internal/sqlite"
 )
 
@@ -210,5 +211,98 @@ func TestConn_settle(t *testing.T) {
 		c.tables["one more"] = nil
 		c.settle()
 		is.Equal(t, 0, len(c.tables))
+	})
+}
+
+func TestConn_snapshot(t *testing.T) {
+	// open gives two connections to one new cache: one that reads, and one that writes.
+	open := func(t *testing.T) (reads, writes *conn) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "cache.db")
+		conns := []**conn{&writes, &reads}
+		for _, c := range conns {
+			var err error
+			*c, err = openConn(sqlite.OpenVFS, path, Options{BusyTimeout: time.Second, LengthLimit: 1000})
+			is.NotError(t, err)
+			t.Cleanup(func() { is.NotError(t, (*c).close(false)) })
+			is.NotError(t, (*c).setUp(true, "db-id"))
+		}
+		return reads, writes
+	}
+	version := func(t *testing.T, c *conn) (v int64) {
+		t.Helper()
+		is.NotError(t, c.query("pragma schema_version", func(s *sqlite.Stmt) error {
+			v = s.ColumnInt64(0)
+			return nil
+		}))
+		return v
+	}
+
+	t.Run("should give the position and the version of the schema of the state that the transaction sees, whatever another connection commits", func(t *testing.T) {
+		reads, writes := open(t)
+		for n := range 3 {
+			expected, err := writes.position()
+			is.NotError(t, err)
+			schema := version(t, writes)
+			position, got, begun, err := reads.snapshot()
+			is.NotError(t, err)
+			is.True(t, begun && !reads.c.Autocommit())
+			is.Equal(t, expected, position)
+			is.Equal(t, schema, got)
+
+			next := format.Name{byte(n + 1)}
+			is.NotError(t, writes.exec("update s4ql_cache set head = ?", next.String()))
+			is.NotError(t, writes.exec(fmt.Sprint("create table t", n, " (k int primary key) strict, without rowid")))
+			again, err := reads.position()
+			is.NotError(t, err)
+			is.Equal(t, position, again)
+			is.Equal(t, got, version(t, reads))
+			is.NotError(t, reads.rollback())
+		}
+	})
+
+	t.Run("should say whether the transaction has begun with each error, and read again after it", func(t *testing.T) {
+		for _, test := range []struct {
+			name, breaks, mends string
+			err                 error
+		}{
+			{"another version", "update s4ql_cache set version = version + 1", "update s4ql_cache set version = version - 1", ErrCacheVersion},
+			{"a position that is no name", "update s4ql_cache set head = 'x' || head", "update s4ql_cache set head = substr(head, 2)", ErrCacheVersion},
+			{"no position", "delete from s4ql_cache", "", ErrCacheVersion},
+			{"no table", "alter table s4ql_cache rename to other", "alter table other rename to s4ql_cache", ErrCacheVersion},
+		} {
+			reads, writes := open(t)
+			is.NotError(t, writes.c.Exec(test.breaks), test.name)
+			// The first has the statements to prepare, and the second has them.
+			for range 2 {
+				_, _, begun, err := reads.snapshot()
+				is.Error(t, test.err, err, test.name)
+				is.Equal(t, begun, !reads.c.Autocommit(), test.name)
+				if begun {
+					is.NotError(t, reads.rollback())
+				}
+				if test.mends == "" {
+					break
+				}
+				is.NotError(t, writes.c.Exec(test.mends), test.name)
+				_, _, begun, err = reads.snapshot()
+				is.NotError(t, err, test.name)
+				is.True(t, begun)
+				is.NotError(t, reads.rollback())
+				is.NotError(t, writes.c.Exec(test.breaks), test.name)
+			}
+		}
+	})
+
+	t.Run("should fail inside a transaction, and leave that open", func(t *testing.T) {
+		reads, _ := open(t)
+		_, _, begun, err := reads.snapshot()
+		is.NotError(t, err)
+		is.True(t, begun)
+		_, _, begun, err = reads.snapshot()
+		is.True(t, err != nil)
+		is.True(t, !begun)
+		is.True(t, !reads.c.Autocommit())
+		is.NotError(t, reads.rollback())
 	})
 }

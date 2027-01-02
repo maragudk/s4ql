@@ -160,6 +160,9 @@ func (e *Engine) CheckTexts() error {
 		if text != p.text || !reflect.DeepEqual(s, p.statement) || !reflect.DeepEqual(plan, p.plan) || !reflect.DeepEqual(part, p.part) {
 			return fmt.Errorf("a run changed what is kept of the text %q", key.src)
 		}
+		if d := describe(s); !reflect.DeepEqual(d, p.described) {
+			return fmt.Errorf("the text %q is described as %+v, and is %+v", key.src, p.described, d)
+		}
 		if err := e.checkResolution(p); err != nil {
 			return fmt.Errorf("the text %q: %w", key.src, err)
 		}
@@ -173,6 +176,18 @@ func (e *Engine) TextsHaveResolution(src string) bool {
 	defer e.texts.mu.Unlock()
 	p := e.texts.byKey[plannedKey{src: src}]
 	return p != nil && p.resolution.Load() != nil
+}
+
+// TextsAreDirect reports whether the engine keeps a [directPlan] of the text for some types of arguments.
+func (e *Engine) TextsAreDirect(src string) bool {
+	e.texts.mu.Lock()
+	defer e.texts.mu.Unlock()
+	p := e.texts.byKey[plannedKey{src: src}]
+	if p == nil {
+		return false
+	}
+	res := p.resolution.Load()
+	return res != nil && slices.ContainsFunc(res.choices, func(c *choice) bool { return c.direct != nil })
 }
 
 // checkResolution gives an error for a resolution of the text that is not what its tables give when its statement is built on
@@ -259,6 +274,9 @@ func sameChoice(was, made choice) bool {
 	}
 	if was.loops == nil || made.loops == nil {
 		was.places, was.loops, made.places, made.loops = nil, nil, nil, nil
+	}
+	if was.direct == nil || made.direct == nil {
+		was.direct, made.direct = nil, nil
 	}
 	if was.access == nil || made.access == nil {
 		was.access, made.access = nil, nil
@@ -1545,6 +1563,9 @@ var plantable = map[string]func(b *bugs){
 	"resolvedTableKept":       func(b *bugs) { b.resolvedTableKept = true },
 	"resolvedRolledBack":      func(b *bugs) { b.resolvedRolledBack = true },
 	"resolvedRefusal":         func(b *bugs) { b.resolvedRefusal = true },
+	"resolvedValues":          func(b *bugs) { b.resolvedValues = true },
+	"resolvedLimit":           func(b *bugs) { b.resolvedLimit = true },
+	"resolvedLengths":         func(b *bugs) { b.resolvedLengths = true },
 	"schemaStale":             func(b *bugs) { b.schemaStale = true },
 	"schemaBoundOpen":         func(b *bugs) { b.schemaBoundOpen = true },
 	"schemaOrderFirst":        func(b *bugs) { b.schemaOrderFirst = true },

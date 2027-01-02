@@ -195,6 +195,14 @@ type Value struct {
 	Blob    []byte
 }
 
+// Run is a statement that [Conn.RunAll] runs, as [Stmt.Run] does without arguments: First gets the values of its first row,
+// and Rows the number of its rows.
+type Run struct {
+	Stmt  *Stmt
+	First []Value
+	Rows  int
+}
+
 // CheckpointMode of [Conn.Checkpoint], with the number that SQLite gives it.
 type CheckpointMode int
 
@@ -225,6 +233,36 @@ func (s *Stmt) checkBind(i int) error {
 		return errorFromCode(codeRange)
 	}
 	return nil
+}
+
+// Bind args to the first parameters, each as its own type, by a call for each. It fails as [Stmt.BindInt64] does.
+func (s *Stmt) Bind(args []Value) error {
+	for i, v := range args {
+		var err error
+		switch v.Type {
+		case TypeInteger:
+			err = s.BindInt64(i+1, v.Integer)
+		case TypeFloat:
+			err = s.BindDouble(i+1, v.Real)
+		case TypeText:
+			err = s.BindText(i+1, v.Text)
+		case TypeBlob:
+			err = s.BindBlob(i+1, v.Blob)
+		default:
+			err = s.BindNull(i + 1)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rest is [Stmt.Reset] and [Stmt.ClearBindings].
+func (s *Stmt) rest() error {
+	err := s.Reset()
+	s.ClearBindings()
+	return err
 }
 
 func (s *Stmt) mustNotBeFinalized() {

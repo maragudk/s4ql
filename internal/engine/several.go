@@ -231,7 +231,11 @@ func (c *Conn) execPart(ctx context.Context, src string, p stmt.Part, planned *p
 	ctx = r.trace(ctx)
 	// Every statement has logged its event when execPlan returns, so one without is a panic.
 	defer r.panicked(ctx)
-	r.of(p.Statement)
+	if planned != nil {
+		r.described = planned.described
+	} else {
+		r.described = describe(p.Statement)
+	}
 	err := count
 	if err == nil {
 		err = ofNames(checkValues(args), r.names)

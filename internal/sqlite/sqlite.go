@@ -208,18 +208,165 @@ static int s4ql_row(sqlite3_stmt *stmt, int first, int n, s4ql_cell *cells) {
 	return have;
 }
 
-typedef struct {
-	int result;
-	int columns;
-} s4ql_step_result;
+// s4ql_rest puts the statement at rest: reset, and without the values of its parameters.
+static int s4ql_rest(sqlite3_stmt *stmt) {
+	int rc = sqlite3_reset(stmt);
+	sqlite3_clear_bindings(stmt);
+	return rc;
+}
 
-// s4ql_step_row steps and reads in one crossing. Only SQLITE_ROW has columns to read.
-static s4ql_step_result s4ql_step_row(sqlite3_stmt *stmt, int n, s4ql_cell *cells) {
-	s4ql_step_result step = {sqlite3_step(stmt), 0};
-	if (step.result == SQLITE_ROW) {
-		step.columns = s4ql_row(stmt, 0, n, cells);
+// s4ql_failed reports whether a failure of the disk is recorded for the connection, which SQLite may not have reported:
+// see s4ql_file_note.
+static int s4ql_failed(s4ql_temp_vfs *temp) {
+	return temp && __atomic_load_n(&temp->failed, __ATOMIC_RELAXED) != 0;
+}
+
+// s4ql_bind binds the n values of cells to the parameters from the first on. The bytes of a text or a blob are at the
+// offset that its cell gives in bytes, which SQLite copies.
+static int s4ql_bind(sqlite3_stmt *stmt, int n, const s4ql_cell *cells, const char *bytes) {
+	for (int i = 0; i < n; i++) {
+		const s4ql_cell *c = &cells[i];
+		int rc;
+		switch (c->type) {
+		case SQLITE_INTEGER:
+			rc = sqlite3_bind_int64(stmt, i + 1, c->integer);
+			break;
+		case SQLITE_FLOAT:
+			rc = sqlite3_bind_double(stmt, i + 1, c->real);
+			break;
+		case SQLITE_TEXT:
+			rc = s4ql_bind_text(stmt, i + 1, bytes + c->bytes, (sqlite3_uint64)c->size);
+			break;
+		case SQLITE_BLOB:
+			rc = s4ql_bind_blob(stmt, i + 1, bytes + c->bytes, (sqlite3_uint64)c->size);
+			break;
+		default:
+			rc = sqlite3_bind_null(stmt, i + 1);
+			break;
+		}
+		if (rc != SQLITE_OK) {
+			return rc;
+		}
 	}
-	return step;
+	return SQLITE_OK;
+}
+
+// s4ql_copy_bytes of the texts and the blobs of the n values of cells, one after another, to out from the offset *at on,
+// which has room bytes, puts the offset there into each cell, and moves *at behind them. It reports 0, and changes nothing,
+// if they do not fit, or if a value has no address, as when memory ran out.
+static int s4ql_copy_bytes(int n, s4ql_cell *cells, char *out, int *at, int room) {
+	sqlite3_int64 size = 0;
+	for (int i = 0; i < n; i++) {
+		if (cells[i].type == SQLITE_TEXT || cells[i].type == SQLITE_BLOB) {
+			if (cells[i].bytes == 0 && (cells[i].size > 0 || cells[i].type == SQLITE_TEXT)) {
+				return 0;
+			}
+			size += cells[i].size;
+		}
+	}
+	if (size > room - *at) {
+		return 0;
+	}
+	for (int i = 0; i < n; i++) {
+		s4ql_cell *c = &cells[i];
+		if (c->type != SQLITE_TEXT && c->type != SQLITE_BLOB) {
+			continue;
+		}
+		if (c->size > 0) {
+			memcpy(out + *at, (const char *)c->bytes, (size_t)c->size);
+		}
+		c->bytes = (uintptr_t)*at;
+		*at += c->size;
+	}
+	return 1;
+}
+
+// The stages at which the calls below end, for the binding to go on from: the statement is at rest; a bind failed with
+// the result; the last step gave the result, which the binding judges; or the statement stands at its first row, whose
+// values are in the cells where it has enough columns.
+enum { S4QL_RESTS, S4QL_BIND, S4QL_STEP, S4QL_ROW };
+
+typedef struct s4ql_ran {
+	int stage;
+	int result;
+	// columns of the row, and rows that the statement has given.
+	int columns;
+	sqlite3_int64 rows;
+	// left is whether the step ended the transaction, as s4ql_step_interruptible says.
+	int left;
+} s4ql_ran;
+
+// s4ql_run a statement at rest from its start to its end, in one crossing: bind the values of args, whose bytes are at
+// in, step it until it has no more rows, read the first n values of its first row into cells, with their bytes
+// at out from *at on, and put it at rest. It stands at the first row if the bytes of that do not fit in room.
+static s4ql_ran s4ql_run(sqlite3_stmt *stmt, s4ql_temp_vfs *temp, int nargs, const s4ql_cell *args, const char *in, int n, s4ql_cell *cells, char *out, int *at, int room) {
+	s4ql_ran r = {S4QL_BIND, 0, 0, 0, 0};
+	if ((r.result = s4ql_bind(stmt, nargs, args, in)) != SQLITE_OK) {
+		return r;
+	}
+	for (;;) {
+		r.result = sqlite3_step(stmt);
+		if ((r.result != SQLITE_ROW && r.result != SQLITE_DONE) || s4ql_failed(temp)) {
+			r.stage = S4QL_STEP;
+			return r;
+		}
+		if (r.result == SQLITE_DONE) {
+			r.stage = S4QL_RESTS;
+			r.result = s4ql_rest(stmt);
+			return r;
+		}
+		if (r.rows++ == 0 && n > 0) {
+			r.columns = s4ql_row(stmt, 0, n, cells);
+			if (r.columns < n || !s4ql_copy_bytes(n, cells, out, at, room)) {
+				r.stage = S4QL_ROW;
+				return r;
+			}
+		}
+	}
+}
+
+// s4ql_run_first is s4ql_run into the start of the room.
+static s4ql_ran s4ql_run_first(sqlite3_stmt *stmt, s4ql_temp_vfs *temp, int nargs, const s4ql_cell *args, const char *in, int n, s4ql_cell *cells, char *out, int room) {
+	int at = 0;
+	return s4ql_run(stmt, temp, nargs, args, in, n, cells, out, &at, room);
+}
+
+// s4ql_running is a statement of s4ql_run_all, which reads n values of its first row, and how its run ended.
+typedef struct s4ql_running {
+	sqlite3_stmt *stmt;
+	int n;
+	s4ql_ran ran;
+} s4ql_running;
+
+// s4ql_run_all the statements, without arguments, one after another, each as s4ql_run does and with its cells and its bytes
+// behind those of the one before it. It gives how many it ran: all of them, or up to the first that did not end at rest
+// without an error.
+static int s4ql_run_all(s4ql_temp_vfs *temp, int count, s4ql_running *all, s4ql_cell *cells, char *out, int room) {
+	int at = 0;
+	for (int i = 0; i < count; i++) {
+		all[i].ran = s4ql_run(all[i].stmt, temp, 0, 0, 0, all[i].n, cells, out, &at, room);
+		if (all[i].ran.stage != S4QL_RESTS || all[i].ran.result != SQLITE_OK) {
+			return i + 1;
+		}
+		cells += all[i].n;
+	}
+	return count;
+}
+
+// s4ql_step_row steps, and reads the first n values of the row, or puts the statement at rest after its last row.
+static s4ql_ran s4ql_step_row(sqlite3_stmt *stmt, s4ql_temp_vfs *temp, int n, s4ql_cell *cells) {
+	s4ql_ran r = {S4QL_STEP, sqlite3_step(stmt), 0, 0, 0};
+	if (s4ql_failed(temp)) {
+		return r;
+	}
+	if (r.result == SQLITE_ROW) {
+		r.stage = S4QL_ROW;
+		r.columns = s4ql_row(stmt, 0, n, cells);
+	} else if (r.result == SQLITE_DONE) {
+		r.stage = S4QL_RESTS;
+		r.result = s4ql_rest(stmt);
+	}
+	return r;
 }
 
 // s4ql_disable_lookaside on the connection, so that every allocation goes through malloc and free.
@@ -267,6 +414,29 @@ static int s4ql_step_interruptible(sqlite3_stmt *stmt, uintptr_t h, int period, 
 	sqlite3_progress_handler(db, 0, 0, 0);
 	*left = inTx && sqlite3_get_autocommit(db);
 	return rc;
+}
+
+// s4ql_start binds the values of args to a statement at rest, whose bytes are at in, steps it to its first row, as
+// s4ql_step_interruptible does for a handle that is not 0, and reads the first n values of the row, or puts the statement
+// at rest if it has none.
+static s4ql_ran s4ql_start(sqlite3_stmt *stmt, s4ql_temp_vfs *temp, uintptr_t h, int period, int nargs, const s4ql_cell *args, const char *in, int n, s4ql_cell *cells) {
+	s4ql_ran r = {S4QL_BIND, 0, 0, 0, 0};
+	if ((r.result = s4ql_bind(stmt, nargs, args, in)) != SQLITE_OK) {
+		return r;
+	}
+	r.stage = S4QL_STEP;
+	r.result = h ? s4ql_step_interruptible(stmt, h, period, &r.left) : sqlite3_step(stmt);
+	if (s4ql_failed(temp)) {
+		return r;
+	}
+	if (r.result == SQLITE_ROW) {
+		r.stage = S4QL_ROW;
+		r.columns = s4ql_row(stmt, 0, n, cells);
+	} else if (r.result == SQLITE_DONE) {
+		r.stage = S4QL_RESTS;
+		r.result = s4ql_rest(stmt);
+	}
+	return r;
 }
 
 // s4ql_random_counter counts draws and total bytes produced by s4ql_counting_randomblob.
@@ -388,6 +558,8 @@ type Conn struct {
 	// its handle. Every statement of the connection shares it, which is one reason why a Conn and
 	// its statements are not safe for concurrent use.
 	progress *progress
+	// scratch is shared by the statements of the connection too.
+	scratch *scratch
 	// randomCounter is the C-allocated draw counter owned by db when [Conn.AddCountingRandomblob]
 	// is active, or nil otherwise.
 	randomCounter *C.s4ql_random_counter
@@ -445,7 +617,7 @@ func openDatabase(path, vfs string, flags int, temporary bool) (*Conn, error) {
 	}
 	p := &progress{period: progressPeriod}
 	p.handle = cgo.NewHandle(p)
-	c := &Conn{db: db, temp: temp, progress: p}
+	c := &Conn{db: db, temp: temp, progress: p, scratch: newScratch()}
 	if temp != nil {
 		temp.handle = C.uintptr_t(p.handle)
 		p.conn = c
@@ -542,7 +714,7 @@ func (c *Conn) PrepareFirst(sql string) (*Stmt, int, error) {
 		return nil, int(tail), nil
 	}
 	prepared.Add(1)
-	return &Stmt{stmt: stmt, progress: c.progress, temp: c.temp}, int(tail), nil
+	return &Stmt{stmt: stmt, progress: c.progress, temp: c.temp, scratch: c.scratch}, int(tail), nil
 }
 
 // DenyProcessPragmas on the connection from now on: the PRAGMAs soft_heap_limit, hard_heap_limit,
@@ -738,8 +910,8 @@ type Stmt struct {
 	row bool
 	// progress is that of the connection of the statement.
 	progress *progress
-	// cells that [Stmt.Row] reads a row into, kept for the next row.
-	cells []C.s4ql_cell
+	// scratch is that of the connection of the statement.
+	scratch *scratch
 }
 
 // isFinalized reports whether [Stmt.Finalize] has freed the statement.
@@ -859,7 +1031,7 @@ const progressPeriod = 10_000
 // failed with SQLITE_INTERRUPT, which [Stmt.Reset] and [Stmt.Finalize] give, and it runs again after
 // a reset. A context that has ended before the step stops it at the first look, and a step that
 // ends before that gives its result. A context without Done, such as [context.Background], cannot
-// end, and the step runs as Step does.
+// end, and the step runs as Step does, as it does for a nil ctx.
 //
 // SQLite looks only between two instructions, so an instruction that runs long by itself runs to its
 // end first. Of the statements that read, the one that matters is the count of every row of a
@@ -889,7 +1061,7 @@ func (s *Stmt) StepContext(ctx context.Context) (bool, error) {
 	if s.stmt == nil {
 		return false, errorFromConn(nil, C.SQLITE_MISUSE)
 	}
-	if ctx.Done() == nil {
+	if ctx == nil || ctx.Done() == nil {
 		return s.Step()
 	}
 	s.row = false
@@ -897,18 +1069,24 @@ func (s *Stmt) StepContext(ctx context.Context) (bool, error) {
 	var left C.int
 	rc := C.s4ql_step_interruptible(s.stmt, C.uintptr_t(s.progress.handle), C.int(s.progress.period), &left)
 	s.progress.ctx = nil
-	// A stop for ctx that rolled back the transaction of the connection, as one of a write in an
-	// explicit transaction does, gives SQLite's error, so that it is not taken for a stop that left
-	// the transaction as it was.
-	if rc == C.SQLITE_INTERRUPT && left == 0 {
-		if err := unreported(s.temp, rc); err != nil {
-			return false, err
-		}
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
+	if err := s.interrupted(ctx, rc, left); err != nil {
+		return false, err
 	}
 	return s.result(rc)
+}
+
+// interrupted is the error of a step for ctx that gave rc, if SQLite stopped it for ctx, or else nil. left is whether the step
+// ended the transaction. A stop for ctx that rolled back the transaction of the connection, as one of a write in an
+// explicit transaction does, gives SQLite's error, so that it is not taken for a stop that left
+// the transaction as it was.
+func (s *Stmt) interrupted(ctx context.Context, rc, left C.int) error {
+	if rc != C.SQLITE_INTERRUPT || left != 0 {
+		return nil
+	}
+	if err := unreported(s.temp, rc); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 // unreported is the error of a failure of the disk on a file of the connection whose VFS is temp,
@@ -1058,19 +1236,246 @@ func (s *Stmt) ColumnBlob(i int) []byte {
 	return C.GoBytes(blob, n)
 }
 
-// StepRow is [Stmt.Step] followed, if it gives a row, by [Stmt.Row] from column zero into values.
-// It makes one call into C and leaves values alone on an error or at the end.
+// Run a statement at rest from its start to its end, with args as the values of its first parameters, and give the number of
+// its rows. The values of the first row, from column zero on, are read into first, which stays as it is without a row. The
+// statement is at rest after it. Run is the calls that bind args, [Stmt.Step] until the end, [Stmt.Row], [Stmt.Reset], and
+// [Stmt.ClearBindings], in one call into C while the bytes of args and those of first are few.
+//
+// It fails as the binds and the steps do, and the statement must be finalized then, and nothing holds for what is in
+// first. It panics for more values in first than the statement has columns, if it has a row.
+func (s *Stmt) Run(args, first []Value) (int, error) {
+	if s.stmt == nil {
+		return 0, errorFromConn(nil, C.SQLITE_MISUSE)
+	}
+	s.row = false
+	bound, in, err := s.arguments(args)
+	if err != nil {
+		return 0, err
+	}
+	b := s.scratch
+	r := C.s4ql_run_first(s.stmt, s.temp, C.int(len(args)-bound), in, b.chars(), C.int(len(first)), b.row(len(first)), b.chars(), C.int(len(b.bytes)))
+	return s.ended(r, b.cells, first)
+}
+
+// ended is what a run of the statement that ended with r gives, with the values of cells as its first row.
+func (s *Stmt) ended(r C.s4ql_ran, cells []C.s4ql_cell, first []Value) (int, error) {
+	switch r.stage {
+	case C.S4QL_RESTS:
+		if r.result != C.SQLITE_OK {
+			return 0, s.error(r.result)
+		}
+		if r.rows > 0 {
+			s.scratch.values(cells, first)
+		}
+		return int(r.rows), nil
+	case C.S4QL_BIND:
+		return 0, s.error(r.result)
+	case C.S4QL_STEP:
+		ok, err := s.result(r.result)
+		if err == nil {
+			panic(fmt.Sprintf("sqlite: a step ended a run with %v", ok))
+		}
+		return 0, err
+	}
+	// The row stays where it is, and the statement goes on by the calls that Run stands for.
+	s.row = true
+	s.Row(0, first)
+	rows := 1
+	for {
+		ok, err := s.Step()
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			return rows, s.rest()
+		}
+		rows++
+	}
+}
+
+// RunAll runs statements of the connection that are at rest, one after another, in one call into C while the bytes of
+// their first rows are few. It stops at the first that fails, and gives its index and its error, as [Stmt.Run] does.
+// Those before it have run, and those after it have not. Without a failure it gives the number of the statements.
+func (c *Conn) RunAll(runs []Run) (int, error) {
+	b := c.scratch
+	n := 0
+	for i := range runs {
+		s := runs[i].Stmt
+		if s.stmt == nil {
+			// The statements before it run, as they would one by one.
+			for j := range runs[:i+1] {
+				var err error
+				if runs[j].Rows, err = runs[j].Stmt.Run(nil, runs[j].First); err != nil {
+					return j, err
+				}
+			}
+		}
+		s.row = false
+		n += len(runs[i].First)
+	}
+	if len(b.running) < len(runs) {
+		b.running = make([]C.s4ql_running, max(len(runs), 4))
+	}
+	for i, run := range runs {
+		b.running[i].stmt, b.running[i].n = run.Stmt.stmt, C.int(len(run.First))
+	}
+	cells := b.row(n)
+	if len(runs) == 0 {
+		return 0, nil
+	}
+	ran := int(C.s4ql_run_all(c.temp, C.int(len(runs)), &b.running[0], cells, b.chars(), C.int(len(b.bytes))))
+	at := 0
+	for i := range runs {
+		run := &runs[i]
+		var err error
+		if i < ran {
+			run.Rows, err = run.Stmt.ended(b.running[i].ran, b.cells[at:], run.First)
+		} else {
+			run.Rows, err = run.Stmt.Run(nil, run.First)
+		}
+		if err != nil {
+			return i, err
+		}
+		at += len(run.First)
+	}
+	return len(runs), nil
+}
+
+// Start a statement at rest, with args as the values of its first parameters: [Stmt.StepContext] followed, if it gives a
+// row, by [Stmt.Row] from column zero into row. Without a row the statement is at rest again. It makes one call into C
+// while the bytes of args are few. It fails as the binds and the step do, and the statement must be finalized then. Like
+// Row, it panics for values beyond the columns.
+func (s *Stmt) Start(ctx context.Context, args, row []Value) (bool, error) {
+	if s.stmt == nil {
+		return false, errorFromConn(nil, C.SQLITE_MISUSE)
+	}
+	s.row = false
+	bound, in, err := s.arguments(args)
+	if err != nil {
+		return false, err
+	}
+	var handle C.uintptr_t
+	if ctx != nil && ctx.Done() != nil {
+		s.progress.ctx, handle = ctx, C.uintptr_t(s.progress.handle)
+	}
+	b := s.scratch
+	r := C.s4ql_start(s.stmt, s.temp, handle, C.int(s.progress.period), C.int(len(args)-bound), in, b.chars(), C.int(len(row)), b.row(len(row)))
+	s.progress.ctx = nil
+	if r.stage == C.S4QL_BIND {
+		return false, s.error(r.result)
+	}
+	if handle != 0 && r.stage == C.S4QL_STEP {
+		if err := s.interrupted(ctx, r.result, r.left); err != nil {
+			return false, err
+		}
+	}
+	return s.ran(r, row)
+}
+
+// StepRow is [Stmt.Step] followed, if it gives a row, by [Stmt.Row] from column zero into values. After the last row it
+// puts the statement at rest, as [Stmt.Reset] and [Stmt.ClearBindings] do. It makes one call into C.
 func (s *Stmt) StepRow(values []Value) (bool, error) {
-	if s.stmt == nil || len(values) == 0 {
+	if s.stmt == nil {
 		return s.Step()
 	}
 	s.row = false
-	step := C.s4ql_step_row(s.stmt, C.int(len(values)), s.rowCells(len(values)))
-	ok, err := s.result(step.result)
-	if ok {
-		s.copyRow(0, int(step.columns), values)
+	return s.ran(C.s4ql_step_row(s.stmt, s.temp, C.int(len(values)), s.scratch.row(len(values))), values)
+}
+
+// ran is what a call that stepped the statement once gives for r, with the values of its row in values.
+func (s *Stmt) ran(r C.s4ql_ran, values []Value) (bool, error) {
+	switch r.stage {
+	case C.S4QL_RESTS:
+		if r.result != C.SQLITE_OK {
+			return false, s.error(r.result)
+		}
+		return false, nil
+	case C.S4QL_ROW:
+		s.row = true
+		s.copyRow(0, int(r.columns), values)
+		return true, nil
 	}
-	return ok, err
+	return s.result(r.result)
+}
+
+// arguments puts args where a call into C binds them from, and gives the number of those that it bound already, which is
+// all or none, and the others. It binds them itself if their bytes do not fit in the scratch.
+func (s *Stmt) arguments(args []Value) (bound int, in *C.s4ql_cell, err error) {
+	b := s.scratch
+	if len(b.args) < len(args) {
+		b.args = make([]C.s4ql_cell, len(args))
+	}
+	at := 0
+	for i, v := range args {
+		c := &b.args[i]
+		c._type = C.int(v.Type)
+		switch v.Type {
+		case TypeInteger:
+			c.integer = C.sqlite3_int64(v.Integer)
+		case TypeFloat:
+			c.real = C.double(v.Real)
+		case TypeText, TypeBlob:
+			n := len(v.Text)
+			if v.Type == TypeBlob {
+				n = len(v.Blob)
+			}
+			if n > len(b.bytes)-at {
+				return len(args), &b.args[0], s.Bind(args)
+			}
+			if v.Type == TypeText {
+				copy(b.bytes[at:], v.Text)
+			} else {
+				copy(b.bytes[at:], v.Blob)
+			}
+			c.bytes, c.size = C.uintptr_t(at), C.int(n)
+			at += n
+		}
+	}
+	return 0, &b.args[0], nil
+}
+
+// scratch is the memory of a connection through which its statements hand values to C and get them back, for one
+// call at a time.
+type scratch struct {
+	args, cells []C.s4ql_cell
+	running     []C.s4ql_running
+	// bytes of the texts and blobs of the arguments, and then of those of a row. SQLite has copied the first before the
+	// second come.
+	bytes [4 << 10]byte
+}
+
+func newScratch() *scratch {
+	return &scratch{args: make([]C.s4ql_cell, 16), cells: make([]C.s4ql_cell, 16)}
+}
+
+// chars is the address of the bytes.
+func (b *scratch) chars() *C.char { return (*C.char)(unsafe.Pointer(&b.bytes[0])) }
+
+// row gives the cells of a row of n values.
+func (b *scratch) row(n int) *C.s4ql_cell {
+	if len(b.cells) < n {
+		b.cells = make([]C.s4ql_cell, n)
+	}
+	return &b.cells[0]
+}
+
+// values of the cells whose bytes s4ql_run has copied.
+func (b *scratch) values(cells []C.s4ql_cell, values []Value) {
+	for i := range values {
+		c := &cells[i]
+		v := Value{Type: Type(c._type)}
+		switch v.Type {
+		case TypeInteger:
+			v.Integer = int64(c.integer)
+		case TypeFloat:
+			v.Real = float64(c.real)
+		case TypeText:
+			v.Text = string(b.bytes[c.bytes:][:c.size])
+		case TypeBlob:
+			v.Blob = append([]byte{}, b.bytes[c.bytes:][:c.size]...)
+		}
+		values[i] = v
+	}
 }
 
 // Row reads the values of the current row from the column at index first on into values, each as its own
@@ -1085,15 +1490,8 @@ func (s *Stmt) Row(first int, values []Value) {
 	if len(values) == 0 {
 		return
 	}
-	have := C.s4ql_row(s.stmt, C.int(first), C.int(len(values)), s.rowCells(len(values)))
+	have := C.s4ql_row(s.stmt, C.int(first), C.int(len(values)), s.scratch.row(len(values)))
 	s.copyRow(first, int(have), values)
-}
-
-func (s *Stmt) rowCells(n int) *C.s4ql_cell {
-	if len(s.cells) < n {
-		s.cells = make([]C.s4ql_cell, n)
-	}
-	return &s.cells[0]
 }
 
 func (s *Stmt) copyRow(first, have int, values []Value) {
@@ -1101,7 +1499,7 @@ func (s *Stmt) copyRow(first, have int, values []Value) {
 		panic(fmt.Sprintf("sqlite: %v columns from the index %v on out of range for %v columns", len(values), first, have))
 	}
 	for i := range values {
-		c := &s.cells[i]
+		c := &s.scratch.cells[i]
 		v := Value{Type: Type(c._type)}
 		// The bytes are at an address of SQLite's memory, which Go's garbage collector does not look at.
 		bytes := *(*unsafe.Pointer)(unsafe.Pointer(&c.bytes))

@@ -1209,9 +1209,9 @@ func (h startHandler) Handle(_ context.Context, rec slog.Record) error {
 // close the instance, which releases the lease. Its connection stays, for the statements that a
 // test runs on an instance that is closed.
 func (i *instance) close() {
-	if i.e != nil {
+	if i.e != nil && !i.planted {
+		// With a planted bug, a choice can be one of another schema than its resolution.
 		is.NotError(i.t, i.e.CheckTexts())
-
 	}
 	if i.d == nil {
 		return

@@ -2079,14 +2079,20 @@ type resolvedBugs struct {
 	resolvedRolledBack bool
 	// resolvedRefusal gives a select that was refused the same refusal ever after.
 	resolvedRefusal bool
+	// resolvedValues gives every run of a [directPlan] the values of the first, resolvedLimit the count of its LIMIT, and
+	// resolvedLengths takes values of any length after the first.
+	resolvedValues, resolvedLimit, resolvedLengths bool
 }
 
 // keptChanges is the key of the number of changes of the schema in [Engine.kept], keptResolution that of the number of them
-// before a resolution was made, and keptRefusal that of the refusal of a text.
+// before a resolution was made, keptRefusal that of the refusal of a text, and keptValues and keptLimit those of
+// the conditions and of the count of the LIMIT of the first run of a [directPlan].
 type (
 	keptChanges    struct{}
 	keptResolution struct{ *resolution }
 	keptRefusal    struct{ *planned }
+	keptValues     struct{ *directPlan }
+	keptLimit      struct{ *directPlan }
 )
 
 // changed counts the plan p, which succeeded, if it changes the schema.
