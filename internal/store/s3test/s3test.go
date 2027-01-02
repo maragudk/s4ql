@@ -317,11 +317,22 @@ func Isolate(t testing.TB) {
 // It is deleted with everything under it when the test ends, through client.
 func NewPrefix(t testing.TB, client *s3.Client, bucket, suite string) string {
 	t.Helper()
+	return NewKeptPrefix(t, client, bucket, suite, func() bool { return false })
+}
+
+// NewKeptPrefix is [NewPrefix] for a test that may leave evidence: if keep says so when the test ends, the prefix stays,
+// and the log of the test says where it is. The sweep of a later run deletes it when it is more than a day old.
+func NewKeptPrefix(t testing.TB, client *s3.Client, bucket, suite string, keep func() bool) string {
+	t.Helper()
 	if !suitePattern.MatchString(suite) {
 		t.Fatalf("s3test: the name of the suite %q is not lower-case letters, digits, and dashes", suite)
 	}
 	prefix := fmt.Sprint(Root, suite, "/", time.Now().UTC().Format(timeLayout), "-", rand.Text()[:8], "/")
 	t.Cleanup(func() {
+		if keep() {
+			t.Logf("s3test: KEPT the prefix %v in the bucket %v, which a later run deletes when it is more than a day old", prefix, bucket)
+			return
+		}
 		// The context of the test is done when its cleanup runs.
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
@@ -350,10 +361,29 @@ func DeletePrefix(ctx context.Context, client *s3.Client, bucket, prefix string)
 				return fmt.Errorf("s3test: refused to delete %q, which the listing of %v gave and which is not under it", aws.ToString(o.Key), prefix)
 			}
 		}
+		// A log has thousands of objects, and one request at a time would take minutes.
+		keys := make(chan *string)
+		errs := make([]error, 16)
+		var wg sync.WaitGroup
+		for i := range errs {
+			wg.Go(func() {
+				for key := range keys {
+					if errs[i] != nil {
+						continue
+					}
+					if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: key}); err != nil {
+						errs[i] = fmt.Errorf("s3test: delete %v: %w", aws.ToString(key), err)
+					}
+				}
+			})
+		}
 		for _, o := range page.Contents {
-			if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: o.Key}); err != nil {
-				return fmt.Errorf("s3test: delete %v: %w", aws.ToString(o.Key), err)
-			}
+			keys <- o.Key
+		}
+		close(keys)
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -11,6 +11,8 @@ SH=${SH:-sh}
 script=$(cd "$(dirname "$0")" && pwd)/planted-bugs.sh
 failed=0
 count=0
+# job is the argument of the script.
+job=
 
 GIT_CONFIG_GLOBAL=/dev/null
 GIT_CONFIG_NOSYSTEM=1
@@ -49,6 +51,8 @@ branch() {
 }
 gomod=$(branch go.mod) || die
 workflow=$(branch .github/workflows/nightly.yml) || die
+core=$(branch internal/core/snapshot.go) || die
+coretest=$(branch internal/core/snapshot_test.go) || die
 new=$(branch internal/new/testdata/a.txt) || die
 other=$(branch docs/b.md) || die
 
@@ -99,8 +103,9 @@ unmarked="$rest simulation-core_(1)=success simulation-engine_(1)=success simula
 # case named in $1. The night is 2026-12-27, unless $5 sets other variables.
 decide() {
 	count=$((count + 1))
+	# The night has the jobs of both decisions, and no result of one counts for the other.
 	got=$(cd "$repo" && env PATH="$dir/bin:$PATH" FAKE="$dir/fake" GITHUB_REPOSITORY=o/r GITHUB_SERVER_URL=https://github.com \
-		GITHUB_RUN_ID=99 GITHUB_RUN_ATTEMPT=1 NOW=2026-12-27T02:25:51Z FORCE= SEEDS=1000 FULLSEEDS=1000 HEAD="$2" ${5:-} $SH "$script" 2>"$dir/log")
+		GITHUB_RUN_ID=99 GITHUB_RUN_ATTEMPT=1 NOW=2026-12-27T02:25:51Z FORCE= SEEDS=1000 FULLSEEDS=1000 HEAD="$2" ${5:-} $SH "$script" $job 2>"$dir/log")
 	status=$?
 	ok=true
 	[ "$status" = 0 ] || ok=false
@@ -261,6 +266,33 @@ echo 'not JSON' >"$dir/fake/runs"
 decide 'the runs are not JSON' "$base" true 'cannot be read'
 echo '{}' >"$dir/fake/runs"
 decide 'an answer without runs' "$base" true 'cannot be read'
+
+job=snapshot-log
+logged="$rest snapshot-log=success snapshot-log-passed=success"
+history
+run 1 "$base" 2026-12-26 "$passed"
+decide 'log: a run without the job' "$base" true 'run 1 of them did not pass'
+history
+run 1 "$base" 2026-12-26 "$rest snapshot-log=success snapshot-log-passed=skipped"
+decide 'log: a run of another size' "$base" true 'no run of them passed'
+history
+run 1 "$base" 2026-12-26 "$logged"
+decide 'log: the same commit' "$base" false "The log of a real bucket skipped: unchanged since $base"
+decide 'log: only documents and the site changed' "$docs" false 'unchanged since'
+decide 'log: the core changed' "$core" true "1 path changed since $base"
+decide 'log: only a test of the core changed' "$coretest" false 'nothing that it covers has changed'
+decide 'log: only the engine changed' "$engine" false 'nothing that it covers has changed'
+decide 'log: go.mod changed' "$gomod" true '1 path changed'
+decide 'log: the workflow changed' "$workflow" true '1 path changed'
+decide 'log: a commit that cannot be compared' 1234567890123456789012345678901234567890 true 'not an ancestor'
+run 2 "$base" 2026-12-26 "$rest snapshot-log=failure snapshot-log-passed=skipped"
+decide 'log: a later run failed' "$base" true 'run 2 of them did not pass'
+history
+run 2 "$base" 2026-12-26 "$passed snapshot-log=skipped snapshot-log-passed=skipped"
+run 1 "$base" 2026-12-25 "$logged"
+decide 'log: a night that skipped it' "$docs" false "unchanged since $base ([run 1]"
+job=
+decide 'the planted bugs, which a run of the log alone skipped' "$base" false "unchanged since $base ([run 2]"
 
 if [ "$failed" != 0 ]; then
 	echo "planted-bugs_test: $failed of $count cases failed"

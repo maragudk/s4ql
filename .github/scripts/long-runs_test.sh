@@ -79,6 +79,15 @@ for want in 'bugs-core 2/4||shardtest: times of maragu.dev/s4ql/internal/core, n
 	long "$(echo "$want" | cut -d '|' -f 2)" ${want%%|*}
 	[ "$(grep '^shardtest: ' "$dir/out")" = "${want##*|}" ] || fail "the line of the times, $want" "${want##*|}" "$(cat "$dir/out")"
 done
+log='||||test -count=1 -run ^TestRealLog$/real_bucket$ -timeout 80m -v ./internal/snapshotcheck/ -commits 3000 -chunk 524288 -snapshotcommits 50 -part 0'
+runs 'snapshot-log' '' . "$log"
+runs 'snapshot-log' LOGFLAGS= . "$log"
+runs 'snapshot-log' LOGFLAGS=-logseed=2 . "$log -logseed=2"
+count=$((count + 1))
+grep -q 'in a real bucket"' "$here/../../internal/snapshotcheck/reallog_test.go" || fail 'the log of a real bucket' 'its name in the test' 'none'
+count=$((count + 1))
+long 'LOGFLAGS=$(x)' snapshot-log
+[ "$status" = 2 ] && [ ! -f "$dir/call" ] || fail 'LOGFLAGS that are no flags' 'a failure without a run' "status $status"
 runs 'counts-differential' '' . "|||1|test -count=1 -timeout 20m -run ^TestDifferential\$ ./internal/engine"
 runs 'counts-defaults' '' . "|||1|test -count=1 -timeout 20m -run ^TestDifferential_defaults\$ ./internal/engine"
 runs 'counts-transactions' '' . "|||1|test -count=1 -timeout 20m -run ^TestConn_differential\$ ./internal/engine"
@@ -99,7 +108,7 @@ for seeds in '1 true' 1x -1; do
 	[ ! -f "$dir/call" ] || fail "SEEDS='$seeds'" 'no run' 'a run'
 done
 
-for arguments in '' differential simulation bugs-core bugs-engine 'defaults 1/2' 'simulation-core 1/2' 'counts-defaults 1/2' other counts-other; do
+for arguments in '' differential simulation bugs-core bugs-engine 'defaults 1/2' 'snapshot-log 1/2' 'simulation-core 1/2' 'counts-defaults 1/2' other counts-other; do
 	count=$((count + 1))
 	long '' $arguments
 	[ "$status" != 0 ] && [ ! -f "$dir/call" ] || fail "the arguments '$arguments'" 'a failure without a run' "status $status"
@@ -204,6 +213,9 @@ for workflow in nightly premerge; do
 		for part in $what; do grep -vE '^ *#' "$file" | grep -qE "long-runs\.sh $part( |\$)|^ *- run: (.* )?$part( |\$)" || fail "$workflow.yml runs $part" 'a call' 'none'; done
 	done
 done
+
+count=$((count + 1))
+grep -qE '^ *run: sh .github/scripts/long-runs\.sh snapshot-log$' "$here/../workflows/nightly.yml" || fail 'nightly.yml runs snapshot-log' 'a call' 'none'
 
 if [ "$failed" != 0 ]; then
 	echo "long-runs_test: $failed of $count cases failed"

@@ -6,6 +6,9 @@
 // hold. So it also holds for a snapshot that another version of s4ql has encoded in another way, which it says and
 // does not fail for. On a difference it names the first table, and the first key, that differs.
 //
+// The manifest names the newest snapshot alone. The flag -snapshots names others to check in its place, such as those
+// of the events "snapshot" of an instance, all of them in one replay of the log.
+//
 // It only reads the bucket: it opens no instance and takes no lease, so it can run beside the instances of the
 // database. The credentials come from the default chain of the AWS SDK, such as the environment variables
 // AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. The scratch caches and the log up to the snapshot are in a
@@ -20,11 +23,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"iter"
 	"log"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,20 +51,33 @@ func main() {
 	flag.StringVar(&options.Region, "region", "", "region of the bucket")
 	flag.BoolVar(&options.PathStyle, "path-style", false, "put the bucket into the path of each request")
 	prefix := flag.String("prefix", "", "prefix of the keys of the database")
+	snapshots := flag.String("snapshots", "", "names of the snapshots to check, joined by commas, if not the one that the manifest names")
 	dir := flag.String("dir", os.TempDir(), "directory for the scratch files, which take the size of the log and of two caches")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := run(ctx, os.Stdout, options, *prefix, *dir); err != nil {
+	if err := run(ctx, os.Stdout, options, *prefix, *dir, *snapshots); err != nil {
 		fmt.Fprintln(os.Stderr, "snapshotcheck:", err)
 		stop()
 		os.Exit(1)
 	}
 }
 
-// run the check of the database under the prefix in the bucket of the options, and write what it finds to w.
-func run(ctx context.Context, w io.Writer, options s3store.Options, prefix, dir string) (err error) {
+// run the check of the database under the prefix in the bucket of the options, and write what it finds to w. It checks
+// the snapshots whose names are given, joined by commas, or the newest for none.
+func run(ctx context.Context, w io.Writer, options s3store.Options, prefix, dir, snapshots string) (err error) {
+	var names []format.Name
+	for text := range strings.SplitSeq(snapshots, ",") {
+		if text == "" {
+			continue
+		}
+		name, err := format.ParseName(text)
+		if err != nil {
+			return fmt.Errorf("the snapshot %q: %w", text, err)
+		}
+		names = append(names, name)
+	}
 	client, err := s3store.New(ctx, options)
 	if err != nil {
 		return err
@@ -69,7 +88,7 @@ func run(ctx context.Context, w io.Writer, options s3store.Options, prefix, dir 
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
-	return check(ctx, w, host.New(), client, prefix, scratch)
+	return check(ctx, w, host.New(), client, prefix, scratch, names...)
 }
 
 // getter is the part of a [store.Store] that reads.
@@ -80,12 +99,11 @@ type getter interface {
 // errDiffers is the error of a snapshot that does not hold what the log gives.
 var errDiffers = errors.New("the snapshot differs from the log")
 
-// check the snapshot that the manifest of the database under the prefix names, with scratch files in the empty
-// directory dir, and write what it finds to w. A snapshot that differs from the log is an error that wraps
-// [errDiffers].
-func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir string) (err error) {
-	out := log.New(w, "", 0)
-	c := &checker{h: h, s: s, prefix: prefix}
+// check the snapshots with the names, or the one that the manifest names if none is given, of the database under the
+// prefix, with scratch files in the empty directory dir, and write what it finds to w. It replays the log once. A
+// snapshot that differs from the log is an error that wraps [errDiffers], and ends the check.
+func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir string, names ...format.Name) (err error) {
+	c := &checker{h: h, s: s, prefix: prefix, out: log.New(w, "", 0)}
 	var man format.Manifest
 	if err := c.fetch(ctx, core.ManifestKey(prefix), func(body io.Reader) error {
 		b, err := io.ReadAll(body)
@@ -96,39 +114,61 @@ func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir 
 	}); err != nil {
 		return fmt.Errorf("the manifest: %w", err)
 	}
-	if man.Snapshot == (format.Name{}) {
-		return errors.New("the manifest names no snapshot")
-	}
-	var commit format.Name
-	if err := c.fetch(ctx, core.SnapshotKey(prefix, man.Snapshot), func(body io.Reader) error {
-		head, err := format.ReadSnapshot(body, man.Snapshot)
-		if err == nil {
-			commit, err = format.NameFromBytes(head.GetHeader().GetCommit())
+	if len(names) == 0 {
+		if man.Snapshot == (format.Name{}) {
+			return errors.New("the manifest names no snapshot")
 		}
-		return err
-	}); err != nil {
-		return fmt.Errorf("the snapshot %v: %w", man.Snapshot, err)
+		names = []format.Name{man.Snapshot}
 	}
-	out.Printf("snapshot %v of the commit %v", man.Snapshot, commit)
+	of := map[format.Name][]format.Name{}
+	for _, name := range names {
+		commit, err := c.commitOf(ctx, name)
+		if err != nil {
+			return fmt.Errorf("the snapshot %v: %w", name, err)
+		}
+		c.out.Printf("snapshot %v of the commit %v", name, commit)
+		of[commit] = append(of[commit], name)
+	}
 
 	replayed, err := core.OpenScratch(h, filepath.Join(dir, "replayed.db"), core.Options{})
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, replayed.Close()) }()
-	commits, err := c.replay(ctx, replayed, filepath.Join(dir, "log"), man.Head, commit)
-	if err != nil {
-		return err
-	}
-	out.Printf("replayed %v commits", commits)
+	return c.replay(ctx, replayed, filepath.Join(dir, "log"), man.Head, of, func(name format.Name) error {
+		return c.compare(ctx, replayed, name, filepath.Join(dir, name.String()+".db"))
+	})
+}
 
-	loaded, err := core.OpenScratch(h, filepath.Join(dir, "loaded.db"), core.Options{})
+// commitOf the snapshot with the given name, as its head says.
+func (c *checker) commitOf(ctx context.Context, name format.Name) (commit format.Name, err error) {
+	err = c.fetch(ctx, core.SnapshotKey(c.prefix, name), func(body io.Reader) error {
+		head, err := format.ReadSnapshot(body, name)
+		if err == nil {
+			commit, err = format.NameFromBytes(head.GetHeader().GetCommit())
+		}
+		return err
+	})
+	return commit, err
+}
+
+// compare the snapshot with the given name, which it loads into a new cache at path, with the cache of the log that is
+// replayed up to its commit. The new cache is gone at its end.
+func (c *checker) compare(ctx context.Context, replayed *core.Scratch, name format.Name, path string) (err error) {
+	loaded, err := core.OpenScratch(c.h, path, core.Options{})
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, loaded.Close()) }()
-	if err := loaded.Load(ctx, man.Snapshot, c.object); err != nil {
-		return err
+	defer func() {
+		err = errors.Join(err, loaded.Close())
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			if removeErr := os.Remove(path + suffix); !errors.Is(removeErr, fs.ErrNotExist) {
+				err = errors.Join(err, removeErr)
+			}
+		}
+	}()
+	if err := loaded.Load(ctx, name, c.object); err != nil {
+		return fmt.Errorf("load the snapshot %v: %w", name, err)
 	}
 
 	want, wantHead, err := replayed.Snapshot(ctx)
@@ -144,15 +184,15 @@ func check(ctx context.Context, w io.Writer, h host.Host, s getter, prefix, dir 
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("%w: %v", errDiffers, where)
+		return fmt.Errorf("%w: the snapshot %v: %v", errDiffers, name, where)
 	}
 	var rows uint64
 	for _, t := range wantHead.GetTables() {
 		rows += t.GetRows()
 	}
-	out.Printf("the snapshot holds what the log gives: %v tables and %v rows", len(wantHead.GetTables()), rows)
-	if got != man.Snapshot {
-		out.Printf("this version encodes it in another way, as the snapshot %v", got)
+	c.out.Printf("the snapshot holds what the log gives: %v tables and %v rows", len(wantHead.GetTables()), rows)
+	if got != name {
+		c.out.Printf("this version encodes it in another way, as the snapshot %v", got)
 	}
 	return nil
 }
@@ -162,6 +202,7 @@ type checker struct {
 	h      host.Host
 	s      getter
 	prefix string
+	out    *log.Logger
 }
 
 // retry f, with a longer wait after each failure, five times in all. An object that is not there, or that was read
@@ -211,24 +252,25 @@ type kept struct {
 	offset, size int64
 }
 
-// replay the log that ends at head into the cache, up to the commit last, and give the number of commit objects
-// that it replayed. The log is known from its head back, so the commit objects from last on are kept in the file at
-// path until the first one is found.
-func (c *checker) replay(ctx context.Context, cache *core.Scratch, path string, head, last format.Name) (_ int, err error) {
+// replay the log that ends at head into the cache, up to the newest of the commits that snapshots are of, as the map
+// snapshots gives their names by the commit, and call at with each name when the cache is at its commit. The log is known
+// from its head back, so the commit objects from that newest one on are kept in the file at path until the first one is
+// found.
+func (c *checker) replay(ctx context.Context, cache *core.Scratch, path string, head format.Name, snapshots map[format.Name][]format.Name, at func(name format.Name) error) (err error) {
 	f, err := os.Create(path)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
 
 	var objects []kept
 	var end int64
+	missing := maps.Clone(snapshots)
 	for name := head; name != format.EmptyLog; {
-		if len(objects) == 0 && name == last {
-			objects = append(objects, kept{name: name})
-		} else if len(objects) > 0 {
+		if len(objects) > 0 || snapshots[name] != nil {
 			objects = append(objects, kept{name: name, offset: end})
 		}
+		delete(missing, name)
 		var parent format.Name
 		if err := c.fetch(ctx, core.CommitKey(c.prefix, name), func(body io.Reader) error {
 			copied := &countingWriter{w: io.Discard}
@@ -242,22 +284,33 @@ func (c *checker) replay(ctx context.Context, cache *core.Scratch, path string, 
 			}
 			return err
 		}); err != nil {
-			return 0, fmt.Errorf("the commit object %v: %w", name, err)
+			return fmt.Errorf("the commit object %v: %w", name, err)
 		}
 		if len(objects) > 0 {
 			end += objects[len(objects)-1].size
 		}
 		name = parent
 	}
-	if len(objects) == 0 {
-		return 0, fmt.Errorf("%w: it is of the commit %v, which the log that ends at %v does not hold", errDiffers, last, head)
+	for commit, names := range missing {
+		return fmt.Errorf("%w: the snapshot %v is of the commit %v, which the log that ends at %v does not hold", errDiffers, names[0], commit, head)
 	}
-	for i := len(objects) - 1; i >= 0; i-- {
-		if err := cache.Replay(ctx, objects[i].name, io.NewSectionReader(f, objects[i].offset, objects[i].size)); err != nil {
-			return 0, fmt.Errorf("replay the commit object %v: %w", objects[i].name, err)
+	replayed := 0
+	for _, o := range slices.Backward(objects) {
+		if err := cache.Replay(ctx, o.name, io.NewSectionReader(f, o.offset, o.size)); err != nil {
+			return fmt.Errorf("replay the commit object %v: %w", o.name, err)
+		}
+		replayed++
+		if snapshots[o.name] == nil {
+			continue
+		}
+		c.out.Printf("replayed %v commits", replayed)
+		for _, name := range snapshots[o.name] {
+			if err := at(name); err != nil {
+				return err
+			}
 		}
 	}
-	return len(objects), nil
+	return nil
 }
 
 // countingWriter counts the bytes that it writes.
@@ -286,9 +339,14 @@ func parentOf(name format.Name, body io.Reader) (format.Name, error) {
 	return format.NameFromBytes(header.GetParent())
 }
 
+// reader starts read transactions on a cache, one at a time: a [core.Scratch], or a [core.Reader] of an instance.
+type reader interface {
+	Read(ctx context.Context) (*core.ReadTx, error)
+}
+
 // difference says where the cache that a snapshot was loaded into first differs from that of the replayed log.
 // wantHead and gotHead are the heads of the snapshots of the two.
-func difference(ctx context.Context, replayed, loaded *core.Scratch, wantHead, gotHead *s4qlpb.Snapshot) (_ string, err error) {
+func difference(ctx context.Context, replayed, loaded reader, wantHead, gotHead *s4qlpb.Snapshot) (_ string, err error) {
 	want, got := wantHead.GetTables(), gotHead.GetTables()
 	for i := range max(len(want), len(got)) {
 		switch {
@@ -318,7 +376,7 @@ func difference(ctx context.Context, replayed, loaded *core.Scratch, wantHead, g
 }
 
 // rowDifference is [difference] of the rows of the table ct, which both caches have, or empty if they are the same.
-func rowDifference(ctx context.Context, replayed, loaded *core.Scratch, ct *s4qlpb.CreateTable) (_ string, err error) {
+func rowDifference(ctx context.Context, replayed, loaded reader, ct *s4qlpb.CreateTable) (_ string, err error) {
 	want, err := replayed.Read(ctx)
 	if err != nil {
 		return "", err

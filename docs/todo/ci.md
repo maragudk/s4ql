@@ -1,5 +1,12 @@
 # CI
 
+## The log of a real bucket in the nightly, 2027-01-02
+
+- **Built: the job `snapshot-log` of the workflow `Nightly`.** It runs `TestRealLog` of `internal/snapshotcheck` on the real bucket with about 3,000 commits: see [snapshots.md](snapshots.md#step-4-on-a-log-in-the-real-bucket-2027-01-02). `gh workflow run nightly.yml -f snapshotlog=true` runs it alone, and `--ref <branch>` on a branch. `-f logflags='-commits 6000 -logseed 2'` gives it another size or seed.
+- **At night it runs only when something that it covers has changed,** by the rule of the planted bugs and by the same script, `planted-bugs.sh snapshot-log`. Its list is shorter: the core, the format, the store, the host, the SQLite binding, `internal/snapshotcheck`, `proto/`, `go.mod`, and the workflow with its scripts, without the tests and test data of the other packages. It also runs when its last run that passed is 14 days old, as the planted bugs do. The job `snapshot-log-passed` marks a run of the full size.
+- **The size is in `long-runs.sh`,** as `snapshot-log`.
+- **`s3test.DeletePrefix` sends 16 deletions at once,** since a log has thousands of objects, and a test has 5 minutes to delete them.
+
 ## Planted bugs that few seeds found, 2027-01-02
 
 51 planted bugs were found by fewer than one in ten of 1,000 seeds by their own violation. Each now has a draw that shows its fault more often, or names the symptom that the fault mostly gives. The goal is more than 100 of 1,000 seeds, with and without crashes.

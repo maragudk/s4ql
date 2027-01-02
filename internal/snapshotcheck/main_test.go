@@ -255,7 +255,7 @@ func TestRun(t *testing.T) {
 		writeLog(t, h, func() store.Store { return client }, prefix, coretest.SyncOff(core.Options{BusyTimeout: time.Minute, Lease: time.Minute}))
 		dir := t.TempDir()
 		var b strings.Builder
-		is.NotError(t, run(t.Context(), &b, o, prefix, dir))
+		is.NotError(t, run(t.Context(), &b, o, prefix, dir, ""))
 		is.True(t, strings.Contains(b.String(), "holds what the log gives: 3 tables and 8 rows\n"), b.String())
 		entries, err := os.ReadDir(dir)
 		is.NotError(t, err)
@@ -276,7 +276,7 @@ func TestRun(t *testing.T) {
 		o := s3store.Options{Bucket: "bucket", Endpoint: s.URL, Region: "auto", AccessKeyID: "id", SecretAccessKey: "secret", PathStyle: true}
 		checked(t, o, "p1/db")
 		before := s.Requests()
-		is.NotError(t, run(t.Context(), io.Discard, o, "p1/db", t.TempDir()))
+		is.NotError(t, run(t.Context(), io.Discard, o, "p1/db", t.TempDir(), ""))
 		for request, n := range s.Requests() {
 			is.True(t, n == before[request] || strings.HasPrefix(request, "GET "), "the check sent "+request)
 		}
@@ -294,7 +294,7 @@ func TestRun(t *testing.T) {
 
 	t.Run("should fail without a bucket, and leave nothing in the directory", func(t *testing.T) {
 		dir := t.TempDir()
-		is.True(t, run(t.Context(), io.Discard, s3store.Options{Region: "auto"}, "db", dir) != nil)
+		is.True(t, run(t.Context(), io.Discard, s3store.Options{Region: "auto"}, "db", dir, "") != nil)
 		entries, err := os.ReadDir(dir)
 		is.NotError(t, err)
 		is.Equal(t, 0, len(entries))
