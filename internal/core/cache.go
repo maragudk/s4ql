@@ -957,11 +957,11 @@ const (
 // It reads the position and the version, and gives those that it read last while SQLite's data version stays the same.
 // They are then those of the state that the transaction sees:
 //
-//   - The pragma is the first statement after the BEGIN. SQLite documents that its number tells whether another connection
-//     has committed, which takes a read of the file, that nothing is read except within a transaction, and that a
-//     transaction sees the one state of its start. So the pragma starts the transaction, and its number is that of the
-//     state. Its documents also say that a few pragmas access no database, and do not name them, so a test of [sqlite]
-//     holds the SQLite that is built in to this.
+//   - The pragma is the first statement after the BEGIN. SQLite starts the transaction with the first access to the
+//     database, and a transaction sees the one state of its start. So the pragma fixes the state, and its number is that
+//     of the state. The documents do not say by name that this pragma is such an access, and that it starts the
+//     transaction before it takes the number. SQLite's program for it does the two in this order, and a test of [sqlite]
+//     holds the SQLite that is built in to it.
 //   - SQLite documents that two numbers of one connection differ if another connection committed to the database in the
 //     interim. Where they are equal, no other connection committed between the two states, and this one commits nothing,
 //     so the two are one state, and what was read in the first holds in the second.
