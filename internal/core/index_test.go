@@ -2263,7 +2263,7 @@ func TestCursor(t *testing.T) {
 		is.Equal(t, int64(7), r.RowsRead())
 	})
 
-	t.Run("should fail at the row that it cannot read, and not before, when it reads ahead", func(t *testing.T) {
+	t.Run("should fail as a scan of one row at a time does when it reads ahead, at the row that it cannot read or up to a batch before it", func(t *testing.T) {
 		vfs, err := faultvfs.New()
 		is.NotError(t, err)
 		defer func() { is.NotError(t, vfs.Close()) }()
@@ -2300,10 +2300,11 @@ func TestCursor(t *testing.T) {
 		between := 0
 		for at := 0; ; at++ {
 			rows, count, expected := scan(at, 0)
+			is.Equal(t, int64(rows), count)
 			for _, ahead := range []int{1, core.MaxReadAhead} {
 				n, counted, err := scan(at, ahead)
-				is.Equal(t, rows, n, fmt.Sprint(at))
-				is.Equal(t, count, counted, fmt.Sprint(at))
+				is.True(t, n <= rows && n > rows-core.MaxReadAhead && (err != nil || n == rows), fmt.Sprint(at, ": ", n, " of ", rows))
+				is.Equal(t, int64(n), counted, fmt.Sprint(at))
 				is.Equal(t, fmt.Sprint(expected), fmt.Sprint(err), fmt.Sprint(at))
 			}
 			if expected == nil {
@@ -2313,7 +2314,7 @@ func TestCursor(t *testing.T) {
 				between++
 			}
 		}
-		// Without the small page cache, as in a browser, a scan reads nothing from the file.
+		// Without the small page cache, as in a browser, no read of the scan has to fail.
 		is.True(t, between > 0 || !shrunk)
 	})
 

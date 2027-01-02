@@ -1150,8 +1150,6 @@ type indexSteps struct {
 	ahead int
 	batch *sqlite.Batch
 	more  bool
-	// failure is the error of that call, which comes after the rows in batch.
-	failure error
 }
 
 // scanShape is what the text of the statement of a scan depends on, beside the table. Only scans of a shape that is set have the
@@ -1203,7 +1201,7 @@ func (i *indexSteps) again(ix *index, scan IndexScan) {
 	if !sameColumns(i.columns, scan.Columns) {
 		i.buffer = nil
 	}
-	i.ix, i.scan, i.columns, i.started, i.more, i.failure = ix, scan, scan.Columns, false, false, nil
+	i.ix, i.scan, i.columns, i.started, i.more = ix, scan, scan.Columns, false, false
 }
 
 // next row of the scan, or nil after the last. It is not called again after that or after an error.
@@ -1254,16 +1252,23 @@ func (i *indexSteps) step(few *fewValues) ([]sqlite.Value, bool, error) {
 		return read, ok, err
 	}
 	for !i.batch.Next(read) {
-		if i.failure != nil || !i.more {
-			return nil, false, i.failure
+		if !i.more {
+			return nil, false, nil
 		}
-		// A scan that goes on reads more at a time.
-		i.ahead = min(2*i.ahead, sqlite.MaxBatch)
-		i.more, i.failure = i.s.StepRows(i.batch, width, i.ahead)
-		i.rests = i.failure == nil && !i.more
+		var err error
+		// The error of a row comes before the rows that were read ahead of it. It is a failure of the cache, which can have ended the
+		// transaction in SQLite, so nothing may read in it any more.
+		if i.more, err = i.s.StepRows(i.batch, width, i.ahead); err != nil {
+			return nil, false, err
+		}
+		i.readMore()
+		i.rests = !i.more
 	}
 	return read, true, nil
 }
+
+// readMore at the next call than at the last: a scan that goes on reads more at a time.
+func (i *indexSteps) readMore() { i.ahead = min(2*i.ahead, sqlite.MaxBatch) }
 
 // first starts the statement of the scan and steps it to its first row, whose values it gives, in few if they fit. A statement whose step
 // fails stays in s.
@@ -1281,13 +1286,11 @@ func (i *indexSteps) first(few *fewValues) ([]sqlite.Value, bool, error) {
 		i.batch = i.c.takeBatch()
 	}
 	if i.ahead > 0 && !sorting {
-		i.more, i.failure = i.s.StartRows(i.ctx, args, i.batch, width, i.ahead)
+		i.more, err = i.s.StartRows(i.ctx, args, i.batch, width, i.ahead)
 		clear(args)
-		i.rests = i.failure == nil && !i.more
-		if i.batch.Next(read) {
-			return read, true, nil
-		}
-		return nil, false, i.failure
+		i.readMore()
+		i.rests = err == nil && !i.more
+		return read, err == nil && i.batch.Next(read), err
 	}
 	// SQLite reads every row in the first step of a scan that it sorts, which [conn.start] takes alone, and the batch has those after it.
 	ok, err := i.c.start(i.ctx, i.s.Stmt, args, sorting, read)
@@ -1668,8 +1671,8 @@ func (c *Cursor) ReuseRow() {
 const MaxReadAhead = sqlite.MaxBatch
 
 // ReadAhead lets the cursor of a transaction that only reads take the first rows, up to the given number, from the cache at once, and
-// twice as many each time after that, up to [MaxReadAhead]. Call it before the first row. The rows, what
-// [ReadTx.RowsRead] counts, and the row at which the cache fails stay the same.
+// twice as many each time after that, up to [MaxReadAhead]. Call it before the first row. The rows, and what
+// [ReadTx.RowsRead] counts, stay the same, but a failure of the cache at a row comes before the rows that were read with it.
 func (c *Cursor) ReadAhead(rows int) {
 	if c.reads {
 		c.ahead = min(rows, MaxReadAhead)
