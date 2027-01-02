@@ -601,6 +601,8 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 			is.Error(t, core.ErrStopped, err)
 			is.Error(t, core.ErrCacheVersion, err)
 			is.True(t, !errors.Is(err, core.ErrSnapshotBroken), err.Error())
+			// The stop wakes the wait before the catch-up has ended, which a close waits for.
+			_ = d.Close(t.Context())
 			is.Equal(t, 0, len(events.named(core.EventUnusable)))
 		})
 	})

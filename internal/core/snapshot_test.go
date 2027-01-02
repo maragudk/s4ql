@@ -419,20 +419,18 @@ func TestWriteSnapshot(t *testing.T) {
 			transact(t, d, create("t", 1, "k"), upsert("t", 1), upsert("t", 2), upsert("t", 3))
 			r, err := startRead(t, d)
 			is.NotError(t, err)
-			// The spool files are next to the cache, whose files are open already.
-			moved := w.dir + "-moved"
-			move := func() { is.NotError(t, os.Rename(w.dir, moved)) }
+			back := func() {}
 			if parts == 0 {
-				move()
+				back = moveAway(t, w.dir)
 			}
 			puts := 0
 			name, err := coretest.WriteSnapshot(t.Context(), r, 1, func(format.Name, int64, io.Reader) error {
 				if puts++; puts == parts {
-					move()
+					back = moveAway(t, w.dir)
 				}
 				return nil
 			})
-			is.NotError(t, os.Rename(moved, w.dir))
+			back()
 			is.Error(t, core.ErrLocal, err)
 			is.Error(t, os.ErrNotExist, err)
 			is.Error(t, core.ErrLocal, d.Err())
