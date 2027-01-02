@@ -66,8 +66,11 @@ type conn struct {
 	definitions *definitions
 	// limit is SQLite's limit on the connection for the length of a text, a blob, and a row.
 	limit int
-	// opening are the statements that begin each read, or nil before the first: see [conn.snapshot].
+	// opening are the statements that begin each read, with what the last one read, or nil before the first: see
+	// [conn.snapshot].
 	opening *opening
+	// busyPositions is that of [local], and positions counts what it goes by.
+	busyPositions, positions int
 	// args is the memory of [conn.bound].
 	args []sqlite.Value
 	// batches are those that no scan reads rows into now.
@@ -114,7 +117,7 @@ func openConn(open func(path, vfs string) (*sqlite.Conn, error), path string, op
 	if err != nil {
 		return nil, err
 	}
-	cn := &conn{c: c, stmts: map[string]*cacheStmt{}, tables: map[string]*table{}, schema: unknownSchema, definitions: options.definitions, limit: options.LengthLimit, readSets: 16, bugs: options.bugs}
+	cn := &conn{c: c, stmts: map[string]*cacheStmt{}, tables: map[string]*table{}, schema: unknownSchema, definitions: options.definitions, limit: options.LengthLimit, readSets: 16, busyPositions: options.local.busyPositions, bugs: options.bugs}
 	if n := options.local.readSets; n != nil {
 		cn.readSets = *n
 	}
@@ -229,10 +232,10 @@ func (c *conn) forget() {
 
 // refresh forgets the tables that were looked up, and the statements at rest, unless the schema of the
 // cache is still the one that they are of. A transaction calls it first, once the state that it
-// sees is fixed, or [conn.refreshTo] with the version that [conn.snapshot] gives. The version is in the file of the cache, and SQLite counts it up with every change of
-// the schema, whichever connection or process makes it, so a table that stays is what the transaction
-// would read. A change of the schema that the connection makes itself forgets them all at once, with
-// [conn.forget].
+// sees is fixed, or [conn.refreshTo] with the version that [conn.snapshot] gives. The version is in the
+// file of the cache, and SQLite counts it up with every change of the schema, whichever connection or
+// process makes it, so a table that stays is what the transaction would read. A change of the schema that
+// the connection makes itself forgets them all at once, with [conn.forget].
 //
 // The text of a statement holds the names of the table and its columns and not their types, and SQLite
 // prepares a statement at rest again when its schema has changed.
@@ -953,48 +956,112 @@ const (
 )
 
 // snapshot begins a transaction and fixes the state that it sees, and gives the position of the cache in that state, as
-// [conn.position] does, and the version of its schema, which [conn.refreshTo] takes. All of it is one call into SQLite. SQLite
-// fixes the state at the first read of the transaction, which is that of the position, so the version is of the same state.
-// It reports whether the transaction has begun, also with an error, and must be rolled back.
+// [conn.position] does, and the version of its schema, which [conn.refreshTo] takes. It is for a connection that commits
+// nothing itself. It reports whether the transaction has begun, also with an error, and must be rolled back.
+//
+// It reads the position and the version, and gives those that it read last while SQLite's data version stays the same.
+// They are then those of the state that the transaction sees:
+//
+//   - The pragma is the first statement after the BEGIN. SQLite starts the transaction with the first access to the
+//     database, and a transaction sees the one state of its start. So the pragma fixes the state, and its number is that
+//     of the state. The documents do not say by name that this pragma is such an access, and that it starts the
+//     transaction before it takes the number. SQLite's program for it does the two in this order, and a test of [sqlite]
+//     holds the SQLite that is built in to it.
+//   - SQLite documents that two numbers of one connection differ if another connection committed to the database in the
+//     interim. Where they are equal, no other connection committed between the two states, and this one commits nothing,
+//     so the two are one state, and what was read in the first holds in the second.
+//
+// The number may change without a commit, as after some checkpoints, and then the two are only read again. The reverse
+// order would be wrong: before the transaction has its state, the number can be that of an older one. An error leaves
+// nothing to give again.
 func (c *conn) snapshot() (position format.Name, schema int64, begun bool, err error) {
 	if c.opening == nil {
 		if err := c.prepareOpening(); err != nil {
 			return format.Name{}, 0, false, err
 		}
 	}
-	ran, err := c.c.RunAll(c.opening.runs[:])
+	o := c.opening
+	o.runs[1].Ends, o.runs[1].Until = o.known, o.last
+	ran, err := c.runOpening()
 	if err != nil {
 		// A statement that failed is not run again.
 		c.forgetOpening()
-		if ran == 1 {
+		if c.bugs.errorKept && ran >= 2 && o.known {
+			// The planted bug.
+			c.keepOpening(o)
+		}
+		if ran == 2 {
 			err = c.headError(err)
 		}
 		return format.Name{}, 0, ran > 0, err
 	}
-	if err := checkHeads(c.opening.runs[1].Rows); err != nil {
+	if ran == 2 {
+		return o.position, o.version, true, nil
+	}
+	known, number, version := o.known, o.number[0].Integer, o.schema[0].Integer
+	// An error from here on leaves nothing to give again.
+	o.known = false
+	if err := checkHeads(o.runs[2].Rows); err != nil {
 		return format.Name{}, 0, true, err
 	}
-	head := c.opening.head
-	position, err = record{version: head[0].Integer, head: head[1].Text}.current()
-	return position, c.opening.schema[0].Integer, true, err
+	position, err = record{version: o.head[0].Integer, head: o.head[1].Text}.current()
+	if err != nil {
+		return format.Name{}, 0, true, err
+	}
+	if known {
+		if c.bugs.positionTrusted {
+			// The planted bug.
+			position = o.position
+		}
+		if c.bugs.versionKept && version != o.version {
+			// The planted bug.
+			if err := c.keepStaleTables(); err != nil {
+				return format.Name{}, 0, true, err
+			}
+			version = o.version
+		}
+	}
+	o.known, o.last, o.position, o.version = true, number, position, version
+	return position, version, true, nil
+}
+
+// runOpening runs the statements of [conn.snapshot], all of them or the first two, as [sqlite.Conn.RunAll] does.
+func (c *conn) runOpening() (int, error) {
+	if c.bugs.numberEarly {
+		// The planted bug.
+		return c.runOpeningEarly()
+	}
+	ran, err := c.c.RunAll(c.opening.runs[:])
+	if err == nil && ran > 2 && c.busyPositions != 0 {
+		if c.positions++; c.positions%c.busyPositions == 0 {
+			return 2, &sqlite.Error{Code: 5, Message: "database is locked", Offset: -1}
+		}
+	}
+	return ran, err
 }
 
 // opening are the statements of [conn.snapshot] in their order, with the memory of their rows.
 type opening struct {
-	runs   [3]sqlite.Run
+	runs   [4]sqlite.Run
+	number [1]sqlite.Value
 	head   [2]sqlite.Value
 	schema [1]sqlite.Value
+	// position of the cache and version of its schema in the state whose data version is last, if known is set.
+	known    bool
+	last     int64
+	position format.Name
+	version  int64
 }
 
 func (c *conn) prepareOpening() error {
 	o := &opening{}
-	o.runs[1].First, o.runs[2].First = o.head[:], o.schema[:]
+	o.runs[1].First, o.runs[2].First, o.runs[3].First = o.number[:], o.head[:], o.schema[:]
 	c.opening = o
-	for i, sql := range []string{"begin", headSQL, schemaSQL} {
+	for i, sql := range []string{"begin", "pragma main.data_version", headSQL, schemaSQL} {
 		s, err := c.c.Prepare(sql)
 		if err != nil {
 			c.forgetOpening()
-			if i == 1 {
+			if sql == headSQL {
 				err = c.headError(err)
 			}
 			return err
@@ -1005,7 +1072,7 @@ func (c *conn) prepareOpening() error {
 	return nil
 }
 
-// forgetOpening finalizes the statements of [conn.snapshot], which prepares them again.
+// forgetOpening finalizes the statements of [conn.snapshot], which prepares them again, and forgets what it read last.
 func (c *conn) forgetOpening() {
 	if c.opening == nil {
 		return

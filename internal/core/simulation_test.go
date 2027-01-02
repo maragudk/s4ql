@@ -113,6 +113,8 @@ type workload struct {
 	timeout time.Duration
 	// options that each instance opens the database with.
 	options core.Options
+	// busyReads says that the options make reads fail with [core.ErrBusy]: see [busyReads].
+	busyReads bool
 	// durations of the lease, of which each instance draws one.
 	durations []time.Duration
 	// latency is the longest time that a request takes each way.
@@ -1680,7 +1682,7 @@ func (r *run) read(ctx context.Context, n *node, c *caller, d *core.DB) bool {
 			n.refusedByClock(d, o.count.Add(1), answered)
 		}
 		world.Trace(ctx, "read: %v", err)
-		if !expected(err) {
+		if !expected(err) && (!r.w.busyReads || !errors.Is(err, core.ErrBusy)) {
 			o.violate(ctx, world, "read: %v", err)
 		}
 		if errors.Is(err, core.ErrNoLease) && intn(n.host, 2) == 0 {
