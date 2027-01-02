@@ -81,33 +81,25 @@ var AggregateRefused = []string{
 // sumSequence puts cancellation, overflow, and opposite signs of zero together.
 // A random table rarely keeps all six values between writes. The index reverses
 // the key order, so only one of the two scans overflows on i. Reversing r changes
-// the low bit of its sum. A missing insert or a rollback changes the case.
+// the low bit of its sum. An update among the queries keeps the values, and lets
+// a later query of its transaction read its own writes.
 func sumSequence(r Rand) []Call {
 	if r.IntN(3) != 0 {
 		return nil
 	}
-	calls := []Call{
-		{Src: "create table if not exists totals (k int primary key, j int, i int, r real, g int) strict, without rowid", Supported: true},
-		{Src: "create index if not exists backwards on totals (g, j)", Supported: true},
+	setup := []string{
+		"create table if not exists totals (k int primary key, j int, i int, r real, g int) strict, without rowid",
+		"create index if not exists backwards on totals (g, j)",
 	}
 	ints := []string{"9223372036854775807", "1", "-1", "null", "null", "null"}
 	reals := []string{"-1e100", "-2e10", "1.0", "0.3", "0.1", "1e100"}
 	start := r.IntN(len(ints))
 	for n := range ints {
 		k := (start + n) % len(ints)
-		calls = append(calls, Call{Src: fmt.Sprintf("insert into totals values (%d, %d, %s, %s, 1) on conflict (k) do nothing", k, -k, ints[k], reals[k]), Supported: true})
+		setup = append(setup, fmt.Sprintf("insert into totals values (%d, %d, %s, %s, 1) on conflict (k) do nothing", k, -k, ints[k], reals[k]))
 	}
-	// Each batch can fill gaps left by a partial setup or a rollback.
-	// Repeating the setup leaves existing rows intact.
-	setup := Call{Each: true, Statements: len(calls)}
-	var text strings.Builder
-	for _, call := range calls {
-		text.WriteString(call.Src)
-		text.WriteString("; ")
-		setup.Supports = append(setup.Supports, call.Supported)
-	}
-	setup.Src = text.String()
-	calls = append(calls, setup, setup)
+	setup = gathered(setup)
+	calls := opening(setup)
 	lists := []string{
 		"sum(r order by k), avg(r order by j, k), avg(i order by k desc), min(r * 0.0) + 0.0, max(r * 0.0) + 0.0",
 		// The order of the rows decides which zero shows.
@@ -115,6 +107,8 @@ func sumSequence(r Rand) []Call {
 		// An average of small integers has a fraction, which that of i is too large for.
 		"avg(k), avg(j - 1) where k > 1",
 		"avg(k + g), sum(k)",
+		// These rows have no value to add.
+		"avg(i), total(i) where k > 2",
 		"sum(i)",
 		"avg(i)",
 		"total(i)",
@@ -132,7 +126,10 @@ func sumSequence(r Rand) []Call {
 		"sum(i), avg(r) where k = null",
 	}
 	shuffle(r, lists)
-	for _, list := range lists {
+	for n, list := range lists {
+		if n%5 == 0 {
+			calls = append(calls, Call{Src: fmt.Sprintf("update totals set g = 1 where k >= %d", r.IntN(len(ints))), Supported: true})
+		}
 		expr, where, ok := strings.Cut(list, " where ")
 		src := "select " + expr + " from totals"
 		if ok {

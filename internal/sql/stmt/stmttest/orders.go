@@ -18,6 +18,8 @@ type orders struct {
 	indexes map[string]string
 	// given gives the tables, or is nil for those of the statements before.
 	given func(n stmt.Name) JoinTable
+	// byText is whether the sequence is one of a profile that is [Profile.JudgedByText], whose groups meet no model.
+	byText bool
 }
 
 func newOrders() *orders {
@@ -212,7 +214,7 @@ func (o *orders) closed(r Rand, text string, s *stmt.Select, args []any, open bo
 		return sel, err == nil && ok && !tied(sel) && !m.ordersSeveral(sel)
 	}
 	ways := [][]string{o.byGroups(r, text, s, l), o.byKeys(r, s, l)}
-	if !spoolsUnmodelled(s) {
+	if !o.spoolsUnmodelled(s) {
 		ways = append(ways, o.byResults(s, l))
 	}
 	if r.IntN(6) == 0 {
@@ -350,13 +352,33 @@ func (o *orders) byKeys(r Rand, s *stmt.Select, l *tieLevel) (terms []string) {
 }
 
 // spoolsUnmodelled reports whether the select s has groups of one table that s4ql would sort by an aggregate, and whose model
-// [GroupPlan.Groups] does not hold: with an argument, or with a division in HAVING, which can fail.
-func spoolsUnmodelled(s *stmt.Select) bool {
-	var divides func(e stmt.Expression) bool
+// [GroupPlan.Groups] does not hold: with a parameter, or with a division in HAVING or an operator in the argument of an
+// aggregate that can fail.
+func (o *orders) spoolsUnmodelled(s *stmt.Select) bool {
+	if s.GroupBy == nil || s.Body != nil || len(s.Joins) > 0 {
+		return false
+	}
+	var divides, overflows, argument func(e stmt.Expression) bool
 	divides = func(e stmt.Expression) bool {
 		return e.Kind == stmt.ExprDivide || slices.ContainsFunc(e.Operands, divides)
 	}
-	return s.GroupBy != nil && s.Body == nil && len(s.Joins) == 0 && (s.Parameters() > 0 || slices.ContainsFunc(s.Having, divides))
+	// The sequences overflow only with a literal near the end of the integers.
+	overflows = func(e stmt.Expression) bool {
+		n, ok := e.Value.(stmt.Integer)
+		return ok && (n > math.MaxInt64/2 || n < math.MinInt64/2) || slices.ContainsFunc(e.Operands, overflows)
+	}
+	argument = func(e stmt.Expression) bool {
+		if e.Kind == stmt.ExprAggregate {
+			return slices.ContainsFunc(e.Operands, func(o stmt.Expression) bool { return divides(o) || overflows(o) })
+		}
+		return slices.ContainsFunc(e.Operands, argument)
+	}
+	if s.Parameters() > 0 || slices.ContainsFunc(s.Having, divides) {
+		return true
+	}
+	// Groups that count distinct values, and those of a select with a set, have models of their own.
+	return !o.byText && !CountsDistinct(s) && !HasSet(s) && (slices.ContainsFunc(s.Having, argument) ||
+		slices.ContainsFunc(s.Results, func(c stmt.ResultColumn) bool { return argument(c.Value.Expression) }))
 }
 
 // byResults gives the numbers of the result columns that no term of the ORDER BY of the select s is.
