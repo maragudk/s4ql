@@ -274,6 +274,7 @@ func TestJoinModel_Judge(t *testing.T) {
 		{"should report rows in the order of another direction", inner, stmttest.JoinOutcome{Rows: rows("1,2 1,1 4,2 4,1"), Event: event("")}, "inner join in the order of its loops with its rows in another order: "},
 		{"should report an error", inner, stmttest.JoinOutcome{Rows: rows("1,1 1,2"), Err: stmttest.JoinDivision}, "inner join in the order of its loops with another error: "},
 		{"should report other rows before an error", inner + " and 6 / b.h > 0 order by a.k, b.k desc", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 47)"}, "inner join in delivered order with other rows before its error: "},
+		{"should take the error of a condition before every group of a join under a LIMIT", "select a.k, count(*) from a join b on b.g = a.g and 6 / (a.k - 4) < 0 group by a.k order by a.k limit 1", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 52)"}, ""},
 		{"should report another number of rows without a match", left, stmttest.JoinOutcome{Rows: rows("1,1 1,2 2,null 3,null 4,1 4,2"), Event: event("3")}, "the event of the join has statement.join.unmatched "},
 		{"should report the error of another operator", inner + " and 6 / b.h > 0 and 5 / b.h > 0", stmttest.JoinOutcome{Err: stmttest.JoinDivision + " in / (at offset 63)"}, "inner join in the order of its loops with another error: "},
 		{"should report a refusal after a row", "select a.k from a join b on b.h = a.k", stmttest.JoinOutcome{Refused: "join without a lookup on b (at offset 23)", Rows: rows("1")}, "the engine refuses the join after "},
@@ -322,6 +323,26 @@ func TestJoinModel_Judge(t *testing.T) {
 			is.NotError(t, err)
 			is.True(t, strings.HasPrefix(got, test.want) && (test.want == "") == (got == ""), fmt.Sprint(test, got))
 		}
+	})
+
+	t.Run("should take the error of a condition before every group of a join, whose first term is a text in the order of its loops", func(t *testing.T) {
+		const src = "select c.b, count(b.k) from c left join b on b.k = 2 where 6 / c.v > 1 group by c.b order by c.b"
+		s, err := stmt.Check(src)
+		is.NotError(t, err)
+		tables := []stmttest.JoinTable{
+			{Columns: []stmttest.TableColumn{{Name: "a", Type: "INT", PrimaryKey: true, Place: 2}, {Name: "v", Type: "INT"}, {Name: "b", Type: "TEXT", PrimaryKey: true, Place: 1}}},
+			{Columns: []stmttest.TableColumn{{Name: "k", Type: "INT", PrimaryKey: true}, {Name: "g", Type: "INT", Nullable: true}, {Name: "h", Type: "INT"}}},
+		}
+		query := joinQuery(t, "create table c (a int, v int not null, b text, primary key (b, a)) strict, without rowid", "insert into c values (1, 1, 'a'), (1, 2, 'b'), (1, 0, 'c')")
+		m, err := stmttest.PlanJoin(stmttest.Named(s.(*stmt.Select), stmttest.ColumnsOf(tables)...), nil, tables, nil, query)
+		is.NotError(t, err)
+		division := stmttest.JoinDivision + fmt.Sprintf(" in / (at offset %v)", strings.Index(src, "6 /"))
+		got, err := m.Judge(stmttest.JoinOutcome{Err: division}, func(string) {})
+		is.NotError(t, err)
+		is.Equal(t, "", got)
+		got, err = m.Judge(stmttest.JoinOutcome{Rows: rows("a,1"), Err: division}, nil)
+		is.NotError(t, err)
+		is.True(t, strings.HasPrefix(got, "left join with aggregates with other rows before its error: "), got)
 	})
 
 	t.Run("should report rows where SQLite fails", func(t *testing.T) {

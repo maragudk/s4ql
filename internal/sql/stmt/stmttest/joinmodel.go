@@ -1917,6 +1917,12 @@ func (m *JoinModel) Query(drawn []bool) (string, []any, error) {
 	switch {
 	case m.grouped():
 		group, by := m.groups(len(drawn) > 0 && drawn[0])
+		if !m.one && !strings.HasPrefix(group[0], "+") {
+			// SQLite would take a bare first term for the order of the loops, as below, and give a group before it
+			// reads the pairs of the next, where the engine has read every pair.
+			whole := "typeof(" + m.keyColumn(0) + ") = ''"
+			group, by = slices.Insert(group, 0, whole), slices.Insert(by, 0, whole)
+		}
 		src += " group by " + strings.Join(group, ", ") + clause("having", having) + " order by " + strings.Join(by, ", ")
 	case m.aggregated():
 		// SQLite reads one row alone for a single min or max, and count(*) keeps it from that.
