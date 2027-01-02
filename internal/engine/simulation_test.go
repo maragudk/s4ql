@@ -8342,8 +8342,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// an internal error.
 		{"copyAcross", hammerWorkload, "hammer", stmttest.Arithmetic, []string{"the rules of the types of arithmetic refuse it",
 			"the storage core refused a call that the engine had checked", "has arithmetic that the rules of its types refuse", "internal error: a comparison of a value of kind"}},
-		// A copy of a column alone that keeps the value of the column that it sets: 164 seeds (165), 103
-		// (104) of them by their own violation.
+		// A copy of a column alone that keeps the value of the column that it sets: 188 of 1,000 seeds,
+		// 183 of them by its own violation or the one that besides has for it.
 		{"copySelf", hammerWorkload, "hammer", stmttest.Arithmetic, arithmeticFinds(", and in SQLite")},
 		// The bugs of the loop of ExecAll and its commit path, on the profile of several statements, of
 		// 1000 seeds on 2026-11-26, each bug in a process of its own, in the hammer environment, which
@@ -8592,8 +8592,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"aggSubqueryOwnChanges", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows in SQLite, and its caller was told", "for its key after the statements of the commit", "for it after the statements of the commit", "is in no commit, and changes", "gives the rows of RETURNING", ", and in SQLite", "the replay of the log holds", "fails in SQLite", "the engine computes ", "by the rules subquery ", `gives evaluation error ("s4ql: integer overflow in - (at offset `, `gives evaluation error ("s4ql: integer overflow in + (at offset `,
 			`gives evaluation error ("s4ql: integer overflow in * (at offset N)"), and by the rules of order the statement fails nowhere`}},
 		// Integer aggregate scalar subquery returning 0 in place of NULL. In seed 13939 the subquery is correlated,
-		// so its values are not listed, and a delete takes rows that a comparison with NULL leaves.
-		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery ", " changes, and SQLite 0"}},
+		// so its values are not listed, and a delete takes rows that a comparison with NULL leaves. In 8723 a select takes them, in a random order.
+		{"aggSubqueryNullZero", hammerWorkload, "hammer", stmttest.Aggregates, []string{"the engine computes 0 for subquery ", " changes, and SQLite 0", shuffledRows}},
 		// A rounded sum can change either the row or a scalar subquery.
 		{"sumPlain", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules [real "}},
 		// Reversing the inputs can also hide or introduce a running overflow.
@@ -8630,7 +8630,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// In 21203, splitting the NULL group changes its maximum from
 		// 11 to 10. In 1939 the only group in detail has key 3, so
 		// dropping either end gives the scalar NULL instead.
-		{"groupNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules ["}},
+		// In 499, 3123, and 13171 each part of the split group has a sum, where the sum of the whole group overflows, and the
+		// second row of the subquery fails in its place.
+		{"groupNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,", "for subquery 1, and the rules [", secondInsteadOfOverflow}},
 		{"groupNullTail", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order,"}},
 		// In 18483 folding leaves a single text group instead of two.
 		// In 26803 that changes max(k) from 12 to 13.
@@ -8658,11 +8660,14 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// In 7827 taking the first value (8) hides the second group's overflow.
 		{"groupScalarFirst", hammerWorkload, "hammer", stmttest.Aggregates, []string{missingSecondGroup, "for subquery 1, and by the rules it fails, 1/1: integer overflow"}},
 		// In 1875 the fresh reader sees no groups where the writer sees two.
-		{"groupScalarOutside", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules [", missingSecondGroup, "the storage core refused a call that the engine had checked: no such table:", "the storage core refused a call that the engine had checked: no such index:",
+		// In 7731 it sees no group that overflows, where the writer has one. In 12179, 12307, and 25075 it sees two groups, and
+		// the second fails in place of the overflow.
+		{"groupScalarOutside", hammerWorkload, "hammer", stmttest.Aggregates, []string{"for subquery 1, and the rules [", "for subquery 1, and by the rules it fails, 1/1: integer overflow", secondInsteadOfOverflow, missingSecondGroup, "the storage core refused a call that the engine had checked: no such table:", "the storage core refused a call that the engine had checked: no such index:",
 			`more than one row (at offset N)"), and the engine computed no scalar subquery, and none fails by the rules`,
 			// The groups that a write before it in the transaction made or removed.
 			`gives 1/1: integer overflow (""), and by the rules subquery 1 fails first, s4ql: subquery used as a value gave more than one row`}},
-		{"groupRankReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed aggregate direction"}},
+		// In 467 the order is that of a scalar subquery, whose LIMIT then takes the last group.
+		{"groupRankReverse", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows reversed aggregate direction", "scalar reversed aggregate direction"}},
 		{"groupRankNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows high NULL score"}},
 		// One seed gives 9 instead of 10 when counts tie.
 		{"groupRankSecond", hammerWorkload, "hammer", stmttest.Aggregates, []string{"rows ascending second rank term", "scalar ascending second rank term"}},
@@ -8946,7 +8951,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"chainOnFilters", hammerWorkload, "hammer", stmttest.Joins3, chainFinds("without some rows")},
 		// The row of NULLs that comes instead of a match counts as unmatched, before any row is compared.
 		// In the hammer environment, as for turnMixed: in the default one without crashes 34 of 1,000 seeds find it by
-		// its own violation, and in this one 125.
+		// its own violation, and in this one 142, with the one that besides has for it.
 		{"chainOnMatches", hammerWorkload, "hammer", stmttest.Joins3, append([]string{unmatched}, chainFinds("with rows too many")...)},
 		// The place and the order of a condition change no row. They change how many rows the next loop looks
 		// up, and which error comes first.
