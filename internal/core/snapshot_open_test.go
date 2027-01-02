@@ -126,10 +126,11 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 		encoded := func(values []*s4qlpb.Value) int {
 			return 1 + protowire.SizeBytes(proto.Size(s4qlpb.Row_builder{Values: values}.Build()))
 		}
-		// batches are the rows of each batch of a table whose rows take the sizes in a batch.
-		batches := map[string][]int{}
-		sized := func(table string, typ s4qlpb.Type, want []int, sizes ...int) {
-			batches[table] = want
+		// batches and parts are the rows of each batch of a table and of each part of a mebibyte, for the tables whose rows
+		// take the sizes in a batch.
+		batches, parts := map[string][]int{}, map[string][]int{}
+		sized := func(table string, typ s4qlpb.Type, inBatches, inParts []int, sizes ...int) {
+			batches[table], parts[table] = inBatches, inParts
 			steps = append(steps, createWith(typedTable(table, s4qlpb.Type_TYPE_INTEGER, typ)))
 			for i, size := range sizes {
 				value := func(n int) any {
@@ -149,10 +150,20 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 		}
 		for _, typ := range []s4qlpb.Type{s4qlpb.Type_TYPE_TEXT, s4qlpb.Type_TYPE_BLOB} {
 			name := strings.ToLower(strings.TrimPrefix(typ.String(), "TYPE_"))
-			sized(name+"_under", typ, []int{2}, mib/2, mib/2-1)
-			sized(name+"_full", typ, []int{2}, mib/2, mib/2)
-			sized(name+"_over", typ, []int{1, 1}, mib/2, mib/2+1)
-			sized(name+"_alone", typ, []int{1, 1, 1, 1}, mib/2, mib, 3*mib, mib/2)
+			sized(name+"_under", typ, []int{2}, []int{2}, mib/2, mib/2-1)
+			sized(name+"_full", typ, []int{2}, []int{2}, mib/2, mib/2)
+			sized(name+"_over", typ, []int{1, 1}, []int{2}, mib/2, mib/2+1)
+			sized(name+"_alone", typ, []int{1, 1, 1, 1}, []int{2, 1, 1}, mib/2, mib, 3*mib, mib/2)
+			// The first two rows make a batch that leaves the part a byte short of its size, takes it there, or a byte beyond.
+			for _, end := range []struct {
+				name   string
+				beyond int
+				parts  []int
+			}{{"_part_under", -1, []int{3}}, {"_part_full", 0, []int{2, 1}}, {"_part_over", 1, []int{2, 1}}} {
+				table := name + end.name
+				around := 1 + protowire.SizeVarint(mib) + proto.Size(s4qlpb.UpsertRows_builder{Table: &table, Columns: []uint32{0, 1}}.Build())
+				sized(table, typ, []int{2, 1}, end.parts, mib/2, mib/2-around+end.beyond, mib/2)
+			}
 		}
 
 		for _, partSize := range []int{1, mib, format.SnapshotPartSize} {
@@ -169,23 +180,31 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 				is.NotError(t, proto.Unmarshal(objects[w.manifest(t).Snapshot], head))
 				checked := 0
 				for _, st := range head.GetTables() {
-					rows, ok := batches[st.GetTable().GetTable()]
+					table := st.GetTable().GetTable()
+					inBatches, ok := batches[table]
 					if !ok {
 						continue
 					}
 					checked++
-					var got []int
+					var gotBatches, gotParts []int
 					for _, ref := range st.GetParts() {
 						part := &s4qlpb.SnapshotPart{}
 						is.NotError(t, proto.Unmarshal(objects[format.Name(ref.GetName())], part))
+						gotParts = append(gotParts, int(ref.GetRows()))
 						for _, batch := range part.GetBatches() {
-							got = append(got, len(batch.GetRows()))
+							gotBatches = append(gotBatches, len(batch.GetRows()))
 						}
 					}
-					if partSize == 1 {
-						rows = slices.Repeat([]int{1}, int(st.GetRows()))
+					inParts := parts[table]
+					switch partSize {
+					case 1:
+						inBatches = slices.Repeat([]int{1}, int(st.GetRows()))
+						inParts = inBatches
+					case format.SnapshotPartSize:
+						inParts = []int{int(st.GetRows())}
 					}
-					is.EqualSlice(t, rows, got)
+					is.EqualSlice(t, inBatches, gotBatches, table)
+					is.EqualSlice(t, inParts, gotParts, table)
 				}
 				is.Equal(t, len(batches), checked)
 				is.NotError(t, d.Close(t.Context()))
@@ -562,7 +581,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 		})
 	})
 
-	t.Run("should stop, and not blame the snapshot, when another process adds a table to the cache before the load", func(t *testing.T) {
+	t.Run("should stop, and not blame the snapshot, when another process adds a table that s4ql does not make to the cache before the load", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world) {
 			w.seedSnapshot(t, 0)
 			named, added := w.manifest(t).Snapshot, 0

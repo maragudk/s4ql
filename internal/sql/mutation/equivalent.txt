@@ -1899,7 +1899,7 @@ internal/core/snapshot.go snapshotBugs.schema operator: last > 0 => last >= 0
 internal/core/snapshot.go snapshotBugs.schema constant: last > 0 => last > 1
 	The planted bug swapped then spares a table of two columns.
 internal/core/snapshot.go snapshotBugs.schema constant: last-1 => last-2 #4
-	The planted bug swapped then writes the values of two other columns in the last two.
+	The planted bug swapped then writes the value of the last column in the one before it, and that of another column in the last, or panics for a table of two columns of one type.
 internal/core/snapshot.go snapshotBugs.schema constant: last-1 => last-0 #4
 	The planted bug swapped then writes the value of the last column in the last two.
 internal/core/snapshot.go snapshotBugs.schema condition: columns[last].GetNullable() => true
@@ -1913,8 +1913,8 @@ internal/core/snapshot.go columnUsed condition: slices.Contains(ct.GetPrimaryKey
 internal/core/snapshot.go columnUsed operator: slices.Contains(ct.GetPrimaryKey(), column) || slices.ContainsFunc(ct.GetUnique(), func(u *s4qlpb.UniqueConstraint) bool { return slices.Contains(u.GetColumn... => slices.Contains(ct.GetPrimaryKey(), column) && slices.ContainsFunc(ct.GetUnique(), func(u *s4qlpb.UniqueConstraint) bool { return slices.Contains(u.GetColumn...
 	The planted bug noColumn then also drops a column of the key or of a constraint of uniqueness, and the format refuses the snapshot.
 internal/core/snapshot.go columnUsed condition: slices.Contains(ct.GetPrimaryKey(), column) => false
-	The planted bug noColumn then also drops a column of the key or of a constraint of uniqueness, and the format refuses the snapshot.
+	The planted bug noColumn then also drops a column of the key that is in no constraint of uniqueness, and the format refuses the snapshot.
 internal/core/snapshot.go columnUsed condition: slices.ContainsFunc(ct.GetUnique(), func(u *s4qlpb.UniqueConstraint) bool { return slices.Contains(u.GetColumns(), column) }) => false
-	The planted bug noColumn then also drops a column of the key or of a constraint of uniqueness, and the format refuses the snapshot.
+	The planted bug noColumn then also drops a column of a constraint of uniqueness that is not in the key, and the format refuses the snapshot.
 internal/core/snapshot.go columnUsed operator: c.GetColumn() == column => c.GetColumn() != column
 	The planted bug noColumn then spares a table with an index on another column, and drops a column that is all of an index, which the format refuses.

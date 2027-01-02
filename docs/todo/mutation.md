@@ -47,7 +47,7 @@ After merging `main` at `c79147d32`, the selection held 96,626 mutants. At 185.0
 
 ## The round over every declaration of the snapshots, 2027-01-02: `snap-rows`
 
-[Run 53213368321](https://github.com/maragudk/s4ql/actions/runs/53213368321) took every declaration of `internal/core/snapshot*.go` at 72f46163, among them the write and the load of the rows, which no round had run. Of 1,436 mutants, 1,068 were killed, 51 timed out, 267 did not compile, 44 survived, no test covered 4, and 2 have no result. None of the 50 open ones showed a fault.
+[Run 53213368321](https://github.com/maragudk/s4ql/actions/runs/53213368321) took every declaration of `internal/core/snapshot*.go` at 72f46163, without the 61 mutants that `equivalent.txt` lists and the 68 whose key names a field of the planted bugs, among them the write and the load of the rows, which no round had run. Of 1,436 mutants, 1,068 were killed, 51 timed out, 267 did not compile, 44 survived, no test covered 4, and 2 have no result. None of the 50 open ones showed a fault.
 
 | What they would break | Mutants | A test | Gone | Equivalent |
 | --- | ---: | ---: | ---: | ---: |
@@ -59,12 +59,12 @@ After merging `main` at `c79147d32`, the selection held 96,626 mutants. At 185.0
 | Code of planted bugs | 27 | 1 | 2 | 24 |
 | Together | 50 | 12 | 10 | 28 |
 
-- **Two checks were dead and are gone.** The load asked whether a table that it had created was still there, within one transaction. `considerSnapshot` asked twice whether a snapshot runs or none is tried any more, and asks once now, after it has read what the log holds. That costs a commit that is made while a snapshot is written one more read of one row.
+- **Two checks were dead and are gone.** The load asked whether a table that it had created was still there, within one transaction. `considerSnapshot` asked twice whether a snapshot runs. It asks once now, after it has read what the log holds, and asks there too whether any is still tried, which it did only before. So a commit that is made while a snapshot is written, or after the store has refused one as too large, reads one more row of the cache.
 - **The head of a snapshot now always says how many rows a table has.** It left the field out for a table without rows, which a reader takes for 0 too. Such a snapshot gets another name from this build than from one before it.
 - **An entry of the list was wrong.** It called the swap of `snapshotNoIndex` and `snapshotNoUnique` in `PlantSnapshot` equivalent, and `internal/snapshotcheck` tells the two apart. It now tells `snapshotNoDefault` and `snapshotNoForeignKey` apart too.
 - **The round says nothing about the 61 entries of these files,** because it left the listed mutants out (`listed` was false). A run with `run` at `^internal/core/snapshot` and `listed` on would.
 - **Of the 51 that timed out, 8 are in the declarations that are new, and a hang is right for them.** 5 write the same row of `writeSnapshotRows` again for ever. 3 leave a planted bug out, so that its test runs every seed in vain until the limit. 5 others, of `snapshotLoad.run`, should have failed after #485 and did not: one test of `TestSpans` still waited without the limit of an hour for an instance that tries a load for ever, and it has the limit now.
-- **A new test compares an instance that opened from a snapshot with one that applied the log,** at the limits of every type, with batches and parts that end at, just under, and just over a row, with a table without rows, and with a hundred tables. No survivor needed it.
+- **A new test compares an instance that opened from a snapshot with one that applied the log,** at the limits of every type, with batches and parts that end a byte under their size, at it, and a byte over, with a table without rows, and with a hundred tables. No survivor needed it.
 
 ## Open in the runner
 

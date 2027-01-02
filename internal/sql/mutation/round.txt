@@ -23,7 +23,7 @@
 #
 # A run over some files of a package completes no round of it either:
 # - Run 53213368321 of 2027-01-02 at 72f46163, over every declaration of internal/core/snapshot*.go: all
-#   1,436 mutants that the list of equivalent mutants and the planted bugs leave. All of its 44 survivors,
+#   1,436 mutants that the list of equivalent mutants and the default of the input skip leave. All of its 44 survivors,
 #   the 4 mutants that no test covered, and the 2 without a result are explained.
 #
 # 8c53a53f is #156, the last commit that the rounds of arithmetic in stmt, the evaluator, and the
