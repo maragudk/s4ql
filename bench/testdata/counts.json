@@ -347,7 +347,7 @@
         "store_requests": 102,
         "store_bytes": 0,
         "prepared": 47,
-        "c_calls": 3694
+        "c_calls": 3713
       }
     },
     "results": [
@@ -414,7 +414,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 14,
-          "c_calls": 280
+          "c_calls": 299
         }
       }
     ]
@@ -561,7 +561,7 @@
         "store_requests": 0,
         "store_bytes": 0,
         "prepared": 28,
-        "c_calls": 3375
+        "c_calls": 4041
       }
     },
     "results": [
@@ -584,7 +584,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 5,
-          "c_calls": 561
+          "c_calls": 720
         }
       },
       {
@@ -606,7 +606,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 15,
-          "c_calls": 1190
+          "c_calls": 1324
         }
       },
       {
@@ -628,7 +628,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 2,
-          "c_calls": 287
+          "c_calls": 325
         }
       },
       {
@@ -650,7 +650,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 515
+          "c_calls": 615
         }
       },
       {
@@ -672,7 +672,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 2,
-          "c_calls": 27
+          "c_calls": 38
         }
       },
       {
@@ -694,7 +694,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 445
+          "c_calls": 593
         }
       },
       {
@@ -738,7 +738,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 229
+          "c_calls": 305
         }
       }
     ]
@@ -767,7 +767,7 @@
         "store_requests": 0,
         "store_bytes": 0,
         "prepared": 20,
-        "c_calls": 725
+        "c_calls": 815
       }
     },
     "results": [
@@ -812,7 +812,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 13,
-          "c_calls": 388
+          "c_calls": 448
         }
       },
       {
@@ -834,7 +834,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 136
+          "c_calls": 172
         }
       },
       {
@@ -856,7 +856,7 @@
           "store_requests": 0,
           "store_bytes": 0,
           "prepared": 1,
-          "c_calls": 47
+          "c_calls": 41
         }
       }
     ]
