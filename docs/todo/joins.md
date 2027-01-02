@@ -147,6 +147,7 @@ Built on 2026-12-23 on branch `names-order`. The [roadmap](../roadmap.md#order-o
 
 ## Next and open
 
+- **Open.** A join is sorted where its ORDER BY leaves out a column that WHERE or the lookup pins, although the loops deliver that order. The cut works in the engine, and needs the same rule in the model of joins: see [the cost of a statement](statement-cost.md#open).
 - **Open.** No profile draws an `or`, a `distinct`, a `case` or one of its functions, or a `count(distinct x)` over three tables or more. `TestEngine_orChain` and searches outside the tree cover them.
 - **Later.** Add `using`. A join with `using` must also decide which columns a star shows.
 - **Open.** Should an expression of the outer row, such as `a.k + 1`, supply the key of a lookup? The [roadmap](../roadmap.md#order-of-rows-and-expressions) says no today. The values would be exact. The rule would need to say when an error in the expression comes, since it would be computed once per outer row, before any pair and also where no row matches.
