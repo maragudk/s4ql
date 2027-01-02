@@ -125,6 +125,27 @@ func (d *chainDraw) call(nested bool) Call {
 
 // statement draws a join that s4ql supports, or one that it refuses, which the next calls follow.
 func (d *chainDraw) statement() Call {
+	switch d.r.IntN(12) {
+	case 0, 1:
+		d.delivered()
+	case 2, 3:
+		d.guarded()
+	case 4:
+		d.untold()
+	default:
+		d.compose()
+		if d.r.IntN(7) == 0 {
+			return d.refused()
+		}
+	}
+	if d.r.IntN(4) == 0 {
+		return d.named()
+	}
+	return d.call(false)
+}
+
+// compose draws the conditions, the select list, and the order of the rows.
+func (d *chainDraw) compose() {
 	last := len(d.tables) - 1
 	for i := 1; i <= last; i++ {
 		of := d.pair(d.earlier(i), i)
@@ -173,13 +194,55 @@ func (d *chainDraw) statement() Call {
 		}
 	}
 	d.output()
-	if d.r.IntN(7) == 0 {
-		return d.refused()
-	}
+}
+
+// ofThree puts the tables authors, posts, and notes into the chain, as x, y, and z, each after the first joined by op.
+func (d *chainDraw) ofThree(op func() string) {
+	d.tables = []joinSide{{"authors", "x"}, {"posts", "y"}, {"notes", "z"}}
+	d.ops, d.on, d.where = []string{"", op(), op()}, make([][]joinTerm, 3), nil
+}
+
+// delivered draws a join whose loops give the rows in the order of its keys: each table after the first finds several
+// rows by an index, whose ends are in the order of their keys, and each key has a direction of its own.
+func (d *chainDraw) delivered() {
+	d.ofThree(func() string { return d.pick("join", "left join") })
+	y, z := d.pick("p", "p", "g"), d.pick("p", "p", "g")
+	from := map[string]string{"p": "k", "g": "g"}
+	d.on[1] = []joinTerm{{text: d.pair(0, 1).equal(d.tables[1].column(y), d.tables[0].column(from[y]))}}
+	d.on[2] = []joinTerm{{text: d.pair(0, 2).equal(d.tables[2].column(z), d.tables[0].column(from[z]))}}
+	way := d.pick("", " desc")
+	other := map[string]string{"": " desc", " desc": ""}[way]
 	if d.r.IntN(4) == 0 {
-		return d.named()
+		other = way
 	}
-	return d.call(false)
+	d.list = strings.Join(d.keys(), ", ")
+	d.tail = " order by x.k" + d.pick("", " desc") + ", y.k" + way + ", z.k" + other
+}
+
+// guarded draws an inner join whose ON of the last table has a condition on an earlier one that fails for some of its rows,
+// which a condition of an earlier ON leaves out.
+func (d *chainDraw) guarded() {
+	d.ofThree(func() string { return d.pick("join", "inner join") })
+	h := d.tables[d.r.IntN(2)].column("h")
+	guard, fails := h+d.pick(" in (1, 2, 3, 4)", " <> 0"), "6 / "+h
+	if d.r.IntN(2) == 0 {
+		guard, fails = h+d.pick(" in (0, 1, 2, 3, 4)", " < 5"), h+" * 3"
+	}
+	d.on[1] = []joinTerm{{text: d.pair(0, 1).equal("y.p", "x.k")}, {text: guard}}
+	d.on[2] = []joinTerm{{text: d.pair(0, 2).equal("z.k", d.pick("x.k", "y.k", "y.p"))}, {text: fails + " > 0"}}
+	d.list = strings.Join(d.keys(), ", ")
+	d.tail = " order by " + d.list
+}
+
+// untold draws a join with an ORDER BY of the column alone by which its left join finds a row, which then fixes the key of the table
+// before it. s4ql takes no column of a left join for fixed while rows before it can tie, and refuses the join unless it gets more terms.
+func (d *chainDraw) untold() {
+	d.ofThree(func() string { return "left join" })
+	of := d.pair(0, 1)
+	d.on[1] = []joinTerm{{text: of.equal("y.k", "x.g")}}
+	d.on[2] = []joinTerm{{text: of.equal("z.k", d.pick("x.k", "y.g", "y.k"))}}
+	d.where = []joinTerm{{text: of.equal("x.k", "y."+d.pick("p", "g", "h"))}}
+	d.list, d.tail = "x.g, y.k, z.k", " order by x.g"+d.pick("", " desc")
 }
 
 // keys gives the primary keys of the tables.

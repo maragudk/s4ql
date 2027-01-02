@@ -519,9 +519,8 @@ func (d *chainDraw) named() Call {
 	}
 	if d.r.IntN(3) == 0 {
 		j.misname()
-		if other := 1 + d.r.IntN(last); other != at {
-			d.on[other] = append(slices.Clone(d.on[other]), joinTerm{text: d.pick("lost", "h", "g") + d.pick(" is null", " is null", " = 1")})
-		}
+		other := 1 + (at+d.r.IntN(last-1))%last
+		d.on[other] = append(slices.Clone(d.on[other]), joinTerm{text: d.pick("lost", "h", "g") + d.pick(" is null", " is null", " = 1")})
 	}
 	d.on[at], d.where, d.list, d.tail = j.on, j.where, j.list, j.tail
 	c := d.call(false)

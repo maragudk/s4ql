@@ -26,7 +26,11 @@ func (s *orSequence) next(r Rand) Call {
 		return s.tables.write(r)
 	}
 	d := &orDraw{joinDraw: newJoinDraw(r, s.tables)}
-	switch r.IntN(24) {
+	switch r.IntN(26) {
+	case 24:
+		return d.failingSide()
+	case 25:
+		return d.outerSide()
 	case 0:
 		return d.refused()
 	case 1, 2, 3, 4, 5, 6:
@@ -128,6 +132,22 @@ func (d *orDraw) or(depth int) joinTerm {
 		sides = append(sides, t)
 	}
 	return joined("or", sides)
+}
+
+// failingSide draws a select in a sorted order whose OR has a side that fails for one row, or for each, before one that is true for every row.
+func (d *orDraw) failingSide() Call {
+	fails := "6 / (k - " + d.pick("1", "2", "3", "4") + ") > 0"
+	if d.r.IntN(4) == 0 {
+		fails = "k = (select k from posts)"
+	}
+	return Call{Src: "select k, " + d.pick("h", "s") + " from posts where " + fails + " or k " + d.pick("> 0", ">= 1", "<> 77") + " order by h" + d.down() + ", k", Query: true, Supported: true}
+}
+
+// outerSide draws a left join in a sorted order whose WHERE has an OR of a condition on the outer table and one that a row of the
+// inner table passes, and no row of NULLs.
+func (d *orDraw) outerSide() Call {
+	where := "x." + d.pick("g = 2", "g is null", "h > 3", "k < 3") + " or y." + d.pick("k > 2", "h > 1", "k <> 4", "h >= 1")
+	return Call{Src: "select x.k, y.k from " + d.pick("posts", "authors") + " as x left join posts as y on y.p = x.k where " + where + " order by y.h" + d.down() + ", x.k, y.k", Query: true, Supported: true}
 }
 
 // guarded draws an OR of which a side fails on the rows of which another is true: with that first, no

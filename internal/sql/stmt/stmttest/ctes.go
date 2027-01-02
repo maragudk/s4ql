@@ -73,7 +73,11 @@ func (s *cteSequence) next(r Rand) Call {
 		s.queue = s.queue[1:]
 		return c
 	}
-	switch r.IntN(24) {
+	switch r.IntN(26) {
+	case 24:
+		return (&cteDraw{r: r}).limitedGroups()
+	case 25:
+		return (&cteDraw{r: r}).failingRow()
 	case 0:
 		batch := Call{Src: strings.Join(s.setup, "; "), Statements: len(s.setup), Each: true}
 		for range s.setup {
@@ -86,6 +90,27 @@ func (s *cteSequence) next(r Rand) Call {
 		return s.refused(r)
 	}
 	return newCTEDraw(r).call()
+}
+
+// limitedGroups draws a select whose condition mostly leaves out the first groups, or the first rows of a DISTINCT, that the LIMIT of its
+// body takes.
+func (d *cteDraw) limitedGroups() Call {
+	down, limit, k := d.pick("", " desc"), d.pick("1", "2", "3"), d.pick("2", "3", "4")
+	body, where := "select k, count(*) as n from items group by k order by k"+down, "k <> "+d.pick("1", k)
+	if down != "" {
+		where = "k < " + d.pick("7", "9")
+	}
+	if d.one(3) {
+		body = "select distinct k, h as n from items order by k" + down + ", h"
+	}
+	return Call{Src: "with x as (" + body + " limit " + limit + ") select k, n from x where " + where, Query: true, Supported: true}
+}
+
+// failingRow draws a select over a body of one row without a table, whose value fails for some arguments.
+func (d *cteDraw) failingRow() Call {
+	body := "select " + d.pick("1", "2") + " as a, " + d.pick("6 / ?", "6 / (? * 2)", "9223372036854775807 - 1 / ?") + " as c"
+	src := d.pick("with x as ("+body+") select c, a from x", "select c, a from ("+body+") as x") + d.pick("", " where a > 0", " where c > 1", " limit 2")
+	return Call{Src: src, Args: []any{int64(max(0, d.r.IntN(3)-1))}, Query: true, Supported: true}
 }
 
 func (s *cteSequence) write(r Rand) Call {

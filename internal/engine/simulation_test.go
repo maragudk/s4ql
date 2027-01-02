@@ -2957,7 +2957,7 @@ func drawSpoolSample(seed uint64) spoolSample {
 	// sample needs enough data for a spill in the cache.
 	r := rand.New(rand.NewPCG(seed, 1))
 	switch r.IntN(16) {
-	case 0:
+	case 0, 5:
 		return spoolSample{rows: 40 + r.IntN(5), width: 64000 + r.IntN(1024), sorter: true}
 	case 1, 2, 3, 4:
 		return spoolSample{rows: 10 + r.IntN(5), width: 1024 + r.IntN(512)}
@@ -4395,6 +4395,8 @@ func (r *run) runWrite(ctx context.Context, o *oracle, src string, args []any, r
 	s, _ := stmt.Check(src)
 	var want answer
 	if u, ok := s.(*stmt.Update); ok {
+		// The access of the rules depends on the columns that the text names, and o can have judged another text before.
+		o.judged = src
 		var failure string
 		var byRule bool
 		if want, byRule, failure = (&pair{t: r.t, i: &instance{}, o: o, readOnly: readOnly}).runUpdate(u, src, args); failure != "" {
@@ -7600,7 +7602,6 @@ type simulationBug struct {
 	profile            *stmttest.Profile
 	w                  *workload
 	finds              []string
-	wider              uint64
 	grouped, uncharged bool
 	matches, own       func(string) bool
 }
@@ -8322,8 +8323,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// the update that succeeded in a transaction, or whose commit the log holds; and a copy into
 		// the key compares the new key of another kind with the old one, as in seed 11085, which fails as
 		// an internal error.
-		{"copyAcross", hammerWorkload, "hammer", stmttest.Arithmetic, []string{"the storage core refused a call that the engine had checked",
-			"the rules of the types of arithmetic refuse it", "has arithmetic that the rules of its types refuse", "internal error: a comparison of a value of kind"}},
+		{"copyAcross", hammerWorkload, "hammer", stmttest.Arithmetic, []string{"the rules of the types of arithmetic refuse it",
+			"the storage core refused a call that the engine had checked", "has arithmetic that the rules of its types refuse", "internal error: a comparison of a value of kind"}},
 		// A copy of a column alone that keeps the value of the column that it sets: 164 seeds (165), 103
 		// (104) of them by their own violation.
 		{"copySelf", hammerWorkload, "hammer", stmttest.Arithmetic, arithmeticFinds(", and in SQLite")},
@@ -8551,7 +8552,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// In one seed the NULL minimum hides overflow in max(x) - min(x).
 		{"minTakesNull", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "the engine computes null for subquery 1, and by the rules it fails, s4ql: integer overflow in -", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) comparing text and blobs by byte length first.
-		{"maxByLength", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules ", "and the rules, in their order", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
+		// A select shows the longest text in place of the greatest, as in seed 3, more often than a subquery does.
+		{"maxByLength", hammerWorkload, "hammer", stmttest.Aggregates, []string{"and the rules, in their order", "and the rules ", "by the rules of order the first failure is", "by the rules of order the select fails nowhere", "by the rules subquery ", "the engine computed no scalar subquery"}},
 		// max(x) leaving out the last passing row.
 		// In one seed dropping 327 makes max(x) - min(x) zero instead of
 		// overflowing when the other value is -9223372036854775807. In seed
@@ -8863,7 +8865,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"orLastFilters", defaultWorkload, "default", stmttest.Or, slices.Concat(orFinds("without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error"), changed, []string{"the replay of the log holds", unmatched, writeFails, writeSucceeds, `the event of the join has statement.access "none"`, "the write reads its rows by the access none"})},
 		// A condition with a column of the inner table in its second side bounds the scan of the outer one. In seed 30232
 		// the event says so where every row is right.
-		{"orOuterLoop", defaultWorkload, "default", stmttest.Or, append([]string{unmatched, `the event of the join has statement.access "index", and the model "full_scan"`, `the event of the join has statement.access "primary_key", and the model "full_scan"`}, joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error")...)},
+		// An outer row that only the inner side of the OR takes is lost, with the pairs that it has.
+		{"orOuterLoop", defaultWorkload, "default", stmttest.Or, append([]string{"left join in sorted order without some rows: the engine gives", unmatched, `the event of the join has statement.access "index", and the model "full_scan"`, `the event of the join has statement.access "primary_key", and the model "full_scan"`}, joinFinds(both, "without some rows", "with rows too many", "with other rows", "with other rows before its error", "with another error")...)},
 		{"orOnWhere", defaultWorkload, "default", stmttest.Or, append(joinFinds(left, "without some rows", "with other rows", "with other rows before its error", "with another error"), unmatched)},
 		// An OR whose subqueries have a value before the scan opens gives ranges, as one of values does. In seed
 		// 7928 they win over the index that has the order.
@@ -8888,7 +8891,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"returningDivisionNull", defaultWorkload, "default", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
 		{"returningPartEarly", hammerWorkload, "hammer", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error ", "its event has the row "}},
 		{"returningLikeEarly", defaultWorkload, "default", stmttest.ReturningExprs, []string{`the engine gives the error "1/1: ESCAPE expression must be a single character" `, "its event has the row "}},
-		{"returningWholeReal", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine gives the rows\n", "the engine runs it, and the rules refuse it with "}},
+		// s4ql refuses the value of a REAL column that a CASE or a function in RETURNING chose, and with the bug it runs.
+		{"returningWholeReal", defaultWorkload, "default", stmttest.ReturningExprs, []string{`the engine runs it, and the rules refuse it with "s4ql: not supported: REAL column as a value of CASE or of a function in RETURNING`, "the engine gives the rows\n", "the engine runs it, and the rules refuse it with "}},
 		{"returningConstantLate", hammerWorkload, "hammer", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error ", "its event has the row "}},
 		{"returningExecBlind", defaultWorkload, "default", stmttest.ReturningExprs, []string{`the engine gives the error "`, "the engine changes the rows, and SQLite gives the error "}},
 		{"returningAliasLost", defaultWorkload, "default", stmttest.ReturningExprs, []string{"the engine names the columns "}},
@@ -8951,7 +8955,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The bugs of correlated subqueries, on their profile.
 		{"lateralOnce", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
 		{"lateralPrevious", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
-		{"lateralNullMatches", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with rows too many", "with other rows", "without some rows")},
+		// A subquery in the list that finds a row for a NULL gives another value there, as with seed 1.
+		{"lateralNullMatches", defaultWorkload, "default", stmttest.CorrelatedSubqueries, append([]string{"select of one table in delivered order with other rows: the engine gives"}, lateralFinds("with rows too many", "with other rows", "without some rows")...)},
 		{"lateralNullExists", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("without some rows", "with other rows", "with rows too many")},
 		{"lateralTurned", defaultWorkload, "default", stmttest.CorrelatedSubqueries, lateralFinds("with other rows", "with rows too many", "without some rows")},
 		// A select of one table whose subquery names a column of both without a table gives other rows, as that of seed 4611686018427387943 with
@@ -8970,7 +8975,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"schemaAutomaticMissing", defaultWorkload, "default", stmttest.Schema, schemaFinds("without some rows", "with other rows", "with rows too many")},
 		{"schemaAutomaticNumbered", defaultWorkload, "default", stmttest.Schema, schemaFinds("with other rows", "without some rows", "with rows too many", "with its rows in another order")},
 		{"schemaKeyListed", defaultWorkload, "default", stmttest.Schema, schemaFinds("with rows too many", "with other rows", "without some rows")},
-		{"schemaOutside", defaultWorkload, "default", stmttest.Schema, schemaFinds("without some rows", "with other rows", "with rows too many")},
+		// Most selects of the schema have the order of a key, as in seed 2.
+		{"schemaOutside", defaultWorkload, "default", stmttest.Schema, append([]string{"select of one table in delivered order without some rows: the engine gives"}, schemaFinds("without some rows", "with other rows", "with rows too many")...)},
 		{"schemaRolledBack", defaultWorkload, "default", stmttest.Schema, append([]string{"select of one table in delivered order with rows too many: the engine gives"}, schemaFinds("with rows too many", "with other rows", "without some rows")...)},
 		{"schemaStale", turnsWorkload, "turns", stmttest.Schema, append([]string{"select of one table in delivered order with other rows: the engine gives"}, schemaFinds("with other rows", "without some rows", "with rows too many")...)},
 		{"schemaBoundOpen", defaultWorkload, "default", stmttest.Schema, append([]string{"select of one table in delivered order without some rows: the engine gives"}, schemaFinds("without some rows", "with other rows", "with rows too many")...)},
@@ -9069,7 +9075,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The second time, a body whose order the engine draws can come in the other one.
 		{"joinedTwice", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat([]string{heldRows, "the event of the join has statement.rows_read "}, joinedFinds([]string{heldBody}, "with its rows in another order"))},
 		{"joinedTwoStates", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "without some rows"), joinedOther, []string{heldRows, "the event of the join has statement.rows_read "})},
-		{"joinedLimitLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody, streamedBody}, "with rows too many", "without some rows", "with other rows", "with another error"), joinedOther, []string{heldRows})},
+		// The held body keeps every row that the LIMIT leaves out, as with seed 3, also where no row of the join shows it.
+		{"joinedLimitLate", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat([]string{heldRows}, joinedFinds([]string{heldBody, streamedBody}, "with rows too many", "without some rows", "with other rows", "with another error"), joinedOther)},
 		{"joinedUnmatchedLost", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{heldBody}, "without some rows"), joinedOther)},
 		{"joinedUnmatchedTwice", defaultWorkload, "default", stmttest.BodyJoins, joinedOther},
 		{"joinedAcross", defaultWorkload, "default", stmttest.BodyJoins, slices.Concat(joinedFinds([]string{mergedBodies, streamedBody}, "without some rows", "with other rows"), joinedOther, []string{`the engine refuses the join of a body with "left join without a lookup on `, `the event of the join has statement.join.index "`, `the event of the join has statement.join.access "`, `the event of the join has statement.reads "`})},
@@ -9149,7 +9156,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"likePercentOne", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likeEscapeIgnored", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likeEscapeAny", defaultWorkload, "default", stmttest.Like, append(orFinds("with another error", "with other rows before its error"), writeSucceeds)},
-		{"likeNullFalse", hammerWorkload, "hammer", stmttest.Like, likeFinds},
+		// NOT LIKE is true of a NULL with it, so that a select has rows too many.
+		{"likeNullFalse", hammerWorkload, "hammer", stmttest.Like, append([]string{"select of one table in delivered order with rows too many: the engine gives"}, likeFinds...)},
 		{"likeSwapped", defaultWorkload, "default", stmttest.Like, likeFinds},
 		{"likeNumber", defaultWorkload, "default", stmttest.Like, append([]string{"select of one table with aggregates without some rows: the engine gives"}, likeFinds...)},
 		{"likePrefix", defaultWorkload, "default", stmttest.Like, likeFinds},
@@ -9233,7 +9241,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// The instance stops, or refuses its cache, with an error that says what does not agree. Where two tables swap
 		// names, the rows that the transaction wrote to the one are taken for those of the other, and the writer of the
 		// commit object refuses them if the two have different numbers of columns, as with seed 4611686018427416536.
-		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction changed is gone", "that the transaction created is gone", ": commit: invalid: malformed: upsert row has ", "the log is broken: ", ": commit: sqlite: no such column: ", "sqlite: table temp.s4ql_keys_", "rows in SQLite, and its caller was told "}, renamed...)},
+		// The entry under the old name is most often that of a table that the transaction created, as with seed 0.
+		{"renamedEntryKept", defaultWorkload, "default", stmttest.AlterRename, append([]string{"that the transaction created is gone", "that the transaction changed is gone", ": commit: invalid: malformed: upsert row has ", "the log is broken: ", ": commit: sqlite: no such column: ", "sqlite: table temp.s4ql_keys_", "rows in SQLite, and its caller was told "}, renamed...)},
 		{"renameLegacy", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		{"parentKept", defaultWorkload, "default", stmttest.AlterRename, []string{"its record of foreign key "}},
 		// The engine takes a table, an index, a unique set, or a default for another after a rename of its own.
@@ -9279,7 +9288,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"orderPartitionLeft", defaultWorkload, "default", stmttest.UniqueOrder, []string{"row_number under an ORDER BY that can tie", "row_number over a CTE or a subquery in FROM whose rows can tie in the ORDER BY of its window", `has statement.order.unique "`}},
 		{"orderFirstNamed", defaultWorkload, "default", stmttest.UniqueOrder, []string{`has statement.order.unique "`}},
 		// The bugs of the two rules of a LIMIT that the text decides: each runs a statement whose rows can tie.
-		{"pinInOr", defaultWorkload, "default", stmttest.LimitText, tied},
+		{"pinInOr", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinLeftOn", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinIsNull", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
 		{"pinIn", defaultWorkload, "default", stmttest.LimitText, append([]string{openRuns[1]}, tied...)},
@@ -9296,7 +9305,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		// then those of the rules, and only the table lacks a change.
 		{"selectedReadsOwn", defaultWorkload, "default", stmttest.InsertSelect, []string{`the event of the insert has statement.insert.`, `, the insert gives the error "`, ", the insert gives the rows [", ", the insert counts ", ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", ", and the select fails with ", `, the event of the insert has "`, "statement spool size limit exceeded", " rows in SQLite, and its caller was told ", "the replay of the log holds"}},
 		{"selectedPartial", defaultWorkload, "default", stmttest.InsertSelect, []string{", and the select fails with ", "the insert is in the log, and by the rules it fails or writes other rows", ": it upserts the row "}},
-		{"selectedByName", defaultWorkload, "default", stmttest.InsertSelect, []string{", the insert gives the rows [", `, the insert gives the error "`, ", the insert counts ", `the event of the insert has statement.insert.`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", `, the event of the insert has "`, " rows in SQLite, and its caller was told ", ", and by the rules an expression fails with one of ", ", and the select fails with "}},
+		// The values of the select that go to the columns of their names break a constraint more often than they come back.
+		{"selectedByName", defaultWorkload, "default", stmttest.InsertSelect, []string{`, the insert gives the error "`, ", the insert gives the rows [", ", the insert counts ", `the event of the insert has statement.insert.`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", `, the event of the insert has "`, " rows in SQLite, and its caller was told ", ", and by the rules an expression fails with one of ", ", and the select fails with "}},
 		{"selectedReversed", defaultWorkload, "default", stmttest.InsertSelect, []string{`the event of the insert has statement.insert.`, ", the insert gives the rows [", `, the insert gives the error "`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", ", the insert counts ", `, the event of the insert has "`, " rows in SQLite, and its caller was told "}},
 		{"selectedDefaultNull", defaultWorkload, "default", stmttest.InsertSelect, []string{", the insert gives the rows [", ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows", `, the insert gives the error "`, ", the insert counts ", ", and by the rules an expression fails with one of ", ", and the select fails with ", "the event of the insert has statement.insert.", `, the event of the insert has "`, " rows in SQLite, and its caller was told "}},
 		{"selectedUnchecked", defaultWorkload, "default", stmttest.InsertSelect, []string{"the storage core refused a call that the engine had checked: invalid: NULL in the ", `, the insert gives the error "`, `the event of the insert has statement.insert.`, ": it upserts the row ", "the insert is in the log, and by the rules it fails or writes other rows"}},
@@ -9347,7 +9357,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"dropAfterRows", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: "}, droppedRead...)},
 		{"dropActionsStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", childAccepted, orphanCommitted, "it deletes the key ["}, droppedRead...)},
 		{"dropDefaultLost", defaultWorkload, "default", stmttest.DropColumns, append([]string{"NOT NULL constraint failed: "}, droppedRead...)},
-		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds", "no matching group order: got access a scan of the index "}, droppedRead...)},
+		// The index can also lie on another column than the one that a GROUP BY scans, as with seed 4611686018427394265.
+		{"dropIndexStale", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the replay of the log holds", " lists column ", "the log is broken: ", ", which an index holds", "no matching group order: got access a scan of "}, droppedRead...)},
 		{"dropsReversed", defaultWorkload, "default", stmttest.DropColumns, append([]string{"the log is broken: ", " which the log does not have there or which its key holds", " which does not take NULL"}, droppedRead...)},
 		// The wrong column is gone from a later insert, and from a later drop.
 		{"dropByPlace", defaultWorkload, "default", stmttest.DropColumns, append([]string{"a key, a constraint, or an index holds the column: ", " has no column named ", "the engine gives 1/1: no such column: "}, droppedRead...)},
@@ -9448,7 +9459,8 @@ func simulationBugs(t *testing.T) []simulationBug {
 		{"longGroupsGiven", defaultWorkload, "default", stmttest.UnionOrder, []string{", and SQLite's record of a finished group is too long: "}},
 		// The bugs of the joins of bodies, beside a window function and of a UNION ALL.
 		{"groupRepeatedOnce", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite's record of a row has the value of two names twice: "}},
-		{"carriedItemsLost", defaultWorkload, "default", stmttest.Crossed, []string{lost, ", and SQLite fails on every path: "}},
+		// The value that the window does not carry fails in SQLite for a row that passes, and the engine gives the rows, as in seed 1.
+		{"carriedItemsLost", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite fails on every path: ", lost}},
 		{"differenceUnsigned", defaultWorkload, "default", stmttest.Crossed, givenZero},
 		{"callsTaken", defaultWorkload, "default", stmttest.Crossed, []string{", and SQLite fails on every path: ", invented}},
 		{"callsRefused", defaultWorkload, "default", stmttest.Crossed, []string{": the engine refuses it with "}},
@@ -9628,9 +9640,6 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"pointsLast":        {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
 		"pointsWrongColumn": {": NOT NULL constraint failed: ": regexp.MustCompile(` in \(`)},
 	}
-	// wider raises the seed limit for bugs the first 100 seeds rarely find.
-	// chainOrderCrossed is found by its own violation in 10 to 22 of each 200 of the first 1,000.
-	wider := map[string]uint64{"chainOrderCrossed": 200}
 	// must holds a substring that every accepted violation of a bug must contain, keeping its finds
 	// scoped to what the bug can affect.
 	must := map[string]string{
@@ -9773,6 +9782,9 @@ func simulationBugs(t *testing.T) []simulationBug {
 		"uniqueAnyIsKey": regexp.MustCompile(` on conflict do nothing`), "uniqueBuildBlind": regexp.MustCompile(`unique index `),
 		"foreignInsertBlind": regexp.MustCompile(`" ?insert `), "foreignChildBlind": update, "foreignParentBlind": update, "foreignDeleteBlind": remove,
 		"foreignNullsNext": remove, "foreignOneLevel": remove, "foreignFirstChild": remove,
+		"copyAcross": regexp.MustCompile(`the column .* of type \w+ for the column`), "maxByLength": regexp.MustCompile(`(?i)\bmax\b`),
+		"likeNullFalse": regexp.MustCompile(` not like | is null`), "schemaOutside": regexp.MustCompile(` \(write\), which began at commit `),
+		"orOuterLoop": regexp.MustCompile(` where .* or `), "pinInOr": regexp.MustCompile(` or `), "joinedLimitLate": regexp.MustCompile(` limit `),
 	}
 	// aliasSort are the ends of the selects without GROUP BY whose rows a bug of the spool can change: by
 	// the DESC of a term after the first, by a second term, or by the row that a LIMIT gives up.
@@ -9804,7 +9816,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 	}
 	// shuffled are the bugs that change the rows of a select, but have other finds than those below. A seed of the first 1,000 shows
 	// each of them by the rows of a select with ORDER BY random() alone.
-	shuffled := []string{"addedEarly", "addedNull", "aggNoCopyWinner", "distinctShowsLast", "groupFailureEnds", "groupHavingNull", "groupLastKey", "groupNull", "groupSignedZero", "groupTrimBlob",
+	shuffled := []string{"addedEarly", "addedNull", "aggNoCopyWinner", "distinctShowsLast", "dropKept", "groupFailureEnds", "groupHavingNull", "groupLastKey", "groupNull", "groupSignedZero", "groupTrimBlob",
 		"groupUnstable", "joinWholeReal", "maxDropLast", "openBound", "spoolReverseTies", "sumPlain", "sumReverse", "unturnedBound"}
 	// The rows of a random order are compared without a model that names the form of the select, so a bug that
 	// changes the rows of one shows there too.
@@ -9972,7 +9984,7 @@ func simulationBugs(t *testing.T) []simulationBug {
 		own := func(v string) bool {
 			return inScope(v) && strings.Contains(v, b.finds[0]) && (witness[bug] == nil || witness[bug].MatchString(v))
 		}
-		checks = append(checks, simulationBug{b.name, b.replay, b.profile, controlOf(b.w, b.finds), b.finds, wider[bug], grouped, uncharged, matches, own})
+		checks = append(checks, simulationBug{b.name, b.replay, b.profile, controlOf(b.w, b.finds), b.finds, grouped, uncharged, matches, own})
 	}
 	return checks
 }
@@ -10046,13 +10058,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 			return seconds
 		})
 	}
-	// seedsOf the cells of the shard are the most seeds of one of its bugs.
-	seedsOf := map[cell]uint64{}
-	for i, b := range bugs {
-		if holds[i] {
-			seedsOf[cells[i]] = max(seedsOf[cells[i]], limit, b.wider)
-		}
-	}
 	// leftOut are the seeds that bugs left out, as the control reports them, and reported those that a control has.
 	var leftOut, reported sync.Map
 	t.Cleanup(func() {
@@ -10075,15 +10080,15 @@ func TestSimulation_plantedBugs(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			testshard.Seeds(t, seedsOf[c], func(t *testing.T, k uint64) []string {
+			testshard.Seeds(t, limit, func(t *testing.T, k uint64) []string {
 				return clean.violations(t, c.profile.Seed(k), c.w)
 			})
-			failures := clean.failures(t, c.w, c.replay, c.profile, seedsOf[c])
+			failures := clean.failures(t, c.w, c.replay, c.profile, limit)
 			for _, failure := range failures {
 				t.Error(failure)
 				reported.Store(failure, nil)
 			}
-			t.Logf("%v of %v seeds of the profile %v fail without a bug", len(failures), seedsOf[c], c.profile.Name)
+			t.Logf("%v of %v seeds of the profile %v fail without a bug", len(failures), limit, c.profile.Name)
 		})
 	}
 	for i, b := range bugs {
@@ -10114,7 +10119,6 @@ func TestSimulation_plantedBugs(t *testing.T) {
 					t.FailNow()
 				}
 			}
-			limit := max(limit, b.wider)
 			// A seed that finds something runs without the bug too, in the same process, so that what it finds is the bug's doing.
 			type outcome struct {
 				violations, clean []string
@@ -10417,6 +10421,29 @@ func TestRun_upsert(t *testing.T) {
 			is.True(t, strings.Contains(got, test.want), got)
 		})
 	}
+}
+
+func TestRun_runWrite(t *testing.T) {
+	t.Run("should change the rows of a unique update in the order of its own access, whatever statement was judged before", func(t *testing.T) {
+		q, err := stmttest.NewSequence(stmttest.Unique.Seed(0))
+		is.NotError(t, err)
+		o := newOracle(t)
+		defer o.close()
+		for _, src := range []string{
+			"create table t (k int primary key, a int unique, n int, c text) strict, without rowid",
+			"create index t_n on t (n desc)",
+			"create unique index t_y on t (n, c)",
+			"insert into t values (31, 41, 8, null), (32, 42, 7, null)",
+		} {
+			is.Equal(t, "", o.run(t, src).err)
+		}
+		// With the names of this text, t_y would hold every column that the update names, and its order ends without an error.
+		o.judged = "select c from t"
+		r := &run{t: t, q: q, events: map[string]int{}}
+
+		got := r.runWrite(t.Context(), o, "update t set a = a + 1 where n > 6", nil, false, false)
+		is.Equal(t, "19/2067: UNIQUE constraint failed: t.a", got.err)
+	})
 }
 
 func TestRun_countTurns(t *testing.T) {

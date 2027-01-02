@@ -211,7 +211,9 @@ const notesLookup = "notes(item)"
 // typed is a join or a select with a correlated subquery whose tables have columns of REAL and BLOB, most often in an
 // order that decides every row.
 func (d *orderedDraw) typed() Call {
-	switch d.r.IntN(5) {
+	switch d.r.IntN(6) {
+	case 5:
+		return d.call("select k, b, (select count(*) from notes where notes.item = items.k) as x from items order by "+d.pick("k", "k desc", "h, k"), true)
 	case 0:
 		return d.call("select i.k, n.k, "+d.pick("i.r", "n.r", "i.b, n.b", "n.n")+" from notes as n "+d.pick("", "left ")+"join items as i on i.k = n.item"+
 			d.pick("", " where n.n > 1")+d.pick("", " order by n.k", " order by n.k desc, i.k", " order by i.k, n.k", " order by n.k, i.k limit 3"), true)

@@ -83,6 +83,8 @@ type Sequence struct {
 	// upserting is set by [Sequence.upsertKey] for an insert that is an upsert, and
 	// [Sequence.conflict] clears it when it gives the clause.
 	upserting bool
+	// proposed are the columns whose excluded.c the upsert that follows reads, as [Sequence.meetDefaults] sets them, or nil.
+	proposed []stmt.Column
 	// inner are the selects of the subqueries that the hooks of the statement that the sequence writes
 	// gave, for [Generator.Inner], by their numbers from 1.
 	inner []stmt.Select
@@ -576,6 +578,9 @@ func newSequence(seed uint64, p *Profile) (*Sequence, error) {
 	if p.on(areaSelectList) && !p.on(areaAggregates) {
 		q.aggregateCalls = tieSequence(q.entity(areaSelectList, "ties"))
 	}
+	if p.MetDefaults > 0 {
+		q.aggregateCalls = draftSequence(q.entity(areaUpserts, "drafts"))
+	}
 	if p.on(areaJoins) {
 		q.joins = newJoinSequence(q.entity(areaJoins, "tables"))
 	}
@@ -1039,6 +1044,9 @@ func (q *Sequence) insert(table stmt.Name) ([]string, []stmt.Value) {
 	}
 	if q.g.Conflict != nil {
 		q.upsertKey(table, shape, list, values)
+		if q.profile.MetDefaults > 0 {
+			list, values = q.meetDefaults(table, shape, list, values)
+		}
 	}
 	q.store(table, shape, list, values)
 	if q.profile.Mistyped > 0 && r.IntN(q.profile.Mistyped) == 0 {
@@ -1329,7 +1337,7 @@ func (q *Sequence) returning(table stmt.Name) (bool, []string) {
 	if r.IntN(q.profile.Returning) != 0 && !received {
 		return false, nil
 	}
-	if r.IntN(3) == 0 {
+	if star := q.profile.Star; star == 0 && r.IntN(3) == 0 || star > 0 && r.IntN(star) != 0 {
 		return true, nil
 	}
 	shape := q.shapeOf(table)

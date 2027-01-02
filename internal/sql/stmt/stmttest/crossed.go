@@ -79,13 +79,17 @@ func (s *crossedSequence) next(r, joins Rand) Call {
 		return s.next(r, joins)
 	case joins.IntN(10) < 4:
 		d.r = joins
-		switch joins.IntN(11) {
+		switch joins.IntN(14) {
 		case 0, 1:
 			return d.bodies()
 		case 2, 3:
 			return signedCall(joins, d.unions(), zerosTable)
 		case 4, 5:
-			return d.firsts()
+			return d.firsts(joins.IntN(15))
+		case 11:
+			return d.firsts([]int{1, 6}[joins.IntN(2)])
+		case 12, 13:
+			return d.twoCalls(d.pick(joinedBodies...))
 		case 6:
 			return d.records()
 		case 7:
@@ -370,16 +374,25 @@ func (d *crossedDraw) groups() Call {
 		}
 		return d.call("select z, "+calls+", z from "+body+" group by z"+d.pick("", "", " order by z"), true)
 	}
+	return d.twoCalls(d.pick(append([]string{"(select k, h as a, h as b from parts) as y", "(select k, h + 1 as a, h + 1 as b from goods) as y"}, joinedBodies...)...))
+}
+
+// joinedBodies join tables and have one value under two names, for the right of a left join. SQLite keeps such a body apart there,
+// and has two columns for the two names.
+var joinedBodies = []string{
+	"(select z.k, z.h as a, z.h as b from parts as z join goods as w on w.k = z.k) as y", "(select z.k, z.k as a, z.k as b from goods as z join goods as w on w.k = z.k) as y",
+	"(select z.k, z.k as a, z.k as b from goods as z join goods as w on w.k = z.k) as y", "(select z.k, z.k + 1 as a, z.k + 1 as b from goods as z join parts as w on w.k = z.k) as y",
+}
+
+// twoCalls draws groups over a join with the body y, with a call of min or max of each of the two names of its value, beside another
+// call or none.
+func (d *crossedDraw) twoCalls(y string) Call {
 	of := d.pick("min", "min", "min", "max")
 	calls := []string{of + "(y.a)", of + "(y.b)"}
 	if other := d.pick("", "min(x.k)", "max(x.k)", "max(x.k)", "max(x.k)", "max(x.k)"); other != "" {
 		at := []int{0, 1, 1, 1, 1, 2}[d.r.IntN(6)]
 		calls = append(calls[:at:at], append([]string{other}, calls[at:]...)...)
 	}
-	// SQLite keeps a body apart that joins tables on the right of a left join, and has two columns for the two names.
-	y := d.pick("(select z.k, z.h as a, z.h as b from parts as z join goods as w on w.k = z.k) as y", "(select z.k, z.k as a, z.k as b from goods as z join goods as w on w.k = z.k) as y",
-		"(select z.k, z.k as a, z.k as b from goods as z join goods as w on w.k = z.k) as y", "(select z.k, z.k + 1 as a, z.k + 1 as b from goods as z join parts as w on w.k = z.k) as y",
-		"(select k, h as a, h as b from parts) as y", "(select k, h + 1 as a, h + 1 as b from goods) as y")
 	return d.call("select coalesce(x.g, x.bad) as c, "+strings.Join(calls, ", ")+", count(*) over () from (select k, "+d.pick("g", "k / 9 as g", "k / 9 as g")+", "+d.pick("abs(k - 9223372036854775807 - 2)", "abs(k - 9223372036854775807 - 2)", "abs(k - 9223372036854775807 - 2)", "abs(h - 9223372036854775807 - 1)")+" as bad from goods) as x"+
 		d.pick(" left join ", " left join ", " left join ", " left join ", " join ")+y+" on y.k = x.k group by c", true)
 }
@@ -397,9 +410,9 @@ func (d *crossedDraw) signs() Call {
 // firsts groups the rows of a body by a term that a window function computes again from the row that stands for the group, whose abs can
 // overflow. Without a min or a max that is the first row, so the order in which the body gives its rows shows. The table zeros has no
 // index, so SQLite reads it in one order.
-func (d *crossedDraw) firsts() Call {
+func (d *crossedDraw) firsts(form int) Call {
 	bad, from := "abs(k - 9223372036854775807 - 2)", "(select k, a, sg from zeros"+d.pick("", "", " where k > 1")
-	switch d.r.IntN(15) {
+	switch form {
 	case 0:
 	case 1, 2, 3:
 		// The key would tell the rows apart.

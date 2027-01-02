@@ -483,6 +483,9 @@ func (d *keyDraw) query() Call {
 // join of two or three of the tables, of which each after the first is looked up by every column of its key or
 // by a leading part, with values and columns of the tables before it.
 func (d *keyDraw) join() Call {
+	if d.where == nil && d.r.IntN(4) == 0 {
+		return d.twins()
+	}
 	draws := [][]int{{0, 1}, {1, 0}, {2, 0}, {2, 1}, {0, 2}, {0, 0}, {1, 1}}
 	if d.r.IntN(3) == 0 {
 		draws = [][]int{{0, 1, 0}, {1, 0, 1}, {2, 0, 1}, {2, 1, 0}, {0, 2, 1}, {0, 1, 2}, {1, 1, 0}}
@@ -581,6 +584,22 @@ func (d *keyDraw) join() Call {
 		}
 	}
 	c := d.call(what + src)
+	c.Query = true
+	return c
+}
+
+// twins draws an inner join of a table with itself by every column of its key, in the order of the key, so that each row finds
+// itself alone, also where another row shares the first column of its key.
+func (d *keyDraw) twins() Call {
+	t := d.s.tables[d.r.IntN(2)]
+	var list, on, order []string
+	down := d.pick("", " desc")
+	for _, name := range t.key {
+		list = append(list, "p."+name)
+		on = append(on, "q."+name+" = p."+name)
+		order = append(order, "p."+name+down)
+	}
+	c := d.call("select " + strings.Join(list, ", ") + ", q." + d.pick(t.other, t.text, t.part()) + " from " + t.name + " as p join " + t.name + " as q on " + strings.Join(on, " and ") + " order by " + strings.Join(order, ", "))
 	c.Query = true
 	return c
 }

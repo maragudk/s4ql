@@ -70,7 +70,9 @@ func (s *jsonSequence) next(r Rand) Call {
 		return c
 	}
 	d := &jsonDraw{r: r, s: s}
-	switch n := r.IntN(40); {
+	switch n := r.IntN(42); {
+	case n >= 40:
+		return d.wide()
 	case n == 0:
 		batch := Call{Src: strings.Join(s.setup, "; "), Statements: len(s.setup), Each: true}
 		for range s.setup {
@@ -222,6 +224,17 @@ var jsonPaths = map[string][]string{
 	"integer": {"$.n", "$.n", "$.n", `$."a.b"`, "$.b", "$.l[0]", "$.l[1]", "$.l[#-1]", "$.l[#-1]", "$.l[#-2]", "$.l[9]", "$.x"},
 	"real":    {"$.r", "$.r", "$.r", "$.r", "$.l[0]", "$.x.y"},
 	"any":     {"$", "$.a", "$.n", "$.r", "$.b", "$.b", "$.l", "$.l", "$.o", "$.o", `$."a b"`, `$."a.b"`, "$.l[0]", "$.l[#-1]", "$.l[#-3]", "$.x", "$[0]", "$.a.b"},
+}
+
+// wide draws a CAST to an integer of a number that mostly is no integer of 64 bits, or is not written as one, in a document of its own.
+func (d *jsonDraw) wide() Call {
+	d.docs("")
+	doc := `{"n": ` + d.pick("9223372036854775808", "2.5", "1e999", "-9223372036854775809", "1e2", "7") + "}"
+	from := quoteText(doc)
+	if d.r.IntN(2) == 0 {
+		from = d.param(doc)
+	}
+	return calledWith("select k, cast("+from+" ->> '$.n' as integer) as x from docs order by k"+d.down(), d.args, true)
 }
 
 // path of a field of the type.

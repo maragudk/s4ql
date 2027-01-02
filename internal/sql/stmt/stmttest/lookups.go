@@ -48,6 +48,9 @@ func (s *keySequence) lookup(r Rand) Call {
 		return d.nested()
 	case n < 27:
 		return d.along()
+	case n < 29:
+		d.t = s.tables[2]
+		return d.rows()
 	}
 	return d.query()
 }
@@ -245,6 +248,19 @@ func (d *lookupDraw) along() Call {
 		src += fmt.Sprint(" limit ", 1+d.r.IntN(5))
 	}
 	c := d.call(src)
+	c.Query = true
+	return c
+}
+
+// rows draws a select of the rows of several whole keys of the table t, whose key is one column, in the order of another
+// column, which needs a sort.
+func (d *lookupDraw) rows() Call {
+	key := d.t.key[0]
+	var list []string
+	for range 4 + d.r.IntN(5) {
+		list = append(list, d.written(d.value(key)))
+	}
+	c := d.call("select * from " + d.t.name + " where " + key + " in (" + strings.Join(list, ", ") + ") order by " + d.pick(d.t.other, d.t.text) + d.down() + ", " + key + d.down())
 	c.Query = true
 	return c
 }

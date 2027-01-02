@@ -183,6 +183,16 @@ func (d *paramDraw) largest() string {
 	return "(select max(q.v) + " + d.integer() + " from q where q.p = p.k and q.v <> " + d.integer() + ")"
 }
 
+// lastInside is a query whose subquery reads a text of the row of p around it and compares the last parameter of the statement,
+// an integer, so that the text cannot stand for the parameter.
+func (d *paramDraw) lastInside() string {
+	return "select p.k, p.n from p where p.k <> " + d.integer() + " and " + d.pick(
+		"exists (select 1 from q where q.p = p.k and q.s <> p.s and q.v <> "+d.integer()+")",
+		"p.n < (select count(*) + "+d.integer()+" from q where q.s >= p.s and q.v <> "+d.integer()+")",
+		"not exists (select 1 from q where q.s = p.s and q.v > "+d.integer()+")",
+	) + " order by p.k"
+}
+
 func (d *paramDraw) limit() string {
 	return d.pick("", "", " limit "+d.integer())
 }
@@ -209,6 +219,9 @@ func (d *paramDraw) statement() (string, bool) {
 		return "select p.k, q.k, " + d.integer() + " from p left join q on q.p = p.k and q.v = " + d.integer() + " where p.n <> " + d.integer() + " order by p.k, q.k", true
 	case 5, 6:
 		d.ordered = true
+		if d.r.IntN(3) == 0 {
+			return d.lastInside(), true
+		}
 		return "select p.k from p where " + d.pick(
 			"exists (select 1 from q where q.p = p.k and q.v > "+d.integer()+")",
 			"p.n in (select q.v from q where q.p = p.k and q.v <> "+d.integer()+" and q.s <> p.s)",

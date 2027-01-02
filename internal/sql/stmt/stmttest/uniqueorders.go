@@ -189,7 +189,7 @@ func (s *uniqueOrderSequence) next(r Rand) Call {
 		return c
 	}
 	d := &uniqueOrderDraw{r: r, s: s}
-	switch n := r.IntN(40); {
+	switch n := r.IntN(42); {
 	case n == 0:
 		return batch(s.setup)
 	case n < 4:
@@ -206,7 +206,7 @@ func (s *uniqueOrderSequence) next(r Rand) Call {
 		return d.ordered(s.body(d))
 	case n < 34:
 		return d.ordered(s.window(d))
-	case n < 38:
+	case n < 40:
 		return d.ordered(s.distinct(d))
 	}
 	return d.compound()
