@@ -1899,7 +1899,7 @@ internal/core/snapshot.go snapshotBugs.schema operator: last > 0 => last >= 0
 internal/core/snapshot.go snapshotBugs.schema constant: last > 0 => last > 1
 	The planted bug swapped then spares a table of two columns.
 internal/core/snapshot.go snapshotBugs.schema constant: last-1 => last-2 #4
-	The planted bug swapped then writes the value of the last column in the one before it, and that of another column in the last, or panics for a table of two columns of one type.
+	The planted bug swapped then writes the value of the last column in the one before it, and that of another column in the last, or panics at a row of a table of two columns.
 internal/core/snapshot.go snapshotBugs.schema constant: last-1 => last-0 #4
 	The planted bug swapped then writes the value of the last column in the last two.
 internal/core/snapshot.go snapshotBugs.schema condition: columns[last].GetNullable() => true

@@ -116,7 +116,7 @@ func TestDB_catchUp_snapshot(t *testing.T) {
 		// between them.
 		steps = append(steps,
 			createWith(typedTable("reals", s4qlpb.Type_TYPE_REAL)), upsert("reals", 2.0), upsert("reals", -1.0), upsert("reals", 10.0), upsert("reals", 0.5),
-			createWith(typedTable("empty", types...)), createIndex("empty_i", "empty", 1),
+			createWith(typedTable("empty", types...)), createIndex("empty_i", "empty", 1), createIndex("empty_a", "empty", 2),
 			createWith(typedTable("texts", s4qlpb.Type_TYPE_TEXT)), upsert("texts", "b"), upsert("texts", ""), upsert("texts", "é"), upsert("texts", "B"), upsert("texts", "a"),
 			createWith(typedTable("blobs", s4qlpb.Type_TYPE_BLOB)), upsert("blobs", []byte{1}), upsert("blobs", []byte{}), upsert("blobs", []byte{0xff}), upsert("blobs", []byte{0, 1}))
 		for i := range 100 {
