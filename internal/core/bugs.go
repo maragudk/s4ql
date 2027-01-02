@@ -584,6 +584,15 @@ func (c *conn) keepStaleTables() error {
 	return c.keepStale(stale)
 }
 
+// keepOpening after an error what o has of the last read, as if of the state whose number the failed run gave, for the
+// planted bug errorKept.
+func (c *conn) keepOpening(o *opening) {
+	number := o.number[0].Integer
+	if err := c.prepareOpening(); err == nil {
+		c.opening.known, c.opening.last, c.opening.position, c.opening.version = true, number, o.position, o.version
+	}
+}
+
 // runOpeningEarly is [conn.runOpening] with the planted bug numberEarly.
 func (c *conn) runOpeningEarly() (int, error) {
 	o := c.opening

@@ -197,6 +197,46 @@ SQLite itself, through its driver, takes 34,289 instructions and 18 objects for 
 
 **How it was checked.** `TestEngine_direct` compares each read with SQLite and with the same text read anew. A run of 3,000 of its seeds gave 1,079,000 reads by key and of short ranges, of which 261,000 ran on a kept select and 539,000 were refused for the type of an argument, between 7,400 changes of the schema that stayed and 7,400 that were rolled back. None differed. The seven planted bugs of what is kept are in [the engine's README](../../internal/engine/README.md#what-the-runs-of-a-text-share).
 
+## The position of a read (built 2027-01-02)
+
+Option 6 of [reader-pages-2027-01-02.md](../research/reader-pages-2027-01-02.md), and no other. Every read read the position of the cache and the version of its schema, two statements and a page. A read connection now keeps both, with the number that [`pragma data_version`](https://sqlite.org/pragma.html#pragma_data_version) gave, and gives them again while the number is the same (`conn.snapshot`). Any other number, and any error, reads both again.
+
+**Why the position is that of the snapshot.**
+
+- The pragma is the first statement after the `begin`. Its number tells whether another connection has committed, which takes a read of the file. SQLite documents that nothing is read "except within a transaction" ([transactions](https://sqlite.org/lang_transaction.html)), and that a read transaction sees the state of its start ([isolation](https://sqlite.org/isolation.html)). So the pragma starts the transaction, and its number is that of the state that the read sees. This is a conclusion from two sentences and not a sentence of its own: the same page says that "a few PRAGMA statements" access no database, and does not name them. `TestConn_dataVersion` in `internal/sqlite` holds the SQLite that is built in to it, in the modes `wal` and `delete`.
+- SQLite documents that two numbers of one connection differ if another connection committed to the file in between. A reader commits nothing itself. So an equal number says that it is the state in which the position was read.
+
+The reverse, asking before anything has fixed the state, would pair an old number with a new state or the other way round. A planted bug does that.
+
+**Why the pragma, and not `SQLITE_FCNTL_DATA_VERSION`.** The file control begins no read, and its documentation does not say when a connection takes notice of a commit. Before the first read of a transaction it gives the old number. So a read would need another statement before it, and the argument would rest on what SQLite does and not on what it says. The pragma fixes the state and gives its number in one statement. In a read after a commit it costs about 1,000 instructions more than the file control would.
+
+**What it gained.** Instructions of one read, the median at the scale small on macOS, before (3277b1a3) and after:
+
+| Operation | No commit since the last read | After a commit |
+|---|---|---|
+| `cloakroom/find` | 86,509, 81,100 (−6 %) | 122,562, 124,340 (+1.5 %) |
+| `trails/post` | 83,618, 77,719 (−7 %) | 115,586, 117,987 (+2 %) |
+| `ladders/player` | 81,290, 75,328 (−7 %) | 110,721, 112,337 (+1.5 %) |
+| `ladders/around` | 180,323, 172,897 (−4 %) | 220,308, 221,796 (+0.7 %) |
+
+SQLite itself takes 38,681 and 47,593 for `find`. PROFILES
+
+**What is unchanged.** The comparison with the position of the write connection, the two checks of the lease, and the use of the schema version are as they were. The write connection and the reads inside a write transaction read both each time: the number does not change for a connection's own commits, so the argument does not hold there as it stands.
+
+**How it was checked.**
+
+- `TestConn_snapshot` compares each position and version with those of a fresh read, over what another connection can do in between (a commit, a rollback, an open write, a change of the schema, a checkpoint that empties the log), after errors, and over 40 random orders of 200 steps with three readers and two writers. `TestReader_Read` has a second instance on the same cache, a catch-up, deleted files, and a busy read. `TestConn_dataVersion` runs with every move of the pin.
+- Four planted bugs in the core's simulation, and one of them in the engine's, each over 1,000 seeds, without a find in the same seeds without the bug:
+
+| Bug | Seeds that found it | Fewest in any 100 in a row |
+|---|---|---|
+| `positionTrusted`: trusts the position without comparing the number | 998 | 99 |
+| `numberEarly`: asks for the number before the state is fixed | 246 | 13 |
+| `versionKept`: keeps the schema version when the number has changed | 757, and 998 in the engine, 253 of them by its own violation | 64, and 19 by its own violation |
+| `errorKept`: keeps the position when the read of a new one fails | 559 | 46 |
+
+These workloads have no crash, so the build without them finds the same seeds.
+
 ## Open
 
 - **The sets of columns that a transaction reads, fixed on 2026-12-31.** A scan and a read by key ask the cache for the columns that the statement uses, and each set of columns is a text of its own, which the transaction keeps prepared until it ends. 1,000 sets of a table in one transaction prepared 1,002 statements, about 4 KB each: 4 MB, and 34 MB for 8,192. No statement was evicted, and a read took 0.9 µs with 1,000 at rest, against 0.7 with 16. The reads of a transaction now ask for 16 different sets of a table as they are (`conn.readColumns` in the core). After those, a read by an index whose key holds the columns asks for every column of the key, so the index still answers alone, and any other asks for the whole row. The values that were not asked for are left out. A scan that sorts still asks for its columns alone, since its sorter counts against the statement's limit. That left the texts themselves without a bound: 20,000 different texts of a sorted scan held 74 MB in SQLite and 12 MB in Go at the end of the transaction, and 0.8 MB outside one, where 128 statements stay. A connection now keeps fewer than 256 at rest inside a transaction too, those that it used last, at most eight of them longer than 8 KiB (`conn.trim`), which is 2 MB for the same texts. The next transaction starts anew.
@@ -215,5 +255,3 @@ On 2026-12-30, with the reads on the write connection, the misses of SQLite's pa
 In a separate build, a 256 MiB mapping served all the database reads except those of page one. Writes to key 10 left 200 misses, 100 reads of page one and 100 from the WAL. Writes to key 5,000 left 300 misses, 100 reads of page one and 200 from the WAL. [The binding](../../internal/sqlite/options.h) disables memory mapping of the database because an error reading a mapped page can kill the process with a signal.
 
 One option is to lend the connection that wrote last to a reader and keep another connection available to write. Whether to do so is open.
-
-**Can a reader know that its position still holds without reading it?** After the cuts of 2027-01-02, starting the snapshot and reading the position and the version of the schema take 26 % of `cloakroom/find`, of which the start is 14 % and stays. The rest is two statements and the page of `s4ql_cache`, 12 % at most. SQLite counts a data version for each connection ([`SQLITE_FCNTL_DATA_VERSION`](https://www.sqlite.org/c3ref/c_fcntl_begin_atomic_write.html#sqlitefcntldataversion)), which it raises when a read transaction begins and another connection has committed since the last one. Read inside the transaction, after its first read has fixed the snapshot, an unchanged number says that the snapshot is the state in which the connection read its position last, since a reader writes nothing itself. So the position and the version of the schema that it holds from then are those of the snapshot, by construction. Any other number has it read both as now. Every commit raises the number, so only reads with no commit between them gain. The planted bug would trust the position without comparing the number, and the simulation would find a read at an older position than an acknowledged commit. Whether to do this is open.

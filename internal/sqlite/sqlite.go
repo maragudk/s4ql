@@ -1301,7 +1301,7 @@ func (s *Stmt) ended(r C.s4ql_ran, cells []C.s4ql_cell, first []Value) (int, err
 
 // RunAll runs statements of the connection that are at rest, one after another, in one call into C while the bytes of
 // their first rows are few. It stops at the first that fails, with the error that [Stmt.Run] gives, and after one that
-// [Run.Until] makes the last. It gives the number of the statements that ran without a failure. Those after them have not
+// [Run.Ends] makes the last. It gives the number of the statements that ran without a failure. Those after them have not
 // run, but for the one that failed.
 func (c *Conn) RunAll(runs []Run) (int, error) {
 	b := c.scratch
@@ -1328,8 +1328,8 @@ func (c *Conn) RunAll(runs []Run) (int, error) {
 	}
 	for i, run := range runs {
 		b.running[i].stmt, b.running[i].n, b.running[i].ends = run.Stmt.stmt, C.int(len(run.First)), 0
-		if run.Until != nil {
-			b.running[i].ends, b.running[i].until = 1, C.sqlite3_int64(*run.Until)
+		if run.Ends {
+			b.running[i].ends, b.running[i].until = 1, C.sqlite3_int64(run.Until)
 		}
 	}
 	cells := b.row(n)

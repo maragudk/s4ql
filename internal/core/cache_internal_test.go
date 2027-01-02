@@ -334,7 +334,8 @@ func TestConn_snapshot(t *testing.T) {
 	move := func(i byte) string { return fmt.Sprintf("update s4ql_cache set head = '%v'", format.Name{i}) }
 	for _, test := range []struct {
 		name string
-		sql  []string
+		// before runs before the connection reads, and sql between two of its reads.
+		before, sql []string
 		// again is whether the next read must read the position, and maybe whether it may.
 		again, maybe bool
 	}{
@@ -345,7 +346,7 @@ func TestConn_snapshot(t *testing.T) {
 		{name: "three commits", sql: []string{move(1), move(2), move(3)}, again: true},
 		{name: "a commit before a write that is open", sql: []string{move(1), "begin immediate", move(2)}, again: true},
 		{name: "a change of the schema", sql: []string{"create table t (k int primary key) strict"}, again: true},
-		{name: "a commit that changes neither", sql: []string{"create table t (k int primary key) strict", "insert into t values (1)"}, again: true},
+		{name: "a commit that changes neither", before: []string{"create table t (k int primary key) strict"}, sql: []string{"insert into t values (1)"}, again: true},
 		{name: "a checkpoint", sql: []string{"pragma wal_checkpoint(passive)"}, maybe: true},
 		{name: "a checkpoint that truncates the log", sql: []string{"pragma wal_checkpoint(truncate)"}, maybe: true},
 		{name: "a commit and a checkpoint that truncates the log", sql: []string{move(1), "pragma wal_checkpoint(truncate)"}, again: true},
@@ -353,6 +354,9 @@ func TestConn_snapshot(t *testing.T) {
 	} {
 		t.Run("should give the position and the version of its state after "+test.name+" of another connection", func(t *testing.T) {
 			reads, writes := open(t)
+			for _, sql := range test.before {
+				is.NotError(t, writes.c.Exec(sql))
+			}
 			is.True(t, read(t, reads, nil), "the first read did not read the position")
 			is.True(t, !read(t, reads, nil), "the second read read the position")
 			for _, sql := range test.sql {

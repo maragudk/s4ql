@@ -521,12 +521,19 @@ func TestReader_Read(t *testing.T) {
 		d := w.serve(t, "a", o)
 		transact(t, d, create("t1", 1, "k"))
 		rd := newReader(t, d)
-		// The first read makes the reader forget what it kept for another schema.
-		again(t, w, rd, 4, "t1(k*0): ")
-		transact(t, d, upsert("t1", 1))
-		_, err := rd.Read(t.Context())
-		is.Error(t, core.ErrBusy, err)
-		again(t, w, rd, 2, "t1(k*0): 1")
+		var rows []string
+		for err := error(nil); err == nil; {
+			is.True(t, len(rows) < 10, "no read found the cache busy")
+			transact(t, d, upsert("t1", len(rows)))
+			rows = append(rows, fmt.Sprint(len(rows)))
+			var r *core.ReadTx
+			if r, err = rd.Read(t.Context()); err == nil {
+				is.NotError(t, r.Close(t.Context()))
+			} else {
+				is.Error(t, core.ErrBusy, err)
+			}
+		}
+		again(t, w, rd, 2, "t1(k*0): "+strings.Join(rows, " | "))
 	})
 
 	t.Run("should run a read transaction on each of twenty readers at once, each on the state of its start, while writes commit", func(t *testing.T) {

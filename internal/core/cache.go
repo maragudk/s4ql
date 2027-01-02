@@ -944,25 +944,24 @@ func checkHeads(rows int) error {
 	return nil
 }
 
-// headSQL reads what [conn.head] gives, schemaSQL the version of the schema of the cache, and numberSQL SQLite's data
-// version: see [conn.snapshot].
+// headSQL reads what [conn.head] gives, and schemaSQL the version of the schema of the cache.
 const (
 	headSQL   = "select version, head from main.s4ql_cache"
 	schemaSQL = "pragma main.schema_version"
-	numberSQL = "pragma main.data_version"
 )
 
 // snapshot begins a transaction and fixes the state that it sees, and gives the position of the cache in that state, as
 // [conn.position] does, and the version of its schema, which [conn.refreshTo] takes. It is for a connection that commits
-// nothing itself, as that of a [Reader]. It reports whether the transaction has begun, also with an error, and must be
-// rolled back.
+// nothing itself. It reports whether the transaction has begun, also with an error, and must be rolled back.
 //
 // It reads the position and the version, and gives those that it read last while SQLite's data version stays the same.
 // They are then those of the state that the transaction sees:
 //
-//   - The pragma is the first statement after the BEGIN that reads the database. SQLite starts the transaction with the
-//     first access to the database, and every statement of it sees the one state that it had then. So the pragma fixes
-//     the state, and its number is that of the state.
+//   - The pragma is the first statement after the BEGIN. SQLite documents that its number tells whether another connection
+//     has committed, which takes a read of the file, that nothing is read except within a transaction, and that a
+//     transaction sees the one state of its start. So the pragma starts the transaction, and its number is that of the
+//     state. Its documents also say that a few pragmas access no database, and do not name them, so a test of [sqlite]
+//     holds the SQLite that is built in to this.
 //   - SQLite documents that two numbers of one connection differ if another connection committed to the database in the
 //     interim. Where they are equal, no other connection committed between the two states, and this one commits nothing,
 //     so the two are one state, and what was read in the first holds in the second.
@@ -977,14 +976,15 @@ func (c *conn) snapshot() (position format.Name, schema int64, begun bool, err e
 		}
 	}
 	o := c.opening
-	o.runs[1].Until = nil
-	if o.known {
-		o.runs[1].Until = &o.last
-	}
+	o.runs[1].Ends, o.runs[1].Until = o.known, o.last
 	ran, err := c.runOpening()
 	if err != nil {
 		// A statement that failed is not run again.
 		c.forgetOpening()
+		if c.bugs.errorKept && ran >= 2 && o.known {
+			// The planted bug.
+			c.keepOpening(o)
+		}
 		if ran == 2 {
 			err = c.headError(err)
 		}
@@ -996,15 +996,6 @@ func (c *conn) snapshot() (position format.Name, schema int64, begun bool, err e
 	known, number, version := o.known, o.number[0].Integer, o.schema[0].Integer
 	// An error from here on leaves nothing to give again.
 	o.known = false
-	if c.bugs.errorKept {
-		// The planted bug.
-		o.known, o.last = known, number
-	}
-	if c.busyPositions != 0 {
-		if c.positions++; c.positions%c.busyPositions == 0 {
-			return format.Name{}, 0, true, &sqlite.Error{Code: 5, Message: "database is locked", Offset: -1}
-		}
-	}
 	if err := checkHeads(o.runs[2].Rows); err != nil {
 		return format.Name{}, 0, true, err
 	}
@@ -1035,7 +1026,13 @@ func (c *conn) runOpening() (int, error) {
 		// The planted bug.
 		return c.runOpeningEarly()
 	}
-	return c.c.RunAll(c.opening.runs[:])
+	ran, err := c.c.RunAll(c.opening.runs[:])
+	if err == nil && ran > 2 && c.busyPositions != 0 {
+		if c.positions++; c.positions%c.busyPositions == 0 {
+			return 2, &sqlite.Error{Code: 5, Message: "database is locked", Offset: -1}
+		}
+	}
+	return ran, err
 }
 
 // opening are the statements of [conn.snapshot] in their order, with the memory of their rows.
@@ -1055,7 +1052,7 @@ func (c *conn) prepareOpening() error {
 	o := &opening{}
 	o.runs[1].First, o.runs[2].First, o.runs[3].First = o.number[:], o.head[:], o.schema[:]
 	c.opening = o
-	for i, sql := range []string{"begin", numberSQL, headSQL, schemaSQL} {
+	for i, sql := range []string{"begin", "pragma main.data_version", headSQL, schemaSQL} {
 		s, err := c.c.Prepare(sql)
 		if err != nil {
 			c.forgetOpening()

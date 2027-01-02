@@ -540,7 +540,7 @@ func TestConn_RunAll(t *testing.T) {
 				for j, sql := range test.sql {
 					runs[j].First = make([]sqlite.Value, test.columns[j])
 					if test.until != nil && test.until[j] != 0 {
-						runs[j].Until = &test.until[j]
+						runs[j].Ends, runs[j].Until = true, test.until[j]
 					}
 					runs[j].Stmt, err = c.Prepare(sql)
 					is.NotError(t, err)
@@ -555,7 +555,7 @@ func TestConn_RunAll(t *testing.T) {
 							break
 						}
 						n++
-						if run.Until != nil && run.Rows > 0 && len(run.First) > 0 && run.First[0].Type == sqlite.TypeInteger && run.First[0].Integer == *run.Until {
+						if run.Ends && run.Rows > 0 && len(run.First) > 0 && run.First[0].Type == sqlite.TypeInteger && run.First[0].Integer == run.Until {
 							break
 						}
 					}
@@ -599,7 +599,7 @@ func TestConn_RunAll(t *testing.T) {
 		// It is not reached after one that is the last.
 		one, err := c.Prepare("select 1")
 		is.NotError(t, err)
-		n, err = c.RunAll([]sqlite.Run{{Stmt: one, First: make([]sqlite.Value, 1), Until: new(int64(1))}, {Stmt: gone}})
+		n, err = c.RunAll([]sqlite.Run{{Stmt: one, First: make([]sqlite.Value, 1), Ends: true, Until: 1}, {Stmt: gone}})
 		is.NotError(t, err)
 		is.Equal(t, 1, n)
 		is.NotError(t, one.Finalize())
@@ -633,12 +633,23 @@ func TestConn_dataVersion(t *testing.T) {
 			}
 			reads, writes := conns[0], conns[1]
 			is.NotError(t, writes.Exec("create table t (a int) strict"))
-			const number, rows = "pragma main.data_version", "select count(*) from t"
+			// The pragma is prepared once, before every transaction.
+			kept, err := reads.Prepare("pragma main.data_version")
+			is.NotError(t, err)
+			defer func() { is.NotError(t, kept.Finalize()) }()
+			number := func() int64 {
+				t.Helper()
+				row := make([]sqlite.Value, 1)
+				_, err := kept.Run(nil, row)
+				is.NotError(t, err)
+				return row[0].Integer
+			}
+			const rows = "select count(*) from t"
 
 			last := int64(-1)
 			for i := range int64(5) {
 				is.NotError(t, reads.Exec("begin"))
-				n := one(reads, number)
+				n := number()
 				is.True(t, n != last, "the number stayed after a commit")
 				if mode == "wal" {
 					is.NotError(t, writes.Exec("insert into t values (1)"))
@@ -649,10 +660,10 @@ func TestConn_dataVersion(t *testing.T) {
 					is.True(t, errors.As(err, &e) && e.Code == 5, fmt.Sprint(err))
 				}
 				is.Equal(t, i, one(reads, rows))
-				is.Equal(t, n, one(reads, number))
+				is.Equal(t, n, number())
 				is.NotError(t, reads.Exec("commit"))
 				if mode != "wal" {
-					is.Equal(t, n, one(reads, number))
+					is.Equal(t, n, number())
 					is.NotError(t, writes.Exec("insert into t values (1)"))
 				}
 				last = n
