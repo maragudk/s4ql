@@ -141,3 +141,48 @@ The subtest of `TestCursor` on a scan that reads ahead and meets a read that fai
 ### Future work
 
 None beyond step 1.
+
+## Step 3: The rare bugs merged
+
+**Author:** fabrik:builder
+
+### Prompt Context
+
+**Verbatim prompt:**
+
+> Lead here. One more branch lands before you, and it meets yours in the counts: rare-bugs (#488, head cadb0a3e), which changes what 25 profiles of stmttest draw (recounted, 115 more pinned rows, new symptoms in the lists of planted bugs, TestCleanRuns takes the first seed that finds its bug) and touches no code of the engine outside its tests. Merge origin/rare-bugs into your branch as well, resolve the count and pin files by recounting the profiles both of you changed (make recount PROFILES=<name>), and rerun on the merged tree: your five planted bugs and the kept-plan ones at 1,000 seeds, the 15 profiles in simulation and driver check at CI's size, TestCleanRuns, TestJobs, TestReachedFiles, replays, pins, lint. If a planted bug of either branch now misses or is found by another violation, show the cause by a replayed seed before you change a list. Push, add a line to the report, and wait: one full premerge on your head then covers all three branches.
+
+**Interpretation:** Merge the third branch, and show that its counts, pins, and lists of planted bugs hold on the engine of this one.
+**Inferred intent:** One full run in CI for all three branches.
+
+### What I did
+
+I merged `origin/rare-bugs`, recounted the 25 profiles that it changed, and ran what the lead names, with the whole of `TestSimulation_plantedBugs` beside it. I changed no list, pin, or count.
+
+### Why
+
+The counts and the symptoms of that branch were taken on an engine without held lookups, lent rows, and kept joins.
+
+### What worked
+
+The merge had no conflict, since this branch changed no file of counts. The recount wrote every file as it was. Every planted bug was found as before: the twelve of this branch's tests by as many seeds as before the merge.
+
+### What didn't work
+
+Nothing failed.
+
+### What I learned
+
+A file of counts says what the generators draw, so a change of how the engine reads leaves it alone.
+
+### What was tricky
+
+Nothing.
+
+### What warrants review
+
+Nothing new: the merge has no edit by hand.
+
+### Future work
+
+None.
